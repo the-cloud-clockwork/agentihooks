@@ -1,0 +1,15 @@
+{
+  "id": "prepush-wall-clock-markers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepush-refuses-unmarked-seconds",
+  "behaviour": "The prepush check refuses a push that adds or changes a test which asserts elapsed seconds without pytest.mark.wall_clock, and names file, line and test. It runs the marker check of the lint job over the Python files under tests the push adds, changes or renames, never the whole folder, and the step is left out of a push that changes no such file.",
+  "seam": "scripts.ci_prepush.plan and scripts.ci_prepush.run with scripts.ci_wall_clock.main on a temporary git repository",
+  "tests": [
+    "tests/test_ci_prepush_wall_clock.py::test_an_unmarked_elapsed_test_in_a_change_is_refused_by_name_and_passes_once_marked",
+    "tests/test_ci_prepush_wall_clock.py::test_only_the_test_files_the_push_adds_changes_or_renames_are_read",
+    "tests/test_ci_prepush_wall_clock.py::test_a_push_without_a_changed_test_file_gets_no_step_and_reads_no_hold",
+    "tests/test_ci_prepush_wall_clock.py::test_a_repository_without_the_marker_check_gets_no_step",
+    "tests/test_ci_prepush_wall_clock.py::test_the_step_is_left_out_once_its_hold_is_retired",
+    "tests/test_ci_wall_clock.py::test_a_list_of_files_reads_only_those_and_follows_their_helpers"
+  ]
+}
