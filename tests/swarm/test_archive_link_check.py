@@ -2,12 +2,15 @@ import pytest
 
 from hooks.context import read_only_shell
 from profiles.package.roles._guards import no_code_edits
+from scripts.feature_checks import archive_outside_link
 from scripts.swarm import fresh_proof
 
 
 @pytest.mark.feature("read-only-roles-refuse-archive-extraction-through-outside-links")
 def test_the_archive_link_check_passes_the_installed_guard() -> None:
-    assert fresh_proof.CHECKS["archive-outside-link"]()
+    check = fresh_proof.CHECKS["archive-outside-link"]
+    assert check is archive_outside_link.refused
+    assert check()
 
 
 @pytest.mark.feature("read-only-roles-refuse-archive-extraction-through-outside-links")
