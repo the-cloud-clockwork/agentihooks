@@ -219,7 +219,9 @@ def _engineer(store, slug, name):
     return next((a for a in store.agents(slug) if a.name == name), None)
 
 
-def _promote(slug, store, runtime, state, minutes, now_ms):
+def _promote(
+    slug: str, store: RedisStore, runtime: Any, state: dict[str, Any], minutes: float, now_ms: int
+) -> tuple[dict[str, Any], list[str]]:
     live, actions = runtime.live_names(), []
     holder = state.get("promoted")
     if holder in live and _engineer(store, slug, holder):
@@ -256,11 +258,18 @@ def _promote(slug, store, runtime, state, minutes, now_ms):
 
 
 def _hand_back(slug: str, store: RedisStore, ledger: Any, state: dict[str, Any], master: str, now_ms: int) -> list[str]:
-    return _end(slug, store, ledger, state, HANDED_BACK_NOTICE, HAND_BACK, master, f"master {master} bound", now_ms)
+    def close(agent: AgentRecord) -> list[str]:
+        text = HAND_BACK.format(master=master, task=agent.task)
+        return _close(store, slug, agent, text, master, f"master {master} bound", now_ms)
+
+    return _end(slug, store, ledger, state, HANDED_BACK_NOTICE, close)
 
 
 def _stop(slug: str, store: RedisStore, ledger: Any, state: dict[str, Any], now_ms: int) -> list[str]:
-    return _end(slug, store, ledger, state, STOPPED_NOTICE, STOPPED, STOPPING, STOPPING, now_ms)
+    def close(agent: AgentRecord) -> list[str]:
+        return _close(store, slug, agent, STOPPED.format(task=agent.task), STOPPING, STOPPING, now_ms)
+
+    return _end(slug, store, ledger, state, STOPPED_NOTICE, close)
 
 
 def _end(
@@ -269,10 +278,7 @@ def _end(
     ledger: Any,
     state: dict[str, Any],
     notice: str,
-    text: str,
-    why: str,
-    ended: str,
-    now_ms: int,
+    close: Callable[[AgentRecord], list[str]],
 ) -> list[str]:
     """End the outage: tell the chat and the promoted engineer, and only then drop its state, so a pass stopped in
     between ends it again."""
@@ -280,7 +286,7 @@ def _end(
     if agent := _engineer(store, slug, state.get("promoted")):
         if refused := _untold(ledger, slug, notice):
             return refused
-        actions = _close(store, slug, agent, text.format(master=why, task=agent.task), why, ended, now_ms)
+        actions = close(agent)
     store.redis.delete(store.key(slug, KEY))
     return actions
 

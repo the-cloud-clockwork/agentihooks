@@ -220,7 +220,9 @@ def measurements(redis, slug: str) -> dict:
     }
 
 
-def _recount(slug, store, doc, agents, before, after, now_ms):
+def _recount(
+    slug: str, store: RedisStore, doc: dict[str, Any], agents: list[AgentRecord], before: int, after: int, now_ms: int
+) -> list[str]:
     seats, size = masters.MasterSeats(store.redis), len(working(agents))
     store.redis.hset(seats.key(slug), POST_OWED, after)
     seats.set_count(slug, after)
