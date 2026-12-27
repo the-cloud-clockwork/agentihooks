@@ -53,21 +53,26 @@ def targets(weights: Sequence[int], seats: int, wanting: Collection[int]) -> dic
 
 
 def interleave(
-    tasks: Iterable[dict[str, Any]], lane_of: Mapping[str, int], live: Mapping[int, int], weights: Sequence[int]
+    tasks: Iterable[dict[str, Any]],
+    lane_of: Mapping[str, int],
+    live: Mapping[int, int],
+    weights: Sequence[int],
+    back: Collection[str] = (),
 ) -> list[dict[str, Any]]:
     """The tasks with urgent ones first, then each next one from the lane furthest under its share of the seats.
 
     The seats are the live agents of the lanes with a task left and the tasks already placed in them, so a lane
     with none left lends its share to the others by their weights. Tasks of one single lane keep the order they
-    came in.
+    came in, and so does a follow up in ``back`` inside its lane, whatever its rank.
     """
     given = list(tasks)
     if len({lane_of[task["id"]] for task in given}) < 2:
         return given
-    placed = [task for task in given if task.get("rank") == URGENT]
+    placed = [task for task in given if task.get("rank") == URGENT and task["id"] not in back]
+    first = {task["id"] for task in placed}
     lanes: dict[int, deque[dict[str, Any]]] = {}
     for task in given:
-        if task.get("rank") != URGENT:
+        if task["id"] not in first:
             lanes.setdefault(lane_of[task["id"]], deque()).append(task)
     held = {lane: live.get(lane, 0) + sum(lane_of[task["id"]] == lane for task in placed) for lane in lanes}
     while lanes:
@@ -81,17 +86,20 @@ def interleave(
 
 
 class Split(NamedTuple):
-    """The lane each task works in, the live worker agents of each lane, the lane weights and the Doctor's fix phase."""
+    """The lane each task works in, the live worker agents of each lane, the lane weights, the Doctor's fix phase and
+    the follow ups no operator order, rank pin or backed focus lifts."""
 
     lanes: dict[str, int]
     live: Counter[int]
     weights: Sequence[int]
-    fix: str = ""
+    fix: str
+    back: Collection[str]
 
     def deal(self, tasks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
         """The tasks interleaved by the lane shares, a task of the fix phase kept at its place."""
         given = list(tasks)
-        moved = iter(interleave([t for t in given if not self._fixed(t)], self.lanes, self.live, self.weights))
+        free = [task for task in given if not self._fixed(task)]
+        moved = iter(interleave(free, self.lanes, self.live, self.weights, self.back))
         return [task if self._fixed(task) else next(moved) for task in given]
 
     def several(self, task_ids: Iterable[str]) -> bool:
@@ -102,10 +110,10 @@ class Split(NamedTuple):
         return bool(self.fix) and task.get("phase") == self.fix
 
 
-def split(doc: dict[str, Any], held: Iterable[str], weights: Sequence[int], fix: str = "") -> Split:
+def split(doc: dict[str, Any], held: Iterable[str], weights: Sequence[int], fix: str, back: Collection[str]) -> Split:
     """The split of the ledger ``doc`` while live worker agents hold the tasks ``held``, one entry an agent."""
     lanes = work_lanes(doc)
-    return Split(lanes, Counter(lanes[task_id] for task_id in held if task_id in lanes), weights, fix)
+    return Split(lanes, Counter(lanes[task_id] for task_id in held if task_id in lanes), weights, fix, back)
 
 
 def held_tasks(agents: Iterable["AgentRecord"]) -> tuple[str, ...]:
