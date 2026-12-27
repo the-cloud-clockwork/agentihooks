@@ -90,7 +90,7 @@ def revoked(now: float) -> list[str]:
     def told(text: str, *seconds: float) -> int:
         pane.text, before = text, pane.told
         for second in seconds:
-            login_screens.step(hosted, pane, now + second, lambda *item: True)
+            login_screens.step(hosted, pane, now + second, lambda slug, name, since, text: True)
         return pane.told - before
 
     _slot(ends, "refused-access")
