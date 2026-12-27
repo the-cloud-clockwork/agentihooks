@@ -3,7 +3,6 @@ import base64
 import os
 import re
 import secrets
-import time
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -13,7 +12,7 @@ import pytest
 from nats import errors as nats_errors
 
 from scripts import cli_delegates
-from scripts.events import nats, nats_replicas, state, state_copy
+from scripts.events import nats, state, state_copy
 from scripts.events.config import CREDENTIALS_ENV, BusConfig
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth
@@ -401,6 +400,14 @@ def test_a_login_refused_the_store_ends_the_copy_at_the_first_ask_with_the_named
     username, password = secrets.token_urlsafe(18), secrets.token_urlsafe(24)
     refused = {"publish": {"allow": [">"], "deny": ["$JS.API.STREAM.CREATE.>"]}}
     authorization = {"users": [{"user": username, "password": password, "permissions": refused}]}
+    opened: list[state_copy.NatsTarget] = []
+
+    class Opened(state_copy.NatsTarget):
+        def __init__(self, config: BusConfig) -> None:
+            super().__init__(config)
+            opened.append(self)
+
+    monkeypatch.setattr(state_copy, "NatsTarget", Opened)
     monkeypatch.setattr(store, "redis_client", lambda: redis)
     monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
     monkeypatch.delenv(CREDENTIALS_ENV, raising=False)
@@ -408,12 +415,11 @@ def test_a_login_refused_the_store_ends_the_copy_at_the_first_ask_with_the_named
     with nats_server.running(tmp_path / "refusing", authorization=authorization) as found:
         login = found.replace("://", f"://{username}:{password}@")
         monkeypatch.setenv("AGENTIHOOKS_BUS_URL", login)
-        started = time.monotonic()
 
         assert state_copy.main(["routing", "--apply"]) == 2
 
-        assert time.monotonic() - started < nats_replicas.HEARD_S
         assert _streams(login) == {}
+    assert [one.violations.subjects for one in opened] == [[ROUTING_CREATE.lower()]]
     captured = capsys.readouterr()
     assert captured.out == ""
     assert (
