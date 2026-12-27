@@ -1,6 +1,6 @@
 """Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
 helper start, a seated prompt, an accepted plan, a failed install, an Opus helper and twenty tool calls in all on Claude
-and Codex, in a new process whose home holds only a crowded MCP file."""
+and Codex, in a new process with the brain on, a repository to work in and a home that holds only a crowded MCP file."""
 
 import os
 import subprocess
@@ -26,6 +26,7 @@ REMOVED = (
     "LEDGER DECISION",
     "CI MANIFESTO",
     "RULES IMPORTANT!!",
+    "[Project memory:",
     RULE,
 )
 SESSION = """
@@ -81,7 +82,9 @@ def told(home: Path, target: str) -> str:
     rules = home / "project" / ".claude" / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (rules / "one.md").write_text(RULE, encoding="utf-8")
+    subprocess.run(["git", "init", "--quiet", str(home / "project")], check=True, timeout=SECONDS)
     env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "AGENTIHOOKS_TARGET": target}
+    env["BRAIN_ENABLED"] = "true"
     command = [sys.executable, "-c", SESSION, str(home / "project")]
     done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=SECONDS, check=True)
     return done.stdout
