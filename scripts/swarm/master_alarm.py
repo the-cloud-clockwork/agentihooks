@@ -2,6 +2,7 @@
 one notice to keep working without the master. A master that binds ends the outage."""
 
 import json
+from typing import Any
 
 from scripts.doctor.priming import TEMPLATE
 from scripts.inbox.seats import seat_address
@@ -14,6 +15,7 @@ DOCTOR = (
     "The master of swarm {slug} failed to start: {error}. Its live agents are told to keep working their own tasks "
     "without it. Find the cause and fix it in code."
 )
+REFUSED = "A master seat of swarm {slug} failed to start: {error}. Find the cause and fix it in code."
 NOTICE = (
     "The master of swarm {slug} is down: its launch failed with {error}. Keep working your own task through to "
     'merge, send each question to the front door inbox with agentihooks msg send master@{slug} "<text>", and do '
@@ -39,7 +41,10 @@ def failed(store, slug, text, at) -> None:
 
 def clear(store: RedisStore, slug: str) -> list[str]:
     state = read(store, slug)
-    told = [*state.get("told", []), *([seat_address(state["doctor"], MASTER)] if state.get("doctor") else [])]
+    told = list(state.get("told", []))
+    if state.get("doctor") and state.get("doctor_down", True):
+        told.append(seat_address(state["doctor"], MASTER))
+    told = list(dict.fromkeys(told))
     inbox = InboxStore(store.redis)
     for address in told:
         inbox.send(SENDER, address, BACK.format(slug=slug), fyi=True)
@@ -51,24 +56,48 @@ def drop(store: RedisStore, slug: str) -> None:
     store.redis.delete(store.key(slug, KEY))
 
 
-def run(slug, store, runtime, promoted) -> list[str]:
-    """promoted names the engineer restoring the master, whose promoted prompt replaces this notice."""
+def run(
+    slug: str,
+    store: RedisStore,
+    runtime: Any,
+    promoted: str,
+    doc: dict[str, Any] | None = None,
+    now_ms: int = 0,
+) -> list[str]:
+    from scripts.swarm import tick_master
+
     state = read(store, slug)
     if not state.get("error") or store.config(slug).state == "stopping":
         return []
+    bound = tick_master._bound(store, slug, runtime, doc or {}, now_ms)
     told, live = state.get("told", []), runtime.live_names()
     agents = sorted(
         a.name
         for a in store.agents(slug)
-        if a.lane != MASTER and a.state != "finished" and a.name in live and a.name not in told and a.name != promoted
+        if not bound
+        and a.lane != MASTER
+        and a.state != "finished"
+        and a.name in live
+        and a.name not in told
+        and a.name != promoted
     )
     doctor = "" if state.get("doctor") else _doctor(store, slug)
     if not (agents or doctor):
         return []
-    _save(store, slug, {**state, "doctor": state.get("doctor") or doctor, "told": sorted([*told, *agents])})
+    _save(
+        store,
+        slug,
+        {
+            **state,
+            "doctor": state.get("doctor") or doctor,
+            "doctor_down": state.get("doctor_down", not bound),
+            "told": sorted([*told, *agents]),
+        },
+    )
     inbox, actions = InboxStore(store.redis), []
     if doctor:
-        inbox.send(SENDER, seat_address(doctor, MASTER), DOCTOR.format(slug=slug, error=state["error"]))
+        diagnosis = REFUSED if bound else DOCTOR
+        inbox.send(SENDER, seat_address(doctor, MASTER), diagnosis.format(slug=slug, error=state["error"]))
         actions.append(f"told the Doctor {doctor} the master launch failed: {state['error']}")
     for name in agents:
         inbox.send(SENDER, name, NOTICE.format(slug=slug, error=state["error"], name=name))
