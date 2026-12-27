@@ -4,7 +4,6 @@ import pytest
 
 from hooks.context import swarm_wait_nudge as reminder
 
-FEATURE = "swarm-wait-reminder-real-commands"
 WORKER = {
     "AGENTIHOOKS_SWARM": "rig",
     "AGENTIHOOKS_SWARM_TASK": "t7",
@@ -12,7 +11,7 @@ WORKER = {
 }
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("swarm-wait-reminder-real-commands")
 @pytest.mark.parametrize(
     "command",
     [
