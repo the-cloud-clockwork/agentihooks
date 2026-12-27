@@ -704,6 +704,13 @@ def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
     return reads, asks
 
 
+def _walks_internal(node: ast.Call, called: str, imported: dict[str, str]) -> bool:
+    if called not in {"getmembers", "getmembers_static", "getattr_static", "vars", "dir"} or not node.args:
+        return False
+    held = _base(node.args[0], imported)
+    return UNKNOWN in held or held.startswith(".") or held.split(".")[0] in TREES
+
+
 @cache
 def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset[str], bool]:
     tree = _method_tree(text)
@@ -731,10 +738,8 @@ def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset
                     asks.update(BEHIND_DOT.findall(argument.value))
         handles |= called in {"raises", "suppress"}
         shape |= called in {"signature", "getfullargspec", "getargspec"}
-        if called in {"getmembers", "getmembers_static", "getattr_static", "vars", "dir"} and node.args:
-            held = _base(node.args[0], imported)
-            if UNKNOWN in held or held.startswith(".") or held.split(".")[0] in TREES:
-                asks.add("*")
+        if _walks_internal(node, called, imported):
+            asks.add("*")
         named, observed = _attribute_names(node, called)
         reads.update(named)
         asks.update(observed)
