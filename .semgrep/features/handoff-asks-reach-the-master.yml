@@ -1,0 +1,27 @@
+rules:
+  - id: feature-handoff-asks-reach-the-master
+    languages: [python]
+    severity: ERROR
+    message: An ask of the swarm that tells a master to write its handoff, before it is retired, before its seat goes as the swarm shrinks or before the workstation shuts down, is sent through an inbox store built there with keep_seat=True. Any other store gives every master seat item of the swarm to the live slave beside the master, so the master never reads the ask and leaves no handoff.
+    patterns:
+      - pattern-either:
+          - pattern-inside: |
+              def hold(...):
+                ...
+          - pattern-inside: |
+              def prepare(...):
+                ...
+          - pattern-inside: |
+              def _ask(...):
+                ...
+      - pattern: $INBOX.send(...)
+      - pattern-not: InboxStore(..., keep_seat=True, ...).send(...)
+      - pattern-not-inside: |
+          $INBOX = InboxStore(..., keep_seat=True, ...)
+          ...
+    paths:
+      include:
+        - /scripts/swarm/master_retire.py
+        - /scripts/swarm/reboot.py
+        - /scripts/swarm_v2/master_scale.py
+        - handoff-asks-reach-the-master.test.py

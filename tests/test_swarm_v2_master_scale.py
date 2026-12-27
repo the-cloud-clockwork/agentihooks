@@ -545,6 +545,24 @@ def test_the_shrink_state_lives_in_this_swarms_masters_hash_and_the_ask_names_th
     assert set(json.loads(store.redis.hget(key, master_scale.RETIRING))) == {SECOND, THIRD, FOURTH}
 
 
+@pytest.mark.feature("handoff-asks-reach-the-master")
+def test_a_shrink_asks_a_master_with_a_live_slave_at_its_own_seat(swarm: Any) -> None:
+    store, runtime = swarm
+    grown(swarm)
+    staffed(store, 5)
+    beside = slave_seats.slave_seat_address(SLUG, FOURTH)
+    store.put_agent(SLUG, AgentRecord(f"{SLUG}-slave-4", SLAVE, beside.partition("@")[0], seat=beside))
+    store.seats.occupy(beside, f"{SLUG}-slave-4", 1)
+    assert slave_seats.reroute_item(store.redis, master_scale.SENDER, FOURTH) == beside
+    assert run(store, runtime, NOW + MINUTE) == []
+
+    run(store, runtime, NOW + MINUTE + HOLD)
+
+    inbox = InboxStore(store.redis)
+    asks = {address: [item.sender for item in inbox.pending_items(address)] for address in (FOURTH, beside)}
+    assert asks == {FOURTH: [master_scale.SENDER], beside: []}
+
+
 def test_a_retired_seat_forwards_its_handoff_and_moves_and_withdraws_items_as_the_swarm(swarm):
     store, runtime = swarm
     inbox = InboxStore(store.redis)

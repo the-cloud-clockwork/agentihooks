@@ -77,7 +77,7 @@ def test_a_mismatched_live_master_hands_off_before_it_is_retired(swarm):
     assert master_retire.reason(store, "sw", master.name) == ""
 
 
-@pytest.mark.feature("master-retire-ask-reaches-the-master")
+@pytest.mark.feature("handoff-asks-reach-the-master")
 def test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat(
     swarm: tuple[RedisStore, FakeRuntime, FakeLedger, AgentRecord],
 ) -> None:
@@ -95,7 +95,7 @@ def test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat(
     assert held == {seat: ["pending"], beside: []}
 
 
-@pytest.mark.feature("master-retire-ask-reaches-the-master")
+@pytest.mark.feature("handoff-asks-reach-the-master")
 def test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_store_gives_the_seat_away(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

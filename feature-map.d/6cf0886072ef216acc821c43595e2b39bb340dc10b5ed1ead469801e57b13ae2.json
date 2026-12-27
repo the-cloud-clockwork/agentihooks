@@ -1,0 +1,19 @@
+{
+  "id": "handoff-asks-reach-the-master",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
+  "behaviour": "An ask of the swarm that tells a master to write its handoff lies pending at that master's own seat, also while a live slave sits beside it. Every other item of the swarm for a master seat goes to that slave; these name one session, and only that session can write its handoff. Three asks hold it: the one before the tick retires a master, which the paths of a record that no longer matches its session, as after its login moved to the account of its slot, a failed launch check, an idle master, a stalled master and a stopping swarm all send through one seam; the one to an extra master whose seat retires as the swarm shrinks; and the one to each local master before a planned shutdown of the workstation.",
+  "seam": "scripts.swarm.master_retire.hold, scripts.swarm_v2.master_scale.run, scripts.swarm.reboot.prepare; the play scripts.feature_checks.retire_ask_seat",
+  "semgrep_rule": "feature-handoff-asks-reach-the-master",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.retire_ask_seat"
+  ],
+  "tests": [
+    "tests/swarm/test_master_retire.py::test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat",
+    "tests/swarm/test_master_retire.py::test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_store_gives_the_seat_away",
+    "tests/swarm/test_reboot.py::test_shutdown_asks_a_master_with_a_live_slave_at_its_own_seat",
+    "tests/test_swarm_v2_master_scale.py::test_a_shrink_asks_a_master_with_a_live_slave_at_its_own_seat"
+  ]
+}

@@ -10,10 +10,12 @@ import pytest
 
 from hooks.context import context_recycle
 from scripts.handoff import transfers
+from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.swarm import commands, master_lock, reboot, resume, snapshot
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import MASTER, AgentRecord
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord
+from scripts.swarm_v2 import slave_seats
 from tests.swarm.test_dead_resume import ResumingRuntime, seeded
 from tests.swarm.test_tick import tasks
 
@@ -121,6 +123,25 @@ def test_shutdown_records_every_local_agent_and_asks_the_master_for_its_handoff(
     (hive_master,) = [name for name, a in _hive(store).items() if a.lane == MASTER]
     assert InboxStore(store.redis).inbox(hive_master) == []
     assert str(reboot.handoff_path("sw")).endswith("/sw/master-shutdown-handoff.md")
+
+
+@pytest.mark.feature("handoff-asks-reach-the-master")
+def test_shutdown_asks_a_master_with_a_live_slave_at_its_own_seat(
+    store: RedisStore, swarm: tuple[FakeLedger, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _taken(monkeypatch, [])
+    master = next(a for a in _local(store).values() if a.lane == MASTER)
+    beside = slave_seats.slave_seat_address("sw", master.seat)
+    slave = AgentRecord(store.next_name("sw", SLAVE), SLAVE, SLAVE, pane_id="w1:s1", seat=beside, harness="claude")
+    store.put_agent("sw", replace(slave, state="working"))
+    store.seats.occupy(beside, slave.name, 150)
+    assert slave_seats.reroute_item(store.redis, exits.BY, master.seat) == beside
+
+    reboot.prepare(store, "sw", 500)
+
+    inbox = InboxStore(store.redis)
+    asks = {address: [item.text for item in inbox.inbox(address)] for address in (master.seat, beside)}
+    assert asks == {master.seat: [reboot.ASK.format(path=reboot.handoff_path("sw"))], beside: []}
 
 
 def test_shutdown_leaves_a_finished_agent_out_of_the_record_and_unasked(store, swarm, monkeypatch):
