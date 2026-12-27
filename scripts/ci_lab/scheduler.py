@@ -911,7 +911,7 @@ class Scheduler:
         push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
         of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
         budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
-        grades holding it, and last look at the next old grades until each was looked at once, then at the live ones in rounds."""
+        grades holding it, and last look at the next old grades, then at the live ones in rounds."""
         self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget

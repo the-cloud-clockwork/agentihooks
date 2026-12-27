@@ -6,7 +6,8 @@ through: it retires the promotion work of pushes that named no branch, then the 
 wants. A part looks at `PER_PASS` grades, or at the share that ends the sweep in `PASSES` passes when that is more.
 
 A push of an agent is a head with no branch, so a newer push of its branch supersedes nothing: the rounds retire it. A
-round lists the wanted heads beside the pass and retires `ROUND_PER_PASS` dead grades a pass.
+round lists the wanted heads beside the pass and retires `ROUND_PER_PASS` dead grades a pass, or the share that ends it
+in `ROUND_PASSES` passes when that is more.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ PER_PASS = 8
 PASSES = 10
 ROUND_MS = 180_000
 ROUND_PER_PASS = 2
+ROUND_PASSES = 3
 
 Origins = Mapping[str, Mapping[str, Any]]
 Listing = tuple[dict[str, frozenset[str]], list[str]]
@@ -61,6 +63,7 @@ class Sweep:
         self.looked: dict[str, Mapping[str, Any]] = {}
         self.heads: Mapping[str, frozenset[str]] = {}
         self.listing: Future[Listing] | None = None
+        self.share = 0
 
     @pass_times.step("sweep")
     def begin(self, live: Callable[[], set[str]]) -> None:
@@ -175,8 +178,8 @@ class Sweep:
 
     def _round(self, now_ms: int) -> list[str]:
         """Begin the next round when it is due, a listing beside the pass of the wanted heads of the grades live now, or
-        go on with the one under way: once its listing ended, retire its dead grades, `ROUND_PER_PASS` a pass, until the
-        next round is due. Only the grades named before the listing are judged by it, so a head that came later stays.
+        go on with the one under way: once its listing ended, retire its dead grades in parts until the next round is
+        due. Only the grades named before the listing are judged by it, so a head that came later stays.
         A store error leaves the part to the next pass."""
         if self.due_ms is None:
             self.due_ms = now_ms + ROUND_MS
@@ -184,7 +187,7 @@ class Sweep:
             if not self.listing.done():
                 return []
             listing, asked = self.listing, self.looked
-            self.listing, self.looked = None, {}
+            self.listing, self.looked, self.share = None, {}, 0
             self.heads, failed = listing.result()
             self.looked = asked
             return [*failed, *self._round_part()]
@@ -201,7 +204,9 @@ class Sweep:
         """Look at the grades of the round still live, all but the dead ones past the share of a pass, which wait."""
         origins = self.ports.origins()
         looked = {run: origin for run, origin in self.looked.items() if run in origins}
-        later = set(sorted(stale_heads.stale(looked, self.heads))[ROUND_PER_PASS:])
+        dead = sorted(stale_heads.stale(looked, self.heads))
+        self.share = self.share or max(ROUND_PER_PASS, math.ceil(len(dead) / ROUND_PASSES))
+        later = set(dead[self.share :])
         actions = self._end(origins, {run: looked[run] for run in looked if run not in later}, self.heads)
         self.looked = {run: looked[run] for run in later}
         return actions

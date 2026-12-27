@@ -3216,7 +3216,8 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   is through, a round begins every three minutes (`ROUND_MS`): it names the live pull request class
   grades with no grade ref and lists the wanted heads of each of their repositories once, on a
   thread beside the pass. The first pass after that listing ended, and those that follow, retire the grades whose
-  head it does not name, two a pass (`ROUND_PER_PASS`), with the same lines as above, until the next
+  head it does not name, two a pass (`ROUND_PER_PASS`) or a third of them when that is more, with the
+  same lines as above, until the next
   round lists again. A grade that came after the listing began is not judged by it, a running unit
   ends, and a listing that fails retires nothing and is asked again in the next round. Dev pushes, gate
   heads, hotfixes and merge groups are never looked at.
