@@ -3,6 +3,7 @@ the times and his last word kept in the master's seat folder, because a quick sw
 
 import os
 import time
+from functools import partial
 from pathlib import Path
 
 from scripts.quick import paths, registry
@@ -54,8 +55,7 @@ def held(folder: Path) -> bool:
     seat = swarm.seat(MASTER) if swarm else None
     standing = seat is not None and unsent.stands(seat.pane_id, os.environ, "")
     sent = (_at(folder, TYPED) or 0) > (_at(folder, UNSENT) or 0)
-    if unsent.restarts(standing, sent, _file(folder, STOOD)):
-        keep(folder, UNSENT)
+    unsent.restart(standing, sent, _file(folder, STOOD), partial(keep, folder, UNSENT))
     if _now_ms() < operator_grace.unsent_until(_at(folder, UNSENT)):
         return True
     typed = _at(folder, TYPED)

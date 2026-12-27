@@ -144,8 +144,8 @@ def _look(slug: str, name: str) -> None:
     environ = {**os.environ, **({"HERDR_SOCKET_PATH": socket} if socket else {})}
     standing = unsent.stands(pane, environ, slug)
     sent = (last(slug, name) or 0) > (_read(_file(slug, name, UNSENT)) or 0)
-    if unsent.restarts(standing, sent, _file(slug, name, STOOD)):
-        _write(_file(slug, name, UNSENT), time.time_ns() // 1_000_000)
+    kept = partial(_write, _file(slug, name, UNSENT), time.time_ns() // 1_000_000)
+    unsent.restart(standing, sent, _file(slug, name, STOOD), kept)
 
 
 def last_unsent(slug: str, name: str) -> int | None:
