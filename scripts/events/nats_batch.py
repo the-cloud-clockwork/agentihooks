@@ -115,14 +115,14 @@ async def last_per_subject(
     Any server that holds the stream may serve a consumer, one that is behind the leader too. The read goes on until
     that server holds what the leader held when the read began, and fails when it stays behind.
 
-    A subject that is written again before it was sent may be left out. When a write during the read shows, the
-    subjects still missing are read from the leader, one request each, also named ones that never held a message. For
-    a wildcard the leader is first asked for the names under it, one request for each 100,000 of them: 26 ms for
-    50,890 names of which the listing itself took 902 ms.
+    A subject that is written again before it was sent may be left out. When a write during the read shows, or fewer
+    messages came than the server counted, the subjects still missing are read from the leader, one request each, also
+    named ones that never held a message. For a wildcard the leader is first asked for the names under it, one request
+    for each 100,000 of them: 26 ms for 50,890 names of which the listing itself took 902 ms.
 
     The server closes a connection for which more than 64 MiB wait. With paced it sends only what the reader confirms,
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
-    time. A message that ends its life after the server counted it is never sent; a paced read then ends without it.
+    time. A message that ends its life after the server counted it is never sent; the read then ends without it.
     """
     wanted = list(dict.fromkeys(subjects))
     if not wanted:
@@ -135,11 +135,11 @@ async def _spread(
     js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
 ) -> dict[str, Last]:
     shared = _shared(wanted) if len(wanted) > WIDE else ""
-    found, written = await _last(js, stream, [f"{shared}.>"] if shared else wanted, headers_only, paced)
+    found, lacking = await _last(js, stream, [f"{shared}.>"] if shared else wanted, headers_only, paced)
     if shared:
         held = set(wanted)
         found = {subject: last for subject, last in found.items() if subject in held}
-    if written:
+    if lacking:
         names: dict[str, None] = {}
         for one in wanted:
             wild = {"*", ">"} & set(one.split("."))
@@ -273,11 +273,15 @@ async def subjects_under(js: JetStreamContext, stream: str, wildcard: str) -> li
 async def _last(
     js: JetStreamContext, stream: str, wanted: list[str], headers_only: bool, paced: bool
 ) -> tuple[dict[str, Last], bool]:
-    """The last message of each subject, and whether one came that was stored after the read began. Such a message
-    takes a place in the server's count, so one that was written again before it was sent may be left out."""
+    """The last message of each subject, and whether a held one may be left out. That is so when one came that was
+    stored after the read began, which takes a place in the server's count, and when fewer came than were counted: the
+    others ended their life or were written again before they were sent.
+
+    A heartbeat ends the read only once it is past all the leader held when the read began. The server also pauses at
+    a counted message that is gone, and its heartbeat then names that place with others still to be sent."""
     nc = js._nc  # pyright: ignore[reportPrivateUsage]
     found: dict[str, Last] = {}
-    written = False
+    lacking = False
     held, leader = await newest(js, stream)
     for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
         sub, info = await _consumer(js, stream, group, headers_only, paced)
@@ -287,14 +291,15 @@ async def _last(
         try:
             while number < counted or after < needed:
                 number += 1
-                if (msg := await _numbered(js, sub, number, max(after, needed - 1))) is None:
+                if (msg := await _numbered(js, sub, number, held - 1)) is None:
+                    lacking = lacking or number <= counted
                     break
                 last = _read(msg)
-                written = written or last.seq > held or msg.subject in found
+                lacking = lacking or last.seq > held or msg.subject in found
                 found[msg.subject], after = last, last.seq
         finally:
             await _end(js, stream, sub, info)
-    return found, written
+    return found, lacking
 
 
 async def headers_up_to(js: JetStreamContext, stream: str, subjects: list[str], mark: str) -> dict[str, Last]:
