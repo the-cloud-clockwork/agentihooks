@@ -707,9 +707,11 @@ class Records:
             await nats_replicas.ready(self._bus._js, self._stream)
             self._ready_for_writes = True
         stored = await self._batch(messages, name)
-        if len(messages) > 1 and (stored.get("error") or {}).get("err_code") == INCOMPLETE:
+        error: Any = stored.get("error")
+        if error and len(messages) > 1 and error.get("err_code") == INCOMPLETE:
             stored = await self._batch(messages, name, started=True)
-        if error := stored.get("error"):
+            error = stored.get("error")
+        if error:
             raise APIError.from_error(error)
         self._wrote(stored)
         return stored.get("seq")
@@ -726,8 +728,8 @@ class Records:
                 continue
             with store_calls.part("commit" if number == len(messages) else "first answer"):
                 answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
-            stored = json.loads(answer.data) if answer.data else {}
-            if stored.get("error"):
+            stored |= json.loads(answer.data or b"{}")
+            if "error" in stored:
                 break
         return stored
 
