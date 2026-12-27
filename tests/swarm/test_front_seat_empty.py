@@ -143,6 +143,24 @@ def test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch(
 
 
 @pytest.mark.feature("front-seat-empty-passes-duties")
+def test_a_failed_launch_revokes_the_still_valid_cached_front_lease(play: Round) -> None:
+    from scripts.swarm_v2 import lease_file
+
+    leaves(play, play.front)
+    launched = succeeds(play, play.front, "starting")
+    play.on["root"].append(launched)
+    play.fail_over()
+    play.after(master_start.DEADLINE_MS)
+    play.store.redis.delete(idle.key("sw", "heartbeat", launched.name))
+    cached = lease_file.read("sw")
+    assert cached is not None and cached.acting == FRONT and lease_file.holds(cached)
+    play.fail_over()
+    assert play.acting() == SECOND
+    assert not stand_in.may_act_here("sw").may
+    assert lease_file.read("sw") == cached
+
+
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_the_fresh_check_detects_an_empty_front_that_never_passes_duties(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import front_seat_empty_passes_duties
 
