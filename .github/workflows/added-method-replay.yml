@@ -1,6 +1,10 @@
 name: Added method historical replay
 on:
   workflow_dispatch:
+    inputs:
+      audit:
+        type: boolean
+        default: false
   push:
     branches: [ci-323133-17265]
     paths: [.github/workflows/added-method-replay.yml]
@@ -25,7 +29,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PYTHONPATH: .
-        run: /opt/agentihooks-venv/bin/python tests/measure_added_methods.py
+        run: /opt/agentihooks-venv/bin/python tests/measure_added_methods.py ${{ inputs.audit && 'audit' || '' }}
       - name: Print scoped type diagnostics
         if: always()
         env:
