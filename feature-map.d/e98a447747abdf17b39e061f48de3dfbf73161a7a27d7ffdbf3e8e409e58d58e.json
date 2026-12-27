@@ -2,7 +2,7 @@
   "id": "lab-retired-grade-ends-its-checks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-retired-grade-checks-end",
-  "behaviour": "A CI lab grade that is retired ends each GitHub check run it opened and that is still open as cancelled, with a text that names the reason, before its record is deleted: a closed pull request, an ejected merge group, a merged grade a newer dev grade replaced, a pull request head nothing wants at the first pass of a scheduler and a push that named no branch. A completed check run keeps its verdict, a check another live grade of the head feeds is not touched, and a refused post is tried once, named in the actions and never stops the retirement.",
+  "behaviour": "A CI lab grade that is retired ends each GitHub check run it opened and that is still open as cancelled, with a text that names the reason, before its record is deleted: a closed pull request, an ejected merge group, a merged grade a newer dev grade replaced, a pull request head nothing wants at the first pass of a scheduler and a push that named no branch. A completed check run keeps its verdict, a check another live grade of the head feeds is not touched, the first check is ended alone and the later ones together, four at a time, and a refused post is tried once, named in the actions and never stops the retirement.",
   "seam": "scripts.ci_lab.retired_checks.cancel through Scheduler.tick over its fakes: the posted check runs, the requests to GitHub, the actions and the live grades",
   "tests": [
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_closed_pull_request_cancels_the_open_checks_of_its_grade_and_keeps_the_completed_one",
@@ -15,6 +15,8 @@
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_refused_cancel_is_named_and_the_grade_is_still_retired",
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_scheduler_started_again_cancels_the_check_runs_it_finds_by_their_ids",
     "tests/ci_lab/test_scheduler_retired_checks.py::test_a_live_run_whose_document_is_gone_posts_nothing",
+    "tests/ci_lab/test_scheduler_retired_checks.py::test_the_later_checks_of_a_retired_grade_close_together_four_at_a_time",
+    "tests/ci_lab/test_scheduler_retired_checks.py::test_a_refused_later_close_is_named_and_its_siblings_still_close",
     "tests/swarm/test_lab_queue_check.py::test_the_retired_grade_check_fails_once_its_checks_stay_open"
   ]
 }
