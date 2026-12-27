@@ -240,6 +240,20 @@ def test_with_no_other_master_the_front_door_is_replaced_as_before(play: Round) 
 
 
 @pytest.mark.feature("stand-in-takeover")
+def test_a_home_hive_back_before_the_next_front_door_is_seated_gives_the_replaced_one_nothing(play: Round) -> None:
+    play.store.put_agent("sw", replace(play.second, state="finished"))
+    gone(play)
+    assert play.fail_over() == [f"moved master {play.front.name} off lost hive root"]
+    assert stand_in.leased_by(play.store.redis, "sw") == ""
+    play.beating.add("root")
+    play.after(SECOND_MS)
+    assert "End this session now" in seat_fence.refusal(play.store.redis, play.front.name, "sw")
+    assert play.front.execution_id in play.store.redis.hkeys(master_move.fenced("root"))
+    assert stand_in.leased_by(play.store.redis, "sw") == ""
+    assert not stand_in.may_act_here("sw").may
+
+
+@pytest.mark.feature("stand-in-takeover")
 def test_a_master_two_that_is_starting_is_waited_for(play: Round) -> None:
     starting = replace(play.second, state="starting", launched_at=play.now.ms + 200 * SECOND_MS)
     gone(play)
