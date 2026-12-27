@@ -22,6 +22,7 @@ def _swept(gone: int) -> tuple[int, list[str]]:
     def tasks() -> dict[str, dict[str, str]]:
         return {name: {"claimed_by": name, "state": "done"} for name in seats}
 
+    sweeps: Any = exits
     inbox: Any = MagicMock()
     inbox.worlds.return_value = [inbox]
     inbox.reopened_exits.return_value = set[str]()
@@ -35,7 +36,7 @@ def _swept(gone: int) -> tuple[int, list[str]]:
     store.seats.swept_seats.return_value = set[str]()
     with patch.object(naming, "NameRegistry") as names:
         names.return_value.entry.return_value = {"type": "engineer"}
-        exits.sweep(inbox, "probe", store, tasks)
+        sweeps.sweep(inbox, "probe", store, tasks)
     read = inbox.open_items_of.call_count + inbox.open_items.call_count
     return read, [call.args[0] for call in inbox.withdraw.call_args_list]
 
