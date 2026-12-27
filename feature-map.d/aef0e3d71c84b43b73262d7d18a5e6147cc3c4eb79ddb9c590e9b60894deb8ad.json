@@ -5,6 +5,8 @@
   "behaviour": "The wait reminder judges commands that run while ignoring quoted wait text and preserving direct, remote and substituted waits.",
   "seam": "hooks.context.swarm_wait_nudge.nudge",
   "tests": [
-    "tests/context/test_wait_reminder_commands.py::test_executed_waits_keep_the_reminder"
+    "tests/context/test_wait_reminder_commands.py::test_executed_waits_keep_the_reminder",
+    "tests/context/test_wait_reminder_commands.py::test_quoted_wait_text_keeps_the_reminder_quiet",
+    "tests/context/test_wait_reminder_commands.py::test_fresh_check_observes_quoted_and_executed_waits"
   ]
 }
