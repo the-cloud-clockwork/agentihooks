@@ -344,6 +344,50 @@ def _tick(warm: Run, rebuilt: Run, at: int) -> list[str]:
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_warm_scheduler_comparison_ignores_every_measured_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warm, rebuilt = _pair(tmp_path, {})
+    actions = ["attempted 2 check closes of grade-a", "attempted 1 check closes of grade-b"]
+
+    def tick(run: Run, at: int) -> list[str]:
+        seconds = "0.001" if run is warm else "12.345"
+        return [f"{action} in {seconds} s" for action in actions]
+
+    monkeypatch.setattr(Run, "tick", tick)
+    assert _tick(warm, rebuilt, 1000) == actions
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+@pytest.mark.parametrize(
+    "changed",
+    [
+        [],
+        ["attempted 2 check closes of grade-a"] * 2,
+        ["attempted 3 check closes of grade-a"],
+        ["attempted 2 check closes of grade-b"],
+        ["posted 2 check closes of grade-a"],
+        ["attempted 1 check closes of grade-b", "attempted 2 check closes of grade-a"],
+    ],
+    ids=["missing", "doubled", "count", "grade", "action", "order"],
+)
+def test_a_warm_scheduler_comparison_rejects_different_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: list[str]
+) -> None:
+    warm, rebuilt = _pair(tmp_path, {})
+    actions = ["attempted 2 check closes of grade-a"]
+    if len(changed) == 2 and changed[0] != changed[1]:
+        actions.append("attempted 1 check closes of grade-b")
+
+    def tick(run: Run, at: int) -> list[str]:
+        return [f"{action} in 0.001 s" for action in (actions if run is warm else changed)]
+
+    monkeypatch.setattr(Run, "tick", tick)
+    with pytest.raises(AssertionError):
+        _tick(warm, rebuilt, 1000)
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
 def test_a_warm_scheduler_grades_every_pass_like_one_rebuilt_from_redis(tmp_path: Path) -> None:
     first, second, third, fourth, fifth = (unit(number) for number in range(1, 6))
     plans = {HEAD_A: plan({"lint": (first, second, third)}), HEAD_B: plan({"lint": (fourth, fifth)})}
@@ -387,7 +431,10 @@ def test_a_warm_scheduler_grades_every_pass_like_one_rebuilt_from_redis(tmp_path
 def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(scheduler, "time", SimpleNamespace(**{**vars(scheduler.time), "monotonic": lambda: 0.0}))
+    readings = iter(float(number * number) for number in range(1000))
+    monkeypatch.setattr(
+        scheduler, "time", SimpleNamespace(**{**vars(scheduler.time), "monotonic": lambda: next(readings)})
+    )
     first, second, third, fourth = (unit(number) for number in range(1, 5))
     plans = {
         HEAD_A: plan({"lint": (first, second)}),
@@ -416,6 +463,25 @@ def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redi
     assert warm.grade(HEAD_A).superseded
     _tick(warm, rebuilt, 1200 + HOLD_MS)
     _tick(warm, rebuilt, 1300 + HOLD_MS)
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_warm_scheduler_comparison_rejects_a_missing_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Run.tick
+    removed: list[str] = []
+
+    def tick(run: Run, at: int) -> list[str]:
+        actions = original(run, at)
+        for index, action in enumerate(actions):
+            if action.startswith("attempted ") and " check closes of " in action and not removed:
+                removed.append(actions.pop(index))
+                break
+        return actions
+
+    monkeypatch.setattr(Run, "tick", tick)
+    with pytest.raises(AssertionError):
+        test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(tmp_path, monkeypatch)
+    assert len(removed) == 1
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
