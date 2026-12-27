@@ -170,6 +170,7 @@ def test_only_a_closing_fix_is_asked_about(service: Service) -> None:
 def test_a_close_lists_the_registered_checks_for_no_task(monkeypatch: pytest.MonkeyPatch) -> None:
     listed: list[object] = []
     monkeypatch.setattr(register, "iter_modules", lambda path: listed.append(path) or ())
+    monkeypatch.setattr(fresh_proof, "CHECKS", register.Register())
     closing = [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}]
 
     for task in ({"id": "t1"}, fix(fresh_check="fresh-receipt-rule")):

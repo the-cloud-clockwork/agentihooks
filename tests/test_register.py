@@ -46,11 +46,10 @@ def test_a_check_set_for_a_name_is_the_one_found() -> None:
 
 @pytest.fixture
 def listings(monkeypatch: pytest.MonkeyPatch) -> list[object]:
-    """The folders the register listed."""
     found: list[object] = []
     listed = register.iter_modules
 
-    def listing(path: object) -> object:
+    def listing(path: list[str]) -> object:
         found.append(path)
         return listed(path)
 
