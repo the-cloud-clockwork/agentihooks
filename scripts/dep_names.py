@@ -624,7 +624,7 @@ def _attribute_names(node: ast.Call, called: str) -> tuple[set[str], set[str]]:
         return {"*"}, {"*"}
     argument = node.args[index]
     named = words(argument.value) if isinstance(argument, ast.Constant) and isinstance(argument.value, str) else {"*"}
-    observed = called not in {"getattr", "getattr_static"} or len(node.args) >= 3 or node.keywords or "*" in named
+    observed = called not in {"getattr", "getattr_static"} or len(node.args) >= 3 or node.keywords
     return set(named), set(named) if observed else set()
 
 
@@ -686,9 +686,8 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
 
 
 def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
-    called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
     reads = {node.attr for node in nodes if isinstance(node, ast.Attribute)}
-    asks = {node.attr for node in nodes if isinstance(node, ast.Attribute) and id(node) not in called}
+    asks: set[str] = set()
     return reads, asks
 
 
@@ -1319,11 +1318,17 @@ class Names:
                     and not any(WALKS.search(part) or BUILT.search(part) for part in found.texts)
                 ):
                     continue
+                if aliases.isdisjoint(found.words) and not any(
+                    self.tells(module, part, self.gained) for part in found.texts
+                ):
+                    continue
                 unit = f"{path}::{name}"
                 if any(self.observes(module, part, self.gained, text) for part in found.texts):
                     self.inspections.add(unit)
                 if any(self.accesses(part, self.gained, text) for part in found.texts):
                     self.lookups.add(unit)
+                if unit in self.loading and (unit in self.lookups or unit in self.inspections):
+                    self.used(path, [], {name})
 
     @staticmethod
     def accesses(text: str, methods: set[str], source: str = "") -> bool:
@@ -1397,16 +1402,14 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         return reached in names.lookups, reached in names.inspections, caught
 
     indexed = [flags(unit) for unit in manifest["units"]]
-    loading = [flags(unit) for unit in manifest.get("loading", manifest["units"])]
-    common = tuple(any(found[index] for found in loading) for index in range(3))
     affected: set[str] = set()
     for test, found in manifest["tests"].items():
         path, _, name = test.split("|", 1)[0].partition("::")
         own = flags(f"{path}::{name.split('[', 1)[0].replace('::', '.')}")
         ran = [indexed[int(index)] for index in found["units"]]
-        lookup = common[0] or own[0] or any(value[0] for value in ran)
-        inspection = common[1] or own[1] or any(value[1] for value in ran)
-        caught = common[2] or own[2] or any(value[2] for value in ran)
+        lookup = own[0] or any(value[0] for value in ran)
+        inspection = own[1] or any(value[1] for value in ran)
+        caught = own[2] or any(value[2] for value in ran)
         if inspection or lookup and caught:
             affected.add(test)
     return affected

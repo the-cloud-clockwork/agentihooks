@@ -56,6 +56,7 @@
     "tests/test_dep_names_added.py::test_aliased_error_context_in_an_executed_helper_keeps_the_lookup",
     "tests/test_dep_names_added.py::test_a_property_replaced_by_a_method_keeps_descriptor_observers",
     "tests/test_dep_names_added.py::test_a_recorded_file_that_no_longer_parses_keeps_every_test",
-    "tests/test_dep_names_added.py::test_a_shadowed_unrelated_error_name_keeps_the_lookup"
+    "tests/test_dep_names_added.py::test_a_shadowed_unrelated_error_name_keeps_the_lookup",
+    "tests/test_dep_names_added.py::test_a_loading_inspector_does_not_stand_for_every_test"
   ]
 }

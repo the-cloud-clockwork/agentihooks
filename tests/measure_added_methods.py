@@ -33,7 +33,7 @@ def _explanations(
         return any(dep_names.method_facts(text, tree[path])[2] for text in texts)
 
     units = manifest["units"]
-    common = set(manifest.get("loading", units))
+    common: set[str] = set()
     common_handlers = sorted(unit for unit in common if handler(unit))
     common_inspections = sorted(common & names.inspections)
     common_lookups = sorted(common & names.lookups)

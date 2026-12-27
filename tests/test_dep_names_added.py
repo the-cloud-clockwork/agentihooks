@@ -132,3 +132,20 @@ def test_a_recorded_file_that_no_longer_parses_keeps_every_test() -> None:
 def test_a_shadowed_unrelated_error_name_keeps_the_lookup() -> None:
     caught = "ValueError = AttributeError\ndef caller(call):\n    try:\n        return call()\n    except ValueError:\n        return None\n"
     assert _readers("return box.key()", caught) == {"tests/test_client.py::test_one|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_loading_inspector_does_not_stand_for_every_test() -> None:
+    old = "class Box:\n    value = 1\n"
+    new = old + "    def key(self):\n        return 1\n"
+    tree = {
+        "scripts/box.py": new,
+        "scripts/inspect_it.py": "def inspect_it(value):\n    return vars(value)\n",
+        "tests/test_client.py": "def test_one():\n    pass\n",
+    }
+    manifest: dict[str, Any] = {
+        "units": ["scripts/inspect_it.py::inspect_it"],
+        "loading": ["scripts/inspect_it.py::inspect_it"],
+        "tests": {"tests/test_client.py::test_one|run": {"units": []}},
+    }
+    assert dep_names.readers(manifest, [("scripts/box.py", old, new)], tree) == set()
