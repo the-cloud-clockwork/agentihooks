@@ -13,6 +13,7 @@ from functools import partial
 from threading import Event, Lock, Thread
 from typing import Any
 from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 from scripts.swarm import tick_report, timing
 from scripts.tick import pool, registry
@@ -53,6 +54,7 @@ CUT_EVENT = "swarm_tick_step_cut"
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
+_RUNS: WeakKeyDictionary[Thread, "_Run"] = WeakKeyDictionary()
 _RUNNING_LOCK = Lock()
 
 
@@ -106,9 +108,10 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     """Run one step under a copied context and its own deadline, waiting at most its budget for it to end.
 
     A step still running at its budget is recorded late and left running in its daemon thread; its result is dropped.
-    While that earlier run is alive, a new run of the same step for the same swarm is held: no thread starts and the
-    record reads held. Another swarm's run of that step is never held by it. The budget is read once, in the pass's
-    context, and the deadline, the join and the worker's timed step record use that value.
+    Until that earlier run ends, a new run of the same step for the same swarm is held: no thread starts and the
+    record reads held. Another swarm's run of that step is never held by it, and a run that ended holds nothing while
+    its thread still writes its timing. The budget is read once, in the pass's context, and the deadline, the wait and
+    the worker's timed step record use that value.
     """
     budget_s = step.budget_s
     deadline = ctx.deadline.child(budget_s)
@@ -119,7 +122,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     key = (timing.SWARM.get(), step.name)
     with _RUNNING_LOCK:
         earlier = _RUNNING.get(key)
-        if earlier is not None and earlier.is_alive():
+        if earlier is not None and _working(earlier):
             return StepRecord(step.name, 0.0, step.budget_s, held=True)
         tools = None if ctx.tools is None else ctx.tools.for_effects(step.effects)
         run = _Run()
@@ -129,6 +132,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
             daemon=True,
         )
         _RUNNING[key] = worker
+        _RUNS[worker] = run
         worker.start()
     run.finished.wait(budget_s)
     if run.give_up():
@@ -137,6 +141,12 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
         _lost_writes(step, CUT_EVENT)
         return StepRecord(step.name, clock() - started, step.budget_s, cut=True)
     return _finished(step, outcome, clock() - started)
+
+
+def _working(worker: Thread) -> bool:
+    """Return whether the run of ``worker`` is there and has not ended, a thread with no known run while it lives."""
+    run = _RUNS.get(worker)
+    return worker.is_alive() and (run is None or not run.ended)
 
 
 def run_step(step: Step, ctx: Context) -> StepRecord:
