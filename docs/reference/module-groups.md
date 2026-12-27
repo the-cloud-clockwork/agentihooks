@@ -187,7 +187,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Tick engine
 
-- `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
+- `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tenure`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
 - `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `view`
 - `scripts/tick/adapters`: `calls`, `coordination`, `database_ledger`, `fakes`, `github`, `host`, `inbox`, `ledger`, `llm`, `metrics`, `processes`, `records_redis`, `runtime`, `writer_client`
 - `scripts/tick/ports`: `__init__`, `contracts`, `records`, `source_control`, `tools`
@@ -195,7 +195,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Tick timer and stale tick watcher
 
-- `scripts/swarm`: `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
+- `scripts/swarm`: `proof_tick`, `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
 
 ### Swarm controller service
 
@@ -209,7 +209,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Swarm command line and setup
 
-- `scripts/swarm`: `agent_up`, `clearance`, `cli`, `cli_parser`, `handoff_commands`, `instruction_cli`, `learned_cli`, `naming`, `probe`, `progress_data`, `rename`, `resolve`, `stack_env`, `stack_init`, `status`, `swarm_init`, `tasks_read`, `templates`
+- `scripts/swarm`: `agent_up`, `clearance`, `cli`, `cli_parser`, `handoff_commands`, `instruction_cli`, `lane_settings`, `learned_cli`, `naming`, `probe`, `progress_data`, `rename`, `resolve`, `stack_env`, `stack_init`, `status`, `swarm_init`, `tasks_read`, `templates`
 
 ### Snapshot, restore and reboot recovery
 
@@ -217,7 +217,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Agent launch and runtime
 
-- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_lines`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
+- `scripts/swarm`: `capabilities`, `content_refusal`, `default_models`, `effort_range`, `execution`, `execution_card`, `failed_panes`, `input_wait`, `lane_lines`, `launch_check`, `launch_endings`, `launch_evidence`, `launch_lines`, `launch_model`, `launch_starts`, `launches`, `model_catalog`, `model_pick`, `overlays`, `pane`, `pane_evidence`, `priming_trace`, `profile_choice`, `profile_first`, `prompt`, `remote_control`, `runtime`, `seat_launch`, `seat_spawn`, `session_model`, `spawn_counts`, `staged_compatibility`, `successor_fill`
 - `scripts/swarm_v2`: `admission`, `hand`, `launch`
 - `scripts/swarm_v2/runtime`: `__init__`, `base`, `codex`, `commands`, `local`, `observe`, `operations`, `pod_gone`, `process`, `routed`
 
@@ -234,12 +234,12 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Task claims and readiness
 
-- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`
+- `scripts/swarm`: `change_class`, `claim_hold`, `claim_lost`, `claim_order`, `coverage_ruling_check`, `dependency_branches`, `difficulty`, `done_gate`, `fresh_checks`, `fresh_proof`, `full_hive_offer_check`, `grouping`, `herdr_resume_check`, `hive_release`, `hold_expiry`, `join_answer_check`, `lab_backlog_check`, `lab_job_charge_check`, `lab_room_check`, `lab_start_check`, `prerequisite_wait`, `readiness`, `recorded_launch_check`, `records_default_check`, `release_wait`, `test_signatures`, `tests_only_proof`
 - `scripts/tick/steps`: `claims`, `generated`, `pending_scope`, `place`, `tasks`, `territory`
 
 ### Checked waits
 
-- `scripts/swarm`: `lab_wait`, `pr_wait`, `run_wait`, `waits`
+- `scripts/swarm`: `lab_wait`, `long_wait`, `pr_wait`, `run_wait`, `waits`
 
 ### Dispatcher
 
@@ -247,7 +247,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Focus and operator priority
 
-- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`
+- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
 - `scripts/tick/steps`: `focus_push`, `freeze_expiry`, `orders`
 
 ### Operator limits, grace and mail
@@ -261,7 +261,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Publishing and landing of agent work
 
-- `scripts/swarm`: `after_save`, `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
+- `scripts/swarm`: `after_save`, `automated_gc`, `git_https`, `github_reads`, `github_sampler`, `gitlab_pull`, `landing`, `landing_stop`, `linked_issues`, `publish`, `publish_gate`, `publish_queue`, `pull_head`, `push`, `ready`, `review_rounds`, `stack`
 - `scripts/tick/steps`: `review`
 
 ### Merge queue upkeep
@@ -284,7 +284,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Master seat, launch and fallback
 
 - `scripts/swarm`: `affinity`, `lost_pane`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `seat_fence`, `take_master`, `tick_master`
-- `scripts/swarm_v2`: `front_door`, `revive_requests`, `stand_in`
+- `scripts/swarm_v2`: `front_door`, `lease_file`, `revive_requests`, `stand_in`, `takeover`
 - `scripts/tick/steps`: `master_loop`, `masters`
 
 ### Extra master seats and slave seats
@@ -359,7 +359,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Coordination gates
 
-- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
+- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `front_lease`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
 
 ### Agent inbox
 
@@ -377,11 +377,11 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Events bus
 
-- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
+- `scripts/events`: `__init__`, `bus`, `catalogue`, `config`, `dead`, `deadlines`, `envelope`, `factory`, `lab_names`, `legacy_inbox`, `memory`, `nats`, `nats_batch`, `nats_names`, `nats_payload`, `nats_remove`, `nats_replicas`, `nats_scope`, `nats_state`, `nats_sweep`, `nkey`, `redis_state`, `request_counts`, `resource_names`, `scheduler_state`, `scope`, `serve_timing`, `state`, `state_back`, `state_bus_cli`, `state_copy`, `subjects`, `tls_first`
 
 ### Hub service
 
-- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
+- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `inbox_wake_store`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
 
 ### Hub admission and lifecycle
 
@@ -399,7 +399,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `launch_steps`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
 - `scripts/hub`: `starts`
 
 ### Hive join checks
@@ -408,7 +408,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `root_bus`, `scope`, `server`, `setup`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `root_bus`, `scope`, `server`, `server_removal`, `setup`
 
 ### Hive create and remove
 
@@ -421,7 +421,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Masters on hives
 
-- `scripts/hive`: `master_hive_findings`, `master_login_recovery`, `master_notice`
+- `scripts/hive`: `front_beat`, `login_screens`, `master_hive_findings`, `master_login_recovery`, `master_notice`
 
 ### Scheduled workflow runs on hives
 
@@ -463,7 +463,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger tasks, phases and plans
 
-- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_splits`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
+- `scripts/swarm_ledger`: `dependency_audit`, `ledger_core`, `ledger_duplicates`, `ledger_freezes`, `ledger_groups`, `ledger_kinds`, `ledger_orders`, `ledger_phase_cli`, `ledger_phases`, `ledger_plans`, `ledger_publish`, `ledger_rank`, `ledger_splits`, `ledger_swarm_lane`, `ledger_task_duplicates`, `ledger_tasks`, `ledger_workspace`, `plan_evidence`, `plan_packages`, `plan_ranges`, `plan_read`, `plan_shape`, `proof_ledger`, `task_branches`, `task_dependencies`, `workflow_task`
 
 ### Ledger backfills
 

@@ -30,7 +30,7 @@ def once() -> bool:
             return str(expander.reachable(repo, live))
 
         with (
-            patch.object(engine, "_waiting", return_value=([], due)),
+            patch.object(engine, "_waiting", return_value=([], due, [])),
             patch.object(engine, "_start", start),
             pass_times.counted() as steps,
         ):

@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 from http.client import IncompleteRead
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from scripts import init_agent, openbao_kv
 from scripts.hive import master_google
 from scripts.hub import master_grants
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -55,7 +56,10 @@ if "scripts.hive.master_google" in sys.orig_argv:
     named = lambda slug, names: [agent] if (slug, names) == ("rig", ["master@1-1"]) else []
     stuck = threading.Event().wait if "WORLD_STUCK" in os.environ else lambda: None
     store.connect = lambda: stuck() or SimpleNamespace(execution_registry=SimpleNamespace(newest=named))
-    factory.BACKENDS["memory"] = ("world_bus", "open_bus")
+    def world(config):
+        import world_bus
+        return world_bus.open_bus(config)
+    factory.BACKENDS["memory"] = world
     gws_credentials.TOKEN_URL = os.environ["WORLD_URL"] + "/google"
     gws_credentials.PROGRAM = Path(os.environ["WORLD_GWS"])
     interval = process_interval.Interval
@@ -170,7 +174,7 @@ def world() -> Iterator[tuple[World, str]]:
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = JoinedServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield found, f"http://127.0.0.1:{server.server_port}"
     found.release.set()
@@ -423,6 +427,33 @@ def test_a_broken_answer_of_openbao_ends_neither_the_renewal_nor_the_session(err
     holder.renew()
     holder.revoke()
     assert opener.call_count == 2
+
+
+@pytest.mark.feature("master-google-accept-survives-errors")
+def test_a_failed_accept_is_reported_and_the_next_caller_is_answered_until_the_server_closes(
+    monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    caller = object()
+    failures = [OSError(24, "Too many open files"), (caller, None), OSError(9, "Bad file descriptor")]
+    server = Mock(accept=Mock(side_effect=failures), fileno=Mock(side_effect=[3, -1]))
+    answered = threading.Event()
+    calls: list[tuple[object, int]] = []
+    pauses: list[float] = []
+
+    def answer(conn: object, session: int) -> None:
+        calls.append((conn, session))
+        answered.set()
+
+    holder = master_google.Holder()
+    monkeypatch.setattr(holder, "answer", answer)
+    monkeypatch.setattr("time.sleep", pauses.append)
+    holder.serve(server, 7)
+    assert answered.wait(WAIT_S)
+    assert calls == [(caller, 7)]
+    assert pauses == [master_google.ACCEPT_RETRY_S]
+    printed = capfd.readouterr().err
+    assert printed.count("the Google sign in holder failed to take a caller") == 1
+    assert "Too many open files" in printed
 
 
 @pytest.mark.feature("master-google-launch")

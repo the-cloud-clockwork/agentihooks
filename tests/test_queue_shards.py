@@ -468,7 +468,11 @@ def test_merge_group_runs_unit_shards_on_python_312_only() -> None:
     floor = [entry for entry in legs["exclude"] if "shard" in entry]
     assert {entry["python-version"] for entry in floor} == {queue_only}
     assert [entry["shard"] for entry in floor] == legs["shard"][12:]
-    assert floor == legs["exclude"]
+    red_branch_check = (
+        "${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev'"
+        " && needs.select.result != 'success' && '3.12' || '' }}"
+    )
+    assert legs["exclude"] == [{"python-version": red_branch_check}, *floor]
     shard_check = workflow["jobs"]["shard-check"]["strategy"]["matrix"]["python-version"]
     assert shard_check == ["3.12"]
 

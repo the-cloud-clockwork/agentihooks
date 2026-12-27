@@ -36,7 +36,7 @@ from scripts.swarm import affinity, capacity, launch_endings, lease, profile_cho
 from scripts.swarm.store import PREFIX, ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
-from scripts.swarm_v2 import front_door
+from scripts.swarm_v2 import front_door, stand_in
 from scripts.swarm_v2.kubernetes import approved
 from scripts.swarm_v2.runtime.base import Capability, Outcome, SpawnRequest, Status
 
@@ -504,7 +504,8 @@ class HiveLaunch:
             signed_in = {hive["id"] for hive in hives if placement.live(hive, now) and placement.hosts_login(hive)}
             listed = [name for name in listed if name in signed_in] or listed
         front = lane != placement.MASTER or front_door.holds(self.slug, task.get("seat", ""))
-        hosts = placement.master_hosts(hives, listed, now, front) if lane in (placement.MASTER, SLAVE) else hives
+        home = stand_in.front_home(self.store.redis, self.slug) if lane == placement.MASTER and front else None
+        hosts = placement.master_hosts(hives, listed, now, front, home) if lane in (placement.MASTER, SLAVE) else hives
         return ([], hosts) if isinstance(hosts, placement.Wait) else (hosts, None)
 
     def _select(

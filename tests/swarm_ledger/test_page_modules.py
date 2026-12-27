@@ -3,11 +3,12 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
@@ -29,7 +30,7 @@ CONTENT = {
 
 @pytest.fixture
 def base():
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     host = f"127.0.0.1:{httpd.server_port}"
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     with patch.object(server, "ALLOWED_HOSTS", {host}):

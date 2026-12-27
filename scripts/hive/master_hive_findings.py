@@ -11,7 +11,10 @@ KIND = "master hive unavailable"
 
 
 def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> list[Finding]:
-    """One finding for the longest master wait while the master hive list is set."""
+    """One finding for the longest master wait while the master hive list is set. A front door held for a stand in
+    waits for nothing, so its row, also one from before the stand in, raises none."""
+    from scripts.swarm_v2 import stand_in
+
     if not config.master_hives:
         return []
     waits = [
@@ -19,10 +22,12 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
         for seat, row in placement_waits.read(store, slug).items()
         if row["lane"] == MASTER and row["reason"]
     ]
+    if waits and stand_in.refusal(store, slug, now):
+        waits = [(row, front) for row, front in waits if not front]
     if not waits:
         return []
     row, front = min(waits, key=lambda wait: _started(wait[0]))
-    hive = _blocking(store, config.master_hives, now, front)
+    hive = _blocking(store, slug, config.master_hives, now, front)
     return [
         Finding(
             KIND,
@@ -35,13 +40,17 @@ def findings(store: RedisStore, slug: str, config: SwarmConfig, now: int) -> lis
     ]
 
 
-def _blocking(store: RedisStore, listed: list[str], now: int, front: bool) -> str:
-    """The listed hive the master's seat waits on while one is live, else every listed hive."""
+def _blocking(store: RedisStore, slug: str, listed: list[str], now: int, front: bool) -> str:
+    """The listed hive the master's seat waits on while one is live, else every listed hive; the home hive of a front
+    door another master stands in for."""
     from scripts.hive import placement
     from scripts.hive.launch import loaded_hives
+    from scripts.swarm_v2 import stand_in
 
-    chosen = placement.master_hosts(loaded_hives(store), listed, now, front)
-    return ", ".join(listed) if isinstance(chosen, placement.Wait) else chosen[0]["id"]
+    home = stand_in.front_home(store.redis, slug) if front else None
+    chosen = placement.master_hosts(loaded_hives(store), listed, now, front, home)
+    blocking = [home.hive] if home else listed
+    return ", ".join(blocking) if isinstance(chosen, placement.Wait) else chosen[0]["id"]
 
 
 def _started(row: dict[str, Any]) -> int:

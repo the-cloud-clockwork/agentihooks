@@ -11,7 +11,9 @@ overlapping, and the dispatcher writes no rank: it comments on a task only when 
 queue, as many tasks as the lane has seats among those that unblock work or carry an operator rank, or leaves it while
 still open; a lane with no seats keeps its head until seats return. When a task on the critical chain of the work no
 focus holds merges, its claimable successor heads the queue ahead of every band and takes the next free seat
-in its lane, and the dispatcher reports the seconds from that merge to the claim on the task. Below delegate it proposes
+in its lane, and the dispatcher reports the seconds from that merge to the claim on the task. With ready work in more
+than one numbered swarm lane this order holds inside each of them: urgent tasks go first, then each next task comes from
+the swarm lane furthest under its share of the live worker agents, as the hub offers them. Below delegate it proposes
 each raise to the master. Every action is a gate log row, a dispatch metrics row naming its rule and a comment on the
 task.
 """
@@ -19,8 +21,7 @@ task.
 import json
 import math
 from collections import Counter
-from collections.abc import Callable
-from contextvars import ContextVar
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -36,6 +37,7 @@ from scripts.swarm import (
     orders,
     plan_cap_floor,
     priority_sweep,
+    swarm_lanes,
     timing,
 )
 from scripts.swarm.ledger_events import Mail
@@ -55,7 +57,6 @@ GUARD = -1
 WINDOW = (None, "high", "urgent")
 UNCOMMENTED = "; the ledger did not take its comment"
 TABLE = metrics_outbox.Table("dispatch_actions", (("rule", "String"), ("mode", "String"), ("action", "String")))
-PORT: ContextVar[Any] = ContextVar("dispatch_log_port", default=None)
 ENTERED = "The dispatcher put this task at the head of the {lane} claim queue: {why}."
 LEFT = "The dispatcher moved this task out of the head of the {lane} claim queue: {why}."
 LEADS = "it leads a chain of {chain} and unblocks {work}"
@@ -167,15 +168,54 @@ def lane_caps(config: SwarmConfig, doc: dict[str, Any] | None = None) -> dict[st
     }
 
 
-def claim_key(config: SwarmConfig, doc: dict[str, Any]) -> Callable[[dict[str, Any]], tuple[int, int]] | None:
+def claim_key(
+    config: SwarmConfig, doc: dict[str, Any], held: Iterable[str] = ()
+) -> Callable[[dict[str, Any]], tuple[int, int]] | None:
+    """The claim order of a task as its band and its place, the live worker agents holding the tasks ``held``. With
+    startable tasks in several swarm lanes each one but the urgent is a band of its own, so nothing a reader sorts by
+    inside a band outweighs the shares; resumed work then goes first inside the rank band of its own swarm lane."""
     if config.autonomy not in APPLIES:
         return None
     fix = freeze.fix_phase(config)
     back = claim_order.deferred(doc)
     fixed, guard = _banded(doc, back), guarded(doc, fix, back)
     lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight, fixed, guard, back)
-    position = {task_id: index for index, task_id in enumerate(lined)}
-    return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
+    split = swarm_lanes.split(doc, held, config.lane_weights, fix, back)
+    startable = _unblocked(doc, fix).intersection(lined) if split.several(lined) else set[str]()
+    if not split.several(startable):
+        position = {task_id: index for index, task_id in enumerate(lined)}
+        return lambda task: (_band(task, fixed, guard, back), position.get(task["id"], len(lined)))
+    known = {t["id"]: t for t in doc["tasks"]}
+    lined.sort(key=lambda t: (_band(known[t], fixed, guard, back), not claim_order.resumed(known[t])))
+    place = {task_id: index for index, task_id in enumerate(_dealt(lined, known, startable, split), start=1)}
+
+    def key(task: dict[str, Any]) -> tuple[int, int]:
+        found = place.get(task["id"], len(place) + 1)
+        urgent = task.get("rank") == swarm_lanes.URGENT and task["id"] not in back
+        return 0 if urgent else found, found
+
+    return key
+
+
+def _dealt(
+    lined: list[str], known: dict[str, dict[str, Any]], startable: set[str], split: swarm_lanes.Split
+) -> list[str]:
+    """The startable tasks of ``lined`` as the shares of the swarm lanes order them, as the hub offers them, then the
+    others, which take no share."""
+    dealt = [task["id"] for task in split.deal(known[task_id] for task_id in lined if task_id in startable)]
+    return dealt + [task_id for task_id in lined if task_id not in startable]
+
+
+def _unblocked(doc: dict[str, Any], fix: str) -> set[str]:
+    """The tasks no open work and no focus holds back."""
+    graph = hierarchy.project(doc)[0]
+    admitted = freeze.admitted(doc, graph)
+    waiting: set[str] = set().union(*_waiters(doc).values())
+    return {
+        task["id"]
+        for task in doc["tasks"]
+        if task["id"] not in waiting and not freeze.claim_gate(task, doc, graph, fix, admitted)
+    }
 
 
 def _merged(task, known):
@@ -227,19 +267,20 @@ class Gathered:
     named: str | None
     capacity: dict[str, Any]
     published: frozenset[tuple[str, str]] | None = None
+    held: tuple[str, ...] = ()
 
 
 def rank_gather(
     slug: str, config: Any, store: Any, doc: dict[str, Any], now_ms: int, resolved: bool = False
 ) -> Gathered:
-    """Read the saved heads, the bottleneck and the capacity decision of a rank pass, and when ``resolved`` the
-    published dependency pairs too, so the computation reads nothing itself."""
+    """Read the saved heads, the bottleneck, the capacity decision and the live agents of a rank pass, and when
+    ``resolved`` the published dependency pairs too, so the computation reads nothing itself."""
     head = store.redis.get(store.key(slug, HEAD))
     named = timing.timed(bottleneck.read, store, slug).get("bottleneck")
     decision = timing.timed(capacity.read, store, slug)
-    if not resolved:
-        return Gathered(slug, config, doc, now_ms, head, named, decision)
-    return Gathered(slug, config, doc, now_ms, head, named, decision, _published(doc, slug))
+    held = swarm_lanes.held_tasks(timing.timed(store.agents, slug))
+    published = _published(doc, slug) if resolved else None
+    return Gathered(slug, config, doc, now_ms, head, named, decision, published, held)
 
 
 def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
@@ -270,12 +311,13 @@ def rank_payload(found: Gathered) -> Gathered:
         "profile",
         "follow_up",
         "ordered",
+        "swarm_lane",
     )
     doc = {key: found.doc[key] for key in ("watched_focus",) if key in found.doc}
     for key, fields in (
         ("tasks", task_fields),
         ("plans", ("id", "depends_on")),
-        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title", "swarm_lane")),
         ("slices", ("id", "phase", "depends_on")),
         ("freezes", ("target", "verb", "by", "quote")),
     ):
@@ -352,9 +394,10 @@ def _plan(found: Gathered) -> dict[str, Any]:
     deferred = _deferred(doc, back)
     claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
+    split = timing.timed(swarm_lanes.split, doc, found.held, config.lane_weights, fix, back)
     if config.autonomy not in APPLIES:
         lined_order = timing.timed(ordered, doc, found.named, scores, lane_caps(config, doc), config.focus_weight)
-        lined = [t for t in lined_order if t in claimable and scores[t]]
+        lined = [t for t in _dealt(lined_order, known, claimable, split) if t in claimable and scores[t]]
         top = [t for t in lined if t not in fixed or known[t].get("rank") in WINDOW][:TOP]
         raises = [
             (PROPOSES, "", t, "", _work(scores[t]))
@@ -364,7 +407,7 @@ def _plan(found: Gathered) -> dict[str, Any]:
         return {"landed": None, "steps": raises}
     before, banded = timing.timed(_saved_heads, found.head), _banded(doc, back)
     lined_queue = timing.timed(queue, doc, fix, lane_caps(config, doc), config.focus_weight, fixed=banded, back=back)
-    leading = [t for t in lined_queue if t in claimable and (scores[t] or t in banded)]
+    leading = [t for t in _dealt(lined_queue, known, claimable, split) if t in claimable and (scores[t] or t in banded)]
     heads = timing.timed(_heads, found.capacity, config, leading, known, before)
     landed = {
         lane: [t for t in before.get(lane, []) if t in head_ids or known.get(t, {}).get("state") == "open"]
@@ -396,12 +439,13 @@ def rank_build(store: Any, ledger: Any, found: Gathered, plan: dict[str, Any]) -
 
 def authority(config: SwarmConfig, decision: dict[str, Any]) -> str:
     """The stored inputs that authorize a rank pass's landing: whether its autonomy applies heads, its focus weight,
-    its fix phase, its stored lane caps and its lane seats; the task rows, and the plan cap an open plan task raises,
-    are the pass's ledger snapshot and are read afresh by the next pass."""
+    its swarm lane weights, its fix phase, its stored lane caps and its lane seats; the task rows, and the plan cap an
+    open plan task raises, are the pass's ledger snapshot and are read afresh by the next pass."""
     return json.dumps(
         {
             "applies": config.autonomy in APPLIES,
             "focus_weight": config.focus_weight,
+            "lane_weights": config.lane_weights,
             "fix": freeze.fix_phase(config),
             "caps": lane_caps(config),
             "seats": capacity.caps(decision, config),
@@ -519,20 +563,16 @@ def priorities(store, slug, doc, ledger, view, now_ms):
 
 
 def log(slug: str, actions: list[Any], now_ms: int) -> list[str]:
-    """Write each action's gate log row and dispatch row, through the tick pass's ``PORT`` when one is set."""
+    """Write each action's gate log row and dispatch row."""
     from scripts.swarm import metrics
 
     if not actions:
         return []
-    port = PORT.get()
     gated = [
         gate_log.Row(now_ms, AUTHOR, action.mode, AUTHOR, action.task.get("id", ""), action.rule, action.text)
         for action in actions
     ]
     rows = [dispatch_row(slug, index, action, now_ms) for index, action in enumerate(actions)]
-    if port is not None:
-        port.log(slug, gated)
-        return port.record(TABLE, rows)
     for row in gated:
         gate_log.append(slug, row)
     return metrics.record(TABLE, rows, now_ms)

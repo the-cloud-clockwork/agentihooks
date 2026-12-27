@@ -142,7 +142,8 @@ def _throwaway() -> Generator[str]:
 def _restored(copy: _Copy, set_id: str) -> str:
     """Restore a copy into a throwaway server, print what each stream holds and return the line that says so."""
     with _throwaway() as url:
-        report = backup_jetstream.drill(copy, set_id, backup_jetstream.Server(url, replicas=1), False, _tell)
+        server = backup_jetstream.Server(url, replicas=1, copied=frozenset())
+        report = backup_jetstream.drill(copy, set_id, server, False, _tell)
     if "error" in report:
         raise Failed(f"the copy does not restore: {report['error']}")
     if report["status"] != backup.VERIFIED:

@@ -82,7 +82,8 @@ keychain, or provider authentication.
 ## 3. Quota handoff
 
 Run this only when a `QUOTA HANDOFF REQUIRED` directive says so; it gives the
-document path, directory, and name. Use the handoff skill to write the Handoff v2
+document path, directory, and name. A quick swarm seat's directive names
+`agentihooks quick handoff` instead: run that and open no new terminal. Use the handoff skill to write the Handoff v2
 body and follow the runtime transfer command. The seat recap is derived from
 Done, Stopped at and Next of that document. Submit only the handoff document:
 

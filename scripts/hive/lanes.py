@@ -21,6 +21,7 @@ from scripts.hive import (
     admission,
     execution_stop,
     lane_places,
+    launch_steps,
     nats_grant,
     placement,
     pod_identity,
@@ -74,13 +75,18 @@ class LaneTasks:
             raise admission.Unanswered(admission.ADMITTING)
         if admission.HELD in admitted:
             raise admission.Held(admitted[admission.HELD], admitted.get(admission.WAIT_MS, 0))
+        launch_steps.mark("admit")
         config = self.configs(event.swarm)
         if config.repo_origin:
             config = replace(config, repo=config.repo_origin)
+        launch_steps.mark("config")
         task = placed(event.swarm, admitted["task"])
+        launch_steps.mark("workspace")
         if not serena_router_daemon.ensure():
             raise RuntimeError("spawn unavailable: serena")
+        launch_steps.mark("serena")
         mcp_daemon.ensure()
+        launch_steps.mark("mcp")
         return SpawnRequest(config, event.data["lane"], admitted["name"], task)
 
     def reopen(self, event: Envelope, refused: str = "") -> None:

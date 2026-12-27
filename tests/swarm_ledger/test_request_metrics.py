@@ -2,13 +2,13 @@ import importlib
 import json
 import threading
 from collections import deque
-from http.server import ThreadingHTTPServer
 
 import pytest
 
 from scripts.swarm_ledger import api, api_service, new_ledger
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from tests.joined_server import JoinedServer
 
 
 class Clock:
@@ -93,7 +93,7 @@ def test_server_write_command_reports_cpu_lock_wait_and_remaining_wall(tmp_path,
         release.set()
         leftover.join(10)
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {f"127.0.0.1:{ledger_port}"})
-    with ThreadingHTTPServer(("127.0.0.1", ledger_port), server.Handler) as http:
+    with JoinedServer(("127.0.0.1", ledger_port), server.Handler) as http:
         thread = threading.Thread(target=http.serve_forever)
         thread.start()
         try:
@@ -135,7 +135,7 @@ def test_command_names_the_cpu_hot_route_only_inside_its_window(monkeypatch, cap
         handler.path = f"/api/v1/ledgers/{slug}/export"
         handler.do_GET()
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {f"127.0.0.1:{ledger_port}"})
-    with ThreadingHTTPServer(("127.0.0.1", ledger_port), server.Handler) as http:
+    with JoinedServer(("127.0.0.1", ledger_port), server.Handler) as http:
         thread = threading.Thread(target=http.serve_forever)
         thread.start()
         try:

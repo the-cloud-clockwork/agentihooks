@@ -1,0 +1,21 @@
+rules:
+  - id: power-cut-gate-held-before-main
+    languages: [yaml]
+    severity: ERROR
+    message: No release goes out without the power cut gate green. promotion-ready and promote need power-cut and require needs.power-cut.result == 'success'.
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '*.test.yaml'
+    patterns:
+      - pattern: |
+          $JOB:
+            ...
+            if: $CONDITION
+            ...
+      - metavariable-regex:
+          metavariable: $JOB
+          regex: '^(promotion-ready|promote)$'
+      - metavariable-regex:
+          metavariable: $CONDITION
+          regex: "(?s)^(?!.*needs\\.power-cut\\.result == 'success').*$"

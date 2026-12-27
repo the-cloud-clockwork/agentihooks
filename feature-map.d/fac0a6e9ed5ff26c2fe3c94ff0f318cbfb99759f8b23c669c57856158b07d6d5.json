@@ -1,0 +1,18 @@
+{
+  "id": "priorities-sweep-past-refusal",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3232",
+  "behaviour": "When the ledger refuses to clear a priority, the priorities sweep goes on: it sends its later writes, judges the writes that wait, names the refused priority once in the log of that pass and does not report it as cleared. A refused stale priority is tried again in the next pass. An outage of the ledger still ends the sweep at the write that met it.",
+  "seam": "scripts.swarm.priority_sweep.priority_pass and LedgerClient.clear_priorities",
+  "tests": [
+    "tests/swarm/test_ledger_client_priorities.py::test_clears_after_a_refused_one_are_still_sent_and_only_it_is_named",
+    "tests/swarm/test_ledger_client_priorities.py::test_a_write_refused_whole_names_each_of_its_clears_and_the_next_write_goes_out",
+    "tests/swarm/test_ledger_client_priorities.py::test_an_outage_ends_the_clears_at_the_write_that_met_it",
+    "tests/swarm/test_priority_sweep.py::test_the_sweep_goes_on_after_a_refused_entry_and_tries_it_again_next_pass",
+    "tests/swarm/test_priority_sweep.py::test_a_refused_stale_entry_does_not_hold_the_writes_that_wait_to_be_judged",
+    "tests/swarm/test_priority_sweep.py::test_a_refused_judged_entry_is_not_told_as_cleared_and_the_next_one_is_judged",
+    "tests/swarm/test_priority_sweep.py::test_an_outage_ends_the_sweep_at_once",
+    "tests/swarm/test_priority_sweep_writes_check.py::test_the_registered_check_sees_the_sweep_go_past_a_refused_entry",
+    "tests/swarm/test_priority_sweep_writes_check.py::test_the_registered_check_fails_once_a_refused_entry_counts_as_cleared"
+  ]
+}

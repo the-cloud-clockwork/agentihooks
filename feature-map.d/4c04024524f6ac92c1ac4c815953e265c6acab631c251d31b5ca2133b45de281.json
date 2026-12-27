@@ -1,0 +1,23 @@
+{
+  "id": "stand-in-refused-line",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-refused-line",
+  "behaviour": "When the page refuses a pending answer to the operator because a stand in record is open and its sender does not act, the line of his that the answer closed opens again and goes to the acting seat, pending, with its id, text and reference, whichever hive's inbox holds it. This happens once: a handover that stopped halfway ends on the next pass and a finished one is not repeated. The sender is told which seat answers him now and is not asked to send again; that note waits at its own seat and does not move to the acting seat with the front door's mail. The acting master receives the line also when it had an information copy of it. A repeat of an answer the page already shows is accepted while a stand in acts, so that line stays answered with that one answer. A line left open by a handover that stopped halfway closes with the answer when the page shows that answer after all. A refused alert about an unread message moves no line. After the close the same holds the other way: a former stand in's answer the page refuses opens the line again for the front door seat, once, also when another master holds the former stand in's seat by then, and the repeat of its answer the page already shows is accepted. The front door's own late answer shows after the close and its line stays closed; when the page refuses its wording no line opens. With no stand in ever opened nothing changes.",
+  "seam": "scripts.swarm.delivery.post and scripts.swarm_v2.front_door.Door.apply",
+  "tests": [
+    "tests/test_swarm_v2_front_door.py::test_a_line_whose_answer_was_refused_goes_to_the_acting_master_once",
+    "tests/test_swarm_v2_front_door.py::test_a_line_whose_answer_the_page_already_shows_stays_answered",
+    "tests/test_swarm_v2_front_door.py::test_only_the_repeat_of_the_shown_answer_passes_the_acting_seat",
+    "tests/test_swarm_v2_front_door.py::test_with_no_stand_in_open_the_late_answer_shows",
+    "tests/test_swarm_v2_front_door.py::test_a_handover_that_stopped_halfway_ends_on_the_next_pass",
+    "tests/test_swarm_v2_front_door.py::test_a_line_left_open_halfway_closes_with_the_answer_the_page_then_shows",
+    "tests/test_swarm_v2_front_door.py::test_a_refused_alert_about_an_unread_message_leaves_the_operators_line_alone",
+    "tests/test_swarm_v2_front_door.py::test_the_acting_master_receives_the_line_it_had_an_information_copy_of",
+    "tests/test_swarm_v2_front_door.py::test_a_line_kept_in_a_hives_own_inbox_reaches_the_acting_master",
+    "tests/test_swarm_v2_front_door.py::test_a_line_whose_stand_in_answer_was_refused_goes_back_to_the_front_door_once",
+    "tests/test_swarm_v2_front_door.py::test_the_line_goes_back_also_when_the_stand_ins_seat_has_a_new_holder",
+    "tests/test_swarm_v2_front_door.py::test_a_stand_in_answer_the_page_already_shows_stays_after_the_duties_return",
+    "tests/test_swarm_v2_front_door.py::test_a_wording_refusal_of_the_front_door_after_the_return_opens_no_line",
+    "tests/test_swarm_v2_front_door.py::test_with_no_stand_in_ever_opened_another_masters_refusal_changes_nothing"
+  ]
+}

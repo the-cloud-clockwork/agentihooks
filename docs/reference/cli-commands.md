@@ -828,6 +828,7 @@ agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 | `--stand-down` | Stand down one managed Codex conversation instead of signalling a process |
 | `--swarm <slug>` | Swarm whose Codex records the stand-down reads; without it, the swarm the agent name belongs to |
 | `--term-timeout` | Seconds to wait after SIGTERM, and again after SIGKILL (default 3) |
+| `--pane <pane>` | Match only the sessions that run in this pane of the caller's herdr server, whatever their name, session UUID or PID |
 | `--keep-pane` | Leave the agent's herdr pane open after it exits |
 | `--now` | End a master the operator typed to inside the last 300 seconds, or whose answer to him still runs. Without it the command refuses, prints that the master stays in its seat and exits 2, with `--dry-run` too. The ledger page's Terminate passes it |
 | `--json` | Print the resolution report as one JSON object |
@@ -1007,6 +1008,15 @@ reopens its conversation in the same pane.
   same pane when herdr shows it waiting at a bare shell with the agent's
   conversation, else in a new pane. A herdr before 0.9.2 keeps no placeholder;
   that is logged and no session id is reported in its place.
+- With [pane restore](#agentihooks-pane) on, a session that a typed command
+  started in a pane whose shell records its commands reports
+  `agentihooks pane restore --agent <claude|codex> --conversation <id> --pane <address>`
+  instead, also on a stored claude ai login. herdr types that command into the
+  restored shell and the pane comes back through the line that was typed there.
+  The address is the one the pane's journal is kept under, so the command still
+  finds the journal after herdr gave a moved pane another address. A swarm
+  agent, a named launcher and a pane a launcher started report what the points
+  above say.
 
 `AGENTIHOOKS_HERDR_RESUME=off` turns herdr's agent resume off entirely: configure
 then writes `[session] resume_agents_on_restore = false`, and no pane reports a
@@ -1022,6 +1032,103 @@ agentihooks herdr              # status; offers to install when herdr is missing
 agentihooks herdr install      # official installer, then configure
 agentihooks herdr configure    # herdr integration install claude|codex; agent resume kept on
 ```
+
+## `agentihooks pane`
+
+Pane restore brings back what a herdr pane was running after the herdr server
+stopped, crashed or the machine restarted. It is on by default, from the first
+shell a pane starts after `agentihooks init`. `AGENTIHOOKS_PANE_RESTORE=false`
+in an agentihooks env file switches it off, and a pane picks that up when its
+next shell starts.
+
+The first interactive bash of a herdr pane keeps the pane's last typed command
+in a private journal under `~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
+each herdr server. The journal holds the command line, its folder, whether it
+is still running and its exit status. A Claude or Codex session started in the
+pane adds its conversation id at every session start. Only the agent the pane
+shell itself started does: a session another agent starts in the same pane, a
+one shot run of a tool or a background session, carries the pane's environment
+and leaves both the journal and the command herdr holds alone.
+
+```bash
+agentihooks pane last                     # the last command of this pane and what a restore would run
+agentihooks pane last --pane w3:p2 --json
+agentihooks pane restore                  # run it again in this pane
+agentihooks pane restore --route spare    # bring an agent launch back on another account
+agentihooks pane restore --dry-run        # print the command line, run nothing
+agentihooks pane restore -- --effort high # add arguments before the conversation
+agentihooks pane restore --command        # the last command, even when an agent launch came before it
+```
+
+What a restore runs:
+
+- An agent launch comes back as it was typed, with its options, on its
+  conversation: `--resume <id>` is added for Claude and `resume <id>` for Codex.
+  A prompt typed on the line and an earlier `--resume`, `--continue`,
+  `--session-id` or `resume` are left out. `--route SLUG` replaces the typed
+  route. The option shapes are read from `claude --help` or `codex --help`.
+- A line that cannot be read safely gives way to the command the session hook
+  stored for the pane, the one the [herdr section](#agentihooks-herdr)
+  describes. That covers a line with `&&`, a pipe or a `$VARIABLE`, an option
+  the help text does not name followed by a word, and a wrapper that is not
+  `claude`, `codex`, `agentihooks claude` or `agentihooks codex`. When the hook
+  stored no command, a launch whose harness could be read comes back as typed
+  with none of its options, and any other line is named with the reason.
+  A line may start with assignments, or with `env` and assignments.
+- A one shot run (`claude -p`) and a subcommand are no session; a restore says
+  so and runs nothing.
+- A conversation whose transcript file is gone cannot be resumed: its launch
+  starts a new session on the same line, and the restore says so.
+- Any other command runs again exactly as typed.
+- A last command that was never recorded, because it was kept out of the shell
+  history or a launcher started it, runs nothing; the restore says which.
+- A restore by hand prefers the last agent launch of the pane when plain
+  commands came after it; `--command` takes the last command instead.
+  `--route` is refused for a pane that started no agent session.
+
+After a herdr restart, the first prompt of each pane shell looks at the
+journal. A command that had ended is left alone. A command that was still
+running comes back without a question when it is an agent launch or starts
+with an entry of `AGENTIHOOKS_PANE_RESTORE_AUTO`; any other command is named in
+one line with the way to run it again. A launch whose session had reported
+nothing yet, as a Codex session does until its first prompt, comes back exactly
+as typed. The default list is
+`ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s`. An entry may hold several
+words, such as `kubectl logs`, `*` approves every command, and a line with
+`&&`, a pipe or a redirect comes back by itself only under `*`.
+
+Nothing comes back by itself in a pane that herdr did not bring back from its
+saved session. herdr numbers panes from one again when it starts without that
+session, so a new pane can get the address of an earlier one. The pane shell
+therefore asks for a restore only when the session file next to the server's
+socket is older than the shell and already names the pane; in any other case
+the command is named, and `agentihooks pane restore` still runs it by hand.
+
+Never recorded as a command: a line kept out of the shell history by a leading
+space, `exit`, an `agentihooks pane` command, and the launcher line agentihooks
+types for `init-agent`, a swarm or a quick swarm. Those panes keep the recovery
+they had; pane restore never reruns them. Nothing runs when text was already
+typed into the pane before its first prompt, which is how herdr's own resume
+and this one stay out of each other's way.
+
+Limits:
+
+- bash 5 or newer only. A shell started inside a pane shell records nothing.
+- In a pane shell `ignoredups` leaves `HISTCONTROL` and `ignoreboth` becomes
+  `ignorespace`, so a repeated line can be told from a hidden one. The shell
+  removes the repeated history entry itself at the next prompt. `erasedups`
+  stays; under it a line typed again within the same second as its last entry
+  is recorded as hidden.
+- The journal holds command lines as typed, like the shell history does, also
+  a password typed on a line. Its files are readable by their owner only, and
+  a line that starts with a space stays out of it.
+- A pane moved to another workspace gets a new address from herdr. Its agent
+  session still comes back, because the command reported to herdr names the old
+  address. Any other command of a moved pane comes back by hand:
+  `agentihooks pane restore --pane <old address>`.
+- Programs come back at 24 by 80 until a client attaches to herdr, then resize.
+- With a socket set by hand through `HERDR_SOCKET_PATH`, herdr keeps its session
+  file somewhere else. Commands are then named after a restart, not rerun.
 
 ## `agentihooks quota`
 
@@ -1039,13 +1146,14 @@ agentihooks quota --json
 Start and run a [quick swarm](../pillars/swarm.md#quick-swarm) in the current herdr tab.
 
 ```bash
-agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--dir PATH]
+agentihooks quick up [--agents 4] [--harness claude|codex|program|list] [--auth routed|default|named:reference|list] [--command JSON] [--engineer-command N=JSON] [--names a,b,c] [--master-name NAME] [--dir PATH]
 agentihooks quick status                  # one JSON line per seat, with its current session and the commands that bring it back
 agentihooks quick send <seat> "<text>"    # post to another seat through the room
 agentihooks quick room                    # the room lines sent to this seat since it last read
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
-agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs
+agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs in its pane
+agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # end the seat's session and start it again under this name, kept at every later start
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
 agentihooks quick tick                    # one quick tick round, as the hourly safety nudge round runs it
@@ -1161,13 +1269,15 @@ hours, whole and newest first, each pasted block cut to one line. The open time 
 stand above those words.
 
 `seat limits` prints the time limits the operator typed in the master pane that are
-still open, each with its id, its deadline, how long it has left or how late it is, since
-when an expert is on it, and
+still open, each with its id, its deadline, how long it has left or how late it is, which
+expert is on it since when, and
 his words. Code reads a limit from his typed words and keeps it at once, as one file
 beside the checkpoints. `next`, `you have`, `I gave` and `hurry` always set one. A bare `in 8
 hours` sets one too, unless the words before it say how a thing behaves (`it goes to the
 archive in 8 hours`) and none near it orders work. Past the deadline the
-master's guard refuses a builder until an expert was started. The swarm comes from the
+master's guard refuses a builder until an expert was started. An expert whose mission or
+prompt quotes his words or names the limit's id is on the limit from its start, before the
+deadline too, and `expert stop` takes it off. The swarm comes from the
 session, or from `--slug`. The master of a quick swarm has the same command: its limits
 stay in the quick folder, the quick tick tells it at half the time and at the deadline,
 in one message when a short limit ended between two checks, and `--slug`
@@ -1198,7 +1308,7 @@ agentihooks progress-data rig-grade-swarm
 
 ## `agentihooks progress-email`
 
-The settings, last send time and send lock of the operator's progress email are one
+The settings, last send with its sender, and send lock of the operator's progress email are one
 record per repository in the swarm store, alike on every computer. The progress email
 skill and the late email alarm read and write it through this command's record.
 
@@ -1215,9 +1325,15 @@ agentihooks progress-email due agentihooks
 | `renew` | Holds the caller's own lock another 15 minutes, right before the send. It exits 1 with `refused` once another caller took the lock over; then nothing may be sent |
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
-| `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+| `sent` | Records a sent email now with the seat and agent that sent it, takes `left` and `commits` as JSON on standard input, and ends the lock. A session without a seat is kept by its name alone |
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
+
+Called by a swarm agent, `due`, `lock` and `renew` answer only the master seat that
+[acts as front door](../pillars/swarm.md) and its slave seat: `master@<swarm>` and
+`slave@<swarm>` while no stand in is open. Every other agent gets `no` or `refused`, so a
+sender that lost the duties during its work does not send. `sent` still records a mail that
+left as the duties moved.
 
 Only a master holds the Google sign in, so a master saves the copy and the sender, on any
 computer, builds the email from it. See
@@ -1643,6 +1759,7 @@ agentihooks mcp start
 agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
+agentihooks mcp export                    # print the server's entry for another MCP client
 ```
 
 ### The daemon subcommands
@@ -1660,6 +1777,41 @@ no supervisor behind it.
 level the failed requests, the median and slowest answer and the resident memory. It exits 1 when a request went
 unanswered, when the server holds more than 256 MB, or when its memory cannot be read, as on a machine without `/proc`.
 A fresh server held 108 MB after both levels on 25 December 2026.
+
+### `export`
+
+`agentihooks init` registers the server in Claude Code, Codex and Copilot. `export` prints the same entry for any other
+MCP client on this machine and writes nothing:
+
+```json
+{
+  "mcpServers": {
+    "agentihooks": {
+      "type": "http",
+      "url": "http://localhost:8642/mcp",
+      "headers": {
+        "x-agentihooks-target": "other"
+      }
+    }
+  }
+}
+```
+
+The address follows the server's own settings. Put the entry in the client's configuration file; some clients name the
+keys differently:
+
+| Client | Change |
+|--------|--------|
+| Cursor, Windsurf, a FastMCP client | None |
+| VS Code, `mcp.json` | `servers` in place of `mcpServers` |
+| Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
+
+The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
+`MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
+the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
+its rendered home in the header `x-agentihooks-claude-config-dir`, `x-agentihooks-codex-home` for a Codex home or
+`x-agentihooks-copilot-home` for a Copilot home.
+[Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
 
 ### `status` and its exit codes
 
@@ -2091,7 +2243,19 @@ Each copy has a folder of its own under `message-server/`, named after its UTC t
 
 It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
 with `FAILED: <reason>` and exit 1. Before each step it names the step and its stream on standard error, so the last of
-those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
+those lines says where a failed run stopped. After each stream, still on standard error, it prints what it stored and what
+the stream itself reports for the range that was read:
+
+`counted <stream>: <n> messages stored, the stream holds <n> of them and <n> ended since`
+
+What ended by age, or was deleted or rewritten, after it was read is no failure, and neither is a stream that grew. A copy
+that is short of what the stream still holds is counted against it once more two seconds later. If it is still short, the
+run ends with `FAILED: <stream>: the copy holds <n> messages and the stream <n>`, both counted from the oldest message the
+stream still holds. What the stream holds is its own message count less one for each number it gave out after the range,
+so it is exact when nothing was written after the range and otherwise the least it can be. A shortfall is not seen when at
+least as many messages went meanwhile, either read ones from the middle of the stream or ones written after the range.
+
+A read the live server does not answer in time is asked again, six times in
 all. It never prints content, a key or a login.
 
 A copy passes through a file in the temporary folder, about one and a half times the size of its largest stream, and

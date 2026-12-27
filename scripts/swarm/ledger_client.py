@@ -5,13 +5,14 @@ import sys
 import urllib.error
 import uuid
 from collections.abc import Iterable, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
-from scripts.swarm import notice_text
+from scripts.swarm import notice_text, tenure
 from scripts.swarm.store import SwarmError
 
 if TYPE_CHECKING:
@@ -26,9 +27,11 @@ class LedgerGone(SwarmError):
 
 
 class LedgerRefused(SwarmError):
-    """A write the ledger refused, with the task rows its answer held: the other operations of a batch landed."""
+    """A write the ledger refused, with the task rows and refused operation ids its answer held: the other operations
+    of a batch landed. A write refused whole names no operation."""
 
     tasks: Sequence[dict[str, Any]] = ()
+    rejected: Sequence[str] = ()
 
 
 class LedgerUnreachable(SwarmError):
@@ -169,6 +172,10 @@ class LedgerClient:
         self.read_timeout = read_timeout
 
     def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        with tenure.write() if ops else nullcontext():
+            return self._asked(slug, ops)
+
+    def _asked(self, slug: str, ops: list[dict[str, Any]] | None) -> dict[str, Any]:
         from scripts.swarm import lease
 
         if ops is not None and (epoch := lease.epoch_for(slug)) is not None:
@@ -207,6 +214,7 @@ class LedgerClient:
         if state.get("rejected"):
             refused = LedgerRefused(f"ledger {slug} refused: {_refusal_detail(slug, state)}")
             refused.tasks = state.get("tasks", ())
+            refused.rejected = state["rejected"]
             raise refused
         if ops:
             from scripts.tick import view
@@ -515,9 +523,6 @@ class LedgerClient:
             op.pop("by")
         self._call(slug, [op])
 
-    def expire_freezes(self, slug: str) -> None:
-        self._call(slug, [_op("freeze_expire", "swarm")])
-
     def ungroup_tasks(self, slug: str, lead: str, if_match: dict[str, list[str]] | None = None) -> None:
         guard = {} if if_match is None else {"if_match": if_match}
         self._call(slug, [_op("task_ungroup", "swarm", item=f"tasks/{lead}", **guard)])
@@ -529,13 +534,22 @@ class LedgerClient:
     def clear_priority(self, slug, priority_id, reason):
         self._call(slug, [_op("priority_clear", "swarm", target=priority_id, reason=reason)])
 
-    def clear_priorities(self, slug: str, cleared: list[tuple[str, str]]) -> None:
-        """Clear each ``(priority id, reason)`` of ``cleared`` as the swarm, ``OPS_LIMIT`` clears per ledger write."""
+    def clear_priorities(self, slug: str, cleared: list[tuple[str, str]]) -> set[str]:
+        """Clear each ``(priority id, reason)`` of ``cleared`` as the swarm, ``OPS_LIMIT`` clears per ledger write, going
+        on after a refused write; return the priority ids the ledger refused to clear."""
         ops: list[dict[str, Any]] = [
             _op("priority_clear", "swarm", target=priority_id, reason=reason) for priority_id, reason in cleared
         ]
+        refused: set[str] = set()
         for start in range(0, len(ops), OPS_LIMIT):
-            self._call(slug, ops[start : start + OPS_LIMIT])
+            batch = ops[start : start + OPS_LIMIT]
+            try:
+                self._call(slug, batch)
+            except LedgerRefused as exc:
+                named = [op["target"] for op in batch if op["id"] in exc.rejected] or [op["target"] for op in batch]
+                print(f"priority {', '.join(named)} not cleared, the ledger refused it: {exc}", file=sys.stderr)
+                refused.update(named)
+        return refused
 
     def comment_item(self, slug, item, text):
         self._write(slug, _op("add", "swarm", thread=f"{item}/comments", text=text))

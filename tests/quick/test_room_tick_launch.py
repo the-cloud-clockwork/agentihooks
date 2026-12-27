@@ -593,7 +593,7 @@ def test_end_agent_terminates_the_session_by_name_and_keeps_its_pane(
             raise subprocess.TimeoutExpired(command, launch.END_TIMEOUT_S)
 
     monkeypatch.setattr(launch.subprocess, "run", run)
-    assert launch.end_agent("quick-abc-eng-1") is None
+    assert launch.end_agent("quick-abc-eng-1", "w1:p2") is None
     assert ran == [
         [
             launch.sys.executable,
@@ -604,5 +604,7 @@ def test_end_agent_terminates_the_session_by_name_and_keeps_its_pane(
             "any",
             "--force-shared",
             "--keep-pane",
+            "--pane",
+            "w1:p2",
         ]
     ]

@@ -225,11 +225,22 @@ def _comment(url: str, body: str) -> None:
 
 
 def _merged_into_dev(dep: dict[str, object]) -> bool:
-    url = dep.get("pr_url")
+    url = str(dep.get("pr_url") or "")
     if not url:
         return False
-    pull = change(str(url), "cannot read the dependency pull request")
+    if ledger_kinds.COMMIT_LINK.fullmatch(url):
+        return _commit_on_dev(url)
+    pull = change(url, "cannot read the dependency pull request")
     return pull.merged and pull.base == "dev"
+
+
+def _commit_on_dev(url: str) -> bool:
+    from scripts.swarm import ledger_events
+
+    message = ledger_events.landed(url)
+    if message is None:
+        raise SwarmError(f"cannot read the dependency commit {url} from GitHub; run swarm park again when it answers")
+    return bool(message)
 
 
 def https_url(url: str) -> str:

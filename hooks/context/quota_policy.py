@@ -387,6 +387,9 @@ def _repo_slug(cwd: str) -> str:
 
 
 def render(d: Decision, session_id: str, cwd: str) -> str:
+    from hooks.context.context_recycle import quick_instructions
+    from scripts.quick.member import find
+
     account = d.account or "this login"
     head = f"{_trigger_text(d)} on {account}."
     swarm = os.environ.get("AGENTIHOOKS_SWARM")
@@ -397,6 +400,14 @@ def render(d: Decision, session_id: str, cwd: str) -> str:
             f"1. Write your Handoff v2 with the handoff skill.\n"
             f"2. Run: agentihooks swarm {swarm} handoff DOC --reason quota\n"
             f"3. Stop. The tick keeps your seat and task and routes the successor to an account with room."
+        )
+    if d.action == "handoff" and d.target and (quick := find(os.environ)):
+        return (
+            f"QUOTA HANDOFF REQUIRED — {head}\n"
+            f"Policy decision (deterministic): hand this seat to its successor now. It starts in this pane, under the "
+            f"same name and on an account with room.\n"
+            f"Write a handoff document {quick_instructions(quick)} Once that command accepted your handoff this order "
+            f"is done, even when it shows again."
         )
     if d.action == "handoff" and d.target:
         t = d.target
@@ -511,10 +522,17 @@ def _claim_warning(account: str, window: str, reset: float | None) -> bool:
 
 
 def _warning_text(account: str, window: str, used: float, reset: float | None, hard: float) -> str:
+    from scripts.quick.member import find
+
+    move = (
+        "tells this seat to hand off in its own pane, on another account."
+        if find(os.environ)
+        else "moves this conversation to another account with a handoff that resumes it."
+    )
     return (
         f"QUOTA WARNING — Codex account {account} has {_pct(100 - used)} of its {window} quota left "
         f"({_pct(used)} used); it resets {reset_when(reset)}. Tell the operator now. Nothing is blocked: at {hard:g}% "
-        f"used the quota policy moves this conversation to another account with a handoff that resumes it."
+        f"used the quota policy {move}"
     )
 
 

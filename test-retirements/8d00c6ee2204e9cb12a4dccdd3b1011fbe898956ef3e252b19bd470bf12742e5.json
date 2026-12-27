@@ -1,0 +1,6 @@
+{
+  "tests/test_install.py::TestInteractiveUninstall::test_shows_unreadable_label": {
+    "reader": "Standards reader",
+    "reason": "The head deletes the interactive tool server functions these tests call; no command has reached them since the command line lost them in March 2026. Reading a recorded tool server folder keeps its own test."
+  }
+}

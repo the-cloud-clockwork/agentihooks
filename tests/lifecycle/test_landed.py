@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -74,8 +75,8 @@ def test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stay
     assert heads(hub) == {"dev", "half", "open-work"}
 
 
-@pytest.mark.feature("landed-branch-leaves-github")
-def test_a_branch_that_differs_from_dev_in_whitespace_alone_stays(hub: Repo) -> None:
+def indented(hub: Repo) -> str:
+    """Publish a branch that differs from the work on dev in the indent of one line and return its name."""
     tree = hub.worktree("indented")
     (tree / "code.py").write_text("if a:\n    b()\n    c()\n")
     git(tree, "add", "code.py")
@@ -85,8 +86,48 @@ def test_a_branch_that_differs_from_dev_in_whitespace_alone_stays(hub: Repo) -> 
     git(hub.primary, "add", "code.py")
     git(hub.primary, "commit", "-q", "-m", "outside")
     git(hub.primary, "push", "-q", "origin", "dev")
-    assert landed.drop(hub.primary, ["indented"], act=True) == {"indented": "kept: it holds work that is not on dev"}
-    assert "indented" in heads(hub)
+    return tree.name
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_a_branch_that_differs_from_dev_in_whitespace_alone_stays(hub: Repo) -> None:
+    name = indented(hub)
+    assert landed.drop(hub.primary, [name], act=True) == {name: "kept: it holds work that is not on dev"}
+    assert name in heads(hub)
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_a_git_without_a_verbatim_patch_id_gives_the_same_judgement(hub: Repo, tmp_path: Path) -> None:
+    land(hub, published(hub, "done"))
+    published(hub, "open-work")
+    name = indented(hub)
+    real, older = shutil.which("git"), tmp_path / "bin" / "git"
+    refusal = 'echo "usage: git patch-id [--stable | --unstable]" >&2; exit 129'
+    older.write_text(
+        f'#!/usr/bin/env bash\nfor word; do [[ "$word" != --verbatim ]] || {{ {refusal}; }}; done\nexec {real} "$@"\n'
+    )
+    older.chmod(0o755)
+    said = landed.drop(hub.primary, ["done", "open-work", name], act=True)
+    assert said["done"] == landed.REMOVED
+    assert said["open-work"] == said[name] == "kept: it holds work that is not on dev"
+    assert heads(hub) == {"dev", "open-work", name}
+
+
+@pytest.mark.feature("landed-branch-leaves-github")
+def test_a_binary_file_is_compared_by_its_content(hub: Repo) -> None:
+    for name in ("same", "other"):
+        tree = hub.worktree(name)
+        (tree / f"{name}.bin").write_bytes(b"\0branch")
+        git(tree, "add", f"{name}.bin")
+        git(tree, "commit", "-q", "-m", name)
+        git(tree, "push", "-q", "-u", "origin", name)
+        (hub.primary / f"{name}.bin").write_bytes(b"\0branch" if name == "same" else b"\0trunk!")
+        git(hub.primary, "add", f"{name}.bin")
+        git(hub.primary, "commit", "-q", "-m", f"{name} on dev")
+    git(hub.primary, "push", "-q", "origin", "dev")
+    said = landed.drop(hub.primary, ["same", "other"], act=True)
+    assert said == {"same": landed.REMOVED, "other": "kept: it holds work that is not on dev"}
+    assert heads(hub) == {"dev", "other"}
 
 
 @pytest.mark.feature("landed-branch-leaves-github")

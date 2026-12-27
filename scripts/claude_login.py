@@ -47,6 +47,7 @@ STEP_RECOVERY = "Storing the master login recovery copy in OpenBao"
 MASTER_SLUG = "--master takes no slug: the master login is one home per slot for every swarm"
 SLOT_NEEDS_MASTER = "--slot picks a master login slot and needs --master"
 LISTED = "slot {number}: {account}, {state}, 5h {five:.0f}% used, 7d {week:.0f}% used"
+HELD_BACK = ", sessions read it, so its renewal waits until {until}"
 NONE_STORED = "no master claude ai login is stored: run agentihooks claude login --master"
 REMOVED = "master login slot {number} ({account}) removed"
 SYNCED = "master login slot {number} ({account}): {way}{mode}; here {here}; stored {stored}"
@@ -286,21 +287,30 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
     return 0
 
 
+def _used(sessions: int) -> str:
+    return f"in use by {sessions} session{'s' if sessions > 1 else ''}" if sessions else "in use"
+
+
 def listing() -> int:
     import time
 
     from scripts import master_claude_login as login
-    from scripts import master_logins
+    from scripts import master_login_renewal, master_logins
+    from scripts.routing import login_clock, login_expiry
 
-    found = login.logins()
+    found, read, waits = login.logins(), login.readers(), login_clock.held_back(time.time())
     if not found:
         print(NONE_STORED)
     for number, account in found.items():
-        held = ", ".join(sorted(login.holders(login.root(number)))) or "free"
+        used = [_used(read[number])] if number in read else []
+        held = ", ".join([*sorted(login.holders(login.root(number))), *used]) or "free"
         five, week, _ = master_logins.usage(account, time.time())
         model = master_logins.fable_usage(account, time.time())
+        ends = login_expiry.date(login.refresh_expires(number))
+        until = HELD_BACK.format(until=login_expiry.date(int(waits[number] * 1000))) if number in waits else ""
         print(
-            LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week) + f", {model}"
+            LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week)
+            + f", {model}, ends {ends}, {master_login_renewal.tried(number)}{until}"
         )
     return 0
 
@@ -331,7 +341,7 @@ def syncing(number: int | None, read: bool, environ: Mapping[str, str]) -> int:
     account = login.login_account(number) or "unknown"
     mode = READ_ONLY if read else ""
     print(SYNCED.format(number=number, account=account, way=found, mode=mode, here=here, stored=kept))
-    return int(found in (login.FAILED, login.OTHER, login.UNREAD))
+    return int(found in (login.UNPUBLISHED, login.OTHER, login.UNREAD))
 
 
 def renewing(number: int | None, environ: Mapping[str, str], console: Console) -> int:

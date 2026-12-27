@@ -1,7 +1,11 @@
 """A changed module level name runs the tests that can see it, though they ran no line of its file."""
 
+import ast
 import json
+import os
 import subprocess
+import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -43,10 +47,13 @@ def _run(changed: list[tuple[str, str | None, str | None]], manifest: dict[str, 
 
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_constant_runs_its_direct_and_derived_readers_and_reuses_the_rest() -> None:
-    """The bare call that fills the table can touch every name of the modules it names, limits and table."""
+    """The bare call that fills the table reaches the rows and the limit, and compute only once it is handed limits."""
     change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
     assert dep_manifest.invalidated(_manifest(), [change]) == (set(), None)
-    assert _run([change]) == {"direct", "far", "table", "every", "loaded"}
+    assert _run([change]) == {"direct", "far", "table", "every"}
+    whole = {**TREE, "scripts/limits.py": change[2], "scripts/fills.py": "from scripts import limits, table\n\n"}
+    whole["scripts/fills.py"] += "table.ROWS.append((limits, limits.LIMIT))\n"
+    assert TESTS["loaded"] in dep_names.readers(_manifest(), [change], whole)
 
 
 @pytest.mark.feature("gate-follows-changed-names")
@@ -86,6 +93,99 @@ def test_a_changed_bare_call_touches_every_name_of_the_module_it_names() -> None
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("call", "used"),
+    [
+        ("keep('fill the table', limits.LIMIT)", False),
+        ("keep(table, limits.LIMIT)", True),
+        ("keep('table', limits.LIMIT)", True),
+        ("keep('scripts/table.py is filled', limits.LIMIT)", True),
+        ("keep('scripts.table is filled', limits.LIMIT)", True),
+    ],
+    ids=["prose", "name", "one-word", "path", "dotted"],
+)
+def test_a_bare_call_touches_a_module_its_code_names_and_not_a_word_of_its_prose(call: str, used: bool) -> None:
+    fills = f"from scripts import limits, table\nfrom scripts.keeper import keep\n\n{call}\n"
+    tree = {**TREE, "scripts/keeper.py": "def keep(*given):\n    return given\n", "scripts/fills.py": fills}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("lines", "used"),
+    [
+        ("from importlib import import_module\nfar = import_module('scripts.derived')\nkeep('table', LIMIT)", False),
+        ("from importlib import import_module\nfar = import_module('scripts.table')\nkeep(far, 'table', LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep(far, 'table', LIMIT)", True),
+        ("import importlib\nload = importlib.import_module\nkeep(load, 'table', LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module('.table', 'scripts')\nkeep('table', LIMIT)", True),
+        ("table = 1\nkeep(table, LIMIT, 'scripts.derived')", False),
+        ("from scripts import far\ntable = far.table\nkeep(table, LIMIT)\nimport scripts.table", True),
+        ("from importlib import import_module\ntable = import_module(NAME)\nkeep(table, LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep('other.table', LIMIT)", False),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep('scripts.table', LIMIT)", True),
+    ],
+    ids=["other", "written", "built", "handed", "relative", "own", "own-held", "own-built", "other-folder", "folder"],
+)
+def test_a_module_loaded_by_a_written_name_stands_for_that_module_alone(lines: str, used: bool) -> None:
+    fills = f"from scripts.limits import LIMIT\nfrom scripts.keeper import keep\n{lines}\n"
+    tree = {**TREE, "scripts/keeper.py": "def keep(*given):\n    return given\n", "scripts/fills.py": fills}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
+KEPT = (
+    "import os\n\nROWS = []\nAPART = [os]\n\n\ndef add(row):\n    _put(row)\n\n\ndef _put(row):\n    ROWS.append(row)\n"
+    "\n\ndef spare(name, value):\n    globals()[name] = value\n"
+)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("call", "name", "used"),
+    [
+        ("kept.add(LIMIT)", "ROWS", True),
+        ("kept.add(LIMIT)", "APART", False),
+        ("kept.add(LIMIT)", "os", False),
+        ("kept.ROWS.append(LIMIT)", "ROWS", True),
+        ("kept.ROWS.append(LIMIT)", "APART", False),
+        ("kept.spare('APART', LIMIT)", "APART", True),
+        ("fill(kept, LIMIT)", "APART", True),
+        ("setattr(kept, 'APART', LIMIT)", "APART", True),
+        ("vars(kept).update(APART=LIMIT)", "APART", True),
+        ("put(LIMIT)", "ROWS", True),
+        ("put(LIMIT)", "APART", False),
+    ],
+)
+def test_a_bare_call_changes_the_names_it_reaches_in_a_module_and_all_of_one_it_hands_on(
+    call: str, name: str, used: bool
+) -> None:
+    head = "from scripts import kept\nfrom scripts.kept import add as put\nfrom scripts.keeper import fill\n"
+    tree = {
+        "scripts/limits.py": LIMITS,
+        "scripts/kept.py": KEPT,
+        "scripts/keeper.py": "def fill(*given):\n    return given\n",
+        "scripts/fills.py": f"{head}from scripts.limits import LIMIT\n\n{call}\n",
+        "tests/test_table.py": f"from scripts import kept\n\n\ndef test_table():\n    assert kept.{name}\n",
+    }
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_method_body_or_base_counts_as_before() -> None:
+    old, reader = BOX.replace("Box:", "Box(Base):"), TREE["tests/test_direct.py"].replace("limits", "box")
+    tree = {"scripts/box.py": BOX, "tests/test_direct.py": reader}
+    ran = {TESTS["direct"]: {"units": [0], "files": [], "escapes": False}}
+    manifest = _manifest(units=["scripts/box.py::Box.grow"], loading=[], tests=ran)
+    body = ("scripts/box.py", BOX, BOX.replace("return by", "return by + 1"))
+    assert dep_manifest.invalidated(manifest, [body])[0] == {TESTS["direct"]}
+    assert dep_names.readers(manifest, [body], tree) == set()
+    assert _reads_box(BOX, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_a_docstring_a_comment_and_a_main_block_change_no_name() -> None:
     old = '"""One."""\n\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT)\n'
     new = '"""Two."""\n\n# why\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT, LIMIT)\n'
@@ -101,6 +201,160 @@ def test_a_class_body_change_reaches_the_readers_of_the_class() -> None:
     }
     found = dep_names.readers(_manifest(), [("scripts/box.py", old, old.replace("size = 1", "size = 2"))], tree)
     assert found == {TESTS["direct"]}
+
+
+BOX = "class Box:\n    size = 1\n\n    def grow(self, by: int = 1) -> int:\n        return by\n"
+
+
+def _reads_box(new: str, reader: str, old: str = BOX, **files: str) -> bool:
+    """Whether a test file counts as a user when scripts/box.py changes from old to new."""
+    tree = {"scripts/box.py": new, "tests/test_direct.py": reader}
+    tree |= {f"scripts/{name}.py": text for name, text in files.items()}
+    manifest = _manifest(units=[*UNITS, "scripts/box.py::Box"], loading=["scripts/box.py::Box"])
+    for name, text in files.items():
+        for function in dep_names.read(text).functions:
+            index = len(manifest["units"])
+            manifest["units"].append(f"scripts/{name}.py::{function}")
+            for test, found in manifest["tests"].items():
+                if test.startswith("tests/test_direct.py::"):
+                    found["units"].append(index)
+    return bool(dep_names.readers(manifest, [("scripts/box.py", old, new)], tree))
+
+
+SHRINK = f"{BOX}\n    def shrink(self):\n        return 0\n"
+USES_BOX = "from scripts.box import Box\n\n\ndef test_direct():\n    assert Box().size\n"
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(BOX, SHRINK), (SHRINK, BOX), (BOX, BOX.replace("by: int = 1) -> int", "by: float = 1) -> float"))],
+    ids=["added", "removed", "annotated-otherwise"],
+)
+def test_a_plain_method_nobody_names_reaches_no_reader_of_its_class(old: str, new: str) -> None:
+    assert not _reads_box(new, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "pytest.raises(AttributeError, lambda: Box().shrink())",
+        "hasattr(Box, 'shrink')",
+        "'shrink' in dir(Box)",
+        "vars(Box)",
+        "Box.__dict__",
+        "Mock(spec=Box)",
+        "create_autospec(Box)",
+        "inspect.getmembers(Box())",
+        "getattr(Box(), f'shr{end}')()",
+        "getattr(Box(), 'shr' + end)()",
+        "getattr(Box(), f'{start}{end}')()",
+    ],
+)
+def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(line: str) -> None:
+    assert _reads_box(
+        SHRINK,
+        f"from scripts.box import Box\n\n\ndef test_direct():\n    try:\n        assert {line}\n    except (AttributeError, TypeError):\n        pass\n",
+    )
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("lines", "used"),
+    [
+        ("    shrink = Box().size\n    assert shrink\n", False),
+        ("    assert Box().size, 'the box can shrink'\n", False),
+        ("    def inner(shrink):\n        return shrink\n\n    assert inner(Box().size)\n", False),
+        ("    assert Box().size, 'calls box.shrink here'\n", False),
+        ("    assert [getattr(Box(), one) for one in 'grow shrink'.split()]\n", True),
+        ("    assert [getattr(Box(), one) for one in ('grow', 'shrink')]\n", True),
+        ("    assert 'the box can shrink'.splitlines(), Box().size\n", False),
+        ("    'Tell why Box().shrink is not asked.'\n    assert Box().size\n", False),
+        ("    assert sorted([Box().size], shrink=str)\n", False),
+        ("    patch.multiple(Box, shrink=1)\n", True),
+        ("    double.configure_mock(shrink=1)\n", True),
+        ("    match Box():\n        case Box(shrink=found):\n            assert found\n", True),
+    ],
+    ids=[
+        "local",
+        "prose",
+        "parameter",
+        "dotted-text",
+        "split-text",
+        "listed",
+        "lines",
+        "docstring",
+        "keyword",
+        "patched",
+        "mocked",
+        "pattern",
+    ],
+)
+def test_a_word_spelled_like_an_added_method_is_a_use_only_where_it_can_be_looked_up(lines: str, used: bool) -> None:
+    indented = "".join(f"    {line}" for line in lines.splitlines(keepends=True))
+    reader = f"from scripts.box import Box\n\n\ndef test_direct():\n    try:\n{indented}    except (AttributeError, TypeError):\n        pass\n"
+    assert _reads_box(SHRINK, reader) is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_added_method_a_class_body_or_a_function_head_uses_reaches_what_it_binds() -> None:
+    old = "from scripts.box import Box\n\n\nclass Far(Box):\n    also = 1\n"
+    far = old.replace("also = 1", "also = Box.shrink")
+    head = "from scripts.box import Box\n\n\ndef far(given=Box.shrink):\n    return given\n"
+    reader = "from scripts.far import {0}\n\n\ndef test_direct():\n    assert {0}\n"
+    assert _reads_box(SHRINK, reader.format("Far"), far=far)
+    assert _reads_box(SHRINK, reader.format("far"), far=head)
+    assert not _reads_box(SHRINK, reader.format("Far"), far=old)
+    assert not _reads_box(SHRINK, reader.format("far"), far=head.replace("given=Box.shrink", "shrink=1"))
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_code_that_walks_what_it_is_handed_is_a_user_of_an_added_method() -> None:
+    walk = "def listed(given):\n    return dir(given)\n"
+    tree = {
+        "scripts/box.py": SHRINK,
+        "scripts/walk.py": walk,
+        "tests/test_far.py": "from scripts import box, walk\n\n\ndef test_far():\n    walk.listed(box.Box())\n",
+    }
+    manifest = _manifest(units=[UNITS[0], UNITS[1], "scripts/walk.py::listed"])
+    assert dep_names.readers(manifest, [("scripts/box.py", BOX, SHRINK)], tree) == {TESTS["far"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "added",
+    [
+        "    def __len__(self):\n        return 0\n",
+        "    def close(self):\n        return 0\n",
+        "    @register\n    def shrink(self):\n        return 0\n",
+        "    def shrink(self, by=count()):\n        return 0\n",
+        "    shrink = 1\n",
+    ],
+    ids=["special", "known-outside", "decorated", "default-that-runs", "constant"],
+)
+def test_an_added_member_that_acts_without_its_name_reaches_every_reader_of_the_class(added: str) -> None:
+    assert _reads_box(f"{BOX}\n{added}", USES_BOX)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("head", ["class Box(Base):", "class Box(metaclass=Kind):", "@table\nclass Box:"])
+def test_a_method_added_to_a_class_another_one_shapes_reaches_every_reader(head: str) -> None:
+    old, new = (text.replace("class Box:", head) for text in (BOX, SHRINK))
+    assert _reads_box(new, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("bases", "used"), [("Other, Box", True), ("Thread, Box", True), ("Plain, Box", False), ("Box", False)]
+)
+def test_a_method_added_beside_another_base_reaches_every_reader_when_that_base_can_hold_it(
+    bases: str, used: bool
+) -> None:
+    other = "class Other:\n    def shrink(self):\n        return 1\n"
+    both = f"from scripts.box import Box\n\n\nclass Plain:\n    pass\n\n\nclass Both({bases}):\n    pass\n"
+    files = {"both": both} | ({"other": other} if "Other" in bases else {})
+    assert _reads_box(SHRINK, USES_BOX, **files) is used
 
 
 @pytest.mark.feature("gate-follows-changed-names")
@@ -183,6 +437,194 @@ def test_every_way_to_name_a_changed_name_of_another_file_is_a_use(text: str) ->
 def test_a_module_that_answers_for_another_leads_to_the_changed_name(stands_in: str) -> None:
     text = "from scripts import front, limits\n\n\ndef test_direct():\n    assert front.run, limits\n"
     assert _uses(text, "run", front=stands_in)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "from scripts import table\n\n\ndef test_direct():\n    assert table.first('limits').run\n",
+        "def test_direct(run, limits):\n    assert run, limits\n",
+        'def test_direct():\n    """Hold limits and run."""\n',
+        "from scripts import limits, table\n\n\ndef test_direct(monkeypatch):\n"
+        "    monkeypatch.setattr(table, 'run', limits)\n",
+        "from scripts import limits\n\n\nclass Held:\n    run = 1\n    own: 'run'\n\n\ndef test_direct():\n    Held, limits\n",
+        "from scripts import limits\n\n\ndef test_direct(result):\n    assert result.run == limits.LIMIT\n",
+    ],
+    ids=[
+        "a-word-is-no-module",
+        "parameter",
+        "docstring",
+        "patched-on-another-module",
+        "quoted-annotation",
+        "attribute-of-an-unrelated-object",
+    ],
+)
+def test_a_file_that_cannot_hold_the_module_or_names_another_is_no_user(text: str) -> None:
+    assert not _uses(text, "run", table="def first(name):\n    return name\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_module_of_the_same_name_in_another_folder_is_no_user() -> None:
+    old = "run = 4\n"
+    tree = {
+        "scripts/lab/limits.py": old,
+        "scripts/limits.py": "class Held:\n    pass\n",
+        "tests/test_direct.py": "from scripts import limits\n\n\ndef test_direct():\n    assert limits.Held.run\n",
+    }
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/lab/limits.py", old, "run = 40\n")]
+    assert dep_names.readers(_manifest(), changed, tree) == set()
+    tree["scripts/limits.py"] = "from scripts.lab import limits as Held\n"
+    assert dep_names.readers(_manifest(), changed, tree) == {TESTS["direct"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("path", "text", "used"),
+    [
+        ("scripts/lab/user.py", "from .limits import run\n\nOWN = run\n", True),
+        ("scripts/lab/user.py", "from . import limits\n\nOWN = limits.run\n", True),
+        ("scripts/lab/deep/user.py", "from ..limits import run\n\nOWN = run\n", True),
+        ("scripts/other/user.py", "from .limits import run\n\nOWN = run\n", False),
+    ],
+)
+def test_a_relative_import_means_the_module_beside_the_file(path: str, text: str, used: bool) -> None:
+    old = "run = 4\n"
+    name = path.removesuffix(".py").replace("/", ".")
+    tree = {
+        "scripts/lab/limits.py": old,
+        "scripts/other/limits.py": old,
+        path: text,
+        "tests/test_direct.py": f"from {name} import OWN\n\n\ndef test_direct():\n    assert OWN\n",
+    }
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/lab/limits.py", old, "run = 40\n")]
+    assert bool(dep_names.readers(_manifest(), changed, tree)) == used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "import importlib\n\nlimits = importlib.import_module('scripts.' + 'limits')\n\n\ndef test_direct():\n"
+        "    assert limits.run\n",
+        "from scripts.table import first\n\n\ndef test_direct():\n    assert first().run, 'limits'\n",
+        "CODE = 'from scripts import limits; print(limits.run)'\n\n\ndef test_direct():\n    exec(CODE)\n",
+        "from scripts import (\n    limits,  # held\n    table,\n)\n\n\ndef test_direct():\n    held = limits or table\n"
+        "    assert held.run\n",
+        "from scripts import limits\n\n\ndef test_direct(monkeypatch):\n    held = limits\n"
+        "    monkeypatch.setattr(held, 'run', 1)\n",
+    ],
+    ids=["computed-import", "returned-by-a-function", "code-in-a-text", "import-over-lines", "patched-on-an-unknown"],
+)
+def test_a_file_that_can_hold_the_module_some_other_way_is_a_user(text: str) -> None:
+    assert _uses(text, "run", table="from scripts import limits\n\n\ndef first():\n    return limits\n")
+
+
+SHOW = "def show(given):\n    return given.run\n"
+SHOW_HELD = "def show(given):\n    return given.held.run\n"
+BOTH = "from scripts import limits, reader\n\n"
+ONE = "from scripts import limits\n\n"
+
+
+WRITTEN = "from importlib import import_module\n\nfrom scripts import reader\n\n"
+
+
+def _shown(hands: str, reader: str, old: str = "run = 4\n") -> bool:
+    """Whether the test that ran show, whose file never imports the changed module, reruns once a file hands it."""
+    tree = {"scripts/limits.py": old, "scripts/reader.py": reader, "tests/hands.py": hands}
+    manifest = _manifest(units=["scripts/reader.py::show", "scripts/reader.py::Port.show"], loading=[])
+    for test in manifest["tests"].values():
+        test["units"] = []
+    manifest["tests"][TESTS["direct"]]["units"] = [0, 1]
+    changed: list[tuple[str, str | None, str | None]] = [("scripts/limits.py", old, old.replace("= 4", "= 40"))]
+    found = dep_names.readers(manifest, changed, tree)
+    assert found <= {TESTS["direct"]}
+    return bool(found)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("hands", "reader"),
+    [
+        (f"{BOTH}reader.show(limits)\n", SHOW),
+        (f"{BOTH}reader.show(given=limits)\n", SHOW),
+        (f"{BOTH}reader.show(*[limits])\n", SHOW),
+        (f"{BOTH}held = limits\nreader.show(held)\n", SHOW),
+        (f"{BOTH}for one in (limits,):\n    reader.show(one)\n", SHOW),
+        (f"{BOTH}\ndef go(one=limits):\n    reader.show(one)\n", SHOW),
+        (f"{BOTH}reader.first(limits)\n", f"def first(one):\n    show(one)\n\n\n{SHOW}"),
+        (f"from functools import partial\n\n{BOTH}GO = partial(reader.show, limits)\n", SHOW),
+        (
+            f"{ONE}\ndef go(port):\n    port.show(limits)\n",
+            "class Port:\n    def show(self, given):\n        given.run\n",
+        ),
+        (f"from types import SimpleNamespace\n\n{ONE}PORT = SimpleNamespace(held=limits)\n", SHOW_HELD),
+        (f"{ONE}\ndef go(port):\n    port.held = limits\n", SHOW_HELD),
+        (f"{BOTH}reader.Port(limits)\n", f"class Port:\n    held: object\n\n\n{SHOW_HELD}"),
+        (
+            f"{BOTH}reader.Port(limits)\n",
+            f"class Port:\n    def __init__(self, one):\n        self.held = one\n\n\n{SHOW_HELD}",
+        ),
+        (f"{ONE}PORT = {{'held': limits}}\n", "def show(given):\n    return given['held'].run\n"),
+        (f"import pytest\n\n{ONE}\n@pytest.fixture\ndef given():\n    return limits\n", SHOW),
+        (
+            "import importlib\n\nfrom scripts import reader\n\n"
+            "reader.show(importlib.import_module('scripts.' + 'limits'))\n",
+            SHOW,
+        ),
+        (f"{WRITTEN}reader.show(import_module('scripts.limits'))\n", SHOW),
+        (f"{WRITTEN}held: object = import_module('scripts.limits')\nreader.show(held)\n", SHOW),
+        (f"{WRITTEN}\ndef go(port):\n    port.held = import_module('scripts.limits')\n", SHOW_HELD),
+    ],
+    ids=[
+        *("argument", "keyword", "starred", "renamed", "loop", "default", "through-two", "partial", "method"),
+        *("object", "attribute", "field", "constructor", "key", "fixture", "computed-import"),
+        *("written-import", "written-import-renamed", "written-import-attribute"),
+    ],
+)
+def test_a_function_that_is_handed_the_module_is_a_user_though_its_file_never_imports_it(
+    hands: str, reader: str
+) -> None:
+    assert _shown(hands, reader)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_module_that_hands_itself_on_is_followed_to_the_function_that_takes_it() -> None:
+    old = "import sys\n\nfrom scripts import reader\n\nrun = 4\n\n\ndef go():\n    reader.show(sys.modules[__name__])\n"
+    assert _shown("", SHOW, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("hands", "reader"),
+    [
+        (f"{BOTH}reader.show(limits.OTHER)\n", SHOW),
+        (f"{BOTH}reader.show(1, limits)\n", "def show(given, other):\n    return given.run, other\n"),
+        (f"{BOTH}reader.first(limits)\n", f"def first(given):\n    return given\n\n\n{SHOW}"),
+        (f"{BOTH}\ndef go(limits):\n    reader.show(limits)\n", SHOW),
+    ],
+    ids=["only-a-value-of-it", "another-parameter", "a-namesake-in-another-function", "a-local-of-the-same-name"],
+)
+def test_a_parameter_nothing_hands_the_module_to_is_no_use_of_its_names(hands: str, reader: str) -> None:
+    assert not _shown(hands, reader)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("said", "used"),
+    [("The limits of a run.", False), ("scripts.limits.limits", True), ("from scripts.limits import limits", True)],
+    ids=["prose", "dotted-name", "code"],
+)
+def test_a_text_names_a_name_spelled_like_its_module_only_with_the_folder_of_the_module(said: str, used: bool) -> None:
+    text = f"from scripts import limits\n\n\ndef test_direct():\n    assert limits.OTHER, '{said}'\n"
+    assert _uses(text, "limits") is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_file_that_only_passes_itself_on_does_not_stand_in_for_what_it_imports() -> None:
+    text = "from scripts import front\n\n\ndef test_direct():\n    held = str(front)\n    assert held.run\n"
+    front = "import sys\n\nfrom scripts import limits\n\nLOADED = [limits.LIMIT, repr(sys.modules[__name__])]\n"
+    assert not _uses(text, "run", front=front)
 
 
 @pytest.fixture
@@ -290,5 +732,76 @@ def test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_
     out = tmp_path / "reused.json"
     arguments = ["--repository", "o/r", "--head", "HEAD", "--repo", str(tmp_path), "--out", str(out), "--before", "z"]
     assert ci_test_plan.main(arguments) == 0
-    assert json.loads(out.read_text())["tests"] == [TESTS["plain"]]
-    assert "5 of 6 tests invalidated, 1 reused" in capsys.readouterr().out
+    assert json.loads(out.read_text())["tests"] == sorted([TESTS["loaded"], TESTS["plain"]])
+    assert "4 of 6 tests invalidated, 2 reused" in capsys.readouterr().out
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_reading_a_file_asks_each_statement_for_its_parts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[ast.AST] = []
+    listed = ast.iter_child_nodes
+
+    def children(node: ast.AST) -> Iterator[ast.AST]:
+        asked.append(node)
+        return listed(node)
+
+    monkeypatch.setattr(ast, "iter_child_nodes", children)
+    dep_names.read(
+        "import pytest\nfrom scripts import limits\n\nHELD = [limits]\n\n\n@pytest.fixture\ndef walked_once():\n"
+        "    kept = limits\n    return kept\n\n\nclass Holder:\n    size: int = 3\n\n    def method(self, given=limits):\n"
+        "        self.kept = given\n"
+    )
+    statements = [ast.unparse(node) for node in asked if isinstance(node, ast.stmt)]
+    assert len(statements) == 10
+    assert sorted(statements) == sorted(set(statements))
+
+
+HELD_IN_MANY = """
+from scripts import dep_names
+
+COUNT = 40
+dep_names.HANDS = 5
+hands = "".join(f"box.hand_{index} = limits\\n" for index in range(COUNT))
+tree = {"scripts/limits.py": "LIMIT = 4\\n", "scripts/box.py": f"from scripts import limits\\n\\nbox = object()\\n{hands}"}
+for index in range(COUNT):
+    tree[f"tests/test_{index}.py"] = f"def test_one(box):\\n    assert box.hand_{index}.LIMIT\\n"
+tests = {f"tests/test_{index}.py::test_one": {"units": [], "files": [], "escapes": False} for index in range(COUNT)}
+found = dep_names.readers({"units": [], "tests": tests}, [("scripts/limits.py", "LIMIT = 3\\n", "LIMIT = 4\\n")], tree)
+print(len(found), *sorted(found))
+"""
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_wide_change_names_the_same_tests_under_every_hash_seed() -> None:
+    def planned(seed: str) -> str:
+        return subprocess.run(
+            [sys.executable, "-c", HELD_IN_MANY],
+            cwd=Path(__file__).resolve().parents[1],
+            env={**os.environ, "PYTHONHASHSEED": seed},
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    first = planned("1")
+    assert first == planned("2")
+    assert first.split()[0] == "40"
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first() -> None:
+    circle = [f"scripts/one_{index}.py" for index in range(20)]
+    taken = "".join(f"from scripts.one_{index} import VALUE\n" for index in range(20))
+    tree = {
+        "scripts/limits.py": "LIMIT = 3\n",
+        "scripts/three.py": "from scripts.limits import LIMIT as VALUE\n",
+        "scripts/two.py": f"{taken}from scripts.three import VALUE\n",
+        "scripts/alone.py": "from scripts.other import VALUE\n",
+        "scripts/other.py": "from scripts.alone import VALUE\n",
+        **dict.fromkeys(circle, "from scripts.two import VALUE\n"),
+    }
+    names = dep_names.Names(tree, set())
+    asked = ["scripts.two.VALUE", *(f"scripts.one_{index}.VALUE" for index in range(20))]
+    assert [target for target in asked if not names.leads(target, "scripts/limits.py")] == []
+    assert not names.leads("scripts.alone.VALUE", "scripts/limits.py")
+    assert not names.leads("scripts.other.VALUE", "scripts/limits.py")

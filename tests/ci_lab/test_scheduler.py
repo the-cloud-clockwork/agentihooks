@@ -53,6 +53,7 @@ from scripts.ci_lab.outcomes import CANNOT_RUN, CRASH
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.static_gates import StaticGate
 from scripts.ci_lab.store import Store, Verdict
+from scripts.ci_lab.unit_limits import TAKES
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.webhooks import HeadEvent, envelope
 from scripts.ci_mutation.plan import MUTANT_SECONDS
@@ -1322,16 +1323,19 @@ def test_backfill_leases_only_slots_left_after_more_urgent_units(lab: Callable[.
 
 
 @pytest.mark.feature("lab-lease-class-order")
-def test_a_pull_request_grade_admitted_after_a_merge_group_grade_is_leased_first(lab: Callable[..., Run]) -> None:
+def test_a_merge_group_grade_is_leased_before_a_pull_request_grade(lab: Callable[..., Run]) -> None:
     grouped, checked = unit(1), unit(2)
     run = lab({HEAD_A: plan({"lint": (grouped,)}), HEAD_B: plan({"lint": (checked,)})})
-    run.push(HEAD_A, lane="gh-readonly-queue/dev/pr-1", event="merge_group", action="checks_requested")
-    run.tick(1000)
     run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    run.push(HEAD_A, lane="gh-readonly-queue/dev/pr-1", event="merge_group", action="checks_requested")
     run.tick(2000)
 
-    assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, checked), scheduler.job_id(HEAD_A, grouped)]
-    assert [grant.job for grant in run.lease(slots=1)] == [scheduler.job_id(HEAD_B, checked)]
+    assert [job for job, _ in run.engine.queue.waiting()] == [
+        scheduler.job_id(HEAD_A, grouped),
+        scheduler.job_id(HEAD_B, checked),
+    ]
+    assert [grant.job for grant in run.lease(slots=1)] == [scheduler.job_id(HEAD_A, grouped)]
     queued = run.engine.queue.job(scheduler.job_id(HEAD_A, grouped))
     assert queued is not None
     assert queued.rank == int(Priority.QUEUE)
@@ -1396,13 +1400,15 @@ def test_the_exposition_counts_leased_units_past_their_estimate_after_a_pass(lab
     assert [grant.unit for grant in run.lease(ttl_ms=10**6)] == [first]
     run.lab.now = 2000
     assert [grant.unit for grant in run.lease(ttl_ms=10**6)] == [second]
-    estimate_ms = int(scheduler.UNIT_ESTIMATE_S * 1000)
-    run.tick(1000 + estimate_ms)
-    assert "\nci_lab_units_overdue 0.0\n" in scrape(run, 1000 + estimate_ms)
-    assert "\nci_lab_units_overdue 1.0\n" in scrape(run, 1001 + estimate_ms)
-    assert "\nci_lab_units_overdue 2.0\n" in scrape(run, 2001 + estimate_ms)
+    takes = TAKES["static"]
+    limit_ms = takes.limit * 1000
+    named = f'\nci_lab_units_overdue{{kind="static",middle="{takes.middle}",slow="{takes.slow}",limit="{takes.limit}"}}'
+    run.tick(1000 + limit_ms)
+    assert f"{named} 0.0\n" in scrape(run, 1000 + limit_ms)
+    assert f"{named} 1.0\n" in scrape(run, 1001 + limit_ms)
+    assert f"{named} 2.0\n" in scrape(run, 2001 + limit_ms)
     run.lab.client.hdel(f"{queue.PREFIX}job:{scheduler.job_id(HEAD_A, first)}", "leased_ms")
-    assert "\nci_lab_units_overdue 1.0\n" in scrape(run, 2001 + estimate_ms)
+    assert f"{named} 1.0\n" in scrape(run, 2001 + limit_ms)
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -2594,6 +2600,7 @@ def test_build_wires_the_service_ports_from_the_environment(tmp_path: Path, monk
     assert (expander.node, expander.root) == (tmp_path / "node", tmp_path / "stores")
     assert expander.toolchain == Toolchain(sys.version.split()[0], {}, "", "", "image", {})
     assert isinstance(expander.manifests, scheduler.StoredManifests) and expander.manifests.objects is objects
+    assert expander.measured == built.times.cut
     background = expander.manifests.fetch
     assert isinstance(background, manifests.Background)
     fetcher = getattr(background.fetch, "__self__", None)

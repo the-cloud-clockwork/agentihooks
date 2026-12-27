@@ -1,0 +1,3 @@
+from scripts.feature_checks import progress_email_pair
+
+check = progress_email_pair.only_the_acting_pair_sends

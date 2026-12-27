@@ -2,15 +2,23 @@
 
 import asyncio
 import sys
+import time
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
-from nats.js.api import StreamConfig, StreamInfo
-from nats.js.errors import APIError
+from nats.js.api import Header, StreamConfig, StreamInfo
+from nats.js.errors import APIError, NoStreamResponseError
+
+from .record_names import CHECKS
 
 NAME_IN_USE = 10058
 SEAL_S = 20
+HEARD_S = 10.0
+ASKED_S = 2.0
+AGAIN_S = 0.002
+ELSEWHERE = "elsewhere"
 
 
 def held(info: StreamInfo) -> int:
@@ -25,6 +33,38 @@ async def raised(js: JetStreamContext, info: StreamInfo, replicas: int) -> Strea
     return await js.update_stream(config=replace(info.config, num_replicas=replicas))  # pyright: ignore[reportUnknownMemberType]
 
 
+def _new(info: StreamInfo) -> bool:
+    """Whether this create made the stream, or any process did within HEARD_S; only its maker is told did_create. The
+    server's clock dates the stream, so a host whose clock runs HEARD_S ahead of it takes every other stream for old."""
+    created = getattr(info, "created", None)
+    return getattr(info, "did_create", None) is True or (
+        isinstance(created, datetime) and datetime.now(UTC) - created < timedelta(seconds=HEARD_S)
+    )
+
+
+async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
+    """Return the stream, a new one of a cluster only once the connected server passes a write on to its leader, or
+    once HEARD_S and the ask then under way are over.
+
+    The answer to a create can overtake the interest in the subjects, which arrives in their order, and a write in that
+    gap is refused. The write asked with names another stream, so the leader refuses it and stores nothing. A login that
+    may not write the subject gets no answer, which ends the wait."""
+    if not _new(info) or info.cluster is None or not info.config.subjects:
+        return info
+    subject = info.config.subjects[-1].replace("*", "heard").replace(">", f"{CHECKS}.heard")
+    stop = time.monotonic() + HEARD_S
+    while time.monotonic() < stop:
+        try:
+            await js.publish(subject, b"", timeout=ASKED_S, headers={Header.EXPECTED_STREAM: ELSEWHERE})
+        except NoStreamResponseError:
+            await asyncio.sleep(AGAIN_S)
+            continue
+        except (APIError, TimeoutError):
+            pass
+        break
+    return info
+
+
 async def create(
     js: JetStreamContext, replicas: int, name: str, config: StreamConfig, new_replicas: int = 1
 ) -> StreamInfo:
@@ -35,7 +75,8 @@ async def create(
     """
     asked = max(replicas, new_replicas)
     try:
-        return await js.add_stream(config, name=name, num_replicas=asked)  # pyright: ignore[reportUnknownMemberType]
+        made = await js.add_stream(config, name=name, num_replicas=asked)  # pyright: ignore[reportUnknownMemberType]
+        return await heard(js, made)
     except APIError as exc:
         if exc.err_code != NAME_IN_USE:
             raise
@@ -43,7 +84,8 @@ async def create(
         if held(info) == asked:
             raise
     info = await raised(js, info, replicas)
-    return await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]
+    kept = await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]
+    return await heard(js, kept)
 
 
 async def raise_all(js: JetStreamContext, replicas: int) -> None:

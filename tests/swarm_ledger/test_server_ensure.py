@@ -5,7 +5,7 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, call, patch
@@ -13,6 +13,9 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
+
+START_WAIT_S = 30
 
 
 def server_clock(**replaced: Mock) -> Any:
@@ -39,6 +42,7 @@ def test_client_waits_for_a_reloading_server_without_starting_another(
     base = f"http://127.0.0.1:{port}"
     monkeypatch.setattr(server, "PORT", port)
     monkeypatch.setattr(server, "BASE", base)
+    monkeypatch.setattr(server, "SERVER_WAIT", START_WAIT_S)
     monkeypatch.setattr(server.core, "LEDGER_DIR", tmp_path)
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server, "LOGFILE", tmp_path / ".server.log")
@@ -63,7 +67,7 @@ def test_client_waits_for_a_reloading_server_without_starting_another(
     with (tmp_path / ".server.log").open("w") as log:
         child = subprocess.Popen([sys.executable, str(script)], env=env, stdout=log, stderr=log)
         try:
-            deadline = time.monotonic() + 30
+            deadline = time.monotonic() + START_WAIT_S
             while server.ledger_link.serving(url=base) is None:
                 assert time.monotonic() < deadline
                 time.sleep(0.01)
@@ -299,7 +303,7 @@ def test_a_port_answering_an_error_is_refused_without_waiting(isolated_server, m
         def log_message(self, *args):
             pass
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
+    httpd = JoinedServer(("127.0.0.1", 0), Refusing)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{httpd.server_address[1]}")
     try:

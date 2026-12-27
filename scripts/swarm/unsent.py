@@ -1,7 +1,8 @@
 """Whether text the operator wrote and has not sent stands in the input line of a master's pane on this machine."""
 
 import subprocess
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from pathlib import Path
 
 from scripts import herdr_host
 
@@ -22,3 +23,16 @@ def stands(pane_id: str, environ: Mapping[str, str], slug: str) -> bool:
     except herdr_host.HerdrError:
         return not herdr_host.gone(pane_id, dict(environ))
     return operator_words.unsent(screen, slug)
+
+
+def restart(standing: bool, sent: bool, mark: Path, keep: Callable[[], None]) -> None:
+    """Start the 300 seconds again with ``keep`` when his text stands at this look, or went away unsent since the last
+    one. ``mark`` remembers that it stood, so a later empty look starts nothing; it goes only once ``keep`` is done, so
+    a time that could not be written is written at the next look."""
+    if standing:
+        mark.touch()
+        keep()
+    elif mark.exists():
+        if not sent:
+            keep()
+        mark.unlink(missing_ok=True)

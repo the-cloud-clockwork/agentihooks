@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
@@ -10,6 +11,8 @@ from scripts.events import nats
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from tests.events import nats_server
+
+DELETE = "$JS.API.STREAM.MSG.DELETE.queue"
 
 
 def offer(key: str) -> Envelope:
@@ -82,9 +85,9 @@ def test_withdraw_tolerates_only_a_missing_message_delete(error_code: int) -> No
     error = ServerError(code=500, err_code=error_code, description="delete failed")
     queue = object.__new__(nats.NatsWorkQueue)
     queue._stream = "queue"
-    queue._js = AsyncMock()
+    queue._js = AsyncMock(_prefix="$JS.API")
     queue._js.get_msg.return_value = nats.api.RawStreamMsg(data=offer("old").encode())
-    queue._js.delete_msg.side_effect = error
+    queue._js._api_request.side_effect = error
     queue._loop = nats._Loop()
     try:
         if error_code == 10057:
@@ -93,7 +96,7 @@ def test_withdraw_tolerates_only_a_missing_message_delete(error_code: int) -> No
             with pytest.raises(ServerError) as raised:
                 queue._withdrawn(7, lambda event: True)
             assert raised.value is error
-        queue._js.delete_msg.assert_awaited_once_with("queue", 7)
+        queue._js._api_request.assert_awaited_once_with(DELETE, b'{"seq": 7, "no_erase": true}')
     finally:
         queue._loop.close()
 
@@ -104,9 +107,9 @@ def test_withdraw_tolerates_only_a_sequence_already_gone(error_code: int) -> Non
     error = BadRequestError(code=400, err_code=error_code, description="sequence 7 not found")
     queue = object.__new__(nats.NatsWorkQueue)
     queue._stream = "queue"
-    queue._js = AsyncMock()
+    queue._js = AsyncMock(_prefix="$JS.API")
     queue._js.get_msg.return_value = nats.api.RawStreamMsg(data=offer("old").encode())
-    queue._js.delete_msg.side_effect = error
+    queue._js._api_request.side_effect = error
     queue._loop = nats._Loop()
     try:
         if error_code == 10043:
@@ -115,7 +118,7 @@ def test_withdraw_tolerates_only_a_sequence_already_gone(error_code: int) -> Non
             with pytest.raises(BadRequestError) as raised:
                 queue._withdrawn(7, lambda event: True)
             assert raised.value is error
-        queue._js.delete_msg.assert_awaited_once_with("queue", 7)
+        queue._js._api_request.assert_awaited_once_with(DELETE, b'{"seq": 7, "no_erase": true}')
     finally:
         queue._loop.close()
 
@@ -125,20 +128,21 @@ def test_withdraw_sweeps_past_a_sequence_already_gone() -> None:
     gone = BadRequestError(code=400, err_code=10043, description="sequence 6 not found")
     queue = object.__new__(nats.NatsWorkQueue)
     queue._stream = "queue"
-    queue._js = AsyncMock()
+    queue._js = AsyncMock(_prefix="$JS.API")
     state = nats.api.StreamState(messages=3, bytes=0, first_seq=5, last_seq=7, consumer_count=0)
     queue._js.stream_info.return_value = nats.api.StreamInfo(config=nats.api.StreamConfig(), state=state)
     queue._js.get_msg.return_value = nats.api.RawStreamMsg(data=offer("old").encode())
 
-    async def delete_msg(stream: str, sequence: int) -> bool:
-        if sequence == 6:
+    async def removed(subject: str, asked: bytes) -> dict[str, bool]:
+        assert subject == DELETE
+        if json.loads(asked)["seq"] == 6:
             raise gone
-        return True
+        return {"success": True}
 
-    queue._js.delete_msg.side_effect = delete_msg
+    queue._js._api_request.side_effect = removed
     queue._loop = nats._Loop()
     try:
         assert queue.withdraw(lambda event: True) == 2
-        assert queue._js.delete_msg.await_count == 3
+        assert queue._js._api_request.await_count == 3
     finally:
         queue._loop.close()

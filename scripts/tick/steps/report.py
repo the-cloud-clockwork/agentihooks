@@ -4,7 +4,8 @@ import os
 from collections.abc import Callable
 from typing import Any
 
-from scripts.gates import progress, quiet
+from scripts.gates import intent, progress, quiet
+from scripts.gates.verdicts import Verdicts
 from scripts.swarm import (
     bottleneck_status,
     commands,
@@ -13,6 +14,7 @@ from scripts.swarm import (
     doc_report,
     done_gate,
     ledger_events,
+    long_wait,
     metrics,
     overrun,
     ready,
@@ -469,5 +471,29 @@ registry.register(
         lane=Lane("slow"),
         effects=frozenset({"source_control"}),
         feature="tick-progress-heads",
+    )
+)
+
+
+def _long_waits(cli: Any, get: Get) -> list[str]:
+    """Return what the pass logged, handed over or closed of the waits that cannot end soon."""
+    slug = get("slug")
+    reads = waits.Reads(get("rows"), get("inbox"), get("view"), _reread(get), Verdicts(slug, intent.NAME))
+    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms())
+    found: list[str] = cli.skip_refused(long_wait.run, work)
+    return found
+
+
+registry.register(
+    CallStep(
+        "long waits",
+        "wrapper events",
+        held(viewed("long waits", _long_waits)),
+        needs=VIEWED,
+        reads=VIEW | ROWS,
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"inbox", "ledger"}),
+        feature="tick-long-waits",
     )
 )

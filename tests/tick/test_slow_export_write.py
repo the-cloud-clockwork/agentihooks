@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from contextlib import ExitStack
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +20,7 @@ from scripts.swarm.ledger_client import OFFLINE, LedgerClient, LedgerRefused, Le
 from scripts.swarm_ledger.api import client as api
 from scripts.tick import view
 from scripts.tick.adapters import database_ledger
+from tests.joined_server import JoinedServer
 
 PAUSE_S = 1.5
 SHORT_S = 0.3
@@ -79,7 +80,7 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNa
     """A ledger client module over a slow export server for ``sw``, recording what it queues locally."""
     from scripts.scheduler import service
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Ledger)
+    httpd = JoinedServer(("127.0.0.1", 0), Ledger)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     queued: list[tuple[str, list[dict[str, Any]], bool]] = []

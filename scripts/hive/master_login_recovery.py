@@ -3,24 +3,47 @@ from collections.abc import Mapping
 from time import monotonic
 
 from scripts import master_claude_login, openbao_kv
+from scripts.hive import scope
 
 RETRY_SECONDS = 60.0
 CACHE_SECONDS = 300.0
 _snapshot: tuple[float, dict[int, str]] = (0.0, {})
+_told: set[str] = set()
+due = threading.Event()
 
 
 def refresh(environ: Mapping[str, str]) -> None:
     global _snapshot
 
     offered = dict[int, str]()
+    refused = dict[int, tuple[str, str]]()
     bao = openbao_kv.from_env(environ)
     if bao is not None:
         for number in master_claude_login.numbers():
             copy = master_claude_login.stored(bao, number)
             if copy.get("grant") and (account := master_claude_login.login_account(number, copy)):
                 offered[number] = account
+                if master_claude_login.marked(copy):
+                    refused[number] = (account, copy[master_claude_login.REFUSED])
     _snapshot = (monotonic(), offered)
     master_claude_login.tend_all(environ)
+    _tell(refused)
+
+
+def _tell(refused: Mapping[int, tuple[str, str]]) -> None:
+    """Tell the front door seat of every running swarm, once, of each stored login whose renewal key the service
+    refused; a login counts as told once every running swarm, at least one, got its item. The mark stands in the
+    record every machine reads, so a hive member, whose items the inbox relay refuses, leaves the telling to the
+    hive that is none."""
+    from scripts.routing import login_expiry, login_schedule
+
+    waiting = {number: found for number, found in refused.items() if found[1] not in _told}
+    if not waiting or scope.member():
+        return
+    slugs = login_schedule.running()
+    for number, (account, marked) in waiting.items():
+        if slugs and all([login_expiry.warn_refused(slug, number, account, marked) for slug in slugs]):
+            _told.add(marked)
 
 
 def logins(now: float | None = None) -> dict[int, str]:
@@ -35,8 +58,10 @@ def start(
     now = monotonic() if now is None else now
     if worker is not None and worker.is_alive():
         return worker, attempted_at
-    if now - attempted_at < RETRY_SECONDS or openbao_kv.from_env(environ) is None:
+    waits = now - attempted_at < RETRY_SECONDS and not due.is_set()
+    if waits or openbao_kv.from_env(environ) is None:
         return worker, attempted_at
+    due.clear()
     worker = threading.Thread(target=refresh, args=(environ,), daemon=True)
     worker.start()
     return worker, now

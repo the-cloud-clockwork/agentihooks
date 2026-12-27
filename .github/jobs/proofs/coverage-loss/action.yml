@@ -1,0 +1,71 @@
+name: Carried job proofs/coverage-loss
+description: Prepare or report an optional warning-only coverage proof on a landed dev head.
+inputs:
+  context:
+    required: true
+outputs:
+  authoritative:
+    value: ${{ steps.admitted.outputs.authoritative }}
+  matrix:
+    value: ${{ steps.plan.outputs.matrix }}
+  scope:
+    value: ${{ steps.plan.outputs.scope }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/checkout@v4
+      with:
+        ref: ${{ github.sha }}
+        fetch-depth: 0
+        persist-credentials: false
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Install the gate's coverage reader
+      shell: bash -e {0}
+      run: python -m pip install --constraint .github/test-requirements.lock coverage==7.17.0
+    - name: Prepare the gate's measured base and the landing scope
+      id: plan
+      if: fromJSON(inputs.context).mode == 'plan'
+      shell: bash -e {0}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        LANDING: ${{ fromJSON(inputs.context).landing }}
+        BEFORE: ${{ fromJSON(inputs.context).before }}
+      run: python -m tests.coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
+    - name: Keep the exact base and scope for the report
+      if: fromJSON(inputs.context).mode == 'plan'
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-loss-base
+        path: coverage-loss/
+        retention-days: 7
+    - name: Restore the prepared base and scope
+      if: fromJSON(inputs.context).mode == 'report'
+      continue-on-error: true
+      uses: actions/download-artifact@v8.0.2
+      with:
+        name: coverage-loss-base
+        path: coverage-loss/
+    - name: Restore the complete head measurements
+      if: fromJSON(inputs.context).mode == 'report'
+      continue-on-error: true
+      uses: actions/download-artifact@v8.0.2
+      with:
+        pattern: coverage-loss-head-*
+        path: coverage-loss-head/
+    - name: Name proven losses and every unjudged file
+      if: fromJSON(inputs.context).mode == 'report'
+      shell: bash -e {0}
+      run: python -m tests.coverage_loss report --out coverage-loss --summaries coverage-loss-head
+    - name: Keep the warning report
+      if: always() && fromJSON(inputs.context).mode == 'report'
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-loss-report
+        path: coverage-loss/report.txt
+        retention-days: 7
+    - name: Pass on the admission of this optional proof
+      id: admitted
+      shell: bash -e {0}
+      run: '[[ "$RUNNER_ENVIRONMENT" != self-hosted ]] || echo "authoritative=true" >> "$GITHUB_OUTPUT"'

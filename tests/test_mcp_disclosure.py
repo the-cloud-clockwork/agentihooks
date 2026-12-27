@@ -4,6 +4,7 @@ import asyncio
 import hashlib
 import json
 import os
+import shutil
 import threading
 import tracemalloc
 from collections import OrderedDict
@@ -14,10 +15,12 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
-from hooks.mcp._library import LIBRARY
+from hooks.mcp._library import LIBRARY, OWN_HOME
 from tests.mcp_homes import caller, reply, skill, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
+from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
+from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _write
 from tests.test_profile_render import world as world
 
@@ -190,6 +193,83 @@ async def test_a_bundle_layer_overrides_what_the_package_serves(doctrine_world: 
     assert asset.text == "Bundle template\n"
     assert "PACKAGE RULE MARKER" in rule.text
     assert greeting == "Bundle speaks."
+
+
+async def _skills_served(target: str, home: Path) -> set[str]:
+    """The skills the server lists to a session of this harness whose own home variable names the home."""
+    from fastmcp.utilities.tests import asgi_client
+
+    headers = {_session.header(_session.TARGET): target, _session.header(OWN_HOME[target]): str(home)}
+    LIBRARY.refresh()
+    async with asgi_client(_server(), headers=headers, cache=False) as client:
+        listed = [str(found.uri) for found in await client.list_resources()]
+    return {uri.split("/")[2] for uri in listed if uri.startswith("skill://") and uri.endswith("/SKILL.md")}
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+@pytest.mark.parametrize("target", TARGETS)
+async def test_an_installed_home_is_served_the_skills_the_installer_wrote_for_it(
+    machine: Any, doctrine_world: dict[str, Path], target: str
+) -> None:
+    disclose(doctrine_world["profiles"])
+    _install(machine, target)
+    home = _persona(target).parent
+    assert "swarm-engineer" in await _skills_served(target, home)
+
+    shutil.rmtree(_skills(target) / "swarm-engineer")
+
+    assert "swarm-engineer" not in await _skills_served(target, home)
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+@pytest.mark.parametrize("target", ["codex", "copilot"])
+async def test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder(
+    doctrine_world: dict[str, Path], target: str
+) -> None:
+    from scripts.profiles import render
+
+    disclose(doctrine_world["profiles"])
+    home = {"codex": render.render_codex, "copilot": render.render_copilot}[target]("engineer")
+    assert home is not None
+    assert "swarm-engineer" in await _skills_served(target, home)
+    _write(_skills(target) / "swarm-engineer" / "SKILL.md", skill("swarm-engineer"))
+
+    (home / "skills" / "swarm-engineer" / "SKILL.md").unlink()
+
+    assert "swarm-engineer" not in await _skills_served(target, home)
+
+
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_copilot_role_reads_its_documents_and_skills_with_its_rendered_headers(
+    doctrine_world: dict[str, Path],
+) -> None:
+    from fastmcp.utilities.tests import asgi_client
+
+    from scripts.profiles import render
+
+    disclose(doctrine_world["profiles"])
+    home = render.render_copilot("engineer")
+    assert home is not None
+    for mode in ("first", "forced", "stale"):
+        if mode == "forced":
+            home = render.render_copilot("engineer", force=True)
+        elif mode == "stale":
+            assert home is not None
+            path = home / "mcp-config.json"
+            config = json.loads(path.read_text())
+            config["mcpServers"]["agentihooks"]["headers"].pop(_session.header(OWN_HOME["copilot"]))
+            path.write_text(json.dumps(config))
+            home = render.render_copilot("engineer")
+        assert home is not None
+        headers = json.loads((home / "mcp-config.json").read_text())["mcpServers"]["agentihooks"]["headers"]
+        assert headers[_session.header(OWN_HOME["copilot"])] == str(home)
+        LIBRARY.refresh()
+        async with asgi_client(_server(), headers=headers, cache=False) as client:
+            document = await _read(client, "doctrine://docs/rule/pkg-rule")
+            own_skill = await _read(client, "skill://swarm-engineer/SKILL.md")
+        assert "PACKAGE RULE MARKER" in document.text
+        assert own_skill.text == (home / "skills" / "swarm-engineer" / "SKILL.md").read_text()
+        assert render.render_copilot("engineer") is None
 
 
 @pytest.mark.feature("mcp-disclosure-prompts")
@@ -419,6 +499,47 @@ async def test_one_watcher_runs_while_the_server_serves_and_none_when_it_is_only
         await asyncio.wait_for(heard.wait(), timeout=10)
         assert (await reply(first, "doctrine_read", id="rule/one"))["text"] == "changed under the watcher"
     assert _watchers() == 0
+
+
+@pytest.mark.feature("mcp-watcher-survives-errors")
+@pytest.mark.parametrize(
+    ("failing", "expected"),
+    [
+        ("wait", ["wait", "pause 15.0", "refresh", "wait", "refresh", "wait"]),
+        ("refresh", ["wait", "refresh", "wait", "refresh", "wait"]),
+    ],
+)
+async def test_a_failed_round_is_logged_and_the_next_round_still_reloads(
+    failing: str, expected: list[str], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from scripts.mcp_serving import watch
+
+    steps: list[str] = []
+
+    def step(name: str) -> None:
+        steps.append(name)
+        if name == failing and steps.count(name) == 1:
+            raise ModuleNotFoundError(f"late import in {name}")
+
+    async def wait(_delay: float) -> None:
+        step("wait")
+        if steps.count("wait") > 2:
+            raise asyncio.CancelledError
+
+    async def refresh(_mcp: object) -> bool:
+        step("refresh")
+        return False
+
+    async def pause(delay: float) -> None:
+        steps.append(f"pause {delay}")
+
+    monkeypatch.setattr(watch, "scheduled_wait", wait)
+    monkeypatch.setattr(watch, "refresh", refresh)
+    monkeypatch.setattr(asyncio, "sleep", pause)
+    with pytest.raises(asyncio.CancelledError):
+        await watch._watch(_server())
+    assert steps == expected
+    assert f"ModuleNotFoundError: late import in {failing}" in caplog.text
 
 
 @pytest.mark.feature("mcp-disclosure-reload")

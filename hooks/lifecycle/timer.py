@@ -54,13 +54,8 @@ def _schedule(python: str, root: str) -> str:
     from scripts.swarm.store import child_environ
 
     try:
-        scheduler = _scheduler()
-        for entry_id in scheduled(scheduler):
-            scheduler.get(entry_id).cancel()
         payload = json.dumps({"python": python, "root": root, "home": str(AGENTIHOOKS_HOME)})
-        cron = scheduler.cron(owner=UNIT, payload=payload, expression=CRON)
-        cron.timeout.connect(sweep)
-        cron.start()
+        _scheduler().cron(owner=UNIT, payload=payload, expression=CRON, slot=sweep, replace=True)
     except state.unavailable():
         return "[--] Redis unreachable: lifecycle sweep not scheduled, sessions trigger the sweep instead"
     ensure_running(child_environ())

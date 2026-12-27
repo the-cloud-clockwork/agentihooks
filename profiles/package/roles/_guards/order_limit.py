@@ -5,6 +5,7 @@ context."""
 
 import json
 import os
+import re
 import sys
 from datetime import UTC, datetime
 from typing import Any
@@ -25,6 +26,7 @@ READERS = frozenset(
 SUB_AGENTS = frozenset({"agent", "task"})
 LAUNCH = "init-agent"
 HANDOFF = "--handoff"
+NAMED = re.compile(r"--name[= ]+['\"]?([^\s'\"]+)")
 QUICK_SIGNS = ("HERDR_PANE_ID", "AGENTIHOOKS_QUICK_DIR")
 BROKEN = "order limit guard: the operator's time limits could not be read ({error}); this call passes unchecked."
 
@@ -42,6 +44,17 @@ def starts_expert(payload: dict[str, Any]) -> bool:
     found = command_words(payload)
     names = any("expert" in word for word in found)
     return names and any(word.endswith("agentihooks") for word in found) and bool({"start", LAUNCH} & set(found))
+
+
+def expert_order(payload: dict[str, Any]) -> tuple[str, str]:
+    """The order text of an expert this call starts and the expert's name: a sub agent's prompt, or the command of a
+    new session. An expert start of a swarm names its lineage itself once it started."""
+    inputs = payload.get("tool_input") or {}
+    if str(payload.get("tool_name", "")).lower() in SUB_AGENTS:
+        return str(inputs.get("prompt") or ""), str(inputs.get("name") or inputs.get("subagent_type") or "")
+    command = str(inputs.get("command") or "") if LAUNCH in command_words(payload) else ""
+    named = NAMED.search(command)
+    return command, named[1] if named else ""
 
 
 def starts_builder(payload: dict[str, Any]) -> bool:
@@ -97,7 +110,27 @@ def deny_reason(payload: dict[str, Any]) -> str:
     if sends:
         limits.assign(folder, " ".join(command_words(payload)), now)
         return ""
-    return "\n".join(filter(None, (limits.refusal(key, now, expert) for key in (slug, folder) if key)))
+    keys = [key for key in (slug, folder) if key]
+    if expert:
+        for key in keys:
+            limits.staff(key, *expert_order(payload), now)
+    reason = "\n".join(filter(None, (limits.refusal(key, now, expert) for key in keys)))
+    if (
+        not expert
+        and slug
+        and not reason
+        and any(datetime.fromisoformat(limit.due) <= now for limit in limits.opened(slug))
+    ):
+        from scripts.gates.base import Who
+        from scripts.gates.enforcement import ORDER_EXPERT
+        from scripts.swarm.store import connect
+
+        store = connect()
+        stricter = limits.live_refusal(store, slug, now)
+        who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), swarm=slug, task="master")
+        if stricter and ORDER_EXPERT.allows(store, who, str(payload.get("tool_name") or ""), stricter):
+            return stricter
+    return reason
 
 
 def main() -> int:

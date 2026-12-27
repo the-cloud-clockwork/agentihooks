@@ -14,12 +14,13 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity, master_start, operator_grace, seat_fence
 from scripts.swarm.operator_grace import HANDED_OFF
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import masters
+from scripts.swarm_v2 import masters, stand_in, takeover
 
 LOST = "hive-lost"
 SUPERSEDED = seat_fence.KEY
 DRAIN_ORDERS = "master-drain-orders"
 LIFTED = "hive {hive} takes agents again"
+STAYS = "another master takes the duties once hive {hive} falls silent"
 RECOVERY = """## Intent
 Continue as the master of {slug}; the hive {hive} that ran {name} stopped its heartbeat {seconds} seconds ago.
 
@@ -68,21 +69,14 @@ def pending(store, slug):
     return json.loads(raw) if raw else None
 
 
-def quiet_for(store, config, master, now_ms) -> int:
-    """Milliseconds the master's hive has been quiet past the grace, 0 while it beats or never beat."""
-    record = registry.show(store.redis, master.hive) if master.hive else None
-    beat = record["heartbeat_at"] if record else 0
-    age = now_ms - beat
-    return age if beat and age > config.master_move_grace * 1000 else 0
-
-
 def target(
     store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: int, to: str = ""
 ) -> str | placement.Wait:
     from scripts.hive.launch import _by_origin, loaded_hives
 
     known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    home = stand_in.front_home(store.redis, config.slug) if front else None
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front, home)
     if isinstance(hives, placement.Wait):
         return hives
     hives = _by_origin([hive for hive in hives if to in ("", hive["id"])], config.repo)
@@ -101,7 +95,7 @@ def _lost(
     for agent in store.agents(slug):
         if agent.lane == MASTER and agent.state != "finished":
             seats.setdefault(_seat(slug, agent), []).append(agent)
-    silent = {seat: quiet_for(store, config, held[0], now_ms) for seat, held in seats.items()}
+    silent = {seat: takeover.silent_ms(store, config, held[0].hive, now_ms) for seat, held in seats.items()}
     if not any(silent.values()):
         return []
     live = runtime.live_names()
@@ -125,33 +119,58 @@ def _repin(store: RedisStore, slug: str, now_ms: int) -> None:
 
 
 def fail_over(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, now_ms: int) -> list[str]:
-    """Move every master off a hive silent past the grace, the front door and the numbered seats alike."""
+    """Move every master off a hive silent past the grace, but for those the stand in keeps: a front door another
+    master stands in for is neither fenced nor replaced."""
     _repin(store, slug, now_ms)
-    return [
-        _leave(slug, config, store, master, age, now_ms) for master, age in _lost(slug, config, store, runtime, now_ms)
+    lost = _lost(slug, config, store, runtime, now_ms)
+    switched = takeover.settle(slug, config, store, lost, runtime, now_ms)
+    left = [
+        _leave(slug, config, store, master, age, now_ms) for master, age in lost if master.name not in switched.held
     ]
+    return [*switched.said, *left]
 
 
 def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, age: int, now_ms: int) -> str:
-    from scripts.handoff import envelope
-
     front = masters.is_lead(slug, master)
-    task = MASTER if front else master.task
-    text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
-    text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
     chosen = target(store, config, master, now_ms) if front else ""
-    built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
-    store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
-    transfers.record(store, slug, master, LOST, text, now_ms)
+    _hand_on(slug, store, master, age, now_ms)
     generation = store.seats.occupy(master.seat, master.name, now_ms)
     _fence(slug, store, master, generation, now_ms)
     if front:
-        to = chosen if isinstance(chosen, str) else ""
-        found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
-        login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
-        store.redis.set(_key(store, slug), json.dumps({**found, **login}))
+        _await_successor(slug, store, master, chosen if isinstance(chosen, str) else "", now_ms)
     operator_grace.end(store, slug, master)
     return f"moved master {master.name} off lost hive {master.hive}"
+
+
+def start_again(
+    slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, silent_ms: int, now_ms: int
+) -> str:
+    """End the front door whose session died with its machine, with the handoff of a lost master, so the normal launch
+    starts the next one. It gets no fence: its hive is back and runs nothing of it."""
+    chosen = target(store, config, master, now_ms)
+    _hand_on(slug, store, master, silent_ms, now_ms)
+    _await_successor(slug, store, master, chosen if isinstance(chosen, str) else "", now_ms)
+    operator_grace.end(store, slug, master)
+    return f"ended master {master.name}, whose session died with hive {master.hive}; the next one starts there"
+
+
+def _hand_on(slug: str, store: RedisStore, master: AgentRecord, age: int, now_ms: int) -> None:
+    """Leave the handoff a lost master could not write."""
+    from scripts.handoff import envelope
+
+    task = MASTER if masters.is_lead(slug, master) else master.task
+    text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
+    text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
+    built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
+    store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
+    transfers.record(store, slug, master, LOST, text, now_ms)
+
+
+def _await_successor(slug: str, store: RedisStore, master: AgentRecord, to: str, now_ms: int) -> None:
+    """Pin the next front door to hive ``to`` and to a login when the lost one ran on one."""
+    found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
+    login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
+    store.redis.set(_key(store, slug), json.dumps({**found, **login}))
 
 
 def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, now_ms: int) -> None:
@@ -253,7 +272,8 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
     from scripts.hive.launch import _by_origin, loaded_hives
 
     known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    home = stand_in.front_home(store.redis, config.slug) if front else None
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front, home)
     if isinstance(hives, placement.Wait):
         return ""
     others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)
@@ -265,8 +285,8 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
 
 def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int) -> list[str]:
     """Order each working master on a draining hive to hand off, once per drain while another hive can take it, and
-    withdraw the order when the drain lifts first. The order of a master that left ends, so its successor never
-    reads it."""
+    withdraw the order when the drain lifts first. A front door another master can stand in for stays. The order of a
+    master that left ends, so its successor never reads it."""
     key, inbox, actions = store.key(slug, DRAIN_ORDERS), InboxStore(store.redis), list[str]()
     held: dict[str, str] = json.loads(store.redis.get(key) or "{}")
     kept = dict(held)
@@ -276,11 +296,12 @@ def drain_orders(slug: str, config: SwarmConfig, store: RedisStore, now_ms: int)
     for name, master in working.items():
         record = registry.show(store.redis, master.hive) if master.hive else None
         draining = (record or {}).get("draining") == placement.YES
-        if name in held and not draining:
-            lifted = LIFTED.format(hive=master.hive)
+        stays = draining and takeover.stands_ready(store, slug, master, now_ms)
+        if name in held and (stays or not draining):
+            lifted = (STAYS if stays else LIFTED).format(hive=master.hive)
             inbox.settle_everywhere(kept.pop(name), handoff_order.SENDER, "cancel", lifted)
             actions.append(f"withdrew the drain order of master {name}: {lifted}")
-        if name in held or not draining or _leaving(store, slug, inbox, name):
+        if name in held or stays or not draining or _leaving(store, slug, inbox, name):
             continue
         if refuge(store, config, master, now_ms):
             text = handoff_order.LEAVE.format(hive=master.hive, slug=slug)

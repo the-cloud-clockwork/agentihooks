@@ -295,6 +295,8 @@ def test_a_changed_signature_reds_an_untouched_importer(tmp_path: Path, capsys: 
     )
     assert _grade(base, head, capsys) == (
         1,
+        'hooks/user.py:5: Argument of type "Literal[1]" cannot be assigned to parameter "value" of type "str" '
+        'in function "size"\n\xa0\xa0"Literal[1]" is not assignable to "str"\n'
         "1 type errors in 1 files, 0 allowed, 2 errors\n"
         "::error::hooks/user.py has 1 type errors, more than the 0 the base allows\n"
         f"::error::{type_gate.BASELINE} records 0 type errors in hooks/user.py, the head has 1; "
@@ -586,7 +588,8 @@ def _record_checks(monkeypatch: pytest.MonkeyPatch, root: Path) -> list[list[str
             return subprocess.CompletedProcess(command, 0, f"basedpyright {type_gate.BASEDPYRIGHT_VERSION}\n", "")
         checked = command[command.index("--pythonpath") + 2 :]
         runs.append(checked)
-        diagnostics = [{"file": str(root / path), "severity": "error"} for path in checked]
+        error = {"severity": "error", "message": "Wrong", "range": {"start": {"line": 0}}}
+        diagnostics = [{"file": str(root / path), **error} for path in checked]
         report = {"generalDiagnostics": diagnostics, "summary": {"filesAnalyzed": len(checked)}}
         return subprocess.CompletedProcess(command, 1, json.dumps(report), "")
 

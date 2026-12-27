@@ -2,9 +2,13 @@
 its next pass, which a new request starts at once."""
 
 from collections.abc import Iterable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+from scripts.inbox.record_step import step
 from scripts.swarm.store import RedisStore
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 KEY = "master-revive"
 KEPT_MS = 30 * 60_000
@@ -16,13 +20,26 @@ def ask(store: RedisStore, slug: str, address: str, now_ms: int) -> None:
     client.hset(store.key(slug, KEY), address, str(now_ms))
 
 
-def take(store: RedisStore, slug: str, now_ms: int) -> list[str]:
-    """The master seat addresses whose revive was asked, each request deleted; one older than its life is dropped."""
+def waiting(store: RedisStore, slug: str, now_ms: int) -> dict[str, str]:
+    """The master seat addresses whose revive was asked, in order, with the time each was asked; one older than its
+    life is dropped."""
     client: Any = store.redis
     found: dict[str, str] = client.hgetall(store.key(slug, KEY))
-    if found:
-        client.hdel(store.key(slug, KEY), *found)
-    return sorted(address for address, at in found.items() if now_ms - int(at) < KEPT_MS)
+    old = {address for address, at in found.items() if now_ms - int(at) >= KEPT_MS}
+    for address in old:
+        served(store, slug, address, found[address])
+    return {address: found[address] for address in sorted(found.keys() - old)}
+
+
+def served(store: RedisStore, slug: str, address: str, at: str) -> None:
+    """Delete the request of a master seat once it was served, unless it was asked again since ``at``."""
+    key = store.key(slug, KEY)
+
+    def body(commands: "Commands") -> None:
+        if commands.hget(key, address) == at:
+            commands.hdel(key, address)
+
+    step(store.redis, body, (key,))
 
 
 def fresh(store: RedisStore, slugs: Iterable[str], seen: set[tuple[str, str, str]]) -> bool:

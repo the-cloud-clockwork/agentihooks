@@ -1,9 +1,11 @@
 """A hive's agent ceiling: the agents its own headroom reading counts plus the workstation host room rule over that
 reading's memory, swap and one minute load, bounded from above by a cap the operator set. The rule runs with no
-previous room, so between the load watermarks the ceiling holds at the agents already running."""
+previous room, so between the load watermarks the ceiling holds at the agents already running. A CPU reservation the
+hive has not spent keeps the room the headroom admission gives it whatever that load, within the memory rule."""
 
 from typing import Any
 
+from scripts.hive import admission
 from scripts.swarm import host_budget
 
 READ = ("cpus", "load5", "available_mb")
@@ -25,7 +27,8 @@ def computed(measured: dict[str, Any] | None) -> int | None:
         swap_used_mb=swap[0],
         swap_total_mb=swap[1],
     )
-    return agents + (host_budget.room(sample).room or 0)
+    reserved = min(admission.reserved_room(measured) or 0, host_budget.memory_room(sample, host_budget.Thresholds()))
+    return agents + max(host_budget.room(sample).room or 0, reserved)
 
 
 def ceiling(cap: int | None, measured: dict[str, Any] | None) -> int:

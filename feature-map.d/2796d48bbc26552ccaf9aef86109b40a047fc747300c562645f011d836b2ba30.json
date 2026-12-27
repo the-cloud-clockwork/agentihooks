@@ -2,7 +2,7 @@
   "id": "claim-fence-ends-a-stale-worker",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t2431",
-  "behaviour": "A hive worker whose claim was taken over ends at its next hook event: the claim fence reads the claim in the worker's own swarm with the worker's own login. A read the server or the client refuses leaves one log row per claim that names the refusal, and ends nobody. A store that is slow or away ends nobody. A master, a slave and a session without a swarm never open the claim.",
+  "behaviour": "A hive worker whose claim was taken over ends at its next hook event: the claim fence reads the claim in the worker's own swarm with the worker's own login. A read the server or the client refuses leaves one log row per claim that names the refusal, and ends nobody. A store that is slow or away ends nobody. Only a lane a hive claims work for is asked, so an expert, a master, a slave and a session without a swarm never open a claim, an inherited one included. The line a worker ends with names the agent whose claim was read.",
   "seam": "hooks.context.claim_fence.check over a real nats-server with a minted member login",
   "tests": [
     "tests/test_claim_fence_nats.py::test_a_worker_ends_once_its_claim_is_taken_over",
@@ -10,6 +10,10 @@
     "tests/test_claim_fence.py::test_a_master_and_a_session_without_a_swarm_never_ask_for_a_claim",
     "tests/swarm/test_claim_fence_swarm_check.py::test_the_registered_check_passes_on_the_fence_as_it_is",
     "tests/swarm/test_claim_fence_swarm_check.py::test_the_check_fails_once_the_claim_is_opened_without_a_swarm",
-    "tests/swarm/test_claim_fence_swarm_check.py::test_the_check_fails_once_a_claim_taken_over_counts_as_held"
+    "tests/swarm/test_claim_fence_swarm_check.py::test_the_check_fails_once_a_claim_taken_over_counts_as_held",
+    "tests/test_claim_fence.py::test_a_session_whose_lane_holds_no_claim_outlives_a_claim_it_inherited",
+    "tests/test_claim_fence.py::test_the_guard_asks_for_the_lanes_a_hive_claims_work_for",
+    "tests/test_claim_fence.py::test_the_refusal_names_the_agent_whose_claim_was_read",
+    "tests/swarm/test_expert_outlives_first_claim_check.py::test_the_check_fails_once_the_guard_asks_the_wrong_lanes"
   ]
 }

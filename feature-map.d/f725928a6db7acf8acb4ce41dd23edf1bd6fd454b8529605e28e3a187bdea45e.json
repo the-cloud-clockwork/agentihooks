@@ -1,0 +1,15 @@
+{
+  "id": "scheduler-carries-no-agent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-scheduler-listed-variables",
+  "behaviour": "The scheduler service gets only the variables on the terminal server's list plus the store, ledger and hive settings its own jobs need. Nothing of the agent whose launch started it passes to the service or a job it runs, and a new variable stays out until it is listed. The swarm's name passes only where it names the store, for a proof swarm or a scoped bus, and a store setting a proof left empty stays empty.",
+  "seam": "scripts.scheduler.service.ensure_running",
+  "tests": [
+    "tests/scheduler/test_service_environ.py::test_a_job_of_a_scheduler_an_agent_started_sees_nothing_of_that_agent",
+    "tests/scheduler/test_service_environ.py::test_the_jobs_keep_the_logins_paths_and_swarm_settings_they_need",
+    "tests/scheduler/test_service_environ.py::test_the_swarm_reaches_the_service_only_where_it_names_the_store",
+    "tests/scheduler/test_service_environ.py::test_a_store_setting_a_proof_left_empty_stays_empty",
+    "tests/swarm/test_scheduler_carries_no_agent_check.py::test_the_registered_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_scheduler_carries_no_agent_check.py::test_the_check_fails_once_the_scheduler_keeps_every_variable"
+  ]
+}

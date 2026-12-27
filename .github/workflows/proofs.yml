@@ -9,9 +9,9 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
+        options: [tests, tests-docker, coverage-carry, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
       base:
-        description: Base revision for mutation, mutation gate or Semgrep scope, or the dev commit the lab plants are cut from
+        description: Base for mutation, Semgrep or lab plants; for coverage-loss, the commit before the landing (default is its parent)
         required: true
         default: origin/dev
       tests:
@@ -44,7 +44,7 @@ on:
         required: false
         default: false
       head:
-        description: Commit of dev the mutation gate grades; empty grades the commit the run starts on
+        description: Dev commit for mutation gate, or the landing whose files coverage-loss reports; empty uses the run's head
         type: string
         required: false
         default: ''
@@ -460,7 +460,7 @@ jobs:
         env:
           CONFIGS: ${{ runner.temp }}/grader/.semgrep
           EXCLUDE_RULES: hive-thread-mock-alive-leaks
-          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
+          TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
           TIMEOUT: "30"
         run: |
           code=0
@@ -619,6 +619,45 @@ jobs:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
+  coverage-loss-plan:
+    if: inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/coverage-loss", "minutes": 10, "mode": "plan", "landing": ${{ toJSON(inputs.head || github.sha) }}, "before": ${{ toJSON(inputs.base) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  coverage-loss-head:
+    name: coverage loss head ${{ matrix.leg }}
+    needs: coverage-loss-plan
+    if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected'
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix) }}
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 20, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  coverage-loss-report:
+    if: ${{ !cancelled() && inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' }}
+    needs: [coverage-loss-plan, coverage-loss-head]
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "proofs/coverage-loss", "minutes": 15, "mode": "report", "landing": "", "before": ""}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
   mutation-stats-seed:
     if: ${{ inputs.proof == 'mutation-gate' && github.ref == 'refs/heads/dev' }}
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
@@ -737,14 +776,6 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-actions: read
 
-      - name: Check out the protected grader
-        if: github.event_name == 'pull_request'
-        env:
-          GRADER: ${{ github.event.pull_request.base.sha }}
-        run: |
-          git fetch --no-tags origin "$GRADER"
-          git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
-
       - name: Take the helper scripts from the workflow revision
         run: |
           git fetch --no-tags origin "$GITHUB_SHA"
@@ -803,16 +834,6 @@ jobs:
           MUTATION_SHARD_CPU_QUOTA: "3"
           PYTHONUNBUFFERED: "1"
         run: DEP_RECORDS="$HOME/dep-records" python -I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan -- python -m scripts.ci_mutation.plan --base "$BASE" --repository "$GITHUB_REPOSITORY"
-
-      - name: Upload the mutation-plan step peak memory
-        if: always() && github.event_name == 'pull_request'
-        uses: ./.workflow-revision/.github/actions/retry-upload
-        with:
-          after-cancel: true
-          name: peak-memory-mutation-plan
-          path: ${{ runner.temp }}/peak-memory/mutation-plan.json
-          if-no-files-found: ignore
-          retention-days: 7
 
       - name: Check out the protected mutation grader
         if: github.event_name == 'workflow_dispatch'
@@ -1993,15 +2014,6 @@ jobs:
         run: |
           git fetch --no-tags origin "$GRADER"
           git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD
-
-      - name: Mutate changed Python files
-        if: github.event_name == 'pull_request' && needs.mutation-plan.outputs.forwarded != 'true'
-        env:
-          BASES: ${{ needs.mutation-plan.outputs.bases }}
-          PYTHONUNBUFFERED: "1"
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ strategy.job-total }}
-        run: python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS" --stats .mutation-stats
 
       - name: Mutate dispatched Python files
         if: github.event_name == 'workflow_dispatch' && needs.mutation-plan.outputs.forwarded != 'true'

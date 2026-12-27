@@ -325,5 +325,5 @@ def test_neither_slot_refusal_steers_the_task_off_its_harness(rig: SimpleNamespa
     said = f"agentihooks init-agent: {route}{reason}"
     rig.admitter.admit(SLUG, ask())
     assert rig.admitter.failed(SLUG, ask(harness="claude", reason=said)) is True
-    assert rig.store.launch_failure(SLUG, "t1") == said
+    assert rig.store.launch_failures(SLUG).get("t1", "") == said
     assert rig.store.failed_harness(SLUG, "t1") == ""

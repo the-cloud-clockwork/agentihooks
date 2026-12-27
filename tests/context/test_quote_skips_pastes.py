@@ -1,5 +1,8 @@
 """A quote stands for the operator only when he typed it: the text of a pasted block never counts as his words."""
 
+import os
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -9,6 +12,7 @@ from hooks.context import operator_words, quarantine
 from scripts.swarm_ledger import ledger_relay
 from tests.store_double import StoreDouble
 
+ROOT = Path(__file__).resolve().parents[2]
 MASTER = "master@a1-1"
 QUOTE = "release the correction"
 SENTENCE = "Please release the correction on the test rule"
@@ -102,3 +106,11 @@ def test_the_recorded_message_stays_whole_and_is_found_by_typed_words_alone() ->
     operator_words.record(MASTER, said, now=time.time())
     assert ledger_relay.recorded(MASTER, "clear that focus") == said
     assert ledger_relay.recorded(MASTER, QUOTE) == ""
+
+
+@pytest.mark.feature("quote-skips-pasted-text")
+def test_the_relay_loads_in_a_process_that_set_no_path_for_it() -> None:
+    environ = {name: value for name, value in os.environ.items() if name != "PYTHONPATH"}
+    probe = [sys.executable, "-c", "from scripts.swarm_ledger import ledger_relay"]
+    result = subprocess.run(probe, cwd=ROOT, env=environ, capture_output=True, text=True, check=False)
+    assert result.returncode == 0, result.stderr

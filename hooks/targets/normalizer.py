@@ -236,6 +236,7 @@ def _copilot_tool_call(name: str, args: Any) -> tuple[str, dict[str, Any]]:
 # Copilot hook payload keys → the snake_case spelling handlers read.
 _COPILOT_ALIASES = (
     ("sessionId", "session_id"),
+    ("agentId", "agent_id"),
     ("toolName", "tool_name"),
     ("toolArgs", "tool_input"),
     ("toolResult", "tool_response"),

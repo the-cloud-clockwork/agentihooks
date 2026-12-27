@@ -8,6 +8,7 @@ from dataclasses import asdict, dataclass
 from typing import Any, TypeVar
 
 from scripts.swarm import fencing as document
+from scripts.swarm import tenure
 from scripts.swarm.store import RedisStore, SwarmError
 
 TICK_MS = 60_000
@@ -186,7 +187,8 @@ def kept(store: RedisStore, slug: str, held: Lease) -> Iterator[None]:
     stop = threading.Event()
     from contextvars import copy_context
 
-    beating = threading.Thread(target=copy_context().run, args=(beat, store, slug, held, stop))
+    with tenure.into(None):
+        beating = threading.Thread(target=copy_context().run, args=(beat, store, slug, held, stop))
     beating.start()
     try:
         yield

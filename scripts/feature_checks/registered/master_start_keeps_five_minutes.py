@@ -1,0 +1,3 @@
+from scripts.feature_checks import master_start_keeps_five_minutes
+
+check = master_start_keeps_five_minutes.holds

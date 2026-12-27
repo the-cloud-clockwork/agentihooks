@@ -514,7 +514,7 @@ def test_bus_inventory_scope_counters_dead_letters_and_events_are_complete(redis
     with (
         patch("scripts.drills.work_sources.inventory", new=AsyncMock(return_value=infos)),
         patch("scripts.drills.work_sources.discover_swarms", new=AsyncMock(return_value=["drill"])) as discover,
-        patch("scripts.drills.work_sources.nats_names.existing_stream", new=AsyncMock(side_effect=existing)),
+        patch("scripts.drills.work_sources.nats_names.read_stream", new=AsyncMock(side_effect=existing)),
         patch("scripts.drills.work_sources.bucket", new=AsyncMock(side_effect=read_bucket)),
         patch("scripts.drills.work_sources.messages", new=AsyncMock(side_effect=read_messages)),
         patch("scripts.drills.work_sources.filtered", new=AsyncMock(side_effect=read_events)),

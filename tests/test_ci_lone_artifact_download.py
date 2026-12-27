@@ -21,8 +21,8 @@ GREEN = {"files": [], "not_mutated": [], "failed": False}
 MUTATION = ("workflows/proofs.yml", "gate-mutation", "mutation-report-*")
 LONE_FOLDER = {MUTATION}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
-REUSED_PLAN = ("workflows/test.yml", "sonar-prepare", "{reused-branch,reused}-3.12")
 UNAFFECTED = {
+    ("jobs/proofs/coverage-loss/action.yml", "runs", "coverage-loss-head-*"),
     ("workflows/proofs.yml", "tests", "proof-reports-leg-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "load-pair-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "hierarchy-pair-*"),
@@ -33,7 +33,6 @@ UNAFFECTED = {
         "unit-rerun",
         "{durations,flakes,coverage}-${{ matrix.python-version }}-${{ matrix.shard }}",
     ),
-    REUSED_PLAN,
     ("workflows/test.yml", "dep-manifest", "dep-part-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "executed-lines-3.12-*"),
     ("workflows/test.yml", "coverage-ratchet", "coverage-3.12-*"),
@@ -83,26 +82,6 @@ def _matches(name: str, pattern: str) -> bool:
     return any(_matches(name, head + option + tail) for option in options.split(","))
 
 
-def _waits_on(jobs: dict[str, Any], job: str) -> set[str]:
-    """Return every job a job waits on, directly or through the jobs it needs."""
-    needs = jobs[job].get("needs") or []
-    direct = {needs} if isinstance(needs, str) else set(needs)
-    return direct.union(*(_waits_on(jobs, need) for need in direct))
-
-
-def _uploaders(file: str, pattern: str) -> set[str]:
-    """Return the jobs with an upload step whose artifact name, on Python 3.12, a download pattern matches."""
-    found: set[str] = set()
-    for job, steps in _jobs(GITHUB / file):
-        for step in steps:
-            uses = str(step.get("uses", ""))
-            upload = uses.startswith("actions/upload-artifact@") or uses.endswith("/retry-upload")
-            name = str((step.get("with") or {}).get("name", "")).replace("${{ matrix.python-version }}", "3.12")
-            if upload and _matches(name, pattern):
-                found.add(job)
-    return found
-
-
 def _download(
     step: dict[str, Any], artifacts: dict[str, dict[str, str]], workspace: Path, contexts: dict[str, str]
 ) -> None:
@@ -128,6 +107,22 @@ def test_every_pattern_download_without_merge_multiple_says_where_a_lone_match_l
     assert not LONE_FOLDER & ROOT_READ
     assert not (LONE_FOLDER | ROOT_READ) & UNAFFECTED
     assert unmerged == LONE_FOLDER | ROOT_READ | UNAFFECTED
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_a_lone_coverage_head_artifact_is_reported_as_unjudged(tmp_path: Path) -> None:
+    from tests import coverage_loss
+
+    key = ("jobs/proofs/coverage-loss/action.yml", "runs", "coverage-loss-head-*")
+    artifact = {
+        "measurement.json": json.dumps({"head": "head", "shard": 1, "shards": 20, "complete": True}),
+        "executed-lines.json": json.dumps({".coverage": {"scripts/one.py": [1]}}),
+    }
+    _download(_pattern_downloads()[key], {"coverage-loss-head-1": artifact}, tmp_path, {})
+    folder = tmp_path / "coverage-loss-head"
+    assert (folder / "measurement.json").is_file()
+    with pytest.raises(coverage_loss.Unmeasured, match="head shard 1 not measured"):
+        coverage_loss.measurements(folder, "head", 20)
 
 
 @pytest.mark.feature("pattern-downloads-keep-a-lone-artifact-where-its-reader-looks")
@@ -206,15 +201,3 @@ def test_the_gate_summary_counts_a_lone_report_that_lands_at_the_folder_root(tmp
     folder = shlex.split(_steps("workflows/test.yml", "test-summary")["Summarize this run's tests"]["run"])[2]
     assert (tmp_path / folder / "durations.json").is_file()
     assert ci_gate_summary.counts(tmp_path / folder) == {"ran": 1, "flaky": 0, "failed": 0}
-
-
-@pytest.mark.feature("sonar-reads-the-reused-plan-after-test-count-uploads-it")
-def test_sonar_lists_the_reused_test_plan_only_after_every_job_that_uploads_it_finished() -> None:
-    file, job, _ = REUSED_PLAN
-    jobs = yaml.safe_load((GITHUB / file).read_text())["jobs"]
-    downloads = [key for key in _pattern_downloads() if key[:2] == (file, job)]
-    assert REUSED_PLAN in downloads
-    for _, _, pattern in downloads:
-        uploaders = _uploaders(file, pattern)
-        assert uploaders, f"no job in {file} uploads {pattern}"
-        assert uploaders <= _waits_on(jobs, job), f"{job} can list {pattern} before {sorted(uploaders)} uploads it"

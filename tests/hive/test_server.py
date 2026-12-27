@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.hive import auth, server
+from tests.joined_server import joined
 
 
 @pytest.fixture
@@ -17,7 +18,7 @@ def admin():
 
 @pytest.fixture
 def port(admin):
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield httpd.server_address[1]
     httpd.shutdown()

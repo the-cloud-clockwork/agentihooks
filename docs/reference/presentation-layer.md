@@ -231,6 +231,28 @@ operations to. `Entry.for_write()` hands the writer copy over once. When there
 is none, it builds a fresh copy whose stamp map shares its records with the
 stored state.
 
+Before it takes the ledger's locks, `apply_ops` brings the entry this process
+holds up to date, however old it is, and has `Entry.prepare()` make the writer
+copy when there is none, as on the first write of a process. An entry more than
+`CHANGES_KEPT` writes old is loaded whole again, also before the locks. Writes
+that start at once share that one copy, and a write that waits while another has
+the copy out makes none. When another process writes between the copy and the
+lock, the write reads the changed rows into the stored state and into the copy
+under the lock, as every refresh does.
+
+`apply_ops` takes the copy through `Entry.lent()`. A write that raises, such as
+one refused for a revision conflict, gives it back equal to the stored state:
+each leaf that still holds its stored fragment stays the same object, and every
+other leaf is made again from its fragment. The next write then copies no whole
+ledger while it holds the ledger's locks. The copy stays lent until the write is
+committed and cached, so a write that fails at its commit or after it gives it
+back too, equal to the generation still cached.
+
+A batch with a `plan_add` lands whole or not at all. `mutation.snapshot` keeps
+each leaf with its stored fragment before the operations run and copies only the
+leaves that hold none, such as one a checkbox change of the same write reached.
+`mutation.roll_back` makes the changed leaves again the same way.
+
 `writer_copy.written(state, previous)` builds both from the state the
 operations produced and the previous tree. `_write` calls it inside the
 transaction `apply_ops` opens, so it runs while the write holds that ledger's

@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_branch_lanes.py::test_no_lane_rule_skip_lets_a_job_edited_outside_its_block_onto_a_group_of_its_own[equivalence.yml]": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}

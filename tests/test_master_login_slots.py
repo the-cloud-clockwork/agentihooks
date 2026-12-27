@@ -1,11 +1,13 @@
 import json
 import os
+import time
 from pathlib import Path
 
 import pytest
 
 from scripts import claude_login, master_logins, openbao_kv, openbao_step
 from scripts import master_claude_login as login
+from scripts import master_login_renewal as renewal
 
 WORKER = "AH_CC_TOKEN_workeratexample_com"
 
@@ -166,9 +168,47 @@ def test_listing_names_each_login_and_its_holder(
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (*used[account], 0 * now))
     assert claude_login.main(["--list"], {}) == 0
     assert capsys.readouterr().out == (
-        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown\n"
-        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 1: oneatexample_com, master@rig-1, 5h 12% used, 7d 98% used, Fable unknown, reset unknown, age unknown, "
+        "ends unknown, no renewal tried\n"
+        "slot 3: threeatexample_com, free, 5h 0% used, 7d 4% used, Fable unknown, reset unknown, age unknown, "
+        "ends unknown, no renewal tried\n"
     )
+
+
+@pytest.mark.feature("master-login-renewal-clock")
+def test_listing_shows_the_end_the_last_try_and_its_result_of_each_login(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stored(2, "two@example.com")
+    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": 1_798_804_800_000}
+    (login.home(2) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    result = "the browser authorization ended in captcha"
+    entry = {"at": 1_798_200_000.0, "account": "twoatexample_com", "result": result}
+    (Path(login.hooks_config.AGENTIHOOKS_HOME) / renewal.TRIES).write_text(json.dumps({"2": entry}))
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, now))
+    assert claude_login.main(["--list"], {}) == 0
+    out = capsys.readouterr().out
+    assert out.endswith(f", ends 2027-01-01 12:00 UTC, last try 2026-12-25 12:00 UTC: {result}\n")
+    assert "made-up" not in out
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_listing_says_in_use_with_the_sessions_and_until_when_the_renewal_waits(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for number in (1, 2, 3, 4):
+        _stored(number, f"n{number}@example.com")
+    grant = {"accessToken": "made-up-access", "refreshTokenExpiresAt": int((time.time() + 5 * 86_400) * 1000)}
+    (login.home(1) / login.CREDENTIALS).write_text(json.dumps({login.GRANT: grant}))
+    monkeypatch.setattr(login, "readers", lambda: {1: 3, 2: 1, 3: 0})
+    monkeypatch.setattr(login, "in_use", lambda number: number in (1, 2, 3))
+    monkeypatch.setattr(master_logins, "usage", lambda account, now: (0.0, 0.0, now))
+    assert claude_login.main(["--list"], {}) == 0
+    lines = capsys.readouterr().out.splitlines()
+    states = [line.split(", 5h ")[0].partition("example_com, ")[2] for line in lines]
+    assert states == ["in use by 3 sessions", "in use by 1 session", "in use", "free"]
+    assert ", sessions read it, so its renewal waits until 20" in lines[0]
+    assert not any("waits" in line for line in lines[1:])
 
 
 def _console():

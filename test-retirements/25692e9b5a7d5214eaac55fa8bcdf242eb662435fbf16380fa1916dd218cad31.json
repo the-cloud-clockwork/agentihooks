@@ -1,0 +1,6 @@
+{
+  "tests/profiles/test_command_record_lock.py::test_a_command_beside_an_install_loses_no_entry[connector unlink]": {
+    "reader": "Standards reader",
+    "reason": "The head deletes the functions of these four removed commands, so nothing is left that could change the install record beside an install. The commands that exist keep their cases."
+  }
+}

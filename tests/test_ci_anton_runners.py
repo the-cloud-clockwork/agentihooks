@@ -78,7 +78,6 @@ MOVED = {
     ("hive-worker.yml", "kind"): STANDARD,
     ("brain-smoke.yml", "smoke"): STANDARD,
     ("codex-cache.yml", "seed"): STANDARD,
-    ("equivalence.yml", "ledger-equivalence"): STANDARD,
     ("release-equivalence.yml", "compare"): STANDARD,
     ("tick-equivalence.yml", "tick-equivalence"): BATCH,
     ("helm-kind.yml", "kind"): STANDARD,
@@ -86,11 +85,15 @@ MOVED = {
     ("hierarchy-cpu.yml", "hierarchy"): BATCH,
     ("hierarchy-cpu.yml", "input-key"): LIGHT,
     ("hierarchy-cpu.yml", "load"): BATCH,
+    ("test.yml", "power-cut"): BATCH,
     ("test.yml", "tick-scale"): BATCH,
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): STANDARD,
     ("proofs.yml", "coverage-carry"): BATCH,
+    ("proofs.yml", "coverage-loss-plan"): LIGHT,
+    ("proofs.yml", "coverage-loss-head"): BATCH,
+    ("proofs.yml", "coverage-loss-report"): STANDARD,
     ("proofs.yml", "operations-cpu"): BATCH,
     ("proofs.yml", "operations-receipts"): BATCH,
     ("proofs.yml", "tests"): LIGHT,
@@ -155,7 +158,6 @@ MOVED = {
     ("test.yml", "lab-verdict"): LIGHT,
     ("test.yml", "shard-check"): LIGHT,
     ("test.yml", "sonar"): STANDARD,
-    ("test.yml", "sonar-prepare"): STANDARD,
     ("test.yml", "sonar-after-unit"): STANDARD,
     ("test.yml", "dep-manifest"): STANDARD,
     ("test.yml", "split"): STANDARD,
@@ -166,13 +168,14 @@ MOVED = {
     ("test.yml", "unit"): STANDARD,
     ("test.yml", "unit-lost"): LIGHT,
     ("test.yml", "unit-rerun"): STANDARD,
-    ("test.yml", "unit-selected"): STANDARD,
     ("writer-lock.yml", "inputs"): LIGHT,
     ("vm-release.yml", "raise"): LIGHT,
     ("writer-lock.yml", "scenario"): STANDARD,
     ("feature-suite.yml", "features"): STANDARD,
     ("worker-resources.yml", "measure"): BATCH,
 }
+if (WORKFLOWS / "image-cleanup.yml").exists():
+    MOVED[("image-cleanup.yml", "clean")] = LIGHT
 if (WORKFLOWS / "actions-storage.yml").exists():
     MOVED[("actions-storage.yml", "prune")] = LIGHT
 if (WORKFLOWS / "lab-check.yml").exists():

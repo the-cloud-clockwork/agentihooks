@@ -26,6 +26,10 @@ PROOF_KEYS = (
 )
 LINK_RE = re.compile(r"^https?://[^\s]+$")
 COMMIT_LINK = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/commit/([0-9a-f]{40})")
+ON_DEV = (
+    "Work landed on dev also gives --commit <full GitHub link of the commit on dev>, "
+    "whose message names the task or its issue."
+)
 NEEDS = {
     "plan": ("slice",),
     "ops": ("command", "output"),

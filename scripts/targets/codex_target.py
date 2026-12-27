@@ -151,10 +151,11 @@ def codex_home(environ: Mapping[str, str] | None = None) -> Path:
     return Path(raw).expanduser() if raw else Path(env.get("HOME") or Path.home()) / ".codex"
 
 
-def codex_skills_home() -> Path:
+def codex_skills_home(environ: Mapping[str, str] | None = None) -> Path:
     """Where Codex skills go: a CODEX_HOME of its own keeps them, so they stay out of every other Codex on the machine."""
-    if os.environ.get("CODEX_HOME"):
-        return codex_home() / "skills"
+    env = os.environ if environ is None else environ
+    if env.get("CODEX_HOME"):
+        return codex_home(env) / "skills"
     return agents_skills_home()
 
 
@@ -1005,13 +1006,17 @@ class CodexAdapter:
         Prune only when this run wrote MCP servers and the full intended chain resolved — a transiently missing profile
         would otherwise shrink the written set and delete that profile's servers.
         """
+        from scripts.profiles import installed_servers
+
+        installed_servers.finish(self.name)
         say: Callable[[str], None] = getattr(_install_module(), "_cprint")
         missing = [p.strip() for p in persisted_profile.split(",") if p.strip() and p.strip() not in profile_chain]
         if missing or not self._written_mcp:
             if missing:
                 say(f"  [--] Skipping codex MCP reconcile — profile(s) {', '.join(missing)} did not resolve")
             return
-        stale = [n for n in managed_mcp_names(self.name) if n not in self._written_mcp]
+        managed = managed_mcp_names(self.name)
+        stale = [n for n in managed if n not in self._written_mcp]
         config_path = self.home() / "config.toml"
         doc: Any = self._load_toml(config_path)
         table: Any = doc.get("mcp_servers")
@@ -1020,7 +1025,7 @@ class CodexAdapter:
             self._dump_toml(config_path, doc)
             say(f"  [OK] Removed {len(removed)} codex MCP server(s) no longer shipped: {', '.join(removed)}")
         clear_managed_mcp(self.name)
-        record_managed_mcp(self.name, sorted(self._written_mcp))
+        record_managed_mcp(self.name, sorted(self._written_mcp.intersection(managed)))
 
     def doctor(self) -> int:
         """Print codex-install health; return count of failed checks."""

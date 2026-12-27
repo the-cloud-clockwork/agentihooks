@@ -176,7 +176,7 @@ def test_written_leaves_a_ledger_without_stamp_records_as_it_is(state):
     assert published.value == writer == state
 
 
-def test_a_failed_write_drops_the_held_copy_and_the_next_write_copies_again(tmp_path, monkeypatch):
+def test_a_failed_write_gives_the_held_copy_back_and_the_next_write_lands(tmp_path, monkeypatch):
     repo = store(tmp_path)
     repo.apply_ops("ledger", ops=[CLAIM])
     entry = cached(repo)
@@ -190,13 +190,13 @@ def test_a_failed_write_drops_the_held_copy_and_the_next_write_copies_again(tmp_
         repo.apply_ops("ledger", ops=[CHAT])
     monkeypatch.undo()
     assert cached(repo) is entry
-    assert entry.writer is None
+    assert entry.writer == entry.state
     _, rejected = repo.apply_ops("ledger", ops=[CHAT])
     assert rejected == []
     assert sqlite.SQLiteLedgerRepository(repo.path).get_document("ledger") == repo.get_document("ledger")
 
 
-def test_a_mutation_that_raises_drops_the_held_copy(tmp_path, monkeypatch):
+def test_a_mutation_that_raises_gives_the_held_copy_back_unchanged(tmp_path, monkeypatch):
     import ledger_priorities
 
     repo = store(tmp_path)
@@ -212,8 +212,7 @@ def test_a_mutation_that_raises_drops_the_held_copy(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="derive failed"):
         repo.apply_ops("ledger", ops=[CHAT])
     monkeypatch.undo()
-    assert entry.writer is None
-    assert entry.state == before
+    assert entry.writer == entry.state == before
     repo.apply_ops("ledger", ops=[CHAT])
     assert repo.get_document("ledger")["tasks"] == before["tasks"]
 

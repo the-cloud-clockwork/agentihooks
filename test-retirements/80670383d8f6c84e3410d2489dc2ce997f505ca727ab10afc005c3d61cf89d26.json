@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_workflow.py::test_mutation_shards_grade_their_rows_with_the_protected_grader[mutation-shard-Mutate changed Python files-Upload complete mutation evidence-needs.mutation-plan.outputs.forwarded != 'true']": {
+    "reader": "Standards reader",
+    "reason": "The step that mutated for a pull request is gone, since no pull request starts the proofs workflow; the same case holds the step for a dispatch, which is the same but for its name and event."
+  }
+}

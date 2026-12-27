@@ -3,7 +3,6 @@ for its sandbox, since a session's machine may lack pytest and bubblewrap."""
 
 import importlib
 import json
-import sys
 from collections.abc import Sequence
 from importlib.util import find_spec
 from pathlib import Path
@@ -11,6 +10,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
+
+from scripts.feature_checks import loaded_modules
 
 MODULE = "tests/test_plant.py"
 EMPTY: dict[str, Any] = {"collected": True, "unfinished": []}
@@ -27,7 +28,7 @@ def told_apart() -> bool:
     """Whether a file without tests and a finished run pass, while a run that recorded no collection or left a
     collected test unended fails, whatever code pytest exited with."""
     missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with patch.dict(sys.modules, missing):
+    with loaded_modules.lent(missing):
         run_tests = importlib.import_module("scripts.ci_lab.run_tests")
         return all(_outcome(run_tests, code, record) == expected for code, record, expected in RUNS)
 

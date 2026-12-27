@@ -2,6 +2,7 @@ import os
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -34,12 +35,30 @@ def test_spawn_hands_init_agent_the_swarm_lane_and_task(tmp_path, monkeypatch):
     assert seen["env"]["AGENTIHOOKS_SWARM_TASK"] == "t4"
 
 
-def test_native_master_browser_budget_is_carried_to_the_real_launcher(tmp_path, monkeypatch):
-    from scripts import master_login_chain as chain
+@pytest.mark.feature("stored-login-launch-deadline")
+@pytest.mark.parametrize(
+    "name,agent,route,route_timeout",
+    [
+        ("master@fixture", "claude", "claude-ai", 90),
+        ("master-2@fixture", "claude", "claude-ai", 90),
+        ("slave@fixture", "claude", "claude-ai", 90),
+        ("engineer@fixture", "claude", "worker", 90),
+        ("master@fixture", "codex", "worker", 30),
+        ("master@fixture", "claude", "master-login", 90),
+        ("master@fixture", "codex", "master-login", 30),
+    ],
+)
+def test_stored_login_launch_keeps_five_minutes_and_its_route_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    name: str,
+    agent: str,
+    route: str,
+    route_timeout: int,
+) -> None:
+    seen: dict[str, Any] = {}
 
-    seen = {}
-
-    def run(argv, **kwargs):
+    def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
         seen.update(argv=argv, timeout=kwargs["timeout"])
         return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
 
@@ -48,12 +67,10 @@ def test_native_master_browser_budget_is_carried_to_the_real_launcher(tmp_path, 
     config = SimpleNamespace(
         slug="fixture", repo=str(tmp_path), code="a1b2c3", compact_limit=0, lanes={}, autonomy="delegate"
     )
-    argv = runtime._argv(config, "master@fixture", "claude", "opening", "master", "master")
-    runtime._launch(
-        config, "master", "master", "master@fixture", [*argv, "--", "--route", "master-login", "--model", "opus"]
-    )
-    assert float(seen["argv"][seen["argv"].index("--route-timeout") + 1]) >= chain.BUDGET.route
-    assert seen["timeout"] >= chain.BUDGET.spawn
+    argv = runtime._argv(config, name, agent, "opening", "master", "master")
+    runtime._launch(config, "master", "master", name, [*argv, "--", "--route", route])
+    assert float(seen["argv"][seen["argv"].index("--route-timeout") + 1]) == route_timeout
+    assert seen["timeout"] == 300
 
 
 def test_spawn_stamps_the_launch_start_before_init_agent_runs(tmp_path, monkeypatch):

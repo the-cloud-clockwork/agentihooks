@@ -15,12 +15,16 @@ REFUSED = (
     "for i in 1 2 3; do [ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ] && break; sleep 30; done",
     "for i in 1 2 3; do gh run list --branch b --json status; sleep 30; done",
     "while read r; do gh run view $r --json status; sleep 30; done < runs",
+    "ssh host 'while true; do gh pr checks 7; sleep 30; done'",
+    'agentihooks msg reply 5 "$(while true; do gh pr checks 7; sleep 30; done)"',
 )
 PASSED = (
     "gh pr checks 7",
     "for p in 7 8; do gh pr checks $p; sleep 2; done",
     "gh run list --branch b --json status",
     "gh api repos/o/r/actions/runs/7/jobs | while read j; do gh api repos/o/r/check-runs/$j/annotations; done",
+    "agentihooks msg reply 5 'while true; do gh pr checks 7; sleep 30; done'",
+    "cat > page.md <<'E'\nwhile true; do gh pr checks 7; sleep 30; done\nE",
 )
 WATCH = "gh run watch 7"
 SEATS = ("expert@abc123-0001", "slave@abc123-0001")

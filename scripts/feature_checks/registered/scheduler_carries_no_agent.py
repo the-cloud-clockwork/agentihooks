@@ -1,0 +1,3 @@
+from scripts.feature_checks import scheduler_carries_no_agent
+
+check = scheduler_carries_no_agent.carries_none

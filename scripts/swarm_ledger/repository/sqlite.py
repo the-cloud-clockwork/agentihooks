@@ -7,7 +7,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -148,13 +148,15 @@ def stored_generation(connection: Any, slug: str) -> int:
     return row[0]
 
 
-def partial_rows(connection: Any, slug: str, keys: tuple[list[Any], ...]) -> dict[str, tuple[Any, ...]]:
-    """The stored rows under each key path and of every ancestor of it, by path."""
+def partial_rows(
+    connection: Any, slug: str, keys: tuple[list[Any], ...], tables: tuple[str, ...] = TABLES
+) -> dict[str, tuple[Any, ...]]:
+    """The rows stored in tables under each key path and of every ancestor of it, by path."""
     rows: dict[str, tuple[Any, ...]] = {}
     for parts in keys:
         exact, prefix = scope(parts)
         marks = ",".join("?" * len(exact))
-        for table in TABLES:
+        for table in tables:
             for path, parent, key, position, kind, value in connection.execute(
                 f"SELECT path, parent, key, position, kind, value FROM {table} "
                 f"WHERE slug=? AND (path IN ({marks}) OR (path > ? AND path < ?))",
@@ -678,9 +680,14 @@ class SQLiteLedgerRepository:
         return (None, None) if paths is None else writer_copy.refreshed(connection, slug, cached, paths)
 
     def _remember(self, slug: str, entry: Entry) -> None:
+        """Cache entry over an older one, or over one of its generation that a reader loaded with no writer copy."""
         with self._guard:
             current = self._cache.get(self._key(slug))
-            if current is None or current.generation < entry.generation:
+            if (
+                current is None
+                or current.generation < entry.generation
+                or (current.generation == entry.generation and current.unready and entry.writer is not None)
+            ):
                 self._cache[self._key(slug)] = entry
 
     def forget(self) -> int:
@@ -826,6 +833,25 @@ class SQLiteLedgerRepository:
             paths = refresh.changed_paths(connection, slug, since, row[0], CHANGES_KEPT) if known else None
         return row[0], None if paths is None else refresh.part_names(paths)
 
+    def refreshed_part(
+        self, slug: str, key: str, since: int, old: dict[str, Any] | list[Any]
+    ) -> dict[str, Any] | list[Any] | None:
+        """The part key names as stored now, from the value old it held at generation since and the rows written after
+        it; None when it must be read whole."""
+        path = encode(key_parts(key))
+        with self._reader() as connection, connection:
+            connection.execute(BEGIN)
+            newest = stored_generation(connection, slug)
+            paths = refresh.changed_paths(connection, slug, since, newest, CHANGES_KEPT)
+            if not paths or refresh.part_names(paths) is None:
+                return None
+            reached = refresh.beneath(paths, path)
+            if not reached:
+                return None
+            with suppress(KeyError):
+                return refresh.reused(connection, slug, path, "array" if type(old) is list else "object", old, reached)
+        return None
+
     def task_rows(self, slug: str, since: tuple[Any, ...] | None = None) -> tuple[Any, ...]:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
         write reached; since is a tuple this returned earlier."""
@@ -858,6 +884,15 @@ class SQLiteLedgerRepository:
             stored, events = fetched(connection, slug, (["tasks"],))
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
+    def _prepare(self, slug: str) -> None:
+        """Bring this process's copy up to date and make the writer copy of its next write, unless a write has that
+        out; called before that write takes the ledger lock."""
+        cached: Entry | None = self._cache.get(self._key(slug))
+        lent = cached is not None and cached.out
+        entry = self.current(slug)
+        if not lent:
+            entry.prepare()
+
     def apply_ops(
         self,
         slug: str,
@@ -870,12 +905,13 @@ class SQLiteLedgerRepository:
         from . import mutation
 
         self._adopt(slug)
-        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection:
+        self._prepare(slug)
+        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection, ExitStack() as loan:
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
-                    state = entry.for_write()
+                    state = loan.enter_context(entry.lent())
                     rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
                     written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
             artifact_files.drop(slug, ctx.unstored)
@@ -928,6 +964,14 @@ class SQLiteLedgerRepository:
                 request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     return task_write.update(self, held, slug, op, gate)
+
+    def event_log(self, connection: Any, slug: str) -> list[dict[str, object]]:
+        """The stored event log as the open write transaction sees it."""
+        cached, generation = self._cache.get(self._key(slug)), stored_generation(connection, slug)
+        if cached is None or cached.generation > generation:
+            return read_events(connection, slug)
+        written = refresh.changed_paths(connection, slug, cached.generation, generation, CHANGES_KEPT)
+        return read_events(connection, slug, None if written is None else cached.state["_meta"].get("events"))
 
     def _insert(self, connection, slug: str, state: dict, token: str, seeds: dict | None = None) -> None:
         previous = connection.execute(GENERATION, (slug,)).fetchone()

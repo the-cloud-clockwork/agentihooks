@@ -1,0 +1,81 @@
+import asyncio
+import json
+from dataclasses import replace
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from tests.chaos import gate, power
+from tests.events.nats_server import binary
+
+
+def leaderless(tmp_path: Path) -> dict[str, Any]:
+    """Play the night's cut without the keeper until it meets the fault: every copy of both record streams waits
+    and none leads."""
+    for number in range(gate.MOST_CUTS):
+        report = asyncio.run(power.play(tmp_path / str(number), power.NIGHT, within_s=12, binary=binary()))
+        waiting = [name for name, one in report["servers"].items() if one["log"].get("catchup aborted, no leader")]
+        if waiting == list(power.SERVERS[:3]) and {one["way"] for one in report["streams"].values()} == {"not back"}:
+            return report
+    pytest.fail(f"the cut did not meet the fault in {gate.MOST_CUTS} plays")
+
+
+@pytest.mark.timeout(400)
+def test_the_power_cut_of_26_december_leaves_both_record_streams_without_a_leader(tmp_path: Path) -> None:
+    report = leaderless(tmp_path)
+
+    assert not report["back"], power.told(report)
+    assert {name: one["leader"] for name, one in report["streams"].items()} == {
+        "KV_swarm-records": "",
+        "KV_swarm-login-records": "",
+    }, power.told(report)
+    assert report["servers"][power.SERVERS[3]]["log"] == {}
+
+
+@pytest.mark.timeout(500)
+def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_opens_the_gate_last(
+    tmp_path: Path,
+) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-keeper"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+
+
+@pytest.mark.timeout(500)
+def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_server(tmp_path: Path) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-keeper-served"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    secured = [name for line in report["keeper"] if line["step"] == "secured" for name in line["servers"]]
+    assert len(secured) >= 6 and all("@" in name for name in secured), power.told(report)
+    settings = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())
+    assert all(store.startswith("http://") for store in settings["stores"].values()) and not settings["befores"]
+
+
+def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(power.EVIDENCE, str(tmp_path / "evidence"))
+
+    with pytest.raises(RuntimeError, match="exited with"):
+        asyncio.run(power.play(tmp_path / "early", power.NIGHT, within_s=1, binary="/bin/false"))
+
+    kept = tmp_path / "evidence" / "power" / f"{tmp_path.name}-early"
+    report = json.loads((kept / "report.json").read_text())
+    assert (report["back"], report["stages"]) == (False, {}) and "exited with" in report["ended_by"]
+    assert set(report["servers"]) == set(power.SERVERS) and report["keeper"] == []
+    assert (kept / power.SERVERS[0] / "server.log").is_file()
+
+
+@pytest.mark.timeout(400)
+@pytest.mark.parametrize("scene", ["kept", "fast"])
+def test_with_synced_writes_both_record_streams_are_back_by_themselves_or_by_the_keeper(
+    tmp_path: Path, scene: str
+) -> None:
+    played = replace(power.SCENES[scene], keeper=True, loss_s=None)
+
+    report = asyncio.run(power.play(tmp_path / scene, played, within_s=120, binary=binary()))
+
+    assert report["back"], power.told(report)
+    assert report["gate"].split()[:1] == ["records"], power.told(report)

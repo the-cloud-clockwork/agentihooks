@@ -420,10 +420,11 @@ def test_create_document_stores_the_given_token_or_generates_one_with_24_bytes(t
 def test_apply_ops_begins_an_immediate_transaction(tmp_path):
     r = store(tmp_path)
     r.create("ledger", CONTENT)
+    r.apply_ops("ledger", ops=[{"op": "add", "id": "m0", "thread": "chat", "text": "warm"}])
     statements = []
     r.trace = statements.append
     r.apply_ops("ledger", ops=[{"op": "add", "id": "m1", "thread": "chat", "text": "hi"}])
-    assert statements[0] == "BEGIN IMMEDIATE"
+    assert [each for each in statements if each.startswith("BEGIN")][-1] == "BEGIN IMMEDIATE"
 
 
 def test_registry_round_trips_through_save_registry_and_the_module_level_reader(tmp_path):

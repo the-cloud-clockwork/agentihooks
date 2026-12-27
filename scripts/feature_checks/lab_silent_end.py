@@ -9,6 +9,8 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
 
+from scripts.feature_checks import loaded_modules
+
 NAME = "semgrep/charts/api-rollouts-keep-one-pod-serving-without-surge-capacity"
 STEP = "API rollouts"
 GUARDED = 'python -c "import json" 2>/dev/null || python -m pip install absent\necho rolled\n'
@@ -23,7 +25,7 @@ def told() -> bool:
     """Whether a step that installs only what is missing passes, a red step with output keeps its log and a red step
     without output names its exit code."""
     missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
         run_static = importlib.import_module("scripts.ci_lab.run_static")
         sandbox = importlib.import_module("scripts.ci_lab.sandbox")
         static_gate = importlib.import_module("scripts.ci_lab.static_gates").StaticGate

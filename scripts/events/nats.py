@@ -11,7 +11,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
 import nats as nats_client
@@ -31,7 +31,7 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
+from . import nats_batch, nats_payload, nats_remove, nats_replicas, nkey, request_counts
 from .bus import (
     CALLS_UNTIL,
     NO_RESPONDERS,
@@ -45,6 +45,7 @@ from .bus import (
     StateConflict,
     StateEntry,
     StateRefused,
+    StateStore,
     WorkQueue,
     calls_within,
 )
@@ -91,6 +92,7 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+SERVER_FILLED = frozenset({"name", "metadata", "max_waiting", "max_ack_pending"})
 
 
 def queue_stream(name: str) -> str:
@@ -101,7 +103,7 @@ def _seconds(ms: int) -> float:
     return ms / 1000
 
 
-def auth_options(credentials: str | None) -> dict:
+def auth_options(credentials: str | None) -> dict[str, Any]:
     if credentials is None:
         return {}
     jwt, user = nkey.parse_creds(credentials)
@@ -256,6 +258,14 @@ def _consumer_config(durable: str, subject: str, policy: QueuePolicy) -> api.Con
     )
 
 
+def _holds(stored: api.ConsumerConfig, wanted: api.ConsumerConfig) -> bool:
+    """Whether ``stored`` is what the server keeps after a write of ``wanted``: it adds the fields of ``SERVER_FILLED``
+    and takes the first backoff step as the ack wait."""
+    kept = replace(wanted, ack_wait=wanted.backoff[0]) if wanted.backoff else wanted
+    names = [field.name for field in fields(kept) if field.name not in SERVER_FILLED]
+    return all((getattr(stored, name) or None) == (getattr(kept, name) or None) for name in names)
+
+
 async def _ensure_consumer(
     js: JetStreamContext,
     stream: str,
@@ -281,7 +291,8 @@ async def _ensure_consumer(
             config.filter_subject, config.filter_subjects = None, wanted
         if stream.endswith(("-DEAD", "_DEAD")):
             config.max_deliver = policy.max_deliver
-        info = await js.add_consumer(stream, config=config)
+        if info is None or not _holds(info.config, config):
+            info = await js.add_consumer(stream, config=config)
     return info
 
 
@@ -587,10 +598,11 @@ def require_migrated(info: api.StreamInfo) -> None:
 async def provision_queue(js: JetStreamContext, names: QueueNames, config: BusConfig, scoped: bool) -> None:
     if scoped:
         try:
-            await js.stream_info(names.stream)
+            found = await js.stream_info(names.stream)
         except NotFoundError:
             pass
         else:
+            await nats_replicas.heard(js, found)
             return
     await nats_replicas.create(
         js,
@@ -616,8 +628,19 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
         discard=api.DiscardPolicy.NEW,
         deny_delete=True,
     )
-    await js.add_stream(config, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    made = await js.add_stream(config, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    await nats_replicas.heard(js, made)
     return await js.key_value(bucket)
+
+
+async def _bound(js: JetStreamContext, bucket: str) -> KeyValue:
+    """The bucket another process made, its stream read beside it, since a bucket does not say when it was made."""
+    kv, info = await asyncio.gather(js.key_value(bucket), js.stream_info(f"KV_{bucket}"), return_exceptions=True)
+    if isinstance(kv, BaseException):
+        raise kv
+    if not isinstance(info, BaseException):
+        await nats_replicas.heard(js, info)
+    return kv
 
 
 async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, new_replicas: int = 1) -> KeyValue:
@@ -632,6 +655,7 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, 
         if bucket not in STATE_LIMITS and info.config.max_msgs_per_subject != limits["history"]:
             raise
     info = await nats_replicas.sealed(js, await nats_replicas.raised(js, info, replicas))
+    await nats_replicas.heard(js, info)
     held = (info.config.max_msgs_per_subject, info.config.max_bytes)
     if bucket not in STATE_LIMITS or held == (limits["history"], limits["max_bytes"]):
         return await js.key_value(bucket)
@@ -667,7 +691,8 @@ class NatsWorkQueue:
         if config.provision:
             loop.run(provision_queue(js, names, config, swarm is not None))
         elif swarm is not None:
-            require_migrated(loop.run(js.stream_info(self._stream)))
+            found = loop.run(js.stream_info(self._stream))
+            require_migrated(loop.run(nats_replicas.heard(js, found)))
         subscription, _ = loop.run(
             _pull(js, self._stream, names.durable, self._filter, policy, config.provision, legacy_durable)
         )
@@ -719,7 +744,7 @@ class NatsWorkQueue:
         if msg is None or not stale(Envelope.decode(msg.data)):
             return False
         try:
-            self._loop.run(self._js.delete_msg(self._stream, sequence))
+            self._loop.run(self._delete(sequence))
         except ServerError as error:
             if error.err_code != 10057:
                 raise
@@ -729,6 +754,9 @@ class NatsWorkQueue:
                 raise
             return False
         return True
+
+    async def _delete(self, sequence: int) -> None:
+        await nats_remove.remove(self._js, self._stream, sequence)
 
     async def _get(self, sequence: int) -> api.RawStreamMsg | None:
         try:
@@ -758,7 +786,7 @@ class NatsStateStore:
         self._bucket = bucket
         self._refusals = refusals
         self._chunked = chunked
-        self._kv = self._run(provision_state(js, bucket, *counts) if provision else js.key_value(bucket))
+        self._kv = self._run(provision_state(js, bucket, *counts) if provision else _bound(js, bucket))
 
     def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         since = time.monotonic()
@@ -977,6 +1005,12 @@ class NatsBus:
                     del self._views[swarm]
                 view.set_exception(error)
         return view.result(min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX))
+
+    def swarm_state(self, swarm: str, bucket: str) -> StateStore:
+        """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
+        from .nats_state import ScopedStateStore
+
+        return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
 
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Open the view of every swarm of the account, OPEN_WORKERS side by side and all within one deadline, so a

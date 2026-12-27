@@ -170,6 +170,7 @@ class Launch:
 
 APP_SERVER = "app_server"
 SPAWN = "AGENTIHOOKS_SWARM_SPAWN"
+CLAIM_FENCE = "AGENTIHOOKS_CLAIM_FENCE"
 PREDECESSOR = "AGENTIHOOKS_PREDECESSOR_SESSION"
 LAUNCHER_PIN = "AGENTIHOOKS_SWARM_LAUNCHER=$$ "
 SWARM_IDENTITY = (
@@ -178,7 +179,7 @@ SWARM_IDENTITY = (
     "AGENTIHOOKS_SWARM_TASK",
     "AGENTIHOOKS_SWARM_AUTONOMY",
     "AGENTIHOOKS_SWARM_LAUNCHER",
-    "AGENTIHOOKS_CLAIM_FENCE",
+    CLAIM_FENCE,
     brain_binding.VARIABLE,
     effort_range.VARIABLE,
 )
@@ -217,9 +218,10 @@ def _swarm_exports(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_SWARM",
         "AGENTIHOOKS_SWARM_LANE",
         "AGENTIHOOKS_SWARM_TASK",
+        "AGENTIHOOKS_SWARM_REPO",
         "AGENTIHOOKS_COMPACT_LIMIT",
         "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
-        "AGENTIHOOKS_CLAIM_FENCE",
+        CLAIM_FENCE,
         "AGENTIHOOKS_BUS",
         "AGENTIHOOKS_BUS_URL",
         "AGENTIHOOKS_BUS_BIND",
@@ -240,7 +242,8 @@ def _swarm_exports(environ: dict[str, str]) -> str:
     exports["AGENTIHOOKS_LANGFUSE_ENABLED"] = "1"
     pin = "unset SWARM_SECRET\nexport AGENTIHOOKS_SWARM_LAUNCHER=$$\n"
     lines = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items())
-    return lines + proof_own_ledger.launcher_lines(environ) + pin
+    stale = "" if CLAIM_FENCE in exports else f"unset {CLAIM_FENCE}\n"
+    return lines + stale + proof_own_ledger.launcher_lines(environ) + pin
 
 
 def _quick_exports(environ: dict[str, str]) -> str:
@@ -259,8 +262,9 @@ def _access_export() -> str:
 
 
 def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[str, str]:
-    keeps = environ.get(SPAWN) == "1" or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
-    dropped = {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
+    spawned = environ.get(SPAWN) == "1"
+    keeps = spawned or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
+    dropped = {SPAWN, CLAIM_FENCE} if spawned else {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
     launch_env = {key: value for key, value in environ.items() if key not in dropped}
     files = operator_env.values(environ) if launch_env.get("AGENTIHOOKS_SWARM") else {}
     if gateway := files.get("MCP_KEY_GATEWAY"):
@@ -268,6 +272,10 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
     if not runtime_env.proof_names(launch_env):
         return launch_env
     return proof_own_ledger.chosen({**launch_env, **runtime_env.proof_store(launch_env)}, files)
+
+
+def _own_claim(claim: str, name: str) -> dict[str, str]:
+    return {CLAIM_FENCE: json.dumps({**json.loads(claim), "name": name})} if claim else {}
 
 
 def _bind_brain(environ: dict[str, str]) -> None:
@@ -1170,16 +1178,10 @@ def _codex_named(environ: dict[str, str], name: str, since: float) -> Callable[[
     return named
 
 
-def _launch_seconds(args) -> float:
-    from scripts.master_login_chain import BUDGET
-
-    seconds = LAUNCH_DEADLINE_S
-    if args.agent in ("", "claude") and _flag_value(args.claude_args, ("--route",)) == "master-login":
-        args.route_timeout = max(args.route_timeout, BUDGET.route)
-        seconds = BUDGET.launch
+def _launch_seconds(args: argparse.Namespace) -> float:
     if args.launch_until is None:
-        return seconds
-    return max(0.0, min(seconds, args.launch_until / 1000 - time.time()))
+        return LAUNCH_DEADLINE_S
+    return max(0.0, min(LAUNCH_DEADLINE_S, args.launch_until / 1000 - time.time()))
 
 
 def _auth_request(args: argparse.Namespace, environ: dict[str, str]) -> None:
@@ -1235,7 +1237,7 @@ def main(
         prompt = Path(args.prompt_file).expanduser().read_text(encoding="utf-8") if args.prompt_file else args.prompt
         name = args.name or f"s-{time.strftime('%y%m%d-%H%M%S')}"
         active_env = _launch_environ(_with_predecessor(active_env, args.handoff), name, args.handoff)
-        active_env.update({"AGENTIHOOKS_CLAIM_FENCE": args.claim_fence} if args.claim_fence else {})
+        active_env.update(_own_claim(args.claim_fence, name))
         claude_args = args.claude_args[1:] if args.claude_args[:1] == ["--"] else args.claude_args
         exclude = ""
         rotation_default = args.agent or ("claude" if _flag_value(claude_args, ("--route",)) == "claude-ai" else "")

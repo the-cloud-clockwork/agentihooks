@@ -3,15 +3,20 @@
 A landing rebases, so dev gets the work under other hashes and the published head never becomes an ancestor of dev.
 """
 
+import hashlib
+import io
 import json
 import re
 import subprocess
+from collections import defaultdict
 from pathlib import Path
+from typing import Any
 
 BASE = "refs/heads/dev"
 PROTECTED = frozenset({"dev", "main", "master", "v1"})
 NOT_WORK = ("gh-readonly-queue/", "diffcheck/")
 GITHUB = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$")
+COMMIT = re.compile(rb"commit ([0-9a-f]{40,64})\n")
 PULL_LIMIT = 1000
 TIMEOUT_S = 300
 LANDED = "its work is on dev"
@@ -67,14 +72,28 @@ def _heads(primary: Path, names: list[str]) -> tuple[str, dict[str, str]]:
 
 
 def _patches(primary: Path, *commits: str) -> dict[str, str]:
-    """Return the id of the patch of each commit a log names, whitespace included; a commit without one has none."""
-    git_in = ["git", "--no-optional-locks", "-C", str(primary)]
-    shown = [*git_in, "log", "-p", "--format=commit %H", "--no-renames", "--no-ext-diff", "--no-textconv"]
-    argv = [*shown, "--full-index", "--binary", "--full-diff", "--no-merges", *commits]
+    """Return the hash of the patch of each commit a log names, whitespace included and line numbers and blob names left
+    out; a commit without a patch has none. git patch-id does this from git 2.39 on only."""
+    shown = ["git", "--no-optional-locks", "-C", str(primary), "log", "-p", "--format=commit %H", "--no-renames"]
+    argv = [
+        *shown,
+        "--no-ext-diff",
+        "--no-textconv",
+        "--full-index",
+        "--binary",
+        "--full-diff",
+        "--no-merges",
+        *commits,
+    ]
     log = subprocess.run(argv, capture_output=True, check=True, timeout=TIMEOUT_S).stdout
-    argv = [*git_in, "patch-id", "--verbatim"]
-    ids = subprocess.run(argv, input=log, capture_output=True, check=True, timeout=TIMEOUT_S).stdout.decode()
-    return {commit: patch for patch, commit in (line.split() for line in ids.splitlines())}
+    commit = ""
+    made = defaultdict[str, Any](hashlib.sha256)
+    for line in io.BytesIO(log):
+        if named := COMMIT.fullmatch(line):
+            commit = named[1].decode()
+        elif line != b"\n" and not line.startswith((b"index ", b"@@")):
+            made[commit].update(line)
+    return {commit: patch.hexdigest() for commit, patch in made.items()}
 
 
 def judge(primary: Path, dev: str, tip: str) -> str:

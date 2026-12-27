@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
@@ -61,11 +62,13 @@ from scripts.ci_lab import (
     lab_inputs,
     lease_api,
     loads,
+    manifest_cache,
     memory_sink,
     merged_retirement,
     merges,
     metrics,
     mutation_build,
+    old_grades,
     open_pulls,
     pass_times,
     reach,
@@ -83,6 +86,7 @@ from scripts.ci_lab import (
     static_exclusions,
     unbuilt,
     unexpanded,
+    unit_limits,
     unit_reports,
     verdict_bus,
 )
@@ -96,7 +100,8 @@ from scripts.ci_lab.grade_state import Flags, Plan, Slot, State
 from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
-from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, located, noted, packed, shared_values
+from scripts.ci_lab.lists_ahead import Ahead, settled
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, keep_manifests, located, packed, shared_values
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
@@ -108,6 +113,7 @@ from scripts.ci_lab.manifests import (
     load,
     parsed,
 )
+from scripts.ci_lab.measured_times import CutTimes, MeasuredTimes
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -121,10 +127,12 @@ from scripts.ci_lab.outcomes import (
     unmerged,
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
-from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Queue, charged
+from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
+from scripts.ci_lab.queue_steps import place
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
+from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
@@ -136,8 +144,8 @@ from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer
 from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
-from scripts.scheduler.process_interval import Interval
-from scripts.swarm import metrics_outbox, redis_grace
+from scripts.swarm import redis_grace
+from scripts.swarm_ledger.repository import heap
 
 __all__ = [
     "BATCH",
@@ -236,6 +244,7 @@ UNANSWERED_FETCHES = 10
 UNMERGED_TRIES = 4
 CUT_SHORT_STARTS = 5
 POST_HOLD_MS = 60_000
+OLD_GRADE_CLOSES = 4
 INTERVAL_S = 2.0
 LEASE_TTL_MS = 120_000
 LEASE_POLL_MS = 500
@@ -447,9 +456,9 @@ class Ports:
     """The scheduler's outside world: heads in, plans, check runs out per repository, the heads marked hotfix, the
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
     service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
-    listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
-    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing,
-    the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
+    listing that tells which of the heads named a repository still wants graded, when the service holds one, which
+    raises an OSError when it cannot tell, the ask for a pull request's test merge ahead of its read, which answers
+    nothing, the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
     reconciliation lists to take in a head no webhook event reached the lab with, and the reader of what the node
     cache loads for a refused head, when the service holds one."""
 
@@ -458,7 +467,7 @@ class Ports:
     checks: Callable[[str], Poster]
     hotfixes: Callable[[], frozenset[str]]
     pods: Pods = unmanaged
-    wanted: Callable[[str], frozenset[str]] | None = None
+    wanted: Callable[[str, frozenset[str]], frozenset[str]] | None = None
     merges: Callable[[str, int, str], tuple[str, str] | None] = no_merges
     bundle: Callable[[str], bytes | None] | None = None
     ahead: Callable[[str, int, str], None] = unasked
@@ -648,15 +657,30 @@ def job_id(head: str, unit: Unit) -> str:
 
 def _spare(tier: int, kind: str) -> bool:
     """Whether a unit of a grade of the tier takes only capacity no authoritative unit waits for: a mutation unit of a
-    hotfix or pull request grade, which queues after every other unit of those classes and loads as backfill."""
+    hotfix or pull request grade, which queues behind every unit of a merge group or dev push and loads as backfill."""
     return tier < Priority.QUEUE and kind in MUTATION_KINDS
+
+
+def _rank(job: str, tier: int) -> int:
+    """Return the class a grade of the tier queues a job in: backfill for a spare unit, the tier's class otherwise."""
+    return int(Priority.BACKFILL) if _spare(tier, job.split(":")[1]) else tier
+
+
+def _soonest(job: Job, ranks: Mapping[str, set[int]]) -> int:
+    """Return the class a job runs again in: the one that leases first of those needing it, its own keeping its lead,
+    or its own when none does."""
+
+    def leases(rank: int) -> tuple[int, bool]:
+        return place(rank, job.lag if rank == job.rank else 0)
+
+    return min(ranks.get(job.id, ()), key=leases, default=job.rank)
 
 
 def _load_class(job: str, tier: int) -> str:
     """Return the class a queue job loads under, given the most urgent tier of the live grades holding it: backfill
     for a spare unit, so it raises neither the pull request wait nor the slots the worker autoscaler wants, and the
     tier's class otherwise."""
-    return CLASSES[Priority.BACKFILL] if _spare(tier, job.split(":")[1]) else CLASSES[tier]
+    return CLASSES[_rank(job, tier)]
 
 
 def _verdict(slots: Sequence[Slot]) -> str | None:
@@ -736,7 +760,8 @@ def _moved(state: State) -> list[tuple[str, str, str | None]]:
 class _Quiet:
     """What can move a live grade without its document, taken at the revision it was read or stored at: its tier and
     repository, whether a slot waits for the budget, the jobs of its open slots not yet started and started, whether a
-    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final."""
+    check run target moved, whether it records posts for the relay, its post hold and whether every slot is final; and
+    whether a push that named no branch asked for it."""
 
     revision: int
     tier: int
@@ -750,6 +775,7 @@ class _Quiet:
     final: bool
     required: tuple[str, ...]
     scope: str
+    branchless: bool
 
 
 def _quiet(state: State, revision: int) -> _Quiet:
@@ -769,6 +795,7 @@ def _quiet(state: State, revision: int) -> _Quiet:
         final=all(slot.outcome for slot in slots),
         required=tuple(state.required),
         scope=_scope(state),
+        branchless=stale_heads.branchless(state.tier, state.lane, state.head, state.ref),
     )
 
 
@@ -777,13 +804,10 @@ def _revision(revisions: Mapping[str, str], run: str) -> int:
     return int(revisions.get(run, 0))
 
 
-def _still(quiet: _Quiet, states: Sequence[str | None], now_ms: int, repo_hold: int) -> bool:
-    """Return whether advancing a grade would change nothing: no open job is gone or finished and none waiting to
-    start is leased, given their states in waiting then started order, and either a moved check run waits out its
-    hold or nothing moved and the grade cannot close."""
+def _still(quiet: _Quiet, now_ms: int, repo_hold: int) -> bool:
+    """Return whether advancing a grade whose open jobs stand where it left them would change nothing: either a moved
+    check run waits out its hold or nothing moved and the grade cannot close."""
     if quiet.required != _frame_required(quiet.tier, quiet.scope):
-        return False
-    if any(state is None or state in FINISHED for state in states) or "leased" in states[: len(quiet.waiting)]:
         return False
     if quiet.moved:
         return not quiet.relayed and now_ms < max(quiet.hold, repo_hold)
@@ -834,6 +858,13 @@ def summary(state: State) -> dict[str, Any]:
     }
 
 
+def _give_back(started: int) -> None:
+    """Give the memory the started heads of a pass freed back to the system, which the C library keeps otherwise."""
+    if started:
+        with pass_times.part("memory given back"):
+            heap.release()
+
+
 class Unmerged(ValueError):
     """GitHub has resolved no merge of a pull request with its head as that merge's second parent, yet."""
 
@@ -841,12 +872,11 @@ class Unmerged(ValueError):
 class Scheduler:
     """The lab's grading over its store state, verdict store, object store and ports."""
 
-    _swept = False
-
     def __init__(self, client: Any, objects: Objects, ports: Ports, settings: Settings) -> None:
         self.client = client
         self.objects = objects
         self.store = Store(client, objects)
+        self.times = MeasuredTimes(objects)
         self.queue = Queue(client)
         self.ports = ports
         self.settings = settings
@@ -858,25 +888,38 @@ class Scheduler:
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self.reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
+        self._deferred = False
         self.reap_hold = ReapHold()
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
+        self.lists_ahead = Ahead()
         self.counting: Beside | None = None
+        self._old = old_grades.Sweep(
+            old_grades.Ports(
+                self,
+                self._origins,
+                lambda: {run for run, quiet in self._quiets.items() if quiet.branchless},
+                self._drop_pending,
+                self._forget,
+            )
+        )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: on the first pass retire the pull request grades whose head nothing wants, then retire the
-        merge group grades whose merge group was ejected, intake, end the pending mutation units of a dev grade a newer
+        """Run one pass: retire the merge group grades whose merge group was ejected, move the mutation units that waited
+        before dev behind it, in the first pass alone, intake, end the pending mutation units of a dev grade a newer
         push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
         of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
         budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
-        grades holding it."""
+        grades holding it, and last look at the next old grades until each was looked at once."""
+        self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
         )
-        swept = self._sweep() + merged_retirement.replay(retirement)
+        replayed = merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
+            *self._defer(),
             *self._intake(now_ms),
             *merged_retirement.overtake(retirement, now_ms),
             *loads.due(self, now_ms),
@@ -888,9 +931,32 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        for run in sorted(self.client.smembers(LIVE)):
-            actions.extend(self._advance(run, tiers, now_ms))
-        return swept + actions
+        with pass_times.part("places"):
+            places = self.queue.places()
+        with pass_times.part("live"):
+            live = sorted(self.client.smembers(LIVE))
+        for run in live:
+            actions.extend(self._advance(run, tiers, places, now_ms))
+        return [*replayed, *actions, *self._old.part()]
+
+    @pass_times.step("defer")
+    def _defer(self) -> list[str]:
+        """Move the waiting mutation units of pull requests behind dev, once in the life of a scheduler. One that a live
+        merge group or dev push grade needs too goes into the class of that grade."""
+        if self._deferred:
+            return []
+        moved = self.queue.defer({job: min(ranks) for job, ranks in self._ranks().items()})
+        self._deferred = True
+        return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
+
+    def _ranks(self) -> dict[str, set[int]]:
+        """Return the classes of the live grades holding each queue job, a mutation unit of a hotfix or pull request
+        grade counting in the backfill class."""
+        ranks: defaultdict[str, set[int]] = defaultdict(set)
+        for grade in self._contributions(sorted(self.client.smembers(LIVE))):
+            for job in grade.jobs:
+                ranks[job].add(_rank(job, grade.tier))
+        return ranks
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -900,9 +966,9 @@ class Scheduler:
     def load(self, now_ms: int) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
-        leased jobs take, the leased jobs whose stored lease start is more than one estimate ago, and the workers that
-        offered free slots on a lease poll within the ready window with those slots; a leased job frees its slots in
-        one estimate."""
+        leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
+        workers that offered free slots on a lease poll within the ready window with those slots; a leased job frees
+        its slots in one estimate."""
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
@@ -913,18 +979,22 @@ class Scheduler:
                 pending_slots[name] += slots
         running: Counter[str] = Counter()
         running_slots: Counter[str] = Counter()
-        busy = overdue = 0
-        since = now_ms - int(UNIT_ESTIMATE_S * 1000)
-        for job, (slots, leased_ms) in self.queue.slots(self.queue.leased()).items():
+        overdue: Counter[str] = Counter()
+        busy = 0
+        with pass_times.part("leased slots"):
+            leased = self.queue.slots(self.queue.leased())
+        for job, (slots, leased_ms) in leased.items():
             busy += slots
-            overdue += bool(leased_ms) and leased_ms < since
+            kind = job.split(":")[1]
+            overdue[kind] += unit_limits.overdue(kind, leased_ms, now_ms)
             if job in classes:
                 name = _load_class(job, classes[job])
                 running[name] += 1
                 running_slots[name] += slots
         ready = now_ms - READY_MS
-        self.queue.prune(ready)
-        offers = self.queue.offers(ready)
+        with pass_times.part("offers"):
+            self.queue.prune(ready)
+            offers = self.queue.offers(ready)
         return Load(
             pending,
             dict(running),
@@ -936,8 +1006,8 @@ class Scheduler:
             running_slots=dict(running_slots),
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
-            overdue=overdue,
-            image=self.image(),
+            overdue=dict(+overdue),
+            image=pass_times.step("own image")(self.image)(),
         )
 
     @pass_times.step("demand")
@@ -1041,10 +1111,10 @@ class Scheduler:
         self._quiets = quiets
 
     @pass_times.step("settled")
-    def _settled(self, quiet: _Quiet, now_ms: int) -> bool:
+    def _settled(self, quiet: _Quiet, places: Places, now_ms: int) -> bool:
         """Return whether a summarised grade's open jobs, check runs and slots leave nothing to advance now."""
-        states = self.queue.states([*quiet.waiting, *quiet.started])
-        return _still(quiet, states, now_ms, self.held[quiet.repo])
+        still = _still(quiet, now_ms, self.held[quiet.repo])
+        return still and self.queue.stand(quiet.waiting, quiet.started, places)
 
     @pass_times.step("intake")
     def _intake(self, now_ms: int) -> list[str]:
@@ -1117,12 +1187,13 @@ class Scheduler:
 
     @pass_times.step("hold")
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
-        """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
-        held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
-        that names another base, or none, replaces it, unless it is the scheduler's own regrade. A request that names a
-        pull request first drops the waiting notice of its head, and a request that names none, as a signed notice does,
-        is not held while a pull request of its head waits or a grade of its head on a resolved merge is live: the pull
-        request grades that head on its merge."""
+        """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, but a
+        newer push to dev keeps the start of the window of the push it replaces, so pushes that come in at every pass
+        do not hold dev ungraded. The held head arriving again with a grade ref keeps its window and takes that ref,
+        while a gate of the held head that names another base, or none, replaces it, unless it is the scheduler's own
+        regrade. A request that names a pull request first drops the waiting notice of its head, and a request that
+        names none, as a signed notice does, is not held while a pull request of its head waits or a grade of its head
+        on a resolved merge is live: the pull request grades that head on its merge."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
@@ -1135,7 +1206,9 @@ class Scheduler:
             if ref:
                 self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
             return f"holding {request.head}"
-        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": now_ms}
+        dev_push = lane == DEV and request.tier == Priority.PROMOTION
+        since = waiting["since"] if waiting is not None and dev_push else now_ms
+        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since}
         self.client.hset(WAITING, name, json.dumps(waiting))
         return f"received {request.head} on {lane}"
 
@@ -1260,28 +1333,34 @@ class Scheduler:
                 self.ports.ahead(request.repo, request.pull_number, request.head)
 
     @pass_times.step("waiting")
-    def _waiting(self, now_ms: int) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]]]:
+    def _waiting(
+        self, now_ms: int
+    ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
-        waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
+        waiting first within a class, in lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
         entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
-        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
+        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
+        list holds every head that waits, that push too, for the manifest read ahead."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
+        ahead: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
-            if waits or control.holds(pauses, CLASSES[tier], request.head, lane):
+            if control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
-            if now_ms - held["since"] < quiet:
-                windowed.append(request)
+            if waits or now_ms - held["since"] < quiet:
+                ahead.append(request)
+                if not waits:
+                    windowed.append(request)
             else:
                 due.append((name, raw, held, request))
-        return windowed, due
+        return windowed, due, ahead
 
     def _grades_another(self, request: GradeRequest, lane: str) -> bool:
         """Whether the grade a request's lane names is live and grades another head."""
@@ -1310,10 +1389,11 @@ class Scheduler:
         checked and expanded, with the count of starts begun and not finished in it, so a pass stopped inside a
         start finds the head again; a head that already counts `CUT_SHORT_STARTS` such starts is refused instead of
         started. Starting a head, retiring it, refusing it or dropping it after its last expansion failure each take
-        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head."""
+        one of those `STARTS_PER_PASS` places, since each is the pass's last word on that head. After any of them the
+        memory the pass freed is given back to the system."""
         actions: list[str] = []
         started = looked_at = 0
-        windowed, due = self._waiting(now_ms)
+        windowed, due, ahead = self._waiting(now_ms)
         self._ahead(windowed)
         for name, raw, held, request in due:
             looked_at += 1
@@ -1367,6 +1447,8 @@ class Scheduler:
                     raise
             if started == STARTS_PER_PASS or looked_at == LOOKED_AT_PER_PASS:
                 break
+        self.lists_ahead(ahead)
+        _give_back(started)
         return actions
 
     def _refuse(self, request: GradeRequest, lane: str, ref: str, error: Exception, now_ms: int) -> list[str]:
@@ -1484,77 +1566,6 @@ class Scheduler:
             self._reached.add((repo, head))
         return True
 
-    def _sweep(self) -> list[str]:
-        """Retire, once, on the first pass of a scheduler, the promotion work of pushes that named no branch, then the
-        stale pull request grades when the scheduler holds a listing of the heads still wanted; the listing port is
-        read on that pass, so a scheduler built with no ports builds."""
-        swept, self._swept = self._swept, True
-        if swept:
-            return []
-        wanted = self.ports.wanted
-        return [*self._retire_pushes(), *([] if wanted is None else self._retire_heads(wanted))]
-
-    def _retire_heads(self, wanted: Callable[[str], frozenset[str]]) -> list[str]:
-        """Close every live pull request grade with no grade ref whose head is neither an open pull request head nor
-        a branch head, listing the wanted heads of each such repository once and never asking about one head:
-        the run is forgotten and the pending jobs of its head are dropped unless another live grade of any repository
-        grades that head. Its open checks end as cancelled. A listing that fails retires nothing of that repository and is named in
-        the actions, and each listed repository gets one line counting the heads listed, its live pull request
-        grades, the grades retired and the pending units dropped."""
-        origins = self._origins()
-        actions: list[str] = []
-        heads: dict[str, frozenset[str]] = {}
-        for repo in stale_heads.repositories(origins):
-            try:
-                heads[repo] = wanted(repo)
-            except OSError as error:
-                actions.append(f"cannot list the wanted heads of {repo}: {error}")
-        gone = stale_heads.stale(origins, heads)
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        units: defaultdict[str, int] = defaultdict(int)
-        for run, (repo, head) in sorted(gone.items()):
-            dropped = [] if head in kept else self._drop_pending(head, self.queue.drop)
-            reason = f"{head} is no branch head or open pull request head of {repo}"
-            refused = retired_checks.cancel(self, run, reason, gone)
-            self._forget(run)
-            units[repo] += len(dropped)
-            actions += [f"retired {run}: {reason}, dropped {len(dropped)} pending units", *refused]
-        return [*actions, *(stale_heads.listed(repo, len(heads[repo]), origins, gone, units[repo]) for repo in heads)]
-
-    def _retire_pushes(self) -> list[str]:
-        """Drop every waiting promotion head and close every live promotion grade a push that named no branch asked
-        for, which holds its own head as its lane and no grade ref: the run is forgotten and the pending jobs of its
-        head are dropped unless another live grade grades that head. Its open checks end as cancelled. Each promotion grade
-        document is read alone, once: of a grade it retires only the head is kept, and of a grade it keeps the summary
-        at the revision stored before the read. One line counts the waiting heads dropped, the grades retired and the
-        pending units dropped; a pass that finds none adds no line."""
-        held = {name: json.loads(raw) for name, raw in self.client.hgetall(WAITING).items()}
-        waiting = sorted(
-            name
-            for name, entry in held.items()
-            if stale_heads.branchless(
-                entry["request"]["tier"], entry["lane"], entry["request"]["head"], entry.get("ref", "")
-            )
-        )
-        if waiting:
-            self.client.hdel(WAITING, *waiting)
-        origins = self._origins()
-        revisions = self.client.hgetall(REVISIONS)
-        gone: dict[str, str] = {}
-        for run in sorted(origins):
-            grade = self.grade(run) if origins[run]["tier"] == Priority.PROMOTION else None
-            if grade is not None and stale_heads.branchless(grade.tier, grade.lane, grade.head, grade.ref):
-                gone[run] = grade.head
-            elif grade is not None:
-                self._quiets[run] = _quiet(grade, _revision(revisions, run))
-        kept = {origin["head"] for run, origin in origins.items() if run not in gone}
-        dropped, refused = 0, list[str]()
-        for run, head in sorted(gone.items()):
-            dropped += 0 if head in kept else len(self._drop_pending(head, self.queue.drop))
-            refused += retired_checks.cancel(self, run, "the push that asked for it named no branch", gone)
-            self._forget(run)
-        return [stale_heads.unbranched(len(waiting), len(gone), dropped), *refused] if waiting or gone else []
-
     @pass_times.step("merge_resolution")
     def _merge_resolution(self, request: GradeRequest, tries: int) -> tuple[GradeRequest, bool]:
         """Resolve the test merge GitHub built for a pull request or hotfix request that is not a plant: with the
@@ -1657,6 +1668,8 @@ class Scheduler:
             left_out=list(plan.left_out),
             elsewhere=list(plan.elsewhere),
             ungraded=dict(plan.ungraded),
+            unlisted=plan.unlisted,
+            times=plan.times,
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -1664,6 +1677,7 @@ class Scheduler:
         misses: list[Unit] = []
         for gate, units in plan.gates.items():
             if source is not None and gate in source.gates:
+                state.times = source.times
                 state.gates[gate] = list(source.gates[gate])
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
@@ -1779,16 +1793,17 @@ class Scheduler:
 
     @pass_times.step("reap")
     def _reap(self, now_ms: int) -> list[str]:
-        """Once the hold is over, requeue each expired lease while the lost retries allow, else mark its unit lost,
-        counting either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose
-        last lease it reaped."""
+        """Once the hold is over, requeue each expired lease while the lost retries allow, in the class _soonest names, else mark its unit lost, counting
+        either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose last lease
+        it reaped."""
         actions: list[str] = []
-        if not self.reap_hold.over(now_ms):
+        if not self.reap_hold.over(now_ms) or not (ended := self.queue.expired(now_ms)):
             return actions
-        for expired in self.queue.expired(now_ms):
+        ranks, lost, retention_ms = self._ranks(), self.settings.retries.lost, self.settings.retention_ms
+        for expired in ended:
             job = self.queue.job(expired)
             if job is not None and (
-                state := self.queue.reap(job, now_ms, self.settings.retries.lost, self.settings.retention_ms)
+                state := self.queue.reap(job, now_ms, lost, retention_ms, rank=_soonest(job, ranks))
             ):
                 self.registry.inc(REAPED[state])
                 actions += job.reaped(state)
@@ -1804,7 +1819,7 @@ class Scheduler:
         load = self.load(now_ms)
         room = load.slots_free - sum(load.pending_slots.values())
         admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
-        for state in filter(None, map(self.grade, admissible)):
+        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
                 if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
@@ -1817,28 +1832,28 @@ class Scheduler:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
+                enqueue = pass_times.step("enqueue")(self.queue.enqueue)
                 if prompt:
                     needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
-                    self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
+                    enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
-                    priority = int(Priority.PULL_REQUEST)
-                    self.queue.enqueue(
-                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
-                    )
+                    priority = int(Priority.BACKFILL)
+                    enqueue(spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit)
                 if (state.repo, state.head) in self._reached:
-                    self.queue.demote(state.head)
+                    with pass_times.part("demote"):
+                        self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
 
     @pass_times.step("advance")
-    def _advance(self, run: str, tiers: Mapping[str, int], now_ms: int) -> list[str]:
+    def _advance(self, run: str, tiers: Mapping[str, int], places: Places, now_ms: int) -> list[str]:
         """Collect a grade's finished jobs, each counted in its tier, post its check runs and close it once every unit
         is final and every check run is posted or refused for good, counting the closed grade. A grade whose summary
         leaves nothing to advance is neither read nor written, and a grade the pass left unchanged is written only to
         give it its first revision."""
         quiet = self._quiets.get(run)
-        if quiet is not None and quiet.revision and self._settled(quiet, now_ms):
+        if quiet is not None and quiet.revision and self._settled(quiet, places, now_ms):
             return []
         raw = stored_grade(self.client, GRADES + run)
         if raw is None:
@@ -1860,6 +1875,7 @@ class Scheduler:
             if state.tier == Priority.QUEUE and state.conclusion == "success":
                 self.client.set(f"{TREES}{state.repo}|{state.tree}", run)
             evidence.record(self.objects, _evidence(state))
+            self.times.save(_slug(state.repo))
             graded = {"class": CLASSES[state.tier], "conclusion": state.conclusion}
             self.registry.inc(contract.HEADS_GRADED_TOTAL, 1.0, graded)
             actions += [f"completed {run} {state.conclusion}", *told]
@@ -1908,18 +1924,20 @@ class Scheduler:
     def _rerun(self, job: Job) -> bool:
         """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
         first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
-        are stored; return whether it moved, a refused move keeping no rows."""
+        are stored; return whether it moved, a refused move keeping no rows. It runs again in the class
+        _soonest names."""
         if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
             return False
-        return rerun_rows.rerun(self.objects, job, self.queue.retry)
+        rank = _soonest(job, self._ranks())
+        return rerun_rows.rerun(self.objects, job, partial(self.queue.retry, rank=rank))
 
     @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
         """Store the verdict of a graded job from the report and log its worker uploaded, write a flaky verdict's flake
-        rows once as JSON lines in its flakes object, and note the files its batch opened outside the repository's
-        manifest under the manifest commit the grade keyed on; a lost or unrun job is no verdict. A job that passes
-        on a rerun after a failed run kept flake rows is flaky, and its report's own flake rows win over the kept
-        ones. Return whether the verdict is flaky."""
+        rows once as JSON lines in its flakes object, keep the times a passed test unit measured, and note the files
+        its batch opened outside the repository's manifest under the manifest commit the grade keyed on; a lost or
+        unrun job is no verdict. A job that passes on a rerun after a failed run kept flake rows is flaky, and its
+        report's own flake rows win over the kept ones. Return whether the verdict is flaky."""
         if job.outcome in UNSTORED or uploaded is None:
             return False
         report, log = uploaded
@@ -1928,6 +1946,8 @@ class Scheduler:
         flaky = passed and (bool(report.get("flaky")) or bool(kept))
         verdict = Verdict(job.unit.kind, job.unit.key, passed, flaky, float(report.get("seconds", 0.0)))
         self.store.put(verdict, report, log)
+        if passed and job.unit.kind == expand_tests.KIND:
+            self.times.note(_slug(state.repo), report.get("durations", {}))
         flakes = report.get("flakes") or kept
         if verdict.flaky and flakes:
             rows = "".join(json.dumps(row) + "\n" for row in flakes)
@@ -1954,17 +1974,6 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
-        """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
-        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
-        required check of a plan that posts the gate of main, which posts as `Gate — Required`. A check run the grade
-        already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade holds no id
-        of is forgotten by the poster first, so a grade started again under the run name of a grade the scheduler
-        forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a head pushed
-        to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before
-        the relay pushes it. A post the App token or the network refuses holds every post of the repository for
-        POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
-        check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
-        body and lets the grade's other checks post in the same pass."""
         moved = _moved(state)
         if not moved:
             return []
@@ -1974,6 +1983,8 @@ class Scheduler:
             return [f"left {check} {status} on {state.head} to the relay" for check, status, _ in moved]
         if now_ms < max(state.hold, self.held[state.repo]):
             return []
+        if state.superseded:
+            return self._post_old(state, now_ms, moved)
         poster = self.ports.checks(_slug(state.repo))
         actions: list[str] = []
         for check, status, conclusion in moved:
@@ -1996,6 +2007,33 @@ class Scheduler:
             actions.append(f"posted {check} {status} on {state.head}")
         return actions
 
+    def _post_old(self, state: State, now_ms: int, moved: list[tuple[str, str, str | None]]) -> list[str]:
+        started = time.monotonic()
+        poster = self.ports.checks(_slug(state.repo))
+        actions: list[str] = []
+        with ThreadPoolExecutor(max_workers=OLD_GRADE_CLOSES) as pool:
+            posts: list[Future[int]] = []
+            for check, status, conclusion in moved:
+                shadow = check not in state.authoritative
+                gate = GATE_REQUIRED if check == REQUIRED and state.posts_gate else check
+                if check in state.runs:
+                    poster.seed(state.head, gate, state.run, state.runs[check], str(state.posted[check][0]), shadow)
+                else:
+                    poster.forget(state.head, gate, state.run, shadow)
+                output = self._output(state, check, status)
+                posts.append(pool.submit(poster.post, state.head, gate, status, conclusion, output, shadow))
+            for (check, status, conclusion), posted in zip(moved, posts, strict=True):
+                try:
+                    state.runs[check] = posted.result()
+                except (GitAuthRefused, PostRefused, OSError) as error:
+                    move, until = (check, status, conclusion), now_ms + POST_HOLD_MS
+                    actions += refused_posts.take(state, move, error, self.held, until)
+                    continue
+                state.posted[check] = [status, conclusion]
+                actions.append(f"posted {check} {status} on {state.head}")
+        actions.append(f"attempted {len(moved)} check closes of {state.run} in {time.monotonic() - started:.3f} s")
+        return actions
+
     def _output(self, state: State, check: str, status: str) -> Output:
         """Return a check run's output: its units, none for a skipped authoritative gate, the units a check that
         concludes neutral lost without a verdict, those missing their stored manifest, the grade run, the grader
@@ -2014,6 +2052,8 @@ class Scheduler:
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
         summary += head_steps.line(name for unit in units if unit.kind == STATIC for name in unit.members)
         summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check) + named
+        if check in (REQUIRED, UNIT_JOBS[0]):
+            summary += expand_tests.unlisted_line(state.unlisted, state.manifest)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2088,6 +2128,8 @@ class StoredManifests:
     fetch: Nearest = field(default_factory=lambda: Background(Fetcher().nearest))
     bases: Bases = field(default_factory=Bases)
     search: Nearest = field(default_factory=lambda: Search(Fetcher().nearest))
+    notes: Notes = field(default_factory=Notes)
+    places: manifest_cache.RecordPlaces = field(default_factory=manifest_cache.RecordPlaces)
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
@@ -2096,18 +2138,18 @@ class StoredManifests:
         records with the kept manifest, so callers only read it."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
-        found = located(self.objects, self.fetch, slug, commits, holds=True)
+        found = located(self.objects, self.fetch, slug, commits, self.places, holds=True)
         if found is None:
             return None
         commit, file = found
         if file is not None and isinstance(self.fetch, Background):
             self.fetch.let_go(slug, commit)
         base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
-        return {**base} if file is not None else noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
+        return {**base} if file is not None else self.notes(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
-        return packed(self.objects, self.search, _slug(repo), commits)
+        return packed(self.objects, self.search, _slug(repo), commits, self.places)
 
     def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
         """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
@@ -2169,6 +2211,7 @@ class MirrorExpander:
         self.lab = lab
         self.served: tuple[str, ...] = ()
         self.builds = mutation_build.Builds()
+        self.measured: Callable[[str], CutTimes] = lambda slug: CutTimes("", {})
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2415,16 +2458,22 @@ class MirrorExpander:
                 gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
-        commit = ""
+        commit, times, unlisted = "", "", 0
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
-            durations, former = json.loads(contents.get(DURATIONS, b"{}")), self._files(mirror, commit)
-            suite = expand_tests.units(manifest, contents, head, durations, toolchain, former)
+            listed_times: dict[str, float] = json.loads(contents.get(DURATIONS, b"{}"))
+            times, measured = self.measured(_slug(request.repo))
+            durations = {**listed_times, **measured}
+            former = self._files(mirror, commit)
+            joins = request.tier >= Priority.PROMOTION
+            with kept_in(self.builds.walks):
+                suite = expand_tests.units(manifest, contents, head, durations, toolchain, former, join=joins)
             listing = expand_tests.without_left_out_tests(manifest, contents)
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
             if request.tier >= Priority.PROMOTION:
+                unlisted = len(tests) - len(suite)
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
@@ -2449,7 +2498,8 @@ class MirrorExpander:
         )
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
+        return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
@@ -2522,13 +2572,14 @@ class MirrorExpander:
         contents: Mapping[str, bytes],
         toolchain: Toolchain,
     ) -> tuple[Unit, ...]:
-        """Return every test batch of the head, or for a merge group head the batches that hold a test its entries
-        invalidate, unless the interaction rule sends the group to the whole suite, and one unit per test module its
-        entries change that the manifest lists no test of."""
+        """Return every test batch of the head and one unit per test module of its tree that the manifest lists no test
+        of, or for a merge group head the batches that hold a test its entries invalidate, unless the interaction rule
+        sends the group to the whole suite, and one unit per such module its entries change."""
         if request.tier == Priority.PULL_REQUEST:
             return self._plant_tests(mirror, request, manifest, suite, contents, toolchain)
         if request.tier != Priority.QUEUE:
-            return suite
+            with kept_in(self.builds.walks):
+                return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
         cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
@@ -2565,6 +2616,13 @@ class MirrorExpander:
             raise ValueError(f"no dependency manifest at or before {request.base}")
         return manifest
 
+    def list_reader(self, request: GradeRequest) -> Callable[[], object]:
+        """Fetch the base of a waiting head and return the read of the manifest its start will ask for, which fetches
+        nothing into the mirror and so may run beside the pass."""
+        mirror = self._mirror(request.repo)
+        mirror.fetch(request.base)
+        return partial(settled, partial(self._manifest, mirror, request))
+
     @pass_times.step("mutation")
     def _mutation(
         self,
@@ -2582,7 +2640,7 @@ class MirrorExpander:
         as its manifest, a JSON list, and the hash of each such changed test module enters its key with the unlisted
         test hashes; none when it changes no function of a measured Python file."""
         reading = request.graded_commit or request.head
-        with self._checkout(mirror, reading) as root:
+        with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
             found = mutation_build.units(root, manifest, contents, since, reading, stats or self.builds.in_place)
         return {job: list(units) for job, units in zip((STATS_JOB, MUTANT_JOB), found, strict=True) if units}
 
@@ -2621,7 +2679,7 @@ class MirrorExpander:
         mutants come from."""
         reading = request.graded_commit or request.head
         try:
-            with self._checkout(mirror, reading) as root:
+            with self._checkout(mirror, reading) as root, kept_in(self.builds.walks):
                 if not mutation_build.mutates_apart(root, since, reading):
                     return {}
                 with pass_times.part("manifest search"):
@@ -2680,26 +2738,6 @@ class MirrorExpander:
     @pass_times.step("contents")
     def _contents(self, mirror: Mirror, files: Mapping[str, str]) -> dict[str, bytes]:
         return mutation_build.contents(mirror.store, files)
-
-
-class _Unshipped(metrics.Sink):
-    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
-    table rows are dropped while each shadow row still lands in the lab's records and the object store."""
-
-    def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
-        """Drop the rows."""
-
-
-def _table_sink(environ: Mapping[str, str]) -> metrics.Sink:
-    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
-    the environment names, flushed every `memory_sink.FLUSH_S` seconds on its own interval thread, or one dropping the
-    rows when the environment names no writer."""
-    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
-    if found is None:
-        return _Unshipped()
-    sink = memory_sink.MemorySink(found)
-    Interval(sink.flush, every=memory_sink.FLUSH_S).start()
-    return sink
 
 
 def _shadow_observer(
@@ -2768,16 +2806,18 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
+    expander.measured = scheduler.times.cut
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     scheduler.reach = reach.Reach(beside=True)
+    scheduler.lists_ahead = Ahead(expander.list_reader)
     scheduler.counting = Beside()
     scheduler.reconciliation.beside = True
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
-        inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
+        inbox.observe = _shadow_observer(scheduler, sources, repository, memory_sink.opened(environ))
     return scheduler
 
 
@@ -2802,10 +2842,12 @@ def serve(
     done = 0
     while passes == 0 or done < passes:
         try:
-            with pass_times.reported():
+            with pass_times.reported(memory=True):
                 for tick in ticks:
-                    for action in tick():
-                        print(action, flush=True)
+                    actions = tick()
+                    with pass_times.part("print"):
+                        for action in actions:
+                            print(action, flush=True)
             outage.ended()
         except StoreError as error:
             if not outage.tolerated():

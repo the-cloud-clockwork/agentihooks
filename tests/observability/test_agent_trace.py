@@ -3,10 +3,12 @@ import json
 import re
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -389,8 +391,7 @@ class _OtlpHandler(BaseHTTPRequestHandler):
 def otlp(monkeypatch, tmp_path):
     from hooks.observability import agent_trace, otel
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _OtlpHandler)
-    server.daemon_threads = True
+    server = JoinedServer(("127.0.0.1", 0), _OtlpHandler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setattr(agent_trace, "CURSOR_DIR", tmp_path / "cursor")
     monkeypatch.setattr(otel, "LANGFUSE_EXPORT_TIMEOUT_SEC", 1)

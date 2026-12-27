@@ -13,13 +13,14 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import FrozenInstanceError
 from functools import partial
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
 
 from scripts.ci_lab import sandbox, venvs
+from tests.joined_server import JoinedServer
 
 BWRAP = ["--dev-bind", "/", "/", "--unshare-net", "--die-with-parent", "--"]
 SHOW_ENV = "import json, os; print(json.dumps({'cwd': os.getcwd(), 'env': dict(os.environ)}))"
@@ -364,7 +365,7 @@ def _package_index(folder: Path) -> Iterator[tuple[str, list[str]]]:
             requests.append(self.path)
             super().do_GET()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), partial(Index, directory=str(folder)))
+    server = JoinedServer(("127.0.0.1", 0), partial(Index, directory=str(folder)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

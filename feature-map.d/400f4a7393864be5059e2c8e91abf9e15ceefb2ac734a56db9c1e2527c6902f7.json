@@ -1,0 +1,10 @@
+{
+  "id": "tick-long-waits",
+  "origin": "inventory",
+  "behaviour": "The tick step long waits runs in group wrapper events on the slow lane every 60 seconds.",
+  "seam": "scripts.tick.steps.report._long_waits registered as tick step long waits",
+  "tests": [
+    "tests/tick/steps/test_long_waits.py::test_long_waits",
+    "tests/tick/steps/test_long_waits.py::test_long_waits_judges_the_rows_and_the_view_of_the_pass"
+  ]
+}

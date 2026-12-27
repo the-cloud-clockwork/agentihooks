@@ -5,8 +5,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from hooks.mcp._library import LIBRARY
-from hooks.mcp._session import caller_environ, env_fallback_allowed
+from hooks.mcp._library import LIBRARY, caller_root
+from hooks.mcp._session import env_fallback_allowed
 from hooks.mcp._tools import tool
 
 NETWORK = "the request names no profile home that keeps doctrine: pass home"
@@ -15,9 +15,7 @@ READ_HINT = {**ALWAYS_LOAD, "anthropic/maxResultSizeChars": 8_000}
 
 
 def _home(home: str) -> Path | None:
-    from scripts.profiles.doctrine import session_home
-
-    return Path(home) if home else session_home(caller_environ())
+    return Path(home) if home else caller_root()
 
 
 def answer(home: str, read: Callable[[Path], dict[str, Any]]) -> dict[str, Any]:

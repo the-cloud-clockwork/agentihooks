@@ -2,8 +2,6 @@ import json
 import re
 import subprocess
 from argparse import ArgumentParser
-from collections.abc import Iterator
-from contextlib import contextmanager
 from typing import Any
 
 from scripts.swarm import hash_pages, idle, ledger_events, merge_queue, waits
@@ -61,28 +59,25 @@ def admit(store: RedisStore, slug: str, agent: AgentRecord, held: dict, ledger, 
     )
 
 
-def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str) -> None:
-    record = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
-    if record.get("agent") != agent.name or record["target"] not in waits.PULL_URL.findall(note):
-        return
-    record["blocked"] = True
-    store.redis.hset(key(slug), agent.task, json.dumps(record))
-
-
-@contextmanager
-def behind(
-    store: RedisStore, slug: str, agent: AgentRecord, note: str, ledger: Any, task: dict[str, Any]
-) -> Iterator[None]:
-    """Record, once the block inside is written, the open dependencies its note named, by id or by title, before it."""
+def named(slug: str, note: str, ledger: Any, task: dict[str, Any]) -> dict[str, Any]:
+    """The record of the open dependencies of ``task`` its block ``note`` names by id or by title, {} for none. Read
+    before the block is written, so a dependency done meanwhile still reopens the task."""
     rows = [ledger.task(slug, dependency) for dependency in task.get("depends_on") or []]
     tasks = [row["id"] for row in rows if row and row.get("state") != "done" and _names(note, row)]
-    yield
-    generation = task.get("claim_generation", 0)
-    held = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
-    if not tasks or (held.get("blocked") and held["generation"] == generation):
+    return {"generation": task.get("claim_generation", 0), "target": ", ".join(tasks), "tasks": tasks} if tasks else {}
+
+
+def hold(store: RedisStore, slug: str, agent: AgentRecord, note: str, behind: dict[str, Any]) -> None:
+    """Record what the written block of ``agent`` waits for: the queued pull request ``note`` names, else ``behind``,
+    the answer of ``named``."""
+    record = json.loads(store.redis.hget(key(slug), agent.task) or "{}")
+    if record.get("agent") == agent.name and record["target"] in waits.PULL_URL.findall(note):
+        record["blocked"] = True
+    elif not behind:
         return
-    record = {"agent": agent.name, "generation": generation, "target": ", ".join(tasks), "tasks": tasks}
-    store.redis.hset(key(slug), agent.task, json.dumps({**record, "blocked": True}))
+    if behind and not (record.get("blocked") and record["generation"] == behind["generation"]):
+        record = {"agent": agent.name, **behind, "blocked": True}
+    store.redis.hset(key(slug), agent.task, json.dumps(record))
 
 
 def _names(note: str, row: dict[str, Any]) -> bool:

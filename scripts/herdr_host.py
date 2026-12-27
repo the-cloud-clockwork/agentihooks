@@ -6,7 +6,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -63,21 +63,45 @@ def server_socket(environ: dict[str, str]) -> str:
     return environ.get("HERDR_SOCKET_PATH") or str(Path.home() / ".config" / "herdr" / "herdr.sock")
 
 
-SESSION_KEYS = (
-    "AGENTIHOOKS_AGENT_NAME",
-    "AGENTIHOOKS_PROFILE",
-    "AGENTIHOOKS_SWARM",
-    "AGENTIHOOKS_SWARM_TASK",
-    "CLAUDECODE",
-    "CLAUDE_CONFIG_DIR",
-    "CODEX_HOME",
-    "COPILOT_HOME",
+KEPT_PREFIX = "LC_"
+KEPT_BASE = "HOME USER LOGNAME PATH SHELL LANG LANGUAGE TZ TERM COLORTERM TMPDIR"
+KEPT_DESKTOP = (
+    "XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_DATA_DIRS XDG_CONFIG_DIRS "
+    "XDG_SESSION_TYPE XDG_CURRENT_DESKTOP DBUS_SESSION_BUS_ADDRESS SSH_AUTH_SOCK DISPLAY WAYLAND_DISPLAY XAUTHORITY "
+    "PULSE_SERVER WSL_DISTRO_NAME WSL_INTEROP WSLENV WSL2_GUI_APPS_ENABLED"
 )
+KEPT_NETWORK = (
+    "HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY http_proxy https_proxy all_proxy no_proxy "
+    "SSL_CERT_FILE SSL_CERT_DIR NODE_EXTRA_CA_CERTS REQUESTS_CA_BUNDLE CURL_CA_BUNDLE"
+)
+KEPT_TOOLS = (
+    "HERDR_SOCKET_PATH HERDR_CONFIG_PATH AGENTIHOOKS_HOME NPM_CONFIG_PREFIX GOOGLE_WORKSPACE_CLI_KEYRING_BACKEND "
+    "KUBECONFIG GH_CONFIG_DIR WT_MIN_FREE_GB WT_MAX_PER_REPO WT_STALE_DAYS"
+)
+KEPT_HIVE = (
+    "KUBERNETES_SERVICE_HOST KUBERNETES_SERVICE_PORT HIVE_GITHUB_AUTH_MODE GITHUB_APP_ID GITHUB_APP_INSTALLATION_ID "
+    "GITHUB_APP_PRIVATE_KEY GITHUB_PERSONAL_ACCESS_TOKEN OPENBAO_URL OPENBAO_TOKEN SMTP_SERVER SMTP_SERVER_IP "
+    "SMTP_PORT SENDER_EMAIL SONAR_ADMIN_TOKEN LITELLM_URL LITELLM_MASTER_KEY LITELLM_MCP_GATEWAY_KEY "
+    "CF_ACCESS_CLIENT_ID CF_ACCESS_CLIENT_SECRET CI_LAB_CONTROL_TOKEN MCP_ATLASSIAN_PROXY_API_KEY "
+    "MCP_CONNECTOR_FACTORY_PROXY_API_KEY MCP_SONAR_PROXY_API_KEY MCP_OAUTH_VIRTUAL_KEY"
+)
+KEPT = frozenset(f"{KEPT_BASE} {KEPT_DESKTOP} {KEPT_NETWORK} {KEPT_TOOLS} {KEPT_HIVE}".split())
+GITHUB_TOKENS = frozenset({"GITHUB_TOKEN", "GH_TOKEN"})
+
+
+def kept_environ(environ: Mapping[str, str], also: frozenset[str] = frozenset()) -> dict[str, str]:
+    """The listed variables, and the ones a caller lists for itself, of a process that outlives the agent whose launch
+    starts it. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the
+    hour."""
+    listed = KEPT | also if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | also | GITHUB_TOKENS
+    return {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
 
 
 def server_environ(environ: dict[str, str]) -> dict[str, str]:
-    """Every pane inherits the server's environment, so one agent's identity must not reach the operator's panes."""
-    return {key: value for key, value in environ.items() if key not in SESSION_KEYS}
+    """Every pane inherits the server's environment, so it holds only what no env file and no launch script gives a
+    pane, and nothing of the agent whose launch starts it. A hive pod names no shell, and a pane in sh reads no env
+    file."""
+    return {"SHELL": "/bin/bash", **kept_environ(environ)}
 
 
 def ensure_server(environ: dict[str, str], timeout: float = 10.0) -> bool:
@@ -349,6 +373,9 @@ def _clear(pane_id: str, environ: dict[str, str]) -> None:
 
 
 def prompt(pane_id: str, text: str, environ: dict[str, str]) -> bool:
+    from hooks.context import pane_texts
+
+    pane_texts.keep(pane_id, text)
     try:
         _cli(["agent", "prompt", pane_id, text], environ)
     except (HerdrError, subprocess.TimeoutExpired):

@@ -184,30 +184,18 @@ def quota_banner(session_id: str) -> str | None:
     reading = live_reading(session_id)
     if reading is None:
         return None
-    rate_limits = reading[2]
-    lines = [
-        line
-        for line in (
-            _window_line("5H", rate_limits.get("five_hour")),
-            _window_line("7D", rate_limits.get("seven_day")),
-        )
-        if line
-    ]
-    if not lines:
-        return None
-    return "\n".join((_TITLE, *lines))
+    week = _window_line("7D", reading[2].get("seven_day"))
+    return f"{_TITLE}\n{week}" if week else None
 
 
 def _bands(limits: Mapping[str, Any]) -> dict[str, int]:
-    """Per measured window, how many of the levels its quota left has fallen under."""
+    """How many of the levels the week's quota left has fallen under; empty when the reading has no week."""
     from scripts.session_bands import FIVE_HOUR_BANDS
 
-    found = dict[str, int]()
-    for name in ("five_hour", "seven_day"):
-        used = (limits.get(name) or {}).get("used_percentage")
-        if isinstance(used, (int, float)):
-            found[name] = sum(100.0 - used < level for level, _ in FIVE_HOUR_BANDS)
-    return found
+    used = (limits.get("seven_day") or {}).get("used_percentage")
+    if not isinstance(used, (int, float)):
+        return {}
+    return {"seven_day": sum(100.0 - used < level for level, _ in FIVE_HOUR_BANDS)}
 
 
 def _new_band(session_id: str, bands: Mapping[str, int]) -> bool:
@@ -225,7 +213,7 @@ def _new_band(session_id: str, bands: Mapping[str, int]) -> bool:
 
 
 def banner_on_change(session_id: str) -> str | None:
-    """The quota banner when a window entered another band since this session was last told, else None."""
+    """The quota banner when the week entered another band since this session was last told, else None."""
     reading = live_reading(session_id) if session_id else None
     banner = quota_banner(session_id) if reading else None
     if reading is None or banner is None or not _new_band(session_id, _bands(reading[2])):

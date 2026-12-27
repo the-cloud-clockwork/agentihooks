@@ -1,0 +1,27 @@
+{
+  "id": "swarm-long-wait-frees-place",
+  "origin": "inventory",
+  "behaviour": "A worker whose wait cannot end soon frees its place: a wait for a time more than thirty minutes away, on another task or a bare one of more than thirty minutes at once, any other once it passed one hour. Log only by default. When enforced its task hangs on a waiting task, it is asked to park with its handoff and keeps its place until then, and the waiting task closes when the wait ends. Masters, slaves and experts are never asked.",
+  "seam": "scripts.swarm.long_wait.run and the tick step long waits",
+  "tests": [
+    "tests/swarm/test_long_wait.py::test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff",
+    "tests/swarm/test_long_wait.py::test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_once",
+    "tests/swarm/test_long_wait.py::test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing",
+    "tests/swarm/test_long_wait.py::test_the_off_mode_logs_nothing",
+    "tests/swarm/test_long_wait.py::test_what_a_wait_is_on_decides_when_it_is_long",
+    "tests/swarm/test_long_wait.py::test_a_time_half_an_hour_away_keeps_the_place",
+    "tests/swarm/test_long_wait.py::test_waits_declared_again_on_one_thing_count_as_one_wait",
+    "tests/swarm/test_long_wait.py::test_a_wait_on_another_thing_or_after_a_pause_starts_again",
+    "tests/swarm/test_long_wait.py::test_masters_slaves_and_experts_are_never_asked",
+    "tests/swarm/test_long_wait.py::test_a_lost_claim_hangs_nothing_and_asks_nobody",
+    "tests/swarm/test_long_wait.py::test_the_waiting_task_closes_when_the_wait_ends_in_every_mode",
+    "tests/swarm/test_long_wait.py::test_a_bare_wait_ends_with_its_time",
+    "tests/swarm/test_long_wait.py::test_a_failed_agent_leaves_the_others_their_turn",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_registered_check_passes_on_the_rule",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_long_wait_keeps_its_place",
+    "tests/swarm/test_long_wait.py::test_a_wait_declared_after_the_ask_holds_the_waiting_task",
+    "tests/swarm/test_long_wait.py::test_a_pass_cut_while_it_hung_the_task_is_finished_by_the_next",
+    "tests/swarm/test_long_wait.py::test_a_dependency_added_since_the_pass_read_the_task_is_kept",
+    "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten"
+  ]
+}

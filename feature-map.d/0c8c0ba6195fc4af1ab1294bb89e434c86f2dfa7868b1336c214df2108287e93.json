@@ -1,0 +1,15 @@
+{
+  "id": "ledger-claim-write-few-rows",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-admission-ledger-mark-slow",
+  "behaviour": "A hub claim reads its parents, its linked task and its dependencies without their comment threads, has the database count a parent's stored children instead of fetching them, and assembles the rows it read twice whatever the number of parents, so the time it holds the ledger lock does not grow with a phase's comments or with the stored stamps; it still stores what the whole ledger write stores.",
+  "seam": "scripts.swarm_ledger.repository.task_write.update on a stored ledger",
+  "tests": [
+    "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_assembles_every_read_row_twice_whatever_its_parents",
+    "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_fetches_no_more_rows_for_a_parents_comments_or_for_other_stamps",
+    "tests/swarm_ledger/test_claim_write_rows.py::test_a_claim_under_a_discussed_parent_stores_what_the_whole_write_stores",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_registered_check_passes_on_the_claim_write_as_it_is",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_reads_its_phases_comments",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_fetches_every_stamp_to_count_them"
+  ]
+}

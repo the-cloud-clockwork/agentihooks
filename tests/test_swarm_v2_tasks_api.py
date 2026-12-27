@@ -6,6 +6,8 @@ from unittest.mock import patch
 
 import pytest
 
+from tests.joined_server import joined
+
 pytestmark = pytest.mark.unit
 
 EVIDENCE = Path(__file__).parents[1] / "evidence" / "SV2-LDG-03"
@@ -637,7 +639,7 @@ def test_an_unrouted_method_or_path_is_no_task_endpoint(world, worker, method, p
 def served(world):
     from scripts.swarm_v2.api.server import Routes, serve
 
-    server = serve(Routes(world.api, world.tasks_api), "127.0.0.1", 0)
+    server = joined(serve(Routes(world.api, world.tasks_api), "127.0.0.1", 0))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server.server_address[1]

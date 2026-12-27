@@ -12,6 +12,10 @@ A [context connector](reference/connectors.md) is something else: the part of a 
 
 ## Migration
 
+`agentihooks init` takes every old connector entry out of the install record (`~/.agentihooks/state.json`), applies nothing
+of it and names it with its folder in a warning. The folder itself stays as it is. Codex and Copilot keep values an earlier
+init wrote into their own config from such an entry until you remove them there.
+
 If you were using standalone connectors, migrate their configurations into your bundle:
 
 - **Permission deny rules** -- move into profile `.claude/settings.overrides.json` under the `permissions.deny` key

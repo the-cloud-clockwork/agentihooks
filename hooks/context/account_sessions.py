@@ -160,6 +160,31 @@ def agent_pid(start: int | None = None, proc: Path = _PROC) -> int:
     return first
 
 
+def _shell(pid: int, proc: Path) -> bool:
+    """Whether a process is a shell, also one that runs a script and carries the script's name."""
+    if _comm(pid, proc) in _SHELLS:
+        return True
+    try:
+        return Path(os.readlink(proc / str(pid) / "exe")).name in _SHELLS
+    except OSError:
+        return False
+
+
+def started_by(ancestor: int, start: int | None = None, proc: Path = _PROC) -> bool:
+    """Whether the process given started the agent CLI that ran this hook, with shells only between the two. An
+    agent another agent started, or one a background service started, is not started by it. True as well where the
+    process tree cannot be read, so such a platform keeps what it did before."""
+    agent = agent_pid(start, proc)
+    if _comm(agent, proc) is None:
+        return True
+    pid = _ppid(agent, proc)
+    while pid > 1 and pid != ancestor:
+        if not _shell(pid, proc):
+            return False
+        pid = _ppid(pid, proc)
+    return pid > 1
+
+
 def pid_account(pid: int, proc: Path = _PROC, accounts: Mapping[str, str] | None = None) -> str:
     names = _env_names(pid, proc)
     if _is_codex(pid, proc):

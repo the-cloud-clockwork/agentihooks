@@ -1,0 +1,293 @@
+import io
+import json
+import subprocess
+import zipfile
+from typing import Any
+
+import pytest
+
+from scripts.swarm import fresh_proof, github_reads, merge_queue
+
+SHA = "a" * 40
+LATER = "b" * 40
+OLD = "c" * 40
+ROOT = "repos/o/r/"
+
+
+@pytest.fixture
+def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    state: dict[str, Any] = {
+        "files": [{"filename": "tests/swarm/test_example.py"}],
+        "earlier": [],
+        "history_pages": {},
+        "job_name": "short / tests leg 1",
+        "manifest": None,
+        "run": {
+            "id": 7,
+            "created_at": "2026-12-27T06:00:00Z",
+            "head_sha": SHA,
+            "head_branch": "dev",
+            "event": "push",
+            "status": "completed",
+            "conclusion": "success",
+            "run_attempt": 2,
+        },
+        "record": {
+            "leg": 1,
+            "attempt": 2,
+            "paths": ["tests/swarm/test_example.py"],
+            "items": 3,
+            "counts": {"passed": 3},
+        },
+        "comparison": "ahead",
+        "expired": False,
+        "log": "[gw0] [100%] PASSED tests/swarm/test_example.py::test_one\n",
+        "reads": [],
+        "downloads": [],
+    }
+
+    def read(path: str) -> Any:
+        return _read(state, path)
+
+    def download(self: Any, path: str, *, deadline: Any) -> bytes:
+        state["downloads"].append(path)
+        if path.endswith("/logs"):
+            return state["log"].encode()
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as output:
+            output.writestr("focused-leg-1.json", json.dumps(state["record"]))
+        return archive.getvalue()
+
+    def fetch(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
+        content = download(None, args[1], deadline=None)
+        return subprocess.CompletedProcess(args, 0, content.decode() if options.get("text") else content)
+
+    from scripts.swarm import tests_only_proof
+
+    monkeypatch.setattr(tests_only_proof.ci_test_plan, "find_record", lambda *args: state["manifest"])
+    monkeypatch.setattr(github_reads, "rest", fetch)
+    monkeypatch.setattr(github_reads, "job_log", lambda endpoint, fetch: fetch())
+    monkeypatch.setattr(fresh_proof, "_read", read)
+    monkeypatch.setattr(fresh_proof, "_unloaded", lambda *args: False)
+    monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)
+    return state
+
+
+def close() -> str:
+    return fresh_proof.require(
+        None, "sw", {"id": "t1", "change": "fix", "pr_url": f"https://github.com/o/r/commit/{SHA}"}
+    )
+
+
+def _read(state: dict[str, Any], path: str) -> Any:
+    state["reads"].append(path)
+    if path.startswith(f"{ROOT}commits/{SHA}?"):
+        return {"files": state["files"]}
+    if path.startswith(f"{ROOT}commits/{OLD}?"):
+        return {"files": [{"filename": "scripts/product.py"}]}
+    if path.startswith(f"{ROOT}commits?"):
+        if state["history_pages"]:
+            return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
+        return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
+    if "/compare/" in path:
+        return {"status": state["comparison"]}
+    if "/actions/workflows/" in path:
+        return {"workflow_runs": [state["run"]]}
+    if "/jobs?" in path:
+        return {"jobs": [{"id": 8, "name": state["job_name"], "conclusion": "success"}], "total_count": 1}
+    if "/artifacts?" in path:
+        return {
+            "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-2", "expired": state["expired"]}],
+            "total_count": 1,
+        }
+    raise AssertionError(path)
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_tests_only_landing_closes_on_its_executed_green_dev_tests(proof: dict[str, Any]) -> None:
+    proof["files"] += [
+        {"filename": path} for path in ("changelog.d/fix.fixed.md", "feature-map.d/entry.json", "feature-map.json")
+    ]
+    assert close() == ""
+    assert any("/actions/workflows/dev-push.yml/runs?" in path for path in proof["reads"])
+    assert f"{ROOT}actions/artifacts/9/zip" in proof["downloads"]
+    assert f"{ROOT}actions/jobs/8/logs" in proof["downloads"]
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_later_dev_descendant_can_prove_the_landing(proof: dict[str, Any]) -> None:
+    proof["run"]["head_sha"] = LATER
+    assert close() == ""
+    assert f"{ROOT}compare/{SHA}...{LATER}" in proof["reads"]
+
+
+@pytest.mark.parametrize(
+    "path",
+    ["scripts/product.py", "profiles/engineer/CLAUDE.md", "hooks/context/guard.py", ".github/workflows/test.yml"],
+)
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_one_product_file_keeps_the_registered_check_requirement(proof: dict[str, Any], path: str) -> None:
+    proof["files"].append({"filename": path})
+    assert "registered fresh session check" in close()
+    assert not proof["downloads"]
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_earlier_task_product_commit_keeps_the_check(proof: dict[str, Any]) -> None:
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t1"}}]
+    assert "registered fresh session check" in close()
+    assert not proof["downloads"]
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
+    proof["files"][0]["previous_filename"] = "scripts/product.py"
+    assert "registered fresh session check" in close()
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        {"paths": ["tests/swarm/test_other.py"]},
+        {"paths": ["tests/swarm/test_example.py::test_one"]},
+        {"counts": {"skipped": 3}},
+        {"counts": {"passed": 2, "failed": 1}},
+        {"items": 0},
+        {"attempt": 1},
+    ],
+)
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_green_run_without_execution_of_changed_tests_stays_refused(
+    proof: dict[str, Any], record: dict[str, Any]
+) -> None:
+    proof["record"].update(record)
+    assert close()
+
+
+@pytest.mark.parametrize(
+    "run",
+    [
+        {"head_branch": "feature"},
+        {"event": "pull_request"},
+        {"conclusion": "failure"},
+        {"status": "in_progress"},
+        {"run_attempt": 3},
+    ],
+)
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_wrong_or_incomplete_run_stays_refused(proof: dict[str, Any], run: dict[str, Any]) -> None:
+    proof["run"].update(run)
+    assert close()
+
+
+@pytest.mark.parametrize("status", ["behind", "diverged"])
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_a_stale_or_unrelated_commit_cannot_prove_the_landing(proof: dict[str, Any], status: str) -> None:
+    proof["run"]["head_sha"] = LATER
+    proof["comparison"] = status
+    assert close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_an_expired_record_cannot_prove_execution(proof: dict[str, Any]) -> None:
+    proof["expired"] = True
+    assert close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_a_green_leg_must_cover_every_changed_test_file(proof: dict[str, Any]) -> None:
+    proof["files"].append({"filename": "tests/swarm/test_second.py"})
+    assert close()
+
+
+@pytest.mark.parametrize("log", ["", "[gw0] SKIPPED tests/swarm/test_example.py::test_one\n"])
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_a_selected_but_unexecuted_test_file_stays_refused(proof: dict[str, Any], log: str) -> None:
+    proof["log"] = log
+    assert close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_unrelated_skips_do_not_hold_executed_changed_tests(proof: dict[str, Any]) -> None:
+    proof["record"]["counts"] = {"passed": 3, "skipped": 1}
+    proof["log"] += "[gw0] SKIPPED tests/swarm/test_other.py::test_unrelated\n"
+    assert close() == ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("product", [False, True])
+def test_complete_history_keeps_earlier_product_changes_held(proof: dict[str, Any], product: bool) -> None:
+    unrelated = [{"sha": f"{number:040x}", "commit": {"message": "another task"}} for number in range(100)]
+    proof["history_pages"] = {page: unrelated for page in range(1, 11)}
+    if product:
+        proof["history_pages"][11] = [{"sha": OLD, "commit": {"message": "task t1"}}]
+    result = close()
+    assert ("registered fresh session check" in result) if product else result == ""
+    assert any(path.endswith("page=11") for path in proof["reads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("support", ["tests/conftest.py", "tests/fixtures/data.json"])
+@pytest.mark.parametrize("dependency", ["units", "files", "outside"])
+def test_fixture_only_landing_requires_its_recorded_consumers(
+    proof: dict[str, Any], support: str, dependency: str
+) -> None:
+    proof["files"] = [{"filename": support}]
+    entry = {"units": [0] if dependency == "units" else [], dependency: [0] if dependency == "units" else [support]}
+    proof["manifest"] = (
+        "manifest",
+        {"units": [f"{support}::fixture"], "tests": {"tests/swarm/test_example.py::test_one": entry}},
+    )
+    assert close() == ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("evidence", ["missing", "unmapped", "omitted", "skipped"])
+def test_fixture_without_executed_consumers_stays_refused(proof: dict[str, Any], evidence: str) -> None:
+    support = "tests/conftest.py"
+    proof["files"] = [{"filename": support}]
+    if evidence != "missing":
+        consumers = {} if evidence == "unmapped" else {"tests/swarm/test_example.py::test_one": {"units": [0]}}
+        proof["manifest"] = ("manifest", {"units": [support], "tests": consumers})
+    if evidence == "omitted":
+        proof["record"]["paths"] = ["tests/other.py"]
+    if evidence == "skipped":
+        proof["log"] = "SKIPPED tests/swarm/test_example.py::test_one\n"
+    assert close() != ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("hosted", [False, True])
+def test_registered_passed_receipt_keeps_its_existing_closure(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, hosted: bool
+) -> None:
+    monkeypatch.setattr(fresh_proof, "passed", lambda *args: True)
+    check = "hosted-check" if hosted else next(iter(fresh_proof.CHECKS))
+    monkeypatch.setattr(fresh_proof, "served", lambda *args: frozenset({check}))
+    task = {
+        "id": "t1",
+        "change": "fix",
+        "pr_url": f"https://github.com/o/r/commit/{SHA}",
+        fresh_proof.FIELD: check,
+    }
+    assert fresh_proof.require(None, "sw", task) == ""
+    assert proof["reads"] == []
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("job_name", ["tests leg 1", "tests-one / execute"])
+def test_focused_proofs_on_dev_can_prove_the_changed_tests(proof: dict[str, Any], job_name: str) -> None:
+    proof["run"]["event"] = "workflow_dispatch"
+    proof["run"]["head_sha"] = LATER
+    proof["job_name"] = job_name
+    assert close() == ""
+    assert any("/actions/workflows/proofs.yml/runs?" in path for path in proof["reads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("outcome", ["", "SKIPPED tests/swarm/test_example.py::test_one\n"])
+def test_focused_proofs_on_dev_must_execute_the_changed_tests(proof: dict[str, Any], outcome: str) -> None:
+    proof["run"]["event"] = "workflow_dispatch"
+    proof["job_name"] = "tests-one / execute"
+    proof["log"] = outcome
+    assert close() != ""

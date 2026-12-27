@@ -7,8 +7,9 @@ import unittest
 import urllib.error
 import urllib.request
 import zlib
-from http.server import ThreadingHTTPServer
 from pathlib import Path
+
+from tests.joined_server import JoinedServer
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
@@ -107,7 +108,7 @@ class Endpoint(unittest.TestCase):
         core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)
         html_path, _ = make_ledger("via-media")
         cls.token = legacy_page.stored_token(html_path)
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        cls.httpd = JoinedServer(("127.0.0.1", 0), Front)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, args=(0.01,), daemon=True).start()
 

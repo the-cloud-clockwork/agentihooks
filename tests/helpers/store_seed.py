@@ -21,6 +21,14 @@ def count_claim(store: RedisStore, slug: str, task: str) -> int:
     return int(store.redis.hincrby(store.key(slug, "started-lives"), task))
 
 
+def reset_claims(store: RedisStore, slug: str, task: str) -> None:
+    """Forgets the task's started lives, pending life and launch failure."""
+    store.cancel_pending_life(slug, task)
+    store.redis.hset(store.key(slug, "started-lives"), task, 0)
+    store.redis.hdel(store.key(slug, "launch-failures"), task)
+    store.clear_failed_harness(slug, task)
+
+
 def record_launch(
     store: RedisStore,
     slug: str,

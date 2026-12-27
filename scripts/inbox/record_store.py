@@ -7,7 +7,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Lock, get_ident
@@ -20,6 +20,7 @@ from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Par
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
+from scripts.swarm import tenure
 
 TRIES = 64
 JOINED_TRIES = 2
@@ -101,7 +102,7 @@ class Answering(Records):
             return super().now_ms()
 
     def commit(self, step: Step) -> None:
-        with as_redis():
+        with tenure.write() if step.writes or step.unchecked else nullcontext(), as_redis():
             super().commit(step)
 
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, TypeVar
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from scripts.scheduler.core import Entry, Scheduler
+from scripts.scheduler.core import OPEN, Entry, Scheduler
 from scripts.scheduler.lease import held_by
 from scripts.scheduler.slots import (
     HIVE,
@@ -27,7 +27,6 @@ from scripts.scheduler.slots import (
 T = TypeVar("T")
 TARGETS = ("fleet", "swarm", "seat", "session", "workflow")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-OPEN = ("ready", "active", "pending")
 SESSION_CRON = (
     "a cron cannot target a session, which ends with its agent: aim it at a seat with --seat SEAT@SLUG"
     " or use a one shot timer"
@@ -139,17 +138,6 @@ def _reachable(scheduler: Scheduler, slot: Slot) -> None:
         raise CommandError(str(exc)) from None
 
 
-def _arm(entry: Entry, slot: Slot, now: float) -> dict[str, Any]:
-    signal = entry.limit_reached if entry.record["kind"] == "stopwatch" else entry.timeout
-    try:
-        signal.connect(slot)
-        entry.start(now=now)
-    except Exception:
-        entry.cancel()
-        raise
-    return describe(entry.record)
-
-
 @contextmanager
 def _refusal() -> Iterator[None]:
     try:
@@ -171,8 +159,8 @@ def add_timer(
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
-        entry = scheduler.timer(owner=owner, payload=message, delay=delay, at=at)
-    return _arm(entry, slot, now)
+        entry = scheduler.timer(owner=owner, payload=message, delay=delay, at=at, now=now, slot=slot)
+    return describe(entry.record)
 
 
 def start_stopwatch(
@@ -181,8 +169,8 @@ def start_stopwatch(
     now = time.time() if now is None else now
     _reachable(scheduler, slot)
     with _refusal():
-        entry = scheduler.stopwatch(owner=owner, payload=message, limit=limit)
-    return _arm(entry, slot, now)
+        entry = scheduler.stopwatch(owner=owner, payload=message, limit=limit, now=now, slot=slot)
+    return describe(entry.record)
 
 
 def add_cron(
@@ -207,8 +195,10 @@ def add_cron(
     except (ValueError, ZoneInfoNotFoundError):
         raise CommandError(f"{timezone} is not a time zone") from None
     with _refusal():
-        entry = scheduler.cron(owner=owner, payload=message, expression=expression, timezone=timezone)
-    return _arm(entry, slot, now)
+        entry = scheduler.cron(
+            owner=owner, payload=message, expression=expression, timezone=timezone, now=now, slot=slot
+        )
+    return describe(entry.record)
 
 
 def entries(scheduler: Scheduler, kind: str) -> list[dict[str, Any]]:

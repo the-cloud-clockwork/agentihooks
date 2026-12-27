@@ -1,0 +1,3 @@
+from scripts.feature_checks import tick_completed_before_record
+
+check = tick_completed_before_record.completed

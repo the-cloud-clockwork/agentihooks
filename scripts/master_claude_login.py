@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import secrets
 import shutil
 import socket
 import sys
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from hooks import config as hooks_config
-from hooks.context import profile_chain
+from hooks.context import account_sessions, profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
 from scripts import aicode_tokens, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
@@ -37,6 +38,7 @@ RENDERS = "renders.json"
 OWNER = "owner.json"
 LINKED = "linked"
 FAILED = "failed.json"
+MARK = "renewal-refused.json"
 LOCK = "owner.lock"
 CREDS = "agentihooks/master-claude-login"
 SLOT_ENV = "AGENTIHOOKS_MASTER_LOGIN_SLOT"
@@ -85,17 +87,23 @@ ALL_HELD = f"{ALL_HELD_PREFIX} ({{held}}): add one with agentihooks claude login
 RESERVED_MARKER = " reserved at "
 FULL = "all {cap} master login slots hold a login: remove one with agentihooks claude login --remove SLOT"
 EMPTY = "master login slot {number} holds no login"
-RECORD_KEYS = ("grant", "account", "epoch", "generation", "renewer")
+ASKED, REFUSED = "asked", "refused"
+RECORD_KEYS = ("grant", "account", "epoch", "generation", "renewer", ASKED, REFUSED)
 RENEWAL = "refreshToken"
 ENDS = "refreshTokenExpiresAt"
-PUBLISH, TAKE, CURRENT, FAILED = "publish", "take", "current", "not published"
+PUBLISH, TAKE, CURRENT, UNPUBLISHED = "publish", "take", "current", "not published"
 OTHER = "another account, left alone"
 UNREAD = "record not read"
+FAULT = "pass failed"
+TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
-REFUSED = "renewal-refused.json"
+REQUEST_S = 90
+SEND_WITHIN_S = 30
 RENEWING = "renewal"
+POD_ENVS = ("KUBERNETES_SERVICE_HOST", "AGENTIHOOKS_HIVE_CLUSTER_POD")
+Change = Callable[[dict[str, str]], dict[str, str]]
 
 
 class LoginRefused(RuntimeError):
@@ -429,6 +437,13 @@ def machine() -> str:
     return socket.gethostname()
 
 
+def renews() -> bool:
+    """Whether this machine may hold the renewal of a master login: the workstation and a member machine may, a hive
+    in a cluster pod never, though a login file lies there. The kubelet names the pod to its hive service, and the
+    start script of the pod hands that on to its sessions, which the kubelet's own variable does not reach."""
+    return not any(os.environ.get(name) for name in POD_ENVS)
+
+
 def _date(grant: Mapping[str, object], name: str) -> int:
     found = grant.get(name)
     return int(found) if isinstance(found, (int, float, str)) and found else 0
@@ -440,13 +455,19 @@ def order(grant: Mapping[str, object]) -> tuple[int, int]:
     return _date(grant, ENDS), _date(grant, "expiresAt")
 
 
-def mark(grant: Mapping[str, object]) -> str:
-    """A login named without its keys: a short digest of its access key and the time that access ends."""
+def digest(grant: Mapping[str, object]) -> str:
+    """A short digest of the access key of a login, empty with no login."""
     key = grant.get("accessToken")
-    if not isinstance(key, str) or not key:
+    return hashlib.sha256(key.encode()).hexdigest()[:12] if isinstance(key, str) and key else ""
+
+
+def mark(grant: Mapping[str, object]) -> str:
+    """A login named without its keys: the digest of its access key and the time that access ends."""
+    found = digest(grant)
+    if not found:
         return "no login"
     ends = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(order(grant)[1] / 1000))
-    return f"{hashlib.sha256(key.encode()).hexdigest()[:12]} access ends {ends}"
+    return f"{found} access ends {ends}"
 
 
 def _grant(target: Path) -> dict[str, object]:
@@ -464,9 +485,10 @@ def slot_grant(number: int) -> dict[str, object]:
 
 def _wanted(stored: Mapping[str, str]) -> dict[str, object]:
     """The login this machine holds of a stored record: whole on the machine the record names as its renewer and
-    while it names none, without the renewal key on every other machine."""
+    while it names none, without the renewal key on every other machine, on any machine that never renews and, once
+    the service refused that key, on every machine, so no session sends it again."""
     full = stored_grant(stored)
-    if (stored.get("renewer") or machine()) == machine():
+    if renews() and not marked(stored) and (stored.get("renewer") or machine()) == machine():
         return full
     return {key: value for key, value in full.items() if key != RENEWAL}
 
@@ -536,7 +558,7 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
             return found
         if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):
             return found
-        return FAILED if way(stored(bao, number), target) == PUBLISH else CURRENT
+        return UNPUBLISHED if way(stored(bao, number), target) == PUBLISH else CURRENT
 
 
 def _silent(grant: Mapping[str, object], now: float) -> bool:
@@ -545,18 +567,60 @@ def _silent(grant: Mapping[str, object], now: float) -> bool:
     return order(grant)[1] <= (now + TAKEOVER_AHEAD_S) * 1000
 
 
-def renewal(bao: openbao_kv.OpenBao, number: int, now: float) -> dict[str, str]:
-    """Take the renewal of slot ``number`` for this machine where no machine holds it: its record names no renewer,
-    or the renewer it names is silent. The renewer field is the lease every machine shares, and one compare and set
-    decides between machines, so one holds it at a time. Returns the record as it stands afterwards."""
+def marked(stored: Mapping[str, str]) -> bool:
+    """Whether the service refused the renewal key of the login this record holds. The mark is the digest of that
+    login, so every machine reads it and a new sign in, which is another login, clears it by itself."""
+    found = stored.get(REFUSED)
+    return bool(found) and found == digest(stored_grant(stored))
+
+
+def _resting(stored: Mapping[str, str], now: float) -> bool:
+    """Whether a renewal request of this record's login may be under way: the renewal was taken within the time one
+    request takes. A value that is no time, or lies further ahead than that, holds nothing back."""
+    try:
+        return abs(now - float((stored.get(ASKED) or "").partition(":")[0])) < REQUEST_S
+    except ValueError:
+        return False
+
+
+def _request(now: float) -> str:
+    """What one taking of a renewal writes beside the renewer: its time, then its process and a random part, so no
+    other pass, of this machine or another, reads it as its own."""
+    return f"{int(now)}:{os.getpid()}:{secrets.token_hex(4)}"
+
+
+def _takes(now: float, request: str, seen: Mapping[str, object] | None = None) -> Change:
+    """Take the renewal for this machine as ``request``, where the record leaves it: this machine is its renewer, it
+    names none, or the renewer it names is silent; and only while it still holds the login ``seen``, where one is
+    given. A machine that never renews, a login whose key was refused and a record whose renewal was taken within
+    the time of one request change nothing."""
 
     def change(current: dict[str, str]) -> dict[str, str]:
         grant = stored_grant(current)
-        free = not current.get("renewer") or _silent(grant, now)
-        return {"renewer": machine()} if grant and free and current.get("renewer") != machine() else {}
+        left = current.get("renewer") in (None, "", machine()) or _silent(grant, now)
+        held = bool(grant) and (seen is None or grant == seen)
+        asks = renews() and held and left and not _resting(current, now) and not marked(current)
+        return {"renewer": machine(), ASKED: request} if asks else {}
 
+    return change
+
+
+def _marks(login: Mapping[str, object]) -> Change:
+    """Mark ``login``, whose renewal key the service just refused, only while the record still holds it."""
+
+    def change(current: dict[str, str]) -> dict[str, str]:
+        return {REFUSED: digest(login)} if stored_grant(current) == login else {}
+
+    return change
+
+
+def renewal(bao: openbao_kv.OpenBao, number: int, now: float, change: Change | None = None) -> dict[str, str]:
+    """The one write of the lease of slot ``number``, a compare and set: by default it takes the renewal for this
+    machine where the record leaves it. The renewer field is the lease every machine shares, and the value beside it
+    says when and by which pass it was last taken: nobody takes it or sends the key again while a request may be
+    under way, also where a launch took it and sent nothing. Returns the record as it stands afterwards."""
     try:
-        openbao_kv.update(bao, creds(number), change)
+        openbao_kv.update(bao, creds(number), change or _takes(now, _request(now)))
     except openbao_kv.OpenBaoError as exc:
         print(PUBLISH_FAILED.format(error=exc), file=sys.stderr)
     return stored(bao, number)
@@ -570,25 +634,31 @@ def for_launch(bao: openbao_kv.OpenBao | None, number: int, copy: Mapping[str, s
     return copy if bao is None or not grant or held else renewal(bao, number, now)
 
 
-def in_use(number: int, proc: Path = homes.PROC) -> bool:
-    """Whether a live process on this machine reads the login of slot ``number``."""
-    wanted = f"{SELECTORS[1]}={home(number)}".encode()
+def readers(proc: Path = homes.PROC) -> dict[int, int]:
+    """Each slot whose login a live process on this machine reads, with how many Claude sessions are among them."""
+    wanted = {f"{SELECTORS[1]}={home(number)}".encode(): number for number in numbers()}
+    found: dict[int, int] = {}
     for entry in proc.iterdir():
         try:
-            if entry.name.isdigit() and wanted in (entry / "environ").read_bytes().split(b"\0"):
-                return True
+            held = wanted.keys() & set((entry / "environ").read_bytes().split(b"\0")) if entry.name.isdigit() else ()
         except OSError:
             continue
-    return False
+        for key in held:
+            session = account_sessions._is_interactive_claude(int(entry.name), proc)  # pyright: ignore[reportPrivateUsage]
+            found[wanted[key]] = found.get(wanted[key], 0) + session
+    return found
 
 
-def _refused(number: int, grant: Mapping[str, object]) -> bool:
-    return _read(root(number) / REFUSED).get("login") == list(order(grant))
+def in_use(number: int, proc: Path = homes.PROC) -> bool:
+    """Whether a live process on this machine reads the login of slot ``number``."""
+    return number in readers(proc)
 
 
-def _renew(environ: Mapping[str, str], number: int) -> None:
+def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:
     """Let Claude Code renew the login of slot ``number``: one small request from a folder of its own makes it send
-    the renewal key under its own lock. A login it empties was refused and is not sent again."""
+    the renewal key under its own lock. Refused means the service refused the key, which Claude Code answers by
+    emptying the login file; that login is marked in its record. A request that leaves the file as it was got no
+    answer and marks nothing."""
     from scripts.routing import native_login
 
     target, folder = home(number), root(number) / RENEWING
@@ -597,43 +667,71 @@ def _renew(environ: Mapping[str, str], number: int) -> None:
     _write(folder / CONFIG, {ACCOUNT: _read(target / CONFIG).get(ACCOUNT)})
     native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
     if not _grant(target).get("accessToken"):
-        _write(root(number) / REFUSED, {"login": list(order(before))})
+        renewal(bao, number, now, _marks(before))
+
+
+def _mirror(number: int, stored: Mapping[str, str]) -> None:
+    """Keep the mark of a refused login beside the slot as its record holds it, for the clock, which reads files."""
+    found = stored.get(REFUSED) or ""
+    if marked(stored) and _read(root(number) / MARK).get("login") != found:
+        _write(root(number) / MARK, {"login": found})
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
-    """One pass of the machine's keeper over slot ``number``: sync it; while sessions here read it, take a renewal
-    no machine holds; and as its renewer let Claude Code renew a login about to end, then publish it."""
-    now = time.time() if now is None else now
+    """One pass of the machine's keeper over slot ``number``, in use or not: sync it and keep the mark of its record
+    beside the slot; where the stored login is about to end, take its renewal for one request of this pass, at the
+    time of that write and only while the record holds the login the pass read; let Claude Code renew that login,
+    whole as the record holds it, unless the wait for the slot left too little of the request's time; then publish
+    the new login, or leave the refused one marked in the record."""
+
+    def clock() -> float:
+        return time.time() if now is None else now
+
     found = sync(environ, number)
     bao, target = openbao_kv.from_env(environ), home(number)
-    if bao is None or _private(target) is None or found in (FAILED, OTHER, UNREAD):
+    if bao is None or _private(target) is None or found in (UNPUBLISHED, OTHER, UNREAD):
         return found
-    used = in_use(number)
     record = stored(bao, number)
-    if used and record.get("renewer") != machine() and _silent(stored_grant(record), now):
-        record = renewal(bao, number, now)
-        with _locked(root(number)):
-            restore(record, target)
-    local = _grant(target)
-    wanted = used or kept().get("slot") == number
-    due = order(local)[1] <= (now + RENEW_AHEAD_S) * 1000
-    if wanted and due and local.get(RENEWAL) and record.get("renewer") == machine() and not _refused(number, local):
-        _renew(environ, number)
-        return sync(environ, number)
-    return found
+    _mirror(number, record)
+    full = stored_grant(record)
+    ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
+    idle = not renews() or not full or marked(record) or _grant(target) != _wanted(record)
+    if idle or order(full)[1] > (clock() + ahead) * 1000:
+        return found
+    at = clock()
+    request = _request(at)
+    asked = renewal(bao, number, at, _takes(at, request, full))
+    if asked.get(ASKED) != request:
+        return found
+    with _locked(root(number)):
+        restore(asked, target)
+    if _grant(target) != stored_grant(asked) or clock() - at > SEND_WITHIN_S:
+        return found
+    _renew(environ, bao, number, at)
+    return sync(environ, number)
 
 
 def tend_all(environ: Mapping[str, str]) -> dict[int, str]:
-    """The keeper's pass over every slot that holds a login file on this machine."""
-    return {number: tend(environ, number) for number in numbers() if _private(home(number)) is not None}
+    """The keeper's pass over every slot that holds a login file on this machine. A fault on one slot is named and
+    leaves the pass to the other slots."""
+    found = dict[int, str]()
+    for number in numbers():
+        if _private(home(number)) is None:
+            continue
+        try:
+            found[number] = tend(environ, number)
+        except (OSError, ValueError, openbao_kv.OpenBaoError) as exc:
+            print(TEND_FAILED.format(number=number, error=exc), file=sys.stderr)
+            found[number] = FAULT
+    return found
 
 
 def publish(
     bao: openbao_kv.OpenBao, target: Path, epoch: int, number: int | None = None, replace: bool = False
 ) -> bool:
     """Write the login of folder ``target`` into the record of its slot when it is newer than the stored one,
-    compared and written in one check-and-set step. A login of another account goes in only with ``replace``, which
-    the sign in command passes."""
+    compared and written in one check-and-set step, and name this machine its renewer, unless it never renews. A
+    login of another account goes in only with ``replace``, which the sign in command passes."""
     grant = _grant(target)
     generation = order(grant)[1]
     if not grant.get(RENEWAL):
@@ -644,7 +742,7 @@ def publish(
         "account": json.dumps(_read(target / CONFIG).get(ACCOUNT) or {}),
         "epoch": str(epoch),
         "generation": str(generation),
-        "renewer": machine(),
+        **({"renewer": machine()} if renews() else {}),
     }
     refusals: list[str] = []
 
@@ -652,7 +750,7 @@ def publish(
         other = "" if replace else other_account(current, target)
         newer = not current.get("grant") or after(grant, stored_grant(current))
         refusals[:] = [] if newer and not other else [other]
-        return {} if refusals else entries
+        return {} if refusals else entries | {key: "" for key in (ASKED, REFUSED) if current.get(key)}
 
     try:
         openbao_kv.update(bao, creds(number), change)
@@ -916,6 +1014,24 @@ def mark_failed(number: int) -> None:
 def failed(number: int) -> bool:
     """Whether slot ``number`` failed its login check and its login has not been written since."""
     return _read(root(number) / FAILED).get("credentials") == _stamp(number)
+
+
+def _refused(number: int, grant: Mapping[str, object]) -> bool:
+    found = digest(grant)
+    return bool(found) and _read(root(number) / MARK).get("login") == found
+
+
+def dead(number: int) -> bool:
+    """Whether the login of slot ``number`` can never be renewed: its renewal was refused, or Claude Code emptied its
+    file."""
+    grant = slot_grant(number)
+    return _refused(number, grant) or not grant.get("accessToken")
+
+
+def refused(number: int) -> bool:
+    """Whether the login of slot ``number`` was refused on this machine, whatever its end date says: it failed its
+    check, or it is dead. A check fails also for a service that gave no answer in time."""
+    return failed(number) or dead(number)
 
 
 def mark_held_failed(name: str) -> list[int]:

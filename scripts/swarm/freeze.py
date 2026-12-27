@@ -5,7 +5,7 @@ from collections.abc import Callable, Iterable
 from typing import Any
 
 from scripts.doctor import loop, priming
-from scripts.swarm import notice_text
+from scripts.swarm import notice_text, swarm_lanes
 from scripts.swarm.ledger_client import pass_state
 from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger.repository import hierarchy
@@ -23,7 +23,8 @@ UNCACHED = object()
 def held(
     task: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix_phase: str, admitted_queue: Any = UNCACHED
 ) -> bool:
-    """An ordered focus with open work elsewhere, here or in the watched swarm, keeps a claim off the open task.
+    """An ordered focus with open work elsewhere in the task's swarm lane, or any in the watched swarm, keeps a claim
+    off the open task.
 
     admitted_queue carries a result of ``admitted(doc, graph)`` a caller already computed for this doc and
     graph, such as one checking every task in one pass, so repeated calls do not each pay to revalidate it.
@@ -87,13 +88,30 @@ def unfocused(
     task: dict[str, Any], doc: dict[str, Any], graph: dict[str, Any], fix_phase: str, admitted_queue: Any = UNCACHED
 ) -> bool:
     queue = admitted(doc, graph) if admitted_queue is UNCACHED else admitted_queue
-    return queue is not None and task["id"] not in queue and not _fix(task, fix_phase)
+    return queue is not None and queue.bars(task["id"]) and not _fix(task, fix_phase)
+
+
+class Admitted(frozenset[str]):
+    """The admitted task ids, with the swarm lane each unfinished task works in and the lanes where an ordered focus
+    covers open work."""
+
+    lanes: dict[str, int]
+    closed: frozenset[int]
+
+    def __new__(cls, ids: Iterable[str], lanes: dict[str, int], closed: Iterable[int]) -> "Admitted":
+        found = super().__new__(cls, ids)
+        found.lanes, found.closed = lanes, frozenset(closed)
+        return found
+
+    def bars(self, task_id: str) -> bool:
+        """Whether the focus holds the task: it is not admitted and works in a closed lane or in no known one."""
+        return task_id not in self and self.lanes.get(task_id) in {None, *self.closed}
 
 
 _ADMITTED: list[Any] = []
 
 
-def admitted(doc: dict[str, Any], graph: dict[str, Any]) -> frozenset[str] | None:
+def admitted(doc: dict[str, Any], graph: dict[str, Any]) -> Admitted | None:
     """The open focused tasks and every task they wait on, once per ledger view; None while no ordered focus has open
     work, so a focus without the operator's hand or words admits its tasks and never holds another."""
     tasks: list[dict[str, Any]] = doc.get("tasks") or []
@@ -106,11 +124,12 @@ def admitted(doc: dict[str, Any], graph: dict[str, Any]) -> frozenset[str] | Non
     return found
 
 
-def _admit(doc: dict[str, Any], graph: dict[str, Any]) -> frozenset[str] | None:
+def _admit(doc: dict[str, Any], graph: dict[str, Any]) -> Admitted | None:
     records: list[dict[str, Any]] = [r for r in doc.get("freezes") or [] if r["verb"] == "focus"]
     tasks: list[dict[str, Any]] = doc.get("tasks") or []
     his = [record for record in records if ordered(record)]
-    if not any(_open_focus(task, his, graph) for task in tasks):
+    covered = [task["id"] for task in tasks if _open_focus(task, his, graph)]
+    if not covered:
         return None
     rows = {task["id"]: task for task in tasks}
     waits_on = _waits(doc, tasks)
@@ -119,7 +138,8 @@ def _admit(doc: dict[str, Any], graph: dict[str, Any]) -> frozenset[str] | None:
     for task_id in queue:
         _reach(task_id, rows, set(), waits_on, seen)
     phases = {rows[task_id].get("phase") for task_id in queue} - {None}
-    return frozenset(seen | _planning(tasks, phases))
+    lanes = swarm_lanes.work_lanes(doc)
+    return Admitted(seen | _planning(tasks, phases), lanes, {lanes[task_id] for task_id in covered})
 
 
 def _planning(tasks: list[dict[str, Any]], phases: set[Any]) -> set[str]:
@@ -193,16 +213,18 @@ def _fix(task: dict[str, Any], fix_phase: str) -> bool:
 def marks(doc: dict[str, Any], graph: dict[str, Any], fix: str, watched: bool) -> dict[str, list[str]]:
     """The nodes a focus holds back, for the page."""
     records: list[dict[str, Any]] = doc.get("freezes") or []
-    focus: list[str] = [r["target"] for r in records if r["verb"] == "focus"]
+    focus: set[str] = {r["target"] for r in records if r["verb"] == "focus"}
+    everywhere = any(target.partition(":")[0] in SELECTORS for target in focus)
     rows: list[Any] = doc.get("tasks") or []
     tasks: dict[str, dict[str, Any]] = {f"tasks/{t.get('id')}": t for t in rows if isinstance(t, dict)}
     chains: dict[str, list[str]] = {node: _chain(node, graph, tasks) for node in graph}
     queue = admitted(doc, graph)
+    free = _free_nodes(queue, chains).union(*(chains.get(target, ()) for target in focus))
     held: list[str] = []
     for node in chains:
         task = tasks.get(node)
         if task is None:
-            hold = queue is not None and not any(_reaches(target, node, chains) for target in focus)
+            hold = not (queue is None or everywhere or node in free) and focus.isdisjoint(chains[node])
         else:
             hold = task.get("state") == "open" and (
                 unfocused(task, doc, graph, fix, queue) or watched and not exempt(task, fix)
@@ -212,16 +234,20 @@ def marks(doc: dict[str, Any], graph: dict[str, Any], fix: str, watched: bool) -
     return {"held": held}
 
 
+def _free_nodes(queue: Admitted | None, chains: dict[str, list[str]]) -> set[str]:
+    """Every node above an unfinished task whose swarm lane no focus closes."""
+    if queue is None:
+        return set()
+    free = [f"tasks/{task_id}" for task_id, lane in queue.lanes.items() if lane not in queue.closed]
+    return {above for node in free for above in chains.get(node, [])}
+
+
 def _chain(node: str, graph: dict, tasks: dict, below: tuple = ()) -> list:
     if node in tasks:
         return ancestry(tasks[node], graph)
     chain = [*below, node]
     up = (graph.get(node) or (None, None))[1]
     return _chain(up, graph, tasks, tuple(chain)) if up not in (None, *chain) else chain
-
-
-def _reaches(target: str, node: str, chains: dict) -> bool:
-    return target.partition(":")[0] in SELECTORS or target in chains[node] or node in chains.get(target, ())
 
 
 def fix_phase(config: SwarmConfig) -> str:
@@ -233,13 +259,24 @@ def notice(doc: dict[str, Any], tasks: Iterable[dict[str, Any]], phase: str) -> 
     waiting = [t for t in tasks if not t.get("out_of_scope") and held(t, doc, graph, phase)]
     if not waiting:
         return DRAINED
-    records: list[dict[str, Any]] = [r for r in doc.get("freezes") or [] if r["verb"] == "focus" and ordered(r)]
-    unmet = any(unfocused(t, doc, graph, phase) for t in waiting)
-    holding = [f"the focus on {_named(doc, r['target'])}" for r in records] if unmet else []
+    unmet = [t["id"] for t in waiting if unfocused(t, doc, graph, phase)]
+    holding = [f"the focus on {_named(doc, target)}" for target in _holding(unmet, doc, graph)]
     if any(outside_watched(t, doc, phase) for t in waiting):
         holding += doc[WATCHED]
     which = "1 open task is" if len(waiting) == 1 else f"{len(waiting)} open tasks are"
     return notice_text.plain(f"The swarm has no task it may start: {which} held by {_joined(holding)}")
+
+
+def _holding(task_ids: list[str], doc: dict[str, Any], graph: dict[str, Any]) -> list[str]:
+    """The targets of the ordered focuses with open work in a swarm lane one of the held tasks works in, or in any lane
+    when none of the held tasks works in a known one."""
+    queue = admitted(doc, graph)
+    if queue is None or not task_ids:
+        return []
+    lanes = {queue.lanes[task_id] for task_id in task_ids if task_id in queue.lanes} or queue.closed
+    working = [task for task in doc["tasks"] if queue.lanes.get(task["id"]) in lanes]
+    records = [r for r in doc["freezes"] if r["verb"] == "focus" and ordered(r)]
+    return [r["target"] for r in records if any(_open_focus(task, [r], graph) for task in working)]
 
 
 def _named(doc: dict, target: str) -> str:

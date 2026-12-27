@@ -383,7 +383,7 @@ def test_content_preserves_titles_descriptions_and_optional_fields():
             "phase_update",
             {"fields": {"review": {}}},
             "phase fields may set only "
-            "('title', 'description', 'depends_on', 'release', 'plan_url', 'plan_ref', 'plan')",
+            "('title', 'description', 'depends_on', 'release', 'plan_url', 'plan_ref', 'plan', 'swarm_lane')",
         ),
     ],
 )

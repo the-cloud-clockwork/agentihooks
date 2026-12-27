@@ -5,7 +5,6 @@
 import json
 import sys
 from collections.abc import Callable
-from contextvars import ContextVar
 from dataclasses import replace
 from importlib import import_module
 from typing import Any
@@ -13,17 +12,12 @@ from typing import Any
 from scripts.swarm import lost_runner, quota_notice, time_left
 from scripts.swarm.naming import seat_label
 from scripts.tick import engine, registry
-from scripts.tick.adapters.calls import (
-    LocalMetrics,
-    MetricsCalls,
-)
 from scripts.tick.cpu_worker import Expired, WorkerTimeout
 from scripts.tick.engine import SLOW
 from scripts.tick.ports.records import RevisionConflict
 from scripts.tick.steps import AGENTS, DEADLINE, TASKS, CallStep, budgets, pass_domains
 from scripts.tick.steps.tasks import RANK, WriteStep, held, rank_writes
 
-gate_log: Any = import_module("scripts.gates.log")
 preempt: Any = import_module("scripts.swarm.preempt")
 
 __all__ = ["ACKS", "NOTICES", "PLACED", "PLACEMENT", "STEPS"]
@@ -37,9 +31,6 @@ RESUMED = frozenset({"drained resume"})
 LISTED = frozenset({"ledger state"})
 CONFIG_DOC = pass_domains("config", "doc")
 PLACED = frozenset({AGENTS, TASKS})
-
-
-PASS_METRICS: ContextVar[MetricsCalls | None] = ContextVar("spawn_pass_metrics", default=None)
 
 
 def _quota_notice(tick: Any, get: Get) -> Any:
@@ -134,11 +125,6 @@ def _hold(slug: str, store: Any, text: str) -> str:
 def spawn_holds(store: Any, slug: str) -> list[str]:
     held = store.redis.get(store.key(slug, tick.SPAWN_HOLD))
     return [hold for hold in (held, engine.pass_budget_hold(store, slug)) if hold]
-
-
-def _ports() -> MetricsCalls | LocalMetrics:
-    """The spawn step's metrics and processes ports, else this host's gate log and process table."""
-    return PASS_METRICS.get() or LocalMetrics(gate_log.append, import_module("hooks.proc").processes)
 
 
 def seat_memory(store: Any, slug: str, seat: str) -> dict[str, Any]:

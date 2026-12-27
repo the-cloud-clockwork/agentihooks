@@ -16,7 +16,7 @@ from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.nats_payload import KV_HEADER_BUDGET
-from scripts.inbox import record_client, record_sweep
+from scripts.inbox import record_client, record_store, record_sweep
 from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, step
 from scripts.inbox.record_layout import head_of
@@ -281,6 +281,135 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
     value = {f"f{number}": f"{number}" for number in range(600)}
     client.hset("big", mapping=value)
     assert swept == [600] and client.hgetall("big") == value
+
+
+@pytest.mark.parametrize("other_keys", [998, 999])
+@pytest.mark.parametrize("moment", ["after the check", "after the batch starts", "before the batch commits"])
+@pytest.mark.feature("swarm-record-store")
+def test_a_full_step_never_names_parts_swept_after_its_separate_check(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, other_keys: int, moment: str
+) -> None:
+    clock = [records.now_ms()]
+    monkeypatch.setattr(records, "now_ms", lambda: clock[0])
+    verify, request, publish = records.verify, records.bus._nc.request, records.bus._nc.publish
+    swept: list[int] = []
+
+    def sweep() -> None:
+        swept.append(0)
+        clock[0] += record_sweep.UNNAMED_MS + 1
+        pass_ = record_sweep.Sweeper(records).sweep()
+        swept[0] = pass_.gone if pass_ else -1
+
+    def slept(staged: records_module.Step, keys: list[str]) -> None:
+        verify(staged, keys)
+        if moment == "after the check" and staged.fresh and not swept:
+            sweep()
+
+    async def requested(*args: Any, **kwargs: Any) -> Any:
+        answer = await request(*args, **kwargs)
+        headers = kwargs.get("headers") or {}
+        if (
+            moment == "after the batch starts"
+            and headers.get("Nats-Batch-Sequence") == "1"
+            and STEP in headers
+            and not swept
+        ):
+            await asyncio.to_thread(sweep)
+        return answer
+
+    async def published(*args: Any, **kwargs: Any) -> None:
+        await publish(*args, **kwargs)
+        headers = kwargs.get("headers") or {}
+        if moment == "before the batch commits" and headers.get("Nats-Batch-Sequence") == "999" and not swept:
+            await asyncio.to_thread(sweep)
+
+    monkeypatch.setattr(records, "verify", slept)
+    monkeypatch.setattr(records.bus._nc, "request", requested)
+    monkeypatch.setattr(records.bus._nc, "publish", published)
+    value = {f"f{number}": str(number) for number in range(600)}
+    with client.pipeline() as pipe:
+        pipe.hset("big", mapping=value)
+        for number in range(other_keys):
+            pipe.set(f"plain-{number}", str(number))
+        pipe.execute()
+    assert swept == [600]
+    assert client.hgetall("big") == value
+    assert client.mget([f"plain-{number}" for number in range(other_keys)]) == [
+        str(number) for number in range(other_keys)
+    ]
+
+
+@pytest.mark.parametrize("writes", [2, 4])
+@pytest.mark.feature("swarm-record-store")
+def test_a_full_step_retries_competing_writes_or_refuses_at_its_limit(
+    client: StoreClient, records: Answering, url: str, monkeypatch: pytest.MonkeyPatch, writes: int
+) -> None:
+    monkeypatch.setattr(record_store, "TRIES", 4)
+    bus = open_bus(BusConfig(backend="nats", url=url))
+    other_records = Answering(bus, records.bucket)
+    other = StoreClient(lambda: other_records)
+    verify = records.verify
+    attempts: list[int] = []
+
+    def compete(staged: records_module.Step, keys: list[str]) -> None:
+        verify(staged, keys)
+        if staged.fresh:
+            attempts.append(len(staged.writes))
+            if len(attempts) <= writes:
+                other.set("competitor", str(len(attempts)))
+
+    monkeypatch.setattr(records, "verify", compete)
+    value = {f"f{number}": str(number) for number in range(600)}
+    try:
+        with client.pipeline() as pipe:
+            pipe.hset("big", mapping=value)
+            for number in range(999):
+                pipe.set(f"plain-{number}", str(number))
+            if writes == 4:
+                with pytest.raises(StoreGone, match="over 4 tries"):
+                    pipe.execute()
+                assert not client.exists("big", "plain-0", "plain-998")
+            else:
+                pipe.execute()
+                assert client.hgetall("big") == value
+                assert client.get("plain-998") == "998"
+        assert attempts == [1000] * min(writes + 1, 4)
+        assert other.get("competitor") == str(writes)
+    finally:
+        bus.close()
+
+
+@pytest.mark.feature("swarm-record-store")
+def test_a_step_whose_parts_were_stored_without_a_sequence_is_refused_before_its_last_batch(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_module, "BATCH_LIMIT", 50)
+    monkeypatch.setattr(record_store, "TRIES", 2)
+    client.set("held", "before")
+    request = records.bus._nc.request
+    named: list[str] = []
+    unnumbered: list[str] = []
+
+    async def answered(subject: str, *args: Any, **kwargs: Any) -> Any:
+        answer = await request(subject, *args, **kwargs)
+        headers = kwargs.get("headers") or {}
+        if "Nats-Batch-Id" in headers and STEP in headers:
+            named.append(subject)
+        elif "Nats-Batch-Commit" in headers:
+            stored: dict[str, Any] = json.loads(answer.data)
+            del stored["seq"]
+            answer.data = json.dumps(stored).encode()
+            unnumbered.append(subject)
+        return answer
+
+    monkeypatch.setattr(records.bus._nc, "request", answered)
+    with pytest.raises(StoreGone, match="over 2 tries"), client.pipeline() as pipe:
+        pipe.hset("big", mapping={f"f{number}": str(number) for number in range(600)})
+        pipe.set("held", "after")
+        pipe.execute()
+
+    assert unnumbered and not named
+    assert not client.exists("big") and client.get("held") == "before"
 
 
 @pytest.mark.feature("swarm-record-store")

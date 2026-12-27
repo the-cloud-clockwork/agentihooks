@@ -6,6 +6,7 @@
   "seam": "scripts.ci_lab.queue.Queue.tally over the store double and over a real nats-server",
   "tests": [
     "tests/ci_lab/test_queue_steps_nats.py::test_a_finished_job_is_counted_once_while_other_writers_hold_the_turn",
-    "tests/swarm/test_fresh_checks.py::test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice"
+    "tests/swarm/test_fresh_checks.py::test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice",
+    "tests/test_lab_count_check_order.py::test_the_lab_count_mutation_still_reaches_the_queue_after_the_shared_stats_check"
   ]
 }

@@ -1,0 +1,11 @@
+{
+  "id": "quota-check-reads-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quota-check-reads-lock",
+  "behaviour": "The registered quota session check accepts one unlocked reading and stored decision, but rejects inputs read under the placement lock, including the exact implementation before the repair.",
+  "seam": "scripts.feature_checks.registered.quota_pass_recovery.quota_pass_recovery through scripts.swarm.fresh_proof.CHECKS",
+  "tests": [
+    "tests/swarm/test_quota_fresh_proof.py::test_the_quota_check_rejects_inputs_read_under_the_placement_lock",
+    "tests/swarm/test_quota_fresh_proof.py::test_the_quota_check_rejects_the_exact_code_before_the_lock_repair"
+  ]
+}

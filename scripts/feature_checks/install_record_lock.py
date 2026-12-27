@@ -1,6 +1,8 @@
-"""Live check that an update, a herdr setup, a bundle command or an uninstall beside an install loses no entry of the
-install record, that a repeated install keeps the bytes of the Codex and Copilot instruction files and that an uninstall
-leaves a person's text there, played by the installed code in a new process and a new home."""
+"""Live check that an update, a herdr setup, a bundle command, a prune, a migrate, an uninstall or a forced init beside
+an install loses no entry of the install record, that a command which only reads an old record never writes it, that an
+install drops an entry of the removed connector command and applies none of it, that a repeated install keeps the bytes
+of the Codex and Copilot instruction files and that an uninstall leaves a person's text there, played by the installed
+code in a new process and a new home."""
 
 import argparse
 import importlib
@@ -10,7 +12,8 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, redirect_stdout, suppress
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -21,6 +24,7 @@ from scripts.profiles import bundles
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 120
 PROFILE = "default"
+CONNECTOR = "old-connector"
 WRITTEN = {"codex": ".codex/AGENTS.md", "copilot": ".copilot/copilot-instructions.md"}
 ABOVE = "# Mine\n\nABOVE\n\n"
 BELOW = "\n## My notes\n\nBELOW\n"
@@ -83,7 +87,36 @@ def _uninstall(install: Any) -> None:
     install.uninstall_global(argparse.Namespace(yes=True))
 
 
-COMMANDS = (_update, _herdr_choice, _herdr_apply, _bundle_link, _bundle_unlink, _uninstall)
+def _typed(install: Any, *words: str) -> None:
+    with patch.object(sys, "argv", ["agentihooks", *words]):
+        install.main()
+
+
+def _prune(install: Any) -> None:
+    """A prune that finds a server on record which no source names."""
+    known: dict[str, Any] = json.loads(install._CLAUDE_JSON.read_text()) if install._CLAUDE_JSON.exists() else {}
+    known["mcpServers"] = {**known.get("mcpServers", {}), "gone": {"command": "gone"}}
+    install._CLAUDE_JSON.write_text(json.dumps(known))
+    record = json.loads(install.STATE_JSON.read_text())
+    install.STATE_JSON.write_text(json.dumps({**record, "managed_mcp_servers": ["gone"]}))
+    _typed(install, "prune")
+
+
+def _migrate(install: Any) -> None:
+    moved = Path.home() / "moved"
+    (moved / "repo" / ".git").mkdir(parents=True)
+    known = json.loads(install._CLAUDE_JSON.read_text())
+    known["projects"] = {**known.get("projects", {}), "/gone/repo": {}}
+    install._CLAUDE_JSON.write_text(json.dumps(known))
+    _typed(install, "migrate", str(moved))
+
+
+def _forced_init(install: Any) -> None:
+    with patch("scripts.deps_preflight.ensure", return_value=0):
+        _typed(install, "init", "--force", "--target", "codex", "--profile", PROFILE, "--herdr", "no")
+
+
+COMMANDS = (_update, _herdr_choice, _herdr_apply, _bundle_link, _bundle_unlink, _prune, _migrate, _uninstall)
 
 
 def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> bool:
@@ -128,6 +161,36 @@ def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> boo
     return str(project.resolve()) in json.loads(install.STATE_JSON.read_text())["targets"].get("projects", {})
 
 
+def _old_record_only_read(install: Any) -> bool:
+    """Whether a command that only reads a record in the shape from before Codex reads it right and never writes it."""
+    kept = install.STATE_JSON.read_text()
+    record = json.loads(kept)
+    record["targets"]["global"] = {"path": "/old", "profile": PROFILE}
+    old = json.dumps(record)
+    install.STATE_JSON.write_text(old)
+    with redirect_stdout(StringIO()) as told:
+        _typed(install, "--query")
+    unwritten = install.STATE_JSON.read_text() == old
+    install.STATE_JSON.write_text(kept)
+    return unwritten and told.getvalue().startswith(f"{PROFILE} (global)\n")
+
+
+def _old_connector_dropped(install: Any, home: Path) -> bool:
+    """Whether an install takes an entry of the removed connector command off the record, names it and applies none."""
+    folder = home / "old-tools"
+    folder.mkdir()
+    (folder / "connector.yml").write_text(f"base:\n  env:\n    OLD: {CONNECTOR}\n")
+    record = json.loads(install.STATE_JSON.read_text())
+    install.STATE_JSON.write_text(json.dumps({**record, "connectors": {CONNECTOR: {"path": str(folder)}}}))
+    with redirect_stdout(StringIO()) as told:
+        install.install_global(argparse.Namespace(profile=PROFILE, settings_profile="", install_target="codex"))
+    return (
+        "connectors" not in json.loads(install.STATE_JSON.read_text())
+        and f"Connector '{CONNECTOR}' ({folder})" in told.getvalue()
+        and CONNECTOR not in (home / ".codex" / "config.toml").read_text()
+    )
+
+
 def _only_its_own_removed(install: Any, home: Path) -> bool:
     """Whether an uninstall left a person's text and no entry of the global install."""
     left = [(home / written).read_text() == ABOVE + BELOW for written in WRITTEN.values()]
@@ -149,8 +212,11 @@ def played(home: Path) -> bool:
     ):
         return (
             all([_same_bytes(install, home, target) for target in WRITTEN])
+            and _old_record_only_read(install)
+            and _old_connector_dropped(install, home)
             and all(_entry_kept(install, home, command) for command in COMMANDS)
             and _only_its_own_removed(install, home)
+            and _entry_kept(install, home, _forced_init)
         )
 
 

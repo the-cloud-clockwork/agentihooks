@@ -1,10 +1,16 @@
 {
   "id": "ci-nats-test-stores",
   "origin": "inventory",
-  "behaviour": "A nats-server that a test starts through the shared helper keeps its store in /dev/shm, so a slow runner disk does not decide how long the test takes. The store is copied back to the path the test named when the server ends, and a later server on that path starts from it. With less than 32 MiB of /dev/shm free when the server starts, on a host without it, or when the test asks for it because it stores more, the store stays on disk. The server's store limit is set by the helper, so streams may reserve more than the memory folder holds.",
-  "seam": "tests.events.nats_server running and cluster, over a real nats-server",
+  "behaviour": "Ordinary, clustered and signed real test message servers share a storage context that keeps JetStream and signed resolver data in /dev/shm when at least 32 MiB is free, including CI mounts larger than 256 MiB. Missing or full memory falls back to disk, and tests may explicitly ask for disk. Shutdown copies retained data back so a later server on the same path recovers it. The server virtual reservation limit remains independent of the physical memory mount, so streams may reserve more than the bytes they write.",
+  "seam": "tests.events.nats_server storage, running and cluster, and the signed grant, member account, trust, TLS hook and backup source fixtures over real nats-server processes",
   "tests": [
+    "tests/events/test_nats_memory.py::test_ci_uses_available_memory_and_falls_back_to_disk",
+    "tests/events/test_nats_memory.py::test_ci_server_storage_keeps_data_after_shutdown",
+    "tests/events/test_nats_memory.py::test_member_account_server_keeps_both_stores_in_memory",
+    "tests/events/test_nats_memory.py::test_signed_grants_server_keeps_both_stores_in_memory",
     "tests/events/test_nats_server.py::test_a_store_lives_in_memory_while_it_has_room_and_is_found_again_after_a_restart",
-    "tests/inbox/test_records_nats.py::test_the_server_of_a_test_is_not_on_the_disk_unless_the_test_asks"
+    "tests/inbox/test_records_nats.py::test_the_server_of_a_test_is_not_on_the_disk_unless_the_test_asks",
+    "tests/inbox/test_hook_connections_nats.py::test_tls_server_uses_available_memory_and_keeps_the_disk_fallback",
+    "tests/test_bus_backup.py::test_backup_source_uses_available_memory_and_keeps_the_disk_fallback"
   ]
 }

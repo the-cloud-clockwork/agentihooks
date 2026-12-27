@@ -1,16 +1,17 @@
 import hashlib
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from dataclasses import replace
 from typing import Any
 
 from scripts.events import deadlines
-from scripts.events.bus import Bus
+from scripts.events.bus import Bus, StateConflict
 from scripts.events.envelope import Envelope
 from scripts.events.subjects import subject
 from scripts.hub import lease
+from scripts.hub.inbox_wake_store import WakeRecords
 from scripts.hub.registry import Reactor
 from scripts.inbox import wake
 from scripts.inbox.bus import Message, SeatInbox, SentElsewhere
@@ -39,14 +40,23 @@ def _swarm_of(inbox: InboxStore, address: str) -> str:
 
 
 class InboxWake:
-    def __init__(self, bus: Bus, store=None, ledger=None, herdr=None, clock=lease.wall_ms, environ=None):
+    def __init__(
+        self,
+        bus: Bus,
+        store: Any = None,
+        ledger: Any = None,
+        herdr: Any = None,
+        clock: lease.Clock = lease.wall_ms,
+        environ: Mapping[str, str] | None = None,
+    ) -> None:
         self.bus = bus
         self.store = store
         self.ledger = ledger or LedgerClient(service=True)
         self.herdr = herdr or HerdrMessenger()
         self.clock = clock
         self.environ = os.environ if environ is None else environ
-        self.state = bus.state("inbox-wake")
+        self.records = WakeRecords(bus)
+        self.state = self.records.state
 
     def reactor(self) -> Reactor:
         return Reactor("inbox-wake", "swarm.*.inbox-wake.requested", self.handle, singleton=True, poll=self.flush)
@@ -56,6 +66,12 @@ class InboxWake:
 
     def handle(self, event: Envelope) -> None:
         if event.type == "inbox.wake" and event.entity == "inbox-wake":
+            self.store = self.store or connect()
+            if not self._open(event.key):
+                self._end_wake(event.swarm, event.key)
+                cancelled = deadlines.cancel(event, "inbox")
+                self.bus.events.publish(deadlines.subject(cancelled), cancelled)
+                return
             key = self._key(event.swarm, event.key)
             entry = self.state.get(key)
             if entry is None:
@@ -106,6 +122,7 @@ class InboxWake:
                 inbox.redis.srem(key, item_id)
             if not self._end_names(inbox, now, guard):
                 return
+        self._end_old(guard)
 
     def _end_names(self, inbox: InboxStore, now: int, guard: Callable[[], bool]) -> bool:
         """Remove the send names of the items noted as closed; False once guard refuses. A name stays while its item is
@@ -116,6 +133,7 @@ class InboxWake:
             swarm = _swarm_of(inbox, address)
             try:
                 if swarm and not self._open(item_id):
+                    self._end_wake(swarm, item_id)
                     SeatInbox(self.bus, swarm).forget_send(item_id)
             except Exception as exc:
                 print(
@@ -126,6 +144,35 @@ class InboxWake:
                 continue
             inbox.drop_note(item_id, address)
         return True
+
+    def _end_wake(self, swarm: str, item_id: str) -> None:
+        key = self._key(swarm, item_id)
+        entry = self.state.get(key)
+        if entry is None:
+            return
+        request = Envelope.decode(entry.value)
+        if request.type != "deadline.cancelled":
+            source = replace(
+                request, id=f"closed-{request.id}", entity="inbox-wake", key=item_id, version=request.version + 1
+            )
+            request = deadlines.cancel(source, "inbox")
+        self.bus.events.publish(deadlines.subject(request), request)
+        if not self.records.forget(key, entry.revision):
+            raise StateConflict("wake record changed during close")
+
+    def _end_old(self, guard: Callable[[], bool]) -> None:
+        if not guard():
+            return
+        try:
+            for entry in self.records.page(PASS_ITEMS):
+                if not guard():
+                    return
+                request = Envelope.decode(entry.value)
+                item_id = request.data["key"]
+                if not self._open(item_id):
+                    self._end_wake(request.swarm, item_id)
+        except Exception as exc:
+            print(f"hub: inbox wake cleanup keeps its records: {type(exc).__name__}: {exc}", file=sys.stderr)
 
     def _open(self, item_id: str) -> bool:
         for world in InboxStore(self.store.redis).worlds():
@@ -161,6 +208,10 @@ class InboxWake:
         if entry is None:
             return
         request = Envelope.decode(entry.value)
+        self.store = self.store or connect()
+        if not self._open(event.data["key"]):
+            self._end_wake(event.swarm, event.data["key"])
+            return
         if request.cause == event.id:
             self.bus.events.publish(deadlines.subject(request), request)
             return

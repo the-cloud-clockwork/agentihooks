@@ -2,12 +2,12 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger.ledger_page import loaded
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_swarm_layout import NOW_MS, status
@@ -19,6 +19,7 @@ import ledger_server as server  # noqa: E402
 import new_ledger  # noqa: E402
 
 from scripts.swarm_ledger import ledger_server as packaged_server  # noqa: E402
+from scripts.swarm_ledger.events import Hub  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
@@ -63,10 +64,13 @@ def base(ledger_dir):
         html_path, _ = legacy_page.paths(slug, core)
         html_path.write_text(legacy_page.render(new_ledger.build_doc(content), slug, 8765), encoding="utf-8")
         core.sync(slug)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     port = httpd.server_address[1]
     hosts = {f"127.0.0.1:{port}"}
+    hub = Hub()
     with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(server, "HUB", hub)
+        patch.setattr(packaged_server, "HUB", hub)
         patch.setattr(server, "ALLOWED_HOSTS", hosts)
         patch.setattr(server, "ALLOWED_ORIGINS", {f"http://{host}" for host in hosts})
         patch.setattr(server, "swarm_status", lambda slug, state=None: status(handoffs=HANDOFFS))
@@ -76,6 +80,7 @@ def base(ledger_dir):
         threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
         yield f"http://127.0.0.1:{port}"
         httpd.shutdown()
+        hub.drain()
         httpd.server_close()
 
 
@@ -139,11 +144,13 @@ def visit(browser, base):
         return tab
 
     yield make
-    for tab in tabs:
-        assert tab.errors == []
-    for context in contexts:
-        context.close()
-    layout.path().unlink(missing_ok=True)
+    try:
+        for tab in tabs:
+            assert tab.errors == []
+    finally:
+        for context in contexts:
+            context.close()
+        layout.path().unlink(missing_ok=True)
 
 
 def saved(expected_rows, page=None, timeout=15.0):

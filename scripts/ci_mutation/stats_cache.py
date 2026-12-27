@@ -303,6 +303,7 @@ class StatsInputs:
     discovered: dict[str, set[str]] = field(default_factory=dict)
     closures: dict[frozenset[str], dict[str, str]] = field(default_factory=dict)
     digests: dict[frozenset[str], str] = field(default_factory=dict)
+    listed: dict[str, list[str]] = field(default_factory=dict)
     modules_closure: dict[str, str] | None = None
 
     def every_module(self) -> dict[str, str]:
@@ -387,10 +388,15 @@ class StatsInputs:
     def matches(self, path: str, inputs: dict, measured: bool, discovery: str, reads: list[str] | None = None) -> bool:
         return (
             self.for_test(path, list(inputs) if measured else None, reads=reads) == inputs
-            and self.discovery(inputs) == discovery
+            and self.discovery(inputs, reads if measured else None) == discovery
         )
 
-    def discovery(self, inputs: dict) -> str:
+    def discovery(self, inputs: dict, reads: list[str] | None = None) -> str:
+        """Return the digest of the names inside each folder the reads of a test file hold, or without its reads of
+        every file the listing calls in its inputs may find."""
+        if reads is not None:
+            folders = {folder: self.names(folder) for folder in reads if folder.endswith("/")}
+            return hashlib.sha256(encode(folders).encode()).hexdigest()
         key = frozenset(inputs)
         if key in self.digests:
             return self.digests[key]
@@ -407,6 +413,13 @@ class StatsInputs:
         digest = hashlib.sha256(encode(sorted(paths)).encode()).hexdigest()
         self.digests[key] = digest
         return digest
+
+    def names(self, folder: str) -> list[str]:
+        """Return the names git tracks directly inside a folder, worked out once."""
+        if folder not in self.listed:
+            below = (path.removeprefix(folder) for path in self.resources.get(folder, ()))
+            self.listed[folder] = sorted({path.partition("/")[0] for path in below})
+        return self.listed[folder]
 
 
 def per_test_stats(
@@ -488,8 +501,11 @@ def save_stats(
             return index
         result, covered = per_test_stats(path, sliced[path], len(paths), functions)
         if result is not None:
-            dependencies = inputs.for_test(path, covered, fresh, resource_reads(result))
-            stored.save(path, result, dependencies, covered is not None, inputs.discovery(dependencies))
+            reads = resource_reads(result)
+            dependencies = inputs.for_test(path, covered, fresh, reads)
+            measured = covered is not None
+            discovery = inputs.discovery(dependencies, reads if measured else None)
+            stored.save(path, result, dependencies, measured, discovery)
     return len(paths)
 
 

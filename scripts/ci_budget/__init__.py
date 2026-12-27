@@ -26,7 +26,6 @@ BUDGETS = {
     # Merge queue only, after a lost runner; stage budgets grade push and dispatch runs.
     "unit-lost": 0,
     "unit-rerun": 0,
-    "unit-selected": 300,
     "shard-check": 90,
     "test-count": 120,
     "collect": 120,
@@ -34,7 +33,6 @@ BUDGETS = {
     "lint-actions": 240,
     "docs": 120,
     "sonar": 240,
-    "sonar-prepare": 120,
     "sonar-after-unit": 570,
     "dep-manifest": 120,
     "coverage-ratchet": 90,
@@ -47,6 +45,7 @@ BUDGETS = {
     "ledger-equivalence": 480,
     "feature-suite": 180,
     "hierarchy-cpu": 15 * 60,
+    "power-cut": 30 * 60,
     "tick-scale": 30 * 60,
     "tick-pattern-tree": 120,
     "brain-smoke": 90,

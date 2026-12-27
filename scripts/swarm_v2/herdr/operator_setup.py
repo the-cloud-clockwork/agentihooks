@@ -20,6 +20,7 @@ from scripts import openbao_kv, operator_env
 from scripts.gates.base import Who
 from scripts.scheduler import Scheduler
 from scripts.scheduler.service import ensure_running
+from scripts.scheduler.slots import CallableSlot
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import RedisStore, SwarmError, redis_client
 from scripts.swarm_ledger import ledger_alerts
@@ -369,22 +370,21 @@ def scheduled(root: Path, scheduler: Scheduler) -> bool:
     return record.get("payload") == _payload(root) and all(_live(scheduler, record.get(name)) for name, _, _ in JOBS)
 
 
+def _same_job(root: Path, slot: Callable[..., None]) -> Callable[[dict[str, Any]], bool]:
+    """Picks the home's timers that call this slot, and those a lost store left with no target."""
+    reference = CallableSlot.from_callback(slot).reference
+    return lambda row: _home(row) == root and all(old.get("reference") == reference for old in row["slots"])
+
+
 def schedule(root: Path, scheduler: Scheduler) -> None:
     if scheduled(root, scheduler):
         return
     placement, payload = Placement(root / FOLDER), _payload(root)
-    entries = {}
+    record = {"payload": payload}
     for name, slot, seconds in JOBS:
-        entries[name] = scheduler.interval(owner=OWNER, payload=payload, every=seconds)
-        entries[name].timeout.connect(slot)
-    record = {"payload": payload, **{name: entry.id for name, entry in entries.items()}}
+        older = _same_job(root, slot)
+        record[name] = scheduler.interval(owner=OWNER, payload=payload, every=seconds, slot=slot, replace=older).id
     _stage(placement.schedule, json.dumps(record).encode()).replace(placement.schedule)
-    for entry in entries.values():
-        entry.start()
-    kept = {entry.id for entry in entries.values()}
-    for entry in scheduler.owned(OWNER):
-        if entry.id not in kept and entry.state in LIVE and _home(entry.record) == root:
-            entry.cancel()
 
 
 def remove_units(unit_dir: Path, run: Callable = subprocess.run) -> None:

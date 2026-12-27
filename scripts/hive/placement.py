@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from typing import Any
+from typing import Any, NamedTuple
 
 from packaging.version import InvalidVersion, Version
 
@@ -27,6 +27,7 @@ HAS_ROOM = "has room"
 MASTER_HIVE_WAIT = "no listed master hive "
 NO_MASTER_HIVE = MASTER_HIVE_WAIT + "is live: {hives}"
 OFF_MASTER_HIVE = MASTER_HIVE_WAIT + "is this host: {host} is not {hive}"
+STAND_IN_HOLDS = MASTER_HIVE_WAIT + "takes the front door: {seat} stands in for it while hive {hive} is silent"
 NO_MASTER_LOGIN = (
     "no open hive offers a master a claude ai login slot with quota left; "
     "sign one in on a hive with agentihooks claude login --master"
@@ -49,6 +50,13 @@ OUTDATED = "it runs release {release}, older than {floor}, the first release tha
 class Wait:
     reason: str
     role: str = field(default="", compare=False)
+
+
+class Home(NamedTuple):
+    """The hive a front door belongs on while ``seat`` stands in for it."""
+
+    hive: str
+    seat: str
 
 
 @dataclass(frozen=True)
@@ -158,32 +166,44 @@ def for_swarm(hives: list[dict], slug: str) -> list[dict]:
 
 
 def master_hosts(
-    hives: list[dict[str, Any]], listed: list[str], now: int, front: bool = True
+    hives: list[dict[str, Any]], listed: list[str], now: int, front: bool = True, home: Home | None = None
 ) -> list[dict[str, Any]] | Wait:
     """The hives a master may take: all of them with no list, else only the first live listed hive that is not
     draining and has memory for one more agent, master admitted. With no memory anywhere it is the first one not
     draining, and the first live one when they all drain, so a seat never waits for memory. A hive with no memory
     reading counts as one with room. A master other than the front door reads the list from its second entry and
-    comes to the first entry last."""
+    comes to the first entry last. For the front door ``home`` is the whole list while a stand in acts."""
+    held = home if front else None
+    if held:
+        listed = [held.hive]
     if not listed:
         return hives
     found = {hive["id"]: hive for hive in hives}
     order = listed if front else [*listed[1:], *listed[:1]]
     beating = [found[name] for name in order if name in found and live(found[name], now)]
     if not beating:
-        return Wait(NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
+        waited = STAND_IN_HOLDS.format(seat=held.seat, hive=held.hive) if held else ""
+        return Wait(waited or NO_MASTER_HIVE.format(hives=", ".join(listed)), MASTER)
     taking = [hive for hive in beating if hive.get("draining") != YES] or beating[:1]
     roomy = [hive for hive in taking if (room := hive.get(MEMORY_ROOM)) is None or room > 0]
     chosen = (roomy or taking)[0]
     return [{**chosen, "excluded": [role for role in chosen["excluded"] if role != MASTER]}]
 
 
-def master_home_refusal(hives: list[dict[str, Any]], listed: list[str], host: str, now: int, front: bool = True) -> str:
-    """Why a master may not start on this host under the master hive list, empty when it may."""
-    chosen = master_hosts(hives, listed, now, front)
+def master_home_refusal(
+    hives: list[dict[str, Any]],
+    listed: list[str],
+    host: str,
+    now: int,
+    front: bool = True,
+    home: Home | None = None,
+) -> str:
+    """Why a master may not start on this host under the master hive list, or a front door while a stand in acts for
+    ``home``, empty when it may."""
+    chosen = master_hosts(hives, listed, now, front, home)
     if isinstance(chosen, Wait):
         return chosen.reason
-    if listed and chosen[0]["id"] != host:
+    if (listed or (home and front)) and chosen[0]["id"] != host:
         return OFF_MASTER_HIVE.format(host=host, hive=chosen[0]["id"])
     return ""
 

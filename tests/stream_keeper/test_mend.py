@@ -1,0 +1,127 @@
+import asyncio
+from pathlib import Path
+from typing import cast
+
+import nats
+import pytest
+from nats.aio.client import Client
+
+from scripts.stream_keeper import alone, mend
+from tests.events.nats_server import running
+
+STREAM = "KV_kept"
+CONFIG = {
+    "name": STREAM,
+    "subjects": ["$KV.kept.>"],
+    "max_msgs_per_subject": 1,
+    "discard": "new",
+    "allow_msg_ttl": True,
+}
+K1, K2, K3 = "$KV.kept.one", "$KV.kept.two", "$KV.kept.three"
+
+
+async def written(url: str, *records: tuple[str, bytes, dict[str, str] | None]) -> Client:
+    client = await nats.connect(url)
+    js = client.jetstream()
+    await js.add_stream(config=None, **CONFIG)
+    for subject, body, headers in records:
+        await js.publish(subject, body, headers=headers)
+    return client
+
+
+async def shown(live: Client, subject: str) -> mend.Record:
+    found = await mend.last(live, STREAM, subject)
+    assert found is not None
+    return found
+
+
+def test_what_the_copies_hold_newer_is_written_back_and_a_write_after_the_return_is_left_alone(tmp_path: Path) -> None:
+    async def scene(copy_url: str, live_url: str) -> None:
+        early = [(K1, b"first", None), (K2, b"second", None)]
+        copy = await written(copy_url, *early, (K1, b"third", None), (K3, b"fourth", {"KV-Operation": "DEL"}))
+        live = await written(live_url, *early, (K2, b"after the return", None))
+        try:
+            floor = mend.Floor(2)
+            wanted = mend.newest({"old": alone.Held(1, 2, {K1: 1, K2: 2}), "new": await alone.held(copy, STREAM)})
+            assert wanted == {K1: (3, "new"), K2: (2, "new"), K3: (4, "new")}
+
+            lack = mend.lacking(wanted, await alone.held(live, STREAM), floor, frozenset())
+            assert lack == {K1: (3, "new", 1), K3: (4, "new", 0)}
+            done = await mend.write_back(live, {"new": copy}, STREAM, lack)
+
+            assert sorted(done.written) == [K1, K3] and done.raced == []
+            assert (await shown(live, K1)).digest == mend.Record(K1, {}, b"third").digest
+            assert (await shown(live, K3)).digest == mend.Record(K3, {"KV-Operation": "DEL"}, b"fourth").digest
+            assert (await shown(live, K3)).headers["KV-Operation"] == "DEL"
+            assert (await shown(live, K2)).data == b"after the return"
+            assert (
+                await mend.missing(live, STREAM, wanted, await alone.held(live, STREAM), floor, done, frozenset()) == []
+            )
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+
+def test_a_record_another_write_came_before_is_not_overwritten_and_a_lost_one_is_named(tmp_path: Path) -> None:
+    async def scene(copy_url: str, live_url: str) -> None:
+        copy = await written(copy_url, (K1, b"first", None), (K2, b"second", None))
+        live = await written(live_url, (K1, b"raced", None))
+        try:
+            wanted, floor = {K1: (1, "new"), K2: (2, "new")}, mend.Floor(0)
+            done = await mend.write_back(live, {"new": copy}, STREAM, {K1: (1, "new", 0)})
+
+            assert done.raced == [K1] and done.written == {}
+            assert (await shown(live, K1)).data == b"raced"
+            now = await alone.held(live, STREAM)
+            assert await mend.missing(live, STREAM, wanted, now, floor, done, frozenset()) == [K2]
+            assert await mend.missing(live, STREAM, wanted, now, floor, done, frozenset({K2})) == []
+            assert await mend.last(live, STREAM, K3) is None
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+
+def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
+    kept, anew = mend.Floor(10), mend.Floor(0, 25)
+
+    assert [kept.newer(sequence) for sequence in (10, 11)] == [False, True]
+    assert [anew.newer(sequence) for sequence in (0, 25, 26)] == [False, False, True]
+    live = alone.Held(21, 26, {K1: 22, K2: 26})
+    assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
+
+
+def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missing() -> None:
+    wanted, floor = {K1: (5, "a"), K2: (6, "a")}, mend.Floor(4)
+    done = mend.Mended({K1: ("digest", 11), K2: ("digest", 12)}, [], {K1})
+    now = alone.Held(1, 12, {})
+
+    lost = asyncio.run(mend.missing(cast(Client, None), STREAM, wanted, now, floor, done, frozenset()))
+
+    assert lost == [K2]
+
+
+def test_a_record_whose_lifetime_ended_in_its_copy_before_it_was_read_is_neither_written_nor_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = ["{'code': 404, 'err_code': 10037, 'description': 'no message found'}", "TimeoutError"]
+
+    async def at(client: None, stream: str, sequence: int) -> mend.Record:
+        raise mend.Refused(f"STREAM.MSG.GET.{stream}: {said[0]}")
+
+    monkeypatch.setattr(mend, "at", at)
+    nobody, lack = cast(Client, None), {K1: (5, "a", 0)}
+
+    done = asyncio.run(mend.write_back(nobody, {"a": nobody}, STREAM, lack))
+
+    assert done.ended == {K1} and done.written == {}
+    now, floor = alone.Held(1, 9, {}), mend.Floor(4)
+    assert asyncio.run(mend.missing(nobody, STREAM, {K1: (5, "a")}, now, floor, done, frozenset())) == []
+    said.reverse()
+    with pytest.raises(mend.Refused, match="TimeoutError"):
+        asyncio.run(mend.write_back(nobody, {"a": nobody}, STREAM, lack))

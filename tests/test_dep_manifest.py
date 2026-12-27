@@ -304,6 +304,32 @@ def test_a_helper_that_appears_reruns_the_modules_that_asked_for_it_alone() -> N
     assert planned["tests"] == ["tests/test_b.py::test_it", "tests/test_c.py::test_it"]
 
 
+@pytest.mark.feature("missing-document-reruns-its-askers")
+def test_a_document_that_appears_reruns_the_tests_that_looked_for_it_alone() -> None:
+    def test(*kinds: str) -> dict[str, Any]:
+        reasons = {"reasons": [[kind, "hooks/a.py", False] for kind in kinds]} if kinds else {}
+        return {"units": [], "files": [], "escapes": bool(kinds), **reasons}
+
+    tests = {
+        "file": test("importlib", "read.failed:profiles/a/note.json"),
+        "child": test("subprocess.Popen:read.failed:profiles/a/note.json"),
+        "folder": test("read.failed:profiles/a"),
+        "near": test("read.failed:profiles/a/note.json.old", "read.failed:note.json"),
+        "shell": test("subprocess.Popen:sh"),
+        "legacy": {"units": [], "files": [], "escapes": True},
+        "plain": test(),
+    }
+    manifest = {"version": 2, "commit": "c", "units": [], "tests": tests}
+
+    def hit(path: str) -> set[str]:
+        return dep_manifest.invalidated(manifest, [(path, None, None)])[0]
+
+    assert hit("profiles/a/note.json") == {"file", "child", "folder"}
+    assert hit("profiles/a/deep/other.md") == {"folder"}
+    assert hit("profiles/b.md") == hit("profiles") == set()
+    assert hit("scripts/tool.sh") == tests.keys() - {"plain"}
+
+
 @pytest.mark.feature("missing-helper-reruns-its-askers")
 def test_the_manifest_holds_the_missing_helpers_each_test_module_asked_for(tmp_path: Path) -> None:
     def built(*asked: list[str] | None) -> dict[str, Any]:
@@ -934,7 +960,7 @@ def test_failed_metadata_keeps_attribution_and_the_original_exception(tmp_path: 
         recorder.metadata(perform, resource)
     assert caught.value is error
     perform.assert_called_once_with(resource)
-    assert recorder.current[0] == {str(resource)}
+    assert recorder.current[0] == {str(resource), f"{tmp_path}/"}
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
@@ -1676,7 +1702,7 @@ def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> No
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    counted = dep_manifest.producers(jobs)
+    counted = dep_manifest.producers(jobs) & set(jobs)
     handed = {name: {key: value for key, value in jobs[name].items() if key not in ("if", "needs")} for name in counted}
     known = "|".join(sorted(counted))
     read = re.compile(rf"\$\{{\{{(?:(?!\}}\}}).)*\bneeds\b(?!\.(?:{known})\.)")
@@ -1693,7 +1719,7 @@ def test_the_live_jobs_that_only_decide_hand_the_test_jobs_nothing_but_the_start
 @pytest.mark.feature("gate-ignores-unexecuted-github-files")
 def test_the_python_the_unit_jobs_run_names_only_the_runner_classes_beside_the_lock_files() -> None:
     jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs)])
+    text = json.dumps([jobs[name] for name in dep_manifest.producers(jobs) if name in jobs])
     named = {f"{name.replace('.', '/')}.py" for name in re.findall(r"-m ((?:scripts|tests)[\w.]*\w)", text)}
     named |= set(re.findall(r"(?<![\w./-])(?:scripts|tests)/[\w/]+\.py", text))
     found: set[str] = set()

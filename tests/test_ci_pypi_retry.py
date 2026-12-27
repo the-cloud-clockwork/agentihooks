@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from tests import mutation_run
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,7 +238,7 @@ def _uv():
 def test_a_real_uv_install_against_an_unreachable_index_retries_then_names_the_outage(tmp_path, index):
     server = None
     if index == "bad-gateway":
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _BadGateway)
+        server = JoinedServer(("127.0.0.1", 0), _BadGateway)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}/simple"
     else:
@@ -351,7 +352,7 @@ def test_a_package_the_cut_attempt_left_half_written_is_whole_after_the_retry(tm
 def _install_steps() -> dict[str, dict[str, Any]]:
     workflows = ROOT / ".github/workflows"
     jobs = yaml.safe_load((workflows / "test.yml").read_text())["jobs"]
-    steps = {name: jobs[name]["steps"] for name in ("unit", "unit-selected", "test-count")}
+    steps = {name: jobs[name]["steps"] for name in ("unit", "test-count")}
     steps["events-smoke"] = yaml.safe_load((workflows / "events-smoke.yml").read_text())["jobs"]["smoke"]["steps"]
     steps["writer-lock"] = yaml.safe_load((workflows / "writer-lock.yml").read_text())["jobs"]["scenario"]["steps"]
     return {
@@ -361,7 +362,7 @@ def _install_steps() -> dict[str, dict[str, Any]]:
 
 
 @pytest.mark.feature("writer-lock-scenario-offline-install")
-@pytest.mark.parametrize("job", ["unit", "unit-selected", "test-count", "events-smoke", "writer-lock"])
+@pytest.mark.parametrize("job", ["unit", "test-count", "events-smoke", "writer-lock"])
 def test_every_unit_dependency_install_runs_uv_through_the_retry(job: str) -> None:
     run = _install_steps()[job]["run"]
     online = [line.strip() for line in run.splitlines() if "uv pip install" in line and "--offline" not in line]
@@ -371,7 +372,7 @@ def test_every_unit_dependency_install_runs_uv_through_the_retry(job: str) -> No
 
 
 @pytest.mark.feature("writer-lock-scenario-offline-install")
-@pytest.mark.parametrize("job", ["unit", "unit-selected", "test-count", "events-smoke", "writer-lock"])
+@pytest.mark.parametrize("job", ["unit", "test-count", "events-smoke", "writer-lock"])
 def test_every_unit_install_tries_the_runner_wheelhouse_offline_before_pypi(job: str) -> None:
     lines = [line.strip() for line in _install_steps()[job]["run"].splitlines()]
     offline = next(i for i, line in enumerate(lines) if "--offline" in line)
@@ -584,7 +585,7 @@ def test_a_real_uv_install_retries_a_transient_index_failure_then_installs_the_p
     _FlakyIndex.wheel, _FlakyIndex.failures = wheel, 2
     venv = tmp_path / "venv"
     subprocess.run([_uv(), "venv", "--python", sys.executable, str(venv)], check=True, capture_output=True, timeout=60)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _FlakyIndex)
+    server = JoinedServer(("127.0.0.1", 0), _FlakyIndex)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         result, sleeps, summary = _run(

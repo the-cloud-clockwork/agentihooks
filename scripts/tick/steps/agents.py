@@ -12,6 +12,7 @@ from typing import Any, cast
 
 from scripts.swarm import agent_reads, operator_grace, seat_heads, waits
 from scripts.swarm.store import SLAVE, AgentRecord, RedisStore
+from scripts.swarm_v2 import stand_in
 from scripts.tick import registry
 from scripts.tick.adapters.calls import LedgerCalls, RuntimeCalls
 from scripts.tick.deadline import Deadline
@@ -247,6 +248,8 @@ def _hive_lost(slug: Any, store: Any, agent: Any, now_ms: Any) -> bool:
     if agent.state == "finished":
         return tick.reports.Reports(store.redis).lost(agent, now_ms, tick.registry.LIVE_MS)
     if not tick.reports.Reports(store.redis).lost(agent, now_ms, tick.registry.QUIET_MS):
+        return False
+    if stand_in.keeps_record(store.redis, slug, agent):
         return False
     beat = tick.idle_state.heartbeat(store.redis, slug, agent.name)
     wait = _holding_wait(store, slug, tick.idle_state.wait(store.redis, slug, agent.name), now_ms)
@@ -551,9 +554,10 @@ def _watch_remote(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     tick.timing.timed(store.refresh, slug, agent.task, agent.name, tick.LEASE_MS)
     if runtime.observe(agent).state == "unknown":
         pending_launch = (
-            (agent.state, agent.runtime_backend, agent.harness, agent.transport) == ("starting", "local", "", "")
+            (agent.state, agent.runtime_backend) == ("starting", "local")
             and agent.hive
             and not (agent.runtime_target or agent.launched_at)
+            and (not (agent.harness or agent.transport) or now_ms - agent.started_at <= tick.STARTUP_GRACE_MS)
         )
         if agent.state == tick.SUSPECT or pending_launch:
             return []

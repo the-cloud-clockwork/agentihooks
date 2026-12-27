@@ -28,6 +28,7 @@ if TYPE_CHECKING:
 
 KEY = "proxied_brain"
 HOME = header(doctrine.HOMES[0])
+HOME_HEADERS = frozenset(map(header, doctrine.HOMES))
 CALLER_PREFIX = header("")
 FILTERS = ("enabled_tools", "disabled_tools")
 ANSWER_SECONDS = 10
@@ -40,7 +41,7 @@ def _names_its_home(shared: Mapping[str, Any]) -> bool:
     """Whether a session behind this entry tells the shared server its home and sees every tool listed for it."""
     return (
         shared.get("type") == "http"
-        and HOME in (shared.get("headers") or {})
+        and not HOME_HEADERS.isdisjoint(shared.get("headers") or {})
         and not any(shared.get(key) for key in FILTERS)
     )
 

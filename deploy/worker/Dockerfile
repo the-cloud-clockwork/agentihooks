@@ -61,6 +61,8 @@ RUN bin/pip install --no-cache-dir --no-deps /wheels/*.whl -r /wheels/tools.txt 
     && ln -s "/opt/venv/$helper" /links/wt.sh \
     && ln -s ../lib/node_modules/npm/bin/npm-cli.js /links/npm \
     && ln -s ../lib/node_modules/npm/bin/npx-cli.js /links/npx
+ARG AGENTIHOOKS_REF=dev
+RUN cd lib/python3.12/site-packages/agentihooks-*.dist-info && echo "$AGENTIHOOKS_REF" > commit
 
 FROM ${WORKER_IMAGE}
 COPY --link=true --from=browser-libs /browser-libs/ /

@@ -86,6 +86,8 @@ from scripts.swarm import (
     hive_release,
     idle,
     instruction_cli,
+    lane_lines,
+    lane_settings,
     launch_check,
     ledger_events,
     ledger_layers,
@@ -108,6 +110,7 @@ from scripts.swarm import (
     prerequisite_wait,
     priming_trace,
     prompt,
+    proof_tick,
     pull_head,
     queue_priority,
     queue_record,
@@ -138,6 +141,7 @@ from scripts.swarm import ledger_client as ledger_client
 from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
+from scripts.swarm.after_save import block_agent
 from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.health import activity, focus_check, report
 from scripts.swarm.health import findings as health
@@ -247,7 +251,7 @@ ADDRESS_KEYS = {LAB_URL: "lab_url"}
 TOP_LEVEL = ("list", "tick", "templates", "rename", "waker", "prober", "waits", "tick-watch", "spoke")
 TRANSPORT_KEYS = {"codex-inbox-transport": "codex_inbox_transport"}
 HIVE_PLACEMENT = "hive-placement"
-OTHER_KEYS = ("autonomy", ledger_layers.ACTIVE)
+OTHER_KEYS = ("autonomy", ledger_layers.ACTIVE, *lane_settings.KEYS)
 PLACEMENT_NODES = "placement-nodes"
 TEXT_KEYS = ("engine", "tick-mode", "watchdog-address", "placement-mode", "master-hives")
 WRAPPER_PREFIX = (
@@ -889,15 +893,12 @@ def cmd_tick(store, args):
 
 def cmd_swarm_tick(store: RedisStore, args: argparse.Namespace) -> None:
     """Tick one swarm on this workstation, refused for a swarm the Anton controller serves."""
-    from scripts.swarm import scheduled_tick
-
-    if scheduled_tick.served(store.config(args.slug)):
-        raise SwarmError(scheduled_tick.SERVED.format(slug=args.slug))
+    proof_tick.admit(store, args.slug)
     for action in run_tick(store, args.slug):
         print(action)
 
 
-def _tick_host(store, started):
+def _tick_host(store: Any, started: float) -> None:
     from scripts import operator_env
     from scripts.swarm_ledger import authority_context
 
@@ -911,6 +912,7 @@ def _tick_host(store, started):
     sys.setswitchinterval(TICK_SWITCH_INTERVAL_S)
     with authority_context.for_tick(store) as slugs:
         _reconcile_services()
+        proof_tick.settle(store, slugs)
         from hooks.context import documentation_session
 
         documentation_session.schedule_retry()
@@ -1209,14 +1211,13 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
         snapshot.recreate(store, args.slug, runtime.live_names())
     from scripts.gates import Who
 
-    name = Who.from_env().name
     ledger = LedgerClient()
 
     def admit(master):
         if ledger.closed(args.slug):
             ledger.reopen(args.slug, master)
 
-    record, transfer = take_master.take(store, args.slug, name, runtime, now_ms(), args.replace, admit)
+    record, transfer = take_master.take(store, args.slug, Who.from_env().name, runtime, now_ms(), args.replace, admit)
     if store.config(args.slug).state in ("stopped", "stopping"):
         store.update(args.slug, state="running")
         timer.ensure(timer.entry_point())
@@ -1227,7 +1228,7 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
         "peer": store.peer(args.slug),
         "transfer": transfer,
     }
-    task = primed(store, args.slug, record.seat, task)
+    task = primed(store, args.slug, record.seat, task) | lane_lines.for_seat(config, MASTER, ledger)
     print(prompt.build_master(args.slug, config.repo, record.name, task, config.autonomy))
     injection_trace.record_rows(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), priming_trace.rows(args.slug, task))
     store.clear_handoff(args.slug, MASTER)
@@ -1302,6 +1303,8 @@ def setting(config: SwarmConfig, key: str) -> Any:
         return run_window.reading(config.window, key)
     if key == ledger_layers.ACTIVE:
         return ledger_layers.reading(LedgerClient(), config.slug)
+    if key in lane_settings.KEYS:
+        return lane_settings.reading(key, config.lane_weights, config.lane_intents)
     if key in LANE_KEYS:
         lane, field = LANE_KEYS[key]
         return config.lanes.get(lane, {}).get(field) or "unset"
@@ -1425,7 +1428,7 @@ def _whole_setting(key: str, value: int) -> int:
     """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
     if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
         raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
-    return value
+    return stand_in.checked_grace(value) if key == "master-move-grace" else value
 
 
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
@@ -1442,6 +1445,10 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             lane, field = LANE_KEYS[key]
             lanes.setdefault(lane, {})[field] = value
             changes["lanes"] = templates.lane_map(templates.parse({"name": "set", "lanes": lanes}))
+            continue
+        if key in lane_settings.KEYS:
+            _master_or_operator(store, args, lane_settings.ONLY_MASTER)
+            changes.update(lane_settings.change(key, value, store.config(args.slug).lane_intents, changes))
             continue
         if key == "autonomy":
             changes["autonomy"] = value
@@ -1469,7 +1476,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
             continue
         if key not in SETTABLE or not (value.isascii() and value.isdigit()):
             raise SwarmError(
-                f"set takes {', '.join(SETTABLE)}=<whole number>, masters=N, master-per=N|hive|off, "
+                f"set takes {', '.join(SETTABLE)}=<whole number>, {lane_settings.FORM}, masters=N, master-per=N|hive|off, "
                 f"{masters.HIVE_KEY}<hive id>=<master seat>, autonomy={'|'.join(AUTONOMY)}, "
                 f"effort-min=E, effort-max=E, claude-model=M, codex-model=M, scaling=auto|manual|quota, load-high=N, load-low=N, memory-per-agent=MB, swap-full-share=N, swap-floor=MB, codex-inbox-transport=legacy|app_server "
                 f"or {', '.join(LANE_KEYS)}=<value>, engine=events, tick-mode=sequential|parallel"
@@ -1496,6 +1503,7 @@ def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
                 "compact_limit": config.compact_limit,
                 "focus_weight": config.focus_weight,
                 "review_share": config.review_share,
+                **lane_settings.report(config.lane_weights, config.lane_intents),
                 "autonomy": config.autonomy,
                 "snapshot_minutes": config.snapshot_minutes,
                 "effort_min": config.effort_min,
@@ -1641,7 +1649,7 @@ def cmd_status(store: Any, args: Any) -> None:
     tasks = doc["tasks"]
     found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
     print(
-        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}"
+        f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  lane weights {lane_settings.shown(config.lane_weights)}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}{lane_settings.intent_text(config.lane_intents)}"
     )
     print(
         "gate modes  "
@@ -2335,13 +2343,16 @@ def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str) 
     print(json.dumps(found))
 
 
-def _workflow_proof(store, slug, agent, ledger, row):
+def _workflow_proof(
+    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, row: dict[str, Any]
+) -> dict[str, Any] | None:
     workspace = row.get("workspace")
     notes = workflow_task.exhausted_notes(workspace)
     if notes is None:
         return workflow_task.proof(workspace)
-    block_agent(store, slug, agent, notes, ledger)
-    print(json.dumps({"task": agent.task, "state": "blocked", "next": "stop now; the swarm closes this session"}))
+    left = block_agent(store, slug, agent, notes, ledger)
+    ended = {"task": agent.task, "state": "blocked", **left}
+    print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
     return None
 
 
@@ -2378,9 +2389,9 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
-    with prerequisite_wait.behind(store, args.slug, agent, "" if args.dev_red else args.note, ledger, row):
-        block_agent(store, args.slug, agent, args.note, ledger, red_run)
-    cause: dict[str, Any] = {"dev_red_run": red_run} if red_run is not None else {}
+    named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
+    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after_save.AfterBlock(named))
+    cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
         cause["held_patch"] = held
@@ -2407,18 +2418,7 @@ def _dev_red_run(store, slug):
     return red_run
 
 
-def block_agent(store, slug, agent, note, ledger, red_run=None):
-    dev_red.hold(store.redis, slug, agent.task, red_run)
-    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)
-    ledger.comment(slug, agent.task, note, by=agent.name)
-    prerequisite_wait.hold(store, slug, agent, note)
-    waits.settle_notices(InboxStore(store.redis), agent, "a block")
-    if red_run is not None:
-        store.refund_held_claim(slug, agent.task, agent.name, store.claim_generation(slug, agent.task))
-    _retire(store, slug, agent, "blocked its task and exited")
-
-
-def cmd_trace_plan(store, args):
+def cmd_trace_plan(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     doc = ledger.state(args.slug)
@@ -2431,12 +2431,11 @@ def cmd_trace_plan(store, args):
         record, block = trace_plan.run(folder, state, ledger, who, mode)
     except ValueError as exc:
         raise SwarmError(str(exc)) from exc
-    if block:
-        block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger)
+    left = block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger) if block else {}
     checked = None
     if record["verdict"] != trace_plan.FAIL:
         checked = intent.plan_check(args.slug, doc, agent.task, record, intent.mode_of(config), now_ms())
-    print(json.dumps({**trace_plan.report(agent.task, record, block), "intent": checked}))
+    print(json.dumps({**trace_plan.report(agent.task, record, block), **left, "intent": checked}))
 
 
 def cmd_wait_inbox(store, args, agent):
@@ -2485,7 +2484,7 @@ def cmd_wait(store: RedisStore, args: argparse.Namespace) -> None:
         if held["kind"] == "checks" and waits.run_wait.RUN_URL.fullmatch(held["target"]):
             waits.run_wait.learn_suite(held)
     at = now_ms()
-    until = at + (args.minutes or waits.CHECKED_MINUTES) * 60_000
+    until = waits.until(held, args.minutes, at)
     idle.declare_wait(store.redis, args.slug, agent.name, until, args.reason, at, on=held)
     waits.settle_notices(InboxStore(store.redis), agent, "a new wait")
     print(
@@ -2791,7 +2790,7 @@ def dispatch(argv: list[str]) -> Any:
     if argv and argv[0] in TOP_LEVEL:
         handler, args = globals()[f"cmd_{argv[0].replace('-', '_')}"], argparse.Namespace()
     else:
-        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, "autonomy"}
+        settings = {*SETTABLE, *LANE_KEYS, *EFFORT_KEYS, *SCALING_KEYS, *lane_settings.KEYS, "autonomy"}
         if len(argv) > 1 and argv[1].partition("=")[0] in settings:
             argv = [argv[0], "set", *argv[1:]]
         elif len(argv) == 3 and argv[2] == "up" and argv[1] != "master":

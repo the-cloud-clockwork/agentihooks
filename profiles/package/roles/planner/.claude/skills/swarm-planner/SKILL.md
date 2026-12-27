@@ -113,6 +113,7 @@ in step 3. Never publish that plan again.
 
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.
 - A task in another phase you need to read first: `agentihooks swarm <slug> wait --on task <id>`.
+- A time, at most a day away: `agentihooks swarm <slug> wait --on time 2026-12-27T08:15Z`.
 - Anything else, at most an hour: `agentihooks swarm <slug> wait 15 --reason "<what>"`.
 
 ## Close with the slice

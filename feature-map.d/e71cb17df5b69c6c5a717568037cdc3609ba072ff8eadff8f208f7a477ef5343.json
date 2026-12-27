@@ -2,7 +2,7 @@
   "id": "landed-branch-leaves-github",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3206",
-  "behaviour": "Once dev holds the patch of every commit of a published branch, the GitHub branch goes with its worktree: when the hourly sweep removes the worktree of an ended owner, and when wt.sh done runs, with or without --pushed. agentihooks gc --landed REPO --branch NAME reports it and removes it with --enforce. A branch stays when it holds other work or a merge commit, when an open pull request uses it as head or base, when another worktree is on it or follows it, when it is dev, main, master, v1, the default branch, a merge queue branch or a plant branch, when it moved after it was judged, and when GitHub does not name the open pull requests. Patches are compared with their whitespace, and one branch that cannot be judged stays without hiding what went.",
+  "behaviour": "Once dev holds the patch of every commit of a published branch, the GitHub branch goes with its worktree: when the hourly sweep removes the worktree of an ended owner, and when wt.sh done runs, with or without --pushed. agentihooks gc --landed REPO --branch NAME reports it and removes it with --enforce. A branch stays when it holds other work or a merge commit, when an open pull request uses it as head or base, when another worktree is on it or follows it, when it is dev, main, master, v1, the default branch, a merge queue branch or a plant branch, when it moved after it was judged, and when GitHub does not name the open pull requests. Patches are compared with their whitespace on every git from 2.34 on, and one branch that cannot be judged stays without hiding what went.",
   "seam": "hooks.lifecycle.landed.drop, hooks.lifecycle.act.apply, scripts.gc_cli.main and wt.sh done",
   "tests": [
     "tests/lifecycle/test_landed.py::test_a_branch_whose_rebased_work_is_on_dev_goes_and_one_with_other_work_stays",
@@ -18,6 +18,8 @@
     "tests/lifecycle/test_landed.py::test_a_branch_that_cannot_be_judged_stays_and_hides_no_removal",
     "tests/lifecycle/test_landed.py::test_a_worktree_whose_branch_cannot_be_read_holds_every_branch",
     "tests/test_worktree_skill.py::TestDoneLandedByPush::test_done_hands_the_published_branch_to_the_landed_check",
-    "tests/lifecycle/test_landed.py::test_the_registered_check_fails_on_a_judgement_that_never_differs"
+    "tests/lifecycle/test_landed.py::test_the_registered_check_fails_on_a_judgement_that_never_differs",
+    "tests/lifecycle/test_landed.py::test_a_git_without_a_verbatim_patch_id_gives_the_same_judgement",
+    "tests/lifecycle/test_landed.py::test_a_binary_file_is_compared_by_its_content"
   ]
 }

@@ -70,7 +70,7 @@ def test_quick_refusal_reads_the_named_document_and_resolves_against_its_folder(
 def test_quick_instructions_cites_this_seats_learned_path(tmp_path: Path) -> None:
     seat = registry.Seat(1, "eng-1", "w1:p2", "claude", "quick-abc-eng-1")
     found = member.Member(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)), seat)
-    text = recycle._quick_instructions(found)
+    text = recycle.quick_instructions(found)
     assert str(paths.learned(tmp_path, "eng-1")) in text
 
 
@@ -202,17 +202,15 @@ def test_the_claim_uses_this_sessions_own_pid_and_session_id(monkeypatch: pytest
     assert seen == [(4242, "sid-1")]
 
 
-def test_relaunch_command_asks_which_for_the_real_binary_and_falls_back_to_the_bare_name(
+def test_relaunch_command_uses_the_hooks_install_instead_of_the_shell_path(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     seat = registry.Seat(1, "eng-1", "w1:p2", "claude", "quick-abc-eng-1")
     found = member.Member(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)), seat)
-    seen: list[str] = []
-    monkeypatch.setattr(handoff_close.shutil, "which", lambda name: seen.append(name) or "/bin/agentihooks")
-    assert handoff_close.relaunch_command(found)[0] == "/bin/agentihooks"
-    assert seen == ["agentihooks"]
-    monkeypatch.setattr(handoff_close.shutil, "which", lambda name: None)
-    assert handoff_close.relaunch_command(found)[0] == "agentihooks"
+    monkeypatch.setattr(handoff_close.sys, "executable", "/hook/bin/python")
+    for other in ("/bin/agentihooks", None):
+        monkeypatch.setattr(handoff_close.shutil, "which", lambda name, other=other: other)
+        assert handoff_close.relaunch_command(found)[0] == "/hook/bin/agentihooks"
 
 
 def test_a_quick_pending_stop_schedules_the_close_then_relaunch_with_its_pane_kept(
@@ -224,6 +222,7 @@ def test_a_quick_pending_stop_schedules_the_close_then_relaunch_with_its_pane_ke
     found = SimpleNamespace(folder=tmp_path, seat=SimpleNamespace(seat="eng-1"))
     monkeypatch.setattr(handoff_close, "quick_pending", lambda environ: found)
     monkeypatch.setattr(handoff_close.shutil, "which", lambda name: "/bin/agentihooks")
+    monkeypatch.setattr(handoff_close.sys, "executable", "/hook/bin/python")
     scheduled: list[tuple[tuple, dict]] = []
     monkeypatch.setattr("hooks._async.fork_and_call", lambda *args, **kwargs: scheduled.append((args, kwargs)))
     assert handoff_close.on_stop({"session_id": "sid-1"}) is True
@@ -231,7 +230,7 @@ def test_a_quick_pending_stop_schedules_the_close_then_relaunch_with_its_pane_ke
     assert args == (
         handoff_close.close_and_relaunch,
         ["/bin/agentihooks", "terminate-agent", "4242", "--type", "any", "--force-shared", "--keep-pane"],
-        ["/bin/agentihooks", "quick", "relaunch", "eng-1", "--folder", str(tmp_path), "--keep-trying"],
+        ["/hook/bin/agentihooks", "quick", "relaunch", "eng-1", "--folder", str(tmp_path), "--keep-trying"],
         tmp_path / "handoff-close-4242-sid-1.claim",
     )
     assert kwargs == {"timeout_sec": 3780, "task_name": "quick-handoff-close"}

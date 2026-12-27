@@ -1,6 +1,7 @@
 import subprocess
 from collections.abc import Callable
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,16 @@ FILES = {
     "data/second.json": "2",
     "data/twin.json": "3",
     "data/unread.txt": "4",
+}
+SCANNING = {
+    "json_glob": "from pathlib import Path\n\nNAMES = sorted(Path('lacking').glob('*.json'))\n",
+    "json_rglob": "from pathlib import Path\n\nNAMES = sorted(Path('absent').rglob('*.json'))\n",
+    "data_rglob": "from pathlib import Path\n\nNAMES = sorted(Path('data').rglob('*.json'))\n",
+    "listdir": "import os\n\nNAMES = os.listdir('lacking')\n",
+    "scandir": "import os\n\nNAMES = list(os.scandir('absent'))\n",
+    "iter_modules": "import pkgutil\n\nNAMES = list(pkgutil.iter_modules(['lacking']))\n",
+    "walk_packages": "import pkgutil\n\nNAMES = list(pkgutil.walk_packages(['absent']))\n",
+    "packaged": "import pkgutil\n\nimport tests.test_twin\n\nNAMES = list(pkgutil.iter_modules(tests.test_twin.__path__))\n",
 }
 
 
@@ -335,8 +346,87 @@ def test_the_facts_keep_to_their_size_and_drop_those_of_other_content_first(
     assert 0 < (tmp_path / FACTS).stat().st_size <= size // 2
 
 
+def scanning(tree: Path) -> None:
+    """Add files whose scans find the same files under other calls and folders the tree lacks."""
+    for name, text in SCANNING.items():
+        (tree / f"scripts/{name}.py").write_text(text)
+    (tree / "far.json").write_text("8")
+    subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
+
+
 @pytest.mark.feature("lab-stats-kept-module-facts")
-@pytest.mark.parametrize("fault", ["", "content", "package", "nothing kept"])
+def test_scans_that_find_the_same_files_are_matched_once(
+    tree: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    scanning(tree)
+    whole = answers(tree, None)
+    found: list[frozenset[str]] = []
+    match = stats_cache.matched
+
+    def noted(scan: stats_cache.Scan, names: frozenset[str], resources: dict[str, set[str]]) -> set[str]:
+        found.append(frozenset(match(scan, names, resources)))
+        return match(scan, names, resources)
+
+    monkeypatch.setattr(stats_cache, "matched", noted)
+    assert answers(tree, tmp_path) == whole
+    assert len(found) == len(set(found)) == 5
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+@pytest.mark.parametrize("packaged", [False, True])
+@pytest.mark.parametrize("folders", [(), ("lacking/",), ("data/",), ("data/", "lacking/", "scripts/")])
+@pytest.mark.parametrize(
+    ("kind", "pattern"),
+    [
+        *((kind, None) for kind in ("iterdir", "listdir", "scandir", "walk", "iter_modules", "walk_packages")),
+        *(
+            (kind, pattern)
+            for kind in ("glob", "rglob")
+            for pattern in (None, "", "*", "*.json", "far.json", "*ar.json", "[!f]ar.json", "o*", "o?d]", "[od", "*[y]")
+        ),
+    ],
+)
+def test_a_scan_finds_the_files_the_stats_cache_matches_for_it(
+    kind: str, pattern: str | None, folders: tuple[str, ...], packaged: bool
+) -> None:
+    resources = resources_of([*FILES, "far.json", "data/bar.json", "scripts/odd]", "scripts/[od"])
+    scan, names = stats_cache.Scan(kind, folders, packaged, pattern), frozenset({"tests.test_twin", "os"})
+    endings = {"": set[str]().union(*resources.values())}
+    found = module_walk.found_by(module_walk.alike(scan, names, resources), resources, endings)
+    assert found == stats_cache.matched(scan, names if packaged else frozenset(), resources)
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+def test_a_file_changed_and_changed_back_added_renamed_or_deleted_is_found_as_a_walk_that_keeps_nothing_does(
+    tree: Path, tmp_path: Path
+) -> None:
+    scanning(tree)
+    first = answers(tree, tmp_path)
+    changed, lacking = tree / "scripts/json_glob.py", tree / "lacking/new.json"
+
+    def add() -> None:
+        lacking.parent.mkdir()
+        lacking.write_text("7")
+
+    steps: list[Callable[[], object]] = [
+        lambda: changed.write_text(FILES["scripts/scan.py"]),
+        lambda: changed.write_text(SCANNING["json_glob"]),
+        add,
+        lambda: lacking.rename(lacking.with_name("other.json")),
+        lambda: (lacking.with_name("other.json")).unlink(),
+    ]
+    seen = [first]
+    for step in steps:
+        step()
+        subprocess.run(["git", "add", "-A"], cwd=tree, check=True)
+        seen.append(answers(tree, tmp_path))
+        assert seen[-1] == answers(tree, None)
+    assert seen[0] == seen[2] == seen[5]
+    assert all(one != other for one, other in pairwise(seen))
+
+
+@pytest.mark.feature("lab-stats-kept-module-facts")
+@pytest.mark.parametrize("fault", ["", "content", "package", "nothing kept", "scans apart"])
 def test_the_registered_check_fails_once_facts_are_used_for_another_file_or_never_kept(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
@@ -352,5 +442,7 @@ def test_the_registered_check_fails_once_facts_are_used_for_another_file_or_neve
         monkeypatch.setattr(module_walk.KeptFacts, "_name", faults[fault])
     if fault == "nothing kept":
         monkeypatch.setattr(module_walk.KeptFacts, "save", lambda kept: None)
+    if fault == "scans apart":
+        monkeypatch.setattr(module_walk, "alike", lambda scan, names, resources: scan)
     assert fresh_proof.CHECKS["lab-kept-facts"] is lab_kept_facts.changed_file_read_again
     assert fresh_proof._observe("lab-kept-facts") is not bool(fault)

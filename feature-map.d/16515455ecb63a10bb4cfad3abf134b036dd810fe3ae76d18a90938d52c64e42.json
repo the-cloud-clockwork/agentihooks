@@ -1,0 +1,15 @@
+{
+  "id": "quiet-records-outlive-roll",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quiet-records-outlive-roll",
+  "behaviour": "The gate log line the tick writes when it raises a quiet flag also goes to the swarm's store and stays there seven days, so a new controller with an empty home still reads it. A store that refuses the line costs only that line, the gate before a tool call never writes there, and swarm quiet-flags prints the kept lines.",
+  "seam": "scripts.gates.quiet quiet_pass, raised and flags_command, the swarm parser",
+  "tests": [
+    "tests/gates/test_quiet_records.py::test_a_new_controller_reads_the_flag_line_the_old_one_wrote",
+    "tests/gates/test_quiet_records.py::test_a_line_is_kept_seven_days_and_no_longer",
+    "tests/gates/test_quiet_records.py::test_a_store_that_refuses_the_line_costs_only_the_line",
+    "tests/gates/test_quiet_records.py::test_the_gate_answers_a_call_without_a_write_to_the_store",
+    "tests/gates/test_quiet_records.py::test_the_command_prints_the_lines_of_the_hours_it_is_given",
+    "tests/swarm/test_quiet_flag_hives.py::test_the_quiet_record_check_fails_once_the_line_stays_in_the_home_of_the_old_controller"
+  ]
+}

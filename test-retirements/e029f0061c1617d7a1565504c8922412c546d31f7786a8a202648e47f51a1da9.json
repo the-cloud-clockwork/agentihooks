@@ -1,0 +1,6 @@
+{
+  "tests/test_native_settings.py::test_connectors_create_the_tables_a_target_lacks": {
+    "reader": "Standards reader",
+    "reason": "The head deletes the reader of old connector entries this test stubs. The reader agreed on condition that a Codex layer with env and deny values shows the same tables created, which test_a_layer_creates_the_tables_a_target_lacks does."
+  }
+}

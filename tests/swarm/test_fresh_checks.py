@@ -660,8 +660,8 @@ def test_the_master_count_check_fails_once_another_lane_counts_or_one_of_the_thr
 def test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice() -> None:
     from scripts.ci_lab import queue, queue_steps
 
-    def in_the_turn(client: Any, body: Any, turn: Any = None) -> queue_steps.Change:
-        return queue_steps.Change(client, body, turn or queue.Lock())
+    def in_the_turn(client: Any, body: Any, turn: Any = None, *rest: Any) -> queue_steps.Change:
+        return queue_steps.Change(client, body, turn or queue.Lock(), *rest)
 
     check = fresh_proof.CHECKS["lab-count-outside-turn"]
     assert check()
@@ -1401,7 +1401,8 @@ def test_the_line_limit_check_fails_once_prepush_lets_every_length_through_or_re
 
 
 @pytest.mark.feature("ops-landing-closes-its-task")
-def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before() -> None:
+@pytest.mark.parametrize("name", ["ops-commit-close", "tune-commit-close"])
+def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is_judged_as_before(name: str) -> None:
     from scripts.swarm import done_gate
 
     def recorded_as_pull(
@@ -1409,7 +1410,7 @@ def test_the_operations_close_check_fails_once_the_commit_or_the_pull_request_is
     ) -> tuple[str, str]:
         return ("", commit) if commit else (pull or task["pr_url"], "")
 
-    check = fresh_proof.CHECKS["ops-commit-close"]
+    check = fresh_proof.CHECKS[name]
     assert check()
     with patch.object(done_gate, "landing", recorded_as_pull):
         assert not check()

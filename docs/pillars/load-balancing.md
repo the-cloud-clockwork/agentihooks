@@ -531,6 +531,13 @@ set, the directive tells it to write its Handoff v2, run
 routes the successor through swarm capacity, so the successor is never placed
 on the closed account. See [Quota policy](#quota-policy).
 
+A quick swarm seat, engineer or master, stays in its seat too. Outside a ledger
+swarm the directive tells it to write its Handoff v2 into its seat's
+`handoff.md`, run `agentihooks quick handoff` and stop. The successor starts in
+the same pane under the same name, and the router places it on an account with
+room. The early warning of a quick Codex seat names the same move. A seat
+started with `--auth default` or `named:` gets neither text.
+
 Troubleshooting:
 
 - A lane agent landed on the account of a live master: check that the account's
@@ -669,7 +676,7 @@ need at least two accounts; with one, the session stops.
 
 | Directive | What the agent does | Enforcement |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat | Injected on every tool call until done |
+| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat; a quick swarm seat runs `agentihooks quick handoff` and stops, keeping its pane and name | Injected on every tool call until done |
 | `QUOTA STOP` | Tells the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` | Injected as an alert on every tool call; no tool is blocked |
 | `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session, outside a pasted block |
 
@@ -684,18 +691,17 @@ printed with that spelling:
 
 ```text
 ATTENTION TO QOUTA USAGE
-5H REMAINING: 96% | resets in 1h59m
 7D REMAINING: 23% | resets Sun 11:00 UTC
 ```
 
 | When | Injected |
 |---|---|
-| User prompt | When a window entered another band since the session was last told |
+| User prompt | When the week entered another band since the session was last told |
 | PreToolUse | On the same change; skipped on a call that already carries a quota policy directive, and on a sub agent's call, so the change is left for its parent |
 
-A band is the space between two levels of quota left: 60, 40, 10 and 5 percent, for the five hour window and the week
-alike. The first reading of a session always tells, and so does the first one after a compaction. Inside one band the
-session hears nothing more, whether the numbers fall or rise. The bands told are kept beside the quota policy records in
+A band is the space between two levels of quota left: 60, 40, 10 and 5 percent of the week. The first
+reading of a session always tells, and so does the first one after a compaction. Inside one band the session hears
+nothing more, whether the numbers fall or rise. The band told is kept beside the quota policy records in
 `~/.agentihooks/quota_policy/<session id>.band`. The handoff and stop directives of the
 [quota policy](#quota-policy) do not depend on the band.
 
@@ -711,8 +717,9 @@ Where the numbers come from, the newest reading of the session's account wins:
    `~/.agentihooks/claude-router-cache.json`.
 
 A reading older than `QUOTA_USAGE_STALE_SEC` is ignored, and with no fresh
-reading no banner is shown. A window the reading does not carry has no line: a
-Claude Max account shows the week alone. A reset time under an
+reading no banner is shown. The banner follows the week alone, like every quota
+decision: a five hour figure in the reading has no line, and a reading without a
+week shows no banner. A reset time under an
 hour prints as `resets in 42m`, under a day as `resets in 1h59m`, later as the
 UTC weekday and time, and as `reset unknown` when the reading has no reset
 time.
@@ -1153,7 +1160,7 @@ on becomes the refresh authority.
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the policy |
 | `AGENTIHOOKS_HANDOFF_MIN_LEFT` | `20` | Routing left % a handoff target needs |
 | `QUOTA_POLICY_ENABLED` | `true` | Turn the quota policy off |
-| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when a quota window enters another band |
+| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the quota usage banner when the week enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
 
 Set them in the shell or in `~/.agentihooks/.env`.

@@ -1,0 +1,13 @@
+{
+  "id": "judge-filter-send-back-reset",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-judge-filter-send-back-reset",
+  "behaviour": "A clean classifier pass resets consecutive judge filter send backs for the same case or evidence item, while refusals in a row still reach the existing limit.",
+  "seam": "hooks.filters.check.check for the judge tool with case and evidence fields, and the installed filter fresh session check judge-filter-send-back-reset",
+  "tests": [
+    "tests/filters/test_judge.py::test_a_clean_judge_pass_resets_consecutive_send_backs",
+    "tests/test_judge_send_backs_check.py::test_the_reset_check_passes_on_the_code_a_session_runs",
+    "tests/test_judge_send_backs_check.py::test_the_reset_check_fails_when_a_clean_pass_keeps_the_count",
+    "tests/test_judge_send_backs_check.py::test_the_reset_check_fails_when_send_backs_have_no_limit"
+  ]
+}

@@ -8,6 +8,9 @@
     "tests/test_dep_manifest.py::test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part",
     "tests/test_dep_manifest.py::test_merged_shard_parts_equal_one_build_over_the_coverage_of_every_shard",
     "tests/test_dep_manifest.py::test_the_merge_command_refuses_parts_that_make_no_whole_record",
-    "tests/test_dep_manifest.py::test_a_shard_that_reused_every_test_still_builds_its_empty_part"
+    "tests/test_dep_manifest.py::test_a_shard_that_reused_every_test_still_builds_its_empty_part",
+    "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_passes_and_prints_nothing",
+    "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_fails_once_a_missing_part_still_makes_a_record",
+    "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_fails_once_the_merge_loses_a_part"
   ]
 }

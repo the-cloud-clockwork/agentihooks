@@ -447,12 +447,12 @@ def test_unit_restores_one_venv_per_interpreter_and_dependency_files() -> None:
 def test_records_name_the_test_environment_when_a_self_hosted_runner_skips_its_restore() -> None:
     workflow = load_yaml(_ROOT / ".github/workflows/test.yml")
     jobs = workflow["jobs"]
-    for name in ("collect", "test-count", "unit", "unit-selected"):
+    for name in ("collect", "test-count", "unit"):
         restore = next(step for step in jobs[name]["steps"] if step.get("id") == "venv")
         assert restore["if"] == "runner.environment != 'self-hosted'"
     environments = [
         value
-        for job in (jobs["collect"], jobs["test-count"], jobs["unit"], jobs["unit-selected"])
+        for job in (jobs["collect"], jobs["test-count"], jobs["unit"])
         for step in job.get("steps", [])
         for name, value in step.get("env", {}).items()
         if name in ("ENVIRONMENT", "TEST_COUNT_ENVIRONMENT")
@@ -513,7 +513,6 @@ def test_main_seeds_the_codex_cache_that_unit_shards_restore():
     assert triggers["push"]["branches"] == ["main"]
     seed = seed_workflow["jobs"]["seed"]
     release = jobs["unit"]["env"]["CODEX_RELEASE"]
-    assert release == jobs["unit-selected"]["env"]["CODEX_RELEASE"]
     assert seed["steps"][0]["run"] == f'echo "CODEX_RELEASE={release}" >> "$GITHUB_ENV"'
     assert seed["with"]["pool"] == "standard"
     restore = next(step for step in seed["steps"] if step.get("id") == "codex")
@@ -633,7 +632,6 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         "test-count",
         "unit",
         "unit-rerun",
-        "unit-selected",
     }
     assert set(callers) == expected | ({"type-gate"} if "type-gate" in jobs else set())
     for name, steps in callers.items():
@@ -642,7 +640,7 @@ def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> Non
         saves = [
             step for step in steps if step.get("uses") == "actions/cache/save@v4" and step["with"]["path"] == "~/venv"
         ]
-        if name in {"unit-selected", "collect", "test-count", "type-gate"}:
+        if name in {"collect", "test-count", "type-gate"}:
             assert saves == []
             continue
         [save] = saves
@@ -815,7 +813,7 @@ def test_mutation_job_installs_chromium_before_mutating():
     assert install["name"] == "Install the browser that page tests drive"
     if "run" in install:
         assert install["run"] == "python -m playwright install --with-deps chromium"
-    assert names.index("Install dependencies") < steps.index(install) < names.index("Mutate changed Python files")
+    assert names.index("Install dependencies") < steps.index(install) < names.index("Mutate dispatched Python files")
 
 
 def test_mutation_browser_setup_is_selected_bounded_and_reports_failure():
@@ -857,14 +855,14 @@ def test_mutation_browser_dependencies_use_the_responsive_mirror():
 
 def test_lint_and_equivalence_browser_installs_have_the_same_timeout():
     lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
-    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    equivalence = _equivalence_steps()
     for steps in (lint, equivalence):
         assert _browser_install(steps)["timeout-minutes"] == 6
 
 
 def test_lint_and_equivalence_browser_setup_uses_the_working_mirror():
     lint = load_yaml(_ROOT / ".github/workflows/test.yml")["jobs"]["lint-actions"]["steps"]
-    equivalence = load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    equivalence = _equivalence_steps()
     for steps in (lint, equivalence):
         setup = _browser_setup_steps(steps)
         mirror = next(step for step in setup if step.get("name") == "Use the Ubuntu archive for browser dependencies")
@@ -908,83 +906,12 @@ def test_equivalence_plants_each_fault_in_a_file_that_exists():
         assert tracked(_ROOT / path.split("/", 1)[1], _ROOT).read_text().count(needle) == 1
 
 
-def test_equivalence_grades_with_the_base_copy():
-    steps = _equivalence_steps()
-    [base] = [step for step in steps if step.get("with", {}).get("path") == "base"]
-    assert base["with"]["ref"] == "${{ steps.comparison-base.outputs.sha }}"
-    [pick] = [step for step in steps if step.get("name") == "Pick the protected grader"]
-    assert pick["run"].startswith("if [[ -f base/tests/swarm_ledger/equivalence.sh ]]; then\n")
-    assert pick["run"].index('"GRADER=$PWD/base"') < pick["run"].index("else") < pick["run"].index('"GRADER=$PWD/head"')
-    assert pick["run"].index("else") < pick["run"].index("::warning::")
-    graded = [step for step in steps if "equivalence.sh" in step.get("run", "") and step is not pick]
-    assert [step["run"] for step in graded] == [
-        f'bash "$GRADER/tests/swarm_ledger/equivalence.sh" {group}' for group in ("plant", "store", "page")
-    ]
-    assert all(steps.index(base) < steps.index(pick) < steps.index(step) for step in graded)
-    assert _browser_install(steps)["uses"] == "./base/.github/actions/browser-cache"
-    for step in steps:
-        run = step.get("run", "")
-        assert "cmp " not in run and "_replay.py" not in run and "head/tests" not in run
-        assert step is pick or "GITHUB_ENV" not in run
-    script = _EQUIVALENCE.read_text()
-    assert 'replays=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)' in script and "head/tests" not in script
-
-
-def test_equivalence_compares_against_the_dev_parent_of_the_tested_merge(tmp_path):
-    steps = _equivalence_steps()
-    assert steps[0]["with"]["fetch-depth"] == 2
-    [selector] = [step for step in steps if step.get("id") == "comparison-base"]
-    head = tmp_path / "head"
-    head.mkdir()
-
-    def git(*args):
-        return subprocess.run(
-            ["git", "-c", "user.name=CI", "-c", "user.email=ci@example.invalid", "-c", "commit.gpgsign=false", *args],
-            cwd=head,
-            check=True,
-            capture_output=True,
-            text=True,
-        ).stdout.strip()
-
-    git("init", "-q", "-b", "dev")
-    git("commit", "-q", "--allow-empty", "-m", "event base")
-    event_base = git("rev-parse", "HEAD")
-    git("switch", "-q", "-c", "pr")
-    git("commit", "-q", "--allow-empty", "-m", "pull request")
-    git("switch", "-q", "dev")
-    git("commit", "-q", "--allow-empty", "-m", "page change merged to dev later")
-    dev = git("rev-parse", "HEAD")
-    git("merge", "-q", "--no-ff", "pr", "-m", "tested merge")
-    output = tmp_path / "output"
-    subprocess.run(
-        ["bash", "-e", "-c", selector["run"]],
-        cwd=tmp_path,
-        env={**os.environ, "GITHUB_OUTPUT": str(output)},
-        check=True,
-    )
-    assert output.read_text() == f"sha={dev}\n"
-    assert dev != event_base
-
-
 def _equivalence_steps() -> list[dict]:
-    return load_yaml(_ROOT / ".github/workflows/equivalence.yml")["jobs"]["ledger-equivalence"]["steps"]
+    return load_yaml(_ROOT / ".github/workflows/release-equivalence.yml")["jobs"]["compare"]["steps"]
 
 
 def _equivalence_group(name: str) -> str:
     return _EQUIVALENCE.read_text().split(f"\n{name}() {{\n", 1)[1].split("\n}\n", 1)[0]
-
-
-def test_equivalence_runs_only_on_ledger_pull_requests_without_a_body_marker():
-    workflow = load_yaml(_ROOT / ".github/workflows/equivalence.yml")
-    job = workflow["jobs"]["ledger-equivalence"]
-    assert "if" not in job
-    assert all("pull_request.body" not in str(step.get("if", "")) for step in job["steps"])
-    [head] = [step for step in job["steps"] if step.get("with", {}).get("path") == "head"]
-    assert "ref" not in head["with"]
-    assert workflow[True]["pull_request"] == {
-        "branches": ["dev"],
-        "paths": ["scripts/swarm_ledger/**", "tests/swarm_ledger/**", ".github/workflows/equivalence.yml"],
-    }
 
 
 def test_mutation_gate_plants_itself_whenever_its_code_changes():
@@ -1726,98 +1653,17 @@ def test_unit_shards_upload_elapsed_time_after_failed_pytest() -> None:
     assert "elapsed.json" in upload["with"]["path"].split()
 
 
-@pytest.mark.parametrize("status", [0, 3])
-def test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_status(tmp_path, status):
-    steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    step = next(item for item in steps if item.get("name") == "Run the selected tests")
-    scripts = tmp_path / "scripts"
-    scripts.mkdir()
-    (scripts / "__init__.py").touch()
-    (scripts / "ci_cpu_quota.py").write_text("print(1)\n")
-    (tmp_path / "pytest.py").write_text(
-        f"def main(args):\n    open('durations.json', 'w').write('{{}}')\n    return {status}\n"
-    )
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
-        cwd=tmp_path,
-        env={**os.environ, "PYTEST_ADDOPTS": "", "FILES": "tests/test_a.py", "GITHUB_JOB": "unit-selected"},
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == status, result.stdout + result.stderr
-    elapsed = json.loads((tmp_path / "elapsed.json").read_text())
-    assert elapsed["job"] == "unit-selected"
-    assert elapsed["seconds"] >= 0
-
-
-def test_selected_legs_upload_elapsed_time_beside_their_durations() -> None:
-    steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    upload = next(step for step in steps if step.get("name") == "Upload selected test records")
-    assert {"durations.json", "elapsed.json"} <= set(upload["with"]["path"].split())
-
-
-def _selected_step(name: str) -> dict:
-    return next(step for step in _workflow()["jobs"]["unit-selected"]["steps"] if step.get("name") == name)
-
-
-def test_selected_legs_size_workers_by_the_container_cpu_quota():
-    run = _selected_step("Run the selected tests")["run"]
-    assert "workers=$(python -m scripts.ci_cpu_quota)" in run
-    assert '-n "$workers"' in run
-    assert "-n auto" not in run
-
-
-def test_selected_legs_check_out_only_the_graded_commit_and_fetch_dev_on_every_leg() -> None:
-    steps = _workflow()["jobs"]["unit-selected"]["steps"]
-    checkouts = [step for step in steps if step.get("uses", "").startswith("actions/checkout")]
-    assert [checkout["with"] for checkout in checkouts] == [
-        {"ref": "${{ github.event.inputs.head || github.sha }}", "fetch-depth": 2}
-    ]
-    fetch = _selected_step("Fetch the protected grader's dev head")
-    assert "if" not in fetch
-    names = [step.get("name") for step in steps]
-    assert (
-        names.index("Wait for the early collection")
-        < names.index(fetch["name"])
-        < names.index("Adopt the reused tests from the protected grader")
-        < names.index("Run the selected tests")
-    )
-
-
-def test_the_grader_fetch_gives_a_shallow_leg_the_dev_head(tmp_path):
-    git = ["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "protocol.file.allow=always"]
-    upstream = tmp_path / "upstream"
-    subprocess.run([*git, "init", "-q", "-b", "dev", str(upstream)], check=True)
-    for message in ("one", "two"):
-        subprocess.run([*git, "-C", str(upstream), "commit", "-q", "--allow-empty", "-m", message], check=True)
-    subprocess.run([*git, "-C", str(upstream), "branch", "head"], check=True)
-    leg = tmp_path / "leg"
-    url = upstream.as_uri()
-    subprocess.run(
-        [*git, "clone", "-q", "--depth=1", "--no-tags", "-b", "head", "--single-branch", url, str(leg)], check=True
-    )
-    run = _selected_step("Fetch the protected grader's dev head")["run"]
-    subprocess.run(["bash", "-e", "-c", run], cwd=leg, check=True, capture_output=True)
-    rev = ["git", "-C", str(leg), "rev-parse"]
-    dev = subprocess.run([*rev, "origin/dev"], check=True, capture_output=True, text=True).stdout
-    assert (
-        dev
-        == subprocess.run(
-            ["git", "-C", str(upstream), "rev-parse", "dev"], check=True, capture_output=True, text=True
-        ).stdout
-    )
-    assert (
-        subprocess.run([*rev, "--is-shallow-repository"], check=True, capture_output=True, text=True).stdout == "true\n"
-    )
-
-
 @pytest.mark.feature("test-legs-reuse-the-installed-message-server")
-def test_only_the_shared_action_downloads_the_nats_server_and_the_selected_legs_always_use_it() -> None:
+def test_only_the_shared_action_downloads_the_nats_server() -> None:
     action = _ROOT / ".github/actions/nats-server/action.yml"
     files = [path for pattern in ("*.yml", "*.yaml") for path in (_ROOT / ".github").rglob(pattern)]
     downloads = [path for path in files if "nats-io/nats-server/releases/download" in path.read_text(encoding="utf-8")]
     assert downloads == [action]
-    install = _selected_step("Install the pinned nats server for the bus backend tests")
+    install = next(
+        step
+        for step in _workflow()["jobs"]["unit"]["steps"]
+        if step.get("name") == "Install the pinned nats server for the bus backend tests"
+    )
     assert install["uses"] == "./.github/actions/nats-server"
     assert "if" not in install and "continue-on-error" not in install
 
@@ -2023,7 +1869,7 @@ def test_tests_mutation_refines_shards_and_merges_split_units() -> None:
     plan = shard["steps"][names.index("Download the measured mutation plan")]
     assert plan["with"]["name"] == "mutation-measured-plan"
     assert plan["with"]["path"] == ".mutation-stats"
-    assert names.index("Download the measured mutation plan") < names.index("Mutate changed Python files")
+    assert names.index("Download the measured mutation plan") < names.index("Mutate dispatched Python files")
     assert merged["needs"] == [
         "mutation-plan",
         "mutation-stats",
@@ -2053,7 +1899,7 @@ def test_tests_mutation_carries_kill_memory_to_the_next_plan() -> None:
     for name, before in (
         ("mutation-stats", "Mutate the only shard in the statistics job"),
         ("mutation-refine", "Refine mutation shards from measured statistics"),
-        ("mutation-shard", "Mutate changed Python files"),
+        ("mutation-shard", "Mutate dispatched Python files"),
         ("mutation", "Merge the shard reports"),
     ):
         names = [step.get("name") for step in jobs[name]["steps"]]
@@ -2130,7 +1976,7 @@ def test_mutation_job_runs_independently_and_keeps_its_evidence():
     checkout = next(step for step in steps if step.get("uses", "").startswith("actions/checkout"))
     assert checkout["with"]["fetch-depth"].endswith("|| 0 }}")
     assert checkout["with"]["ref"] == "${{ github.event.pull_request.head.sha || github.event.inputs.head }}"
-    run = next(step for step in steps if step.get("name") == "Mutate changed Python files")
+    run = next(step for step in steps if step.get("name") == "Mutate dispatched Python files")
     assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
     assert (
         run["run"]
@@ -2168,7 +2014,6 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
         'PYTHONPATH="$grader" python -P -m scripts.ci_mutation.regrade bases . "$BASE" "$BASES"\n'
     )
     order = [
-        "Check out the protected grader",
         "Size mutation shards from stored timings",
         dispatch["name"],
         held["name"],
@@ -2182,7 +2027,7 @@ def test_the_protected_grader_holds_the_planned_mutation_bases() -> None:
     [
         (
             "mutation-shard",
-            "Mutate changed Python files",
+            "Mutate dispatched Python files",
             "Upload complete mutation evidence",
             "needs.mutation-plan.outputs.forwarded != 'true'",
         ),
@@ -2289,15 +2134,14 @@ def test_mutation_shards_come_from_a_plan_sized_on_stored_timings():
             " || needs.mutation-plan.outputs.shards) }}"
         },
     }
-    for name in ("Mutate changed Python files", "Mutate dispatched Python files"):
-        run = next(step for step in mutation["steps"] if step.get("name") == name)
-        assert run["env"]["SHARD"] == "${{ matrix.shard }}"
-        assert run["env"]["SHARDS"] == "${{ strategy.job-total }}"
-        assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
-        assert run["run"] == (
-            'python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS"'
-            " --stats .mutation-stats"
-        )
+    run = next(step for step in mutation["steps"] if step.get("name") == "Mutate dispatched Python files")
+    assert run["env"]["SHARD"] == "${{ matrix.shard }}"
+    assert run["env"]["SHARDS"] == "${{ strategy.job-total }}"
+    assert run["env"]["BASES"] == "${{ needs.mutation-plan.outputs.bases }}"
+    assert run["run"] == (
+        'python -m scripts.ci_mutation --bases "$BASES" --budget 1080 --shard "$SHARD" --shards "$SHARDS"'
+        " --stats .mutation-stats"
+    )
 
 
 def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
@@ -2387,7 +2231,7 @@ def test_mutation_shards_reuse_stats_collected_once_in_planned_parts() -> None:
     assert evidence["uses"] == "./.workflow-revision/.github/actions/retry-upload"
     names = [step.get("name") for step in mutation["steps"]]
     download = mutation["steps"][names.index("Download the shared mutation stats")]
-    assert names.index("Download the shared mutation stats") < names.index("Mutate changed Python files")
+    assert names.index("Download the shared mutation stats") < names.index("Mutate dispatched Python files")
     assert download["uses"] == "./.workflow-revision/.github/actions/pattern-download"
     assert download["with"] == {"pattern": "mutation-stats-*", "path": ".mutation-stats"}
 
@@ -2524,7 +2368,7 @@ def test_every_pull_request_stats_part_restores_one_merged_cache_saved_once_afte
         capped["name"],
         merged["name"],
         "Install dependencies",
-        "Mutate changed Python files",
+        "Mutate dispatched Python files",
     ]
     assert [mutation_names.index(name) for name in order] == sorted(mutation_names.index(name) for name in order)
 
@@ -2593,9 +2437,7 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
     plan, stats, mutation = jobs["mutation-plan"], jobs["mutation-stats"], jobs["mutation-shard"]
     assert "reused" not in plan["outputs"]
     names = [step.get("name") for step in plan["steps"]]
-    grader = plan["steps"][names.index("Check out the protected grader")]
-    assert grader["if"] == "github.event_name == 'pull_request'"
-    assert grader["env"] == {"GRADER": "${{ github.event.pull_request.base.sha }}"}
+    grader = plan["steps"][names.index("Check out the protected mutation grader")]
     assert 'git worktree add --detach "$RUNNER_TEMP/grader" FETCH_HEAD' in grader["run"]
     assert not [step for step in plan["steps"] if "ci_mutation.reuse" in step.get("run", "")]
     assert "reuse" not in [step.get("id") for step in plan["steps"]]
@@ -2662,7 +2504,6 @@ def test_pull_request_mutation_plans_its_own_head_with_no_reuse_verdict() -> Non
             for step in steps
         )
     steps = {step.get("name"): step for step in mutation["steps"]}
-    assert steps["Mutate changed Python files"]["if"] == f"github.event_name == 'pull_request' && {skipped}"
     assert steps["Mutate dispatched Python files"]["if"] == f"github.event_name == 'workflow_dispatch' && {skipped}"
     assert "Download the reused preflight report" not in steps
     assert steps["Upload complete mutation evidence"]["if"] == f"always() && {skipped}"

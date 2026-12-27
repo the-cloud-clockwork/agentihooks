@@ -18,7 +18,7 @@ from scripts.inbox.store import CLOSED, InboxStore, Item, redelivery_ms
 from scripts.swarm import capabilities, idle, outage
 from scripts.swarm.delivery import READY, post
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_alerts, ledger_comments
+from scripts.swarm_ledger import ledger_alerts, ledger_comments, ledger_kinds
 
 MAX_WAKES = 3
 WINDOW_ENV = "AGENTIHOOKS_INBOX_RETRY_WINDOW_S"
@@ -34,8 +34,8 @@ WAKE_TEXT = (
 NUDGE = (
     "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
     "with agentihooks swarm {slug} wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm {slug} done "
-    "and the proof your task's kind needs (--commit <url> of its commit on dev for "
-    "code, or --pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
+    "and the proof your task's kind needs (--pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
+    f"{ledger_kinds.ON_DEV} "
     "Answer with those commands or agentihooks msg reply, never as text in this terminal."
 )
 WOKEN, TO_MASTER, TO_OPERATOR = "woken", "escalated_master", "escalated_operator"
@@ -192,6 +192,7 @@ def _wake_world(
             statuses[agent.name] = _pane_state(inbox.redis, slug, herdr, agent, now_ms, quiet)
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
+        step = None if step in (TO_MASTER, TO_OPERATOR) and _departed(inbox, receiver, held, names) else step
         if step == WOKEN and _still_held(inbox, held):
             actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, tried), now_ms)
         elif (
@@ -352,6 +353,17 @@ def _receiver(inbox, address):
 
 def _still_held(inbox, held):
     return held is None or inbox.seats.occupant(held[0]).generation == held[1]
+
+
+def _departed(inbox: InboxStore, receiver: str, held: tuple[str, int] | None, names: set[str]) -> bool:
+    if not _still_held(inbox, held):
+        return True
+    seat = inbox.seats.known_seat(receiver)
+    if seat:
+        return (
+            receiver not in names or inbox.seats.occupant(seat).occupant != receiver or inbox.seats.left(receiver, seat)
+        )
+    return bool(inbox.seats.exit_of(receiver))
 
 
 def _seat_clock(inbox, receiver, held, names, config):

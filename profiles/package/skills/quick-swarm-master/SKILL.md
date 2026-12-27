@@ -124,7 +124,8 @@ v2 into the seat's handoff file, record any lesson, tick finished stages, then
 run `agentihooks quick handoff`. It first checks that the successor can start.
 When it cannot, it names the reason, accepts nothing and this session stays
 open. Otherwise it ends this session at its next stop with its pane kept, and
-the successor opens in the same pane from the handoff.
+the successor opens in the same pane from the handoff. A seat whose account
+runs low is told by `QUOTA HANDOFF REQUIRED` to do the same.
 
 While the operator talks to you the handoff is accepted and held: you stay for
 300 seconds after his last typed message and until your answer to it is
@@ -139,9 +140,15 @@ the command that starts the seat again and the way back to its last session.
 The start is tried again after 1, 2, 4 and 8 minutes, then by each hourly
 quick tick round.
 
+To give a running seat a new session name, your own too: `agentihooks quick
+relaunch <seat> --name <name>`. It ends and starts the seat like a forced
+relaunch, so have the seat write its handoff first. Every later start keeps
+the name.
+
 Of an engineer's seat: `agentihooks quick relaunch <seat> --folder <folder>
 --force`. It ends the engineer's live but unusable agent with its pane kept,
-then starts its successor the same way `quick up` did.
+then starts its successor the same way `quick up` did. Only a session in the
+seat's own pane is ended; one of the same name in another pane lives on.
 
 Of the master's seat, the same command works, also when its session died
 without a handoff: `agentihooks quick relaunch master --folder <folder>

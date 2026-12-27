@@ -2,7 +2,8 @@
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from bisect import bisect_right
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from functools import partial
 from itertools import batched
@@ -11,9 +12,12 @@ from typing import Any
 
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
+from scripts.ci_lab.joined_writes import Joined
+from scripts.ci_lab.lease_order import Turns
 from scripts.ci_lab.outcomes import LOST
-from scripts.ci_lab.pass_times import step
-from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
+from scripts.ci_lab.pass_times import part, step
+from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, PULL_REQUEST, RANKS, Change
+from scripts.ci_lab.turn_times import Holds
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -28,6 +32,7 @@ __all__ = [
     "RETENTION_MS",
     "UNRANKED",
     "Job",
+    "Places",
     "Queue",
     "Requirement",
 ]
@@ -37,6 +42,7 @@ UNRANKED = RANKS
 PAGE = 64
 BATCH = 500
 STEP = 400
+CHECKED = 200
 RETENTION_MS = 6 * 60 * 60 * 1000
 TAKEN_S = 60.0
 
@@ -76,6 +82,7 @@ class Job:
     graded_commit: str = ""
     lease_history: tuple[dict[str, int | str], ...] = ()
     crash: str = ""
+    lag: int = 0
 
     def reaped(self, state: str) -> list[str]:
         """Return the lines that name this job's reap and, when its worker recorded one, its crash reason."""
@@ -83,7 +90,12 @@ class Job:
         return [f"reaped {self.id} {state}", *crash]
 
 
-PULL_REQUEST = 1
+@dataclass(frozen=True)
+class Places:
+    """The jobs that were pending at one read, and those among the ones looked at then that have no record."""
+
+    pending: frozenset[str]
+    gone: frozenset[str]
 
 
 def _lag(unit: Unit, rank: int, gate: bool) -> int:
@@ -109,6 +121,13 @@ def _job(job: str) -> str:
 
 def _head(head: str, state: str) -> str:
     return _key("head", head, state)
+
+
+def _parts(heads: Set[str]) -> list[tuple[str, str]]:
+    """The reads ahead of jobs of these heads: the waiting order, and the head's waiting set when there is one head. A
+    read names every job of its pipeline, so with more heads it would ask each set for the jobs of the others."""
+    waiting = [("smismember", _head(head, "pending")) for head in heads]
+    return [("zmscore", _key("pending")), *(waiting if len(heads) == 1 else ())]
 
 
 def _decode(job: str, record: Mapping[str, str]) -> Job | None:
@@ -141,6 +160,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         graded_commit=record.get("graded_commit", ""),
         lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
         crash=record.get("crash", ""),
+        lag=int(record.get("lag", 0)),
     )
 
 
@@ -154,21 +174,25 @@ class Queue:
     def __init__(self, client: Any) -> None:
         self.client = client
         self.turn, self.offering = Lock(), Lock()
+        self.joined = Joined(Holds(lambda: client.exists(_key("seq"))))
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
-        self._enqueue = Change(client, queue_steps.enqueue, self.turn)
-        self._drop = Change(client, queue_steps.drop, self.turn)
-        self._retire = Change(client, queue_steps.retire, self.turn)
-        self._claim = Change(client, queue_steps.claim, self.turn)
-        self._extend = Change(client, queue_steps.extend, self.turn)
-        self._crash = Change(client, queue_steps.crash, self.turn)
-        self._finish = Change(client, queue_steps.finish, self.turn)
-        self._reap = Change(client, queue_steps.reap, self.turn)
-        self._retry = Change(client, queue_steps.retry, self.turn)
+        self._checked = ""
+        self.turns = Turns()
+        self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.joined)
+        self._drop = Change(client, queue_steps.drop, self.turn, self.joined)
+        self._retire = Change(client, queue_steps.retire, self.turn, self.joined)
+        self._claim = Change(client, queue_steps.claim, self.turn, self.joined)
+        self._extend = Change(client, queue_steps.extend, self.turn, self.joined)
+        self._crash = Change(client, queue_steps.crash, self.turn, self.joined)
+        self._finish = Change(client, queue_steps.finish, self.turn, self.joined)
+        self._reap = Change(client, queue_steps.reap, self.turn, self.joined)
+        self._retry = Change(client, queue_steps.retry, self.turn, self.joined)
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
-        self._demote = Change(client, queue_steps.demote, self.turn)
+        self._demote = Change(client, queue_steps.demote, self.turn, self.joined)
+        self._defer = Change(client, queue_steps.defer, self.turn, self.joined)
 
     def enqueue(
         self,
@@ -183,7 +207,7 @@ class Queue:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
         enqueue; a job with no rank sorts after every ranked one, as every job enqueued before ranks existed does. A
-        known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
+        known job still pending in a class that leases later moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed, unable to run or missing its manifest, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
         it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. In the pull
@@ -221,7 +245,7 @@ class Queue:
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             self._enqueue(keys=keys, args=[job, head, rank, lag, *fields], client=pipe)
 
-        return self._in_steps([*named], one, transaction=False)
+        return self._in_steps("enqueue", [*named], one, transaction=False, ahead=_parts({head}))
 
     def supersede(self, head: str) -> list[str]:
         """Remove the head's pending jobs; its leased jobs run to completion."""
@@ -236,31 +260,46 @@ class Queue:
 
     def _dropped(self, head: str, jobs: Sequence[str]) -> list[str]:
         keys = [_key("pending"), _head(head, "pending")]
-        return self._in_steps(jobs, lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe))
+
+        def one(job: str, pipe: Any) -> None:
+            self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
+
+        return self._in_steps("drop", jobs, one, ahead=_parts({head}))
 
     def retire(self, jobs: Sequence[str]) -> list[str]:
         def one(job: str, pipe: Any) -> None:
             keys = [_job(job), _key("pending"), _head(job.partition(":")[0], "pending")]
             self._retire(keys=keys, args=[job], client=pipe)
 
-        return self._in_steps(sorted(set(jobs)), one)
+        heads = {job.partition(":")[0] for job in jobs}
+        return self._in_steps("retire", sorted(set(jobs)), one, ahead=_parts(heads))
 
     def retain(self, jobs: Sequence[str]) -> None:
-        self._in_steps(jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
+        self._in_steps("retain", jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))
 
     def _in_steps(
-        self, jobs: Sequence[str], stage: Callable[[str, Any], object], transaction: bool = True
+        self,
+        name: str,
+        jobs: Sequence[str],
+        stage: Callable[[str, Any], object],
+        transaction: bool = True,
+        ahead: Sequence[tuple[str, str]] = (),
     ) -> list[str]:
-        """Stage a change of each job, STEP jobs a pipeline; return the jobs whose change answered yes. One
-        transaction may change 1,000 records on NATS, and dropping STEP jobs of a head changes at most 914. Enqueuing
-        them may change more, so it opens none and each job stands for itself."""
+        """Stage a change of each job, STEP calls a pipeline, each holding the turn under the name; return the jobs
+        whose change answered yes. One transaction may change 1,000 records on NATS, and dropping STEP jobs of a head
+        changes at most 914. Enqueuing them may change more, so it opens none and each job stands for itself. ahead
+        lists reads, a command and its key each, sent first with the pipeline's jobs as members: the store then reads
+        the parts of that key together, where each change would ask for its own. A lone job has one part either way."""
         changed: list[str] = []
-        for some in batched(jobs, STEP):
+        for some in batched(jobs, STEP - len(ahead)):
             pipe = self.client.pipeline(transaction=transaction)
+            reads = ahead if len(some) > 1 else ()
+            for command, key in reads:
+                getattr(pipe, command)(key, some)
             for job in some:
                 stage(job, pipe)
-            with self.turn:
-                answers = pipe.execute()
+            with self.joined.holds.taken(self.turn, name), part("queue write"):
+                answers = pipe.execute()[len(reads) :]
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
 
@@ -278,28 +317,44 @@ class Queue:
         pipe = self.client.pipeline(transaction=False)
         for job in jobs:
             self._demote(keys=[_job(job), _key("pending")], args=[job], client=pipe)
-        with self.turn:
+        with self.joined.holds.taken(self.turn, "demote"):
             answers = pipe.execute()
         return [job for job, marked in zip(jobs, answers) if marked]
+
+    def defer(self, wanted: Mapping[str, int]) -> list[str]:
+        """Move every stats and mutant job of the hotfix and pull request classes behind dev and return the jobs moved:
+        into the class wanted names, of a merge group or dev push grade that needs the job too, else into the backfill
+        class. Each keeps its place by enqueue order, and a leased one takes the class into a requeue. They waited from
+        before a scheduler that enqueues them there."""
+        order, read = self._order()
+        self._keep(order, read)
+        known = [read[job][1] for job, _ in order if job in read] + [*filter(None, self.jobs(self.leased()))]
+        ahead = [job.id for job in known if job.rank <= PULL_REQUEST and job.unit.kind in {"stats", "mutant"}]
+
+        def one(job: str, pipe: Any) -> None:
+            later = wanted.get(job, queue_steps.BACKFILL)
+            self._defer(keys=[_job(job), _key("pending")], args=[job, later], client=pipe)
+
+        return self._in_steps("defer", ahead, one, transaction=False)
 
     def pending(self) -> list[str]:
         return list(self.client.zrange(_key("pending"), 0, -1))
 
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
-        """Yield the pending jobs in lease order, each with the call that reads its record. The order is taken once and
-        the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job claimed since
-        is left out."""
+        """Yield the pending jobs in lease order (Turns), each with the call that reads its record. The order is taken
+        once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
+        claimed since is left out."""
         began = time.monotonic()
         order, read = self._order()
-        for page in batched(order, PAGE):
+        for page in batched(self.turns.ordered(order), PAGE):
             self._keep(page, read)
             for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
 
     def pending_slots(self) -> dict[str, int]:
-        """The slots of each pending job whose record still exists, in lease order. They come from the kept jobs, and
-        only a job with a new score is read."""
+        """The slots of each pending job whose record still exists, in the order of their scores. They come from the
+        kept jobs, and only a job with a new score is read."""
         order, read = self._order()
         self._keep(order, read)
         return {job: read[job][1].requirement.slots for job, _ in order if job in read}
@@ -362,6 +417,33 @@ class Queue:
             pipe.hget(_job(job), "state")
         return pipe.execute()
 
+    def places(self) -> Places:
+        """Return where the pending jobs stand now. A record lost while its job stays pending or leased changes neither,
+        so each call also reads the state of the next CHECKED of those jobs by name, all of them when there are no
+        more, and names the ones with no record."""
+        with part("pending names"):
+            pending = frozenset(self.pending())
+        with part("leased names"):
+            names = sorted(pending.union(self.leased()))
+        looked = names[bisect_right(names, self._checked) :][:CHECKED] or names[:CHECKED]
+        self._checked = looked[-1] if looked else ""
+        with part("checked records"):
+            states = self.states(looked) if looked else []
+        return Places(pending, frozenset(job for job, state in zip(looked, states) if state is None))
+
+    def stand(self, waiting: Sequence[str], started: Sequence[str], places: Places) -> bool:
+        """Whether every waiting job is still pending and every started one pending or leased, told from the places its
+        caller read before and the jobs leased now. A job's place changes in the same step as its state, so a job in
+        neither finished, was lost or is gone, or moved since the places were read."""
+        if not waiting and not started:
+            return True
+        if not places.gone.isdisjoint((*waiting, *started)):
+            return False
+        leased = set(self.leased())
+        return all(job in places.pending and job not in leased for job in waiting) and all(
+            job in leased or job in places.pending for job in started
+        )
+
     def held(self, jobs: Mapping[str, str]) -> dict[str, str]:
         """Return the entries whose job still has a record, whatever its state, all read at once."""
         states = self.states([*jobs.values()]) if jobs else []
@@ -400,6 +482,7 @@ class Queue:
         try:
             won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
             if won:
+                self.turns.took(job.rank, job.lag)
                 now = time.monotonic()
                 self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
         finally:
@@ -463,10 +546,14 @@ class Queue:
         worker renews meanwhile stays."""
         return int(self._prune(keys=[_key("offers")], args=[since_ms]))
 
-    def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
+    def reap(
+        self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS, rank: int | None = None
+    ) -> str:
         """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped but behind
         those of a release gate, while attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
-        expiring retention_ms later; empty when it no longer expired."""
+        expiring retention_ms later; empty when it no longer expired. A requeued job whose attempt posted no crash
+        reason, as one killed for memory does not, takes the largest charge of any kind. One given a rank other than its
+        own moves to that class in the same step, with the lag of the class in place of its own."""
         keys = [
             _job(job.id),
             _key("leased"),
@@ -476,11 +563,14 @@ class Queue:
             _head(job.head, "pending"),
             _head(job.head, "done"),
         ]
-        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms]))
+        full = max(resources.MEMORY.values())
+        lag = 0 if rank is None else _lag(job.unit, rank, False)
+        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, full, rank, lag]))
 
-    def retry(self, job: Job) -> bool:
+    def retry(self, job: Job, rank: int | None = None) -> bool:
         """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
         attempt's lease times, worker and outcome appended to its lease history in the same script; False when it is
-        not finished."""
+        not finished. One given a rank other than its own moves to that class, as in reap."""
         keys = [_job(job.id), _key("pending"), _key("seq"), _head(job.head, "done"), _head(job.head, "pending")]
-        return bool(self._retry(keys=keys, args=[job.id]))
+        lag = 0 if rank is None else _lag(job.unit, rank, False)
+        return bool(self._retry(keys=keys, args=[job.id, rank, lag]))

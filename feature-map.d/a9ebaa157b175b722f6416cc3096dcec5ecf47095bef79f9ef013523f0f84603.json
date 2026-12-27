@@ -1,0 +1,11 @@
+{
+  "id": "ledger-gates-line-width",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agentihooks-image-cleanup",
+  "behaviour": "The gates line of the ledger page keeps its released total width at 1920 while each gate name has room for twelve letters, taken from the space between the columns, and every gate name stays whole beside its choices at 390 pixels, the narrowest width the page serves.",
+  "seam": "scripts/swarm_ledger/static/css/ledger.css .sw-gates",
+  "tests": [
+    "tests/swarm_ledger/test_gate_grid.py::test_the_gates_line_keeps_its_released_width_at_1920",
+    "tests/swarm_ledger/test_gate_grid.py::test_every_gate_name_stays_whole_beside_its_choices_at_the_narrowest_width"
+  ]
+}

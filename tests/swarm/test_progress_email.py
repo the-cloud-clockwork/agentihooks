@@ -3,11 +3,13 @@ computer."""
 
 import io
 import json
+import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -16,8 +18,10 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
+from scripts.seat_brief import sources
 from scripts.swarm import progress_email, seat_crons, store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import stand_in
 
 pytestmark = pytest.mark.unit
 
@@ -251,6 +255,203 @@ def test_the_due_time_counts_from_the_last_check_at_or_before_the_send(
     assert (email("due"), email("lock")) == ((0, "no"), (1, "refused"))
     clock.now += 1
     assert (email("due"), email("lock")) == ((0, "yes"), (0, "locked"))
+
+
+@pytest.fixture
+def sit(redis: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[str], None]:
+    """Puts the test in the session of the swarm agent in that seat; an empty seat is an engineer that holds none."""
+    swarm = RedisStore(redis)
+    swarm.create(SwarmConfig(SLUG, "/dev/repo", 2, 1))
+    names: dict[str, str] = {}
+
+    def to(seat: str) -> None:
+        if seat not in names:
+            lane = seat.partition("-")[0] or "eng"
+            names[seat] = swarm.next_name(SLUG, lane)
+            address = f"{seat}@{SLUG}" if seat else ""
+            record = AgentRecord(names[seat], lane, seat or "t1", pane_id="p", seat=address, state="working")
+            swarm.put_agent(SLUG, record)
+        monkeypatch.setenv("AGENTIHOOKS_SWARM", SLUG)
+        monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", names[seat])
+
+    return to
+
+
+def take_over(redis: Any) -> None:
+    second = stand_in.Candidate("master-2@sw", "spare")
+    assert stand_in.open_record(redis, SLUG, 0, second, "root", "root is silent", 1)
+
+
+@pytest.mark.feature("stand-in-status-mail")
+@pytest.mark.parametrize(
+    ("taken_over", "seat", "answered"),
+    [
+        (False, "slave", True),
+        (False, "master", True),
+        (False, "slave-2", False),
+        (False, "master-2", False),
+        (False, "", False),
+        (True, "slave-2", True),
+        (True, "master-2", True),
+        (True, "slave", False),
+        (True, "master", False),
+        (True, "slave-3", False),
+        (True, "", False),
+    ],
+)
+def test_only_the_acting_pair_is_told_to_send(
+    redis: Any,
+    move: Callable[[str], Path],
+    sit: Callable[[str], None],
+    email: Command,
+    taken_over: bool,
+    seat: str,
+    answered: bool,
+) -> None:
+    folder(move("workstation"), stamp(5))
+    if taken_over:
+        take_over(redis)
+    sit(seat)
+    told = ((0, "yes"), (0, "locked"), (0, "locked")) if answered else ((0, "no"), (1, "refused"), (1, "refused"))
+    assert (email("due"), email("lock"), email("renew")) == told
+
+
+@pytest.mark.feature("stand-in-status-mail")
+def test_a_session_outside_a_swarm_is_answered_while_another_master_acts(
+    redis: Any, move: Callable[[str], Path], email: Command
+) -> None:
+    folder(move("workstation"), stamp(5))
+    take_over(redis)
+    assert (email("due"), email("lock"), email("renew")) == ((0, "yes"), (0, "locked"), (0, "locked"))
+
+
+@pytest.mark.feature("stand-in-status-mail")
+def test_a_sender_that_lost_the_duties_during_its_work_does_not_send_and_the_mail_goes_out_once(
+    redis: Any, move: Callable[[str], Path], sit: Callable[[str], None], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    clock.now = at("25T08:00")
+    sit("slave")
+    assert email("lock") == (0, "locked")
+    take_over(redis)
+    assert (email("renew"), email("due"), email("lock")) == ((1, "refused"), (0, "no"), (1, "refused"))
+    sit("slave-2")
+    assert (email("due"), email("lock")) == ((0, "yes"), (1, "refused"))
+    clock.now += 15 * 60
+    assert (email("lock"), email("renew")) == ((0, "locked"), (0, "locked"))
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    assert email("due") == (0, "no")
+    assert stand_in.close_record(redis, SLUG, 1, 2)
+    sit("slave")
+    assert (email("due"), email("lock")) == ((0, "no"), (1, "refused"))
+    clock.now += 4 * 3600
+    assert (email("due"), email("lock")) == ((0, "yes"), (0, "locked"))
+
+
+@pytest.mark.feature("stand-in-status-mail")
+def test_a_mail_that_left_as_the_duties_moved_is_recorded_and_not_sent_again(
+    redis: Any, move: Callable[[str], Path], sit: Callable[[str], None], email: Command
+) -> None:
+    folder(move("workstation"), stamp(5))
+    sit("slave")
+    assert (email("lock"), email("renew")) == ((0, "locked"), (0, "locked"))
+    take_over(redis)
+    sit("slave-2")
+    assert email("lock") == (1, "refused")
+    sit("slave")
+    assert email("sent", given={"left": 3, "commits": ["b2"]}) == (0, "recorded")
+    sit("slave-2")
+    assert (email("due"), email("lock")) == ((0, "no"), (1, "refused"))
+    assert json.loads(email("read")[1])["history"]["reported_commits"] == ["a1", "b2"]
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+@pytest.mark.parametrize("seat", ["slave", "master-2", ""])
+def test_a_sent_email_keeps_the_seat_and_agent_that_sent_it(
+    move: Callable[[str], Path], sit: Callable[[str], None], email: Command, clock: SimpleNamespace, seat: str
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    clock.now = at("25T08:00")
+    sit(seat)
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    history = json.loads(email("read")[1])["history"]
+    address, agent = f"{seat}@{SLUG}" if seat else "", os.environ["AGENTIHOOKS_AGENT_NAME"]
+    assert history["sender"] == {"seat": address, "agent": agent, "at": history["last_sent"]}
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_session_outside_a_swarm_is_kept_by_its_name_alone(
+    redis: Any, move: Callable[[str], Path], email: Command
+) -> None:
+    folder(move("workstation"), stamp(5))
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    record = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert record is not None
+    sender = progress_email.sent_by(record)
+    assert sender is not None and (sender["seat"], sender["agent"]) == ("", "slave-on-workstation")
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_sender_known_by_an_older_name_is_kept_by_its_current_one(
+    redis: Any,
+    move: Callable[[str], Path],
+    sit: Callable[[str], None],
+    email: Command,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder(move("workstation"), stamp(5))
+    sit("master")
+    current = os.environ["AGENTIHOOKS_AGENT_NAME"]
+    cast(Any, RedisStore(redis)).names.alias("sw-master-1", current)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-master-1")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    sender = json.loads(email("read")[1])["history"]["sender"]
+    assert (sender["seat"], sender["agent"]) == (FRONT, current)
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_mail_that_left_is_recorded_without_a_name_while_the_agents_cannot_be_read(
+    move: Callable[[str], Path], sit: Callable[[str], None], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder(move("workstation"), stamp(5))
+    sit("slave")
+    with monkeypatch.context() as broken:
+        broken.setattr(sources.RedisSeat, "agent", Mock(side_effect=ConnectionError("no answer")))
+        assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    assert json.loads(email("read")[1])["history"]["sender"] is None
+    assert email("due") == (0, "no")
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_record_without_the_name_or_with_that_of_an_earlier_send_names_nobody(
+    redis: Any, move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    old = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert old is not None and progress_email.sent_by(old) is None
+    assert progress_email.sent_at(old) == at("25T00:00")
+    clock.now = at("25T08:00")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    kept = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert kept is not None and progress_email.sent_by(kept) is not None
+    kept["history"]["last_sent"] = "2026-12-25T12:00:00Z"
+    assert progress_email.sent_by(kept) is None
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_the_name_of_the_sender_does_not_move_the_next_email(
+    redis: Any, move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    clock.now = at("25T08:14")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    record = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert record is not None and record["history"].pop("sender")
+    assert progress_email.due_at(record) == at("25T12:13")
+    clock.now = at("25T12:13") - 1
+    assert email("due") == (0, "no")
+    clock.now += 1
+    assert email("due") == (0, "yes")
 
 
 @pytest.mark.feature("progress-email-state-in-store")

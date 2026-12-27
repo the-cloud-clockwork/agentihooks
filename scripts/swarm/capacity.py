@@ -634,11 +634,11 @@ def autoscaled(
 def ready_work(
     slug: str, store: RedisStore, doc: dict[str, Any]
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
-    from scripts.swarm import dispatcher
+    from scripts.swarm import dispatcher, swarm_lanes
     from scripts.swarm.tick import ready_by_lane
 
     rows = {task["id"]: task for task in doc["tasks"]}
-    dispatched = dispatcher.claim_key(store.config(slug), doc)
+    dispatched = dispatcher.claim_key(store.config(slug), doc, swarm_lanes.held_tasks(store.agents(slug)))
     return rows, ready_by_lane(slug, store, rows, doc, LANES, dispatched)  # pyright: ignore[reportUnknownArgumentType]
 
 

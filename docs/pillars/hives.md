@@ -951,7 +951,7 @@ Set them with `agentihooks hive set <id> key=value ...`, or on the ledger page's
 | `excluded` | comma list of lane roles or profiles, such as `master,frontend,qa` | `master` on `ui=no`, none on `ui=yes` | Work the hive never takes. An empty value excludes nothing. |
 | `master-swarms` | comma list of swarm slugs | none | Swarms whose masters the hive takes although it excludes `master`. Every other swarm still sees masters excluded. |
 | `prefer` | comma list of `role:rank` | none | Rank 1 is chosen first for that role; unranked hives come after ranked ones. |
-| `max-agents` | whole number, 0 or more, or `auto` | `auto` | A cap on the hive's agent ceiling. With no cap the ceiling is computed each tick from the hive's own heartbeat reading: the agents it runs plus the room the workstation host room rule gives its free memory less swap in use and its one minute load. A cap holds the ceiling lower; `0` scales the hive fully down, so the tick places no new agent there; `auto` clears it. Placement admits no hive past the ceiling, and the headroom admission still applies beside it. With no cap and no fresh reading the ceiling reads `unknown`. Masters do not count against it. A stored value is kept. |
+| `max-agents` | whole number, 0 or more, or `auto` | `auto` | A cap on the hive's agent ceiling. With no cap the ceiling is computed each tick from the hive's own heartbeat reading: the agents it runs plus the room the workstation host room rule gives its free memory less swap in use and its one minute load. A hive whose pod reserves CPU it has not spent keeps the places that reservation leaves, as the headroom admission counts them, however loaded its machine is; free memory still binds. A cap holds the ceiling lower; `0` scales the hive fully down, so the tick places no new agent there; `auto` clears it. Placement admits no hive past the ceiling, and the headroom admission still applies beside it. With no cap and no fresh reading the ceiling reads `unknown`. Masters do not count against it. A stored value is kept. |
 | `capabilities` | comma list of names, such as `headed` | none | What the machine offers beyond the defaults. A task with `needs` runs only on a hive that declares every capability it needs. |
 
 Every hive takes every agent type (master, eng, ci, review, plan, dispatch and any profile) unless the agent's lane role
@@ -2068,7 +2068,8 @@ hive look lost.
 All message store calls of one beat share a limit of 12 seconds. When the store goes silent, the beat ends, the hive
 logs `hive presence beat ended` with the reason, and the next beat starts 15 seconds after the last one started, over a
 new connection and for the swarms the hive already knew. A beat is not repeated inside its 15 seconds. A hive whose
-store stays silent past the 45 seconds still counts as lost.
+store stays silent past the 45 seconds loses its claims not yet started to other hives, and past 150 seconds the hub ends
+its running executions as lost.
 
 ### Offer order
 
@@ -2104,6 +2105,20 @@ The offers are sorted by three keys, in this order:
 
 Ties keep the order of the task rows in the ledger export. The rank band decides before the focus position, so an
 `urgent` task inside a later focus goes out ahead of a `normal` task inside an earlier one.
+
+These keys give the whole order while the claimable tasks sit in one numbered swarm lane. With claimable tasks in more
+than one, each swarm lane keeps that order inside itself and the lanes take turns:
+
+- `urgent` tasks go first, whatever their lane. An `urgent` follow up that no operator order, rank pin or backed focus
+  lifts stays last in its own lane.
+- Each next task comes from the lane furthest under its share, by the swarm's `lane-weights`. The count is the live
+  engineer, CI, planner and review agents of the lane plus its tasks already placed in the list.
+- A lane with nothing claimable lends its share to the others by their weights.
+- A lane 1 task that a lane 2 or 3 task waits on counts as work of that lane.
+- A task of a Doctor swarm's fix phase keeps its place.
+
+The weights and the live agents are read on every pass. A waiting offer moves behind an offer of a lane now further
+under its share. A share never stops an agent or withdraws a claim.
 
 The sort applies to every task that passes the claim holds above. While a focus has open work, the tasks outside it are
 held and not offered, with two kinds of exception that are offered beside the focused tasks and go out after them,
@@ -2431,6 +2446,42 @@ record store:
 ran beside it. `rest` names those made after the last mark. The ledger's own requests count too, because the hub runs
 the ledger code in its process. One request can send more than one message to the message servers.
 
+#### Launch step times
+
+Every launch on a hive prints one line in the hive's log, on standard error, when it ends, live or failed:
+
+```text
+hive: launch swarm=<slug> task=<task id> agent=<name> hive=<hive> launched after <n> ms claim=<ms> reserve=<ms> admit=<ms> ... login=<ms> then init-agent=<ms> bind=<ms>
+```
+
+`launched after` counts from the hive's claim on the offer to the start of the launch command, and the marks before
+`then` add up to it. A failed launch says `failed after` with the whole time. A hive that restarted before the hub
+answered counts from its next ask, since the claim's time is kept in the process. Each mark is the milliseconds since
+the mark before it:
+
+| Mark | Time spent on |
+|---|---|
+| `claim`, `reserve` | Claiming the offer on the bus and reserving it for this hive |
+| `unanswered`, `wait` | An admission the hub did not answer in time, then the wait until the spoke's next poll asks again, launches of its hive's other lanes included |
+| `admit` | The hub's admission |
+| `config`, `workspace` | Reading the swarm's settings and writing the task's work folder |
+| `serena`, `mcp` | Making sure the Serena router and the MCP daemon run |
+| `request`, `beat` | What is left of the admitted request, then the hive's heartbeat check |
+| `room` | Measuring the hive's room again |
+| `intent`, `prepare` | Recording the launch on the claim and preparing the execution's events |
+| `profile` | The quota rows and the choice of the profile |
+| `harness`, `prompt`, `model`, `account` | Choosing the harness, writing the prompt, choosing the model and the account |
+| `login` | The epoch and login checks right before the launch command |
+| `init-agent`, `bind` | The launch command itself, then binding the session it started |
+
+A start the controller placed runs in its own process. Its line starts with `boot`, from the ask that claims
+the start to that process, and `read`, the reads of the order. Its `config` includes the epoch check, and `order`, the
+last look at the order, stands in place of the marks of the bus.
+
+The agent record keeps the same total as `claim_to_launch_ms` in its `launch_timings`. A lane launch sends it in the
+launch report the hive already sends, so the timing asks the hub, the store and the ledger nothing more. A session
+reopened by a resume order prints no line.
+
 #### One read and one write for a claim
 
 With the swarm's keys in NATS records an admission asks for all the records a step needs in one request and stores what
@@ -2656,6 +2707,12 @@ At the cap, step 2 is skipped and the claim dead letters, whose `reopen` with `d
 
 A claim left `asked`, or `claimed` for longer than one 10,000 millisecond request wait, is never reopened: the hub
 may hold an admission for it, so the spoke asks `admit` again and launches the admission it receives.
+
+A claim whose `spoke-pending` reservation was never written cannot be recovered this way: the spoke stopped between
+the two writes, or the answer to the claim write was lost. The next hive that takes the offer, the owner included,
+looks for the owner's reservation. When there is none for that offer and the claim is older than one `ack_wait_ms`,
+that hive takes the claim over and logs `ends the claim hive HIVE left on TASK with no reservation`. A claim that
+carries no time counts as old. A `launching` claim is never taken over this way.
 
 #### Late admissions keep their claim
 
@@ -3019,7 +3076,7 @@ semgrep --test --config .semgrep-incidents/hive-saved-account-route-unchecked.ym
 The hub's `hive-loss` reactor keeps an index of every started execution, by hive. A hive counts as lost when both of
 these hold:
 
-- its presence has expired;
+- its last beat is 150 seconds old, which leaves a rolled hive the time its new pod needs to beat;
 - this hub has watched presence for a full 45 seconds with no gap longer than one beat;
 - its swarm's config engine is `events`, and this hub has seen it on `events` for a full 45 seconds.
 
@@ -3032,9 +3089,9 @@ The hub then publishes `execution.exited` with reason `hive-lost` for each of th
 running. The `lifecycle` reactor releases each one and reopens its task, which raises the claim generation, so another
 hive can pull the next offer.
 
-A spoke also ignores a claim or launch held by a hive that is no longer present. Every five minutes, the `reconciler`
-reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends any execution
-that a hive reports gone. An execution on a lost hive ends with reason `lost`.
+A spoke also ignores a claim or launch held by a hive whose presence expired, 45 seconds after its last beat. Every
+five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
+any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`.
 
 #### A hive of two pods
 
@@ -3044,11 +3101,12 @@ apart. A pod goes by its host name. With the switch on:
 - every ask, launch acknowledgement and `execution.started` of a hive names its pod, and the agent record keeps it;
 - a pod beats its own presence key beside the hive's, and the hive's names the pod that beat last. When a pod's key
   has expired and stayed so for one beat while another pod keeps the hive beating, the hub ends only that pod's
-  executions, about 60 seconds after its last beat. A hive with no beat at all is lost after 45 seconds, as before;
+  executions, about 60 seconds after its last beat. A hive with no beat at all is lost as a whole after 150
+  seconds, and no pod of it is ended before;
 - in a hive that wants one pod and has only one other live, a quiet pod was replaced by the one that beats. The hub
   ends its executions without a reason, so it orders a resume for each agent that may have one, and the new pod
   reopens them once the old pod has had no heartbeat for 90 seconds. An agent that handed off is not resumed. A pod of
-  a pair never resumes the agent of the other one. When the new pod first beats more than 45 seconds after the last
+  a pair never resumes the agent of the other one. When the new pod first beats more than 150 seconds after the last
   beat of the old one, the hive was lost and a fresh agent takes the task;
 - the hive record keeps each pod's release, and the hub refuses only the pod that runs an older one than itself;
 - the hive's ten second thread refreshes its pod's heartbeat too, so a launch that holds the beat does not make the
@@ -3091,7 +3149,7 @@ The drill proves the path above on a live swarm by removing a hive without warni
    `agentihooks swarm <slug> status` shows its agents on claimed tasks. Note each task and its claimant.
 2. Kill the hive's pod with no drain or handoff: `kubectl -n <namespace> delete pod <hive pod> --grace-period=0 --force`.
    Record the time.
-3. Within one presence window plus one poll, the hub prints its lost hive line naming every execution of that hive.
+3. Within 150 seconds plus one poll, the hub prints its lost hive line naming every execution of that hive.
    Record the line with its time.
 4. Each named task reopens with a raised claim generation, and another seat claims it from the next offer. Record
    each reopen and reclaim time from the task's ledger history.
@@ -3516,13 +3574,18 @@ Inside the process the hive:
    runtime's detail.
 4. Checks the record and the claim again. When a successor claimed the task during the resume, it closes the new pane
    and answers `failed` with `identity`.
-5. Records the new pane and launch time on the agent record and resets its idle count to zero. A failed write closes
-   the new pane and answers `failed` with `error: <exception type>`.
+5. Records the new pane and launch time on the agent record and resets its idle count to zero. A record that names a
+   process names the one the resume started from then on. When that process cannot be read, the hive ends it and
+   answers `failed` with `ambiguous`. A failed write ends it too and answers `failed` with `error: <exception type>`.
 6. Answers `done`.
 
 The hub checks the ledger task row, its claim generation and the seat before it orders a resume. The hive checks the
 execution record and the task claim before and after the resume. A successor's work is therefore never resumed by
 the old agent: a successor's claim, or a newer launch that replaced the record, makes the hive answer `identity`.
+
+A later retire order therefore ends the process that runs now. When the record still names an earlier process, the
+hive ends the one that runs the agent's own conversation. It answers `done` only once no such process is left, else
+`failed` with `process <number> of <agent> still runs`, and the next pass asks again.
 
 #### Upgrading for the hub resume
 
@@ -4117,23 +4180,25 @@ The wait between beats asks the store nothing: it is at most 14 seconds, and the
 | Store call limit | 5 seconds | A call NATS does not answer fails and the hive reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
 | Reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
 | Tick pacing | `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, default 60 seconds | A controller starts its next pass no sooner than this after the previous one started; a pass runs until it finishes. Each pass checks the master's hive. |
-| `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
+| `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before another master takes the front door's duties or, with none, the tick moves the master. |
 | Controller lease | three times the tick pacing, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
 | Worker execution lease | 240 seconds | A Swarm v2 Pod worker keeps its task through a controller handover; see [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout). |
 | Launch slot reservation | 300 seconds | A begun start not acknowledged by then is recorded as ambiguous. |
 | Launch slot refresh | twice the tick pacing, 120 seconds by default | Each tick keeps the live slot rows a live hive reports; see [Launch slot rows](#launch-slot-rows). |
 
 The master moves when its hive's heartbeat is older than the grace and the runtime does not see the master live,
-so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A hive that
-never beat, or whose record is gone, never moves its master. Set the grace with
-`agentihooks swarm <id> set master-move-grace=SECONDS`.
+so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A front door on
+its home hive is not moved while another master can [take its duties](#when-the-workstation-goes). A hive that never beat, or whose record is gone, never moves its master. Set the grace with
+`agentihooks swarm <id> set master-move-grace=SECONDS`. The least grace is 150 seconds, so that the
+[front door lease](#front-door-lease) outlasts a few beats.
 
 The steps of the move are in [Automatic failover](#automatic-failover).
 
 ## Master failover and master move
 
 The master seat changes hive in two ways: the tick moves it off a hive that went quiet, and the operator
-moves it to a hive he names. In both, the successor starts through hive launch in the same master seat. The
+moves it to a hive he names. A front door whose workstation is gone keeps its seat there while another master is live;
+see [When the workstation goes](#when-the-workstation-goes). In both, the successor starts through hive launch in the same master seat. The
 operator move pins it to the named hive; the automatic move pins it when a live hive qualifies.
 
 ### Automatic failover
@@ -4143,6 +4208,7 @@ Each tick checks the live master record. It moves the master only when all of th
 - The master's hive has beaten at least once and its record still exists.
 - Its last heartbeat is older than `master-move-grace` seconds.
 - The runtime does not see the master's session live.
+- It is a numbered master, or a front door for which no other master can stand in.
 
 A stopped swarm is checked only when an operator message is waiting for its master.
 
@@ -4168,6 +4234,91 @@ agentihooks swarm rig-grade-swarm set master-move-grace=600
 
 A hive that pauses longer than the grace, such as a laptop asleep, loses its master; a shorter grace replaces a
 lost master sooner. The default is 300 seconds.
+
+#### When the workstation goes
+
+The home hive of the front door is the first of the master hive list or, with no list, the hive the front door last ran
+on. When it falls silent and another master is live, no master is ended or launched. The lowest numbered live master on
+another beating hive does the front door's duties from its own seat: the seat crons, the progress email, page chat and
+the answers to the operator's items. The `master move fail over` step (`takeover.settle` in `scripts.swarm_v2`) switches
+them:
+
+1. It waits until the hive is silent past `master-move-grace` and the [front door lease](#front-door-lease) has run out
+   in the store. It waits on while the operator talks to a front door whose hooks still report. When no other master is
+   live yet but a numbered one is starting on another hive, it waits for that one until its start deadline.
+2. It opens the stand in record. At that one write the right to act changes sides. It writes no fence, no recovery
+   handoff and no pending move, and the tick keeps the records of the old front door and its slave however long the
+   silence lasts, so a session that was only cut off goes on as it is.
+3. It moves the open items of `master@<id>` and `slave@<id>` to the acting master and its slave, and sends the acting
+   master one item that names its duties. It writes to the operator only in answer to him.
+
+When the hive of the acting master is silent past the grace too, the next live master takes over with the same mail.
+With none left the record closes, the mail goes back to the front door seats, the old front door is fenced and the
+[automatic failover](#automatic-failover) starts a new one. That failover also runs at once when no other master is live
+as the workstation goes, or when the front door was not on its home hive. A smaller swarm never retires the acting seat.
+
+`agentihooks swarm <id> acting` names the acting seat, and [While another master stands in](#while-another-master-stands-in)
+says how the duties go back.
+
+A drain or a stop of the whole home hive sends the front door no order to hand off while another master can take over;
+the switch comes once the hive falls silent. A stop still stores a recovery handoff, for a front door that starts again
+inside the grace. `agentihooks hive remove` and the stop of one pod of a hive with two still order it to hand off.
+
+#### Front door lease
+
+A workstation that is cut off keeps running, so its front door master has to stop before another master takes over.
+The hive that runs `master@<id>` therefore renews a lease at each beat, every ten seconds:
+
+- It reads its machine's boot clock, writes the lease to the store, and once the store confirmed it, writes
+  `~/.agentihooks/swarm/<id>/front-door-lease.json` with the epoch of the stand in record, the acting seat and that
+  clock reading.
+- The lease lasts the grace less 60 seconds, 240 seconds at the defaults. The store drops its copy after the same time.
+- While another seat acts, the lease is not renewed and the file names that seat.
+
+The `front-lease` gate reads that file before each tool call of the front door master and its slave, and needs no
+store. When the lease has run out, when the machine started again since the last beat, or when another seat acts, it
+judges these calls as refused:
+
+| Call | What it stops |
+|---|---|
+| a tool whose name ends in `send_email` | any mail to the operator |
+| `agentihooks progress-email due`, `lock`, `renew` | the status mail |
+| `agentihooks duty-state claim` | a new round of a master's duty |
+| `agentihooks ledger` or `api` with `say`, `question`, `priority` | page chat and lines to the operator |
+
+`agentihooks progress-email sent` stays open, so a mail that already left is always recorded. An answer to an inbox item
+stays open too. With no file, on a hive of an older release, the stand in record in the store decides.
+
+The gate refuses each such call and writes it to the swarm's gate log. Its mode is the default in the code, not a swarm
+setting, because a setting lives in the store. Text the operator types is never blocked; one line beside it tells the
+master that it does not act now. The next beat lifts all of it with no step by anyone.
+
+#### While another master stands in
+
+`agentihooks swarm SLUG acting` names the seat that acts as front door. While a stand in record is open, a front door
+master starts only on the home hive the record names, and only while that hive beats. The home hive then replaces the
+master hive list for the front door, and the other master seats keep the list. While the home hive is silent:
+
+- The tick, the night watch, critical mode, the master fallback, the tick watch repair, `master revive`, a restore and
+  a forced start launch no front door and raise no alert for its seat while the stand in is live. Each says why in one
+  line.
+- `master up` and `take-master` are refused on every host.
+- `master up --replace` ends the stand in and starts a front door where it runs, when the operator types it in a
+  terminal and the master hive list allows that host. The forced runner of critical mode uses the same command and is
+  refused.
+
+The tick step `front door give back` (`stand_in.give_back`), right after `recover master`, gives the duties back. It
+starts once the home hive beats, its front door beat came twice since the record opened, and the front door master there
+is live with its own hooks reporting. The store keeps that sign of life for one day, so for a session launched before
+that and idle since, the report of the home hive that it runs counts instead. A session that was only cut off goes on
+as it is. One that died with its machine ends with the recovery handoff, the normal launch starts the next one on the
+home hive, and the stand in acts until that one reports.
+
+The step marks the duties as returning, moves the open items back, and closes the record in one write, at which the
+crons, the progress email, page chat and the answers to the operator change sides. The former stand in and the front door
+get one note each, the operator none. The return waits while the operator talks to the acting master and while a progress
+email is in flight. A pass that was cut is finished by the next one. When the home hive goes silent before the close, the
+stand in acts on and its mail moves back to it.
 
 #### Master move code preload
 
@@ -4240,7 +4391,7 @@ hive the master already runs on.
 - **The master's hive is down and the master did not move.** Check the hive's heartbeat with
   `agentihooks hive list`. A hive that never beat, or whose record was removed, never moves its master, and the move
   waits the full grace plus up to one tick. While the runtime still reports the master's session live, the tick
-  leaves it alone.
+  leaves it alone. A front door does not move while `agentihooks swarm <id> acting` names another master.
 - **The move happened one pass later than expected.** A pass that abandoned `master move fail over` dropped the
   move, and the next pass made it. Read the step's abandoned count with
   `agentihooks swarm rig-grade-swarm tick-report --passes 10`; see [Master move code preload](#master-move-code-preload).
@@ -4302,7 +4453,7 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 |---|---|
 | `profile_decision.host_overlays` | The overlays the hive can render for the start's profile: every overlay the profile chain declares that resolves on the hive, then the worn overlays of the launch, without duplicates. |
 | `launched_at` | The session start time the hive recorded, in milliseconds. |
-| `launch_timings` | The launch timings the hive recorded for the session. |
+| `launch_timings` | The launch timings the hive recorded for the session, with the total of its [launch step times](#launch-step-times). |
 | `overlays` | The worn overlays of the launch. |
 
 The controller stores these fields on the execution record when it collects the acknowledgement, and the agent
@@ -5740,6 +5891,13 @@ line of `deploy/worker/start.sh` names only `PATH`, `NPM_CONFIG_PREFIX` and `AGE
 `hive-container.env` does not carry it. Adding it to either would stop the updates. The fresh session check
 `hive-image-claude-names-opus` fails while the shipped claude does not hold the name `claude-opus-5-6`.
 
+**Commit of the image.** The build writes the full commit it was built from, the build argument `AGENTIHOOKS_REF`, to
+the file `commit` in the `agentihooks-*.dist-info` folder of `/opt/venv`. A session start on a hive has no checkout
+beside its installed package, so it reads that file to know which landed fixes it runs, takes the start of the pod as
+the moment they went live and looks the landing up in the hive's own clone below `HIVE_REPO_ROOT`. An image built by
+hand holds a branch name there and proves no fix. The fresh session check `hive-image-names-commit` fails on a hive
+whose image names no commit of its clone.
+
 **Publishing the port.** The chart names the container port `ssh` and creates no Service for it. Publish it from the
 deployment overlay, for example with a LoadBalancer on a LAN address:
 
@@ -5850,6 +6008,21 @@ own affinity in their own values keys; a match the grep shows outside a `-worker
 `workers.priorityClassName` sets the `priorityClassName` of every hive pod, and a `workers.hives` entry inherits it or
 names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
 Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
+
+`workers.hostAliases` lists fixed host entries for every hive pod, and a `workers.hives` entry inherits the list or
+replaces it with its own. A name in it resolves from the pod's hosts file, so its lookup sends no packet and none can be
+lost on the way to the name service:
+
+```yaml
+workers:
+  hostAliases:
+    - ip: 192.0.2.7
+      hostnames: [messages.example.com]
+```
+
+The entry wins over the name service on every port of that name, so change it together with the address, and check the
+two against each other where you keep the values. A change restarts the hive. Empty, the default, the pod carries no
+`hostAliases` and the chart renders as before. No other workload takes it.
 
 The swarm control pods take their own values: `ledger.priorityClassName`, `controller.priorityClassName`,
 `hub.priorityClassName`, `api.priorityClassName`, `redis.priorityClassName`, `githubWebhook.priorityClassName` and

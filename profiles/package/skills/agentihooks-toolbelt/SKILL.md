@@ -350,7 +350,7 @@ Every `AH_CC_TOKEN_<slug>` is one Claude subscription.
 
 | Directive | Fires when | Do |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it) |
+| `QUOTA HANDOFF REQUIRED` | 7d used ≥ 98% while another account has room | Write the handoff document at the path given, run the `agentihooks init-agent --handoff …` command given, report where the work moved, stop; the old terminal closes at that stop (`AGENTIHOOKS_HANDOFF_CLOSE_OLD=0` keeps it). A quick swarm seat is given `agentihooks quick handoff` instead and keeps its pane and name |
 | `QUOTA STOP` | Nothing has room | Stop and tell the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` |
 | `QUOTA PUSH` | The operator said "keep pushing" | Continue on this account until 100% |
 

@@ -45,7 +45,7 @@ def block(classes: dict[str, Any], at: int = NOW - MINUTE, error: str = "", **ex
 
 def faked() -> dict[str, Any]:
     return block(
-        {"pull_request": entry(1500.0, 0.45), "queue": entry(None, 0.6), "promotion": entry(30.0, None)},
+        {"pull_request": entry(1500.0, 0.45), "queue": entry(None, 0.6), "promotion": entry(1500.0, None)},
     )
 
 
@@ -53,9 +53,9 @@ def behind_finding(minutes: int = 25) -> Finding:
     return Finding(
         "lab behind",
         SLUG,
-        f"the lab is {minutes} minutes behind on pull request grading",
-        (f"pull request grading predicted wait {minutes} minutes", f"capacity read at {NOW - MINUTE}"),
-        "a predicted pull request grading wait above 20 minutes",
+        f"the lab is {minutes} minutes behind on hotfix, merge group or dev grading",
+        (f"hotfix, merge group or dev grading predicted wait {minutes} minutes", f"capacity read at {NOW - MINUTE}"),
+        "a predicted hotfix, merge group or dev grading wait above 20 minutes",
         minutes,
     )
 
@@ -93,12 +93,22 @@ def test_an_unreachable_lab_is_one_finding_measured_from_its_last_good_read() ->
 
 
 @pytest.mark.feature("doctor-lab-health")
-def test_a_fresh_reading_behind_the_limit_is_a_finding_and_at_the_limit_is_not() -> None:
-    assert lab.findings(SLUG, block({"pull_request": entry(1500.0)}), NOW, LIMITS) == [behind_finding()]
-    assert lab.findings(SLUG, block({"pull_request": entry(1200.0)}), NOW, LIMITS) == []
-    assert lab.findings(SLUG, block({"pull_request": entry(1500.0)}, at=NOW - 11 * MINUTE), NOW, LIMITS) == []
-    assert lab.findings(SLUG, block({"queue": entry(9000.0)}), NOW, LIMITS) == []
-    assert lab.findings(SLUG, block({"pull_request": entry(1500.0)}), NOW, lab.Limits(25, 0.6)) == []
+@pytest.mark.parametrize("kind", ["hotfix", "queue", "promotion"])
+def test_a_fresh_reading_behind_the_limit_is_a_finding_and_at_the_limit_is_not(kind: str) -> None:
+    assert lab.findings(SLUG, block({kind: entry(1500.0)}), NOW, LIMITS) == [behind_finding()]
+    assert lab.findings(SLUG, block({kind: entry(1200.0)}), NOW, LIMITS) == []
+    assert lab.findings(SLUG, block({kind: entry(1500.0)}, at=NOW - 11 * MINUTE), NOW, LIMITS) == []
+    assert lab.findings(SLUG, block({kind: entry(1500.0)}), NOW, lab.Limits(25, 0.6)) == []
+
+
+@pytest.mark.feature("doctor-lab-health")
+def test_wanted_pull_request_and_backfill_waits_do_not_raise_lab_behind() -> None:
+    classes = {"pull_request": entry(7200.0), "backfill": entry(9000.0)}
+    assert lab.findings(SLUG, block(classes), NOW, LIMITS) == []
+    classes.update({"hotfix": entry(600.0), "queue": entry(None), "promotion": entry(1200.0)})
+    assert lab.findings(SLUG, block(classes), NOW, LIMITS) == []
+    classes["promotion"] = entry(1500.0)
+    assert lab.findings(SLUG, block(classes), NOW, LIMITS) == [behind_finding()]
 
 
 @pytest.mark.feature("doctor-lab-health")

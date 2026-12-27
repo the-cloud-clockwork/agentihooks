@@ -3,12 +3,12 @@ import os
 import subprocess
 import sys
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from scripts.swarm_ledger import ledger_server, new_ledger
+from tests.joined_server import JoinedServer
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "profiles/package/skills/triage-priorities/scripts/list_priorities.py"
@@ -17,7 +17,7 @@ SLUG = "triage-sqlite-2026-01-01"
 
 @pytest.fixture
 def served(monkeypatch):
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), ledger_server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), ledger_server.Handler)
     monkeypatch.setattr(ledger_server, "ALLOWED_HOSTS", {f"127.0.0.1:{httpd.server_port}"})
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     yield httpd.server_port

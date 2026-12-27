@@ -1,0 +1,133 @@
+{{- if and .Values.streamKeeper.enabled (not .Values.hiveOnly) }}
+{{- $keeper := .Values.streamKeeper }}
+{{- if not $keeper.servers }}
+{{- fail "streamKeeper.servers is required: the keeper looks at each message server by its monitor and reads its store" }}
+{{- end }}
+{{- $monitors := dict }}
+{{- $stores := dict }}
+{{- $served := false }}
+{{- range $keeper.servers }}
+{{- $_ := set $monitors .name .monitor }}
+{{- $_ := set $stores .name .store }}
+{{- if hasPrefix "http" .store }}
+{{- $served = true }}
+{{- end }}
+{{- end }}
+{{- if and $served (not $keeper.tokenSecret.name) }}
+{{- fail "streamKeeper.tokenSecret.name is required: the file server beside a message server answers only to its token" }}
+{{- end }}
+{{- $settings := dict "monitors" $monitors "stores" $stores "streams" $keeper.streams "rescue" "/rescue" "binary" "/server/nats-server" "token_file" "/var/run/keeper/token" "leaderless_s" $keeper.leaderlessSeconds "lead_on" $keeper.leadOn "look_only" (not $keeper.acts) | toJson }}
+{{- $name := printf "%s-stream-keeper" (include "swarm.fullname" .) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stream-keeper
+data:
+  settings.json: {{ $settings | quote }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+  labels:
+    {{- include "swarm.labels" . | nindent 4 }}
+    app.kubernetes.io/component: stream-keeper
+spec:
+  replicas: 1
+  serviceName: {{ $name }}
+  selector:
+    matchLabels:
+      {{- include "swarm.selector" (dict "root" . "component" "stream-keeper") | nindent 6 }}
+  template:
+    metadata:
+      annotations:
+        checksum/settings: {{ $settings | sha256sum | quote }}
+      labels:
+        {{- include "swarm.podLabels" . | nindent 8 }}
+        app.kubernetes.io/component: stream-keeper
+    spec:
+      {{- include "swarm.podSecurity" . | nindent 6 }}
+      {{- with $keeper.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $keeper.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $keeper.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      initContainers:
+        - name: server
+          image: {{ $keeper.server.image | quote }}
+          {{- include "swarm.containerSecurity" . | nindent 10 }}
+          command: [cp, /usr/local/bin/nats-server, /server/nats-server]
+          resources:
+            {{- toYaml $keeper.server.resources | nindent 12 }}
+          volumeMounts:
+            - name: server
+              mountPath: /server
+      containers:
+        - name: stream-keeper
+          image: {{ include "swarm.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "swarm.containerSecurity" . | nindent 10 }}
+          command: [python, -m, scripts.stream_keeper, /etc/keeper/settings.json]
+          env:
+            - name: AGENTIHOOKS_BUS
+              value: {{ .Values.hub.bus.backend | quote }}
+            {{- with include "swarm.busUrl" . }}
+            - name: AGENTIHOOKS_BUS_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: AGENTIHOOKS_KEEPER_MACHINE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            {{- include "swarm.extraEnv" $keeper.env | nindent 12 }}
+            {{- include "swarm.secretKeyEnv" $keeper.secretEnv | nindent 12 }}
+          resources:
+            {{- toYaml $keeper.resources | nindent 12 }}
+          volumeMounts:
+            - name: rescue
+              mountPath: /rescue
+            - name: server
+              mountPath: /server
+            - name: settings
+              mountPath: /etc/keeper
+              readOnly: true
+            - name: token
+              mountPath: /var/run/keeper
+              readOnly: true
+      volumes:
+        - name: server
+          emptyDir:
+            sizeLimit: 64Mi
+        - name: settings
+          configMap:
+            name: {{ $name }}
+        - name: token
+          {{- if $keeper.tokenSecret.name }}
+          secret: {secretName: {{ $keeper.tokenSecret.name | quote }}, items: [{key: {{ $keeper.tokenSecret.key | quote }}, path: token}]}
+          {{- else }}
+          emptyDir:
+            sizeLimit: 1Mi
+          {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: rescue
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with $keeper.rescue.storageClassName }}
+        storageClassName: {{ . }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $keeper.rescue.size }}
+{{- end }}

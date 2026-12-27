@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import itertools
 import os
+import socket
 import threading
 from collections import Counter
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import cast
 
@@ -15,12 +16,13 @@ import pytest
 
 from scripts import mcp_daemon, mcp_probe
 from scripts.profiles import certify
+from tests.joined_server import JoinedServer
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
+class Server(JoinedServer):
+    request_queue_size = max(mcp_probe.LEVELS)
     drop_every = 0
     count = itertools.count(1)
     callers: Counter[str] = Counter()
@@ -77,6 +79,15 @@ def test_an_unanswered_request_is_a_fault(server: Server) -> None:
 def test_a_closed_port_answers_nothing() -> None:
     reading = mcp_probe.probe(mcp_probe.Target("127.0.0.1", 9, "/mcp", os.getpid()), 2, 4)
     assert reading.failed == 4
+
+
+@pytest.mark.feature("mcp-daemon-probe")
+def test_the_stub_holds_every_connection_of_a_level_before_it_accepts_one() -> None:
+    with Server(("127.0.0.1", 0), Handler) as waiting:
+        address = ("127.0.0.1", waiting.server_port)
+        opened = [socket.create_connection(address, timeout=1) for _ in range(max(mcp_probe.LEVELS))]
+        for connection in opened:
+            connection.close()
 
 
 @pytest.mark.feature("mcp-daemon-probe")

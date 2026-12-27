@@ -14,6 +14,7 @@ LOCKED = tuple(
         ("tests", "test_kubectl_mutation_guard.py"),
         ("tests", "test_credential_guard.py"),
         ("tests", "swarm", "test_stability_snapshot.py"),
+        ("tests", "chaos", "test_power_cut_gate.py"),
     )
 )
 MANIFEST = Path("tests/LOCKED_MANIFEST.json")

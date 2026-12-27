@@ -1,0 +1,29 @@
+{
+  "id": "drain-order-by-hook",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-drain-order-by-hook",
+  "behaviour": "A worker on a hive that stops or is removed gets its open order to hand off as the text of its own session's hook at its next tool call, whether the channel or the hook took the item, once for each order. An order that was lifted is never given, a worker that handed off gets nothing, and no store read is added to a tool call. The drain orders a worker with no handoff five minutes after its order once more, names it once to the slave seat, or to the master seat with no slave live, and withdraws both orders when it ends. Masters and slaves get their order as mail, once, as before.",
+  "seam": "inbox_delivery.pending_context over the store double, remove.settle and remove.drain with a played clock, relay.relay and fresh_proof.CHECKS",
+  "tests": [
+    "tests/context/test_drain_order.py::test_a_disk_that_keeps_nothing_costs_the_mark_and_never_the_order",
+    "tests/context/test_drain_order.py::test_a_master_and_a_slave_get_their_order_as_mail_as_before",
+    "tests/context/test_drain_order.py::test_a_worker_that_handed_off_gets_nothing",
+    "tests/context/test_drain_order.py::test_an_order_asks_the_store_as_often_as_any_other_open_item",
+    "tests/context/test_drain_order.py::test_an_order_confirmed_at_a_prompt_is_still_given_at_the_next_tool_call",
+    "tests/context/test_drain_order.py::test_an_order_lifted_before_the_next_tool_call_is_never_given",
+    "tests/context/test_drain_order.py::test_an_order_the_channel_delivered_is_given_by_the_hook_at_the_next_tool_call_and_once",
+    "tests/context/test_drain_order.py::test_an_order_the_hook_takes_itself_comes_as_the_hooks_order_and_not_as_mail",
+    "tests/context/test_drain_order.py::test_other_mail_of_the_operator_stays_mail",
+    "tests/context/test_drain_order.py::test_the_second_order_of_a_drain_is_given_once_more",
+    "tests/context/test_drain_order.py::test_two_open_orders_nobody_was_given_come_as_one",
+    "tests/hive/test_drain_repeat.py::test_a_master_and_a_slave_get_one_order_and_are_not_named",
+    "tests/hive/test_drain_repeat.py::test_a_pass_the_store_broke_off_sends_the_second_order_and_the_note_once",
+    "tests/hive/test_drain_repeat.py::test_a_worker_that_handed_off_before_five_minutes_is_neither_ordered_again_nor_named",
+    "tests/hive/test_drain_repeat.py::test_a_worker_with_no_handoff_after_five_minutes_is_ordered_once_more_and_named_once",
+    "tests/hive/test_drain_repeat.py::test_the_note_of_a_hive_member_reaches_the_swarm_through_the_relay",
+    "tests/swarm/test_drain_order_check.py::test_the_check_fails_once_the_drain_never_orders_again",
+    "tests/swarm/test_drain_order_check.py::test_the_check_fails_once_the_drain_orders_again_too_early",
+    "tests/swarm/test_drain_order_check.py::test_the_check_fails_once_the_hook_leaves_the_order_to_the_channel",
+    "tests/swarm/test_drain_order_check.py::test_the_check_is_registered_and_passes_on_this_code"
+  ]
+}

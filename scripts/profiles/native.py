@@ -173,6 +173,21 @@ def _skills_home(target: str) -> Path:
     return codex_skills_home() if target == "codex" else agents_skills_home()
 
 
+def skills_home_of(home: Path) -> Path:
+    """Where the installer keeps the skills of this home, whatever home the calling session has. A home rendered for a
+    session, a Claude home and a Codex home of its own keep them inside."""
+    from hooks.context.profile_chain import RENDER_STAMP
+    from scripts.profiles.measure import PERSONAS
+    from scripts.targets.codex_target import codex_home, codex_skills_home
+
+    if not (home / RENDER_STAMP).is_file():
+        if (home / PERSONAS["copilot"]).is_file():
+            return _skills_home("copilot")
+        if home.resolve() == codex_home({}).resolve():
+            return codex_skills_home({})
+    return home / "skills"
+
+
 def _inline_neighbour(target: str, folder: Path) -> bool:
     """Whether another harness links its skills into the same folder."""
     from scripts.profiles import doctrine

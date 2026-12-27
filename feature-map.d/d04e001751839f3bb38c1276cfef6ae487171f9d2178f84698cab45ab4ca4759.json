@@ -1,0 +1,25 @@
+{
+  "id": "swarm-lane-focus-scope",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-focus-scope",
+  "behaviour": "An ordered focus holds an open task outside it only in a swarm lane where the focus covers open work, so the other lanes keep running. The claim gate, both claim hold answers, the focus read, the time left line, the drained notice, the page marks, the master's urgent queue route, the merge stall and the rank worker's copy of the ledger answer alike. The notice names only the focuses that hold the waiting lanes. With every task in lane 1 a focus holds all other work.",
+  "seam": "scripts.swarm.freeze admitted, unfocused, claim_gate, notice and marks",
+  "tests": [
+    "tests/swarm/test_focus_lane_scope.py::test_with_every_task_in_lane_1_a_focus_holds_all_other_work",
+    "tests/swarm/test_focus_lane_scope.py::test_a_focus_holds_only_the_lanes_where_it_covers_open_work",
+    "tests/swarm/test_focus_lane_scope.py::test_one_focus_whose_tasks_sit_in_two_lanes_holds_both",
+    "tests/swarm/test_focus_lane_scope.py::test_a_lane_whose_focused_work_ended_holds_nothing",
+    "tests/swarm/test_focus_lane_scope.py::test_a_focus_without_the_operators_hand_or_words_holds_no_lane",
+    "tests/swarm/test_focus_lane_scope.py::test_a_lane_1_task_that_lane_2_work_waits_on_is_free_under_a_lane_1_focus",
+    "tests/swarm/test_focus_lane_scope.py::test_a_task_the_ledger_view_does_not_hold_stays_held",
+    "tests/swarm/test_focus_lane_scope.py::test_get_focus_reads_claimable_for_the_free_lane",
+    "tests/swarm/test_focus_lane_scope.py::test_the_time_left_leaves_out_only_the_tasks_of_the_held_lane",
+    "tests/swarm/test_focus_lane_scope.py::test_the_drained_notice_names_only_the_focus_that_holds_the_waiting_lane",
+    "tests/swarm/test_focus_lane_scope.py::test_the_page_marks_no_row_whose_work_runs_in_a_free_lane",
+    "tests/swarm/test_focus_lane_scope.py::test_the_focused_ids_sent_to_the_seats_leave_out_the_free_lanes",
+    "tests/swarm/test_focus_lane_scope.py::test_an_urgent_task_in_a_free_lane_counts_as_inside_the_focus",
+    "tests/swarm/test_focus_lane_scope.py::test_a_pull_request_of_a_free_lane_counts_for_the_merge_stall",
+    "tests/swarm/test_focus_lane_scope.py::test_the_rank_worker_copy_reads_the_lanes_the_whole_ledger_reads",
+    "tests/swarm/test_focus_lane_scope.py::test_the_registered_check_passes_and_fails_once_the_hold_ignores_the_lanes"
+  ]
+}

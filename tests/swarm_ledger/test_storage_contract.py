@@ -3,13 +3,14 @@ import json
 import sys
 import threading
 import uuid
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
@@ -34,7 +35,7 @@ def live():
     slug = f"contract-{uuid.uuid4().hex[:8]}"
     core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)
     assert repository.create(slug, {"title": "Contract", "phases": [{"title": "One", "description": "d"}]})
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     host = f"127.0.0.1:{httpd.server_address[1]}"
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     with (

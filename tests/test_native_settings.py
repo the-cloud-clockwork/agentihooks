@@ -27,7 +27,6 @@ def layers(tmp_path, monkeypatch):
     _write(extra / "profile.yml", "name: ns-extra\n")
     _write(extra / ".claude" / "settings.overrides.json", json.dumps({"env": {"LAYER": "extra"}}))
     install._save_state({"bundle": {"path": str(bundle)}})
-    monkeypatch.setattr(install, "_load_connectors", lambda name: ({}, [], []))
     return {"install": install, "bundle": bundle, "role": role, "extra": extra}
 
 
@@ -56,6 +55,14 @@ def test_other_targets_keep_hook_paths_as_written(layers):
     assert doc["hooks"]["command"] == "bash hooks/stop.sh"
 
 
+def test_a_layer_creates_the_tables_a_target_lacks(layers):
+    layer = '[env]\nLAYER = "role"\n\n[permissions]\ndeny = ["Bash(rm:*)"]\n'
+    _write(layers["role"] / ".codex" / "config.overrides.toml", layer)
+    doc = ns.native_settings("codex", [("ns-role", layers["role"])], None, say=lambda *_: None)
+    assert doc["env"] == {"LAYER": "role"}
+    assert doc["permissions"] == {"deny": ["Bash(rm:*)"]}
+
+
 def test_the_base_layer_carries_the_detected_python(layers, tmp_path):
     doc = ns.native_settings("claude", [("ns-role", layers["role"])], None, say=lambda *_: None)
     assert str(tmp_path / "venv" / "bin" / "python") in json.dumps(doc)
@@ -65,52 +72,6 @@ def test_the_base_layer_carries_the_detected_python(layers, tmp_path):
 def test_without_a_say_the_installer_prints(layers, capsys):
     ns.native_settings("claude", [("ns-role", layers["role"])], None)
     assert "Applied profile overrides: " in capsys.readouterr().out
-
-
-def test_connectors_of_the_last_profile_merge_in(layers, monkeypatch):
-    asked = []
-
-    def connectors(name):
-        asked.append(name)
-        return {"CONN": "1"}, ["Bash(rm:*)"], ["srv-b", "srv-a"]
-
-    monkeypatch.setattr(layers["install"], "_load_connectors", connectors)
-    said = []
-    dirs = [("ns-extra", layers["extra"]), ("ns-role", layers["role"])]
-    doc = ns.native_settings("claude", dirs, None, say=said.append)
-    assert asked == ["ns-role"]
-    assert doc["env"]["CONN"] == "1"
-    assert doc["permissions"]["deny"][-1] == "Bash(rm:*)"
-    assert doc["disabledMcpjsonServers"][-2:] == ["srv-b", "srv-a"]
-    assert said[-3:] == [
-        "  [OK] Connector env: ['CONN']",
-        "  [OK] Connector deny rules: 1",
-        f"  [OK] Connector disabled MCP servers: {doc['disabledMcpjsonServers']}",
-    ]
-
-
-def test_disabled_servers_keep_existing_entries_once(layers, monkeypatch):
-    _write(
-        layers["role"] / ".claude" / "settings.overrides.json",
-        json.dumps({"disabledMcpjsonServers": ["srv-a", "srv-c"]}),
-    )
-    monkeypatch.setattr(layers["install"], "_load_connectors", lambda name: ({}, [], ["srv-a", "srv-b"]))
-    doc = ns.native_settings("claude", [("ns-role", layers["role"])], None, say=lambda *_: None)
-    assert doc["disabledMcpjsonServers"][-3:] == ["srv-a", "srv-c", "srv-b"]
-    assert doc["disabledMcpjsonServers"].count("srv-a") == 1
-
-
-def test_no_connectors_announce_nothing(layers):
-    said = []
-    ns.native_settings("claude", [("ns-role", layers["role"])], None, say=said.append)
-    assert not any("Connector" in line for line in said)
-
-
-def test_connectors_create_the_tables_a_target_lacks(layers, monkeypatch):
-    monkeypatch.setattr(layers["install"], "_load_connectors", lambda name: ({"CONN": "1"}, ["Bash(rm:*)"], []))
-    doc = ns.native_settings("codex", [("ns-role", layers["role"])], None, say=lambda *_: None)
-    assert doc["env"] == {"CONN": "1"}
-    assert doc["permissions"] == {"deny": ["Bash(rm:*)"]}
 
 
 def test_the_settings_profile_decides_langfuse_tracing(layers):

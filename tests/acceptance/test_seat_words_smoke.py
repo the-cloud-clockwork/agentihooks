@@ -26,6 +26,7 @@ from scripts.swarm import seat_words_smoke as smoke
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
+LEAVES_AFTER_S = {"it leaves early": 100, "it leaves one reading early": 275, "it never leaves": 1e9}
 
 
 class Scene(smoke.Master):
@@ -69,7 +70,7 @@ class Scene(smoke.Master):
             self.ends_at = float("inf")
 
     def _clears(self) -> float:
-        self.ends_at = self.now + {"it leaves early": 100, "it never leaves": 1e9}.get(self.wrong, 310)
+        self.ends_at = self.now + LEAVES_AFTER_S.get(self.wrong, 310)
         return self.now
 
     def seat(self) -> None:
@@ -151,6 +152,7 @@ def test_the_live_run_waits_as_long_as_the_hold_lasts(monkeypatch: pytest.Monkey
         ("keep going is ignored", "still there after five quiet minutes"),
         ("unsent text holds nothing", "still there with unsent text"),
         ("it leaves early", "left after five quiet minutes"),
+        ("it leaves one reading early", "left after five quiet minutes"),
         ("it never leaves", "left after five quiet minutes"),
         ("nobody follows", "successor seated"),
         ("keep going lifts nothing", "keep going kept"),

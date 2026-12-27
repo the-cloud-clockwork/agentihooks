@@ -1,0 +1,16 @@
+{
+  "id": "branch-guard-create-flag-any-order",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-guard-quiet-flag",
+  "behaviour": "The branch guard refuses git switch and git checkout without a branch signal when a create flag stands anywhere among their flags, joined, long or shortened, and passes a switch to a branch that exists and every word after two dashes.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_branch_create.py::test_a_command_that_makes_no_branch_passes",
+    "tests/context/test_branch_guard_branch_create.py::test_a_create_flag_is_refused_wherever_it_stands",
+    "tests/context/test_branch_guard_branch_create.py::test_the_branch_signal_still_opens_every_form",
+    "tests/context/test_branch_guard_branch_create.py::test_the_registered_check_passes_also_under_a_signal",
+    "tests/context/test_branch_guard_branch_create.py::test_the_check_fails_once_a_create_flag_passes",
+    "tests/context/test_branch_guard_branch_create.py::test_the_check_fails_once_only_another_guard_refuses",
+    "tests/context/test_branch_guard_branch_create.py::test_the_check_fails_once_every_switch_is_refused"
+  ]
+}

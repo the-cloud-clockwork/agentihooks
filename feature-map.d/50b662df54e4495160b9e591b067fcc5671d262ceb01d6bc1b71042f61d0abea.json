@@ -1,0 +1,30 @@
+{
+  "id": "hive-launch-step-timing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-launch-step-times",
+  "behaviour": "Every launch on a hive prints one line on standard error with the milliseconds of each step from the hive's claim to the launch command, whose sum is the total the line names, and then of the steps after it; an ask the hub left unanswered counts from the first claim, and a failed launch prints its line too. A lane launch puts the same total on the agent record in the launch report it already sends, beside the launch timings the record holds, and a start the controller placed counts from its claim across its own process and puts the total in its acknowledgement. Outside a hive launch nothing is timed or printed.",
+  "seam": "scripts.hive.launch_steps read through Spoke.poll, LaneTasks.request, LaneTasks.launched, Admission.launched, HerdrRuntime.spawn, starts.launch and starts.run",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.hive_launch_steps"
+  ],
+  "tests": [
+    "tests/hive/test_launch_steps.py::test_a_launch_prints_one_line_with_its_steps_and_reports_the_same_total",
+    "tests/hive/test_launch_steps.py::test_an_ask_the_hub_left_unanswered_counts_from_the_first_claim",
+    "tests/hive/test_launch_steps.py::test_a_failed_launch_prints_its_steps_and_reports_no_total",
+    "tests/hive/test_launch_steps.py::test_a_launch_that_raises_prints_its_steps_too",
+    "tests/hive/test_launch_steps.py::test_the_next_launch_of_a_spoke_starts_its_own_times",
+    "tests/hive/test_launch_steps.py::test_launches_side_by_side_never_share_their_steps",
+    "tests/hive/test_launch_steps.py::test_nothing_is_timed_or_printed_outside_a_hive_launch",
+    "tests/hive/test_launch_steps.py::test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command",
+    "tests/hive/test_launch_steps.py::test_a_placed_start_carries_the_time_of_its_claim_into_its_own_process",
+    "tests/hive/test_launch_steps.py::test_a_placed_start_prints_its_steps_and_acknowledges_the_same_total",
+    "tests/hive/test_launch_steps.py::test_the_fresh_session_check_holds_on_the_installed_code",
+    "tests/hive/test_launch_steps.py::test_the_fresh_session_check_fails_once_the_total_leaves_the_report",
+    "tests/hive/test_lanes.py::test_the_total_of_a_launch_travels_in_the_one_launch_report",
+    "tests/hive/test_lanes.py::test_the_admission_of_a_lane_offer_names_its_steps_and_asks_the_hub_once",
+    "tests/hive/test_launch_steps.py::test_the_reported_total_joins_the_launch_timings_already_on_the_record",
+    "tests/hive/test_launch_steps.py::test_a_copy_read_before_the_launch_report_never_empties_the_reported_total"
+  ]
+}

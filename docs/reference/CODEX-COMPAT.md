@@ -375,7 +375,8 @@ written to disk — a HARD FLOOR path.
 **Pruning.** A server an earlier install wrote and the chain no longer ships is
 removed at `post_install_reconcile`. Nothing is removed in a run where a
 persisted profile did not resolve, and servers the operator added are never
-recorded, so they stay.
+recorded, so they stay. The name `agentibrain` leaves the record when the shared
+server serves the brain, so one the operator adds later stays too.
 
 **Manual sign-in.** With `_agentihooks.mcpManualSignIn = true` in a layer's
 codex native settings, a remote HTTP server that carries no credential of its

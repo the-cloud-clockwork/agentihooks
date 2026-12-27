@@ -3,7 +3,6 @@ under what the plan of that run charged, and from its tests when no run kept any
 
 import json
 import re
-import sys
 import zipfile
 from contextlib import redirect_stdout
 from importlib import import_module
@@ -14,6 +13,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
 
+from scripts.feature_checks import loaded_modules
 from scripts.feature_checks.mutation_traces_reaching import TEST_ONLY
 
 SOURCE = "scripts/core.py"
@@ -63,7 +63,7 @@ def priced() -> bool:
     missing: dict[str, Any] = (
         {} if find_spec("pytest") and find_spec("mutmut") else {name: Mock() for name in TEST_ONLY}
     )
-    with patch.dict(sys.modules, missing):
+    with loaded_modules.lent(missing):
         prices = [
             _price(figures) for figures in ({}, {"seconds": 2.0, "planned": 7.0}, {"seconds": 2.0, "planned": 10.0})
         ]

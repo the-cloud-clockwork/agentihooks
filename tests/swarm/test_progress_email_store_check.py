@@ -2,11 +2,13 @@
 
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from hooks.context import profile_chain
 from scripts.feature_checks import progress_email_store
+from scripts.seat_brief import sources
 from scripts.swarm import fresh_proof, progress_email
 from tests.swarm.test_fresh_checks import progress_email_bundle
 
@@ -86,6 +88,15 @@ def test_the_check_fails_once_the_command_keeps_one_computer_apart_or_shows_the_
     else:
         monkeypatch.setattr(progress_email, "main", lambda argv: main([*argv, "--address"]))
     assert not fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("stand-in-status-mail")
+def test_the_check_passes_in_the_session_of_a_swarm_agent(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    state = with_email_skill(progress_email_bundle(tmp_path / "bundle"))
+    monkeypatch.setattr(profile_chain, "read_state", lambda: state)
+    seat = sources.RedisSeat("sw", "engineer@abc123-0001", Mock())
+    monkeypatch.setattr(sources, "swarm_seat", lambda environ: seat)
+    assert fresh_proof.CHECKS[CHECK]()
 
 
 @pytest.mark.feature("progress-email-state-in-store")

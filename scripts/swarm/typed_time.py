@@ -19,9 +19,10 @@ from typing import Any
 from scripts.swarm import idle
 
 TYPED, SENT = ".typed", ".sent"
+ANY = "operator-typed.at"
 WORD, WORD_SENT = ".word", ".word-sent"
 HANDED, ANSWERED = ".handed", ".answered"
-PANE, UNSENT, UNSENT_SENT = ".pane", ".unsent", ".unsent-sent"
+PANE, UNSENT, UNSENT_SENT, STOOD = ".pane", ".unsent", ".unsent-sent", ".unsent-stood"
 PHONE, PHONE_SENT = ".phone", ".phone-sent"
 NOT_STORED = "the time the operator typed to {name} is not in the store"
 
@@ -65,6 +66,16 @@ def keep(slug: str, name: str, at: int) -> None:
 def last(slug: str, name: str) -> int | None:
     """The time kept on this machine, None when the agent runs elsewhere or he never typed to it."""
     return _read(_file(slug, name, TYPED))
+
+
+def keep_any(at: int) -> None:
+    """Keep ``at`` as the time the operator last typed in any session of this machine, of a swarm or not."""
+    _write(_home().parent / ANY, at)
+
+
+def last_any() -> int | None:
+    """When he last typed in any session of this machine, None when no time was kept here."""
+    return _read(_home().parent / ANY)
 
 
 def keep_handed(slug: str, name: str, at: int) -> None:
@@ -118,8 +129,8 @@ def keep_pane(slug: str, name: str, pid: int, pane: str, socket: str) -> None:
 
 
 def _look(slug: str, name: str) -> None:
-    """Keep now as the last time his unsent text stood in the input line of ``name``, when it stands there and the
-    process of that pane still lives on this machine."""
+    """Keep now as the last time his unsent text stood in the input line of ``name``, when it stands there or went away
+    unsent since the last look, and the process of that pane still lives on this machine."""
     from scripts.swarm import unsent
 
     path = _file(slug, name, PANE)
@@ -131,13 +142,15 @@ def _look(slug: str, name: str) -> None:
         path.unlink(missing_ok=True)
         return
     environ = {**os.environ, **({"HERDR_SOCKET_PATH": socket} if socket else {})}
-    if unsent.stands(pane, environ, slug):
-        _write(_file(slug, name, UNSENT), time.time_ns() // 1_000_000)
+    standing = unsent.stands(pane, environ, slug)
+    sent = (last(slug, name) or 0) > (_read(_file(slug, name, UNSENT)) or 0)
+    kept = partial(_write, _file(slug, name, UNSENT), time.time_ns() // 1_000_000)
+    unsent.restart(standing, sent, _file(slug, name, STOOD), kept)
 
 
 def last_unsent(slug: str, name: str) -> int | None:
-    """When text he has not sent last stood in the input line of ``name``, read now where its pane is on this
-    machine; None when none was seen here."""
+    """When text he has not sent last stood in the input line of ``name`` or was first found gone, read now where its
+    pane is on this machine; None when none was seen here."""
     _look(slug, name)
     return _read(_file(slug, name, UNSENT))
 

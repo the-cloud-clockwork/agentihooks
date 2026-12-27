@@ -166,20 +166,15 @@ def test_the_command_needs_its_base_and_its_file(
 @pytest.mark.feature("changed-tests-run-without-reruns")
 def test_both_legs_list_changed_tests_before_running_them() -> None:
     jobs = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    for job, test_name in (("unit", "Run tests"), ("unit-selected", "Run the selected tests")):
-        steps = jobs[job]["steps"]
-        listing = next(step for step in steps if step.get("name") == "List the tests this change adds or edits")
-        tests = next(step for step in steps if step.get("name") == test_name)
-        assert steps.index(listing) < steps.index(tests)
-        assert listing.get("if") == tests.get("if")
-        assert listing["run"] == 'python -m scripts.ci_changed_tests --base "$BASE" --out "$CI_CHANGED_TESTS"'
-        assert listing["env"]["CI_CHANGED_TESTS"] == tests["env"]["CI_CHANGED_TESTS"]
-        if job == "unit":
-            assert (
-                listing["env"]["BASE"]
-                == "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha || github.event.before || inputs.base }}"
-            )
-        else:
-            assert listing["env"]["BASE"] == "HEAD^1"
-            checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
-            assert checkout["with"]["fetch-depth"] == 2
+    job, test_name = "unit", "Run tests"
+    steps = jobs[job]["steps"]
+    listing = next(step for step in steps if step.get("name") == "List the tests this change adds or edits")
+    tests = next(step for step in steps if step.get("name") == test_name)
+    assert steps.index(listing) < steps.index(tests)
+    assert listing.get("if") == tests.get("if")
+    assert listing["run"] == 'python -m scripts.ci_changed_tests --base "$BASE" --out "$CI_CHANGED_TESTS"'
+    assert listing["env"]["CI_CHANGED_TESTS"] == tests["env"]["CI_CHANGED_TESTS"]
+    assert (
+        listing["env"]["BASE"]
+        == "${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.merge_group.base_sha || github.event.before || inputs.base }}"
+    )

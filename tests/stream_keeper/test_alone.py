@@ -1,0 +1,221 @@
+import asyncio
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any, cast
+from urllib.parse import urlsplit
+
+import nats
+import pytest
+from nats.aio.client import Client
+from nats.aio.msg import Msg
+from nats.errors import TimeoutError as NatsTimeout
+from nats.js import JetStreamContext
+
+from scripts.stream_keeper import alone
+from tests.events.nats_server import binary, cluster, running
+
+STREAM = "KV_kept"
+CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1, "storage": "file"}
+RECORDS, HELD_BACK = 60, 60_000
+
+
+async def filled(url: str, replicas: int) -> dict[str, int]:
+    """Make the stream and write keys, one of them three times; the sequence each key ends on."""
+    client = await nats.connect(url)
+    try:
+        js = client.jetstream()
+        await js.add_stream(config=None, **CONFIG, num_replicas=replicas)
+        last = dict[str, int]()
+        for key in ("a", "b", "a", "c", "a"):
+            last[f"$KV.kept.{key}"] = (await js.publish(f"$KV.kept.{key}", key.encode())).seq
+        return last
+    finally:
+        await client.close()
+
+
+async def listed(url: str) -> alone.Held:
+    client = await nats.connect(url)
+    try:
+        return await alone.held(client, STREAM)
+    finally:
+        await client.close()
+
+
+def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        asyncio.run(filled(url, 1))
+
+    meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
+    assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
+
+
+def test_a_copy_of_one_of_three_is_read_by_a_lone_server_with_the_sequence_of_every_subject(tmp_path: Path) -> None:
+    with cluster(tmp_path / "three") as urls:
+        last = asyncio.run(filled(urls[0], 3))
+
+    copy = alone.secure(tmp_path / "three" / "stores" / "store-1", tmp_path / "copy", "$G", STREAM)
+
+    assert json.loads((copy / "jetstream" / "$G" / "streams" / STREAM / "meta.inf").read_text())["num_replicas"] == 1
+    assert not list(copy.rglob(alone.STATE_FILE))
+    with alone.opened(copy, binary()) as url:
+        assert asyncio.run(listed(url)) == alone.Held(2, 5, last)
+
+
+def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        last = asyncio.run(filled(url, 1))
+    source = tmp_path / "store" / "jetstream"
+    (source / "$G").rename(source / "ACME")
+
+    copy = alone.secure(tmp_path / "store", tmp_path / "copy", "ACME", STREAM)
+
+    with alone.opened(copy, binary(), "ACME") as url:
+        assert asyncio.run(listed(url)).subjects == last
+        assert not (copy / "alone.conf").exists()
+    with alone.opened(copy, binary(), "ACME") as again:
+        assert urlsplit(again).password not in (None, "keeper", urlsplit(url).password)
+
+
+def test_a_damaged_copy_is_refused_and_left_as_it_is(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        asyncio.run(filled(url, 1))
+    meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
+    meta.write_bytes(meta.read_bytes().replace(b'"num_replicas":1', b'"num_replicas":3'))
+    before = meta.read_bytes()
+
+    with pytest.raises(alone.NotACopy, match="the checksum does not match"):
+        alone.stand_alone(tmp_path / "store" / "jetstream")
+
+    assert meta.read_bytes() == before
+    with pytest.raises(alone.NotACopy, match="no stream under"):
+        alone.stand_alone(tmp_path / "nothing")
+
+
+def test_a_copy_during_which_the_server_wrote_to_the_stream_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "msgs").mkdir(parents=True)
+    sizes = iter(range(10))
+    monkeypatch.setattr(alone, "listing", lambda folder: [("msgs/1.blk", next(sizes), 0)])
+
+    with pytest.raises(alone.NotACopy, match="changed while they were copied"):
+        alone.secure(tmp_path / "store", tmp_path / "copy", "$G", STREAM)
+
+
+@pytest.mark.parametrize(("left", "sent"), [(4, 1), (0, 2)])
+def test_a_list_of_a_copy_that_ends_early_is_an_error_and_never_a_shorter_list(
+    monkeypatch: pytest.MonkeyPatch, left: int, sent: int
+) -> None:
+    """The server still counts records to send, or it sent one the list never took."""
+
+    class Reader:
+        sent = 0
+
+        async def next_msg(self, timeout: float) -> SimpleNamespace:
+            if self.sent:
+                raise NatsTimeout
+            self.sent += 1
+            place = SimpleNamespace(sequence=SimpleNamespace(stream=1), num_pending=4)
+            return SimpleNamespace(subject="$KV.kept.a", metadata=place)
+
+        async def unsubscribe(self) -> None:
+            self.sent = -1
+
+        async def consumer_info(self) -> SimpleNamespace:
+            return SimpleNamespace(num_pending=left, delivered=SimpleNamespace(consumer_seq=sent))
+
+    class Context:
+        def __init__(self, client: object, timeout: float) -> None:
+            self.reader = Reader()
+
+        async def stream_info(self, stream: str) -> SimpleNamespace:
+            return SimpleNamespace(state=SimpleNamespace(messages=5, first_seq=1, last_seq=5))
+
+        async def subscribe(self, subject: str, **options: object) -> Reader:
+            return self.reader
+
+    monkeypatch.setattr(alone, "JetStreamContext", Context)
+
+    with pytest.raises(NatsTimeout):
+        asyncio.run(alone.held(cast(Client, None), STREAM))
+
+
+def lapse(monkeypatch: pytest.MonkeyPatch, records: int, read: int) -> list[int]:
+    """Take out of the stream, as an ended lifetime does, every record the server has not sent: all of them after
+    the count when `read` is 0, else those it holds back once the list has taken `read` records. The list that
+    will hold how many it had sent by then."""
+    subscribe, sent = JetStreamContext.subscribe, list[int]()
+
+    async def subscribed(js: JetStreamContext, subject: str, **options: Any) -> JetStreamContext.PushSubscription:
+        if not read:
+            sent.append(0)
+            for sequence in range(1, records + 1):
+                await js.delete_msg(STREAM, sequence)
+        reader = await subscribe(js, subject, **options)
+        took, seen = reader.next_msg, 0
+
+        async def next_msg(timeout: float | None = 1.0) -> Msg:
+            nonlocal seen
+            one = await took(timeout=timeout)
+            seen += 1
+            if seen == read:
+                sent.append(read + await held_back(reader))
+                for sequence in range(sent[0] + 1, records + 1):
+                    await js.delete_msg(STREAM, sequence)
+            return one
+
+        monkeypatch.setattr(reader, "next_msg", next_msg)
+        return reader
+
+    monkeypatch.setattr(JetStreamContext, "subscribe", subscribed)
+    return sent
+
+
+async def held_back(reader: JetStreamContext.PushSubscription) -> int:
+    """How many records wait for the list once the server sends no more."""
+    waiting = -1
+    while waiting != reader.pending_msgs:
+        waiting = reader.pending_msgs
+        await asyncio.sleep(0.5)
+    return waiting
+
+
+async def listed_after(url: str, records: int, size: int) -> alone.Held:
+    """Make the stream, write the records, each with headers of the size, and list it."""
+    client = await nats.connect(url)
+    try:
+        js = client.jetstream()
+        await js.add_stream(config=None, **CONFIG)
+        for number in range(1, records + 1):
+            await js.publish(f"$KV.kept.{number}", b"", headers={"Filler": "." * size})
+        return await alone.held(client, STREAM)
+    finally:
+        await client.close()
+
+
+def test_a_stream_whose_only_record_ends_between_the_count_and_the_read_is_listed_as_empty(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lapse(monkeypatch, 1, read=0)
+
+    with running(tmp_path / "store", on_disk=True) as url:
+        assert asyncio.run(listed_after(url, 1, 1)) == alone.Held(1, 1, {})
+
+
+def test_records_that_end_before_the_server_sent_them_end_the_list_with_every_record_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The headers of the records fill what the server sends before the reader answers, so it holds the rest back
+    after it counted them as still to come with the last record it sent. A held back server sends again with its
+    next heartbeat, so a record that ended after it was sent may be listed too."""
+    sent = lapse(monkeypatch, RECORDS, read=1)
+
+    with running(tmp_path / "store", on_disk=True) as url:
+        found = asyncio.run(listed_after(url, RECORDS, HELD_BACK))
+
+    written = {f"$KV.kept.{number}": number for number in range(1, RECORDS + 1)}
+    left = {f"$KV.kept.{number}": number for number in range(1, sent[0] + 1)}
+    assert 1 < sent[0] < RECORDS
+    assert (found.first, found.last) == (1, RECORDS)
+    assert left.items() <= found.subjects.items() <= written.items()

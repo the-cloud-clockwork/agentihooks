@@ -250,18 +250,17 @@ Broadcasts are not a separate system bolted onto agentihooks — they are wired 
 | `PreToolUse` | Check for `critical+persistent` broadcasts only. Inject as `additionalContext`. | JSON additionalContext |
 | `SessionEnd` | Deregister session from `active-sessions.json`. | N/A |
 
-**What a critical broadcast banner looks like in a session:**
+**What a critical broadcast looks like in a session:**
 
 ```
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  BROADCAST CRITICAL                                                          ║
-╠══════════════════════════════════════════════════════════════════════════════╣
-║  Production incident — do NOT deploy, write, or migrate.                    ║
-║  Source: operator | Expires: 2026-04-07T23:30:00Z                           ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+=== BROADCAST [CRITICAL] ===
+From: operator
+ID: 3f2a91c4-7de
+Production incident — do NOT deploy, write, or migrate.
+==============================
 ```
 
-The banner appears in the agent's context as a `system-reminder` — it is present in the model's visible context window, not a UI overlay. The model reads it, reasons over it, and acts accordingly.
+It appears in the agent's context as a `system-reminder` — it is present in the model's visible context window, not a UI overlay. The model reads it, reasons over it, and acts accordingly.
 
 ---
 

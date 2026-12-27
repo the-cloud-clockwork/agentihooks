@@ -168,6 +168,7 @@ Name every wait so the swarm does not count you idle:
 - A queued pull request: `agentihooks swarm <slug> wait --on merge <url>`.
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.
 - Another task: `agentihooks swarm <slug> wait --on task <id>`.
+- A time, at most a day away: `agentihooks swarm <slug> wait --on time 2026-12-27T08:15Z`.
 - Anything else, at most an hour: `agentihooks swarm <slug> wait 30 --reason "<what>"`.
 
 The swarm ends a checked wait when the thing resolves and tells you through the inbox.
@@ -222,7 +223,7 @@ your task kind needs. The ledger refuses `done` without it.
 | Kind | Close |
 |---|---|
 | code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
-| ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`; add `--commit <commit-url>` to an ops task whose work landed by a commit on dev |
+| ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`; add `--commit <commit-url>` when the work landed by a commit on dev |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix`; add `--commit <commit-url>` when it landed by a commit on dev |
 | research | `agentihooks swarm <slug> done --finding <url>` |
 

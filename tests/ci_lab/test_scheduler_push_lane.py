@@ -38,7 +38,7 @@ from tests.ci_lab.test_scheduler_stale_heads import Listed, Wanted
 HEAD_C = "e" * 40
 PROMOTION = int(Priority.PROMOTION)
 DEV_LANE = f"{REPO}|dev|{PROMOTION}"
-HALF_HOUR = 30 * 60_000
+LIMIT = 4 * 60 * 60_000
 
 
 @pytest.fixture
@@ -152,6 +152,32 @@ def test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_go
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_C, third)]
 
 
+@pytest.mark.feature("lab-dev-push-window-keeps-its-start")
+def test_a_newer_push_to_dev_starts_at_the_end_of_the_window_of_the_push_it_replaces(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1400)
+    run.tick(1499)
+    assert run.grades() == []
+    run.tick(1500)
+    assert [grade.head for grade in run.grades()] == [HEAD_B]
+
+
+@pytest.mark.feature("lab-dev-push-window-keeps-its-start")
+def test_the_newest_push_to_dev_is_graded_although_every_pass_takes_in_another(lab: Callable[..., Run]) -> None:
+    run = lab({head: plan({"lint": (unit(1),)}) for head in (HEAD_A, HEAD_B, HEAD_C)}, quiet_ms=500)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1400)
+    _pushed(run, HEAD_C)
+    run.tick(1800)
+    assert [grade.head for grade in run.grades()] == [HEAD_C]
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
+
+
 @pytest.mark.feature("lab-newer-push-ends-mutation")
 def test_a_newer_push_to_dev_ends_the_pending_mutation_units_before_it_and_is_graded_on_the_next_pass(
     lab: Callable[..., Run],
@@ -244,7 +270,7 @@ def test_a_pass_cut_before_it_stores_the_ended_units_still_closes_the_dev_grade(
 
 
 @pytest.mark.feature("lab-old-dev-grade-lets-go")
-def test_a_dev_grade_half_an_hour_old_ends_its_pending_units_and_the_push_that_waits_is_graded(
+def test_a_dev_grade_runs_on_until_four_hours_old_then_ends_its_pending_units_and_the_push_that_waits_is_graded(
     lab: Callable[..., Run],
 ) -> None:
     held, waiting, static, newer = unit(1), unit(2, expand_tests.KIND), unit(3), unit(4)
@@ -252,19 +278,19 @@ def test_a_dev_grade_half_an_hour_old_ends_its_pending_units_and_the_push_that_w
     _pushed(run, HEAD_A)
     run.tick(1000)
     before = run.grade(HEAD_A).run
-    grant = run.lease(ttl_ms=2 * HALF_HOUR)[0]
+    grant = run.lease(ttl_ms=2 * LIMIT)[0]
     left = set(run.engine.queue.pending())
     assert len(left) == 2
     _pushed(run, HEAD_B)
-    run.tick(999 + HALF_HOUR)
+    run.tick(999 + LIMIT)
     assert set(run.engine.queue.pending()) == left
-    ended = f"ended 2 pending units of {before}, live for 30 minutes: {HEAD_B} waits on dev"
-    assert ended in run.tick(1000 + HALF_HOUR)
+    ended = f"ended 2 pending units of {before}, live for 240 minutes: {HEAD_B} waits on dev"
+    assert ended in run.tick(1000 + LIMIT)
     assert run.engine.queue.pending() == []
     assert [grade.head for grade in run.grades()] == [HEAD_A]
     run.finish(grant, "passed", {})
-    assert f"completed {before} neutral" in run.tick(1100 + HALF_HOUR)
-    run.tick(1200 + HALF_HOUR)
+    assert f"completed {before} neutral" in run.tick(1100 + LIMIT)
+    run.tick(1200 + LIMIT)
     assert run.grade(HEAD_B).lane == "dev"
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_B, newer)]
 
@@ -275,7 +301,7 @@ def test_an_old_dev_grade_keeps_its_units_while_no_newer_push_waits(lab: Callabl
     run = lab({HEAD_A: plan({"lint": (kept,)})})
     _pushed(run, HEAD_A)
     run.tick(1000)
-    run.tick(1000 + 2 * HALF_HOUR)
+    run.tick(1000 + 2 * LIMIT)
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, kept)]
 
 
@@ -287,7 +313,7 @@ def test_a_unit_another_live_grade_holds_outlives_the_end_of_an_old_dev_grade(la
     _pushed(run, HEAD_A)
     run.tick(1000)
     _pushed(run, HEAD_B)
-    run.tick(1000 + HALF_HOUR)
+    run.tick(1000 + LIMIT)
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_A, shared)]
 
 
@@ -305,7 +331,7 @@ def test_the_end_of_an_old_dev_grade_removes_the_kept_flake_rows_of_a_test_unit_
     path = rerun_rows.failed_path(grant.job)
     run.lab.objects.write_once(path, b"kept rows")
     _pushed(run, HEAD_B)
-    run.tick(1000 + HALF_HOUR)
+    run.tick(1000 + LIMIT)
     assert run.engine.queue.pending() == []
     assert list(run.lab.objects.keys(path.rpartition("/")[0])) == []
 
@@ -379,6 +405,21 @@ def test_the_first_pass_drops_the_waiting_promotion_heads_stored_under_their_own
         [DEV_LANE, f"{REPO}|{HEAD_C}|{int(Priority.PULL_REQUEST)}"]
     )
     assert again.grades() == []
+
+
+@pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
+def test_a_waiting_head_stored_under_its_own_head_whose_window_ended_leaves_no_grade_after_the_first_pass(
+    lab: Callable[..., Run],
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=500)
+    run.push(HEAD_A, lane="old")
+    run.tick(1000)
+    _unbranched(run, HEAD_A, "old")
+    again = _restarted(run, quiet_ms=500)
+    assert _sweeps(again.tick(2000)) == [_swept(0, 1, 1)]
+    assert again.grades() == []
+    assert again.engine.queue.pending() == []
+    assert again.lab.client.hgetall(scheduler.WAITING) == {}
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
@@ -521,7 +562,7 @@ def test_the_first_pass_reads_each_promotion_grade_it_keeps_once_stored_with_a_r
 
 
 @pytest.mark.feature("lab-promotion-grade-only-for-dev-push")
-def test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_scheduler_saved_during_its_read(
+def test_the_second_pass_reads_again_a_promotion_grade_that_another_scheduler_saved_during_the_first_read(
     lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})})
@@ -540,6 +581,8 @@ def test_the_first_pass_reads_again_a_promotion_grade_it_keeps_that_another_sche
 
     monkeypatch.setattr(again.engine, "grade", counted)
     again.tick(1100)
+    assert read == [kept.run]
+    again.tick(1200)
     assert read == [kept.run, kept.run]
 
 
@@ -560,7 +603,7 @@ def test_the_first_pass_counts_the_pushes_with_no_branch_before_the_stale_pull_r
     wanted.heads[REPO] = {HEAD_C, BASE}
     again = Run(state, state.build(0, Policy()))
     actions = again.tick(1100)
-    assert actions[0] == _swept(0, 1, 1)
-    assert actions[1].startswith(f"retired {stale}: ")
+    assert actions[-3] == _swept(0, 1, 1)
+    assert actions[-2].startswith(f"retired {stale}: ")
     again.tick(1200)
     assert wanted.asked == [REPO]

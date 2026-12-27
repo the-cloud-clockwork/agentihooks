@@ -1,0 +1,201 @@
+import io
+import shutil
+import tarfile
+import threading
+import urllib.error
+from collections.abc import Iterator
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.stream_keeper import files
+
+
+@pytest.fixture
+def served(tmp_path: Path) -> Iterator[str]:
+    stream = tmp_path / "store" / "jetstream" / "ACME" / "streams" / "KV_kept"
+    (stream / "msgs").mkdir(parents=True)
+    (stream / "meta.inf").write_text('{"name":"KV_kept"}')
+    (stream / "msgs" / "1.blk").write_bytes(b"\x00records\xff" * 1000)
+    (tmp_path / "store" / "secret").write_text("not a stream")
+    held = files.server(tmp_path / "store", "127.0.0.1", 0, "the token", tmp_path / "before")
+    threading.Thread(target=held.serve_forever, daemon=True).start()
+    try:
+        yield f"http://127.0.0.1:{held.server_address[1]}"
+    finally:
+        held.shutdown()
+        held.server_close()
+
+
+def test_the_folder_of_a_stream_is_fetched_whole_as_a_store_of_its_own(served: str, tmp_path: Path) -> None:
+    target = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "copy")
+
+    assert target == tmp_path / "copy" / "jetstream" / "ACME" / "streams" / "KV_kept"
+    assert (target / "meta.inf").read_text() == '{"name":"KV_kept"}'
+    assert (target / "msgs" / "1.blk").read_bytes() == b"\x00records\xff" * 1000
+
+
+def test_the_copies_from_before_a_start_are_named_and_handed_out_as_they_stood(served: str, tmp_path: Path) -> None:
+    names = [("ACME", "KV_kept")]
+    block = tmp_path / "store" / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk"
+    files.keep(tmp_path / "store", tmp_path / "before", names, "20261227T040000Z")
+    block.write_bytes(b"after the start")
+    files.keep(tmp_path / "store", tmp_path / "before", names, "20261227T040100Z")
+    block.write_bytes(b"as it stands")
+
+    assert files.kept_at(served, "the token", "ACME", "KV_kept") == ["20261227T040000Z", "20261227T040100Z"]
+    assert files.kept_at(served, "the token", "ACME", "KV_other") == []
+    first = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "first", "20261227T040000Z")
+    assert (first / "msgs" / "1.blk").read_bytes() == b"\x00records\xff" * 1000
+    second = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "second", "20261227T040100Z")
+    assert (second / "msgs" / "1.blk").read_bytes() == b"after the start"
+    live = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "live")
+    assert (live / "msgs" / "1.blk").read_bytes() == b"as it stands"
+    for kept, where in (("../store", "path"), ("20261227T050000Z", "none")):
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / where, kept)
+        assert refused.value.code == 404
+
+
+def test_the_keeper_s_word_that_every_stream_leads_leaves_a_file_server_only_its_newest_copy(
+    served: str, tmp_path: Path
+) -> None:
+    for stamp in ("20261227T040000Z", "20261227T040100Z", "20261227T040200Z"):
+        files.keep(tmp_path / "store", tmp_path / "before", [("ACME", "KV_kept")], stamp)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        files.settle(served, "another token")
+    assert refused.value.code == 401
+    assert len(files.kept_at(served, "the token", "ACME", "KV_kept")) == 3
+
+    files.settle(served, "the token")
+
+    assert files.kept_at(served, "the token", "ACME", "KV_kept") == ["20261227T040200Z"]
+
+
+@pytest.mark.parametrize(("most_files", "most_bytes"), [(3, 1 << 20), (100, 8999)])
+def test_a_copy_with_more_files_or_bytes_than_a_stream_may_hold_is_refused_before_the_rest_is_written(
+    served: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, most_files: int, most_bytes: int
+) -> None:
+    monkeypatch.setattr(files, "MOST_FILES", most_files)
+    monkeypatch.setattr(files, "MOST_BYTES", most_bytes)
+
+    with pytest.raises(files.TooMuch) as refused:
+        files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "copy")
+
+    assert isinstance(refused.value, tarfile.TarError)
+    assert not list((tmp_path / "copy").rglob("1.blk"))
+
+
+def test_a_copy_that_was_cut_off_or_whose_files_changed_while_they_were_read_is_refused(
+    served: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = io.BytesIO()
+    with tarfile.open(fileobj=cut, mode="w") as packed:
+        packed.addfile(tarfile.TarInfo("./meta.inf"))
+    cut.seek(0)
+    with tarfile.open(fileobj=cut, mode="r|") as held, pytest.raises(files.Cut):
+        files.unpack(held, tmp_path / "cut")
+    sizes = iter(range(10))
+    monkeypatch.setattr(files, "listing", lambda folder: [("msgs/1.blk", next(sizes), 0)])
+
+    with pytest.raises(files.Cut):
+        files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "changed")
+
+
+def test_a_file_of_a_copy_that_would_land_outside_its_folder_is_refused_and_not_written(tmp_path: Path) -> None:
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as out:
+        outside = tarfile.TarInfo("../outside.blk")
+        outside.size = 4
+        out.addfile(outside, io.BytesIO(b"lost"))
+        out.addfile(tarfile.TarInfo(files.WHOLE))
+    packed.seek(0)
+    (tmp_path / "copy").mkdir()
+
+    with tarfile.open(fileobj=packed, mode="r|") as held, pytest.raises(tarfile.OutsideDestinationError):
+        files.unpack(held, tmp_path / "copy")
+
+    assert not (tmp_path / "outside.blk").exists()
+
+
+def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_size(tmp_path: Path) -> None:
+    (tmp_path / "stream" / "msgs").mkdir(parents=True)
+    (tmp_path / "stream" / "msgs" / "1.blk").write_bytes(b"12345")
+    (tmp_path / "stream" / "msgs" / files.STATE_FILE).write_bytes(b"state")
+
+    assert [(name, size) for name, size, _ in files.listing(tmp_path / "stream")] == [("msgs/1.blk", 5)]
+
+
+def store(tmp_path: Path) -> Path:
+    stream = tmp_path / "store" / "jetstream" / "ACME" / "streams" / "KV_kept"
+    (stream / "msgs").mkdir(parents=True)
+    (stream / "msgs" / "1.blk").write_bytes(b"records")
+    return tmp_path / "store"
+
+
+def test_the_streams_of_a_store_are_copied_whole_before_its_server_starts_and_a_half_copy_never_counts(
+    tmp_path: Path,
+) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept"), ("ACME", "KV_none")]
+    (into / f"20261227T035900Z{files.PART}" / "jetstream").mkdir(parents=True)
+
+    whole = into / "20261227T040000Z"
+
+    assert files.keep(store(tmp_path), into, names, "20261227T040000Z") == whole and files.kept(into) == [whole]
+    assert (whole / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk").read_bytes() == b"records"
+    assert files.keep(tmp_path / "empty", into, names, "20261227T040100Z") is None and files.kept(into) == [whole]
+
+
+def test_a_copy_before_the_start_is_left_out_when_its_folder_has_no_room_and_the_older_ones_stay(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    first = files.keep(store(tmp_path), into, names, "20261227T040000Z")
+    monkeypatch.setattr(shutil, "disk_usage", lambda folder: SimpleNamespace(free=7))
+
+    assert files.keep(tmp_path / "store", into, names, "20261227T040100Z") is None
+
+    assert files.kept(into) == [first]
+
+
+def test_only_the_newest_copy_from_before_a_start_stays_once_every_stream_leads(tmp_path: Path) -> None:
+    into, names = tmp_path / "before", [("ACME", "KV_kept")]
+    for stamp in ("20261227T040000Z", "20261227T040100Z", "20261227T040200Z"):
+        files.keep(store(tmp_path) if stamp.endswith("0000Z") else tmp_path / "store", into, names, stamp)
+
+    files.prune(into)
+
+    assert files.kept(into) == [into / "20261227T040200Z"]
+
+
+@pytest.mark.parametrize(
+    ("token", "account", "stream", "status"),
+    [
+        ("another token", "ACME", "KV_kept", 401),
+        ("the token", "ACME", "KV_gone", 404),
+        ("the token", "..", "secret", 404),
+        ("the token", "ACME", "../../../secret", 404),
+        ("the token", "ACME/streams", "KV_kept", 404),
+    ],
+)
+def test_a_request_without_the_token_or_with_a_path_for_a_name_gets_nothing(
+    served: str, tmp_path: Path, token: str, account: str, stream: str, status: int
+) -> None:
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        files.fetch(served, token, account, stream, tmp_path / "copy")
+
+    assert refused.value.code == status
+
+
+def test_only_plain_names_of_streams_that_are_there_have_a_folder(tmp_path: Path) -> None:
+    (tmp_path / "jetstream" / "$G" / "streams" / "KV_swarm-records").mkdir(parents=True)
+
+    assert (
+        files.folder(tmp_path, "$G", "KV_swarm-records")
+        == tmp_path / "jetstream" / "$G" / "streams" / "KV_swarm-records"
+    )
+    assert [
+        files.folder(tmp_path, account, stream)
+        for account, stream in (("$G", ""), ("", "KV_x"), ("$G", "a/b"), (".", "x"))
+    ] == [None] * 4

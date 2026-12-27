@@ -119,7 +119,14 @@ def test_the_development_manifesto_closes_a_landed_task_from_its_commit() -> Non
 
 @pytest.mark.feature("dev-takes-a-direct-push")
 def test_the_idle_nudge_names_the_commit_link_for_code() -> None:
-    assert "(--commit <url> of its commit on dev for code, or --pr <url> of its merged pull request)" in tick.NUDGE
+    assert tick.NUDGE.format(slug="sw") == (
+        "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
+        "with agentihooks swarm sw wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm sw done "
+        "and the proof your task's kind needs (--pr <url> of its merged pull request), or agentihooks swarm sw block with the reason. "
+        "Work landed on dev also gives --commit <full GitHub link of the commit on dev>, "
+        "whose message names the task or its issue. "
+        "Answer with those commands or agentihooks msg reply, never as text in this terminal."
+    )
 
 
 @pytest.mark.feature("dev-takes-a-direct-push")

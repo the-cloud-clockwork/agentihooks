@@ -8,6 +8,7 @@ import pytest
 
 from scripts import claude_login, openbao_kv, openbao_step
 from scripts import master_claude_login as login
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 
 @pytest.fixture

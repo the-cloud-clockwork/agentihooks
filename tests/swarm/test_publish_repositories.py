@@ -1,5 +1,8 @@
 import subprocess
+import sys
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -8,6 +11,8 @@ from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_tasks
 
 pytestmark = pytest.mark.unit
+
+WT_SCRIPT = stack.WT_SCRIPT
 
 
 def git(root, *args):
@@ -332,6 +337,150 @@ def test_prepare_names_the_default_repository_without_inferring_prose(repositori
     assert fields["worktree"] == f"{p.swarm}-worktree"
     assert fields["repository_source"] == "swarm default"
     assert fields["repository"] == str(p.swarm)
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize(
+    "held",
+    [{}, {"CLAUDE_CODE_SESSION_ID": "0123456789abcdef"}, {"AGENTIHOOKS_AGENT_NAME": "engineer@a1b2c3-0009"}],
+    ids=["nothing", "a-session", "another-agent"],
+)
+def test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_holds(
+    repositories: SimpleNamespace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: dict[str, str]
+) -> None:
+    p = repositories
+    command = tmp_path / "bin" / "agentihooks"
+    command.parent.mkdir()
+    command.write_text(
+        f'#!/usr/bin/env bash\n[[ "$1" == name ]] || exit 0\nexec {sys.executable} -m scripts.gc_cli "$@"\n'
+    )
+    command.chmod(0o755)
+    monkeypatch.setattr(stack, "WT_SCRIPT", WT_SCRIPT)
+    monkeypatch.setenv("PATH", str(command.parent), prepend=":")
+    monkeypatch.setenv("PYTHONPATH", str(WT_SCRIPT.parents[5]))
+    monkeypatch.setenv("WORKTREE_ROOT", str(tmp_path / "worktrees"))
+    monkeypatch.setenv("WT_MIN_FREE_GB", "0")
+    for name in ("AGENTIHOOKS_AGENT_NAME", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in held.items():
+        monkeypatch.setenv(name, value)
+    p.task["claimed_by"] = "engineer@a1b2c3-0001"
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+
+    fields = publish.prepare("swarm", agent, str(p.swarm), p.ledger)
+
+    assert fields["branch"] == p.task["branch"] == "engineer-a1b2c3-0001"
+    assert fields["worktree"] == str(tmp_path / "worktrees" / "agentihooks" / "engineer-a1b2c3-0001")
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize(
+    "named",
+    [
+        {"territory": ["agentihooks-bundle netboot stack"]},
+        {"territory": ["scripts/swarm", "agentihooks-bundle/profiles"]},
+        {"branch_repo": "https://github.com/example/agentihooks-bundle.git"},
+        {"pr_url": "https://github.com/example/agentihooks-bundle/pull/7"},
+        {"issue_url": "https://github.com/example/agentihooks-bundle/issues/7"},
+        {
+            "territory": ["agentihooks-bundle: profiles"],
+            "issue_url": "https://github.com/example/agentihooks/issues/7",
+        },
+    ],
+    ids=["territory", "territory-path", "branch", "pull-request", "issue", "territory-before-issue"],
+)
+def test_a_task_without_repositories_works_in_the_checkout_it_names(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, named: dict[str, Any]
+) -> None:
+    p = repositories
+    p.task.update(named)
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    root = Path(f"{p.bundle}-worktree")
+    assert (fields["worktree"], fields["repository"]) == (str(root), str(p.bundle))
+    assert fields["repository_source"] == "task"
+    monkeypatch.chdir(p.swarm)
+    assert publish.publishing_root(str(p.swarm), p.task, p.agent)[:2] == (root, p.bundle)
+    assert [found[2] for found in publish.task_worktrees(str(p.swarm), p.task, p.agent)] == [root]
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize("territory", [".github/workflows/proofs.yml", ".github", ".github: workflows"])
+def test_a_workflow_folder_keeps_the_swarm_repository_and_earlier_branch(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, territory: str
+) -> None:
+    p = repositories
+    p.bundle = p.bundle.rename(p.bundle.parent / ".github")
+    (p.swarm / ".github" / "workflows").mkdir(parents=True)
+    root = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    git(root, "branch", "-m", "prior-task-branch")
+    p.task["branch"] = "prior-task-branch"
+    p.task["repository_branches"] = {str(p.swarm): "prior-task-branch"}
+    p.task["territory"] = [territory]
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert (fields["worktree"], fields["repository"], fields["branch"]) == (
+        root,
+        str(p.swarm),
+        "prior-task-branch",
+    )
+    monkeypatch.chdir(p.swarm)
+    assert publish.publishing_root(str(p.swarm), p.task, p.agent)[:2] == (Path(root), p.swarm)
+    assert [found[2] for found in publish.task_worktrees(str(p.swarm), p.task, p.agent)] == [Path(root)]
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize("declared", ["path", "github"])
+def test_a_full_repository_declaration_wins_over_the_swarm_folder(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, declared: str
+) -> None:
+    p = repositories
+    p.bundle = p.bundle.rename(p.bundle.parent / ".github")
+    (p.swarm / ".github" / "workflows").mkdir(parents=True)
+    p.task.update(
+        territory=[".github/workflows/proofs.yml"],
+        repositories=[str(p.bundle) if declared == "path" else "https://github.com/example/.github"],
+    )
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    root = Path(f"{p.bundle}-worktree")
+    assert (fields["worktree"], fields["repository"]) == (str(root), str(p.bundle))
+    monkeypatch.chdir(p.swarm)
+    assert publish.publishing_root(str(p.swarm), p.task, p.agent)[:2] == (root, p.bundle)
+    assert [found[2] for found in publish.task_worktrees(str(p.swarm), p.task, p.agent)] == [root]
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+def test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout(
+    repositories: SimpleNamespace,
+) -> None:
+    p = repositories
+    left = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    p.task["territory"] = ["agentihooks-bundle netboot stack"]
+    named = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    git(named, "push", "-q", "-u", "origin", "HEAD")
+
+    assert publish.pushed_branches(str(p.swarm), p.task, p.agent)["branch_repo"] == git(
+        p.bundle, "remote", "get-url", "origin"
+    )
+
+    git(left, "commit", "-q", "--allow-empty", "-m", "left behind")
+    with pytest.raises(stack.Unpushed, match=left):
+        publish.pushed_branches(str(p.swarm), p.task, p.agent)
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+def test_a_checkout_of_another_owner_is_never_taken(repositories: SimpleNamespace, tmp_path: Path) -> None:
+    p = repositories
+    git(p.bundle, "remote", "set-url", "origin", str(tmp_path / "stranger" / "agentihooks-bundle.git"))
+    p.task["territory"] = ["agentihooks-bundle netboot stack"]
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert (fields["repository"], fields["repository_source"]) == (str(p.swarm), "swarm default")
 
 
 def install_gate(root):

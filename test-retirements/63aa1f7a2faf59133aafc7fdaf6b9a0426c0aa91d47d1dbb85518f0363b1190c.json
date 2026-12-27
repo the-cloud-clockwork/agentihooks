@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_peak_memory.py::test_pull_request_tests_record_and_upload_the_step_peak[mutation-plan-Size mutation shards from stored timings-mutation-plan--I \"$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py\"-./.workflow-revision/.github/actions/retry-upload-'pull_request']": {
+    "reader": "Standards reader",
+    "reason": "The upload of the plan's peak memory is gone, since only a pull request ran it and nothing read the file; a test of its own still holds that the plan step is measured by the workflow revision's helper."
+  }
+}

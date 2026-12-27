@@ -29,12 +29,15 @@ CONTROL_PODS = {
     ("Deployment", "-api"): "api",
     ("Deployment", "-github-webhook"): "githubWebhook",
     ("Deployment", "-hive-join"): "hive.join",
+    ("StatefulSet", "-stream-keeper"): "streamKeeper",
 }
 ENABLED = ["--set", "hub.enabled=true", "--set", "api.enabled=true", "--set", "githubWebhook.enabled=true"]
 ENABLED += ["--set-json", 'ledger.env={"AGENTIHOOKS_SWARM_DATABASE_URL": "postgresql://ledger@db/ledger"}']
 ENABLED += ["--set", "githubWebhook.secretName=webhook", "--set", "hive.join.enabled=true"]
 ENABLED += ["--set", "hive.join.tlsSecretName=join-tls"]
 ENABLED += ["--set-json", 'hive.join.ingressFrom=[{"ipBlock": {"cidr": "10.0.0.0/24"}}]']
+ENABLED += ["--set", "streamKeeper.enabled=true", "--set", "streamKeeper.tokenSecret.name=keeper-files"]
+ENABLED += ["--set-json", 'streamKeeper.servers=[{"name": "n", "monitor": "http://n:8222", "store": "http://n:8233"}]']
 
 
 def documents(chart: str, *extra: str) -> list[dict]:

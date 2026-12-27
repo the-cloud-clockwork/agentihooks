@@ -1,12 +1,14 @@
 """Launch a quick seat's agent into its own herdr pane, first at quick up and again after each handoff."""
 
 import contextlib
+import functools
 import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
+from scripts import herdr_host
 from scripts.claude_config import outside_login
 from scripts.quick import authentication, paths, recipe, registry, seeds, tick
 from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV, Member
@@ -180,6 +182,9 @@ def relaunch(
 ) -> str:
     """Start the successor of a pending seat once its pane is back at a bare shell; the outcome.
 
+    A name asked for the seat is given only then, so an agent that did not end still ends by the old one. The pane is
+    named again once the new session is recorded, as herdr drops a Codex pane's name when another session reports there.
+
     The seat stays launching while the successor is watched for SETTLE_S seconds, whatever ``wait_s`` says; one whose
     agent exits back to a bare shell in that window leaves the seat pending, and so does one whose agent never records
     its own session in the seat within BIND_S seconds more.
@@ -198,6 +203,8 @@ def relaunch(
 
     pending = True
     try:
+        taken = registry.give_name(folder, taken)
+        swarm = registry.load(folder) or swarm
         try:
             launch_admission.check(
                 launch_admission.quick_environ({**base, DIR_ENV: str(folder), SEAT_ENV: taken.seat}, taken),
@@ -211,6 +218,9 @@ def relaunch(
         code = start_seat(folder, swarm, taken, base, start)
         gone = code != 0 or bool(exited([taken], bare, sleep=sleep))
         pending = gone or not ready(folder, taken, sleep=sleep)
+        if not pending:
+            with contextlib.suppress(OSError):
+                herdr_host.rename_agent(taken.pane_id, taken.name, dict(base), timeout=0.0)
     finally:
         registry.set_state(folder, seat_name, registry.PENDING if pending else registry.READY)
     if code != 0:
@@ -220,11 +230,12 @@ def relaunch(
     return "unbound" if pending else "started"
 
 
-def end_agent(name: str) -> None:
-    """End the agent session called ``name`` and keep its herdr pane; whether it ended shows as the pane going bare."""
+def end_agent(name: str, pane_id: str) -> None:
+    """End the agent session called ``name`` that runs in ``pane_id`` and keep the pane; one in any other pane lives
+    on. Whether it ended shows as the pane going bare."""
     command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--force-shared", "--keep-pane"]
     with contextlib.suppress(subprocess.TimeoutExpired):
-        subprocess.run(command, capture_output=True, check=False, timeout=END_TIMEOUT_S)
+        subprocess.run([*command, "--pane", pane_id], capture_output=True, check=False, timeout=END_TIMEOUT_S)
 
 
 def force(
@@ -233,11 +244,15 @@ def force(
     base: Mapping[str, str],
     *,
     bare: Callable[[str], bool | None],
-    end: Callable[[str], None] = end_agent,
+    end: Callable[[str], None] | None = None,
     start: Start = init_agent,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     """End a seat's live but unusable agent with its pane kept, then start its successor; the outcome.
+
+    The agent is ended by the seat's saved name, then by its session when the pane is still busy, as the first
+    master's session never carried that name. Only a session in the seat's own pane is ended; with none there, nothing
+    is ended and the seat starts anew.
 
     The seat reads launching while its agent is ended, so no tick starts a successor the end could reach; the
     successor then waits up to WAIT_BARE_S for the pane to return to a bare shell. A seat being launched already
@@ -254,7 +269,10 @@ def force(
             if not recipe.stop(paths.seat_dir(folder, seat.seat)):
                 return "unbound"
         else:
-            end(seat.name)
+            ending = end or functools.partial(end_agent, pane_id=seat.pane_id)
+            ending(seat.name)
+            if seat.session_id and not bare(seat.pane_id):
+                ending(seat.session_id)
     finally:
         registry.set_state(folder, seat_name, registry.PENDING)
     return relaunch(folder, seat_name, base, bare=bare, start=start, sleep=sleep)

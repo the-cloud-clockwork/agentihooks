@@ -163,7 +163,7 @@ written when the step's record is journalled, as epoch seconds, into the hash
 | `ok` | yes | rests inside the interval |
 | `failed` | yes | rests inside the interval |
 | `late` (abandoned at its budget or lane deadline, or finished past its budget) | no | due, since the stored end is the one that let it run |
-| `held` (earlier run still alive) | no | due, since the stored end is the one that let it run |
+| `held` (earlier run not ended) | no | due, since the stored end is the one that let it run |
 | Dropped before it started, or rested | no | keeps the earlier end |
 
 A step with no stored end is due. Nothing rests when the pass has no
@@ -216,17 +216,47 @@ A completed result within budget is retained. An error is recorded `failed`;
 by the worker are raised to the caller.
 
 Abandoning a worker does not cancel it. Its daemon thread keeps running and
-its eventual result is dropped. External writes already performed are not
-rolled back. Writes the step returns for the engine to apply, cache saves
+its eventual result is dropped. A step abandoned while it holds the host
+placement lock, or that gets the lock only after that, stores nothing more: see
+[A placing step that is given up](#a-placing-step-that-is-given-up). External
+writes already performed are not rolled back. Writes the step returns for the engine to apply, cache saves
 included, are dropped with the result. A step that finishes past its budget
 before the engine abandons it is recorded late and keeps its writes. A step
 abandoned on every pass never saves its cache, so every pass repeats the work
 the cache was meant to skip.
 The fleet red notice step, since cut along with the fleet red hold, once
 did this with its fifteen second unmeasured budget until it was measured.
-This delivery allows the next pass to start the same step while
-the earlier worker remains active. Do not interpret `late` as proof that the
-underlying call stopped or that retrying it cannot overlap.
+The next pass of the same swarm records the step `held` until that earlier run
+ends. A run that ended and only writes its timing holds nothing. Do not
+interpret `late` as proof that the underlying call stopped.
+
+### A placing step that is given up
+
+When the engine gives up a step that holds the host placement lock, it frees the
+lock, so the placing steps behind it run in the same pass. From then on that
+run may write nothing: its next write to the record store or the ledger, and its
+next change of an agent (spawn, retire, close, resume), raises `GivenUp` and ends
+the run. A pass that starts after that runs the step again.
+
+Two steps still never place at once:
+
+- A write already on its way ends first, and only then is the lock free. One
+  store write waits at most five seconds for its answer.
+- `seat_spawn.place_seat` counts as one write. A placement begun ends whole and
+  keeps the lock until then, however long the launch takes, because half of it
+  leaves a running agent with no finished record.
+- A step that was still waiting for the lock when it was given up frees it as
+  soon as it gets it, and ends.
+
+What the run had taken is given back: the writes made on the way out after a
+refusal go through, and so do the release of a store lock and the renewal of the
+controller lease. A step given up
+without the placement lock is not refused; its late writes land as before. A
+launch started as a detached process goes on, since its stored reservation is
+the placement. `GivenUp` is a tick stop, not an error, so it counts toward no
+failure of the step. The gate is `scripts.swarm.tenure`; a new way to write that
+goes past the record store, the ledger client and the fenced runtime needs
+`tenure.write()` round it.
 
 ### The abandoned write journal line
 
@@ -518,7 +548,7 @@ How the needed step ended decides the dependent:
 | --- | --- |
 | Still running when the dependent's group starts | Handed off with it, even when the dependent is critical; it keeps its own lane deadline and starts once the needed step ends |
 | Ended `ok` or `failed` | Runs |
-| Recorded `held`: its earlier run was still alive | Runs |
+| Recorded `held`: its earlier run had not ended | Runs |
 | Recorded `skipped`: its interval had not elapsed | Runs |
 | Left running at its budget (`late`), cut at its lane deadline, or dropped before it started | Dropped and recorded `late`, without running |
 | Not ended before the dependent's lane deadline | Dropped and recorded `late`, without running |
@@ -754,11 +784,13 @@ also runs when another placing step holds the one placement worker until after
 the lane ended. `settle` has no such reserve and is not kept: it marks an empty
 swarm drained, so it runs only when the steps it needs ended.
 
-`quota notice` reads its inputs under the host placement lock, computes without
-it and takes it again to store the decision. It reads once more only when a seat
-was placed in between. When its time ends during a reading, it lets go of the
-lock at once and the late reading ends alone, so the placing steps that wait for
-the lock go on.
+`quota notice` reads its inputs and computes without the host placement lock and
+takes the lock only to store the decision, so `master down`, `tick master` and
+the other placing steps never wait on the reading. A placing step takes the lock
+inside its own budget, so any wait for it counts as the step's own time. The
+quota step reads once more, again without the lock, only when a seat was placed
+since its reading began. When its time ends during a reading, the step ends and
+the late reading ends alone.
 
 The ledger comment about a changed decision goes out after the lock is let go,
 timed as the row `quota comment` inside the step. A comment that fails is
@@ -1180,9 +1212,8 @@ what they recorded. In it, every scenario on its own had no gap, and `running`
 alone ran every registered step, stored all nine `WRITTEN` values and read all
 of them but `judged`.
 
-The `unit` job (the sharded full suite) and the `unit-selected` job (the test
-files a pull request selects) of the Tests workflow run pytest with these per
-test limits:
+The `unit` job (the sharded full suite) of the Tests workflow runs pytest with
+these per test limits:
 
 ```text
 --timeout=60 --timeout-method=thread

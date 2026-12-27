@@ -10,6 +10,7 @@ import pytest
 
 from scripts.hive import auth, cli, server
 from scripts.swarm_ledger import ledger, ledger_ca
+from tests.joined_server import joined
 from tests.swarm_ledger import test_ledger_tls
 from tests.swarm_ledger.test_ledger_authority import SLUG, core
 
@@ -44,7 +45,7 @@ def _post(port, path, body):
 @pytest.mark.parametrize("trusted", [True, False])
 def test_the_refresh_answer_carries_the_ledger_ca_the_service_trusts(admin, pem, trusted):
     grant = auth.mint(admin, "laptop")
-    httpd = server.make_server(admin, "127.0.0.1", 0, ledger_ca=pem if trusted else None)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0, ledger_ca=pem if trusted else None))
     port = _serving(httpd)
     try:
         refreshed = _post(port, server.REFRESH_PATH, {"ledger_credential": grant["ledger_credential"]})
@@ -141,7 +142,7 @@ def test_a_master_from_a_freshly_added_hive_passes_its_ledger_join(admin, cert, 
     monkeypatch.setattr(ledger, "credentials", lambda slug, service=False: {"X-Ledger-Token": tls_ledger["admin"]})
     master = SimpleNamespace(slug=SLUG, name="master@hive-proof", role="member")
 
-    httpd = server.make_server(admin, "localhost", 0, cert, ledger_ca=pem)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert, ledger_ca=pem))
     port = _serving(httpd)
     trusting = ssl.create_default_context(cafile=cert[0])
     real = urllib.request.urlopen

@@ -116,7 +116,17 @@ On a hive on 24 December 2026, at a load of 13 on 16 processors, 14 comment writ
 11 of them under one second: 0.46 s of client imports, 0.22 s in the writer and 0.05 s for the rest. The three slower
 ones were the first write of a new writer, 2.6 s, which reads the host copy and makes its own copy of it, a 1.7 s wait
 for the ledger lock, and a pause of the host. Two processes that write to the same thread also slow each other: a
-revision conflict costs a retry, and the refused write used up the writer's private copy, 0.6 s to make again.
+revision conflict costs a retry, and the refused write used up the writer's private copy, 0.6 s to make again. Since
+27 December a refused write gives the copy back: on the content of a 91 MB ledger in a SQLite store the write after a
+refused one took a median of 0.48 s, 1.58 s before, and copied nothing under the ledger lock, 0.93 s before
+([issue 17118](https://github.com/the-cloud-clockwork/agentihooks/issues/17118)). The first write of a process that
+holds no copy still makes one, but now makes it before it takes the ledger lock. On a synthetic SQLite ledger of 15000
+tasks that write held the lock for a median of 0.30 s, 2.82 s before. A write that publishes a plan no longer copies the
+ledger to be able to undo it: 0.41 s under the lock, 0.48 s before
+([issue 17156](https://github.com/the-cloud-clockwork/agentihooks/issues/17156)). Every write now brings its copy up to
+date before the lock. A copy more than 256 writes old used to be loaded whole again under it, which held the live ledger
+for 22.8 s on 27 December and one agent start for 11.4 s
+([issue 17209](https://github.com/the-cloud-clockwork/agentihooks/issues/17209)).
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.

@@ -8,8 +8,10 @@ import json
 import re
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 
 from scripts.gates import intent
@@ -20,9 +22,11 @@ from scripts.swarm import idle, lab_wait, merge_queue, run_wait, timing
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, SwarmError
 
-KINDS = ("checks", "merge", "reply", "task", "intent", "lab")
+KINDS = ("checks", "merge", "reply", "task", "intent", "lab", "time")
 BARE_MAX_MINUTES = 60
 CHECKED_MINUTES = 12 * 60
+HOUR_MS = 60 * 60_000
+TIME_MAX_HOURS = 24
 FINISH_TURN = (
     "finish the current turn now unless you have independent work; do not sleep or poll, "
     "the swarm tick ends this wait and sends your next prompt"
@@ -148,6 +152,32 @@ def told(redis: Any, slug: str, name: str, target: str, pull: PullRequest) -> bo
     return bool(raw) and json.loads(raw) == [target, pull.head, checks_outcome(target, pull)]
 
 
+def time_ms(target: str) -> int | None:
+    """The epoch milliseconds of a time written with its date and zone, None for anything else."""
+    try:
+        at = datetime.fromisoformat(target)
+    except ValueError:
+        return None
+    return int(at.timestamp() * 1000) if at.tzinfo else None
+
+
+def time_problem(target: str) -> str:
+    """Why nobody can wait on the time ``target``, or ''."""
+    at, now = time_ms(target), time.time() * 1000
+    if at is None:
+        return f"wait on time needs a time with its date and zone, as 2026-12-27T08:15Z, not {target}"
+    if at <= now:
+        return f"the time {target} has passed"
+    return f"the time {target} is more than {TIME_MAX_HOURS} hours away" if at - now > TIME_MAX_HOURS * HOUR_MS else ""
+
+
+def until(held: dict[str, Any] | None, minutes: int | None, at: int) -> int:
+    """When a wait declared at ``at`` expires: one on a time an hour after it, so the tick ends it and tells its
+    agent."""
+    reached = time_ms(held["target"]) if held and held["kind"] == "time" else None
+    return at + (minutes or CHECKED_MINUTES) * 60_000 if reached is None else reached + HOUR_MS
+
+
 def target_problem(
     kind: str, target: str, mine: str, rows: dict[str, dict[str, Any]], get: Callable[[str], object] | None
 ) -> str:
@@ -160,6 +190,8 @@ def target_problem(
     if kind == "lab":
         known = lab_wait.CHECK_URL.fullmatch(target) or lab_wait.GRADE_URL.fullmatch(target)
         return "" if known else f"wait on lab needs a check run url or a lab grade url, not {target}"
+    if kind == "time":
+        return time_problem(target)
     if kind == "intent":
         own = rows.get(mine, {}).get("pr_url")
         return (
@@ -237,6 +269,8 @@ def resolution(
         return intent_resolution(held, verdicts.read(held["task"]), github)
     if kind == "lab":
         return lab_wait.resolution(target)
+    if kind == "time":
+        return f"time {target}, now reached" if time.time() * 1000 >= (time_ms(target) or 0) else ""
     if kind == "checks" and run_wait.RUN_URL.fullmatch(target):
         return run_wait.runs_resolution(held)
     if kind == "checks":

@@ -3,6 +3,7 @@ the times and his last word kept in the master's seat folder, because a quick sw
 
 import os
 import time
+from functools import partial
 from pathlib import Path
 
 from scripts.quick import paths, registry
@@ -10,7 +11,7 @@ from scripts.quick.layout import MASTER
 from scripts.quick.member import Member
 
 TYPED, WORKED, ANSWERED, HANDED = "typed", "worked", "answered", "handed"
-WORD, UNSENT = "word", "unsent"
+WORD, UNSENT, STOOD = "word", "unsent", "unsent-stood"
 
 
 def _file(folder: Path, moment: str) -> Path:
@@ -47,13 +48,14 @@ def keep_word(folder: Path, word: str) -> None:
 
 def held(folder: Path) -> bool:
     """Whether the operator typed to the master inside the grace, the answer to his last message still runs, or text he
-    has not sent stands in its input line or stood there inside the grace."""
+    has not sent stands in its input line or was found gone inside the grace."""
     from scripts.swarm import idle, operator_grace, unsent
 
     swarm = registry.load(folder)
     seat = swarm.seat(MASTER) if swarm else None
-    if seat is not None and unsent.stands(seat.pane_id, os.environ, ""):
-        keep(folder, UNSENT)
+    standing = seat is not None and unsent.stands(seat.pane_id, os.environ, "")
+    sent = (_at(folder, TYPED) or 0) > (_at(folder, UNSENT) or 0)
+    unsent.restart(standing, sent, _file(folder, STOOD), partial(keep, folder, UNSENT))
     if _now_ms() < operator_grace.unsent_until(_at(folder, UNSENT)):
         return True
     typed = _at(folder, TYPED)

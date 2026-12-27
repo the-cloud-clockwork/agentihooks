@@ -28,9 +28,13 @@ WRITE_TRIES = 64
 CHANGE_SECONDS = 30
 PROCESS_OWNER = "process"
 ABANDONED_S = 3600
-FINISHED = ("fired", "cancelled", "stopped")
-ABANDONED = ("ready", *FINISHED, "stale")
+LEFT_S = 60
+OPEN = ("ready", "active", "pending")
+STANDING = ("cron", "interval")
+FINISHED = ("fired", "cancelled", "stopped", "stale")
+ABANDONED = ("ready", *FINISHED)
 T = TypeVar("T")
+Replace = bool | Callable[[dict[str, Any]], bool]
 
 
 def abandoned(entry: dict[str, Any], now: float) -> bool:
@@ -41,6 +45,45 @@ def abandoned(entry: dict[str, Any], now: float) -> bool:
     return expired and due is not None and now - due >= ABANDONED_S
 
 
+def left_ready(entry: dict[str, Any], now: float) -> bool:
+    """A connected cron or interval whose start was lost: still ready LEFT_S after it was due, longer than its maker's
+    writes take. A process timer is ready on purpose."""
+    return (
+        entry.get("state") == "ready"
+        and entry.get("kind") in STANDING
+        and entry.get("owner") != PROCESS_OWNER
+        and now - entry["due"] >= LEFT_S
+        and any(slot["signal"] == entry["signal"] for slot in entry["slots"])
+    )
+
+
+def _job(entry: dict[str, Any]) -> list[Any]:
+    """What a schedule runs and when; equal for two records of one standing timer."""
+    slots = [{key: value for key, value in slot.items() if key != "id"} for slot in entry["slots"]]
+    return [*(entry.get(key) for key in ("kind", "owner", "payload", "delay", "expression", "timezone")), slots]
+
+
+def begin(entry: dict[str, Any], now: float) -> None:
+    if entry["state"] != "ready":
+        raise ValueError("only a ready schedule can be started")
+    entry["started_at"] = now
+    if entry["kind"] == "cron":
+        entry["due"] = next_due(entry["expression"], entry["timezone"], now)
+    elif entry["delay"] is not None:
+        entry["due"] = now + entry["delay"]
+    entry["state"] = "active"
+
+
+def end(entry: dict[str, Any]) -> None:
+    entry["state"] = "cancelled"
+    entry.pop("pending", None)
+
+
+def connection(signal: str, slot: Slot | Callable[..., None]) -> dict[str, Any]:
+    made = CallableSlot.from_callback(slot) if callable(slot) else slot
+    return {"id": uuid.uuid4().hex, "signal": signal, **made.record()}
+
+
 @dataclass(frozen=True)
 class Signal:
     scheduler: "Scheduler"
@@ -48,14 +91,9 @@ class Signal:
     name: str
 
     def connect(self, slot: Slot | Callable) -> str:
-        if callable(slot):
-            slot = CallableSlot.from_callback(slot)
-        connection_id = uuid.uuid4().hex
-        self.scheduler.update(
-            self.entry_id,
-            lambda entry: entry["slots"].append({"id": connection_id, "signal": self.name, **slot.record()}),
-        )
-        return connection_id
+        made = connection(self.name, slot)
+        self.scheduler.update(self.entry_id, lambda entry: entry["slots"].append(made))
+        return made["id"]
 
 
 def bucket(environ: "Mapping[str, str] | None" = None) -> str:
@@ -85,25 +123,11 @@ class Entry:
     def start(self, *, now: float | None = None) -> None:
         now = time.time() if now is None else now
 
-        def change(entry):
-            if entry["state"] != "ready":
-                raise ValueError("only a ready schedule can be started")
-            entry["started_at"] = now
-            if entry["kind"] == "cron":
-                entry["due"] = next_due(entry["expression"], entry["timezone"], now)
-            elif entry["delay"] is not None:
-                entry["due"] = now + entry["delay"]
-            entry["state"] = "active"
-
-        self.scheduler.update(self.id, change)
+        self.scheduler.update(self.id, lambda entry: begin(entry, now))
 
     @property
     def timeout(self) -> Signal:
         return Signal(self.scheduler, self.id, "timeout")
-
-    @property
-    def limit_reached(self) -> Signal:
-        return Signal(self.scheduler, self.id, "limit_reached")
 
     def elapsed(self, *, now: float | None = None) -> float:
         now = time.time() if now is None else now
@@ -124,11 +148,7 @@ class Entry:
         self.scheduler.update(self.id, change)
 
     def cancel(self) -> None:
-        def change(entry):
-            entry["state"] = "cancelled"
-            entry.pop("pending", None)
-
-        self.scheduler.update(self.id, change)
+        self.scheduler.update(self.id, end)
 
 
 class Scheduler:
@@ -257,7 +277,14 @@ class Scheduler:
         self.change(apply, lease=lease)
 
     def timer(
-        self, *, owner: str, payload: str, delay: float | None = None, at: float | None = None, now: float | None = None
+        self,
+        *,
+        owner: str,
+        payload: str,
+        delay: float | None = None,
+        at: float | None = None,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
     ) -> Entry:
         now = time.time() if now is None else now
         if (delay is None) == (at is None):
@@ -265,32 +292,62 @@ class Scheduler:
         if delay is not None and delay < 0:
             raise ValueError("delay must not be negative")
         due = at if at is not None else now + delay
-        return self._new(Schedule("timer", owner, payload, due, delay), now)
+        return self._new(Schedule("timer", owner, payload, due, delay), now, slot)
 
-    def stopwatch(self, *, owner: str, payload: str, limit: float, now: float | None = None) -> Entry:
+    def stopwatch(
+        self,
+        *,
+        owner: str,
+        payload: str,
+        limit: float,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
+    ) -> Entry:
         now = time.time() if now is None else now
         if limit < 0:
             raise ValueError("limit must not be negative")
-        return self._new(Schedule("stopwatch", owner, payload, now + limit, limit), now)
+        return self._new(Schedule("stopwatch", owner, payload, now + limit, limit), now, slot)
 
-    def interval(self, *, owner: str, payload: str, every: float, now: float | None = None) -> Entry:
+    def interval(
+        self,
+        *,
+        owner: str,
+        payload: str,
+        every: float,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
+        replace: Replace = False,
+    ) -> Entry:
+        """A ready interval or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if every <= 0:
             raise ValueError("an interval must be positive")
-        return self._new(Schedule("interval", owner, payload, now + every, every), now)
+        return self._new(Schedule("interval", owner, payload, now + every, every), now, slot, replace)
 
     def cron(
-        self, *, owner: str, payload: str, expression: str, timezone: str = "UTC", now: float | None = None
+        self,
+        *,
+        owner: str,
+        payload: str,
+        expression: str,
+        timezone: str = "UTC",
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
+        replace: Replace = False,
     ) -> Entry:
+        """A ready cron or, with a slot, one made, connected and started in one write; replace ends the owner's open
+        ones in that write, or those of them the rule it is given picks."""
         now = time.time() if now is None else now
         due = next_due(expression, timezone, now)
-        return self._new(Schedule("cron", owner, payload, due, None, expression, timezone), now)
+        return self._new(Schedule("cron", owner, payload, due, None, expression, timezone), now, slot, replace)
 
-    def _new(self, schedule: Schedule, now: float) -> Entry:
+    def _new(
+        self, schedule: Schedule, now: float, slot: Slot | Callable[..., None] | None = None, replace: Replace = False
+    ) -> Entry:
         if not schedule.owner or not schedule.payload.strip():
             raise ValueError("a schedule needs an owner and payload")
         entry_id = uuid.uuid4().hex
-        entry = {
+        entry: dict[str, Any] = {
             **asdict(schedule),
             "id": entry_id,
             "state": "ready",
@@ -298,15 +355,36 @@ class Scheduler:
             "signal": "limit_reached" if schedule.kind == "stopwatch" else "timeout",
             "slots": [],
         }
+        if slot is not None:
+            entry["slots"].append(connection(entry["signal"], slot))
+            begin(entry, now)
 
         def insert(document: dict[str, Any]) -> None:
             for old_id in [key for key, row in document["entries"].items() if abandoned(row, now)]:
                 document["entries"].pop(old_id)
                 document["retired"].pop(old_id, None)
+            if replace:
+                for row in document["entries"].values():
+                    if row["owner"] != schedule.owner or row["state"] not in OPEN:
+                        continue
+                    if replace is True or replace(row):
+                        end(row)
             document["entries"][entry_id] = entry
 
         self.change(insert)
         return Entry(self, entry_id)
+
+    @staticmethod
+    def _start_left(document: dict[str, Any], now: float) -> list[dict[str, Any]]:
+        """Start each standing timer left ready, or end it when an equal one runs already; returns those it changed."""
+        rows: list[dict[str, Any]] = list(document["entries"].values())
+        found = [row for row in rows if left_ready(row, now)]
+        for left in found:
+            if any(row["state"] in ("active", "pending") and _job(row) == _job(left) for row in rows):
+                end(left)
+            else:
+                begin(left, now)
+        return found
 
     @staticmethod
     def _claim(document: dict, now: float) -> int:
@@ -330,7 +408,12 @@ class Scheduler:
         pending = entry.get("pending")
         if pending is None:
             _log.warning("scheduler skipped stale pending entry %s: no pending details", entry_id)
-            self.update(entry_id, lambda current: current.__setitem__("state", "stale"), lease=lease)
+
+            def mark_stale(current: dict[str, Any]) -> None:
+                if current["state"] == "pending":
+                    current["state"] = "stale"
+
+            self.update(entry_id, mark_stale, lease=lease)
             return
         event = {
             **entry,
@@ -421,11 +504,14 @@ class Scheduler:
 
     @staticmethod
     def _has_work(document: dict[str, Any], now: float) -> bool:
-        """True when an entry is due or pending, or a retired entry waits to be reaped."""
+        """True when an entry is due, pending or left ready, or a retired entry waits to be reaped."""
         if document["retired"]:
             return True
         return any(
-            entry["state"] == "pending" or (entry["state"] == "active" and entry["due"] <= now) or abandoned(entry, now)
+            entry["state"] == "pending"
+            or (entry["state"] == "active" and entry["due"] <= now)
+            or left_ready(entry, now)
+            or abandoned(entry, now)
             for entry in document["entries"].values()
         )
 
@@ -437,7 +523,11 @@ class Scheduler:
             self._reap_wakes(now)
             return 0
         with dispatch_lock(self.state, self.name("entries"), self.holder) as lease:
-            fired = self.change(lambda document: self._claim(document, now), lease=lease)
+            found, fired = self.change(
+                lambda document: (self._start_left(document, now), self._claim(document, now)), lease=lease
+            )
+            for left in found:
+                _log.warning("scheduler found %s of %s left ready, now %s", left["id"], left["owner"], left["state"])
             for entry_id, entry in self.document()["entries"].items():
                 if entry["state"] == "pending":
                     self._deliver(entry_id, now, lease)

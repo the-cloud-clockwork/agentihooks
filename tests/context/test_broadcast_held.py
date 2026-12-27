@@ -5,8 +5,8 @@ from pathlib import Path
 
 import pytest
 
-from hooks import hook_manager
-from hooks.context import broadcast
+from hooks import config, hook_manager
+from hooks.context import brain_adapter, broadcast
 from hooks.targets import emitter
 
 SID = "held-session"
@@ -60,6 +60,123 @@ def test_the_same_text_under_a_new_id_is_not_sent_again(prompt: Callable[..., st
     assert prompt() == ""
     _republish()
     assert not broadcast.get_pretool_context(SID)
+
+
+TICK = "[last-tick-diff]\nrecalled state\n\n## Tick Diff — 2026-12-26 {}\n\nEdges added: {}"
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_feed_text_whose_heading_carries_a_new_date_is_not_sent_again(prompt: Callable[..., str]) -> None:
+    _publish(TICK.format("18:07 UTC", 1))
+    assert "18:07" in prompt()
+    created = _publish(TICK.format("20:07 UTC", 1))
+    assert created and broadcast.get_broadcast_context(SID, created) is None
+    assert prompt() == ""
+    _publish(TICK.format("22:07 UTC", 2))
+    assert "Edges added: 2" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_date_below_the_heading_is_news(prompt: Callable[..., str]) -> None:
+    _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 18:07 UTC")
+    assert "18:07" in prompt()
+    _publish("[Active Signals]\n## Signals\nhost down since 2026-12-26 20:07 UTC")
+    assert "20:07" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_feed_text_that_is_only_its_dated_heading_is_not_sent(prompt: Callable[..., str]) -> None:
+    created = _publish("[Active Signals]\n## Signals — 2026-12-26")
+    assert broadcast.get_broadcast_context(SID, created) is None
+    assert prompt() == "" and not broadcast.get_pretool_context(SID)
+    _publish("[Active Signals]\n## Signals — 2026-12-26\n\n### nuclear: stop every deploy")
+    assert "stop every deploy" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_date_that_belongs_to_the_words_of_a_heading_is_news(prompt: Callable[..., str]) -> None:
+    for day in ("2026-12-27", "2026-12-28"):
+        _publish(f"[Active Signals]\n# Deploy freeze until {day}")
+        assert day in prompt()
+    _publish("[Active Signals]\n# Deploy freeze — 2026-12-29")
+    assert "Deploy freeze — 2026-12-29" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_heading_without_a_date_or_from_no_feed_is_sent(prompt: Callable[..., str]) -> None:
+    _publish("[Active Signals]\n## Deploy freeze")
+    assert "Deploy freeze" in prompt()
+    broadcast.create_broadcast("# Freeze until 2026-12-27", severity="alert", source="operator")
+    assert "Freeze until 2026-12-27" in prompt()
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_broadcast_is_sent_as_plain_lines(prompt: Callable[..., str]) -> None:
+    _publish()
+    said = prompt()
+    assert "=== BROADCAST [WARNING] ===\nFrom: brain-adapter\n" in said and SIGNALS in said
+    assert not set("╔║╠╚═") & set(said)
+
+
+ARCS = "| Arc ID | Heat |\n|---|---|\n" + "\n".join(f"| arc-{n} | {n} |" for n in range(1, 9))
+
+
+@pytest.fixture
+def arcs(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    monkeypatch.setattr(brain_adapter, "feed_channel", lambda: "arcs-feed")
+    monkeypatch.setattr(broadcast, "_get_session_channels", lambda session_id: ["arcs-feed"])
+
+    def limits(rows: int, size: int = 0, write: bool = False) -> None:
+        monkeypatch.setattr(config, "BRAIN_HOT_ARCS_TOP_N", rows)
+        monkeypatch.setattr(config, "BRAIN_PAYLOAD_MAX_BYTES", size)
+        if write:
+            entry = brain_adapter.BrainEntry(id="hot-arcs", title="Active Hot Arcs", content=ARCS)
+            brain_adapter._publish_entries([entry])
+
+    return limits
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_writers_with_other_limits_do_not_send_a_brain_entry_again(
+    prompt: Callable[..., str], arcs: Callable[..., None]
+) -> None:
+    arcs(2, write=True)
+    assert "arc-1" in prompt()
+    arcs(10, write=True)
+    arcs(2)
+    assert prompt() == ""
+    assert not broadcast.get_pretool_context(SID)
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_session_reads_a_brain_entry_by_its_own_limits(prompt: Callable[..., str], arcs: Callable[..., None]) -> None:
+    arcs(2, write=True)
+    arcs(10)
+    assert "arc-8" in prompt("wide")
+    arcs(2)
+    short = prompt("narrow")
+    assert "arc-2" in short and "arc-3" not in short and "(6 more arcs trimmed)" in short
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_the_size_limit_counts_the_entry_without_its_title_and_cuts_it_once(arcs: Callable[..., None]) -> None:
+    arcs(0, size=40, write=True)
+    for text in (
+        broadcast.get_pretool_broadcasts(SID)[0]["message"],
+        broadcast.get_pending_broadcasts(SID)[0]["message"],
+        broadcast.get_unseen_broadcasts(SID)[0]["message"],
+    ):
+        assert text.startswith("[Active Hot Arcs]\nBRAIN CONTEXT")
+        assert text.endswith(f"\n\n{ARCS[:40]}\n…[+{len(ARCS) - 40} bytes trimmed]")
+
+
+@pytest.mark.feature("standing-broadcast-sent-once")
+def test_a_claim_leaves_the_stored_brain_entry_whole(arcs: Callable[..., None]) -> None:
+    arcs(2, write=True)
+    assert "arc-3" not in broadcast.get_unseen_broadcasts(SID, claim=True)[0]["message"]
+    stored = broadcast.list_broadcasts()[0]
+    assert "arc-8" in stored["message"] and stored["delivered_to"] == [SID]
+    assert broadcast.get_unseen_broadcasts(SID) == []
 
 
 @pytest.mark.feature("standing-broadcast-sent-once")

@@ -22,6 +22,7 @@ from scripts.swarm import (
     done_gate,
     fresh_proof,
     idle,
+    landing_stop,
     linked_issues,
     merge_queue,
     outage,
@@ -50,6 +51,7 @@ HOLDS = (
     "HTTP 5",
     "the current pull request head must pass Tests",
     merge_queue.OWN_GATE,
+    landing_stop.STOPPED,
 )
 REOPENED = (
     "Reopened by the swarm: its pull request {url} {what}. The next engineer continues it from the handoff its "

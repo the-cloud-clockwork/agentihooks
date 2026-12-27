@@ -166,8 +166,8 @@ def test_a_lease_grants_the_most_urgent_class_first(jobs: queue.Queue, lab: leas
     jobs.enqueue([unit("old")], "before", {})
     jobs.enqueue([unit("p1")], "pull", {}, rank=1)
 
-    assert [grant.job for grant in lab.lease("w1", 2, frozenset(), 0)] == ["pull:test:p1", "merge:test:q1"]
-    assert [grant.job for grant in lab.lease("w1", 2, frozenset(), 0)] == ["merge:test:q2", "before:test:old"]
+    assert [grant.job for grant in lab.lease("w1", 2, frozenset(), 0)] == ["merge:test:q1", "merge:test:q2"]
+    assert [grant.job for grant in lab.lease("w1", 2, frozenset(), 0)] == ["pull:test:p1", "before:test:old"]
 
 
 @pytest.mark.feature("lab-lease-class-order")
@@ -214,10 +214,10 @@ def test_a_lease_grants_live_merge_group_work_before_a_demoted_heads_and_promoti
     jobs.demote("merged")
 
     assert [grant.job for grant in lab.lease("w1", 4, frozenset(), 0)] == [
-        "pull:test:r1",
         "live:test:l",
         "merged:test:m",
         "promoted:test:p",
+        "pull:test:r1",
     ]
 
 

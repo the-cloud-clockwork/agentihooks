@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.proc import Process
 
@@ -73,6 +74,12 @@ def launch_target(pid: object, namespace: str, table: Mapping[int, Process]) -> 
         named = f"{', '.join(missing[:-1])} and {missing[-1]}" if len(missing) > 1 else missing[0]
         raise SwarmError(f"local launch refused: its {named} could not be read")
     return target
+
+
+def record_launch(agent: AgentRecord, pid: object, namespace: str, table: Mapping[int, Process]) -> AgentRecord:
+    previous = cast(dict[str, Any], agent.runtime_target)
+    target = cast(dict[str, Any], launch_target(pid, namespace, table))
+    return replace(agent, runtime_target={**previous, **target})
 
 
 def resolve(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> Unqualified | int | None:

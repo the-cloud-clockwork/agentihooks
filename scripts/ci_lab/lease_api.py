@@ -6,13 +6,14 @@ import hmac
 import json
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Protocol, TypeGuard
 from urllib.parse import parse_qs, urlsplit
 
-from scripts.ci_lab import control, lease_times
+from scripts.ci_lab import control, lease_times, memory_trace
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.leases import Grant, Leases
 
@@ -328,26 +329,34 @@ def answer_control(routes: ControlRoutes, method: str, target: str, raw: bytes, 
 
 def _log_request(request: BaseHTTPRequestHandler, code: int | str = "-", size: int | str = "-") -> None:
     line = re.sub(r"\?[^ ]*", "", request.requestline)
-    request.log_message('"%s" %s %s', line, str(code), str(size))
+    held = memory_trace.line()
+    if held:
+        request.log_message('"%s" %s %s%s', line, str(code), str(size), held)
+    else:
+        request.log_message('"%s" %s %s', line, str(code), str(size))
 
 
-def bind(host: str, port: int, reply: Answer) -> ThreadingHTTPServer:
+def bind(host: str, port: int, reply: Answer, *, observed: bool = False) -> ThreadingHTTPServer:
     """Bind JSON routes on host and port, each request's method, target, body and Authorization header answered by
-    reply; the caller runs serve_forever."""
+    reply; the caller runs serve_forever.
+    """
 
     def handle(request: BaseHTTPRequestHandler) -> None:
-        length = request.headers.get(LENGTH) or "0"
-        if length.isascii() and length.isdigit() and int(length) <= MAX_BODY_BYTES:
-            raw = request.rfile.read(int(length))
-            status, payload = reply(request.command, request.path, raw, request.headers.get(AUTHORIZATION))
-        else:
-            status, payload = 400, {"error": "bad request"}
-        data = json.dumps(payload).encode()
-        request.send_response(status)
-        request.send_header("Content-Type", "application/json")
-        request.send_header("Content-Length", str(len(data)))
-        request.end_headers()
-        request.wfile.write(data)
+        work = f"answer {request.command} {urlsplit(request.path).path[:128]}"
+        with memory_trace.watching(work) if observed else nullcontext():
+            length = request.headers.get(LENGTH) or "0"
+            if length.isascii() and length.isdigit() and int(length) <= MAX_BODY_BYTES:
+                raw = request.rfile.read(int(length))
+                status, payload = reply(request.command, request.path, raw, request.headers.get(AUTHORIZATION))
+            else:
+                status, payload = 400, {"error": "bad request"}
+            with memory_trace.part("encode answer"):
+                data = json.dumps(payload).encode()
+            request.send_response(status)
+            request.send_header("Content-Type", "application/json")
+            request.send_header("Content-Length", str(len(data)))
+            request.end_headers()
+            request.wfile.write(data)
 
     handler = type(
         BaseHTTPRequestHandler.__name__,

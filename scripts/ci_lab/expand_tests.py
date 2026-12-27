@@ -10,17 +10,19 @@ outside the manifest, is keyed on every file under the measured trees and the te
 import ast
 import hashlib
 import json
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from contextlib import suppress
 from functools import lru_cache
 from pathlib import PurePosixPath
+from statistics import fmean
 from typing import Any, NamedTuple
 
 from scripts import dep_manifest
 from scripts.ci_lab.digests import TestInputs, Toolchain, test_key
 from scripts.ci_lab.pass_times import part, step
+from scripts.ci_lab.sources import Sources, folder
 from scripts.ci_lab.units import Unit
-from scripts.ci_mutation import scope
 
 LEFT_OUT = ("docker", "network")
 PYTEST_INVOCATION = (
@@ -42,9 +44,19 @@ BATCH_SECONDS = 60.0
 UNLISTED = "unlisted"
 
 
+def _text_digest(text: str) -> str:
+    """Return the sha256 of a record's text."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _digest(record: object) -> str:
     """Return the sha256 of a record's canonical JSON."""
-    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return _text_digest(json.dumps(record, sort_keys=True, separators=(",", ":")))
+
+
+def _member(name: str, value: str | None) -> str:
+    """Return one member of a record as its canonical JSON writes it, for a record joined from texts made once."""
+    return f"{json.dumps(name)}:{json.dumps(value)}"
 
 
 def _blob(tree: Mapping[str, bytes], path: str) -> str | None:
@@ -53,22 +65,29 @@ def _blob(tree: Mapping[str, bytes], path: str) -> str | None:
     return hashlib.sha256(content).hexdigest() if content is not None else None
 
 
-def _listing(tree: Mapping[str, bytes], folder: str) -> str:
-    """Return the hash of the names a folder of the tree holds, for a record that names the folder it listed."""
-    prefix = "" if folder == "./" else folder
-    return _digest(sorted({path[len(prefix) :].split("/", 1)[0] for path in tree if path.startswith(prefix)}))
+def _listings(tree: Mapping[str, bytes]) -> dict[str, str | None]:
+    """Return the hash of the names each folder of the tree holds, for a record that names the folder it listed."""
+    held: dict[str, set[str]] = {"./": set()}
+    for path in tree:
+        parent, _, name = path.rpartition("/")
+        while parent:
+            folder = f"{parent}/"
+            known = folder in held
+            held.setdefault(folder, set()).add(name)
+            if known:
+                break
+            parent, _, name = parent.rpartition("/")
+        else:
+            held["./"].add(name)
+    return {folder: _digest(sorted(names)) for folder, names in held.items()}
 
 
 def _cached_blob(tree: Mapping[str, bytes], path: str, cache: dict[str, str | None]) -> str | None:
-    """Return _blob(tree, path), hashing a given path at most once per cache."""
+    """Return _blob(tree, path), hashing a given path at most once per cache. The cache holds the `_listings` of the
+    tree, so a folder it lacks holds nothing."""
     if path not in cache:
-        cache[path] = _listing(tree, path) if path.endswith("/") else _blob(tree, path)
+        cache[path] = _digest([]) if path.endswith("/") else _blob(tree, path)
     return cache[path]
-
-
-def _text(content: bytes) -> str:
-    """Return a source file's text the way the manifest's change reader decodes it."""
-    return content.decode(errors="replace")
 
 
 def is_test_module(path: str) -> bool:
@@ -86,7 +105,7 @@ def _shared(path: str) -> bool:
     return path.endswith(".py") and not path.startswith(dep_manifest.MEASURED) and not is_test_module(path)
 
 
-def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str]:
+def _reached(tree: Mapping[str, bytes], path: str, reached: set[str], sources: Sources) -> set[str]:
     """Return the test tree modules a test module reaches through its imports, added to the modules already reached.
 
     The manifest records no test module another test module imports, since an import's own read is not a test read.
@@ -95,24 +114,24 @@ def _reached(tree: Mapping[str, bytes], path: str, reached: set[str]) -> set[str
         return reached
     reached.add(path)
     try:
-        names = scope.imported_names(_text(tree[path]), PurePosixPath(path).parent.parts)
+        names = sources.imports(tree[path], PurePosixPath(path).parent.parts)
     except SyntaxError:
         return reached
     for name in names:
         module = f"{name.replace('.', '/')}.py"
         if module.startswith("tests/"):
-            _reached(tree, module, reached)
+            _reached(tree, module, reached, sources)
     return reached
 
 
-def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | None]:
+def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes], sources: Sources) -> list[str | None]:
     """Return the hash of every manifest unit in the tree, None for a unit the tree no longer holds."""
     pairs = [name.split("::") for name in units]
-    sources = {path: _text(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
-    hashes = {path: dep_manifest.unit_hashes(source) for path, source in sources.items()}
+    found = {path: sources.functions(tree[path]) for path in {pair[0] for pair in pairs} if path in tree}
+    hashes = {path: functions for path, (functions, _) in found.items()}
     ambient = {
-        path: {name: hashes[path][name] for name in dep_manifest.ambient_units(source) if name in hashes[path]}
-        for path, source in sources.items()
+        path: {name: functions[name] for name in names if name in functions}
+        for path, (functions, names) in found.items()
     }
     keys: list[str | None] = []
     for path, unit in pairs:
@@ -125,16 +144,15 @@ def _unit_keys(units: Sequence[str], tree: Mapping[str, bytes]) -> list[str | No
     return keys
 
 
-def _loaded_key(loading: Sequence[str], tree: Mapping[str, bytes]) -> str:
+def _loaded_key(loading: Sequence[str], tree: Mapping[str, bytes], sources: Sources) -> str:
     """Return the hash of what the measured trees run while their modules load: their module level code, class bodies
     and the functions the manifest saw run then. A test can read its result without running a line of it."""
     keys: dict[str, str] = {}
     functions = set(loading)
     for path, content in tree.items():
         if path.startswith(dep_manifest.MEASURED) and path.endswith(".py"):
-            source = _text(content)
-            ambient = dep_manifest.ambient_units(source)
-            for name, value in dep_manifest.unit_hashes(source).items():
+            hashes, ambient = sources.functions(content)
+            for name, value in hashes.items():
                 if name in ambient or f"{path}::{name}" in functions:
                     keys[f"{path}::{name}"] = value
     return _digest(keys)
@@ -155,9 +173,11 @@ def fingerprints(
 
     The tree maps every tracked path to its blob content, hashed at most once per call. The invocation is the
     interpreter and pytest arguments the executor runs, without its slot count. Inputs the manifest does not record,
-    such as the clock, the network and environment variables, are not keyed.
+    such as the clock, the network and environment variables, are not keyed. What is read from a source file is kept
+    where `sources.kept_in` around the call says.
     """
-    cache: dict[str, str | None] = {}
+    sources = Sources(folder())
+    cache = _listings(tree)
     shared = _digest(
         {
             "invocation": list(invocation),
@@ -169,30 +189,39 @@ def fingerprints(
     measured = _digest({path: _cached_blob(tree, path, cache) for path in tree if path.startswith(BROAD_TREES)})
     names: list[str] = manifest["units"]
     with part("source hashes"):
-        units = _unit_keys(names, tree)
+        units = _unit_keys(names, tree, sources)
     with part("loaded code"):
-        loaded = _loaded_key(manifest["loading"], tree) if "loading" in manifest else None
+        loaded = _loaded_key(manifest["loading"], tree, sources) if "loading" in manifest else None
     with part("test imports"):
         owns = {dep_manifest.node(test).partition("::")[0] for test in manifest["tests"]}
-        reached = {own: _reached(tree, own, set()) for own in owns}
+        reached = {own: _reached(tree, own, set(), sources) for own in owns}
+        sources.save()
     keys: dict[str, str] = {}
     with part("test digests"):
+        places = {name: place for place, name in enumerate(sorted(set(names)))}
+        ranks = [places[name] for name in names]
+        unit_texts = dict(zip(ranks, map(_member, names, units), strict=True))
+        file_texts: dict[str, str] = {}
+        opened: dict[tuple[str, ...], str] = {}
         for test, record in manifest["tests"].items():
-            opened: list[str] = record["files"]
             own = dep_manifest.node(test).partition("::")[0]
-            found: dict[str, object] = {
-                "test": test,
-                "shared": shared,
-                "files": {path: _cached_blob(tree, path, cache) for path in {*opened, own, *reached[own]}},
-            }
+            named = (own, *record["files"])
+            if named not in opened:
+                paths = sorted({*named, *reached[own]})
+                for path in paths:
+                    if path not in file_texts:
+                        file_texts[path] = _member(path, _cached_blob(tree, path, cache))
+                opened[named] = ",".join([file_texts[path] for path in paths])
+            found = [f'"files":{{{opened[named]}}}', _member("shared", shared), _member("test", test)]
             if broad(record):
-                found["tree"] = measured
+                found.append(_member("tree", measured))
             else:
                 executed: list[int] = record["units"]
-                found["units"] = {names[index]: units[index] for index in executed}
+                ran = ",".join([unit_texts[rank] for rank in sorted({ranks[index] for index in executed})])
+                found.append(f'"units":{{{ran}}}')
                 if loaded is not None:
-                    found["loaded"] = loaded
-            keys[test] = _digest(found)
+                    found.insert(1, _member("loaded", loaded))
+            keys[test] = _text_digest(f"{{{','.join(found)}}}")
     return keys
 
 
@@ -258,10 +287,11 @@ def unlisted_test_hashes(manifest: Mapping[str, Any], tree: Mapping[str, bytes])
     for such a module and of each test tree module either imports, and while there is such a module, of every file
     under the measured and test trees, since the manifest records no file a test it never ran reads."""
     reached: set[str] = set()
+    sources = Sources()
     for path in unlisted_modules(manifest, tree):
         for parent in PurePosixPath(path).parents:
-            _reached(tree, (parent / "conftest.py").as_posix(), reached)
-        _reached(tree, path, reached)
+            _reached(tree, (parent / "conftest.py").as_posix(), reached, sources)
+        _reached(tree, path, reached, sources)
     if reached:
         reached.update(path for path in tree if path.startswith(BROAD_TREES))
     return {path: hashlib.sha256(tree[path]).hexdigest() for path in reached}
@@ -302,6 +332,24 @@ def unlisted_units(
     return _whole_units(manifest, tree, modules, toolchain)
 
 
+def missing_units(
+    manifest: Mapping[str, Any], tree: Mapping[str, bytes], suite: Sequence[Unit], toolchain: Toolchain
+) -> tuple[Unit, ...]:
+    """Return one whole module unit per test module of the tree that neither the manifest nor a unit of the suite
+    names, none when there is no such module."""
+    held = {module_of(member) for unit in suite for member in unit.members}
+    missing = set(unlisted_modules(manifest, tree)) - held
+    return _whole_units(manifest, tree, missing, toolchain) if missing else ()
+
+
+def unlisted_line(count: int, commit: str) -> str:
+    """Return the line a check's summary adds for the test files the manifest of the commit does not name."""
+    if not count:
+        return ""
+    files, runs = ("test file is", "it runs") if count == 1 else ("test files are", "each runs")
+    return f"\n{count} {files} in the tree and not in the test list of {commit}, so {runs} in a unit of its own."
+
+
 def _parts(tests: list[str], seconds: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
     """Return the fewest longest first balanced parts of one file's tests that each fit the target."""
     ordered = sorted(tests, key=lambda test: -seconds[test])
@@ -335,6 +383,31 @@ def batches(manifest: Mapping[str, Any], durations: Mapping[str, float], target:
     return found
 
 
+def joined(cut: Sequence[tuple[str, ...]], durations: Mapping[str, float], target: float) -> list[tuple[str, ...]]:
+    """Return the batches with whole files joined in order while their seconds fit the target, each at the place of its
+    first file. The parts of a split file and a file over the target stay alone, and the files around them still join.
+
+    A test without a recorded duration counts the mean of the recorded ones; without any, nothing is joined.
+    """
+    if not durations:
+        return list(cut)
+    unknown = fmean(durations.values())
+    parts = Counter(module_of(batch[0]) for batch in cut)
+    found: list[tuple[str, ...]] = []
+    place, load = -1, target
+    for batch in cut:
+        seconds = sum(durations.get(dep_manifest.node(test), unknown) for test in batch)
+        if parts[module_of(batch[0])] > 1 or seconds > target:
+            found.append(batch)
+        elif place >= 0 and load + seconds <= target:
+            found[place] += batch
+            load += seconds
+        else:
+            place, load = len(found), seconds
+            found.append(batch)
+    return found
+
+
 @step("test_units")
 def units(
     manifest: Mapping[str, Any],
@@ -343,11 +416,14 @@ def units(
     durations: Mapping[str, float],
     toolchain: Toolchain,
     former: Mapping[str, str] | None = None,
+    *,
+    join: bool = False,
 ) -> tuple[Unit, ...]:
     """Return one test unit per batch of the manifest's tests without a LEFT_OUT marker, keyed by its tests'
     fingerprints over the tree, the blob ids of the files they opened outside the manifest, the pytest invocation and
     the toolchain. Given the blob ids of the manifest's own commit as former, a listed module whose blob changed since
-    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit."""
+    then runs whole, since the manifest no longer names its tests, and one the tree lacks makes no unit. With join,
+    small files share a unit."""
     whole: tuple[Unit, ...] = ()
     if former is not None:
         listed = {module_of(test) for test in manifest["tests"]}.intersection(tree)
@@ -359,7 +435,8 @@ def units(
     keys = fingerprints(manifest, tree)
     found: list[Unit] = []
     with part("test batches"):
-        for batch in batches(manifest, durations, BATCH_SECONDS):
+        cut = batches(manifest, durations, BATCH_SECONDS)
+        for batch in joined(cut, durations, BATCH_SECONDS) if join else cut:
             outside = {path for test in batch for path in manifest["tests"][test].get("outside", ())}
             opened = {path: blobs[path] for path in outside if path in blobs}
             inputs = TestInputs({test: keys[test] for test in batch}, opened, PYTEST_INVOCATION, toolchain)

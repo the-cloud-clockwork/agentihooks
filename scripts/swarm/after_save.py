@@ -1,20 +1,34 @@
-"""The steps of a close that follow the saved task. The task is closed by then, so a message server that misses an answer
-is asked again for a short time, and what it never took is named for the swarm's next pass instead of raised."""
+"""The steps of a close or a block that follow the saved task. The task is saved by then, so a message server that misses
+an answer is asked again for a short time, and what it never took is named instead of raised."""
 
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass, field
 from typing import Any
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import StoreGone, StoreSilent
-from scripts.swarm import doc_report, operator_grace, waits
+from scripts.swarm import dev_red, doc_report, operator_grace, prerequisite_wait, waits
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import DISPATCH, AgentRecord, RedisStore
 
 RETRY_S, PAUSE_S = 20.0, 1.0
 LEFT = "the message server stayed silent, so the swarm's next pass settles {steps}"
+REOPENING = "the record that reopens it"
+AGAIN = "the message server stayed silent, so nothing reopens the task by itself; run this block again"
 Step = tuple[str, Callable[[], object]]
+
+
+@dataclass(frozen=True)
+class AfterBlock:
+    """What the steps after a block take: the answer of ``prerequisite_wait.named``, and a retry other than RETRY_S."""
+
+    named: dict[str, Any] = field(default_factory=dict[str, Any])
+    retry_s: float | None = None
+
+
+PLAIN = AfterBlock()
 
 
 def done(
@@ -36,15 +50,40 @@ def landed(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, str]:
     return run(_leaving(store, slug, agent, action, "landed its fix and exited"))
 
 
-def _leaving(store: RedisStore, slug: str, agent: AgentRecord, action: str, exit_text: str) -> list[Step]:
+def block_agent(
+    store: RedisStore,
+    slug: str,
+    agent: AgentRecord,
+    note: str,
+    ledger: LedgerClient,
+    red_run: int | None = None,
+    after: AfterBlock = PLAIN,
+) -> dict[str, str]:
+    """Save the task of ``agent`` as blocked by ``note``, then end the agent and record what reopens the task. A block
+    on the dev Tests run ``red_run`` gives its claim back uncounted. Returns ``run``'s answer."""
+    dev_red.hold(store.redis, slug, agent.task, red_run)  # pyright: ignore[reportUnknownMemberType]
+    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
+    ledger.comment(slug, agent.task, note, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
+    steps = _leaving(store, slug, agent, "a block", "blocked its task and exited", red_run is not None)
+    if after.named or waits.PULL_URL.search(note):
+        steps.insert(0, (REOPENING, lambda: prerequisite_wait.hold(store, slug, agent, note, after.named)))
+    return run(steps, after.retry_s)
+
+
+def _leaving(
+    store: RedisStore, slug: str, agent: AgentRecord, action: str, exit_text: str, refund: bool = False
+) -> list[Step]:
     return [
         ("its wait notices", lambda: waits.settle_notices(InboxStore(store.redis), agent, action)),
-        ("its claim and seat", lambda: free_seat(store, slug, agent)),
+        ("its claim and seat", lambda: free_seat(store, slug, agent, refund)),
         ("its open inbox items", lambda: settle_mail(store, agent, exit_text)),
     ]
 
 
-def free_seat(store: RedisStore, slug: str, agent: AgentRecord) -> None:
+def free_seat(store: RedisStore, slug: str, agent: AgentRecord, refund: bool = False) -> None:
+    """Release the claim and end the seat. A ``refund`` is taken first, since only the holder of a claim gets one."""
+    if refund:
+        store.refund_held_claim(slug, agent.task, agent.name, store.claim_generation(slug, agent.task))
     store.release(slug, agent.task, agent.name)
     operator_grace.end(store, slug, agent)
 
@@ -53,12 +92,15 @@ def settle_mail(store: RedisStore, agent: AgentRecord, exit_text: str) -> None:
     exits.settle(InboxStore(store.redis), agent.name, agent.seat if agent.lane == DISPATCH else "", exit_text)
 
 
-def run(steps: Iterable[Step]) -> dict[str, str]:
+def run(steps: Iterable[Step], retry_s: float | None = None) -> dict[str, str]:
     """Run each step, named by what stays open without it, and return ``left`` with the names the server never took.
-    All steps share one deadline, and each is tried at least once, also after it."""
-    deadline = time.monotonic() + RETRY_S
+    All steps share one deadline, ``RETRY_S`` unless given, and each is tried at least once, also after it."""
+    deadline = time.monotonic() + (RETRY_S if retry_s is None else retry_s)
     left = [name for name, step in steps if not _taken(step, deadline)]
-    return {"left": LEFT.format(steps=", ".join(left))} if left else {}
+    settled = [name for name in left if name != REOPENING]
+    told = [AGAIN] if REOPENING in left else []
+    told += [LEFT.format(steps=", ".join(settled))] if settled else []
+    return {"left": "; ".join(told)} if told else {}
 
 
 def _taken(step: Callable[[], object], deadline: float) -> bool:

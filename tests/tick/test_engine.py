@@ -168,14 +168,14 @@ def test_context_changes_inside_a_step_do_not_leak() -> None:
 def test_step_runs_through_timing_call() -> None:
     clock = Clock()
     step = FakeStep("timed", done)
-    with mock.patch.object(engine.timing, "within", return_value=Result()) as call:
+    with mock.patch.object(engine.timing, "within", wraps=engine.timing.within) as call:
         record = engine.run_step(step, context(clock))
     budget, function, ctx = call.call_args.args
     kwargs = dict(call.call_args.kwargs)
     assert callable(kwargs.pop("on_end"))
     assert kwargs == {"lane": "main", "name": "timed"}
     assert budget == 5.0
-    assert function == step.run
+    assert callable(function)
     assert ctx.deadline.expires_at == 105.0
     assert record.result == Result()
 

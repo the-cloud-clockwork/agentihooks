@@ -1,6 +1,8 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -131,6 +133,75 @@ def test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it(
     assert [slot.outcome for slot in run.grade(HEAD_E).units.values()] == ["passed", "passed"]
     assert moved == []
     assert _documents(run) == documents
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_quiet_pass_reads_a_bounded_number_of_job_records_and_the_waiting_order_once_however_many_grades_wait(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    heads = (HEAD_A, HEAD_B, HEAD_C, HEAD_D)
+    run = lab({head: plan({"lint": (unit(2 * at), unit(2 * at + 1))}) for at, head in enumerate(heads)})
+    for at, head in enumerate(heads):
+        run.push(head, lane=f"lane-{at}")
+    run.tick(1000)
+    run.tick(1100)
+    assert len(run.lease(ttl_ms=DAY_MS)) == 1
+    run.tick(1200)
+    monkeypatch.setattr(queue, "CHECKED", 3)
+    asked: list[tuple[str, str]] = []
+
+    def note(*args: Any) -> None:
+        if len(args) > 1:
+            asked.append((str(args[0]), str(args[1])))
+
+    monkeypatch.setattr(run.lab.client.server, "on_command", note)
+    assert run.tick(1300) == []
+    assert _started(run, *heads) == 1
+    assert [name for name, key in asked if key.startswith(f"{queue.PREFIX}job:")] == ["HGET"] * 3
+    assert [name for name, key in asked if key == f"{queue.PREFIX}pending"] == ["ZRANGE"]
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_leased_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_same_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run.push(HEAD_A)
+    run.tick(1000)
+    run.tick(1100)
+    pending = run.engine.queue.pending
+
+    def leased_meanwhile() -> list[str]:
+        order = pending()
+        assert len(run.lease(ttl_ms=DAY_MS)) == 1
+        return order
+
+    monkeypatch.setattr(run.engine.queue, "pending", leased_meanwhile)
+    assert f"posted lint in_progress on {HEAD_A}" in run.tick(1200)
+    assert _started(run, HEAD_A) == 1
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_job_leased_and_finished_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_next_pass(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run.push(HEAD_A)
+    run.tick(1000)
+    run.tick(1100)
+    pending = run.engine.queue.pending
+
+    def finished_meanwhile() -> list[str]:
+        order = pending()
+        [grant] = run.lease(ttl_ms=DAY_MS)
+        run.finish(grant, "passed", {"seconds": 1.0})
+        return order
+
+    with monkeypatch.context() as patched:
+        patched.setattr(run.engine.queue, "pending", finished_meanwhile)
+        assert run.tick(1200) == []
+    assert f"posted lint completed on {HEAD_A}" in run.tick(1300)
+    assert [slot.outcome for slot in run.grade(HEAD_A).units.values()] == ["passed"]
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
@@ -266,11 +337,58 @@ def _snapshot(run: Run) -> dict[str, Any]:
 
 
 def _tick(warm: Run, rebuilt: Run, at: int) -> list[str]:
+    def lines(run: Run) -> list[str]:
+        return [re.sub(r" in \d+\.\d+ s$", "", action) for action in run.tick(at)]
+
     _rebuild(rebuilt)
-    actions = warm.tick(at)
-    assert rebuilt.tick(at) == actions
+    actions = lines(warm)
+    assert lines(rebuilt) == actions
     assert _snapshot(warm) == _snapshot(rebuilt)
     return actions
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_warm_scheduler_comparison_ignores_every_measured_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warm, rebuilt = _pair(tmp_path, {})
+    actions = ["attempted 2 check closes of grade-a", "attempted 1 check closes of grade-b"]
+
+    def tick(run: Run, at: int) -> list[str]:
+        seconds = "0.001" if run is warm else "12.345"
+        return [f"{action} in {seconds} s" for action in actions]
+
+    monkeypatch.setattr(Run, "tick", tick)
+    assert _tick(warm, rebuilt, 1000) == actions
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+@pytest.mark.parametrize(
+    "changed",
+    [
+        [],
+        ["attempted 2 check closes of grade-a"] * 2,
+        ["attempted 3 check closes of grade-a"],
+        ["attempted 2 check closes of grade-b"],
+        ["posted 2 check closes of grade-a"],
+        ["attempted 1 check closes of grade-b", "attempted 2 check closes of grade-a"],
+    ],
+    ids=["missing", "doubled", "count", "grade", "action", "order"],
+)
+def test_a_warm_scheduler_comparison_rejects_different_actions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changed: list[str]
+) -> None:
+    warm, rebuilt = _pair(tmp_path, {})
+    actions = ["attempted 2 check closes of grade-a"]
+    if len(changed) == 2 and changed[0] != changed[1]:
+        actions.append("attempted 1 check closes of grade-b")
+
+    def tick(run: Run, at: int) -> list[str]:
+        return [f"{action} in 0.001 s" for action in (actions if run is warm else changed)]
+
+    monkeypatch.setattr(Run, "tick", tick)
+    with pytest.raises(AssertionError):
+        _tick(warm, rebuilt, 1000)
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
@@ -314,7 +432,13 @@ def test_a_warm_scheduler_grades_every_pass_like_one_rebuilt_from_redis(tmp_path
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
-def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(tmp_path: Path) -> None:
+def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    readings = iter(float(number * number) for number in range(1000))
+    monkeypatch.setattr(
+        scheduler, "time", SimpleNamespace(**{**vars(scheduler.time), "monotonic": lambda: next(readings)})
+    )
     first, second, third, fourth = (unit(number) for number in range(1, 5))
     plans = {
         HEAD_A: plan({"lint": (first, second)}),
@@ -343,6 +467,25 @@ def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redi
     assert warm.grade(HEAD_A).superseded
     _tick(warm, rebuilt, 1200 + HOLD_MS)
     _tick(warm, rebuilt, 1300 + HOLD_MS)
+
+
+@pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
+def test_a_warm_scheduler_comparison_rejects_a_missing_close(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    original = Run.tick
+    removed: list[str] = []
+
+    def tick(run: Run, at: int) -> list[str]:
+        actions = original(run, at)
+        for index, action in enumerate(actions):
+            if action.startswith("attempted ") and " check closes of " in action and not removed:
+                removed.append(actions.pop(index))
+                break
+        return actions
+
+    monkeypatch.setattr(Run, "tick", tick)
+    with pytest.raises(AssertionError):
+        test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(tmp_path, monkeypatch)
+    assert len(removed) == 1
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")

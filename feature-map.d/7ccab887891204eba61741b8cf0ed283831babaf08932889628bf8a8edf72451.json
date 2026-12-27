@@ -1,0 +1,10 @@
+{
+  "id": "ledger-page-marks-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-page-visit-fast",
+  "behaviour": "The page marks are built again only after a write to a plan, phase, slice, task or freeze or when the doctor holds change, so a chat line or a member's sign of life makes no open list wait for a new build.",
+  "seam": "scripts.swarm_ledger.ledger_server.ledger_section",
+  "tests": [
+    "tests/swarm_ledger/test_kept_parts.py::test_the_marks_are_built_again_only_after_a_write_to_their_inputs"
+  ]
+}

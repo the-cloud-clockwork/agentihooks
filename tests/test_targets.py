@@ -97,14 +97,15 @@ class TestStateShapeMigration:
         state: dict = {}
         assert install._migrate_targets_shape(state) is False
 
-    def test_load_state_migrates_on_disk(self):
+    @pytest.mark.feature("install-record-reader-writes-nothing")
+    def test_a_load_reads_the_old_shape_right_and_leaves_the_file_alone(self) -> None:
         legacy = {"targets": {"global": {"path": "/h/.claude", "profile": "smith"}}}
         install.STATE_JSON.parent.mkdir(parents=True, exist_ok=True)
         install.STATE_JSON.write_text(json.dumps(legacy))
         state = install._load_state()
-        assert state["targets"]["global"]["claude"]["profile"] == "smith"
-        on_disk = json.loads(install.STATE_JSON.read_text())
-        assert on_disk["targets"]["global"]["claude"]["profile"] == "smith"
+        assert state["targets"]["global"] == {"claude": {"path": "/h/.claude", "profile": "smith"}}
+        assert json.loads(install.STATE_JSON.read_text()) == legacy
+        assert not install.STATE_JSON.with_suffix(".json.bak").exists()
 
     def test_mixed_shape_preserves_codex_and_nests_claude_fields(self):
         # A version-skewed pre-multi-target binary writes flat claude fields

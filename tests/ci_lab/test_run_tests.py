@@ -1,5 +1,6 @@
 import argparse
 import dataclasses
+import errno
 import inspect
 import json
 import os
@@ -334,6 +335,47 @@ def test_a_green_batch_stores_durations_coverage_and_files_opened_outside_its_ma
     assert {"hooks/plant.py", "scripts/plant.py"} <= {"/".join(path.split("/")[-2:]) for path in data.measured_files()}
     assert any(context.startswith(unlisted) for context in data.measured_contexts())
     assert not lab.flakes.exists()
+
+
+@pytest.mark.feature("lab-long-recorded-text")
+@pytest.mark.parametrize("word", ["hidden", "word "])
+def test_a_batch_keeps_its_verdict_and_real_file_when_a_test_handles_an_overlong_text(
+    tmp_path: Path, word: str
+) -> None:
+    node = "tests/test_long_text.py::test_long_text"
+    source = f"""from pathlib import Path
+
+
+def test_long_text():
+    try:
+        open({word!r} * 1000)
+    except OSError:
+        pass
+    assert Path("data/real.txt").read_text() == "real"
+"""
+    tree = _tree(tmp_path / "tree", {"tests/test_long_text.py": source, "data/real.txt": "real"})
+    lab = _lab(tmp_path, _manifest({node: []}), {})
+
+    verdict = run_tests.run((node,), tree, VENV, 1, lab)
+
+    assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("passed", False, 1)
+    assert (verdict.broad, verdict.outside) == (True, ("data/real.txt",))
+
+
+@pytest.mark.feature("lab-long-recorded-text")
+@pytest.mark.parametrize("number", [errno.EACCES, errno.EIO])
+def test_outside_surfaces_other_file_probe_errors(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, number: int) -> None:
+    error = OSError(number, "file probe failed")
+
+    def fail_probe(path: Path) -> bool:
+        raise error
+
+    monkeypatch.setattr(Path, "is_file", fail_probe)
+
+    with pytest.raises(OSError) as caught:
+        run_tests.outside({"data/real.txt"}, ("t::one",), tmp_path, _manifest({"t::one": []}))
+
+    assert caught.value is error
 
 
 @pytest.mark.feature("lab-test-argument-file")

@@ -345,8 +345,10 @@ def discover(tree: ast.Module, root: Path, modules: ModuleCache) -> list[tuple[s
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--files", nargs="+")
     args = parser.parse_args(argv)
-    files = sorted((args.root / "tests").rglob("*.py"))
+    named = cast("list[str] | None", args.files)
+    files = [args.root / name for name in named] if named else sorted((args.root / "tests").rglob("*.py"))
     problems, count, modules = cast("list[str]", []), 0, cast("ModuleCache", {})
     if not files:
         problems.append("No Python test files found")

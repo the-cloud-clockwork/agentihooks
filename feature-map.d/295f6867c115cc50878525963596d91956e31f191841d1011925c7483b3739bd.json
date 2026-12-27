@@ -12,6 +12,7 @@
     "tests/context/test_quote_skips_pastes.py::test_a_quote_put_together_across_a_paste_is_refused",
     "tests/context/test_quote_skips_pastes.py::test_a_hosted_server_leaves_the_paste_out_too",
     "tests/context/test_quote_skips_pastes.py::test_the_recorded_message_stays_whole_and_is_found_by_typed_words_alone",
+    "tests/context/test_quote_skips_pastes.py::test_the_relay_loads_in_a_process_that_set_no_path_for_it",
     "tests/test_quoted_words_check.py::test_the_check_passes_on_the_code_a_session_runs",
     "tests/test_quoted_words_check.py::test_the_check_fails_on_a_reader_that_hands_back_a_paste_or_hears_nothing"
   ]

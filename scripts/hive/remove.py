@@ -27,6 +27,7 @@ from scripts.hive import (
     registry,
     reports,
 )
+from scripts.hive.drain_repeat import Repeats
 from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
@@ -201,15 +202,18 @@ def drain(store: "RedisStore", plan: Plan, host: Host) -> list[str]:
         master_notice.drained(store, plan.hive, drained)
     inbox = InboxStore(store.redis)
     ordered: dict[tuple[str, str], str] = {}
+    repeats = Repeats()
     seen: dict[tuple[str, str], "AgentRecord"] = {}
     deadline = host.clock() + plan.wait_s
     while remaining := hosted(store, plan.hive):
         seen.update(((slug, agent.name), agent) for slug, agent in remaining)
         _order(inbox, ordered, remaining, ORDER, plan.hive)
+        repeats.run(inbox, ordered, _undocumented(store, remaining), ORDER, plan.hive, host.clock())
         if host.clock() >= deadline:
             break
         host.sleep(POLL_S)
     _withdraw(inbox, ordered, REMOVED.format(hive=plan.hive))
+    _withdraw(inbox, repeats.sent, REMOVED.format(hive=plan.hive))
     handed = sorted(name for (slug, name), agent in seen.items() if agent.task and _handed(store, slug, agent))
     released, retired = release(store, plan.hive, host)
     lines = [
@@ -272,7 +276,8 @@ def _order(
 
 
 def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str = "") -> str:
-    """Drains hive, or only member while another live member of the hive takes its new agents. Recovery starts
+    """Drains hive, or only member while another live member of the hive takes its new agents. A front door another
+    master can stand in for gets no order when the whole hive drains, only a recovery handoff. Recovery starts
     RECOVERY_S before the wait ends, once the agents had at least RECOVERY_S, or the whole of a shorter wait. A step
     the store does not answer is tried again until the wait ends, since a drain that fails ends its pod at once."""
     from scripts.inbox.store import InboxStore
@@ -290,14 +295,20 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     else:
         record = _answered(host, end, lambda: registry.update(client, hive, ["draining=yes"], drain=drain))
         _answered(host, end, lambda: master_notice.drained(store, hive, record))
-    inbox, ordered = InboxStore(client), dict[tuple[str, str], str]()
+    inbox, ordered, repeats = InboxStore(client), dict[tuple[str, str], str](), Repeats()
     handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
     deadline = host.clock() + handoff_s
 
+    staying: list[tuple[str, "AgentRecord"]] = []
+
     def look() -> list[tuple[str, "AgentRecord"]]:
         found = _unhanded(store, client, hive, leaving, int(host.wall() * 1000))
+        staying[:] = [] if leaving else _stood_in_for(store, found, int(host.wall() * 1000))
+        found = [pair for pair in found if pair not in staying]
         if found:
-            _order(inbox, ordered, _undocumented(store, found), ROLL, hive)
+            waiting = _undocumented(store, found)
+            _order(inbox, ordered, waiting, ROLL, hive)
+            repeats.run(inbox, ordered, waiting, ROLL, hive, host.clock())
         return found
 
     while remaining := _answered(host, end, look):
@@ -307,7 +318,11 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
+    if staying:
+        _recover(store, hive, handoff_s, staying, host)
+        ended += f"; {staying[0][1].name} stays, another master takes its duties once the hive is silent"
     _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
+    _answered(host, end, lambda: _withdraw(inbox, repeats.sent, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
@@ -351,6 +366,19 @@ def _unhanded(
         and _running(client, agent, now_ms)
         and (not _handed(store, slug, agent) or operator_grace.keeps(store, slug, agent, True, now_ms))
         and (leaving is None or _runs_on(client, agent, leaving, listed))
+    ]
+
+
+def _stood_in_for(
+    store: "RedisStore", found: list[tuple[str, "AgentRecord"]], now_ms: int
+) -> list[tuple[str, "AgentRecord"]]:
+    """The front door masters of ``found`` with no handoff yet whose duties another master takes from its own seat."""
+    from scripts.swarm_v2 import takeover
+
+    return [
+        (slug, agent)
+        for slug, agent in _undocumented(store, found)
+        if takeover.stands_ready(store, slug, agent, now_ms)
     ]
 
 

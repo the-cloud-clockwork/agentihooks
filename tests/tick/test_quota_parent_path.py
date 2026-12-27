@@ -32,7 +32,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def gathered(*args: Any) -> dict[str, Any]:
         assert args == ("quota", "same", store, ledger, runtime, 1000)
-        assert lock.locked()
+        assert not lock.locked()
         events.append("gather")
         return copy.deepcopy(
             {
@@ -48,7 +48,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def snapshot(*args: Any) -> tuple[dict[str, Any], dict[str, Any]]:
         assert args == ("same", [], 1.0, {}, {})
-        assert lock.locked()
+        assert not lock.locked()
         return copy.deepcopy(state["numeric"]), copy.deepcopy(state["details"])
 
     def accept(decision: Any, details: Any) -> Any:
@@ -179,6 +179,22 @@ def test_legacy_quota_runtime_with_an_ended_deadline_applies_nothing(
 
     apply.assert_not_called()
     assert parent.events == []
+
+
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_a_bounded_quota_read_with_an_ended_deadline_reads_nothing(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seated = Mock(side_effect=AssertionError("read seats after the deadline"))
+    monkeypatch.setattr(quota_path, "seated", seated)
+    deadline = Deadline(0.0, clock=lambda: 0.0)
+
+    with pytest.raises(cpu_worker.Expired, match="^quota snapshot deadline ended$"):
+        quota_path.gather_by(deadline, "quota", "same", parent.store, parent.ledger, parent.runtime, 1000)
+
+    seated.assert_not_called()
+    assert parent.events == []
+    assert not parent.lock.locked()
 
 
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")

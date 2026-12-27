@@ -9,10 +9,11 @@ from typing import Any
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
 from scripts.swarm import master_alarm, master_refusals, master_start, operator_grace
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_v2 import masters
 
 KEY = "master-outage"
+OWED = "owed"
 SENDER = "swarm"
 FORCED = "master down {minutes} minutes, forced a master launch"
 NO_HOOK = "the forced master launch reported no hook within two minutes"
@@ -46,6 +47,7 @@ NOBODY_NOTICE = (
     "The master has been down {minutes} minutes, a forced launch failed and no live engineer can be promoted to "
     "restore it. Operator action is required."
 )
+OVER = "That outage has ended since, so no action is required."
 
 
 def down_minutes(environ) -> float:
@@ -109,10 +111,29 @@ def run(
     elif _hookless(store, slug, state, now_ms):
         state["failure"] = NO_HOOK
     if state.get("failure"):
-        state, promoted_actions = _promote(slug, store, ledger, runtime, state, minutes, now_ms)
+        state, promoted_actions = _promote(slug, store, runtime, state, minutes, now_ms)
         actions += promoted_actions
     _save(store, slug, state)
-    return actions
+    return actions + _tell_owed(slug, store, ledger, state)
+
+
+def _tell_owed(slug: str, store: RedisStore, ledger: Any, state: dict[str, Any]) -> list[str]:
+    """Send the notice the saved state owes, then strike it, so a stop in between repeats it and never loses it."""
+    if OWED not in state:
+        return []
+    if refused := _untold(ledger, slug, state[OWED]):
+        return refused
+    _save(store, slug, {key: value for key, value in state.items() if key != OWED})
+    return []
+
+
+def _untold(ledger: Any, slug: str, text: str) -> list[str]:
+    """Send ``text`` to the ledger chat; the line that says why it did not go out, nothing once it did."""
+    try:
+        ledger.notify(slug, text)
+    except (SwarmError, OSError) as error:
+        return [f"the ledger did not take a notice, sending it again on the next pass: {error}"]
+    return []
 
 
 def _due(state, now_ms, minutes):
@@ -199,7 +220,9 @@ def _engineer(store, slug, name):
     return next((a for a in store.agents(slug) if a.name == name), None)
 
 
-def _promote(slug, store, ledger, runtime, state, minutes, now_ms):
+def _promote(
+    slug: str, store: RedisStore, runtime: Any, state: dict[str, Any], minutes: float, now_ms: int
+) -> tuple[dict[str, Any], list[str]]:
     live, actions = runtime.live_names(), []
     holder = state.get("promoted")
     if holder in live and _engineer(store, slug, holder):
@@ -220,9 +243,7 @@ def _promote(slug, store, ledger, runtime, state, minutes, now_ms):
     )
     if not engineers:
         if not state.get("nobody_told"):
-            state = {**state, "nobody_told": True}
-            _save(store, slug, state)
-            ledger.notify(slug, NOBODY_NOTICE.format(minutes=_shown(minutes)))
+            state = {**state, "nobody_told": True, OWED: NOBODY_NOTICE.format(minutes=_shown(minutes))}
         return state, actions + ["no live engineer to promote"]
     agent, reason = engineers[0], state["failure"]
     error = master_alarm.error(store, slug, state["forced_at"]) or reason
@@ -230,35 +251,45 @@ def _promote(slug, store, ledger, runtime, state, minutes, now_ms):
     store.seats.note(agent.seat, "promoted", reason, now_ms)
     store.seats.note(agent.seat, "message", "the promoted prompt", now_ms)
     store.seats.note(seat_address(slug, MASTER), "promoted", f"{agent.name}: {reason}", now_ms)
-    state = {**state, "promoted": agent.name}
-    _save(store, slug, state)
-    ledger.notify(slug, PROMOTED_NOTICE.format(minutes=_shown(minutes)))
+    state = {**state, "promoted": agent.name, OWED: PROMOTED_NOTICE.format(minutes=_shown(minutes))}
     return state, actions + [
         f"promoted {agent.name} to restore the master: {reason}",
         f"sent {agent.name} the promoted prompt",
     ]
 
 
-def _ending(slug, store, state):
+def _hand_back(slug: str, store: RedisStore, ledger: Any, state: dict[str, Any], master: str, now_ms: int) -> list[str]:
+    def close(agent: AgentRecord) -> list[str]:
+        text = HAND_BACK.format(master=master, task=agent.task)
+        return _close(store, slug, agent, text, master, f"master {master} bound", now_ms)
+
+    return _end(slug, store, ledger, state, HANDED_BACK_NOTICE, close)
+
+
+def _stop(slug: str, store: RedisStore, ledger: Any, state: dict[str, Any], now_ms: int) -> list[str]:
+    def close(agent: AgentRecord) -> list[str]:
+        return _close(store, slug, agent, STOPPED.format(task=agent.task), STOPPING, STOPPING, now_ms)
+
+    return _end(slug, store, ledger, state, STOPPED_NOTICE, close)
+
+
+def _end(
+    slug: str,
+    store: RedisStore,
+    ledger: Any,
+    state: dict[str, Any],
+    notice: str,
+    close: Callable[[AgentRecord], list[str]],
+) -> list[str]:
+    """End the outage: tell the chat what it still owes and the promoted engineer that it is over, and only then drop
+    its state, so a pass stopped in between ends it again."""
+    agent, owed = _engineer(store, slug, state.get("promoted")), state.get(OWED, "")
+    text = f"{owed} {notice if agent else OVER}".strip()
+    if (agent or owed) and (refused := _untold(ledger, slug, text)):
+        return refused
+    actions = close(agent) if agent else []
     store.redis.delete(store.key(slug, KEY))
-    return _engineer(store, slug, state.get("promoted"))
-
-
-def _hand_back(slug, store, ledger, state, master, now_ms):
-    agent = _ending(slug, store, state)
-    if not agent:
-        return []
-    ledger.notify(slug, HANDED_BACK_NOTICE)
-    text = HAND_BACK.format(master=master, task=agent.task)
-    return _close(store, slug, agent, text, master, f"master {master} bound", now_ms)
-
-
-def _stop(slug, store, ledger, state, now_ms):
-    agent = _ending(slug, store, state)
-    if not agent:
-        return []
-    ledger.notify(slug, STOPPED_NOTICE)
-    return _close(store, slug, agent, STOPPED.format(task=agent.task), STOPPING, STOPPING, now_ms)
+    return actions
 
 
 def _close(store, slug, agent, text, why, ended, now_ms):

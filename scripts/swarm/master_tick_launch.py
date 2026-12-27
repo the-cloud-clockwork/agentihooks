@@ -13,6 +13,7 @@ from scripts.swarm import master_fallback, master_start
 from scripts.swarm.runtime import SWARM_HOME, HerdrRuntime, deferring
 from scripts.swarm.store import connect  # pyright: ignore[reportUnknownVariableType]
 from scripts.swarm_v2 import masters as master_seats
+from scripts.swarm_v2 import stand_in
 
 LIFETIME_MS = int((BUDGET.spawn + 60) * 1000)
 MODULE = "scripts.swarm.master_tick_launch"
@@ -62,6 +63,8 @@ def start(slug: str, config: Any, store: Any, runtime: Any, at: int, forced: boo
         return []
     if master_start.blocked(master_start.read(store, slug), at):  # pyright: ignore[reportUnknownMemberType]
         return []
+    if refused := stand_in.refusal(store, slug, at):
+        return [refused]
     held = getattr(runtime, "held", None)
     token = uuid.uuid4().hex
     asked = {"forced": True, "deployment": getattr(runtime, "deployment", None)} if forced else {}

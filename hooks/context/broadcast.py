@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -89,14 +90,23 @@ _EMPTY_BODY_SENTINELS = frozenset(
     }
 )
 
+_HEADING_STAMP = re.compile(
+    r"^(#{1,6} .*?) (?:— \d{4}-\d{2}-\d{2}(?: \d{2}:\d{2} UTC)?|\(\d{4}-\d{2}-\d{2} \d{2}:\d{2} UTC\))$", re.MULTILINE
+)
+
 
 def _body_is_empty(msg: dict) -> bool:
-    """Return True for messages whose body conveys no signal, a leading title line ignored."""
-    body = (msg.get("message") or "").strip()
+    """Return True for messages whose body conveys no signal, a leading title line ignored.
+
+    A feed with nothing to report still writes its heading, which repeats the title and carries the date."""
+    body, title = (msg.get("message") or "").strip(), ""
     if not body:
         return True
     if body.startswith("[") and "]\n" in body:
-        body = body.split("]\n", 1)[1].strip()
+        title, body = (part.strip() for part in body[1:].split("]\n", 1))
+    stamped = _HEADING_STAMP.fullmatch(body) if msg.get("origin") else None
+    if stamped and stamped[1].lstrip("# ") in title:
+        return True
     return body.lower() in _EMPTY_BODY_SENTINELS
 
 
@@ -166,6 +176,17 @@ def _msg_hash(msg: dict) -> str:
     return hashlib.sha256(raw).hexdigest()[:16]
 
 
+def _undated(msg: dict[str, Any]) -> str:
+    """The text of a feed without the time stamps its headings end with, which every pass of the feed writes anew."""
+    text = str(msg.get("message") or "")
+    return _HEADING_STAMP.sub(r"\1", text) if msg.get("origin") else text
+
+
+def _told_hash(msg: dict[str, Any]) -> str:
+    """What a session holds of a text."""
+    return _msg_hash({**msg, "message": _undated(msg)})
+
+
 def _slot(msg: dict[str, Any]) -> str:
     """The delivery record of a text: its origin on its channel, since a feed republishes one text under new ids."""
     origin = (msg.get("origin") or {}).get("id")
@@ -180,7 +201,7 @@ def _stands(msg: dict[str, Any]) -> bool:
 def _should_skip(msg: dict[str, Any], sess_state: dict[str, Any], now_ts: float) -> str:
     """Hold a standing text the session already has; any other repeat waits for the interval."""
     prev = sess_state.get(_slot(msg))
-    if not prev or prev.get("hash") != _msg_hash(msg):
+    if not prev or prev.get("hash") != _told_hash(msg):
         return ""
     persistent = bool(msg.get("persistent"))
     if persistent and not BROADCAST_PERSISTENT_THROTTLE:
@@ -198,7 +219,7 @@ def _record_delivery(sid: str, msg: dict, now_ts: float) -> None:
     with _file_lock(_delivery_state_path()):
         state = _load_delivery_state()
         sess = state.setdefault(sid, {})
-        sess[_slot(msg)] = {"hash": _msg_hash(msg), "ts": now_ts}
+        sess[_slot(msg)] = {"hash": _told_hash(msg), "ts": now_ts}
         _save_delivery_state(state)
 
 
@@ -224,9 +245,10 @@ def record_told(session_id: str, context: str, agent_id: str = "") -> None:
 def forget_told(session_id: str) -> None:
     """Drop the record of a session whose context was compacted, so its standing texts go out once more."""
     with _file_lock(_delivery_state_path()):
-        state = _load_delivery_state()
-        if state.pop(session_id, None) is not None:
-            _save_delivery_state(state)
+        for path in (_delivery_state_path(), _ended_state_path()):
+            state = _load_delivery_state(path)
+            if state.pop(session_id, None) is not None:
+                _save_delivery_state(state, path)
 
 
 def _told_lately(record: dict[str, Any], now_ts: float) -> bool:
@@ -241,7 +263,8 @@ def _set_ended_aside(sessions: dict[str, dict[str, Any]]) -> None:
         told, ended, now_ts = _load_delivery_state(), _load_delivery_state(_ended_state_path()), time.time()
         kept: dict[str, dict[str, Any]] = {}
         aside: dict[str, dict[str, Any]] = {}
-        for sid, record in {**ended, **told}.items():
+        for sid in {**ended, **told}:
+            record = {**ended.get(sid, {}), **told.get(sid, {})}
             info = sessions.get(sid)
             if info is None and not _told_lately(record, now_ts):
                 continue
@@ -674,6 +697,15 @@ def _admitted(session_id: str, msgs: list[dict]) -> list[dict]:
     )
 
 
+def _as_read(msg: dict[str, Any]) -> dict[str, Any]:
+    """The copy a session is given: a brain entry is stored whole and trimmed by the limits of its reader."""
+    if msg.get("source") != "brain-adapter":
+        return msg
+    from hooks.context.brain_adapter import as_read
+
+    return {**msg, "message": as_read(msg.get("message", ""))}
+
+
 def get_pending_broadcasts(session_id: str) -> list[dict]:
     """Return broadcasts the session has not yet seen.
 
@@ -698,7 +730,7 @@ def get_pending_broadcasts(session_id: str) -> list[dict]:
             pending.append(m)
         elif session_id not in m.get("delivered_to", []):
             pending.append(m)
-    return _admitted(session_id, pending)
+    return [_as_read(m) for m in _admitted(session_id, pending)]
 
 
 def get_critical_broadcasts(session_id: str) -> list[dict]:
@@ -719,7 +751,7 @@ def get_critical_broadcasts(session_id: str) -> list[dict]:
         and _message_matches_channel(m, channels)
         and session_id not in m.get("acknowledged_by", [])
     ]
-    return _admitted(session_id, critical)
+    return [_as_read(m) for m in _admitted(session_id, critical)]
 
 
 def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]:
@@ -738,7 +770,7 @@ def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]
         return _admitted(session_id, unseen)
 
     if not claim:
-        return select(_load_broadcasts(cleanup=True))
+        return [_as_read(m) for m in select(_load_broadcasts(cleanup=True))]
     with _file_lock(_broadcast_path()):
         msgs = _load_broadcasts()
         unseen = select(msgs)
@@ -746,7 +778,7 @@ def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]
             msg.setdefault("delivered_to", []).append(session_id)
         if unseen:
             _save_broadcasts(msgs)
-        return unseen
+        return [_as_read(m) for m in unseen]
 
 
 def get_pretool_broadcasts(session_id: str) -> list[dict]:
@@ -764,6 +796,7 @@ def get_pretool_broadcasts(session_id: str) -> list[dict]:
     channels = _get_session_channels(session_id)
     session = _load_sessions().get(session_id, {})
     out = {msg["id"]: msg for msg in get_unseen_broadcasts(session_id)}
+    standing = []
     for m in msgs:
         if (
             not m.get("persistent")
@@ -774,8 +807,9 @@ def get_pretool_broadcasts(session_id: str) -> list[dict]:
         ):
             continue
         if BROADCAST_CRITICAL_ON_PRETOOL and _SEVERITY_RANK.get(m.get("severity", "info"), 9) <= min_rank:
-            out[m["id"]] = m
-    return _admitted(session_id, list(out.values()))
+            standing.append(m)
+    out.update({m["id"]: _as_read(m) for m in _admitted(session_id, standing)})
+    return list(out.values())
 
 
 def claim_delivery(session_id: str, message_id: str) -> bool:
@@ -1030,6 +1064,29 @@ def heartbeat_sessions() -> dict[str, int]:
     return summary
 
 
+def end_sub_agent(payload: dict[str, Any]) -> None:
+    """Close a sub agent that stopped and set aside what it was told; a payload without an agent id ends nothing."""
+    agent_id = payload.get("agent_id", "")
+    if not agent_id or not BROADCAST_ENABLED or sys.platform == "win32":
+        return
+    try:
+        if session_status(agent_id):
+            mark_session_closed(agent_id)
+            heartbeat_sessions()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log("broadcast sub agent end failed", {"error": str(e)})
+
+
+def _reopen_sub_agent(agent_id: str) -> None:
+    """Register a sub agent again that goes on after its stop, since a stop another hook holds brings no new start."""
+    from hooks.context.account_sessions import agent_pid
+
+    info = session_status(agent_id)
+    if info.get("status") == "closed":
+        cwd, model, account = (info.get(key, "") for key in ("cwd", "model", "account"))
+        register_session(agent_id, agent_pid(), cwd, model, account, supersede=False)
+
+
 def _pid_alive(pid: object) -> bool:
     try:
         os.kill(int(pid), 0)
@@ -1217,7 +1274,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
         return
 
     try:
-        from hooks.common import inject_banner
+        from hooks.common import inject_context
         from hooks.targets import emitter
         from hooks.telemetry import emit_span
 
@@ -1257,9 +1314,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
                 continue
 
             banner = format_broadcast_banner(msg)
-            inject_banner(
-                "BROADCAST", banner, kind="alert" if msg.get("severity") in ("critical", "nuclear") else "brain"
-            )
+            inject_context(banner, kind="alert" if msg.get("severity") in ("critical", "nuclear") else "brain")
             injection_trace.record_broadcast(session_id, msg)
             emit_span("brain.delivery", span_attrs)
             emitter.when_last_sent(partial(_record_delivery, session_id, msg, now_ts))
@@ -1281,6 +1336,8 @@ def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id:
         return None
 
     try:
+        if agent_id:
+            _reopen_sub_agent(agent_id)
         unseen = get_unseen_broadcasts(session_id, claim=claim_unseen)
         msgs = {msg["id"]: msg for msg in unseen}
         for msg in get_pretool_broadcasts(session_id):

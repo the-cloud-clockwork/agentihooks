@@ -260,8 +260,19 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | `AGENTIHOOKS_MASTER_LOGIN_ORDER` | — | Comma list of claude ai login emails. The first stored one is where a hive with no current slot starts, and the first entry is the primary login of the reserve; after that masters and `--route claude-ai` stay on the hive's current slot until 98% of its week is used and take the next number with room (see [Live sessions on a claude ai login](account-login.md#live-sessions-on-a-claude-ai-login)) |
 | `AGENTIHOOKS_MASTER_LOGIN_SLOTS` | `5` | Number of stored claude ai login slots |
 | `AGENTIHOOKS_PRIMARY_LOGIN_RESERVE_PCT` | `2` | 7-day left % on the first entry of `AGENTIHOOKS_MASTER_LOGIN_ORDER` at or under which nothing new places there (master login placement, worker token routing, controller admission; the claude-ai route only tries it last); a master already there gets a handoff directive |
-| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) when a quota window enters another band |
+| `QUOTA_USAGE_INJECTION_ENABLED` | `true` | Inject the [quota usage banner](../pillars/load-balancing.md#quota-usage-banner) when the week enters another band |
 | `QUOTA_USAGE_STALE_SEC` | `300` | Age in seconds after which a quota reading is ignored by the banner and the quota policy |
+
+---
+
+## Pane Restore
+
+Read by the pane shell and by [`agentihooks pane`](cli-commands.md#agentihooks-pane).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `AGENTIHOOKS_PANE_RESTORE` | unset (on) | The first interactive bash of each herdr pane records its typed commands and brings back, after a herdr restart, a command that was still running. `false`, `0`, `no` or `off` switches that off. |
+| `AGENTIHOOKS_PANE_RESTORE_AUTO` | `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s` | Comma separated command starts that come back without a question after a restart. An entry may hold several words (`kubectl logs`); `*` approves every command; an empty value approves none. Agent launches always come back. |
 
 ---
 
@@ -538,8 +549,8 @@ duplicating them into its own environment file.
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
 | `BRAIN_CHANNEL` | `brain` | Broadcast channel the brain adapter publishes to (producer side). Sessions only receive brain content if this channel name is in their `AGENTIHOOKS_BASE_CHANNELS` env. The default profile ships `"brain,amygdala"`, so the default `brain` value works out of the box; if you rename this, update subscriptions to match. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs included in the injected hot-arcs table. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters injected from each brain feed entry. |
+| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs a session with this setting reads from the hot-arcs table; the channel stores the whole table. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters a session with this setting reads of each brain feed entry; the channel stores the whole entry. |
 | `BRAIN_REFRESH_TOOL_CALLS` | `20` | Reconcile brain content every N tool calls (counter-gated). |
 
 ---

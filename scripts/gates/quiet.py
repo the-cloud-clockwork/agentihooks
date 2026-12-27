@@ -7,9 +7,12 @@ only mode, the default, the call is recorded and let through. A copy nobody rene
 reach the store refuses nothing.
 """
 
+import json
+import math
+import sys
 import time
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -25,6 +28,8 @@ NAME = "quiet"
 QUIET_MINUTES = 30
 MINUTE_MS = 60_000
 COPY_LASTS_MS = 3 * MINUTE_MS
+RAISED = "quiet-raised"
+RAISED_KEPT_MS = 7 * 24 * 60 * MINUTE_MS
 STATUS = "status line"
 WORKERS = frozenset({"eng", "ci", "review"})
 HELD = frozenset({"claimed", "pr"})
@@ -130,6 +135,42 @@ def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Pat
             intent_carry.keep(slug, name, tasks[name], mark.intent, now_ms, home)
 
 
+def _keep(store: Any, slug: str, row: log.Row) -> None:
+    keep_line(store, slug, RAISED, row)
+
+
+def keep_line(store: Any, slug: str, name: str, row: log.Row) -> None:
+    """Keep a gate log line for seven days under ``name`` in the swarm's store, since the gate log goes with the pod
+    that ran the tick. A store that refuses costs only this line."""
+    from scripts.storage.errors import StoreError
+
+    key = store.key(slug, name)
+    try:
+        with store.redis.pipeline() as pipe:
+            pipe.zadd(key, {json.dumps(asdict(row)): row.at})
+            pipe.zremrangebyscore(key, -math.inf, f"({row.at - RAISED_KEPT_MS}")
+            pipe.pexpire(key, RAISED_KEPT_MS)
+            pipe.execute()
+    except StoreError as exc:
+        print(f"{row.gate} flag line of {row.agent} not kept in the store of {slug} ({exc})", file=sys.stderr)
+
+
+def kept_lines(store: Any, slug: str, name: str, since_ms: int) -> list[dict[str, Any]]:
+    """The lines kept under ``name`` since then, oldest first, whichever controller wrote them."""
+    return [json.loads(line) for line in store.redis.zrangebyscore(store.key(slug, name), since_ms, math.inf)]
+
+
+def raised(store: Any, slug: str, since_ms: int) -> list[dict[str, Any]]:
+    """The gate log line of each quiet flag raised since then."""
+    return kept_lines(store, slug, RAISED, since_ms)
+
+
+def flags_command(store: Any, args: Any) -> None:
+    """Print the quiet flags raised in the last ``--hours`` as one JSON document."""
+    since = int(time.time() * 1000 - args.hours * 60 * MINUTE_MS)
+    print(json.dumps({"since": since, "raised": raised(store, args.slug, since)}))
+
+
 def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:
     """Raise the flag of each agent quiet for ``QUIET_MINUTES`` and clear the others, on the shared marks, then copy
     those of the agents this machine runs."""
@@ -144,7 +185,9 @@ def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: P
         agent, minutes = agents[name], quiet[name]
         reason = refusal(slug, agent.task, minutes)
         marks.flag(name, reason, now_ms)
-        log.append(slug, log.Row.of(NAME, "count", Who(name=name, task=agent.task), reason=reason, now_ms=now_ms), home)
+        row = log.Row.of(NAME, "count", Who(name=name, task=agent.task), reason=reason, now_ms=now_ms)
+        log.append(slug, row, home)
+        _keep(store, slug, row)
         actions.append(f"raised the quiet flag on {name}: {minutes} minutes with no progress on task {agent.task}")
     for name in sorted(flagged - standing):
         marks.unflag(name)

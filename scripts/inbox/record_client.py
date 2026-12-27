@@ -30,6 +30,7 @@ from scripts.storage.errors import (
     StoreGone,
     StoreRefused,
 )
+from scripts.swarm import tenure
 
 ON_RECORDS = "records"
 NOT_OPEN = (
@@ -399,7 +400,8 @@ class Lock:
 
         if not self.token:
             raise LockFailed("Cannot release a lock that's not owned or is already unlocked.")
-        released = self.client.store.transact([(STEP, (body, (self.name,)), {})])[0]
+        with tenure.write(gives_back=True):
+            released = self.client.store.transact([(STEP, (body, (self.name,)), {})])[0]
         self.token = ""
         if not released:
             raise LockLost("Cannot release a lock that's no longer owned")

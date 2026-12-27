@@ -1,0 +1,12 @@
+{
+  "id": "stream-keeper-looks-until-told-to-act",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A stream keeper whose settings say look only writes down once, with its alert, each record stream it would repair and changes nothing: it repairs none, sends nothing over its connection to the message servers, hands no lead over and tells no file server anything. The swarm chart ships the keeper off and looking only, renders its settings with look_only true until streamKeeper.acts is set, and a Semgrep rule refuses chart defaults that turn it on or let it act.",
+  "seam": "scripts.stream_keeper.service.Keeper.tick and Settings.look_only, deploy/helm/agentihooks-swarm/values.yaml streamKeeper and templates/stream-keeper.yaml",
+  "semgrep_rule": "stream-keeper-looks-until-told-to-act",
+  "tests": [
+    "tests/stream_keeper/test_service.py::test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks_no_server_for_anything",
+    "tests/test_swarm_chart_stream_keeper.py::test_the_chart_ships_the_keeper_off_and_looking_only"
+  ]
+}

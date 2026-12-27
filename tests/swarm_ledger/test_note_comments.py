@@ -8,6 +8,7 @@ import pytest
 
 from scripts.swarm_ledger import api_service  # noqa: E402
 from scripts.swarm_ledger import ledger_server as packaged_ledger_server  # noqa: E402
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
@@ -105,12 +106,11 @@ def test_note_comment_owner_matches_the_addressed_note(inbox):
 def test_server_accepts_note_comment_and_agent_command_reply(inbox, monkeypatch, capsys):
     import threading
     import urllib.request
-    from http.server import ThreadingHTTPServer
 
     import ledger
 
     make_note()
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     base = f"http://127.0.0.1:{httpd.server_port}"
     monkeypatch.setattr(ledger_server, "ALLOWED_HOSTS", {f"127.0.0.1:{httpd.server_port}"})
     monkeypatch.setattr(packaged_ledger_server, "ALLOWED_HOSTS", {f"127.0.0.1:{httpd.server_port}"})

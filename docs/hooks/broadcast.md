@@ -278,16 +278,19 @@ Location: `~/.agentihooks/active-sessions.json`
 
 **UserPromptSubmit (stdout — system-reminder)**
 
-For `alert` and `info` severity. Uses `inject_banner()` to print a formatted banner to stdout, which Claude Code captures and injects as a system-reminder.
+Printed to stdout as plain lines, which Claude Code captures and injects as a system-reminder.
 
 ```
-╔══════════════════════════════════════════════════════════════════════════════╗
-║  BROADCAST ALERT                                                             ║
-╠══════════════════════════════════════════════════════════════════════════════╣
-║  Deploy freeze until 3am — do NOT push or deploy to any environment.         ║
-║  Source: operator | Expires: 2026-04-08T03:00:00Z                            ║
-╚══════════════════════════════════════════════════════════════════════════════╝
+=== BROADCAST [ALERT] ===
+From: operator
+ID: 3f2a91c4-7de
+Deploy freeze until 3am — do NOT push or deploy to any environment.
+==============================
 ```
+
+A brain feed ends its headings with a time stamp, as in `## Signals — 2026-12-26`, and writes it anew on every pass. A
+feed text that is only such a heading repeating its own title is not sent, and one that changed nothing but the stamp is
+not sent again. A date among the words of a heading is news.
 
 **PreToolUse (additionalContext JSON)**
 
@@ -332,6 +335,7 @@ No dedicated cleanup process. Every hook invocation that reads `broadcast.json`:
 | `SessionStart` | Register session. Deliver pending one-shot broadcasts. | stdout (inject_banner) |
 | `UserPromptSubmit` | Check for undelivered messages. Inject all applicable. | stdout (inject_banner) |
 | `PreToolUse` | Check for critical+persistent broadcasts only. | additionalContext JSON |
+| `SubagentStop` | Do for a finished sub agent what `SessionEnd` does for a session. A continued sub agent gets its record back when it starts again, or at its next tool call when another hook held the stop. | N/A |
 | `SessionEnd` | Mark the session closed in active-sessions.json and move its delivery record out of `broadcast_delivery_state.json`, the file every tool call reads, into `broadcast_delivery_ended.json`. A session that resumes gets its record back; a record is dropped once the registry forgot its session and it got no delivery for 24 hours. | N/A |
 
 ### Flow diagram

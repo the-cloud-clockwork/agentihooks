@@ -33,7 +33,7 @@ Removing the queue tier, so that a pull request merges on its pull request verdi
 
 ## Pull requests into dev
 
-Work on this repository lands on `dev` by direct push, so no pull request starts the Tests workflow and no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. Two files are named exceptions in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `equivalence.yml` and `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
+Work on this repository lands on `dev` by direct push, so no pull request starts the Tests workflow and no new workflow may start on a pull request into `dev`. `python -m scripts.ci_wiring` is red on a workflow whose `pull_request` or `pull_request_target` trigger admits `dev` by its branch filter. One file is a named exception in `DEV_PULL_REQUEST_WORKFLOWS` of `scripts/ci_wiring.py`: `gate-protected.yml`. A workflow for pull requests into another branch, and one that starts only when a pull request leaves the queue, are allowed.
 
 Some pages still describe a pull request run of Tests. They tell how such a run worked; none starts any more.
 
@@ -52,7 +52,7 @@ The full gate grades with the checks of the last promoted `dev` revision, and ca
 
 The CI lab grades pull request heads from content addressed units and a verdict cache ([CI lab service contract](ci-lab.md)), the same test merge commit GitHub Actions grades once the lab resolves it, falling back to the bare head when GitHub has none yet. A gate moves to the lab only when the base branch's `delivery.yaml` names it under `lab.authoritative`. On a `pull_request` run the `lab-authority` and `lab-verdict` jobs read that list, the Actions job of each named gate is skipped on what `lab-authority` read, and `lab-verdict` waits for the lab's check run for that gate instead. An empty list keeps every pull request gate on Actions. The repository lists `lint`, `type-gate` and `test-count`; `docs`, `writer-lock` and `semgrep` stay on Actions, see [static units](ci-lab.md#static-units). While the lab posts no check for a listed gate on pull request heads, `lab-verdict` reads the missing verdict as a failure once its 1200 second wait ends and `Gate — Required` fails every pull request. `lab.queue.authoritative` names the gates the lab is to grade on merge groups. Each name must be a workflow job, and `scripts.ci_wiring` requires a `lab/<gate>` lab gate in `.github/gate-wiring.json` for it. `AGENTIHOOKS_LAB_OFF=true` empties the list, and `python -m scripts.ci_lab_verdict authority <grader root> merge_group` publishes it. An absent key is an empty list. `delivery.yaml` leaves the key out until the deployed lab scheduler runs a release whose delivery schema accepts it, because the scheduler validates dev's `delivery.yaml` against its own schema when it starts and the merge group base's on each merge group grade. No workflow reads that merge group output yet, so the queue and promotion tiers run on Actions whatever the list holds. The lab grades their heads too: a merge group head gets its [test units](ci-lab.md#test-units), and a promotion or backfill head its test units and [mutation units](ci-lab.md#mutation-units).
 
-A pull request or hotfix grade runs lab units only for the jobs the pull request rules require. For every listed gate it runs no unit of, such as `unit`, `unit-selected`, `shard-check` or `mutation`, the lab posts a `lab/<gate>` check run completed with conclusion `skipped` on its first pass, so `lab-verdict` publishes `lab_<gate>=skipped` once that check run is on the pull request head instead of `failure` when its 20 minute wait ends. `Gate — Required` accepts `skipped` only for a gate the head does not require: listing `unit` passes a pull request whose `select` scope is `selected` or `none` and keeps one whose scope is `full` red, while a verdict still missing at the deadline stays red. [Skipped checks for authoritative gates](ci-lab.md#skipped-checks-for-authoritative-gates) has the decision table, an example list, limits and troubleshooting.
+A pull request or hotfix grade runs lab units only for the jobs the pull request rules require. For every listed gate it runs no unit of, such as `unit`, `shard-check` or `mutation`, the lab posts a `lab/<gate>` check run completed with conclusion `skipped` on its first pass, so `lab-verdict` publishes `lab_<gate>=skipped` once that check run is on the pull request head instead of `failure` when its 20 minute wait ends. `Gate — Required` accepts `skipped` only for a gate the head does not require: listing `unit` passes a pull request whose `select` scope is `selected` or `none` and keeps one whose scope is `full` red, while a verdict still missing at the deadline stays red. [Skipped checks for authoritative gates](ci-lab.md#skipped-checks-for-authoritative-gates) has the decision table, an example list, limits and troubleshooting.
 
 A long lab wait is back pressure, never a red. Each tick pass reads the lab's capacity document. When its predicted pull request wait exceeds `AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES` (default 20), the Doctor raises its `lab-behind` verdict; no claim is held. A reading older than ten minutes raises nothing. Nobody retries or dispatches to catch up. [Lab wait and capacity](../ci-timing.md#lab-wait-and-capacity) shows how to read the wait.
 
@@ -114,6 +114,27 @@ separate load comparison.
 `Gate — Required` dependency list. A failed, cancelled or skipped hierarchy proof
 cannot authorize promotion even if `Gate — Required` is green. `main` retains
 its last promoted tree while ordinary pull requests keep merging into `dev`.
+
+## Power cut gate at promotion
+
+The Tests workflow runs the `power-cut` job on the gate's dispatched run on
+`dev`, and `promotion-ready` and `promote` require it to succeed. The job runs the
+`.github/actions/power-cut` composite action, which runs
+`python -m tests.chaos.gate --plays 5`. Each play starts four throwaway
+`nats-server` processes with the settings of the live message servers, writes to
+both record streams, ends every process at once in the middle of the writes,
+takes away what each had not synced and starts them again. A play counts once
+both record streams ended without a leader, at most three cuts a play. The stream
+keeper then has to bring both back: every copy secured before a stream leads, no
+acknowledged record lost, no deleted key back, a new record taken, and the gate
+of the swarm opened as its last step, within ten minutes of the servers' start.
+The job fails on any play that falls short and names the slowest play in its
+`power-cut` artifact, which also holds every play's report and logs. No machine
+is switched off: a server is a process and its disk a folder.
+
+`tests/chaos/test_power_cut_gate.py` holds what the gate asks and how the job is
+wired. It is a locked test: `scripts.locked_tests` refuses a change that deletes
+it, skips it or lowers what it asserts.
 
 ## Tick scale gate at promotion
 
@@ -293,12 +314,12 @@ Dev push run [39064628062](https://github.com/the-cloud-clockwork/agentihooks/ac
 
 ## Suite speed checks on pull requests
 
-On a pull request, the `select` job in `.github/workflows/test.yml` runs `scripts.ci_select` to choose the tests the change reaches. It prints one of three scopes:
+No event starts the Tests workflow for a pull request any more, so its selected tests job is gone and the whole suite runs in the gate. The `select` job in `.github/workflows/test.yml` still runs `scripts.ci_select`, which chooses the tests a change reaches and prints one of three scopes:
 
 | Scope | When | What runs |
 |---|---|---|
 | `full` | The change touches a harness file or a `conftest.py`, or no test was selected and the change is not documentation only | `split`, `unit` and `shard-check`, the whole suite |
-| `selected` | One or more tests were selected | `unit-selected`, one job per leg of about 620 stored seconds, at most twenty legs (the `unit` shard count); a larger selection shares those twenty legs, each running longer, on the `files_<leg>` line of the `selection` artifact the `select` job uploads |
+| `selected` | One or more tests were selected | No job of the Tests workflow; the files stand per leg of about 620 stored seconds, at most twenty legs, on the `files_<leg>` lines of the `selection` artifact the `select` job uploads |
 | `none` | Every changed file is documentation (`docs/` or a `.md` file) and no test was selected | no unit tests |
 
 A changed file under `docs/`, `evidence/` or `changelog.d/`, or the root `README.md`, always selects `tests/test_docs_sanity.py`, the check that keeps private names out of public pages. The dev round uses the same rule. It never replaces the whole suite or the fixed set of a dev round: a change that would run those still does.
@@ -377,7 +398,7 @@ scope=selected
 files_1=tests/doctor/test_empty_seats.py tests/doctor/test_read.py tests/test_suite_speed.py
 ```
 
-The checks then fail inside `unit-selected` on the pull request instead of in the merge group.
+The checks then failed inside the selected tests job of that time on the pull request instead of in the merge group.
 
 Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentihooks/pull/4220). Its [red run 39064033422](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39064033422) planted an unregistered module on the Redis fake of that time, which the old selector left out. `tests/test_ci_select.py` holds the cases from the table above.
 
@@ -385,8 +406,8 @@ Delivered by pull request [4220](https://github.com/the-cloud-clockwork/agentiho
 
 | Symptom | Cause | Action |
 |---|---|---|
-| `unit-selected` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
-| `unit-selected` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
+| `unit` fails `test_modules_on_the_store_double_run_on_every_worker` | A test module on the store double sets `pytest.mark.xdist_group` in `pytestmark`. | Remove the mark. |
+| `unit` fails with `Import probe exited` | A test module that mentions the store double raises on import. The failure prints the probe's stderr, whose last `Importing` line names the module. | Fix the import error in that module. |
 | The queue ejects a pull request on a suite speed check its own run did not select | The change selected nothing, or no selected test mentions the store double, while a merge from `dev` or another queue entry brought in the failing module. | Read the merge group run's failed job, fix the named module in its own pull request, then requeue. |
 
 ## Rules
@@ -763,11 +784,10 @@ The queue shard planner and the shard budget grade shards against the time their
 |---|---|---|---|---|
 | `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s, of which the planner leaves 240 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
 | `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 16 minutes | 960 s of elapsed test step time |
-| `tests.shard_budget`, a selected leg | `unit-selected` | `Run the selected tests` | 16 minutes | 960 s of elapsed test step time |
 
 ### How a limit is read
 
-`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`, `unit-selected` to `Run the selected tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
+`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
 
 The reader expects the plain form the workflow uses today:
 
@@ -782,12 +802,11 @@ A renamed job or step, a step without `timeout-minutes`, or a timeout written as
 
 ### Elapsed time records
 
-Both test steps time pytest with the shell's `SECONDS` and write `elapsed.json` next to `durations.json`, keeping pytest's exit status, so a failed shard still records its time:
+The test step times pytest with the shell's `SECONDS` and writes `elapsed.json` next to `durations.json`, keeping pytest's exit status, so a failed shard still records its time:
 
 | Job | `elapsed.json` | Uploaded in |
 |---|---|---|
 | `unit` | `{"seconds": <n>}` | `durations-<python>-<shard>`, with `durations.json` and `durations.sha256` |
-| `unit-selected` | `{"seconds": <n>, "job": "unit-selected"}` | `durations-<python>-<leg>`, with `durations.json` |
 
 The budget grades each shard on its `elapsed.json` seconds and picks the step from its `job` field, `unit` when the field is absent. A folder with `durations.json` and no `elapsed.json` is graded on the sum of its test durations against the `Run tests` limit.
 
@@ -809,18 +828,10 @@ A unit leg that did not pass stops none of the job's checks: they grade the repo
 
 A shard folder that holds no `durations.json` fails the step in both modes: `::error::No shard durations at <paths>, so those shards cannot be graded.`
 
-`unit-selected` runs only on pull requests of `selected` scope, and `shard-check` runs on pull requests only at `full` scope, so the workflow never grades a selected leg today. The selected limit applies when a selected leg's artifact is graded by hand. Download it and run the command from a checkout of the same workflow:
-
-```bash
-run="<pull request Tests run id>"
-gh run download "$run" --pattern 'durations-3.12-*' --dir shard-durations
-python -m tests.shard_budget shard-durations/*/durations.json
-```
-
 The first line names the slowest shard and the limit of its own step; one line per shard follows, slowest first:
 
 ```text
-2 shards, slowest 971.0 s of test time against the 16 minute Run the selected tests deadline of 960 s
+2 shards, slowest 971.0 s of test time against the 16 minute Run tests deadline of 960 s
 durations-3.12-1 971.0 s over budget
 durations-3.12-2 120.0 s
 ::error::1 of 2 shards passed the 960 s budget.
@@ -834,8 +845,6 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|
 | `test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 240 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
-| `test_a_selected_leg_is_graded_against_the_selected_tests_step_deadline` in `tests/test_shard_budget.py` | A leg whose `elapsed.json` names `unit-selected` is graded against the `Run the selected tests` timeout |
-| `test_selected_legs_record_elapsed_time_and_their_job_and_preserve_pytest_status` in `tests/test_ci_workflow.py` | The selected step writes `elapsed.json` with its job and keeps pytest's exit status |
 | `test_unit_step_records_elapsed_time_and_preserves_pytest_status` in `tests/test_ci_workflow.py` | The unit step writes `elapsed.json` and keeps pytest's exit status |
 
 ### Troubleshooting step timeout limits
@@ -845,8 +854,7 @@ When shards over budget have different limits, the last line joins them with `or
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
 | The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 16 minutes |
-| A selected leg passes 960 s and nothing turns red | `shard-check` never runs beside `unit-selected` | Grade the leg's artifact by hand as above |
-| `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` or `unit-selected` | Add the job and its step to `STEPS` |
+| `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` | Add the job and its step to `STEPS` |
 
 ### Delivery evidence
 
@@ -1827,7 +1835,7 @@ In a merge group `Gate — Required` waits for `coverage-ratchet` and refuses th
   2. the newest `coverage-baseline-` cache entry, used only when the commit recorded in its `baseline.json` is an ancestor of the graded head. This covers a base whose own gate run was replaced by a newer gate run before it published. The log line reads `Grading from the newest dev baseline at <commit>`, and the ratchet checks out that commit as its base;
   3. the live `coverage-baseline` artifact of a gate run on the base commit whose unit shards and baseline publishing steps passed, even if another gate of that run was red, found through the API with the `tcc main ci` App token, when the cache has no usable entry;
   4. the live `coverage-baseline` artifact of the base's nearest first parent ancestor whose gate run passed the same checks, read from one page of the repository's newest `coverage-baseline` artifacts, when no run of the base kept one. This covers a base whose own gate run was replaced before it published while the cache holds no usable entry. The log line reads `Restoring the coverage baseline of base <sha> from measured run <id> of its nearest measured first parent ancestor <commit>`, and the ratchet checks out that ancestor as its base. The hold then covers the lines that ancestor ran, so a line first run by the unmeasured commits after it is not held for this gate run. A base older than the newest hundred published baselines, such as a rerun of an old gate run, finds no ancestor this way.
-- **Grading on a dispatch.** The `durations` job finds the measured gate run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that.
+- **Grading on a dispatch.** The `select` job finds the measured gate run of the dispatched base and republishes its baseline as `queue-coverage-baseline`; the ratchet grades against that. On a branch, a base without a measured run gives way to its newest measured `dev` ancestor. When none is found, `select` ends red with `No ancestor of it has one either, so no test shard starts.` and the `unit` matrix is empty, so that job is red without a runner. The gate on `dev` takes no ancestor here and its shards do not depend on `select`.
 
 Only `tests/coverage_ratchet.py` from the base checkout can pass the ratchet, never the head under test, and the job uploads its findings as the `coverage-ratchet` artifact (`report.txt`, kept 7 days).
 

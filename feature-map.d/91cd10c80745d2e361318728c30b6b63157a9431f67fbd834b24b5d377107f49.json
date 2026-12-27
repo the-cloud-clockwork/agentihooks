@@ -1,0 +1,19 @@
+{
+  "id": "lab-first-pass-reads-new-heads-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-first-pass-sweep",
+  "behaviour": "A restarted CI lab scheduler reads its new heads before it looks at an old grade: the one time sweep of the grades live before its first pass runs after the work of each pass, eight grades a pass or a tenth of them when that is more, so each is looked at once within ten passes; every part lists the wanted heads again, so a head wanted again before its part keeps its grade, and a grade started after the scheduler began is not looked at.",
+  "seam": "Scheduler.tick over the store double with an inbox, a listing fake and the stored grade reads, through its actions, the live grades and the pending units",
+  "rules": [],
+  "tests": [
+    "tests/ci_lab/test_old_grades.py::test_the_first_pass_reads_new_heads_before_any_old_grade_and_lists_the_wanted_heads_last",
+    "tests/ci_lab/test_old_grades.py::test_the_old_grades_are_taken_eight_a_pass_and_none_twice",
+    "tests/ci_lab/test_old_grades.py::test_more_old_grades_than_ten_small_parts_hold_are_through_in_ten_passes",
+    "tests/ci_lab/test_old_grades.py::test_a_grade_the_first_pass_started_is_no_old_grade",
+    "tests/ci_lab/test_old_grades.py::test_a_head_wanted_again_before_its_part_keeps_its_grade",
+    "tests/ci_lab/test_old_grades.py::test_the_old_grades_of_one_head_are_taken_in_one_part",
+    "tests/ci_lab/test_old_grades.py::test_a_grade_closed_before_its_part_is_passed_over",
+    "tests/ci_lab/test_old_grades.py::test_a_store_error_leaves_the_part_to_the_next_pass",
+    "tests/swarm/test_lab_queue_check.py::test_the_old_grade_check_fails_once_the_sweep_runs_first_or_takes_every_grade_at_once"
+  ]
+}
