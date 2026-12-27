@@ -626,7 +626,8 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
         discard=api.DiscardPolicy.NEW,
         deny_delete=True,
     )
-    await js.add_stream(config, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    made = await js.add_stream(config, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    await nats_replicas.heard(js, made)
     return await js.key_value(bucket)
 
 
