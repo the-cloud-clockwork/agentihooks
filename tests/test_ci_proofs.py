@@ -41,7 +41,6 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "branch-dead-code",
         "branch-own-rules",
         "lab-plants-plan",
-        "tests-one",
         "tests-plan",
         "tests-leg",
         "queue-evidence-verify",
@@ -700,7 +699,7 @@ def test_focused_proofs_upload_every_nested_report() -> None:
 def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> None:
     jobs = _workflow()["jobs"]
     plan = jobs["tests-plan"]
-    assert (plan["if"], plan["timeout-minutes"]) == ("inputs.proof == 'tests' && contains(inputs.tests, ' ')", 15)
+    assert (plan["if"], plan["timeout-minutes"]) == ("inputs.proof == 'tests'", 15)
     assert "needs" not in plan
     assert plan["env"] == {
         "TEST_PATHS": "${{ fromJSON(inputs.context).paths }}",
@@ -765,6 +764,7 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
+@pytest.mark.parametrize("several", [False, True])
 @pytest.mark.parametrize(
     ("proof", "answer", "starts"),
     [
@@ -774,17 +774,21 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
         ("mutation", "true", False),
     ],
 )
-def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(proof: str, answer: str, starts: bool) -> None:
+def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(
+    proof: str, answer: str, starts: bool, several: bool
+) -> None:
     leg = _workflow()["jobs"]["tests-leg"]
     assert "uses" not in leg
     assert leg["needs"] == "tests-plan"
     assert not re.search(r"\b(always|cancelled|failure)\s*\(", leg["if"])
     condition = leg["if"].replace("inputs.proof", repr(proof))
-    assert resolve(f"${{{{ {condition} }}}}", {"tests-plan.authoritative": answer}) is starts
+    condition = condition.replace("fromJSON(needs.tests-plan.outputs.matrix).include[1]", str(several))
+    assert resolve(f"${{{{ {condition} }}}}", {"tests-plan.authoritative": answer}) is (starts and several)
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-@pytest.mark.parametrize(("job", "home"), [("tests-leg", "anton-oss-batch"), ("tests", "anton-oss-light")])
+@pytest.mark.parametrize("several", [False, True])
+@pytest.mark.parametrize("job", ["tests-leg", "tests"])
 @pytest.mark.parametrize(
     ("asked", "trusted"),
     [
@@ -794,10 +798,12 @@ def test_a_proof_leg_starts_only_on_the_good_answer_of_the_one_admission(proof: 
     ],
 )
 def test_each_start_after_the_plan_asks_again_who_started_it(
-    job: str, home: str, asked: dict[str, Any], trusted: bool
+    job: str, asked: dict[str, Any], trusted: bool, several: bool
 ) -> None:
     runner = _workflow()["jobs"][job]["runs-on"]
+    runner = runner.replace("fromJSON(needs.tests-plan.outputs.matrix).include[1]", str(several))
     assert "needs." not in runner
+    home = "anton-oss-light" if job == "tests" and several else "anton-oss-batch"
     assert resolve(runner, **asked) == (home if trusted else "ubuntu-latest")
 
 
@@ -835,26 +841,24 @@ def test_a_proof_leg_runs_the_shared_steps_on_the_dispatched_commit_with_a_read_
 @pytest.mark.feature("focused-tests-proof-runs-parallel-legs")
 def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports() -> None:
     verdict = _workflow()["jobs"]["tests"]
-    assert (verdict["needs"], verdict["timeout-minutes"]) == (["tests-one", "tests-plan", "tests-leg"], 15)
-    download, grade, publish = verdict["steps"][2:]
-    assert download["uses"] == "actions/download-artifact@v8.0.2"
+    assert (verdict["needs"], verdict["timeout-minutes"]) == (["tests-plan", "tests-leg"], 15)
+    download = next(step for step in verdict["steps"] if step.get("uses") == "actions/download-artifact@v8.0.2")
+    grade = next(step for step in verdict["steps"] if "ci_proof_legs verdict" in step.get("run", ""))
+    publish = verdict["steps"][-1]
     assert download["with"] == {"pattern": "proof-reports-leg-*", "path": "${{ runner.temp }}/proof-reports"}
     assert grade["run"] == 'python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"'
+    assert grade["if"] == "${{ !cancelled() }}"
     assert grade["env"] == {
-        "PLAN_RESULT": "${{ needs.tests-one.result == 'skipped' && needs.tests-plan.result || 'success' }}",
-        "LEGS_RESULT": "${{ needs.tests-one.result == 'skipped' && needs.tests-leg.result || needs.tests-one.result }}",
-        "MATRIX": (
-            "${{ needs.tests-plan.outputs.matrix || "
-            """format('{{"include":[{{"leg":1,"paths":{0}}}]}}', toJSON(inputs.tests)) }}"""
-        ),
-        "REQUESTED": "${{ needs.tests-plan.outputs.paths || inputs.tests }}",
+        "PLAN_RESULT": "${{ needs.tests-plan.result }}",
+        "LEGS_RESULT": "${{ steps.single.outcome == 'skipped' && needs.tests-leg.result || steps.single.outcome }}",
+        "MATRIX": "${{ needs.tests-plan.outputs.matrix }}",
+        "REQUESTED": "${{ needs.tests-plan.outputs.paths }}",
     }
     assert (publish["if"], publish["uses"]) == ("always()", "actions/upload-artifact@v4")
     assert (publish["with"]["name"], publish["with"]["path"]) == (REPORT_ARTIFACT, download["with"]["path"])
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-@pytest.mark.parametrize("admitted", ["tests-plan", "tests-one"])
 @pytest.mark.parametrize(
     ("proof", "answer", "cancelled", "starts"),
     [
@@ -866,65 +870,57 @@ def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports
     ],
 )
 def test_the_verdict_starts_after_any_leg_result_but_only_on_the_good_answer_of_the_one_admission(
-    admitted: str, proof: str, answer: str, cancelled: bool, starts: bool
+    proof: str, answer: str, cancelled: bool, starts: bool
 ) -> None:
     verdict = _workflow()["jobs"]["tests"]
     assert "uses" not in verdict
     condition = verdict["if"].replace("inputs.proof", repr(proof)).replace("cancelled()", str(cancelled))
     assert "needs.tests-leg" not in condition
-    assert resolve(condition, {f"{admitted}.authoritative": answer}) is starts
+    assert resolve(condition, {"tests-plan.authoritative": answer}) is starts
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-@pytest.mark.parametrize(
-    ("paths", "admitted"),
-    [
-        ("tests/test_a.py", ["tests-one"]),
-        ("", ["tests-one"]),
-        ("tests/test_a.py tests/test_b.py", ["tests-plan"]),
-    ],
-)
-def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan(paths: str, admitted: list[str]) -> None:
+def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan() -> None:
     jobs = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
-    names = [name for name in ("tests-one", "tests-plan", "tests-leg", "tests") if "uses" in jobs[name]]
-    several = "contains(inputs.tests, ' ')"
-    asks = [
-        name
-        for name in names
-        if holds(jobs[name]["if"].replace(several, str(" " in paths).lower()), {"inputs.proof": "tests"})
-    ]
-    assert asks == admitted
+    assert "tests-one" not in jobs
+    names = [name for name in ("tests-plan", "tests-leg", "tests") if "uses" in jobs[name]]
+    assert names == ["tests-plan"]
+    assert holds(jobs["tests-plan"]["if"], {"inputs.proof": "tests"})
+    assert not holds(jobs["tests-plan"]["if"], {"inputs.proof": "tests-docker"})
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
 def test_a_proof_of_one_path_runs_it_as_its_only_leg_in_the_admitted_job() -> None:
-    one, docker = _workflow()["jobs"]["tests-one"], _workflow()["jobs"]["tests-docker"]
-    assert "needs" not in one
-    assert one["with"]["pool"] == "batch"
-    assert one["with"]["command"] == docker["with"]["command"].replace('"leg": null', '"leg": 1')
+    job = _workflow()["jobs"]["tests"]
+    one = next(step for step in job["steps"] if step.get("id") == "single")
+    assert one["uses"] == "./.github/jobs/proofs/focused-tests"
+    assert one["if"] == "${{ !fromJSON(needs.tests-plan.outputs.matrix).include[1] }}"
+    assert one["with"]["context"] == (
+        '{"paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}, "leg": 1, '
+        '"existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, '
+        '"browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+    )
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
 @pytest.mark.parametrize(
     ("one", "legs", "told"),
-    [("success", "skipped", ("success", "success")), ("failure", "skipped", ("success", "failure"))]
-    + [("skipped", result, ("success", result)) for result in ("success", "failure", "cancelled")],
+    [("success", "skipped", "success"), ("failure", "skipped", "failure")]
+    + [("skipped", result, result) for result in ("success", "failure", "cancelled")],
 )
-def test_the_verdict_grades_the_one_leg_or_the_planned_legs(one: str, legs: str, told: tuple[str, str]) -> None:
-    [grade] = [step for step in _workflow()["jobs"]["tests"]["steps"] if "ci_proof_legs" in step.get("run", "")]
+def test_the_verdict_grades_the_one_leg_or_the_planned_legs(one: str, legs: str, told: str) -> None:
+    grade = next(
+        step for step in _workflow()["jobs"]["tests"]["steps"] if "ci_proof_legs verdict" in step.get("run", "")
+    )
     results = {
-        "needs.tests-one.result": one,
-        "needs.tests-plan.result": "success" if one == "skipped" else "skipped",
+        "steps.single.outcome": one,
+        "needs.tests-plan.result": "success",
         "needs.tests-leg.result": legs,
     }
-    assert (
-        interpolate(grade["env"]["PLAN_RESULT"], results),
-        interpolate(grade["env"]["LEGS_RESULT"], results),
-    ) == told
-    alone = re.search(r"format\('(.*)', toJSON\(inputs\.tests\)\)", grade["env"]["MATRIX"])
-    assert alone
-    path = 'tests/test_a.py::test_b["x"]'
-    assert json.loads(alone[1].format(json.dumps(path))) == {"include": [{"leg": 1, "paths": path}]}
+    assert interpolate(grade["env"]["PLAN_RESULT"], results) == "success"
+    assert interpolate(grade["env"]["LEGS_RESULT"], results) == told
+    assert grade["env"]["MATRIX"] == "${{ needs.tests-plan.outputs.matrix }}"
+    assert grade["env"]["REQUESTED"] == "${{ needs.tests-plan.outputs.paths }}"
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")

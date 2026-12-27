@@ -519,19 +519,8 @@ jobs:
     if: inputs.proof == 'helm-kind'
     uses: ./.github/workflows/helm-kind.yml
 
-  tests-one:
-    if: inputs.proof == 'tests' && !contains(inputs.tests, ' ')
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: batch
-      recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": 1, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
   tests-plan:
-    if: inputs.proof == 'tests' && contains(inputs.tests, ' ')
+    if: inputs.proof == 'tests'
     uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
     with:
       pool: light
@@ -544,7 +533,7 @@ jobs:
   tests-leg:
     name: tests leg ${{ matrix.leg }}
     needs: tests-plan
-    if: inputs.proof == 'tests' && needs.tests-plan.outputs.authoritative == 'true'
+    if: inputs.proof == 'tests' && needs.tests-plan.outputs.authoritative == 'true' && fromJSON(needs.tests-plan.outputs.matrix).include[1]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -562,9 +551,9 @@ jobs:
           context: '{"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
 
   tests:
-    if: ${{ !cancelled() && inputs.proof == 'tests' && (needs.tests-one.outputs.authoritative == 'true' || needs.tests-plan.outputs.authoritative == 'true') }}
-    needs: [tests-one, tests-plan, tests-leg]
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
+    if: ${{ !cancelled() && inputs.proof == 'tests' && needs.tests-plan.outputs.authoritative == 'true' }}
+    needs: [tests-plan, tests-leg]
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && (fromJSON(needs.tests-plan.outputs.matrix).include[1] && 'anton-oss-light' || 'anton-oss-batch') || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -576,17 +565,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Run the only planned leg
+        id: single
+        if: ${{ !fromJSON(needs.tests-plan.outputs.matrix).include[1] }}
+        uses: ./.github/jobs/proofs/focused-tests
+        with:
+          context: '{"paths": ${{ toJSON(needs.tests-plan.outputs.paths) }}, "leg": 1, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
       - name: Download every leg's reports and case record
+        if: ${{ fromJSON(needs.tests-plan.outputs.matrix).include[1] != null }}
         uses: actions/download-artifact@v8.0.2
         with:
           pattern: proof-reports-leg-*
           path: ${{ runner.temp }}/proof-reports
       - name: Require every leg to run its planned paths and every case it collected
+        if: ${{ !cancelled() }}
         env:
-          PLAN_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-plan.result || 'success' }}
-          LEGS_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-leg.result || needs.tests-one.result }}
-          MATRIX: ${{ needs.tests-plan.outputs.matrix || format('{{"include":[{{"leg":1,"paths":{0}}}]}}', toJSON(inputs.tests)) }}
-          REQUESTED: ${{ needs.tests-plan.outputs.paths || inputs.tests }}
+          PLAN_RESULT: ${{ needs.tests-plan.result }}
+          LEGS_RESULT: ${{ steps.single.outcome == 'skipped' && needs.tests-leg.result || steps.single.outcome }}
+          MATRIX: ${{ needs.tests-plan.outputs.matrix }}
+          REQUESTED: ${{ needs.tests-plan.outputs.paths }}
         run: python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"
       - name: Retain nested proof reports
         if: always()
