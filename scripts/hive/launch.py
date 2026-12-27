@@ -90,13 +90,15 @@ def loaded_hives(
 
     A hive counts a running agent in its slot's processes even when it lists no execution for it, and never fewer
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
-    count. A swarm with no readable list counts by the processes the hive reports beside the listed agents."""
+    count. A swarm with no readable list counts by the processes the hive reports beside the listed agents. A hive whose
+    own report cannot be read is full, and the others are listed beside it."""
     listed = agent_lists.everywhere(store.slugs(), store.agents)
     agents = listed.agents
     seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
-        counts = json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
+        report, readable = agent_lists.processes(store.redis, hive["id"])
+        counts = report or {}
         executions = counts.get("_executions", {})
         seen = {execution for ids in executions.values() for execution in ids}
         reported = {
@@ -141,6 +143,9 @@ def loaded_hives(
         hive[placement.MEMORY_ROOM] = admission.memory_room(reading, held)
         hive["cap"] = hive["max_agents"]
         hive["max_agents"] = ceiling.ceiling(hive["cap"], reading)
+        if not readable:
+            hive["agents"] = max(hive["agents"], hive["max_agents"])
+            used = max(used, hive["agents"])
         hive["unread"] = hive["cap"] is None and reading is None
         hive.update(_rooms(reading, held, used, hive))
         if hive["id"] == readiness.ROOT:

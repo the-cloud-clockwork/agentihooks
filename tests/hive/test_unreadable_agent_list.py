@@ -305,7 +305,14 @@ def test_the_hub_counts_agents_started_after_the_last_good_read_against_the_cap(
 
 
 SPARE = "spare"
-TORN = ["{", "[]", '{"claude:account": "two"}', '{"_executions": {"claude:account": null}}', '{"_executions": []}']
+TORN = [
+    "{",
+    "[]",
+    '{"claude:account": "two"}',
+    '{"_executions": []}',
+    '{"_executions": {"claude:account": null}}',
+    '{"_executions": {"claude:account": [["one"]]}}',
+]
 
 
 def tears_report(store: Any, hive: str, text: str = "{") -> None:
