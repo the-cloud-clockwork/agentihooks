@@ -1,0 +1,12 @@
+{
+  "id": "ci-pytest-plugin-parity",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-same-plugins",
+  "behaviour": "Branch proofs and development rounds use every plugin exclusion from the full test command.",
+  "seam": "The focused test action and the full Tests unit invocation",
+  "tests": [
+    "tests/ci/test_pytest_plugins.py::test_focused_callers_pass_every_full_check_disable",
+    "tests/ci/test_pytest_plugins.py::test_reader_tracks_the_full_command_without_coverage_options",
+    "tests/ci/test_pytest_plugins.py::test_reader_refuses_missing_source_or_disables"
+  ]
+}
