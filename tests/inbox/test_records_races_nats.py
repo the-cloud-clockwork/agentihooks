@@ -291,7 +291,7 @@ def test_a_full_step_never_names_parts_swept_after_its_separate_check(
 ) -> None:
     clock = [records.now_ms()]
     monkeypatch.setattr(records, "now_ms", lambda: clock[0])
-    verify, request, publish = records.verify, records.bus._nc.request, records.bus._nc.publish
+    verify, publish = records.verify, records.bus._nc.publish
     swept: list[int] = []
 
     def sweep() -> None:
@@ -305,26 +305,18 @@ def test_a_full_step_never_names_parts_swept_after_its_separate_check(
         if moment == "after the check" and staged.fresh and not swept:
             sweep()
 
-    async def requested(*args: Any, **kwargs: Any) -> Any:
-        answer = await request(*args, **kwargs)
-        headers = kwargs.get("headers") or {}
-        if (
-            moment == "after the batch starts"
-            and headers.get("Nats-Batch-Sequence") == "1"
-            and STEP in headers
-            and not swept
-        ):
-            await asyncio.to_thread(sweep)
-        return answer
-
     async def published(*args: Any, **kwargs: Any) -> None:
         await publish(*args, **kwargs)
         headers = kwargs.get("headers") or {}
-        if moment == "before the batch commits" and headers.get("Nats-Batch-Sequence") == "999" and not swept:
+        number = headers.get("Nats-Batch-Sequence")
+        if swept:
+            return
+        if (moment == "after the batch starts" and number == "1" and STEP in headers) or (
+            moment == "before the batch commits" and number == "999"
+        ):
             await asyncio.to_thread(sweep)
 
     monkeypatch.setattr(records, "verify", slept)
-    monkeypatch.setattr(records.bus._nc, "request", requested)
     monkeypatch.setattr(records.bus._nc, "publish", published)
     value = {f"f{number}": str(number) for number in range(600)}
     with client.pipeline() as pipe:

@@ -123,19 +123,14 @@ def test_taking_many_units_out_asks_the_store_a_few_times_and_keeps_the_order_of
 
 
 @pytest.mark.feature("lab-queue-turn-line")
-def test_one_write_of_a_lease_counts_the_two_answers_of_its_commit_apart_from_its_reads(client: Any) -> None:
+def test_one_write_of_a_lease_waits_for_its_reads_and_for_the_answer_of_its_commit_alone(client: Any) -> None:
     jobs, asked = queue.Queue(client), store_calls.Count()
     [name] = jobs.enqueue([unit("u")], "head", {})
     assert jobs.claim(found(jobs, name), "w", "tok", 100, 50)
     with store_calls.into(asked):
         assert jobs.extend(name, "tok", 200)
-    assert {part: calls for part, (_, calls) in asked.parts.items()} == {
-        "last sequence": 1,
-        "first answer": 1,
-        "commit": 1,
-    }
-    waited = sum(asked.parts[part][0] for part in ("first answer", "commit"))
-    assert 0 < waited < asked.seconds
+    assert {part: calls for part, (_, calls) in asked.parts.items()} == {"last sequence": 1, "commit": 1}
+    assert 0 < asked.parts["commit"][0] < asked.seconds
 
 
 @pytest.mark.feature("lab-queue-turn-line")

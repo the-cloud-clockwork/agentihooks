@@ -10,12 +10,13 @@ from typing import Any
 
 import pytest
 from nats.errors import TimeoutError as BusTimeout
-from nats.js.errors import NotFoundError, ServiceUnavailableError
+from nats.js.errors import APIError, NotFoundError, ServiceUnavailableError
 
 from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
+from scripts.inbox import store_calls
 from scripts.inbox.records import (
     ANSWERS,
     NAMED,
@@ -714,6 +715,47 @@ def test_steps_hold_on_a_stream_of_three_replicas(tmp_path: Path) -> None:
         finally:
             for bus in buses:
                 bus.close()
+
+
+@pytest.mark.feature("record-batch-waits-once")
+@pytest.mark.parametrize("lost", [False, True], ids=["whole", "without-its-first-message"])
+def test_a_batch_waits_for_its_commit_and_is_sent_again_when_the_server_missed_its_start(
+    records: Records, monkeypatch: pytest.MonkeyPatch, lost: bool
+) -> None:
+    nc = records.bus._nc
+    publish, dropped = nc.publish, list[str]()
+
+    async def losing(subject: str, data: bytes = b"", **kwargs: Any) -> None:
+        if lost and not dropped and (kwargs.get("headers") or {}).get("Nats-Batch-Sequence") == "1":
+            dropped.append(subject)
+            return
+        await publish(subject, data, **kwargs)
+
+    monkeypatch.setattr(nc, "publish", losing)
+    asked = store_calls.Count()
+    with store_calls.into(asked):
+        put(records, one=b"1", two=b"2", three=b"3")
+    assert values(records, "one", "two", "three") == [b"1", b"2", b"3"]
+    assert len(dropped) == lost
+    waits = {part: calls for part, (_, calls) in asked.parts.items() if part != "last sequence"}
+    assert waits == ({"commit": 2, "first answer": 1} if lost else {"commit": 1})
+
+
+@pytest.mark.feature("record-batch-waits-once")
+def test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nc = records.bus._nc
+    publish = nc.publish
+
+    async def losing(subject: str, data: bytes = b"", **kwargs: Any) -> None:
+        if (kwargs.get("headers") or {}).get("Nats-Batch-Sequence") != "2":
+            await publish(subject, data, **kwargs)
+
+    monkeypatch.setattr(nc, "publish", losing)
+    with pytest.raises(APIError, match="incomplete"):
+        put(records, one=b"1", two=b"2", three=b"3")
+    assert values(records, "one", "two", "three") == [None, None, None]
 
 
 def test_a_missing_record_reads_as_revision_zero(records: Records) -> None:
