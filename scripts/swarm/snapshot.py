@@ -324,6 +324,24 @@ def restore(
     has_quota: object = resume.account_quota,
     now_ms: int | None = None,
 ) -> list[resume.Outcome]:
+    from scripts.swarm import master_lock
+
+    with master_lock.held(store, slug, "snapshot restore") as refused:
+        if refused:
+            raise SwarmError(refused)
+        live = set(live) | (runtime.live_names() if runtime else set())
+        return _restore(store, slug, live, source, runtime, has_quota, now_ms)
+
+
+def _restore(
+    store: RedisStore,
+    slug: str,
+    live: set[str],
+    source: str | Path | None = None,
+    runtime: Any = None,
+    has_quota: object = resume.account_quota,
+    now_ms: int | None = None,
+) -> list[resume.Outcome]:
     """Write the snapshot back, the newest unless a source file is given; returns each agent's restore outcome."""
     source = Path(source) if source else newest(slug)
     try:
