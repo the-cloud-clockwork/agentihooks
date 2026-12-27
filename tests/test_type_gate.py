@@ -295,6 +295,8 @@ def test_a_changed_signature_reds_an_untouched_importer(tmp_path: Path, capsys: 
     )
     assert _grade(base, head, capsys) == (
         1,
+        'hooks/user.py:5: Argument of type "Literal[1]" cannot be assigned to parameter "value" of type "str" '
+        'in function "size"\n\xa0\xa0"Literal[1]" is not assignable to "str"\n'
         "1 type errors in 1 files, 0 allowed, 2 errors\n"
         "::error::hooks/user.py has 1 type errors, more than the 0 the base allows\n"
         f"::error::{type_gate.BASELINE} records 0 type errors in hooks/user.py, the head has 1; "
