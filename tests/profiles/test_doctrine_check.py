@@ -379,14 +379,33 @@ def test_the_plain_codex_home_installed_by_its_name_is_checked_with_the_skills_i
 
 
 @pytest.mark.feature("profile-doctrine-check")
-@pytest.mark.parametrize("kept", ["installed claude", "rendered codex"])
+@pytest.mark.parametrize("named", [False, True])
+def test_a_copilot_home_finds_its_skills_where_the_installer_puts_them(
+    linking: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], named: bool
+) -> None:
+    home = tmp_path / "copilot-elsewhere" if named else _persona("copilot").parent
+    if named:
+        monkeypatch.setenv("COPILOT_HOME", str(home))
+    _installed(linking, "copilot", "engineer", capsys)
+    monkeypatch.delenv("COPILOT_HOME", raising=False)
+    assert not (home / "skills" / "eng-skill").exists()
+    assert _faults_of(home, capsys) == []
+
+    (_skills("copilot") / "eng-skill" / "notes.md").unlink()
+
+    assert _faults_of(home, capsys) == [NOTES_FAULT]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("kept", ["installed claude", "rendered codex", "rendered copilot"])
 def test_a_home_that_keeps_its_own_skills_is_not_checked_against_the_shared_folder(
     linking: Any, capsys: pytest.CaptureFixture[str], kept: str
 ) -> None:
     from scripts.profiles import render
 
-    rendered = kept == "rendered codex"
-    home = render.render_codex("engineer") if rendered else _installed(linking, "claude", "engineer", capsys)
+    how, target = kept.split()
+    renders = {"codex": render.render_codex, "copilot": render.render_copilot}
+    home = renders[target]("engineer") if how == "rendered" else _installed(linking, target, "engineer", capsys)
     assert home is not None
     assert _faults_of(home, capsys) == []
     _write(_skills("codex") / "eng-skill" / "notes.md", "ANOTHER INSTALL\n")
