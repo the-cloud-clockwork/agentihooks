@@ -1,5 +1,6 @@
 import asyncio
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -183,11 +184,14 @@ def test_a_list_of_a_copy_that_ends_early_is_an_error_and_never_a_shorter_list(
 class Behind:
     """Stands in for servers whose readers end early: each reader sends the records up to its own end and counts
     nothing left there, as one on a copy that has not taken the last writes does. The stream itself counts `last`
-    as its last record and holds the records `holds`."""
+    as its last record and holds the records `holds`. Each look at the stream after its count finds as many copies
+    in sight behind as `lagging` says next, none once it is used up, beside one copy out of sight that is behind."""
 
-    def __init__(self, monkeypatch: pytest.MonkeyPatch, ends: list[int], last: int, holds: set[int]) -> None:
-        self.ends, self.asked = ends, list[int]()
-        servers = self
+    def __init__(
+        self, monkeypatch: pytest.MonkeyPatch, ends: list[int], last: int, holds: set[int], lagging: Sequence[int] = ()
+    ) -> None:
+        self.ends, self.asked, self.did = ends, list[int](), list[tuple[str, int]]()
+        servers, left = self, list(lagging)
 
         class Reader:
             def __init__(self, end: int) -> None:
@@ -211,10 +215,20 @@ class Behind:
                 return None
 
             async def stream_info(self, stream: str) -> SimpleNamespace:
-                return SimpleNamespace(state=SimpleNamespace(messages=len(holds), first_seq=1, last_seq=last))
+                counted = not servers.did
+                behind = 0 if counted else left.pop(0) if left else 0
+                servers.did.append(("counted" if counted else "looked", behind))
+                copies = [SimpleNamespace(current=number >= behind, offline=False) for number in range(2)]
+                copies.append(SimpleNamespace(current=False, offline=True))
+                return SimpleNamespace(
+                    state=SimpleNamespace(messages=len(holds), first_seq=1, last_seq=last),
+                    cluster=SimpleNamespace(replicas=copies),
+                )
 
             async def subscribe(self, subject: str, **options: object) -> Reader:
-                return Reader(servers.ends.pop(0) if len(servers.ends) > 1 else servers.ends[0])
+                end = servers.ends.pop(0) if len(servers.ends) > 1 else servers.ends[0]
+                servers.did.append(("listed", end))
+                return Reader(end)
 
             async def get_msg(self, stream: str, seq: int, subject: str, next: bool) -> SimpleNamespace:
                 servers.asked.append(seq)
@@ -265,6 +279,30 @@ def test_a_list_that_stays_short_of_the_stream_is_an_error_and_never_a_shorter_l
         asyncio.run(alone.held(cast(Client, None), STREAM))
 
     assert servers.asked == [4] * alone.LIST_TRIES
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_short_list_is_read_again_once_no_copy_in_sight_is_behind_its_leader(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A reader the servers put on a copy still behind would end short again; a copy out of sight gets no reader."""
+    servers = Behind(monkeypatch, [3, 5], last=5, holds={1, 2, 3, 4, 5}, lagging=[2, 1, 0])
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.did == [("counted", 0), ("listed", 3), ("looked", 2), ("looked", 1), ("looked", 0), ("listed", 5)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_copy_that_stays_behind_holds_a_short_list_up_no_longer_than_the_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    servers = Behind(monkeypatch, [3, 5], last=5, holds={1, 2, 3, 4, 5}, lagging=[1] * 9)
+    monkeypatch.setattr(alone, "LEVEL_S", 0.0, raising=False)
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM))
+
+    assert found == alone.Held(1, 5, records(5), 5)
+    assert servers.did == [("counted", 0), ("listed", 3), ("looked", 1), ("listed", 5)]
 
 
 @pytest.mark.feature("keeper-lists-a-stream-whole")
