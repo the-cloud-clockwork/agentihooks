@@ -155,6 +155,8 @@ def _carrier(name: str, held: Authority, relay: dict[str, str]) -> Recipe:
 
 
 def recipe(name: str) -> Recipe:
+    if name == "admission":
+        return Recipe("admission", ())
     command = RunStep(
         'bash --noprofile --norc -eo pipefail -c "$COMMAND"',
         {"COMMAND": "${{ inputs.command }}"},
@@ -348,6 +350,7 @@ def candidate_contract() -> dict[str, Any]:
     admission["outputs"].update(
         {name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")}
     )
+    admission["outputs"]["authoritative"] = "${{ steps.admit.outputs.authoritative }}"
     execute = contract["jobs"]["execute"]
     execute["timeout-minutes"] = recipe("command").budget.expression()
     execute["if"] = "${{ needs.admission.outputs.recipe == 'command' }}"
@@ -364,6 +367,12 @@ def candidate_contract() -> dict[str, Any]:
     contract["on"]["workflow_call"]["outputs"] = call_outputs(
         {name: job["outputs"] for name, job in contract["jobs"].items() if name != "admission"}
     )
+    outputs = contract["on"]["workflow_call"]["outputs"]
+    for name in ("runner", "commit", "authoritative"):
+        fallback = outputs[name]["value"][4:-3] if name in outputs else "''"
+        outputs[name] = {
+            "value": "${{ inputs.recipe == 'admission' && jobs.admission.outputs." + name + " || " + fallback + " }}"
+        }
     return authorized(
         contract,
         {

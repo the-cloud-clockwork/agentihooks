@@ -44,7 +44,7 @@ TRUSTED = (
     + "'), needs.admission.outputs.runner)"
 )
 ADMISSION_OUTPUTS = {
-    **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit")},
+    **{name: "${{ steps.admit.outputs." + name + " }}" for name in ("runner", "repository", "commit", "authoritative")},
     **{name: "${{ steps.select.outputs." + name + " }}" for name in ("recipe", "base", "minutes")},
 }
 ADMISSION_BINDINGS = sorted(

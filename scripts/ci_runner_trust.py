@@ -353,7 +353,7 @@ def executor_call(job: dict[Any, Any]) -> bool:
         frozenset(inputs) in (EXECUTOR_INPUTS, EXECUTOR_INPUTS | {"recipe"})
         and isinstance(inputs["command"], str)
         and isinstance(selected, str)
-        and selected in RECIPE_NAMES
+        and selected in (*RECIPE_NAMES, "admission")
         and inputs["pool"] in tuple(CLASS_POOLS)
     ):
         return False
@@ -707,6 +707,7 @@ def admit_command(environ: Mapping[str, str], root: Path) -> int:
         decision = admit(source, environ.get("POOL", ""), _github(environ.get("GH_TOKEN", "")), actors)
     with Path(environ["GITHUB_OUTPUT"]).open("a") as outputs:
         outputs.write(f"runner={decision.runner}\nrepository={decision.repository}\ncommit={decision.commit}\n")
+        outputs.write(f"authoritative={'true' if decision.reason == 'admitted' else ''}\n")
     print(f"Admission: {decision.runner} for {decision.repository} at {decision.commit}: {decision.reason}")
     return 0
 

@@ -823,7 +823,9 @@ def test_the_admission_runs_from_its_sparse_policy_checkout_alone(tmp_path: Path
     command = [sys.executable, *shlex.split(steps[2]["run"])[1:]]
     result = subprocess.run(command, cwd=tmp_path, env=environ, capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr
-    assert (tmp_path / "outputs").read_text() == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert (
+        tmp_path / "outputs"
+    ).read_text() == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative=\n"
     reason = "provenance could not be proven: PermissionError('the admission holds no App token')"
     assert result.stdout == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
@@ -1238,7 +1240,10 @@ def test_the_admit_command_writes_the_admission_outputs(
         monkeypatch.setenv(name, value)
     protect(tmp_path)
     assert ci_runner_trust.main(["--root", str(tmp_path), "--admit"]) == 0
-    assert outputs.read_text() == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert (
+        outputs.read_text()
+        == f"earlier=kept\nrunner=anton-oss-batch\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative=true\n"
+    )
     assert capsys.readouterr().out == f"Admission: anton-oss-batch for {REPOSITORY} at {COMMIT}: admitted\n"
     headers = [
         ("Accept", "application/vnd.github+json"),
@@ -1353,7 +1358,10 @@ def test_the_admit_command_falls_back_to_hosted_without_proof(
         "GITHUB_OUTPUT": str(outputs),
     }
     assert ci_runner_trust.admit_command(environ, protect(tmp_path)) == 0
-    assert outputs.read_text() == f"runner={runner}\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert (
+        outputs.read_text()
+        == f"runner={runner}\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative={'true' if reason == 'admitted' else ''}\n"
+    )
     assert capsys.readouterr().out == f"Admission: {runner} for {REPOSITORY} at {COMMIT}: {reason}\n"
 
 
@@ -1388,7 +1396,7 @@ def test_the_admit_command_falls_back_to_hosted_without_an_event_object(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], event: str | None
 ) -> None:
     outputs, _, _ = admit_in(tmp_path, event, "")
-    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative=\n"
     reason = "the event file could not be read"
     assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
@@ -1399,7 +1407,7 @@ def test_the_admit_command_falls_back_to_hosted_without_the_protected_actor_list
     tmp_path: Path, capsys: pytest.CaptureFixture[str], policy: str | None
 ) -> None:
     outputs, _, _ = admit_in(tmp_path, json.dumps({"pull_request": pull(7, "nestorcolt")}), policy)
-    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative=\n"
     reason = "the protected actor list could not be read"
     assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
@@ -1428,7 +1436,7 @@ def test_the_admit_command_falls_back_to_hosted_when_a_variable_is_missing(
     monkeypatch.setattr(urllib.request.OpenerDirector, "open", refuse)
     event = json.dumps({"pull_request": pull(7, "nestorcolt")})
     outputs, repository, commit = admit_in(tmp_path, event, "", missing)
-    assert outputs == f"runner=ubuntu-latest\nrepository={repository}\ncommit={commit}\n"
+    assert outputs == f"runner=ubuntu-latest\nrepository={repository}\ncommit={commit}\nauthoritative=\n"
     assert capsys.readouterr().out == f"Admission: ubuntu-latest for {repository} at {commit}: {reason}\n"
 
 
@@ -1459,7 +1467,7 @@ def test_the_admit_command_reads_the_pushed_ref_of_a_queue_push(
     }
     assert ci_runner_trust.admit_command(environ, protect(tmp_path)) == 0
     outputs = (tmp_path / "outputs").read_text()
-    assert outputs == f"runner=anton-oss-light\nrepository={REPOSITORY}\ncommit={case.sha}\n"
+    assert outputs == f"runner=anton-oss-light\nrepository={REPOSITORY}\ncommit={case.sha}\nauthoritative=true\n"
 
 
 @pytest.mark.feature("runner-trust-admit-command")
@@ -1469,7 +1477,7 @@ def test_the_admit_command_reads_no_working_directory_file_without_an_event_path
     monkeypatch.chdir(tmp_path)
     (tmp_path / "XXXX").write_text(json.dumps({"pull_request": pull(7, "nestorcolt")}))
     outputs, _, _ = admit_in(tmp_path, None, "", "GITHUB_EVENT_PATH")
-    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\n"
+    assert outputs == f"runner=ubuntu-latest\nrepository={REPOSITORY}\ncommit={COMMIT}\nauthoritative=\n"
     reason = "the event file could not be read"
     assert capsys.readouterr().out == f"Admission: ubuntu-latest for {REPOSITORY} at {COMMIT}: {reason}\n"
 
