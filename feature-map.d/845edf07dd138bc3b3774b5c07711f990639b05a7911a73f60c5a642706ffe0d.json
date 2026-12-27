@@ -6,6 +6,9 @@
   "seam": "scripts.mcp_daemon.main and hooks.mcp._session.registration_headers",
   "tests": [
     "tests/test_mcp_export.py::test_a_client_given_only_the_printed_text_is_served_by_the_real_server",
-    "tests/test_mcp_export.py::test_the_entry_follows_the_server_settings_and_names_no_caller"
+    "tests/test_mcp_export.py::test_the_entry_follows_the_server_settings_and_names_no_caller",
+    "tests/test_registration_export_check.py::test_the_registered_check_passes_on_the_printed_entry",
+    "tests/test_registration_export_check.py::test_the_registered_check_fails_on_a_missing_entry_or_one_that_carries_a_caller",
+    "tests/test_registration_export_check.py::test_the_registered_check_fails_once_the_server_does_not_start"
   ]
 }
