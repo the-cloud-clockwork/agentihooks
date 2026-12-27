@@ -565,8 +565,9 @@ def test_the_sweep_reads_the_swarms_seats_once(redis, monkeypatch):
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
-    reads, seated = [], store.seats.agent_seats
-    monkeypatch.setattr(store.seats, "agent_seats", lambda slug: reads.append(slug) or seated(slug))
+    reads, page = [], store.seats.exits_page
+    monkeypatch.setattr(store.seats, "exits_page", lambda slug: reads.append(slug) or page(slug))
+    monkeypatch.setattr(store.seats, "agent_seats", lambda slug: pytest.fail("every seated name"))
     exits.sweep(inbox, "sw", store, dict)
     assert reads == ["sw"]
 

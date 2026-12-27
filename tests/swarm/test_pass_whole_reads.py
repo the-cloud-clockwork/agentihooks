@@ -199,4 +199,4 @@ def test_a_restore_builds_the_transfer_indexes_the_snapshot_left_out(store: Redi
     store.redis.flushall()
     store.restore("sw", json.loads(json.dumps(state)))
     assert transfers.latest_for_seat(store, "sw", "t1", "eng-1@sw") == row
-    assert store.seats.unsettled_seats("sw") is None
+    assert store.seats.exits_page("sw") is not None
