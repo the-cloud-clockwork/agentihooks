@@ -1,6 +1,7 @@
 """A standing timer whose start a store outage swallowed: an install leaves one that runs, and the pass starts one left
 ready."""
 
+from contextlib import suppress
 from importlib import import_module
 from typing import Any
 from unittest.mock import Mock
@@ -146,3 +147,39 @@ def test_a_cron_added_by_command_is_stored_running_in_one_write(state: CutStore,
         commands.add_cron(scheduler, "operator", InboxSlot(SEAT), "lost", expression="* * * * *", now=0)
     state.left = None
     assert [record["payload"] for record in scheduler.records()] == ["tick"]
+
+
+def add_once(scheduler: Scheduler, kind: str) -> dict[str, Any]:
+    """Add by command, at 0, a one shot schedule due at 60."""
+    seat = InboxSlot(SEAT)
+    if kind == "stopwatch":
+        return commands.start_stopwatch(scheduler, "operator", seat, "once", limit=60, now=0)
+    when: dict[str, float] = {"delay": 60} if kind == "delay" else {"at": 60}
+    return commands.add_timer(scheduler, "operator", seat, "once", now=0, **when)
+
+
+@pytest.mark.feature("scheduler-lost-start")
+@pytest.mark.parametrize("writes", range(3))
+@pytest.mark.parametrize("kind", ["delay", "at", "stopwatch"])
+def test_a_store_lost_while_a_one_shot_schedule_is_added_leaves_none_that_never_fires(
+    state: CutStore, scheduler: Scheduler, kind: str, writes: int
+) -> None:
+    state.left = writes
+    with suppress(StoreGone):
+        add_once(scheduler, kind)
+    state.left = None
+    kept = min(writes, 1)
+    assert [(row["state"], row["due"], len(row["slots"])) for row in scheduler.records()] == [("active", 60, 1)] * kept
+    assert [scheduler.run_due(now=now) for now in (59, 60, 61)] == [0, kept, 0]
+    assert delivered(state) == ["once"] * kept
+
+
+@pytest.mark.feature("scheduler-lost-start")
+@pytest.mark.parametrize("kind", ["delay", "at", "stopwatch"])
+def test_a_one_shot_schedule_added_by_command_is_answered_running_after_one_write(
+    state: CutStore, scheduler: Scheduler, kind: str
+) -> None:
+    state.left = 1
+    added = add_once(scheduler, kind)
+    assert (added["state"], added["due"], added["targets"]) == ("active", 60, [{"kind": "inbox", "address": SEAT}])
+    assert state.left == 0

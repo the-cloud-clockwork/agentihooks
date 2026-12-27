@@ -1,8 +1,8 @@
 {
   "id": "scheduler-lost-start",
   "origin": "inventory",
-  "behaviour": "Installing the lifecycle sweep or the fleet reinstall timer makes, connects and starts it in one store write that also ends the owner's older open ones, and adding a cron by command starts it in one write, so a store lost at any point leaves one running timer. A connected cron or interval still ready one minute after its due time is started by the next pass and first fires at its next due time, or is cancelled when an equal one is open and running. A process record, a one shot timer, a record with no slot and a record still being made stay ready.",
-  "seam": "hooks.lifecycle.timer.install_timer, hooks.lifecycle.reinstall.install_timer, scripts.scheduler.core.Scheduler.cron, scripts.scheduler.core.Scheduler.run_due and scripts.scheduler.commands.add_cron",
+  "behaviour": "Installing the lifecycle sweep or the fleet reinstall timer makes, connects and starts it in one store write that also ends the owner's older open ones, and adding a cron, a one shot timer or a stopwatch by command makes, connects and starts it in one write, so a store lost at any point leaves one running timer, and a one shot one runs whole or is not stored. A connected cron or interval still ready one minute after its due time is started by the next pass and first fires at its next due time, or is cancelled when an equal one is open and running. A process record, a one shot timer made without its target, a record with no slot and a record still being made stay ready.",
+  "seam": "hooks.lifecycle.timer.install_timer, hooks.lifecycle.reinstall.install_timer, scripts.scheduler.core.Scheduler.cron, Scheduler.timer and Scheduler.stopwatch, scripts.scheduler.core.Scheduler.run_due and scripts.scheduler.commands.add_cron, add_timer and start_stopwatch",
   "tests": [
     "tests/scheduler/test_lost_start.py::test_a_store_lost_between_the_steps_of_an_install_leaves_one_running_timer",
     "tests/scheduler/test_lost_start.py::test_a_due_standing_record_left_ready_is_started_by_the_next_pass",
@@ -11,6 +11,8 @@
     "tests/scheduler/test_lost_start.py::test_a_record_ready_on_purpose_is_not_started",
     "tests/scheduler/test_lost_start.py::test_a_record_still_being_made_is_left_to_its_maker",
     "tests/scheduler/test_lost_start.py::test_a_cron_added_by_command_is_stored_running_in_one_write",
+    "tests/scheduler/test_lost_start.py::test_a_store_lost_while_a_one_shot_schedule_is_added_leaves_none_that_never_fires",
+    "tests/scheduler/test_lost_start.py::test_a_one_shot_schedule_added_by_command_is_answered_running_after_one_write",
     "tests/scheduler/test_lost_timer_start_check.py::test_the_registered_check_passes_on_this_build",
     "tests/scheduler/test_lost_timer_start_check.py::test_the_check_fails_once_the_pass_leaves_a_timer_ready",
     "tests/scheduler/test_lost_timer_start_check.py::test_the_check_fails_once_an_install_writes_twice"
