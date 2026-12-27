@@ -1901,10 +1901,12 @@ class Scheduler:
     def _rerun(self, job: Job) -> bool:
         """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
         first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
-        are stored; return whether it moved, a refused move keeping no rows."""
+        are stored; return whether it moved, a refused move keeping no rows. It runs again in the most urgent class of
+        the live grades holding it now."""
         if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
             return False
-        return rerun_rows.rerun(self.objects, job, self.queue.retry)
+        rank = self._ranks().get(job.id, job.rank)
+        return rerun_rows.rerun(self.objects, job, partial(self.queue.retry, rank=rank))
 
     @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:

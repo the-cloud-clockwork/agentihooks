@@ -558,9 +558,10 @@ class Queue:
         lag = 0 if rank is None else _lag(job.unit, rank, False)
         return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, full, rank, lag]))
 
-    def retry(self, job: Job) -> bool:
+    def retry(self, job: Job, rank: int | None = None) -> bool:
         """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
         attempt's lease times, worker and outcome appended to its lease history in the same script; False when it is
-        not finished."""
+        not finished. One given a rank other than its own moves to that class, as in reap."""
         keys = [_job(job.id), _key("pending"), _key("seq"), _head(job.head, "done"), _head(job.head, "pending")]
-        return bool(self._retry(keys=keys, args=[job.id]))
+        lag = 0 if rank is None else _lag(job.unit, rank, False)
+        return bool(self._retry(keys=keys, args=[job.id, rank, lag]))

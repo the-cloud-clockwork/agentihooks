@@ -98,6 +98,14 @@ def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
         redis.sadd(target, job)
 
 
+def _ranked(redis: "Commands", key: str, held: dict[str, str], rank: int | None, lag: int) -> None:
+    if rank is None or rank == int(held.get("rank", RANKS)):
+        return
+    redis.hset(key, mapping={"rank": rank, "lag": lag})
+    if not lag:
+        redis.hdel(key, "lag")
+
+
 def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
     placed = score(redis.incr(seq), RANKS if rank is None else int(rank))
@@ -223,10 +231,7 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
         redis.hincrby(key, "attempts", 1)
         charge = {} if crashed else {"memory_bytes": max(int(held.get("memory_bytes", 0)), full)}
         redis.hset(key, mapping={"state": "pending", "worker": "", "token": "", **charge})
-        if rank is not None and rank != int(held.get("rank", RANKS)):
-            redis.hset(key, mapping={"rank": rank, "lag": lag})
-            if not lag:
-                redis.hdel(key, "lag")
+        _ranked(redis, key, held, rank, lag)
         _again(redis, key, pending, seq, job, ahead=FRONT)
         _moved(redis, running, waiting, job)
         redis.persist(key)
@@ -239,6 +244,7 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
 
 def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, pending, seq, done, waiting = keys
+    job, rank, lag = args
     held = redis.hgetall(key)
     if held.get("state") != "done" or held.get("retired") == "1":
         return 0
@@ -248,8 +254,9 @@ def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     redis.hset(key, "lease_history", json.dumps(history))
     redis.hincrby(key, "attempts", 1)
     redis.hset(key, mapping={"state": "pending", "worker": "", "outcome": ""})
-    _again(redis, key, pending, seq, args[0])
-    _moved(redis, done, waiting, args[0])
+    _ranked(redis, key, held, rank, lag)
+    _again(redis, key, pending, seq, job)
+    _moved(redis, done, waiting, job)
     redis.persist(key)
     return 1
 
