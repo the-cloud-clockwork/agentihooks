@@ -381,23 +381,14 @@ def _check_tag_config(text: str, commands: list[list[str]]) -> None:
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
-def _checked_lines(text: str) -> Iterator[str]:
-    """The command lines of a text as written and with the variables it sets filled in, unless nobody can read it."""
+def _line_readings(text: str) -> Iterator[tuple[str, str, list[list[str]]]]:
+    """A text as written and with the variables it sets filled in, unless nobody can read it: each reading with its
+    command lines and commands."""
     for reading in dict.fromkeys((text, filled(text))):
         commands: list[list[str]] = []
-        lines = _command_lines(reading, commands=commands)
-        _check_tag_config(reading, commands)
-        yield lines
+        yield reading, _command_lines(reading, commands=commands), commands
         if not commands:
             return
-
-
-def _judged(command: str) -> list[str]:
-    """Return the texts the refusals read of one command, once its tag settings passed."""
-    from hooks.context._strip import strip_non_command_content
-
-    text = strip_non_command_content(command)
-    return [*_checked_lines(text), *_without_git_options(text)]
 
 
 def check_branch_guard(payload: dict[str, Any]) -> None:
@@ -416,9 +407,14 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     if not command:
         return
 
-    from hooks.context._strip import shell_texts
+    from hooks.context._strip import shell_texts, strip_non_command_content
 
-    check_texts = [line for text in (command, *shell_texts(command)) for line in _judged(text)]
+    check_texts: list[str] = []
+    for text in map(strip_non_command_content, (command, *shell_texts(command))):
+        for reading, lines, commands in _line_readings(text):
+            _check_tag_config(reading, commands)
+            check_texts.append(lines)
+        check_texts += _without_git_options(text)
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
