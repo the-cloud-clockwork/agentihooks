@@ -308,6 +308,8 @@ def test_admission_selects_no_executor_and_returns_only_its_decision() -> None:
         )
     for name, job in contract["jobs"].items():
         if name != "admission":
-            assert "needs.admission.outputs.recipe == 'admission'" not in job["if"]
-            assert "needs.admission.outputs.recipe == '" in job["if"]
+            selected = "command" if name == "execute" else name.removeprefix("execute_")
+            decision = "needs.admission.outputs.recipe == '" + selected + "'"
+            assert job["if"] == "${{ " + decision + " }}" or job["if"].startswith("${{ (" + decision + ") && ")
+            assert selected != "admission"
     assert "execute_admission" not in contract["jobs"]
