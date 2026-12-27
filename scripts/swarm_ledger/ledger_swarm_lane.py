@@ -2,10 +2,14 @@
 
 import re
 import sys
+from collections.abc import Callable, Iterable
+from functools import partial
 from typing import Any
 
 from scripts.swarm_ledger import ports
 from scripts.swarm_ledger.op_context import OpContext
+
+Row = dict[str, Any]
 
 FIELD = "swarm_lane"
 LANES = (1, 2, 3)
@@ -70,18 +74,35 @@ def note(item: str, lane: int, by: str, ctx: OpContext) -> None:
     ctx.record(by, "swarm lane set", item, text=str(lane))
 
 
-def effective(task: dict[str, Any], doc: dict[str, Any]) -> int:
+def effective(task: Row, doc: dict[str, Any]) -> int:
     """The lane of a task: its own value, else that of the task it reviews, else its phase's, else 1."""
-    source = _reviewed(task, doc) or task
-    phase = _row(doc, "phases", source.get("phase", "")) or {}
+    return _lane(task, partial(_row, doc))
+
+
+def effective_all(tasks: Iterable[Row], doc: dict[str, Any]) -> dict[str, int]:
+    """The lane of each of ``tasks`` by its id, read from one table of the phases and one of the tasks of ``doc``."""
+    tables = {name: _by_id(doc.get(name) or []) for name in NOUNS}
+
+    def find(name: str, item_id: str) -> Row | None:
+        return tables[name].get(item_id)
+
+    return {task["id"]: _lane(task, find) for task in tasks}
+
+
+def _lane(task: Row, find: Callable[[str, str], Row | None]) -> int:
+    named = REVIEWED_RE.search(task.get("description", "")) if task.get("kind") == REVIEW else None
+    source = (find("tasks", named[1]) if named else None) or task
+    phase = find("phases", source.get("phase", "")) or {}
     return task.get(FIELD) or source.get(FIELD) or phase.get(FIELD) or DEFAULT
 
 
-def _reviewed(task: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any] | None:
-    named = REVIEWED_RE.search(task.get("description", "")) if task.get("kind") == REVIEW else None
-    return _row(doc, "tasks", named[1]) if named else None
+def _by_id(rows: list[Row]) -> dict[str, Row]:
+    found: dict[str, Row] = {}
+    for row in rows:
+        found.setdefault(row["id"], row)
+    return found
 
 
-def _row(doc: dict[str, Any], name: str, item_id: str) -> dict[str, Any] | None:
-    rows: list[dict[str, Any]] = doc.get(name) or []
+def _row(doc: dict[str, Any], name: str, item_id: str) -> Row | None:
+    rows: list[Row] = doc.get(name) or []
     return next((row for row in rows if row["id"] == item_id), None)
