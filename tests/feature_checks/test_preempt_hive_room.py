@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 import pytest
@@ -10,6 +11,12 @@ CHECK = "preempt-hive-room"
 
 @pytest.mark.feature("hub-preemption-hive-room")
 def test_the_registered_check_proves_the_installed_hub_pass() -> None:
+    assert fresh_proof.CHECKS[CHECK]()
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_the_check_holds_past_the_clock_of_the_store_in_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1_900_000_000.0)
     assert fresh_proof.CHECKS[CHECK]()
 
 

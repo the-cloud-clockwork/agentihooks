@@ -5,10 +5,10 @@ import contextlib
 import io
 import json
 import os
+import time
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 SLUG, FULL, SPARE = "probe", "full", "spare"
 CALM = {"cpus": 64, "load5": 0.0, "available_mb": 90_000, "total_mb": 100_000, "pending": 0}
@@ -25,18 +25,16 @@ def _asked(**rooms: int) -> list[tuple[str, int, int]]:
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
     lab = cast(Any, fresh_proof)
-    records = lab._LabRecords()
-    store: Any = RedisStore(lab._lab_client(records))
+    store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
     rows: dict[str, dict[str, Any]] = {
         "ranked": {"id": "ranked", "lane": "eng", "rank": "high", "state": "claimed"},
         "lower": {"id": "lower", "lane": "eng", "state": "claimed"},
         "waiting": {"id": "waiting", "lane": "ci", "rank": "urgent", "state": "open", "claimed_by": ""},
     }
-    ledger: Any = SimpleNamespace(
-        metadata=lambda slug: {"_meta": {"rev": 1}},
-        state=lambda slug: {"tasks": list(rows.values()), "phases": [], "freezes": []},
-    )
-    now, shown = records.now_ms(), io.StringIO()
+    ledger = Mock()
+    ledger.metadata.return_value = {"_meta": {"rev": 1}}
+    ledger.state.return_value = {"tasks": list(rows.values()), "phases": [], "freezes": []}
+    now, shown = int(time.time() * 1000), io.StringIO()
     with (
         TemporaryDirectory() as folder,
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
