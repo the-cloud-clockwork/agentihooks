@@ -216,6 +216,9 @@ These scripts live in the operator's bundle repository.
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Feed publish of `hooks/context/brain_adapter.py` | The brain feed at session start and on a count of tool calls; agents read it with the `brain_feed` tool | [`3c2872bcb`](https://github.com/the-cloud-clockwork/agentihooks/commit/3c2872bcbe0d3a13a117a227e4fd8c4f6796756f) |
 | `hooks/context/amygdala_hook.py` | The brain's emergency signal at a prompt; an emergency reaches a swarm through the inbox, panic mode refuses its pushes, and agents read the brain's own incident text with the `brain_feed` tool | [`5b4d4593e`](https://github.com/the-cloud-clockwork/agentihooks/commit/5b4d4593e03916303486ae7eb8d6cf27176b0981) |
+| `hooks/context/task_context.py` | The project memory pack at session start, at a sub-agent start and on a count of tool calls; agents read a project's lessons and arcs with the `kb_search` and `brain_feed` tools | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
+| `hooks/context/project_memory.py` | Nothing by itself: it fetched the memory for the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
+| `hooks/context/project_render.py` | Nothing by itself: it drew the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
 
 ## Add a module or a condition
 
