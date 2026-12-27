@@ -12,7 +12,7 @@ from tests.hive.test_spoke import rig as rig
 from tests.hive.test_starts import place
 from tests.swarm.profile_fixture import validated
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-launch-step-timing")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -56,6 +56,7 @@ def lines(capsys: pytest.CaptureFixture[str]) -> list[str]:
     return [line for line in capsys.readouterr().err.splitlines() if line.startswith("hive: launch ")]
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_a_launch_prints_one_line_with_its_steps_and_reports_the_same_total(
     rig: SimpleNamespace, clock: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -72,6 +73,7 @@ def test_a_launch_prints_one_line_with_its_steps_and_reports_the_same_total(
     assert placed.launch_timings == {"claim_to_launch_ms": 935}
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_an_ask_the_hub_left_unanswered_counts_from_the_first_claim(
     rig: SimpleNamespace, clock: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -89,6 +91,7 @@ def test_an_ask_the_hub_left_unanswered_counts_from_the_first_claim(
     assert "launched after 40085 ms claim=0 reserve=0 unanswered=10000 again=30000 request=50 " in line
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_a_failed_launch_prints_its_steps_and_reports_no_total(
     rig: SimpleNamespace, clock: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -105,6 +108,7 @@ def test_a_failed_launch_prints_its_steps_and_reports_no_total(
     rig.tasks.launched.assert_not_called()
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_the_next_launch_of_a_spoke_starts_its_own_times(
     rig: SimpleNamespace, clock: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -124,6 +128,7 @@ def test_the_next_launch_of_a_spoke_starts_its_own_times(
     ]
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_launches_side_by_side_never_share_their_steps(capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.hive import launch_steps
 
@@ -151,6 +156,7 @@ def test_launches_side_by_side_never_share_their_steps(capsys: pytest.CaptureFix
         assert sum(map(int, re.findall(r"=(\d+)", line.partition(" ms ")[2]))) == total
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_nothing_is_timed_or_printed_outside_a_hive_launch(capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.hive import launch_steps
 
@@ -161,6 +167,7 @@ def test_nothing_is_timed_or_printed_outside_a_hive_launch(capsys: pytest.Captur
     assert capsys.readouterr().err == ""
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command(
     tmp_path: Any, clock: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -193,6 +200,7 @@ def test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command(
     assert steps.total == 70
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_a_placed_start_carries_the_time_of_its_claim_into_its_own_process(
     setup: SimpleNamespace, clock: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,6 +221,7 @@ def test_a_placed_start_carries_the_time_of_its_claim_into_its_own_process(
     assert begun["env"]["AGENTIHOOKS_HIVE_ID"] == "host"
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_a_placed_start_prints_its_steps_and_acknowledges_the_same_total(
     setup: SimpleNamespace, clock: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -242,12 +251,14 @@ def test_a_placed_start_prints_its_steps_and_acknowledges_the_same_total(
     assert launch_steps.CLAIMED_ENV not in os.environ
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_the_fresh_session_check_holds_on_the_installed_code() -> None:
     from scripts.feature_checks import register
 
     assert register.Register()["hive-launch-steps-named"]() is True
 
 
+@pytest.mark.feature("hive-launch-step-timing")
 def test_the_fresh_session_check_fails_once_the_total_leaves_the_report(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import hive_launch_steps
     from scripts.hive import launch_steps
