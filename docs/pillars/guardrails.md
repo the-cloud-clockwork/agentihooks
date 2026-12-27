@@ -193,7 +193,7 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 | `git tag` | Tagging is a release operation; must go through CI |
 | `git switch` or `git checkout` with a create flag (`-c`, `-C`, `-b`, `-B`, `--create`, `--force-create`, `--orphan`) anywhere among its flags, alone or joined; `git branch <name>` | An agent works on the branch it was given; a branch signal or bypass mode opens it |
 
-Each refusal also holds when options of git itself stand before the subcommand, such as `git -C <folder>`, `git -c <name>=<value>`, `--git-dir` or `--work-tree`. A commit is refused by the branch of the repository those options name, not by the branch of the session's folder.
+Each refusal also holds when options of git itself stand before the subcommand, such as `git -C <folder>`, `git -c <name>=<value>`, `--git-dir` or `--work-tree`. A commit is refused when the repository those options name is on `main` or `master`.
 
 The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: a gh that predates merge queues, or a current one with `--admin`, lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
