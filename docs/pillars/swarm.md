@@ -114,7 +114,9 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A second line of the same cron job runs `agentihooks quick tick --checks` every five minutes, for the master alone.
   It tells an idle master of waiting room lines, tells it of a typed time limit at half the time and at the deadline,
   in one message when a short limit ended between two checks, and starts a task completion round when the last one
-  began 30 minutes ago. A quick swarm started before this line existed gets it with
+  began 30 minutes ago. While a seat's handoff waits, both cron lines tell its old session only of a schedule that
+  fired and was not told yet, once it is idle, and the successor's opening prompt lists those nobody read.
+  A quick swarm started before this line existed gets it with
   `agentihooks safety-nudge install`.
 - A task completion round (`agentihooks quick review`) is a process of its own. It gives the lines of the quick folder's
   `completion/list.md` and the last report to a headless session on the master's harness, with the text of the
