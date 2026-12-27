@@ -76,6 +76,7 @@ def _dispatch(target: str, event: str, agent: str | None, monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("agent", [None, ""])
+@pytest.mark.feature("subagent-stop-preserves-session-signals")
 def test_unnamed_subagent_stop_preserves_all_signals(
     harness: str, agent: str | None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,6 +88,7 @@ def test_unnamed_subagent_stop_preserves_all_signals(
         assert _signals(identity) == (True, True, True, True, 1)
 
 
+@pytest.mark.feature("subagent-stop-preserves-session-signals")
 def test_named_subagent_stop_clears_only_its_signals(harness: str, monkeypatch: pytest.MonkeyPatch) -> None:
     _seed_signals()
 
@@ -98,6 +100,7 @@ def test_named_subagent_stop_clears_only_its_signals(harness: str, monkeypatch: 
     assert normalized["agent_id"] == "child"
 
 
+@pytest.mark.feature("subagent-stop-preserves-session-signals")
 def test_session_end_clears_only_the_session_signals(harness: str, monkeypatch: pytest.MonkeyPatch) -> None:
     _seed_signals()
 
@@ -111,6 +114,7 @@ def test_session_end_clears_only_the_session_signals(harness: str, monkeypatch: 
 
 
 @pytest.mark.parametrize("canonical,expected", [(None, "child"), ("", "child"), ("canonical", "canonical")])
+@pytest.mark.feature("subagent-stop-preserves-session-signals")
 def test_copilot_agent_identity_obeys_alias_precedence(
     canonical: str | None, expected: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
