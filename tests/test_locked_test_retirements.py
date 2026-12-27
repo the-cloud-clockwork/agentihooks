@@ -6,7 +6,7 @@ import pytest
 from scripts import locked_tests
 from tests.test_locked_tests import GUARD, LOCKED
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("locked-assertion-retirement")]
+pytestmark = pytest.mark.unit
 
 BLOCKS = f"{LOCKED}::test_blocks"
 RAISES = f"{LOCKED}::TestGuard::test_raises"
@@ -65,6 +65,7 @@ def changed(tmp_path: Path) -> Path:
     return _tree(tmp_path / "head", CHANGED)
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_a_replaced_locked_assertion_with_its_entry_passes(
     base: Path, changed: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -72,6 +73,7 @@ def test_a_replaced_locked_assertion_with_its_entry_passes(
     assert _grade(base, changed, capsys) == (0, GREEN)
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_a_renamed_locked_test_with_an_entry_for_its_assertion_passes(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -80,6 +82,7 @@ def test_a_renamed_locked_test_with_an_entry_for_its_assertion_passes(
     assert _grade(base, head, capsys) == (0, GREEN)
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_a_test_renamed_with_an_entry_for_one_of_its_two_assertions_is_refused(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -91,6 +94,7 @@ def test_a_test_renamed_with_an_entry_for_one_of_its_two_assertions_is_refused(
     assert f"drops or lowers the locked assertions of {BLOCKS}.\n" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 @pytest.mark.parametrize("field", ["test", "text", "successor", "reason", "task"])
 @pytest.mark.parametrize("value", [None, "", "  ", 7], ids=["missing", "empty", "blank", "number"])
 def test_an_entry_without_one_of_its_fields_is_refused(
@@ -111,6 +115,7 @@ def test_an_entry_without_one_of_its_fields_is_refused(
     )
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 @pytest.mark.parametrize("retired", ["x", ["x"], [{}], {}, None], ids=["text", "texts", "empty", "mapping", "null"])
 def test_entries_of_another_shape_are_refused(
     base: Path, changed: Path, capsys: pytest.CaptureFixture[str], retired: object
@@ -124,6 +129,7 @@ def test_entries_of_another_shape_are_refused(
     assert out.startswith(f"::error::{locked_tests.MANIFEST} retires an assertion under {BLOCKS} without naming")
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 @pytest.mark.parametrize("successor", [COMMAND, "0000000000000000"], ids=["locked before", "not measured"])
 def test_a_successor_that_is_no_new_assertion_is_refused(
     base: Path, changed: Path, capsys: pytest.CaptureFixture[str], successor: str
@@ -138,6 +144,7 @@ def test_a_successor_that_is_no_new_assertion_is_refused(
     assert f"::error::The locked test {BLOCKS} changes or drops an assertion the base locks.\n" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_one_entry_covers_one_changed_assertion_only(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -152,6 +159,7 @@ def test_one_entry_covers_one_changed_assertion_only(
     assert _grade(base, head, capsys) == (0, GREEN)
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_one_successor_takes_the_place_of_one_assertion_only(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -163,6 +171,7 @@ def test_one_successor_takes_the_place_of_one_assertion_only(
     assert f"The entry that retires {COMMAND} of {BLOCKS} names {successor}, which is no new assertion" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_a_second_entry_for_the_same_assertion_is_refused(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -177,6 +186,7 @@ def test_a_second_entry_for_the_same_assertion_is_refused(
     )
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_an_entry_for_an_assertion_that_still_stands_is_refused(
     base: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -187,6 +197,7 @@ def test_an_entry_for_an_assertion_that_still_stands_is_refused(
     assert f"The entry that retires {CODE} of {BLOCKS} covers no changed assertion" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_an_entry_the_base_already_holds_excuses_no_later_change(
     base: Path, changed: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -198,6 +209,7 @@ def test_an_entry_the_base_already_holds_excuses_no_later_change(
     assert f"::error::The locked test {BLOCKS} changes or drops an assertion the base locks.\n" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_an_entry_kept_after_its_landing_was_promoted_is_no_error(
     tmp_path: Path, changed: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -207,6 +219,7 @@ def test_an_entry_kept_after_its_landing_was_promoted_is_no_error(
     assert _grade(promoted, changed, capsys) == (0, GREEN)
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_only_the_calls_inside_the_retired_assertion_leave_with_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -223,6 +236,7 @@ def test_only_the_calls_inside_the_retired_assertion_leave_with_it(
     assert f"::error::The locked test {BLOCKS} has 1 calls, the base locks 2.\n" in out
 
 
+@pytest.mark.feature("locked-assertion-retirement")
 def test_writing_the_manifest_keeps_its_entries(changed: Path) -> None:
     records = [_record(_new_text(changed, BLOCKS, COMMAND))]
     _retire(changed, *records)
