@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from threading import Barrier
+from threading import Barrier, Event, local
 from traceback import extract_stack
 from types import SimpleNamespace
 from typing import Any, cast
@@ -148,6 +148,55 @@ def test_one_task_asked_for_by_two_hives_at_once_is_granted_once(url: str) -> No
         granted = [answer for answer in answers if answer and "name" in answer]
         assert [answer["name"] for answer in granted] == running_on(rig.store, "t1")
         assert len(granted) == 1
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_an_aborted_claim_does_not_release_the_other_hives_committed_execution(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with swarm(url) as rig:
+        first, second = rig.hub(), rig.hub()
+        together, won, losing = Barrier(2), Event(), local()
+        before_first, before_second = first._taken, second._taken
+        commit, conflicts = records.Records.commit, [2]
+        claiming = admission.claiming_key(first._key(SLUG, ask()))
+
+        def first_taken(*args: Any) -> Any:
+            answer = before_first(*args)
+            together.wait(10)
+            return answer
+
+        def second_taken(*args: Any) -> Any:
+            answer = before_second(*args)
+            if not getattr(losing, "claim", False):
+                together.wait(10)
+            losing.claim = True
+            return answer
+
+        def conflicted(self: Any, step: records.Step) -> None:
+            if conflicts[0] and getattr(losing, "claim", False):
+                keys = [":".join(records.parts_of(name)[1:]) for name in step.writes]
+                if claiming in keys:
+                    assert won.wait(10)
+                    conflicts[0] -= 1
+                    raise records.StateConflict("the losing snapshot moved")
+            commit(self, step)
+
+        def winner() -> Any:
+            try:
+                return first.admit(SLUG, ask(hive="hive-a"))
+            finally:
+                won.set()
+
+        monkeypatch.setattr(first, "_taken", first_taken)
+        monkeypatch.setattr(second, "_taken", second_taken)
+        monkeypatch.setattr(records.Records, "commit", conflicted)
+        answers = at_once(winner, lambda: second.admit(SLUG, ask(hive="hive-b")))
+        granted = [answer for answer in answers if answer and "name" in answer]
+        assert conflicts == [0]
+        assert len(granted) == 1
+        assert [answer["name"] for answer in granted] == running_on(rig.store, "t1")
+        assert rig.store.claimant(SLUG, "t1") == granted[0]["name"]
 
 
 @pytest.mark.feature("hub-claim-one-write")
