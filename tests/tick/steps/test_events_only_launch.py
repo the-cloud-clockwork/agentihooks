@@ -3,6 +3,7 @@ launch back, a tick pass leaves a claimable task to the hub, and a new or unmark
 
 import ast
 import re
+import symtable
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -29,6 +30,7 @@ REFUSAL = ("scripts/swarm/store.py", "SwarmConfig.__post_init__")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.ClassDef)
 ENGINE_LEGACY = re.compile(r"\bengine\s*=\s*legacy\b")
+SCAN_WORDS = re.compile("|".join(sorted({"_spawn", "engine", *STEP_TYPES, *RETIRED_ACKS})))
 REFUSED_LEGACY = (
     "class SwarmConfig:\n"
     "    def __post_init__(self):\n"
@@ -150,10 +152,19 @@ def _findings(rel: str, text: str) -> Iterator[str]:
 
 
 def launch_findings(root: Path) -> list[str]:
-    """Every place in the scripts tree under ``root`` that brings the tick launch back."""
+    """Every place in the scripts tree under ``root`` that brings the tick launch back, and every file that does not
+    parse. Only a file whose text holds a scan word is read into a tree, the costly part; any other gets a syntax
+    check."""
     found: list[str] = []
     for path in sorted((root / "scripts").rglob("*.py")):
-        found += _findings(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+        rel, text = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
+        try:
+            if SCAN_WORDS.search(text):
+                found += _findings(rel, text)
+            else:
+                symtable.symtable(text, rel, "exec")
+        except SyntaxError as broken:
+            found.append(f"{rel}: does not parse: {broken}")
     return found
 
 
