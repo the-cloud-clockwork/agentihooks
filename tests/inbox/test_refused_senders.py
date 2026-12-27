@@ -11,7 +11,7 @@ from scripts.inbox.store import InboxStore, Item
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_outbox_missing import Desk
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("inbox-outbox-refused-sender")]
+pytestmark = pytest.mark.unit
 SLUG = "sw"
 
 
@@ -47,6 +47,7 @@ def refused_twice(desk: Desk, entry: dict[str, Any]) -> tuple[str, list[Item]]:
     return reason, [told for told in desk.got(entry["by"]) if told.sender == cli.SWARM]
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_the_sender_of_a_refused_send_is_told_once_with_the_text(desk: Desk) -> None:
     entry = queue("send", "bob", {"address": "nobody", "text": "the build is green", "fyi": False})
     reason, [told] = refused_twice(desk, entry)
@@ -55,6 +56,7 @@ def test_the_sender_of_a_refused_send_is_told_once_with_the_text(desk: Desk) -> 
     assert "unknown inbox address nobody" in told.text
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_the_sender_of_each_refused_close_of_one_message_is_told_which_close_was_lost(desk: Desk) -> None:
     asked = desk.store.send("alice", "bob", "can you review")
     desk.store.close(asked.id, "alice", "cancel", "no longer needed")
@@ -70,6 +72,7 @@ def test_the_sender_of_each_refused_close_of_one_message_is_told_which_close_was
     assert all(f"close of message {asked.id}" in text and "no longer needed" in text for text in (first, second))
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_the_sender_of_a_refused_say_line_is_told_once_with_the_text(desk: Desk) -> None:
     sender = engineer(desk)
     entry = queue("say", sender, {"slug": SLUG, "to": "ci", "text": "the build is green", "fyi": False})
@@ -78,6 +81,7 @@ def test_the_sender_of_a_refused_say_line_is_told_once_with_the_text(desk: Desk)
     assert "say line to ci" in told.text and "the build is green" in told.text
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_the_agent_behind_a_refused_post_is_told_and_a_service_that_reads_no_inbox_is_not(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -97,6 +101,7 @@ def test_the_agent_behind_a_refused_post_is_told_and_a_service_that_reads_no_inb
     assert (reason, desk.got("scheduler")) == (f"RuntimeError: disk gone on 1 replays ({outbox.ATTEMPTS_ENV})", [])
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_a_send_that_landed_is_never_called_lost_though_its_reader_is_gone_since(desk: Desk) -> None:
     entry = outbox.record("send", "bob", {"address": "alice", "text": "on it", "fyi": False})
     outbox.append(entry)
@@ -110,6 +115,7 @@ def test_a_send_that_landed_is_never_called_lost_though_its_reader_is_gone_since
     assert (report.already, report.rejected, desk.got("bob")) == ([entry["item"]], [], [])
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_a_store_lost_while_the_sender_is_told_keeps_the_send_for_the_next_replay(desk: Desk) -> None:
     entry = queue("send", "bob", {"address": "nobody", "text": "the build is green", "fyi": False})
     desk.outage.failures = ["before"]
@@ -119,6 +125,7 @@ def test_a_store_lost_while_the_sender_is_told_keeps_the_send_for_the_next_repla
     assert len(desk.got("bob")) == 1
 
 
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_writes_no_second(desk: Desk) -> None:
     reader = engineer(desk, hive="m1")
     notice = outbox.Post("ledger", reader, "please look", item="fixed")
