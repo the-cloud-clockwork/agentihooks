@@ -451,6 +451,7 @@ def test_the_proofs_docker_tests_proof_runs_the_tests_job_on_the_docker_pool() -
     assert leg["timeout-minutes"] == context(docker)["minutes"]
     held = leg["steps"][-1]["with"]["context"]
     asked = held.replace("matrix.paths || inputs.tests", "inputs.tests").replace("${{ toJSON(matrix.leg) }}", "null")
+    asked = re.sub(r'"requested": \$\{\{.*?\}\}', '"requested": ""', asked)
     assert docker["with"]["command"] == asked.replace("{", '{"job": "proofs/focused-tests", "minutes": 15, ', 1)
 
 

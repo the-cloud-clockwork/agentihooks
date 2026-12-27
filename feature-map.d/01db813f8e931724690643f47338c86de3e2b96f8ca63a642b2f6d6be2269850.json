@@ -1,0 +1,12 @@
+{
+  "id": "one-leg-proof-reports-in-place",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-one-leg-proof-reports-in-place",
+  "behaviour": "A tests proof with one leg, given as one path or planned as one leg, starts no second runner for its report. The job of that leg is handed every requested path, grades its own report with the verdict of the collector whether its tests passed or failed, and publishes it as proof-reports beside its own leg artifact. A leg whose report is missing, incomplete or failed turns the proof red. A leg among several is handed no requested paths and leaves its verdict to the job named tests.",
+  "seam": "the requested key of the proofs/focused-tests context, its verdict and publish steps, and the start condition of the tests job of proofs.yml",
+  "tests": [
+    "tests/test_ci_proofs.py::test_only_a_planned_leg_that_runs_alone_is_handed_every_requested_path",
+    "tests/test_ci_proofs.py::test_a_lone_leg_grades_its_report_whatever_its_tests_did_and_publishes_it_once_more",
+    "tests/test_ci_proofs.py::test_a_lone_leg_is_red_without_a_whole_green_report"
+  ]
+}
