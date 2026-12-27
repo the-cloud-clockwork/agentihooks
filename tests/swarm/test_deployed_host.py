@@ -1,16 +1,30 @@
 import argparse
 import json
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
 from scripts import terminate_agent
 from scripts.storage.errors import StoreError
-from scripts.swarm import capacity, cli, host_budget, incidents, lease, local_slots
+from scripts.swarm import (
+    capacity,
+    cli,
+    host_budget,
+    incidents,
+    lease,
+    local_slots,
+    metrics,
+    metrics_outbox,
+    metrics_swarm,
+    quota_view,
+)
 from scripts.swarm.host_budget import UNKNOWN, Room
 from scripts.swarm.probe import ROOT
 from scripts.swarm.runtime import HerdrRuntime
-from scripts.swarm.store import SwarmConfig
+from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_v2 import deployed
 from tests.swarm.test_capacity import _store, account
 from tests.swarm.test_tick import FakeLedger
@@ -473,3 +487,102 @@ def test_the_autoscale_preview_reads_the_host_room_the_tick_granted(
     monkeypatch.setattr(cli, "LedgerClient", lambda: FakeLedger([]))
     cli.cmd_autoscale(store, argparse.Namespace(slug="sw", fixture=None, json=False))
     assert "host room 6: worker quota leaves 6 Pods" in capsys.readouterr().out.splitlines()
+
+
+@pytest.fixture
+def metrics_spool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def shipped(*args: object) -> bool:
+        return True
+
+    def ledger_rows(*args: object) -> None:
+        return None
+
+    monkeypatch.setattr(metrics_outbox, "spool_path", lambda: tmp_path / "metrics-outbox.sqlite")
+    monkeypatch.setattr(metrics_outbox, "post", shipped)
+    monkeypatch.setattr(metrics.metrics_ledger, "record", ledger_rows)
+    monkeypatch.delenv("AGENTIHOOKS_DEPLOYMENT", raising=False)
+
+
+def _metrics_host_row(store: RedisStore, environ: dict[str, str]) -> dict[str, Any]:
+    """The one host row a whole metrics pass under environ writes to the outbox."""
+    sink = {"AGENTIHOOKS_METRICS_URL": "http://ch:8123", "AGENTIHOOKS_METRICS_USER": "writer"}
+    swarm = metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
+    assert metrics.record_pass("sw", 1_800_000_000_000, 0, {**sink, **environ}, swarm) == []
+    rows = metrics_outbox.read_recent("host_samples", 1_800_000_000_000)
+    assert rows is not None and len(rows) == 1
+    return rows[0]
+
+
+def _metrics_store() -> RedisStore:
+    store = _store()
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0, max_plan=0))
+    return store
+
+
+def _decide(store: RedisStore, monkeypatch: pytest.MonkeyPatch, host: Callable[[], object]) -> dict[str, Any]:
+    """Store the capacity decision of a tick whose runtime reads host, and return the decision's host."""
+
+    def no_accounts(environ: object, now: float, refresh: bool = True) -> list[capacity.Account]:
+        return []
+
+    monkeypatch.setattr(capacity, "accounts", no_accounts)
+    runtime = HerdrRuntime()
+    monkeypatch.setattr(runtime, "host", host)
+    decision = runtime.quota_capacity(store.config("sw"), [], 100, {"eng": 1, "ci": 0, "plan": 0})
+    store.redis.set(store.key("sw", "quota-capacity"), json.dumps(decision))
+    return decision["host"]
+
+
+@pytest.mark.feature("metrics-host-row-deployed-room")
+@pytest.mark.parametrize(("hives", "room", "known"), [([("hive-a", 4), ("hive-b", 3)], 7, 1), ([], -1, 0)])
+def test_the_deployed_metrics_host_row_reports_the_room_of_the_host_room_line(
+    no_node: None,
+    metrics_spool: None,
+    monkeypatch: pytest.MonkeyPatch,
+    hives: list[tuple[str, int]],
+    room: int,
+    known: int,
+) -> None:
+    def readable(store: RedisStore) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        return [_hive(*hive) for hive in hives], {}
+
+    store = _metrics_store()
+    monkeypatch.setattr(deployed, "readable_hives", readable)
+    host = _decide(store, monkeypatch, deployed.worker_host(DEPLOYED, "sw", store))
+    row = _metrics_host_row(store, DEPLOYED)
+    shown = row["room"] if row["room_known"] else "unknown"
+    assert f"host room {shown}: {row['room_reason']}" == quota_view.host_line(host)
+    assert (row["room"], row["room_known"]) == (room, known)
+    machine = ("available_mb", "load_per_cpu", "live_agents", "swap_used_mb", "swap_total_mb", "agent_mb")
+    assert [row[key] for key in machine] == [0, 0.0, 0, 0, 0, 0]
+
+
+@pytest.mark.feature("metrics-host-row-deployed-room")
+def test_the_deployed_metrics_host_row_names_the_off_reason_before_any_decision(
+    no_node: None, metrics_spool: None
+) -> None:
+    row = _metrics_host_row(_metrics_store(), DEPLOYED)
+    assert (row["room"], row["room_known"], row["room_reason"]) == (-1, 0, NODE_OFF)
+
+
+@pytest.mark.feature("metrics-host-row-deployed-room")
+def test_the_local_metrics_host_row_samples_its_node_and_carries_the_granted_room(
+    metrics_spool: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample = host_budget.HostSample(load1=4.0, cpus=8, available_mb=7_000, agents=0)
+    monkeypatch.setattr(host_budget, "read_host", lambda: sample)
+    store = _metrics_store()
+    host = _decide(store, monkeypatch, lambda: sample)
+    row = _metrics_host_row(store, {})
+    assert (row["available_mb"], row["load_per_cpu"]) == (7_000, 0.5)
+    assert (row["room"], row["room_known"], row["room_reason"]) == (10, 1, host["reason"])
+
+
+@pytest.mark.feature("metrics-host-row-deployed-room")
+def test_an_unreadable_local_node_still_writes_the_metrics_host_row(
+    metrics_spool: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(host_budget, "read_host", lambda: None)
+    row = _metrics_host_row(_metrics_store(), {})
+    assert (row["available_mb"], row["load_per_cpu"]) == (0, 0.0)
+    assert (row["room"], row["room_known"], row["room_reason"]) == (-1, 0, "")
