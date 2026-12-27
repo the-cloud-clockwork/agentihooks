@@ -1965,17 +1965,6 @@ class Scheduler:
 
     @pass_times.step("post")
     def _post(self, state: State, now_ms: int) -> list[str]:
-        """Post each check run whose target moved since its last post; a completed check run never moves again. A gate
-        the grade lists as authoritative posts as lab/<gate> and every other check as lab-shadow/<gate>, but the
-        required check of a plan that posts the gate of main, which posts as `Gate — Required`. A check run the grade
-        already holds seeds the poster first, so a restarted scheduler advances it in place. One the grade holds no id
-        of is forgotten by the poster first, so a grade started again under the run name of a grade the scheduler
-        forgot opens new check runs instead of meeting the statuses of the forgotten one. A grade of a head pushed
-        to a grade ref records each move for the relay and posts nothing, since GitHub does not hold the head before
-        the relay pushes it. A post the App token or the network refuses holds every post of the repository for
-        POST_HOLD_MS, and a post GitHub refuses holds the grade's posts for POST_HOLD_MS; either is recorded and its
-        check run waits for the first pass after the hold. An answer of invalid is recorded once, is final for that
-        body and lets the grade's other checks post in the same pass."""
         moved = _moved(state)
         if not moved:
             return []
