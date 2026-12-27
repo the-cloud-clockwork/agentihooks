@@ -19,7 +19,7 @@ def served(tmp_path: Path) -> Iterator[str]:
     (stream / "meta.inf").write_text('{"name":"KV_kept"}')
     (stream / "msgs" / "1.blk").write_bytes(b"\x00records\xff" * 1000)
     (tmp_path / "store" / "secret").write_text("not a stream")
-    held = files.server(tmp_path / "store", "127.0.0.1", 0, "the token")
+    held = files.server(tmp_path / "store", "127.0.0.1", 0, "the token", tmp_path / "before")
     threading.Thread(target=held.serve_forever, daemon=True).start()
     try:
         yield f"http://127.0.0.1:{held.server_address[1]}"
@@ -34,6 +34,43 @@ def test_the_folder_of_a_stream_is_fetched_whole_as_a_store_of_its_own(served: s
     assert target == tmp_path / "copy" / "jetstream" / "ACME" / "streams" / "KV_kept"
     assert (target / "meta.inf").read_text() == '{"name":"KV_kept"}'
     assert (target / "msgs" / "1.blk").read_bytes() == b"\x00records\xff" * 1000
+
+
+def test_the_copies_from_before_a_start_are_named_and_handed_out_as_they_stood(served: str, tmp_path: Path) -> None:
+    names = [("ACME", "KV_kept")]
+    block = tmp_path / "store" / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk"
+    files.keep(tmp_path / "store", tmp_path / "before", names, "20261227T040000Z")
+    block.write_bytes(b"after the start")
+    files.keep(tmp_path / "store", tmp_path / "before", names, "20261227T040100Z")
+    block.write_bytes(b"as it stands")
+
+    assert files.kept_at(served, "the token", "ACME", "KV_kept") == ["20261227T040000Z", "20261227T040100Z"]
+    assert files.kept_at(served, "the token", "ACME", "KV_other") == []
+    first = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "first", "20261227T040000Z")
+    assert (first / "msgs" / "1.blk").read_bytes() == b"\x00records\xff" * 1000
+    second = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "second", "20261227T040100Z")
+    assert (second / "msgs" / "1.blk").read_bytes() == b"after the start"
+    live = files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "live")
+    assert (live / "msgs" / "1.blk").read_bytes() == b"as it stands"
+    for kept, where in (("../store", "path"), ("20261227T050000Z", "none")):
+        with pytest.raises(urllib.error.HTTPError) as refused:
+            files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / where, kept)
+        assert refused.value.code == 404
+
+
+def test_the_keeper_s_word_that_every_stream_leads_leaves_a_file_server_only_its_newest_copy(
+    served: str, tmp_path: Path
+) -> None:
+    for stamp in ("20261227T040000Z", "20261227T040100Z", "20261227T040200Z"):
+        files.keep(tmp_path / "store", tmp_path / "before", [("ACME", "KV_kept")], stamp)
+    with pytest.raises(urllib.error.HTTPError) as refused:
+        files.settle(served, "another token")
+    assert refused.value.code == 401
+    assert len(files.kept_at(served, "the token", "ACME", "KV_kept")) == 3
+
+    files.settle(served, "the token")
+
+    assert files.kept_at(served, "the token", "ACME", "KV_kept") == ["20261227T040200Z"]
 
 
 @pytest.mark.parametrize(("most_files", "most_bytes"), [(3, 1 << 20), (100, 8999)])
