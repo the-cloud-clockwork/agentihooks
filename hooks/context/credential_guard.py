@@ -11,8 +11,8 @@ Decisions are operand-aware: a sensitive path blocks only when a reader consumes
 positional operand, a ``<`` redirect target, an option value, a ``git`` revision path, or
 inside an interpreter one-liner. Naming the file (``find -name .env``) is not a read.
 A recursive search over a tree holding a credential file gets exclusions injected under
-``allow_rewrite``; otherwise the guard blocks. Shell rc names stay out of the exclusions:
-the harness reads an option value as a file operand and would trip its deny rule.
+``allow_rewrite``; otherwise the guard blocks. The exclusions name the shell rc files too:
+Claude Code 2.1.355 and later open no prompt for them, not even beside a deny rule on one.
 
 ``evaluate(payload, ...)`` returns a ``Verdict``; ``decide(payload)`` is the block-only view
 used by the standalone launcher. The module has no intra-package imports so it also runs by
@@ -541,11 +541,11 @@ PREAMBLE = (
     "an exposed credential has to be rotated, not deleted."
 )
 
-EXCLUDE_BASENAMES = [".env", ".env.*", "*.env"] + sorted(CREDENTIAL_FILES)
+EXCLUDE_BASENAMES = [".env", ".env.*", "*.env"] + sorted(CREDENTIAL_FILES) + sorted(SHELL_RC)
 GREP_EXCLUDES = " ".join("--exclude=" + shlex.quote(b) for b in EXCLUDE_BASENAMES)
 RG_EXCLUDES = " ".join("-g " + shlex.quote("!" + b) for b in EXCLUDE_BASENAMES)
 GIT_EXCLUDES = " ".join(shlex.quote(":(top,exclude,glob)**/" + b) for b in EXCLUDE_BASENAMES)
-GREP_TOOL_EXCLUDES = "!{" + ",".join(EXCLUDE_BASENAMES + sorted(SHELL_RC)) + "} !**/.aws/credentials"
+GREP_TOOL_EXCLUDES = "!{" + ",".join(EXCLUDE_BASENAMES) + "} !**/.aws/credentials"
 
 ENV_NAMES_SAFE = (
     "awk 'BEGIN{for(k in ENVIRON) if(k ~ /^[A-Za-z_][A-Za-z0-9_]*$/) print k; else n++; "
