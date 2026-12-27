@@ -288,7 +288,7 @@ def test_check_only_commits_reuse_seek_stats_and_keep_process_stats_wide(tmp_pat
         with pytest.raises(FileNotFoundError):
             recorder.metadata(os.stat, notes / "settings.json")
         if kind == "process":
-            recorder.current[1].add("subprocess.Popen")
+            recorder.current[1].add(("subprocess.Popen", "tests/test_sample.py", False))
     (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
     reads, _ = measured_resource_reads(folder, [node], set())
     calls: list[list[str]] = []
