@@ -362,9 +362,7 @@ def _departed(inbox: InboxStore, receiver: str, held: tuple[str, int] | None, na
     seat = inbox.seats.known_seat(receiver)
     if seat:
         return (
-            receiver not in names
-            or inbox.seats.occupant(seat).occupant != receiver
-            or inbox.seats.left(receiver, seat)
+            receiver not in names or inbox.seats.occupant(seat).occupant != receiver or inbox.seats.left(receiver, seat)
         )
     return bool(inbox.seats.exit_of(receiver))
 
