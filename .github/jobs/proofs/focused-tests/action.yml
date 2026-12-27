@@ -132,13 +132,12 @@ runs:
       env:
         COVERAGE_SHARD: ${{ fromJSON(inputs.context).leg }}
       run: |
-        echo "PYTEST_ADDOPTS=--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs --shard $COVERAGE_SHARD/20 --reruns 2 --timeout=60 --timeout-method=thread" >> "$GITHUB_ENV"
+        echo "PYTEST_ADDOPTS=--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs --shard $COVERAGE_SHARD/20 --reruns 2 --timeout=60 --timeout-method=thread -p no:anyio -p no:xdist.looponfail -p no:legacypath -p no:doctest -p no:pastebin -p no:junitxml" >> "$GITHUB_ENV"
         echo "NODE_OPTIONS=--require $GITHUB_WORKSPACE/tests/node_capture.cjs" >> "$GITHUB_ENV"
         echo "JS_COVERAGE_DIR=$GITHUB_WORKSPACE/js-coverage" >> "$GITHUB_ENV"
         echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
     - name: Run selected tests
       id: tests
-      continue-on-error: ${{ github.event.inputs.proof == 'coverage-loss' }}
       shell: bash -e {0}
       env:
         PYTHONUNBUFFERED: '1'
