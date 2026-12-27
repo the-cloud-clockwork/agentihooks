@@ -26,10 +26,11 @@ def clock(monkeypatch):
 
 
 @pytest.fixture
-def bus(monkeypatch):
+def bus(monkeypatch: pytest.MonkeyPatch) -> memory.MemoryBus:
     opened = memory.open_bus(BusConfig())
     monkeypatch.setattr(factory, "open_bus", lambda config: opened)
     monkeypatch.setenv(state.BACKEND_ENV, "bus")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     return opened
 
 
