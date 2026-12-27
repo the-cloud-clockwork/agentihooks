@@ -198,3 +198,17 @@ def test_nothing_is_read_early_for_a_change_without_code_or_a_commit_git_does_no
     assert dep_names.begun(repo, commits["base"], commits["document"]) is None
     assert dep_names.begun(repo, "a" * 40, commits["code"]) is None
     assert beside.started == []
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_one_reading_serves_every_record_and_is_closed_by_its_owner(
+    beside: type[Beside], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dep_names, "MANY", 1)
+    reading = dep_names.Reading({**TREE, CHANGE[0]: CHANGE[2]})
+    first = dep_names.readers(_manifest(), [CHANGE], reading.tree, reading)
+    given = list(beside.given)
+    assert dep_names.readers(_manifest(), [CHANGE], reading.tree, reading) == first
+    assert beside.given == given and beside.started == [3]
+    reading.close()
+    assert beside.started == [3, 0]

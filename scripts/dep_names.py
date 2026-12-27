@@ -1332,7 +1332,7 @@ def readers(
     reading: Reading | None = None,
 ) -> set[str]:
     """Return the tests that name a changed module level name directly or through what they run, or every test when a
-    file on the way does not parse."""
+    file on the way does not parse. A reading given serves several calls and is closed by its owner."""
     tests: dict[str, dict[str, Any]] = manifest["tests"]
     units: list[str] = manifest["units"]
     names = Names(tree, set(manifest.get("loading", units)), reading)
@@ -1344,7 +1344,8 @@ def readers(
     except SyntaxError:
         return set(tests)
     finally:
-        names.reading.close()
+        if reading is None:
+            names.reading.close()
     used = {index for index, unit in enumerate(units) if unit in names.units}
     folders = tuple(path.removesuffix("conftest.py") for path in names.tests if path.endswith("/conftest.py"))
     return {

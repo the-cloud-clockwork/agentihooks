@@ -24,6 +24,7 @@
     "tests/test_dep_ahead.py::test_files_read_ahead_name_the_same_tests",
     "tests/test_dep_ahead.py::test_a_real_process_reads_a_file_as_this_one_does",
     "tests/test_dep_ahead.py::test_the_tree_is_read_early_once_a_record_leaves_tests_to_reuse",
-    "tests/test_dep_ahead.py::test_nothing_is_read_early_for_a_change_without_code_or_a_commit_git_does_not_know"
+    "tests/test_dep_ahead.py::test_nothing_is_read_early_for_a_change_without_code_or_a_commit_git_does_not_know",
+    "tests/test_dep_ahead.py::test_one_reading_serves_every_record_and_is_closed_by_its_owner"
   ]
 }
