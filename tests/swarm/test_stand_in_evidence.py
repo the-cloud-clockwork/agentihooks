@@ -119,6 +119,16 @@ def test_a_reading_sends_the_store_only_reads(play: Round, evidence: Path) -> No
 
 
 @pytest.mark.feature("stand-in-evidence")
+def test_the_live_check_fails_once_the_grader_lets_two_seats_act(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import stand_in_graded
+    from scripts.packaging import failover_evidence
+
+    assert stand_in_graded.main() == 0
+    monkeypatch.setattr(failover_evidence, "grade", lambda _record: {"accepted": True})
+    assert stand_in_graded.main() == 1
+
+
+@pytest.mark.feature("stand-in-evidence")
 def test_the_command_reads_a_swarm_into_the_file_and_refuses_another(
     play: Round, evidence: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
