@@ -1,6 +1,7 @@
 """The fresh session check of the installer answers no once a lock, the byte exact rewrite or the text above is lost."""
 
 import functools
+import json
 import threading
 import time
 from collections.abc import Generator
@@ -39,6 +40,21 @@ def test_the_check_passes_in_this_process_too() -> None:
 def test_the_check_fails_once_an_uninstall_takes_no_lock(monkeypatch: pytest.MonkeyPatch) -> None:
     install: Any = _common._install_module()
     monkeypatch.setattr(install, "uninstall_global", install.uninstall_global.__wrapped__)
+    assert install_record_lock.played(Path.home()) is False
+
+
+@pytest.mark.feature("install-record-reader-writes-nothing")
+def test_the_check_fails_once_a_reader_writes_the_record(monkeypatch: pytest.MonkeyPatch) -> None:
+    install: Any = _common._install_module()
+    load = install._load_state
+
+    def load_and_save_the_new_shape() -> dict[str, Any]:
+        state: dict[str, Any] = load()
+        if state and state["targets"] != json.loads(install.STATE_JSON.read_text())["targets"]:
+            install._save_state(state)
+        return state
+
+    monkeypatch.setattr(install, "_load_state", load_and_save_the_new_shape)
     assert install_record_lock.played(Path.home()) is False
 
 
