@@ -324,7 +324,8 @@ def _lab_notes(name: str) -> dict[str, str]:
     if "lab" not in tags(name):
         return {}
     body, _ = _ask(name, f"/v2/{OWNER}/{name}/manifests/lab")
-    return body.get("annotations") or {}
+    notes: dict[str, str] = body.get("annotations") or {}
+    return notes
 
 
 def last_lab_move() -> LabMove | None:
@@ -377,7 +378,7 @@ def move_lab(repository: str, now: datetime) -> Outcome:
     scheduler's tag moves last, since it records the move: a move cut in half is repeated by the next round."""
     last, history = last_lab_move(), _history()
     repairs = _repairs(history, last) if last else set()
-    soon = now + PAUSE if repairs else None
+    soon = now + PAUSE if any(graded(repository, commit) for commit in repairs) else None
     pair = newest_lab(repository, history, last)
     if pair is None:
         return Outcome("Lab tags kept: no newer green commit has both lab images", soon)
