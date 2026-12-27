@@ -490,7 +490,7 @@ def _bring_back(session_id: str, cwd: str) -> None:
         kept = state_file.read(DIGESTS, session_id, DIGESTS_KEPT_S) if session_id else {}
         held = [entry for entry in _tool_entries(cwd) if entry.get("id") in kept] if kept else []
         _claim_unseen_enforcements(session_id, [entry for entry in held if kept[entry["id"]] == _digest(entry)])
-    except Exception as e:
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError, ImportError) as e:
         log("enforcement resume failed", {"error": str(e)})
 
 
