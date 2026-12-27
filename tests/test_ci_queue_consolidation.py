@@ -22,7 +22,7 @@ def test_container_proofs_share_one_runner_without_losing_commands() -> None:
             assert step["with"]["load"] is True
             commands.append(f"docker build -t {step['with']['tags']} .")
         elif step.get("id") == "build" and build_command(step["run"]) == (
-            "docker build -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed ."
+            "docker build --pull -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed ."
         ):
             assert_pulls_every_runtime_image(step["run"])
             commands.append("docker build -t local/agentihooks-swarm:clients-check .")

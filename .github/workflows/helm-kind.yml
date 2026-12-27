@@ -46,8 +46,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/kind-layers
-          key: kind-layers-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py', 'deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile') }}
-          restore-keys: kind-layers-
+          key: kind-pulled-layers-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py', 'deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile') }}
+          restore-keys: kind-pulled-layers-
       - name: Lint, install and prove the chart in kind
         if: steps.key.outputs.hit != 'true'
         env:

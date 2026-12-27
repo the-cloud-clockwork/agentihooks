@@ -44,8 +44,8 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/swarm-smoke-layers
-          key: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py') }}
-          restore-keys: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-
+          key: swarm-smoke-pulled-layers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py') }}
+          restore-keys: swarm-smoke-pulled-layers-${{ runner.os }}-${{ runner.arch }}-
       - name: Set up uv
         uses: ./.github/actions/setup-uv
         with:
@@ -58,8 +58,12 @@ jobs:
           LAYERS_FROM: ${{ steps.layers.outputs.cache-matched-key && format('type=local,src={0}/swarm-smoke-layers', runner.temp) || '' }}
           LAYERS_TO: ${{ steps.layers.outputs.cache-hit != 'true' && format('type=local,dest={0}/swarm-smoke-layers-next,mode=max,compression=uncompressed', runner.temp) || '' }}
         run: |
-          docker build -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed \
-            ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} ${LAYERS_TO:+--cache-to "$LAYERS_TO"} . &
+          if [[ -n "$LAYERS_TO" ]]; then
+            bash scripts/packaging/export-build-layers.sh "$LAYERS_TO" ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} .
+            LAYERS_FROM="type=local,src=$RUNNER_TEMP/swarm-smoke-layers-next"
+          fi
+          docker build --pull -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed \
+            ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} . &
           build=$!
           status=0
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.4-alpine &&

@@ -40,17 +40,20 @@ def test_main_image_is_built_once_before_every_compatible_smoke() -> None:
     builds = [
         i
         for i, step in enumerate(steps)
-        if step.get("run", "").startswith("docker build ") or step.get("uses") == "docker/build-push-action@v6"
+        if "docker build " in step.get("run", "") or step.get("uses") == "docker/build-push-action@v6"
     ]
     assert len(builds) == 1
     build = builds[0]
     step = steps[build]
     if "run" in step:
         assert_pulls_every_runtime_image(step["run"])
-        assert build_command(step["run"]) in {
-            f"docker build -t {IMAGE} .",
-            f"docker build -t {IMAGE} --output type=image,compression=uncompressed .",
-        }
+        assert build_command(step["run"]) == (
+            f"docker build --pull -t {IMAGE} --output type=image,compression=uncompressed ."
+        )
+        export, _ = step["run"].split("fi\n", 1)
+        assert export.startswith('if [[ -n "$LAYERS_TO" ]]; then\n')
+        assert 'export-build-layers.sh "$LAYERS_TO" ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} .\n' in export
+        assert 'LAYERS_FROM="type=local,src=$RUNNER_TEMP/swarm-smoke-layers-next"\n' in export
     else:
         assert step["with"]["context"] == "."
         assert step["with"]["load"] is True

@@ -499,7 +499,10 @@ def test_the_candidate_build_reuses_layers_saved_only_after_the_proofs(workflow)
     assert save["if"] == named(workflow, "Keep the qualified candidate layers")["if"]
     assert save["if"] == "github.event_name != 'release' && steps.layers.outputs.cache-hit != 'true'"
     assert '${LAYERS_FROM:+--cache-from "$LAYERS_FROM"}' in build["run"]
-    assert '${LAYERS_TO:+--cache-to "$LAYERS_TO"}' in build["run"]
+    export, load = build["run"].split("fi\n")
+    assert 'export-build-layers.sh "$LAYERS_TO" "${candidate[@]}"' in export
+    assert 'LAYERS_FROM="type=local,src=$RUNNER_TEMP/worker-layers-next"' in export
+    assert load.startswith('docker build --pull "${candidate[@]}" ')
     assert "mode=max" in build["env"]["LAYERS_TO"]
     assert names.index(restore["name"]) < names.index(build["name"])
     assert names.index("Require the independent requalification to match") < names.index(save["name"])

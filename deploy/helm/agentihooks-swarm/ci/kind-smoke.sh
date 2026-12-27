@@ -7,6 +7,7 @@ release=agentihooks-swarm
 image=local/agentihooks-swarm:dev
 bundle_image=local/agentihooks-bundle:fixture
 terminal_image=local/agentihooks-swarm-terminal-worker:kind
+packages_image=local/agentihooks-swarm-terminal-packages:kind
 slug=kind-proof
 cluster="swarm-kind-$(python3 -c 'import uuid; print(uuid.uuid4().hex[:8])')"
 ledger_pod="$release-ledger-0"
@@ -82,16 +83,19 @@ finish() {
   exit "$status"
 }
 
-layers() {
-  if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
-    return
+build_with_layers() {
+  local name=$1 tag=$2 from=()
+  shift 2
+  if [[ -n ${KIND_LAYER_CACHE:-} ]]; then
+    if [[ -d $KIND_LAYER_CACHE/$name ]]; then
+      from=(--cache-from "type=local,src=$KIND_LAYER_CACHE/$name")
+    fi
+    if [[ ${KIND_LAYER_CACHE_HIT:-} != true ]]; then
+      bash scripts/packaging/export-build-layers.sh "type=local,dest=$KIND_LAYER_CACHE/$name.next,mode=max" -q "${from[@]}" "$@"
+      from=(--cache-from "type=local,src=$KIND_LAYER_CACHE/$name.next")
+    fi
   fi
-  if [[ -d $KIND_LAYER_CACHE/$1 ]]; then
-    printf '%s\n' --cache-from "type=local,src=$KIND_LAYER_CACHE/$1"
-  fi
-  if [[ ${KIND_LAYER_CACHE_HIT:-} != true ]]; then
-    printf '%s\n' --cache-to "type=local,dest=$KIND_LAYER_CACHE/$1.next,mode=max"
-  fi
+  docker build -q --pull -t "$tag" "${from[@]}" "$@"
 }
 keep_layers() {
   if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
@@ -107,13 +111,11 @@ keep_layers() {
 }
 (
   bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/python:3.12.12-slim-bookworm >/dev/null
-  mapfile -t terminal_layers < <(layers terminal)
-  docker build -q "${terminal_layers[@]}" --build-arg IMAGE="$image" --target packages \
+  build_with_layers terminal "$packages_image" --build-arg IMAGE="$image" --target packages \
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null &
   packages=$!
   trap 'status=$?; wait "$packages" || true; exit "$status"' EXIT
-  mapfile -t swarm_layers < <(layers swarm)
-  docker build -q -t "$image" "${swarm_layers[@]}" . >/dev/null
+  build_with_layers swarm "$image" . >/dev/null
   printf 'main fixture image built\n'
   printf 'FROM %s\nCOPY . /\n' "$image" \
     | docker build -q -t "$bundle_image" -f - tests/fixtures/swarm_v2/worker-bundle >/dev/null
@@ -424,7 +426,7 @@ printf 'worker terminal Pod, Secret, Service and NetworkPolicy passed server sid
 wait "$build"
 (
   bash scripts/packaging/swarm-image-clients.sh "$image"
-  docker build --progress=plain --build-arg IMAGE="$image" -t "$terminal_image" \
+  docker build --progress=plain --build-context "packages=docker-image://$packages_image" --build-arg IMAGE="$image" -t "$terminal_image" \
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null
   printf 'terminal fixture image built\n'
   flock "$load_lock" kind load docker-image "$terminal_image" --name "$cluster"

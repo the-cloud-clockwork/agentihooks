@@ -98,13 +98,21 @@ def cache(tmp_path):
     return folder
 
 
-def _layer_flags(cache, env, present=(), then="keep_layers swarm"):
-    start = _at("layers() {")
+def _builds(cache, env, present=()):
+    """The export and Docker builds of the fixture image, as argument lists, then what the cache holds."""
+    start = _at("build_with_layers() {")
     functions = SCRIPT[start : SCRIPT.index("\n}\n", SCRIPT.index("keep_layers() {")) + 3]
     for name in present:
         (cache / name).mkdir()
+    stand_ins = (
+        'bash() { echo "export ${*:2}"; mkdir "$KIND_LAYER_CACHE/swarm.next"; }\ndocker() { echo "docker $*"; }\n'
+    )
     result = subprocess.run(
-        ["bash", "-c", f"set -euo pipefail\n{functions}\nlayers swarm\n{then}\nls {cache}"],
+        [
+            "bash",
+            "-c",
+            f"set -euo pipefail\n{functions}\n{stand_ins}build_with_layers swarm tag .\nkeep_layers swarm\nls {cache}",
+        ],
         env={"PATH": "/usr/bin:/bin", **env},
         capture_output=True,
         text=True,
@@ -114,34 +122,29 @@ def _layer_flags(cache, env, present=(), then="keep_layers swarm"):
 
 
 @pytest.mark.parametrize(
-    ("hit", "present", "flags"),
+    ("hit", "present", "export", "source"),
     [
-        ("true", ("swarm",), ["--cache-from", "type=local,src={cache}/swarm"]),
-        (
-            "false",
-            ("swarm",),
-            [
-                "--cache-from",
-                "type=local,src={cache}/swarm",
-                "--cache-to",
-                "type=local,dest={cache}/swarm.next,mode=max",
-            ],
-        ),
-        ("", (), ["--cache-to", "type=local,dest={cache}/swarm.next,mode=max"]),
+        ("true", ("swarm",), None, "swarm"),
+        ("false", ("swarm",), "--cache-from type=local,src={cache}/swarm ", "swarm.next"),
+        ("", (), "", "swarm.next"),
     ],
     ids=["hit-reads-only", "miss-reads-and-writes", "cold-writes-only"],
 )
-def test_fixture_builds_read_the_restored_layers_and_write_only_on_a_miss(cache, hit, present, flags):
+def test_fixture_builds_read_the_restored_layers_and_write_only_on_a_miss(cache, hit, present, export, source):
     env = {"KIND_LAYER_CACHE": str(cache), "KIND_LAYER_CACHE_HIT": hit}
-    expected = [flag.format(cache=cache) for flag in flags] + ["complete", *present]
-    assert _layer_flags(cache, env, present) == expected
+    exported = (
+        []
+        if export is None
+        else [f"export type=local,dest={cache}/swarm.next,mode=max -q {export.format(cache=cache)}."]
+    )
+    loaded = f"docker build -q --pull -t tag --cache-from type=local,src={cache}/{source} ."
+    assert _builds(cache, env, present) == [*exported, loaded, "complete", "swarm"]
 
 
 def test_a_new_layer_export_replaces_the_restored_one(cache):
     (cache / "swarm").mkdir()
     (cache / "swarm" / "stale").touch()
-    (cache / "swarm.next").mkdir()
-    _layer_flags(cache, {"KIND_LAYER_CACHE": str(cache), "KIND_LAYER_CACHE_HIT": "false"})
+    _builds(cache, {"KIND_LAYER_CACHE": str(cache), "KIND_LAYER_CACHE_HIT": "false"})
     assert sorted(path.name for path in cache.iterdir()) == ["complete", "swarm"]
     assert not (cache / "swarm" / "stale").exists()
 
@@ -157,13 +160,44 @@ def test_a_restored_completion_mark_is_cleared_before_any_step_can_fail():
 
 
 def test_fixture_builds_without_a_layer_cache_pass_no_cache_flags(cache):
-    assert _layer_flags(cache, {}) == []
+    assert _builds(cache, {}) == ["docker build -q --pull -t tag ."]
 
 
 def test_every_fixture_build_stage_takes_the_layer_flags():
-    assert 'docker build -q "${terminal_layers[@]}" --build-arg IMAGE="$image" --target packages' in SCRIPT
-    assert 'docker build -q -t "$image" "${swarm_layers[@]}" .' in SCRIPT
+    assert 'build_with_layers terminal "$packages_image" --build-arg IMAGE="$image" --target packages' in SCRIPT
+    assert 'build_with_layers swarm "$image" .' in SCRIPT
     assert _at('wait "$packages"\n  keep_layers swarm terminal\n') < _at("build=$!\n")
+
+
+def test_the_terminal_image_takes_its_packages_from_the_image_built_with_the_layers():
+    assert '--build-context "packages=docker-image://$packages_image" --build-arg IMAGE="$image"' in SCRIPT
+    dockerfile = (ROOT / "deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile").read_text()
+    assert " AS packages\n" in dockerfile and "COPY --from=packages " in dockerfile
+
+
+def test_the_layer_export_uses_and_removes_a_builder_of_its_own(tmp_path):
+    docker = tmp_path / "docker"
+    docker.write_text('#!/usr/bin/env bash\necho "$*" >> "$LOG"\n[[ "$2" != build ]] || exit 7\n')
+    docker.chmod(0o755)
+    log = tmp_path / "log"
+    result = subprocess.run(
+        [
+            "bash",
+            ROOT / "scripts/packaging/export-build-layers.sh",
+            "type=local,dest=out,mode=max",
+            "--target",
+            "x",
+            ".",
+        ],
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "LOG": str(log)},
+    )
+    assert result.returncode == 7
+    create, build, remove = log.read_text().splitlines()
+    name = create.split()[3]
+    assert create.startswith(f"buildx create --name {name} --driver docker-container ")
+    assert " image=mirror.gcr.io/moby/buildkit:v" in create
+    assert build == f"buildx build --builder {name} --cache-to type=local,dest=out,mode=max --target x ."
+    assert remove == f"buildx rm {name}"
 
 
 def test_the_kind_job_restores_and_saves_the_layers_it_builds_with():
@@ -194,7 +228,7 @@ def test_the_kind_job_restores_and_saves_the_layers_it_builds_with():
         "scripts/swarm_v2/worker_image.py",
         "deploy/helm/agentihooks-swarm/ci/terminal-worker.Dockerfile",
     )
-    assert restore["with"]["key"] == f"kind-layers-${{{{ hashFiles({', '.join(map(repr, sources))}) }}}}"
+    assert restore["with"]["key"] == f"kind-pulled-layers-${{{{ hashFiles({', '.join(map(repr, sources))}) }}}}"
 
 
 def test_requirements_layer_depends_on_the_lock_alone():
