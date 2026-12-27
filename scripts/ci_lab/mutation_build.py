@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -24,7 +24,7 @@ from threading import Lock
 from typing import Any, BinaryIO
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests, pass_times
+from scripts.ci_lab import expand_tests, pass_times, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifest_cache import Note, merged, shared_values
 from scripts.ci_lab.manifests import FetchPending, load
@@ -150,6 +150,15 @@ def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
     return {path: found[blob] for path, blob in files.items()}
 
 
+def _running(manifest: Mapping[str, Any], paths: Iterable[str]) -> dict[str, Any]:
+    """Return the manifest with only the tests that ran a unit of one of the files, the only ones whose fingerprints
+    enter a mutant unit."""
+    prefixes = tuple(f"{path}::" for path in paths)
+    units = {index for index, name in enumerate(manifest["units"]) if name.startswith(prefixes)}
+    tests = {test: record for test, record in manifest["tests"].items() if not units.isdisjoint(record["units"])}
+    return {**manifest, "tests": tests}
+
+
 def mutants(
     root: Path, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str, reading: str
 ) -> tuple[list[str], list[Unit]]:
@@ -162,9 +171,10 @@ def mutants(
     if not changes:
         return [], []
     with pass_times.part("fingerprints"):
-        keys = expand_tests.fingerprints(manifest, contents)
+        ran = _running(manifest, changes)
+        keys = expand_tests.fingerprints(ran, contents)
     with pass_times.part("covering"):
-        covering = expand_mutation.covering(root, manifest, keys, changes)
+        covering = expand_mutation.covering(root, ran, keys, changes)
     changed = expand_mutation.changed_tests(root, since, reading)
     with pass_times.part("unlisted tests"):
         keyed = expand_tests.unlisted_test_hashes(manifest, contents)
@@ -212,7 +222,14 @@ def units_apart(
     contents it reads from the store by blob id, so this process neither parses the manifest nor holds it. That child
     ended before the stats are asked for, so the memory of the two never adds up."""
     packed, notes = held
-    head = {"store": str(store), "files": dict(files), "notes": notes, "since": since, "reading": reading}
+    head = {
+        "store": str(store),
+        "files": dict(files),
+        "notes": notes,
+        "since": since,
+        "reading": reading,
+        "walks": str(sources.folder() or ""),
+    }
     with tempfile.NamedTemporaryFile("w", dir=root.parent) as asked:
         json.dump(head, asked)
         asked.flush()
@@ -309,7 +326,7 @@ class Builds:
             chosen = min(waiting, key=lambda each: (each.request.tier, each.order))
             chosen.begun = True
         try:
-            with pass_times.reported(f"preparation of {chosen.request.head}"):
+            with pass_times.reported(f"preparation of {chosen.request.head}", memory=True):
                 gates = chosen.build(self.apart)
             chosen.future.set_result(gates)
         except Exception as error:
@@ -339,7 +356,8 @@ def _answer(argv: Sequence[str], given: BinaryIO) -> Any:
         manifest = merged(dep_manifest.unpack(shared_values(load(given.read()))), wanted["notes"])
     with pass_times.part("file contents"):
         found = contents(Path(wanted["store"]), wanted["files"])
-    files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
+    with sources.kept_in(Path(wanted["walks"]) if wanted["walks"] else None):
+        files, named = mutants(root, manifest, found, wanted["since"], wanted["reading"])
     return [files, _rows(named)]
 
 

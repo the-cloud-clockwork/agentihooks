@@ -1,0 +1,29 @@
+rules:
+  - id: coverage-loss-shared-grader
+    languages: [python]
+    severity: ERROR
+    message: The optional coverage proof must use coverage_ratchet._grade so the measured base, renames, changed tests and history stay identical to the gate.
+    paths:
+      include:
+        - tests/coverage_loss.py
+    pattern: grade(...)
+  - id: coverage-proof-isolates-nested-pytest
+    languages: [generic]
+    severity: ERROR
+    message: Consume and remove PYTEST_ADDOPTS before pytest.main so nested runners inherit no coverage or shard options.
+    paths:
+      include:
+        - .github/jobs/proofs/focused-tests/action.yml
+    pattern-regex: python\s+-m\s+pytest
+  - id: coverage-loss-real-history
+    languages: [python]
+    severity: ERROR
+    message: Historical coverage regressions must exercise the real gate grader with measured fixtures.
+    paths:
+      include:
+        - tests/ci/test_coverage_loss.py
+    patterns:
+      - pattern-inside: |
+          def test_real_unchanged_losses_use_the_gate_grade(...):
+            ...
+      - pattern: $PATCH.setattr($MODULE, "_grade", ...)

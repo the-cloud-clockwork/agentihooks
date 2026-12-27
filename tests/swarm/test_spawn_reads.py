@@ -42,9 +42,8 @@ def test_claimed_answers_an_empty_task_list_without_reading(store, monkeypatch):
     assert store.claimed("sw", []) == set()
 
 
-def test_launch_order_reads_every_launch_failure_in_one_call(store, monkeypatch):
+def test_launch_order_reads_every_launch_failure_in_one_call(store):
     store.note_launch_failure("sw", "t1", "init-agent exit 1")
-    monkeypatch.setattr(store, "launch_failure", refuse)
     tasks = [{"id": "t1", "lane": "eng"}, {"id": "t2", "lane": "eng"}]
     assert ids(tick_module._launch_order("sw", store, tasks)) == ["t2", "t1"]
     assert store.launch_failures("sw") == {"t1": "init-agent exit 1"}

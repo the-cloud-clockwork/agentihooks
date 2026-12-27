@@ -6,14 +6,12 @@ import time
 from pathlib import Path
 
 import pytest
-import yaml
 
 from tests import mutation_run
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 PEAK = ROOT / ".github/scripts/peak_memory.py"
-WORKFLOW = ROOT / ".github/workflows/test.yml"
 ALLOCATE = "import sys; block = bytearray(160 * 1024 * 1024); block[::4096] = b'x' * len(block[::4096]); sys.exit(3)"
 
 
@@ -72,38 +70,13 @@ def test_refuses_a_call_without_label_and_command(tmp_path: Path, arguments: lis
     assert not (tmp_path / "peak").exists()
 
 
-@pytest.mark.parametrize(
-    ("job", "step", "label", "helper", "action", "guard"),
-    [
-        (
-            "mutation-plan",
-            "Size mutation shards from stored timings",
-            "mutation-plan",
-            '-I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py"',
-            "./.workflow-revision/.github/actions/retry-upload",
-            "'pull_request'",
-        ),
-    ],
-)
-def test_pull_request_tests_record_and_upload_the_step_peak(
-    job: str, step: str, label: str, helper: str, action: str, guard: str
-) -> None:
-    held = mutation_run.jobs() if job == "mutation-plan" else yaml.safe_load(WORKFLOW.read_text())["jobs"]
-    steps = held[job]["steps"]
+def test_the_mutation_plan_step_is_measured_by_the_helper_of_the_workflow_revision() -> None:
+    steps = mutation_run.jobs()["mutation-plan"]["steps"]
     names = [entry.get("name") for entry in steps]
-    measured = steps[names.index(step)]
-    assert f"{helper} {label} --" in measured["run"]
+    measured = steps[names.index("Size mutation shards from stored timings")]
+    assert '-I "$RUNNER_TEMP/workflow/.github/scripts/peak_memory.py" mutation-plan --' in measured["run"]
     assert "$GITHUB_WORKSPACE/.github/scripts/peak_memory.py" not in measured["run"]
-    upload = steps[names.index(f"Upload the {label} step peak memory")]
-    assert names.index(step) < names.index(upload["name"])
-    assert upload["if"].startswith("always() && github.event_name == 'pull_request'")
-    assert upload["with"]["name"] == f"peak-memory-{label}"
-    assert upload["with"]["path"] == f"${{{{ runner.temp }}}}/peak-memory/{label}.json"
-    assert upload["with"]["after-cancel"] is True
-    assert upload["uses"] == action
-    assert upload["if"].endswith(guard)
-    if job == "mutation-plan":
-        assert "if" not in measured
-        extract = names.index("Take the helper scripts from the workflow revision")
-        assert extract < names.index(step)
-        assert "if" not in steps[extract]
+    assert "if" not in measured
+    extract = names.index("Take the helper scripts from the workflow revision")
+    assert extract < names.index(measured["name"])
+    assert "if" not in steps[extract]

@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import park_commit_link
 from scripts.gates import Call, Who
 from scripts.gates.base import Decision
 from scripts.gates.claim_stop import ClaimStop
@@ -14,7 +15,7 @@ from scripts.gates.verdicts import Verdicts
 from scripts.handoff import check as handoff_check
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import cli, dispatcher, publish_queue, stack
+from scripts.swarm import cli, dispatcher, fresh_proof, ledger_events, publish_queue, stack
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -444,6 +445,7 @@ def test_a_read_only_task_refuses_a_malformed_document(parked, capsys):
     _refused(parked, capsys, handoff_check.refusal(found))
 
 
+@pytest.mark.feature("swarm-park-commit-dependency")
 @pytest.mark.parametrize("repo", [None, "https://github.com/o/other"])
 def test_park_accepts_an_open_dependency_merged_into_dev_after_its_branch_is_deleted(parked, monkeypatch, repo):
     _, ledger, _, shell, doc = parked
@@ -470,6 +472,7 @@ def test_park_accepts_an_open_dependency_merged_into_dev_after_its_branch_is_del
     assert asked == [dependency_pr, ISSUE]
 
 
+@pytest.mark.feature("swarm-park-commit-dependency")
 @pytest.mark.parametrize(
     "pull",
     [
@@ -486,6 +489,66 @@ def test_park_keeps_the_dependency_branch_until_its_pull_request_merges_into_dev
     assert ["git", "fetch", "origin", "eng-a"] in shell.calls
     assert ["git", "merge-base", "HEAD", "origin/eng-a"] in shell.calls
     assert ["git", "fetch", "origin", "dev"] not in shell.calls
+
+
+DEPENDENCY_COMMIT = f"https://github.com/o/r/commit/{'d' * 40}"
+
+
+def _dev_answers(monkeypatch: pytest.MonkeyPatch, status: str) -> None:
+    def rest(path: str, run: object) -> dict[str, Any]:
+        if not status:
+            raise SwarmError("gh: timed out")
+        return {"status": status} if "/compare/" in path else {"commit": {"message": "Land the parser"}}
+
+    monkeypatch.setattr(ledger_events.merge_queue, "rest", rest)
+
+
+@pytest.mark.feature("swarm-park-commit-dependency")
+@pytest.mark.parametrize("status", ["ahead", "identical"])
+def test_park_stacks_on_dev_when_the_commit_an_open_dependency_landed_by_is_on_dev(
+    parked: Parked, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    _, ledger, _, shell, doc = parked
+    ledger.rows["a"]["pr_url"] = DEPENDENCY_COMMIT
+    _dev_answers(monkeypatch, status)
+    assert park(doc) == 0
+    assert ledger.rows["t1"]["parked_on"] == ["a"] and ledger.rows["t1"]["stacked_base"] == BASE
+    assert ["git", "merge-base", "HEAD", "origin/dev"] in shell.calls
+    assert ["git", "fetch", "origin", "eng-a"] not in shell.calls
+
+
+@pytest.mark.feature("swarm-park-commit-dependency")
+@pytest.mark.parametrize("status", ["diverged", "behind"])
+def test_park_keeps_the_dependency_branch_while_its_commit_is_not_on_dev(
+    parked: Parked, monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    _, ledger, _, shell, doc = parked
+    ledger.rows["a"]["pr_url"] = DEPENDENCY_COMMIT
+    _dev_answers(monkeypatch, status)
+    assert park(doc) == 0
+    assert ["git", "merge-base", "HEAD", "origin/eng-a"] in shell.calls
+    assert ["git", "fetch", "origin", "dev"] not in shell.calls
+
+
+@pytest.mark.feature("swarm-park-commit-dependency")
+def test_park_refuses_when_github_gives_no_answer_for_the_dependency_commit(
+    parked: Parked, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    parked[1].rows["a"]["pr_url"] = DEPENDENCY_COMMIT
+    _dev_answers(monkeypatch, "")
+    says = f"cannot read the dependency commit {DEPENDENCY_COMMIT} from GitHub; run swarm park again when it answers"
+    _refused(parked, capsys, says)
+
+
+@pytest.mark.feature("swarm-park-commit-dependency")
+@pytest.mark.parametrize("answer", ["", "Land the parser", None])
+def test_the_fresh_check_fails_once_every_commit_is_judged_alike(
+    monkeypatch: pytest.MonkeyPatch, answer: str | None
+) -> None:
+    check = fresh_proof.CHECKS["swarm-park-commit-link"]
+    assert check is park_commit_link.judged and check()
+    monkeypatch.setattr(ledger_events, "landed", lambda url: answer)
+    assert not check()
 
 
 @pytest.mark.parametrize(

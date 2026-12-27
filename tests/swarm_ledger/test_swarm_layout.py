@@ -503,13 +503,16 @@ def test_agents_table_lists_the_master_first_with_overlays_and_stats_carry_the_t
     pairs = page.tab.eval_on_selector_all(
         "#stats .stat:not(.top-bottleneck)", "rows => rows.map(r => [r.children[0].innerText, r.children[1].innerText])"
     )
-    figures = [[label.lower(), value] for label, value in [pairs[4], *pairs[8:15]]]
+    figures = [[label.lower(), value] for label, value in [pairs[4], *pairs[8:18]]]
     assert figures == [
         ["tasks", "0 / 1"],
         ["open", "9"],
         ["claimed", "3"],
         ["blocked", "1"],
         ["in pr", "1"],
+        ["lane 1", "1 task"],
+        ["lane 2", "0 tasks"],
+        ["lane 3", "0 tasks"],
         ["done today", "4"],
         ["next phase", "p3"],
         ["inbox pending", "1"],

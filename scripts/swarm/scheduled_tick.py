@@ -51,9 +51,7 @@ def ensure(scheduler: Scheduler) -> str:
         found = _state(scheduler, entry_id) if entry_id else "unregistered"
         if found in LIVE:
             return entry_id
-        entry = scheduler.cron(owner=OWNER, payload="swarm tick", expression=EXPRESSION)
-        entry.timeout.connect(fire)
-        entry.start()
+        entry = scheduler.cron(owner=OWNER, payload="swarm tick", expression=EXPRESSION, slot=fire, replace=True)
         scheduler.put("swarm-tick", entry.id)
         print(f"recreated the swarm tick cron entry as {entry.id}: entry {entry_id!r} was {found}", file=sys.stderr)
         return entry.id

@@ -12,6 +12,7 @@ from scripts.swarm import naming, runtime
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import authority_context, hosted_probe, ledger, ledger_authority, ledger_link
 from scripts.swarm_ledger.storage_migration import hosted as hosted_migration
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger.test_hive_agent_tokens import hive as _hive
 from tests.swarm_ledger.test_ledger_authority import SLUG
 from tests.swarm_ledger.test_ledger_authority import live as _authority_live
@@ -43,7 +44,7 @@ def answering():
         def log_message(self, *args):
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
+    httpd = JoinedServer(("127.0.0.1", 0), Health)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()
@@ -268,7 +269,7 @@ def test_an_access_login_page_or_an_error_status_is_not_the_hosted_ledger_answer
         def log_message(self, *args):
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Page)
+    httpd = JoinedServer(("127.0.0.1", 0), Page)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     try:
         url = f"http://127.0.0.1:{httpd.server_address[1]}"

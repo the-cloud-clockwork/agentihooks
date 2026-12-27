@@ -1,0 +1,15 @@
+{
+  "id": "quick-low-account-in-seat",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-low-account-in-seat",
+  "behaviour": "A quota handoff leaves a quick swarm agent in its seat. When the account of a quick seat runs low, engineer or master, Claude or Codex, the quota notice tells it to write its Handoff v2 into the seat's handoff file and run agentihooks quick handoff, so its successor starts in the same pane, under the same name, on an account with room; it never names init-agent. The early warning of a quick Codex seat says the same and promises no resumed conversation. A session in no quick seat, a seat of a ledger swarm and the stop notice keep their words, and no quota line moves.",
+  "seam": "hooks.context.quota_policy.render through pretool, hooks.context.quota_policy.early_warning, hooks.context.context_recycle.quick_instructions",
+  "tests": [
+    "tests/quick/test_low_account.py::test_a_quick_seat_on_a_low_account_hands_off_in_its_own_pane_and_name",
+    "tests/quick/test_low_account.py::test_a_session_in_no_quick_seat_still_moves_to_a_new_terminal",
+    "tests/quick/test_low_account.py::test_a_quick_master_that_holds_a_ledger_seat_keeps_the_ledger_handoff",
+    "tests/quick/test_low_account.py::test_a_quick_seat_with_no_account_left_still_gets_the_stop",
+    "tests/quick/test_low_account.py::test_the_early_warning_promises_a_quick_codex_seat_no_resumed_conversation",
+    "tests/quick/test_low_account.py::test_the_fresh_check_fails_once_a_quick_seat_is_sent_away_or_another_session_is_not"
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "id": "mutation-stats-listed-folders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutation-stats-folder-read",
+  "behaviour": "The stored mutation statistics of a test file whose tests were all followed count the names inside each folder a test listed, so a new file collects again only the test files that listed its folder. A changed file still collects every test file that ran it. A test file without whole evidence, one that listed a folder without a name included, counts every file the listing calls in the source text may find.",
+  "seam": "scripts.ci_mutation.stats_cache.collect_cached_stats and scripts.ci_mutation.stats_dependencies.measured_resource_reads",
+  "tests": [
+    "tests/test_ci_mutation_stats_cache.py::test_a_new_file_collects_again_only_the_test_files_that_listed_its_folder",
+    "tests/test_ci_mutation_stats_cache.py::test_a_changed_file_collects_again_every_test_file_that_ran_it",
+    "tests/test_ci_mutation_stats_cache.py::test_a_new_file_at_the_top_collects_again_a_test_file_that_listed_the_root",
+    "tests/test_ci_mutation_stats_cache.py::test_a_test_file_without_whole_evidence_counts_every_folder_its_code_may_list",
+    "tests/test_ci_mutation_read_evidence.py::test_whole_evidence_names_the_listed_folders_and_the_observed_files_never_do",
+    "tests/swarm/test_stats_folder_read_check.py::test_the_registered_check_sees_only_the_lister_collected_again",
+    "tests/swarm/test_stats_folder_read_check.py::test_the_registered_check_fails_once_a_listing_counts_from_its_text"
+  ]
+}

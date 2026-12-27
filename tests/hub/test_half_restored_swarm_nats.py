@@ -125,7 +125,7 @@ def test_a_lost_hive_exits_no_execution_of_a_half_restored_swarm(
     loss.handle(Envelope("start", "execution.started", "sw", "execution", "execution", 1, T0, "hive-a", data))
 
     def watch() -> None:
-        for _ in range(2 * presence.TTL_MS // hive_loss.GAP_MS):
+        for _ in range(2 * presence.HIVE_LOST_MS // hive_loss.GAP_MS):
             clock.return_value += hive_loss.GAP_MS
             loss.poll()
 

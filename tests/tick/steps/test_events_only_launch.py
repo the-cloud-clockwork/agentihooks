@@ -3,8 +3,11 @@ launch back, a tick pass leaves a claimable task to the hub, and a new or unmark
 
 import ast
 import re
+import symtable
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -29,6 +32,7 @@ REFUSAL = ("scripts/swarm/store.py", "SwarmConfig.__post_init__")
 FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 SCOPES = (*FUNCTIONS, ast.ClassDef)
 ENGINE_LEGACY = re.compile(r"\bengine\s*=\s*legacy\b")
+SCAN_WORDS = re.compile("|".join(sorted({"_spawn", "engine", *STEP_TYPES, *RETIRED_ACKS})))
 REFUSED_LEGACY = (
     "class SwarmConfig:\n"
     "    def __post_init__(self):\n"
@@ -44,6 +48,8 @@ PLANTED = (
     (STEP_FILE, "STEPS = (steps.WriteStep('spawn due', PLACEMENT, run),)\n", "step spawn due"),
     (STEP_FILE, "STEPS = (CallStep(name='preempt', site=PLACEMENT),)\n", "step preempt"),
     ("scripts/swarm/store.py", "engine: str = 'legacy'\n", "legacy engine"),
+    ("scripts/swarm/store.py", "engine: str = 'leg' 'acy'\n", "legacy engine"),
+    ("scripts/swarm/store.py", "\uff45ngine: str = 'legacy'\n", "legacy engine"),
     ("scripts/swarm/tick.py", "if config.engine == 'legacy':\n    pass\n", "legacy engine"),
     ("scripts/swarm/store.py", "raw.get('engine', 'legacy')\n", "legacy engine"),
     ("scripts/swarm/cli.py", "HELP = 'engine=legacy|events'\n", "legacy engine"),
@@ -149,10 +155,19 @@ def _findings(rel: str, text: str) -> Iterator[str]:
 
 
 def launch_findings(root: Path) -> list[str]:
-    """Every place in the scripts tree under ``root`` that brings the tick launch back."""
+    """Every place in the scripts tree under ``root`` that brings the tick launch back, and every file that does not
+    compile. Only a file whose text holds a scan word, lookalike letters folded as Python folds them in names, is read
+    into a tree, the costly part; any other gets a syntax check."""
     found: list[str] = []
     for path in sorted((root / "scripts").rglob("*.py")):
-        found += _findings(path.relative_to(root).as_posix(), path.read_text(encoding="utf-8"))
+        rel, text = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
+        try:
+            if SCAN_WORDS.search(unicodedata.normalize("NFKC", text)):
+                found += _findings(rel, text)
+            else:
+                symtable.symtable(text, rel, "exec")
+        except SyntaxError as broken:
+            found.append(f"{rel}: does not compile: {broken}")
     return found
 
 
@@ -196,6 +211,24 @@ def test_the_scan_finds_a_planted_tick_launch(tmp_path: Path, rel: str, source: 
 def test_the_scan_spares_code_that_never_launches_from_the_tick(tmp_path: Path, rel: str, source: str) -> None:
     _plant(tmp_path, rel, source)
     assert launch_findings(tmp_path) == []
+
+
+@pytest.mark.feature("swarm-events-only-launch")
+@pytest.mark.parametrize("source", ["def broken(:\n", "def _spawn(:\n", "NAME = '\0'\n"])
+def test_the_scan_names_a_file_that_does_not_parse(tmp_path: Path, source: str) -> None:
+    _plant(tmp_path, STEP_FILE, source)
+    assert [finding.split(": ", 1)[0] for finding in launch_findings(tmp_path)] == [STEP_FILE]
+
+
+@pytest.mark.feature("swarm-events-only-launch")
+def test_the_scan_builds_a_tree_only_for_a_file_that_holds_a_scan_word(tmp_path: Path) -> None:
+    sources = {"scripts/plain.py": "NAME = 1\n", STEP_FILE: "STEPS = (CallStep('spawn', PLACEMENT, run),)\n"}
+    for rel, source in sources.items():
+        _plant(tmp_path, rel, source)
+    with patch.object(ast, "parse", wraps=ast.parse) as parse:
+        found = launch_findings(tmp_path)
+    assert found == [f"{STEP_FILE}:1: step spawn"]
+    assert [call.args[0] for call in parse.call_args_list] == [sources[STEP_FILE]]
 
 
 @pytest.mark.feature("swarm-events-only-launch")

@@ -7,13 +7,16 @@ Replies addressed to the operator are posted as a comment on the ledger entry hi
 import contextlib
 import functools
 import json
+from collections.abc import Callable
 from typing import Any
 
 from scripts.inbox import links, outbox
-from scripts.inbox.store import Contended, DuplicateItem, InboxError, InboxStore, Item
+from scripts.inbox.seats import master_of
+from scripts.inbox.seen import SeenMarks
+from scripts.inbox.store import CLOSED, DuplicateItem, Gone, InboxError, InboxStore, Item, replied
 from scripts.swarm.ledger_client import LedgerUnreachable
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
-from scripts.swarm_v2 import master_fence
+from scripts.swarm_v2 import master_fence, stand_in
 
 READY = ("idle", "done")
 OPERATOR = "operator"
@@ -23,6 +26,10 @@ MARK = "[swarm delivery]"
 REFUSED = (
     "The ledger page refused to show your message {id} to the operator: {reason}. "
     "Rewrite it in plain words and send it again."
+)
+HANDED = (
+    "The ledger page did not show your message {id} to the operator: {door} acts as front door now "
+    "and answers him. Do not send yours again."
 )
 UNSHOWN = (
     "Your message {id} to the operator has not reached the ledger page: {reason}. "
@@ -151,6 +158,7 @@ def relay_to_page(inbox: Any, slug: str, agents: list[Any], ledger: Any) -> int:
             break
         if not posted:
             continue
+        close_line(inbox, item)
         inbox.close(item.id, OPERATOR, "done", "shown on the ledger page")
         shown += 1
     return shown
@@ -175,8 +183,9 @@ def operator_line(inbox, slug, item):
     return rest.partition(":")[2]
 
 
-def post(inbox, item, write):
+def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> bool:
     """Run the ledger write that shows an inbox item; a refusal closes only that item and tells its sender why."""
+    refused: str | SwarmError
     try:
         refused = "the swarm notice was dropped" if write() is False else ""
     except LedgerUnreachable:
@@ -184,13 +193,24 @@ def post(inbox, item, write):
     except SwarmError as exc:
         refused = exc
     if refused:
-        if not may_cancel(inbox, item, refused):
+        acting = acting_for(inbox, item) if item.ref and item.address == OPERATOR else ""
+        if not may_cancel(inbox, item, refused, acting):
             return False
         closed = inbox.settle(item.id, item.address, "cancel", f"refused by the ledger page: {refused}")
         if closed and item.sender != BY and not moved_on(inbox, item.sender):
-            inbox.send(BY, item.sender, REFUSED.format(id=item.id, reason=refused))
+            if acting:
+                tell_handed(inbox, item, acting)
+            else:
+                inbox.send(BY, item.sender, REFUSED.format(id=item.id, reason=refused))
         return False
     return True
+
+
+def tell_handed(inbox: InboxStore, item: Item, acting: str) -> None:
+    """Tell the sender that the acting seat answers the operator now. The note stays at the sender's own seat: moved to the
+    acting seat with the rest of the front door's mail, it would tell that seat not to answer."""
+    own = InboxStore(inbox.redis, persist=inbox.persist, keep_seat=True)
+    own.send(BY, item.sender, HANDED.format(id=item.id, door=acting), ref=f"{stand_in.NOTE}{item.id}", fyi=True)
 
 
 def unshown(inbox, item, reason):
@@ -212,15 +232,56 @@ def moved_on(inbox, sender):
     return bool(entry.get("retired_at")) and not inbox.seats.seat_of(sender)
 
 
-def may_cancel(inbox, item, refused):
-    """False while the entry item a refused answer closed cannot be reopened yet: the answer waits for the next pass."""
-    if not (item.ref and inbox.entry_of(item.id)):
+def may_cancel(inbox: InboxStore, item: Item, refused: str | SwarmError, acting: str = "") -> bool:
+    """False while the item a refused answer closed cannot be opened again yet: the answer waits for the next pass."""
+    if not (item.ref and (acting or inbox.entry_of(item.id))):
         return True
+    reason = f"reopened: the answer was refused by the ledger page: {refused}"
     try:
-        inbox.reopen(item, BY, f"reopened: the answer was refused by the ledger page: {refused}")
-    except Contended:
+        if acting:
+            hand_over(inbox, item, acting, reason)
+        else:
+            inbox.reopen(item, BY, reason)
+    except InboxError:
         return False
     return True
+
+
+def acting_for(inbox: InboxStore, item: Item) -> str:
+    """The seat that answers the operator in place of the item's sender: the one a stand in record names, or the front
+    door once a former stand in gave the duties back. '' for every other sender. The sender's seat is read as the
+    page's write gate reads it, so one whose seat has a new holder by now counts too."""
+    door, holds = inbox.front_door_of(item.sender)
+    if holds or not door:
+        return ""
+    if door != master_of(door):
+        return door
+    held = inbox.seats.known_seat(inbox.names.resolve(item.sender))
+    return door if held != door and stand_in.acted(inbox.redis, door.partition("@")[2], held) else ""
+
+
+def hand_over(inbox: InboxStore, answer: Item, acting: str, reason: str) -> None:
+    """Open the operator's line that a refused answer closed and move it to the acting seat, whichever hive's inbox
+    holds it; a line that seat already has, or that closed otherwise, stays as it is."""
+    worlds = inbox.worlds()
+    held = next((world for world in worlds if world.redis.exists(world.key("item", answer.ref))), None)
+    if held is None:
+        return
+    held.reopen(answer, BY, reason)
+    line = held.get(answer.ref)
+    if line.sender != OPERATOR or line.state in CLOSED or line.address == acting:
+        return
+    inbox.settle_everywhere(outbox.stable_id(line.ref, acting), acting, "done", "the line itself came to this seat")
+    SeenMarks(inbox.redis).forget(inbox.seats.occupant(acting).occupant, line.ref, [world.world for world in worlds])
+    held.redirect(line.id, BY, acting, reason)
+
+
+def close_line(inbox: InboxStore, answer: Item) -> None:
+    """Close the operator's line the page now shows this answer to, which a handover that stopped halfway left open."""
+    for world in inbox.worlds() if answer.ref else ():
+        with contextlib.suppress(Gone):
+            if world.get(answer.ref).sender == OPERATOR:
+                world.settle(answer.ref, OPERATOR, "done", replied(answer.id))
 
 
 def migrate_outbox(store, slug, inbox):

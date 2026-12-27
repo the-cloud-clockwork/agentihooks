@@ -1,0 +1,8 @@
+{
+  "id": "agent-record-follows-process",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3263",
+  "behaviour": "A registered fresh session check plays an isolated reopened agent and its reap order, failing when its record keeps the first process or when reap reports done without ending the current process.",
+  "seam": "fresh_proof._observe of agent-record-follows-process exercising dead_resume.reopen, LocalHerdrRuntime.admit and Consumer.reap_execution",
+  "tests": ["tests/swarm/test_agent_record_follows_process.py::test_registered_check_observes_reopening_and_truthful_reap"]
+}

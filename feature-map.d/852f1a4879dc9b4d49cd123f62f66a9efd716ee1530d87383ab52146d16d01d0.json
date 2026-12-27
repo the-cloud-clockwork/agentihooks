@@ -1,0 +1,18 @@
+{
+  "id": "lab-manifest-place-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-keeps-found-record",
+  "behaviour": "The CI lab keeps the place of the stored dependency manifest a mutation preparation found, by the base commit it searched from, for five minutes: a later preparation of that base, or of a later base on its chain, reads the manifest there and searches neither the store nor GitHub. A nearer manifest the scheduler stores is read at once, one only GitHub holds once the five minutes ended. The place a refused or unanswered search falls back to is not kept, and notes written since are read each time.",
+  "seam": "scripts.ci_lab.scheduler.StoredManifests.packed over a counting search, a settable clock and a local object store; scripts.ci_lab.scheduler.MirrorExpander.expand with builds beside the pass for two heads of one base",
+  "tests": [
+    "tests/ci_lab/test_manifest_places.py::test_two_preparations_of_one_base_search_the_record_once_and_prepare_the_units_of_a_fresh_search",
+    "tests/ci_lab/test_manifest_places.py::test_a_later_base_shares_the_place_found_for_the_base_before_it_and_an_earlier_one_searches",
+    "tests/ci_lab/test_manifest_places.py::test_the_place_of_one_repository_never_answers_another",
+    "tests/ci_lab/test_manifest_places.py::test_a_newer_record_only_github_holds_is_taken_once_the_window_ends",
+    "tests/ci_lab/test_manifest_places.py::test_a_newer_record_the_pass_stores_is_taken_at_once",
+    "tests/ci_lab/test_manifest_places.py::test_a_record_a_preparation_finds_is_read_from_the_store_by_the_next_one",
+    "tests/ci_lab/test_manifest_places.py::test_the_place_a_failed_search_falls_back_to_is_not_kept",
+    "tests/ci_lab/test_manifest_places.py::test_a_note_written_after_the_search_reaches_the_next_preparation",
+    "tests/ci_lab/test_manifest_places.py::test_a_newer_record_the_pass_stores_while_a_preparation_searches_is_taken_by_the_next_one"
+  ]
+}

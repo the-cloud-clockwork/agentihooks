@@ -201,6 +201,7 @@ def test_done_on_a_marked_direct_landing_leaves_the_check_to_the_ledger_and_hand
     store, rows, _ = seated
     rows.rows["t1"][fresh_proof.FIELD] = CHECK
     judge(store, rows, monkeypatch)
+    monkeypatch.setattr(fresh_proof, "_read", lambda path: {"files": [{"filename": "scripts/product.py"}]})
 
     def require_landed(*args: Any) -> str:
         pytest.fail("a hive worker may not write the pending record")

@@ -669,6 +669,24 @@ def test_an_unknown_remote_runtime_still_marks_an_agent_outside_the_pending_admi
     ]
 
 
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+@pytest.mark.parametrize("bound", [{"harness": "codex"}, {"transport": "app_server"}, {"harness": "claude"}])
+@pytest.mark.parametrize(("past_ms", "suspect"), [(0, False), (1, True)])
+def test_a_bound_agent_with_no_launch_time_stays_starting_until_its_start_limit(
+    bound: dict[str, Any], past_ms: int, suspect: bool
+) -> None:
+    calls = Calls()
+    store = SimpleNamespace(refresh=calls.fn("refresh"), put_agent=calls.fn("put_agent"))
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    admitted_at = NOW - tick.STARTUP_GRACE_MS - past_ms
+    agent = _agent(state="starting", hive="hive-a", started_at=admitted_at, **bound)
+
+    actions = agents._watch_remote("sw", store, "ledger", runtime, {}, agent, NOW)
+
+    assert actions == ([f"suspect {agent.name}: its runtime did not answer"] if suspect else [])
+    assert calls.names() == ["refresh", *(["put_agent"] if suspect else [])]
+
+
 def _freeing(monkeypatch: pytest.MonkeyPatch, calls: Calls, retired: bool) -> tuple[Any, Any]:
     """Patch the seams freeing an agent reads and return its store and runtime."""
     monkeypatch.setattr(tick, "reaper", SimpleNamespace(scratch_homes=lambda slug, task: (slug, task, "homes")))

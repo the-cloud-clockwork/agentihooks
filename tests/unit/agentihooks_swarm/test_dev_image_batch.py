@@ -143,44 +143,139 @@ def test_a_hive_batch_takes_the_newest_green_commit_with_its_own_hive_image(monk
     assert images.newest_hive("o/r", history, images.HiveBatch(NEW, ONE, NOW)) is None
 
 
+class _LabRegistry:
+    """The two image repositories the CI lab follows, with the notes of their lab tags, and the git reads of a move."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, history: list[str], workers: list[str]) -> None:
+        self.history = history
+        self.built = {images.SWARM: set(history), images.LAB: set(workers)}
+        self.red: set[str] = set()
+        self.repairs: list[str] = []
+        self.changed: set[tuple[str, str]] = set()
+        self.notes: dict[str, dict[str, str]] = {}
+        self.moved: list[tuple[str, str]] = []
+        monkeypatch.setattr(images, "tags", self.tags)
+        monkeypatch.setattr(images, "graded", lambda repository, commit: commit not in self.red)
+        monkeypatch.setattr(images, "_ask", lambda name, path: ({"annotations": self.notes[name]}, {}))
+        monkeypatch.setattr(images, "_history", lambda: self.history)
+        monkeypatch.setattr(images, "_run", self.run)
+
+    def tags(self, name: str) -> set[str]:
+        return {f"dev-{commit[:7]}" for commit in self.built[name]} | ({"lab"} if name in self.notes else set())
+
+    def run(self, *command: str) -> str:
+        if command[:2] == ("git", "log"):
+            assert "--grep=^Lab-Repair: now$" in command
+            return "\n".join(self.repairs)
+        if command[:2] == ("git", "diff"):
+            pair = next(part for part in command if ".." in part).split("..")
+            return "scripts/ci_lab/x.py\n" if tuple(pair) in self.changed else ""
+        assert command[:4] == ("docker", "buildx", "imagetools", "create")
+        written = dict(part.removeprefix("index:").split("=", 1) for part in command if part.startswith("index:"))
+        name = command[-1].split(":")[0].rsplit("/", 1)[1]
+        assert command[-3:-1] == ("--tag", f"ghcr.io/the-cloud-clockwork/{name}:lab")
+        self.notes[name] = written
+        self.moved.append((name, command[-1].rsplit(":dev-", 1)[1]))
+        return ""
+
+    def at(self, commit: str, worker: str, age: timedelta) -> None:
+        self.notes[images.LAB] = {"agentihooks/commit": worker}
+        self.notes[images.SWARM] = {"agentihooks/commit": commit, "agentihooks/moved-at": (NOW - age).isoformat()}
+
+
 @pytest.mark.feature("lab-image-tag-thirty-minutes")
-def test_the_lab_takes_the_newest_image_a_green_commit_covers(monkeypatch: pytest.MonkeyPatch) -> None:
-    red, green = "c" * 40, "d" * 40
-    monkeypatch.setattr(images, "tags", {images.LAB: {f"dev-{commit[:7]}" for commit in (red, NEW, OLD)}}.__getitem__)
-    monkeypatch.setattr(images, "graded", lambda repository, commit: commit == green)
-    history = [red, green, NEW, OLD]
-    assert images.newest_lab("o/r", history, None) == NEW
-    assert images.newest_lab("o/r", history, images.LabMove(OLD, NOW)) == NEW
-    assert images.newest_lab("o/r", history, images.LabMove(NEW, NOW)) is None
-    assert images.newest_lab("o/r", [red, OLD], None) is None
+def test_the_lab_takes_a_green_commit_whose_worker_image_holds_its_lab_code(monkeypatch: pytest.MonkeyPatch) -> None:
+    red, unbuilt, green, worker = "c" * 40, "d" * 40, "e" * 40, "f" * 40
+    lab = _LabRegistry(monkeypatch, [red, unbuilt, green, worker, OLD], [red, worker, OLD])
+    lab.red = {red}
+    lab.changed = {(worker, unbuilt)}
+    assert images.newest_lab("o/r", lab.history, None) == (green, worker)
+    assert images.newest_lab("o/r", lab.history, images.LabMove(OLD, NOW)) == (green, worker)
+    assert images.newest_lab("o/r", lab.history, images.LabMove(green, NOW)) is None
+    lab.built[images.SWARM].discard(green)
+    assert images.newest_lab("o/r", lab.history, None) == (worker, worker)
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_the_lab_takes_no_commit_when_none_of_the_history_is_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    lab = _LabRegistry(monkeypatch, [NEW, OLD], [NEW, OLD])
+    lab.red = {NEW, OLD}
+    assert images.newest_lab("o/r", lab.history, None) is None
 
 
 @pytest.mark.feature("lab-image-tag-thirty-minutes")
 @pytest.mark.parametrize(
     ("age", "moved"),
-    [(timedelta(minutes=29), False), (images.WINDOW, True), (None, True)],
+    [(timedelta(hours=2, minutes=59), False), (timedelta(hours=3), True), (None, True)],
     ids=["held", "open", "first"],
 )
-def test_the_lab_tag_moves_at_most_every_thirty_minutes_and_records_its_move(
+def test_the_scheduler_and_worker_tags_move_together_at_most_every_three_hours(
     monkeypatch: pytest.MonkeyPatch, age: timedelta | None, moved: bool
 ) -> None:
-    asked: list[tuple[str, ...]] = []
-    notes = None if age is None else {"agentihooks/commit": OLD, "agentihooks/moved-at": (NOW - age).isoformat()}
-    monkeypatch.setattr(images, "tags", lambda name: {"lab", f"dev-{NEW[:7]}", f"dev-{OLD[:7]}"})
-    monkeypatch.setattr(images, "_ask", lambda name, path: ({"annotations": notes}, {}))
-    monkeypatch.setattr(images, "graded", lambda repository, commit: True)
-    monkeypatch.setattr(images, "_history", lambda: [NEW, OLD])
-    monkeypatch.setattr(images, "_run", lambda *command: asked.append(command) or "")
-    images.move_lab("o/r", NOW)
-    assert bool(asked) is moved
+    lab = _LabRegistry(monkeypatch, [NEW, OLD], [NEW, OLD])
+    if age is not None:
+        lab.at(OLD, OLD, age)
+    outcome = images.move_lab("o/r", NOW)
+    assert lab.moved == ([(images.LAB, NEW[:7]), (images.SWARM, NEW[:7])] if moved else [])
+    assert outcome.due == (None if moved or age is None else NOW - age + timedelta(hours=3))
     if moved:
-        [command] = asked
-        image = "ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker"
-        assert command[:4] == ("docker", "buildx", "imagetools", "create")
-        assert command[-3:] == ("--tag", f"{image}:lab", f"{image}:dev-{NEW[:7]}")
-        written = dict(part.removeprefix("index:").split("=", 1) for part in command if part.startswith("index:"))
-        monkeypatch.setattr(images, "_ask", lambda name, path: ({"annotations": written}, {}))
         assert images.last_lab_move() == images.LabMove(NEW, NOW)
+        assert images.move_lab("o/r", NOW + timedelta(days=1)).due is None
+        assert len(lab.moved) == 2
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_a_worker_image_that_did_not_change_keeps_its_tag(monkeypatch: pytest.MonkeyPatch) -> None:
+    lab = _LabRegistry(monkeypatch, [NEW, OLD], [OLD])
+    lab.at(OLD, OLD, timedelta(days=1))
+    images.move_lab("o/r", NOW)
+    assert lab.moved == [(images.SWARM, NEW[:7])]
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_a_move_cut_between_the_two_tags_is_finished_by_the_next_round(monkeypatch: pytest.MonkeyPatch) -> None:
+    lab = _LabRegistry(monkeypatch, [NEW, OLD], [NEW, OLD])
+    lab.at(OLD, OLD, timedelta(days=1))
+    lab.notes[images.LAB] = {"agentihooks/commit": NEW}
+    images.move_lab("o/r", NOW)
+    assert lab.moved == [(images.SWARM, NEW[:7])]
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_a_repair_line_moves_the_lab_at_once_and_only_to_images_that_hold_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    other = "c" * 40
+    lab = _LabRegistry(monkeypatch, [NEW, other, OLD], [other, OLD])
+    lab.at(OLD, OLD, timedelta(minutes=5))
+    lab.repairs = [NEW]
+    lab.changed = {(other, NEW)}
+    waiting = images.move_lab("o/r", NOW)
+    assert (lab.moved, waiting.due) == ([], NOW + images.PAUSE)
+    lab.built[images.LAB].add(NEW)
+    images.move_lab("o/r", NOW)
+    assert lab.moved == [(images.LAB, NEW[:7]), (images.SWARM, NEW[:7])]
+    lab.history = ["d" * 40, *lab.history]
+    lab.built[images.SWARM].add("d" * 40)
+    assert images.move_lab("o/r", NOW + timedelta(minutes=5)).due == NOW + timedelta(hours=3)
+    assert len(lab.moved) == 2
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+@pytest.mark.parametrize(("older_pair", "due"), [(False, None), (True, NOW + timedelta(hours=2, minutes=55))])
+def test_a_red_repair_neither_moves_the_lab_nor_keeps_the_publisher_waiting(
+    monkeypatch: pytest.MonkeyPatch, older_pair: bool, due: datetime | None
+) -> None:
+    history = [NEW, "c" * 40, OLD] if older_pair else [NEW, OLD]
+    lab = _LabRegistry(monkeypatch, history, history)
+    lab.at(OLD, OLD, timedelta(minutes=5))
+    lab.repairs, lab.red = [NEW], {NEW}
+    assert images.move_lab("o/r", NOW).due == due
+    assert lab.moved == []
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_the_lab_inputs_are_the_paths_that_build_a_worker_image() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci-lab-image.yml").read_text())
+    assert list(images.LAB_INPUTS) == workflow[True]["push"]["paths"]
 
 
 @pytest.mark.feature("hives-follow-one-dev-chart")
@@ -227,6 +322,7 @@ class _QuietDev:
         monkeypatch.setattr(images, "last_batch", lambda: self.batch)
         monkeypatch.setattr(images, "last_hive_batch", lambda: self.hive)
         monkeypatch.setattr(images, "_push", self.push)
+        monkeypatch.setattr(images, "move_lab", lambda repository, now: images.Outcome("Lab kept"))
 
     def runs(self, repository: str) -> list[dict[str, object]]:
         status = "completed" if self.time >= self.built else "in_progress"
@@ -273,6 +369,23 @@ def test_the_follow_waits_for_images_being_built_and_publishes_only_a_green_comm
     assert [name for name, _ in dev.pushed] == (["services", "hives"] if green else [])
     if green:
         assert dev.built <= dev.pushed[0][1] <= dev.built + timedelta(minutes=5)
+
+
+@pytest.mark.feature("dev-chart-published-on-quiet-dev")
+def test_the_follow_moves_a_held_lab_when_its_waiting_time_ends(monkeypatch: pytest.MonkeyPatch) -> None:
+    dev = _QuietDev(monkeypatch, timedelta(), green=True, newer=False)
+    due = NOW + timedelta(hours=4)
+    moved: list[datetime] = []
+
+    def move(repository: str, now: datetime) -> images.Outcome:
+        if now < due:
+            return images.Outcome("Lab kept", due)
+        moved.append(now)
+        return images.Outcome("Lab moved")
+
+    monkeypatch.setattr(images, "move_lab", move)
+    dev.follow()
+    assert moved == [due]
 
 
 @pytest.mark.feature("dev-chart-published-on-quiet-dev")

@@ -40,8 +40,8 @@ class Counted:
     bus: Any
     records: Any
 
-    def __init__(self, port: int) -> None:
-        self.port, self.came = port, 0
+    def __init__(self, port: int, first_late_s: float = 0.0) -> None:
+        self.port, self.came, self.first_late_s = port, 0, first_late_s
         self.door = socket.create_server(("127.0.0.1", 0))
         self.url = f"nats://127.0.0.1:{self.door.getsockname()[1]}"
         threading.Thread(target=self._let_in, daemon=True).start()
@@ -54,11 +54,13 @@ class Counted:
                 return
             self.came += 1
             far = socket.create_connection(("127.0.0.1", self.port))
-            for one, other in ((near, far), (far, near)):
-                threading.Thread(target=self._carry, args=(one, other), daemon=True).start()
+            late_s = self.first_late_s if self.came == 1 else 0.0
+            for one, other, wait_s in ((near, far, late_s), (far, near, 0.0)):
+                threading.Thread(target=self._carry, args=(one, other, wait_s), daemon=True).start()
 
     @staticmethod
-    def _carry(one: socket.socket, other: socket.socket) -> None:
+    def _carry(one: socket.socket, other: socket.socket, wait_s: float) -> None:
+        time.sleep(wait_s)
         try:
             while data := one.recv(65536):
                 other.sendall(data)
@@ -118,6 +120,13 @@ def run_hook(url: str, home: Path, event: str, **environ: str) -> float:
     )
     assert done.returncode == 0, done.stderr[-2000:]
     return time.monotonic() - begun
+
+
+def next_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Go on as the next hook process of the same host: what the last one kept in memory is gone, its files are not."""
+    monkeypatch.setattr(hook_records, "_unanswered", set())
+    monkeypatch.setattr(hook_redis, "_clients", {})
+    hook_records._opened.cache_clear()
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -184,11 +193,12 @@ def test_a_real_hook_goes_on_without_a_package_nats_needs(
 
 @pytest.mark.feature("hooks-follow-the-records")
 def test_a_real_hook_goes_on_beside_a_silent_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / ".agentihooks"))
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
-        assert run_hook(url, tmp_path, "PreToolUse") < 15
-    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / ".agentihooks"))
-    assert hook_records._recently(url)
+        for held in (False, True):
+            assert run_hook(url, tmp_path, "PreToolUse") < 15
+            assert hook_records._recently(url) is held
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -215,26 +225,56 @@ def test_every_way_to_the_store_shares_the_one_connection_of_a_hook(
 
 @pytest.fixture
 def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[str]:
-    """A server with TLS that greets only once the handshake is done, or a stock one that greets first."""
+    """A server with TLS that greets only once the handshake is done, one that waits 0.3 s for it as the message servers
+    do, or a stock one that greets first."""
     cert, key, config = (tmp_path / name for name in ("cert.pem", "key.pem", "tls.conf"))
     name = ("-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost")
     made = ("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", *name)
     subprocess.run([*made, "-keyout", key, "-out", cert], check=True, capture_output=True)
-    first = "" if request.param == "greets first" else ", handshake_first: true"
-    config.write_text(
-        f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\njetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
-        f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
-    )
-    monkeypatch.setenv("SSL_CERT_FILE", str(cert))
-    server = nats_server.binary()
-    with (tmp_path / "tls.log").open("w") as log:
-        process = subprocess.Popen([server, "-c", str(config)], stdout=log, stderr=log)
-    try:
-        found = nats_server._wait_url(tmp_path / f"{Path(server).name}_{process.pid}.ports", process)
-        yield f"tls://localhost:{found.rpartition(':')[2]}"
-    finally:
-        process.terminate()
-        process.wait(10)
+    held = {"handshake first": ", handshake_first: true", "greets late": ', handshake_first: "300ms"'}
+    first = held.get(request.param, "")
+    if not first:
+        monkeypatch.setattr(tls_first, "HELD_S", 30.0)
+    with nats_server.storage(tmp_path / "js") as store:
+        config.write_text(
+            f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\n'
+            f'jetstream: {{store_dir: "{store}", max_file_store: {nats_server.STORE_LIMIT}}}\n'
+            f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
+        )
+        monkeypatch.setenv("SSL_CERT_FILE", str(cert))
+        server = nats_server.binary()
+        with (tmp_path / "tls.log").open("w") as log:
+            process = subprocess.Popen([server, "-c", str(config)], stdout=log, stderr=log)
+        try:
+            found = nats_server._wait_url(tmp_path / f"{Path(server).name}_{process.pid}.ports", process)
+            yield f"tls://localhost:{found.rpartition(':')[2]}"
+        finally:
+            process.terminate()
+            process.wait(10)
+
+
+@pytest.fixture(params=("memory", "disk"))
+def storage_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Path:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    monkeypatch.setattr(nats_server, "MEMORY", memory)
+    monkeypatch.setattr(nats_server, "MEMORY_ROOM", 0 if request.param == "memory" else 1 << 60)
+    return memory if request.param == "memory" else tmp_path
+
+
+@pytest.mark.feature("ci-nats-test-stores")
+@pytest.mark.usefixtures("storage_root")
+@pytest.mark.parametrize("tls_url", ["handshake first"], indirect=True)
+def test_tls_server_uses_available_memory_and_keeps_the_disk_fallback(
+    storage_root: Path, tls_url: str, tmp_path: Path
+) -> None:
+    assert tls_url.startswith("tls://localhost:")
+    config = (tmp_path / "tls.conf").read_text()
+    store = config.split('store_dir: "', 1)[1].split('"', 1)[0]
+    assert Path(store).is_relative_to(storage_root)
+    if storage_root == tmp_path:
+        assert Path(store) == tmp_path / "js"
+    assert f"max_file_store: {nats_server.STORE_LIMIT}" in config
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -322,23 +362,86 @@ def test_the_claim_check_starts_tls_at_once_and_goes_the_usual_way_where_the_ser
     assert tried == ([True, False, False] if stock else [True, True])
 
 
+@pytest.mark.feature("late-client-keeps-fast-opening")
+@pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
+def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    config = BusConfig(backend="nats", url=late.url.replace("nats://127.0.0.1", "tls://localhost"), provision=False)
+    tried: list[bool] = []
+
+    def noted(config: BusConfig) -> Any:
+        tried.append(config.tls_first)
+        return nats.open_bus(config)
+
+    for _ in range(2):
+        tls_first.opened(config, noted).close()
+    assert tried[:3] == [True, False, True]
+
+
+@pytest.mark.feature("one-silent-hook-holds-no-host")
+@pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
+def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import BUCKET, GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+    from scripts.storage.errors import StoreError
+
+    bus = nats.open_bus(BusConfig(backend="nats", url=tls_url, tls_first=True))
+    records = Answering(bus, BUCKET)
+    records.provision()
+    records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+    StoreClient(lambda: records).set("probe", "seen")
+    late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    url = late.url.replace("nats://127.0.0.1", "tls://localhost")
+    for name, value in settings(url, tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(hook_redis, "client", hook_client)
+    opened, tried = nats.open_bus, list[bool]()
+    monkeypatch.setattr(nats, "open_bus", lambda config: tried.append(config.tls_first) or opened(config))
+    next_hook(monkeypatch)
+    with pytest.raises(StoreError, match="nats is unreachable"):
+        hook_redis.client()
+    assert tried == [True, False]
+    next_hook(monkeypatch)
+    monkeypatch.setattr(hook_records, "CONNECT_S", 5.0)
+    assert hook_redis.client().get("probe") == "seen"
+    assert tried == [True, False, True]
+    hook_records._opened.cache_clear()
+    bus.close()
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.storage.errors import StoreError
 
+    skipped = "did not answer a hook less than 15 s ago"
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
         for name, value in settings(url, tmp_path).items():
             monkeypatch.setenv(name, value)
-        hook_records._opened.cache_clear()
-        with pytest.raises(StoreError, match="nats is unreachable|nats did not answer"):
+        for held in (False, True):
+            next_hook(monkeypatch)
+            with pytest.raises(StoreError, match="nats is unreachable|nats did not answer: "):
+                hook_records.follow().ping()
+            begun = time.monotonic()
+            with pytest.raises(StoreError, match=skipped):
+                hook_records.follow().ping()
+            assert time.monotonic() - begun < 0.1
+            assert hook_records._recently(url) is held
+        next_hook(monkeypatch)
+        with pytest.raises(StoreError, match=skipped):
             hook_records.follow().ping()
-        begun = time.monotonic()
-        with pytest.raises(StoreError, match="did not answer a hook less than 15 s ago"):
-            hook_records.follow().ping()
-        assert time.monotonic() - begun < 0.1
         mark = tls_first.mark(url)
         os.utime(mark, (time.time() - 16, time.time() - 16))
         assert not hook_records._recently(url)
@@ -373,7 +476,8 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
     monkeypatch.setattr(hook_records, "ANSWER_S", 0.01)
     monkeypatch.setattr(hook_records.Answering, "_last_all", never)
     brief = hook_records.Brief(Stuck(), "nats://stuck:4222", "a login")
-    for key, silent in (("a large item", False), (GATE, True)):
+    for key, silent in (("a large item", False), ("a large item", False), (GATE, False), (GATE, True)):
+        next_hook(monkeypatch)
         with pytest.raises(StoreError):
             brief.get(key)
         assert hook_records._recently("nats://stuck:4222") is silent

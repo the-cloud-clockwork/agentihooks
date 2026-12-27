@@ -1,0 +1,27 @@
+{
+  "id": "agentihooks-image-cleanup-keeps-images-in-use",
+  "origin": "inventory",
+  "behaviour": "The image cleanup deletes a version only when it has no tag, is older than 14 days, is no part of a kept image, is written nowhere in this repository and was not run by the cluster. It deletes nothing when the lists of images the cluster ran do not cover 15 days. An image goes before its parts, a part stays while its image stays, and an image stays, with any image above it and all their parts, while the cluster runs one of its parts. The weekly run and a run by hand only list unless deletion is asked for.",
+  "seam": "scripts.ci_image_cleanup.main against a made up registry, and .github/workflows/image-cleanup.yml",
+  "tests": [
+    "tests/test_ci_image_cleanup.py::test_an_untagged_part_of_a_tagged_image_is_kept",
+    "tests/test_ci_image_cleanup.py::test_every_tagged_version_stays",
+    "tests/test_ci_image_cleanup.py::test_an_image_younger_than_fourteen_days_keeps_its_older_parts",
+    "tests/test_ci_image_cleanup.py::test_an_image_the_cluster_ran_is_kept_with_its_parts",
+    "tests/test_ci_image_cleanup.py::test_an_image_stays_while_the_cluster_runs_one_of_its_parts",
+    "tests/test_ci_image_cleanup.py::test_a_digest_written_in_the_repository_is_kept",
+    "tests/test_ci_image_cleanup.py::test_nothing_is_deleted_unless_the_lists_cover_fifteen_days",
+    "tests/test_ci_image_cleanup.py::test_lists_that_follow_each_other_cover_the_days_together",
+    "tests/test_ci_image_cleanup.py::test_a_listing_names_the_versions_and_deletes_nothing",
+    "tests/test_ci_image_cleanup.py::test_versions_on_every_page_are_read",
+    "tests/test_ci_image_cleanup.py::test_an_image_goes_before_its_parts_and_the_budget_holds",
+    "tests/test_ci_image_cleanup.py::test_an_image_tagged_since_the_list_keeps_its_parts",
+    "tests/test_ci_image_cleanup.py::test_a_refused_delete_fails_the_run_and_keeps_the_parts",
+    "tests/test_ci_image_cleanup.py::test_a_manifest_that_cannot_be_read_stops_its_package",
+    "tests/test_ci_image_cleanup.py::test_a_tag_the_listing_missed_stops_its_package",
+    "tests/test_ci_image_cleanup.py::test_the_app_only_reads_and_the_workflow_token_only_deletes",
+    "tests/test_ci_image_cleanup.py::test_a_listing_shorter_than_the_package_stops_it",
+    "tests/test_ci_image_cleanup.py::test_a_read_waits_as_long_as_github_asks",
+    "tests/test_ci_image_cleanup.py::test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand"
+  ]
+}

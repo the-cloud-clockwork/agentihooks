@@ -30,6 +30,7 @@
     "tests/swarm/test_fresh_proof.py::test_only_a_fix_needs_a_receipt_and_it_must_name_a_registered_check",
     "tests/swarm/test_fresh_proof.py::test_closing_a_fix_without_a_receipt_registers_it_pending",
     "tests/swarm/test_fresh_proof.py::test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live",
+    "tests/swarm/test_fresh_proof.py::test_a_checkout_without_a_remote_names_no_runtime",
     "tests/swarm/test_fresh_proof.py::test_a_session_started_before_or_when_the_release_went_live_writes_no_receipt",
     "tests/swarm/test_fresh_proof.py::test_a_resumed_or_compacted_session_writes_no_receipt",
     "tests/swarm/test_fresh_proof.py::test_a_fresh_session_on_a_release_holding_the_fix_writes_a_passing_receipt",

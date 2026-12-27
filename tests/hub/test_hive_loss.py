@@ -155,10 +155,10 @@ def test_a_killed_hive_reopens_its_running_task_for_another_claim_at_the_presenc
 
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    advance(rig, T0 + presence.TTL_MS - 1)
+    advance(rig, T0 + presence.HIVE_LOST_MS - 1)
     assert rig.row["state"] == "claimed"
     assert rig.returned == []
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     assert rig.row == {**rig.row, "state": "open", "claimed_by": ""}
     assert len(rig.returned) == 1
     assert rig.store.agents("rig") == []
@@ -176,7 +176,7 @@ def test_a_swarm_on_events_still_exits_the_executions_of_a_lost_hive(rig):
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
     rig.loss._emit = Mock()
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     assert [call.args[1].key for call in rig.loss._emit.call_args_list] == ["execution-a"]
     assert rig.loss._emit.call_args.args[1].data["reason"] == "hive-lost"
 
@@ -194,7 +194,7 @@ def test_a_hub_built_without_a_store_connects_once_it_watches_a_start(rig, monke
     connect.assert_not_called()
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    while rig.clock() < T0 + presence.TTL_MS:
+    while rig.clock() < T0 + presence.HIVE_LOST_MS:
         rig.clock.return_value = rig.clock() + 5_000
         loss.poll()
     connect.assert_called_once_with()
@@ -210,7 +210,7 @@ def test_a_swarm_missing_from_the_store_index_is_never_judged(rig):
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
     rig.loss._emit = Mock()
-    drive(rig, T0 + 2 * presence.TTL_MS)
+    drive(rig, T0 + 2 * presence.HIVE_LOST_MS)
     rig.loss._emit.assert_not_called()
 
 
@@ -224,10 +224,10 @@ def test_a_failed_store_read_keeps_the_last_events_swarms_and_says_so(rig, monke
     rig.hub.run_once()
     monkeypatch.setattr(hive_loss, "event_slugs", Mock(side_effect=errors.StoreGone("down")))
     rig.loss._emit = Mock()
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     assert [call.args[1].key for call in rig.loss._emit.call_args_list] == ["execution-a"]
     failure = "hub: hive loss kept its last events swarms; the store read failed (down)"
-    assert capsys.readouterr().err.splitlines() == [failure] * 9 + [
+    assert capsys.readouterr().err.splitlines() == [failure] * 30 + [
         "hub: hive hive-a of swarm rig lost; exited execution execution-a of task task"
     ]
 
@@ -242,7 +242,7 @@ def test_a_failed_first_store_read_judges_no_swarm(rig, monkeypatch):
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
     rig.loss._emit = Mock()
-    drive(rig, T0 + 2 * presence.TTL_MS)
+    drive(rig, T0 + 2 * presence.HIVE_LOST_MS)
     rig.loss._emit.assert_not_called()
 
 
@@ -264,13 +264,13 @@ def test_the_exit_is_the_one_exit_of_that_start_and_names_the_lost_hive(rig):
     rig.loss._emit = published
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    advance(rig, T0 + presence.TTL_MS + 10_000)
+    advance(rig, T0 + presence.HIVE_LOST_MS + 10_000)
     exited = published.call_args.args[1]
     assert published.call_count == 1
     assert (exited.id, exited.type, exited.time, exited.cause) == (
         f"exited:{exited.cause}",
         "execution.exited",
-        T0 + presence.TTL_MS,
+        T0 + presence.HIVE_LOST_MS,
         exited.cause,
     )
     assert exited.cause.startswith("started:")
@@ -284,7 +284,7 @@ def test_the_hub_logs_the_lost_hive_with_the_execution_it_exits(rig, capsys):
 
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    advance(rig, T0 + presence.TTL_MS + 10_000)
+    advance(rig, T0 + presence.HIVE_LOST_MS + 10_000)
     assert capsys.readouterr().err.splitlines() == [
         "hub: hive hive-a of swarm rig lost; exited execution execution-a of task task"
     ]
@@ -302,7 +302,7 @@ def test_the_hub_logs_every_execution_of_the_lost_hive_on_one_line(rig, capsys):
         Envelope("started:b", "execution.started", "rig", "execution", "execution-b", 1, T0, "hive-a", data)
     )
     rig.loss._emit = Mock()
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     assert capsys.readouterr().err.splitlines() == [
         "hub: hive hive-a of swarm rig lost; exited execution execution-a of task task, execution execution-b of task task-b"
     ]
@@ -388,6 +388,29 @@ def test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss(
     assert ("lost" in capsys.readouterr().err) is ("hive-lost" in ends.values())
 
 
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize("gap_s", [50, 108])
+def test_a_new_pod_as_late_as_a_measured_roll_still_replaces_the_old_one(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gap_s: int
+) -> None:
+    from scripts.hive import registry
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    two_pods(rig, monkeypatch)
+    monkeypatch.setattr(registry, "wall_ms", lambda: rig.clock())
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": T0, registry.WANTED: 1})
+    for pod in ("pod-0", "pod-1"):
+        registry.join(rig.store.redis, "hive-a", pod, T0)
+
+    drive(rig, T0 + gap_s * 1000)
+    assert ended(rig) == []
+    drive(rig, T0 + gap_s * 1000 + 60_000, beating=("hive-a",))
+
+    exits = [call.args[1] for call in rig.loss._emit.call_args_list]
+    assert {event.key: event.data.get("reason") for event in exits} == {"execution-a": None}
+    assert "lost" not in capsys.readouterr().err
+
+
 @pytest.mark.feature("hive-pod-identity")
 def test_a_pod_that_beats_again_within_one_beat_of_its_lapse_keeps_its_executions(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -428,9 +451,10 @@ def test_a_hive_whose_pods_all_went_quiet_is_lost_at_the_presence_timeout_with_o
     from scripts.hive import presence
 
     two_pods(rig, monkeypatch)
-    drive(rig, T0 + presence.TTL_MS - 1)
+    presence.beat(rig.bus, "hive-a", T0)
+    drive(rig, T0 + 149_999)
     assert ended(rig) == []
-    drive(rig, T0 + presence.TTL_MS)
+    drive(rig, T0 + 150_000)
 
     assert ended(rig) == ["execution-a", "execution-b"]
     assert capsys.readouterr().err.splitlines() == [
@@ -461,7 +485,7 @@ def test_a_start_that_already_exited_is_dropped_without_an_exit(rig, capsys):
     entry = claims.get(key)
     claims.update(key, json.dumps({**json.loads(entry.value), "state": "exited"}).encode(), entry.revision)
     rig.loss._emit = Mock()
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     rig.loss._emit.assert_not_called()
     assert json.loads(rig.bus.state(hive_loss.BUCKET).get(hive_loss.INDEX).value) == {}
     assert capsys.readouterr().err == ""
@@ -497,10 +521,10 @@ def test_polls_one_beat_apart_keep_the_watch(rig):
 
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    while rig.clock() < T0 + presence.TTL_MS:
+    while rig.clock() < T0 + presence.HIVE_LOST_MS:
         rig.clock.return_value = rig.clock() + hive_loss.GAP_MS
         rig.hub.run_once()
-    assert rig.clock() == T0 + presence.TTL_MS
+    assert rig.clock() == T0 + presence.HIVE_LOST_MS
     assert rig.row["state"] == "open"
 
 
@@ -527,7 +551,7 @@ def test_a_denied_lease_does_nothing(rig):
 
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    rig.clock.return_value = T0 + presence.TTL_MS
+    rig.clock.return_value = T0 + presence.HIVE_LOST_MS
     rig.loss._emit = Mock()
     rig.loss.poll(lambda: False)
     rig.loss._emit.assert_not_called()
@@ -590,7 +614,7 @@ def test_a_lease_lost_mid_pass_still_drops_the_starts_it_settled(rig):
         claims.create(f"claim-{hive}", json.dumps({"state": "started", "claim_revision": 1}).encode())
         data = {"claim_key": f"claim-{hive}", "claim_revision": 1, "hive": hive, "task": hive}
         rig.loss.handle(Envelope(f"started:{hive}", "execution.started", "rig", "execution", hive, 1, T0, hive, data))
-    while rig.clock() < T0 + hive_loss.PRUNE_MS:
+    while rig.clock() < T0 + presence.HIVE_LOST_MS:
         rig.clock.return_value = rig.clock() + 5_000
         rig.loss.poll(lambda: False)
     rig.loss._emit = Mock()
@@ -601,7 +625,7 @@ def test_a_lease_lost_mid_pass_still_drops_the_starts_it_settled(rig):
     rig.loss.poll()
     assert [call.args[1].key for call in rig.loss._emit.call_args_list] == ["hive-a", "hive-b"]
     assert json.loads(rig.bus.state(hive_loss.BUCKET).get(hive_loss.INDEX).value) == {}
-    assert rig.loss._pruned == T0 + hive_loss.PRUNE_MS
+    assert rig.loss._pruned == T0 + presence.HIVE_LOST_MS
 
 
 def test_one_pass_prunes_a_live_hive_and_settles_a_lost_one(rig):
@@ -616,7 +640,7 @@ def test_one_pass_prunes_a_live_hive_and_settles_a_lost_one(rig):
         claims.create(key, json.dumps({"state": state, "claim_revision": 1}).encode())
         data = {"claim_key": key, "claim_revision": 1, "hive": hive, "task": key}
         rig.loss.handle(Envelope(f"started:{key}", "execution.started", "rig", "execution", key, 1, T0, hive, data))
-    while rig.clock() < T0 + hive_loss.PRUNE_MS:
+    while rig.clock() < T0 + presence.HIVE_LOST_MS:
         rig.clock.return_value = rig.clock() + 5_000
         rig.loss.poll(lambda: False)
     presence.beat(rig.bus, "hive-a", rig.clock())

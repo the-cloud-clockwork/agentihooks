@@ -268,7 +268,7 @@ def test_a_lost_hive_tells_the_master_of_each_swarm_it_ran_once_and_keeps_the_hu
     _start(hub, "other", "engineer@3", "execution-c")
     presence.beat(hub.bus, LOST_HIVE, T0)
 
-    _poll_until(hub, T0 + presence.TTL_MS + 30_000)
+    _poll_until(hub, T0 + presence.HIVE_LOST_MS + 30_000)
 
     ended_sw = "execution execution-a of task task-execution-a, execution execution-b of task task-execution-b"
     ended_other = "execution execution-c of task task-execution-c"
@@ -305,7 +305,7 @@ def test_a_failed_master_send_logs_every_loss_and_still_sends_the_other_masters_
     _start(hub, "other", "engineer@3", "execution-c")
     presence.beat(hub.bus, LOST_HIVE, T0)
 
-    _poll_until(hub, T0 + presence.TTL_MS)
+    _poll_until(hub, T0 + presence.HIVE_LOST_MS)
 
     assert (_master(store, "sw"), len(_master(store, "other"))) == ([], 1)
     assert capsys.readouterr().err.splitlines() == [
@@ -334,7 +334,7 @@ def test_each_master_item_id_names_its_hive_swarm_and_change_so_a_later_release_
     _start(hub, "sw", "engineer@1", "execution-a")
     presence.beat(hub.bus, LOST_HIVE, T0)
 
-    _poll_until(hub, T0 + presence.TTL_MS)
+    _poll_until(hub, T0 + presence.HIVE_LOST_MS)
 
     drain = _id("drain", HIVE, "sw", entry["at"], entry["owner"], entry["reason"])
     loss = _id("lost", LOST_HIVE, "sw", "exited:started:execution-a")

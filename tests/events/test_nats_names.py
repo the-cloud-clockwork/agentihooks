@@ -1,8 +1,10 @@
 import asyncio
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
+from nats.js.api import ClusterInfo, StreamConfig, StreamInfo, StreamState
 from nats.js.errors import NotFoundError
 
 from scripts.events import nats_names
@@ -24,6 +26,32 @@ def test_stream_selection_propagates_lookup_errors():
     with pytest.raises(PermissionError, match="denied"):
         asyncio.run(nats_names.existing_stream(js, "new", "old"))
     js.stream_info.assert_awaited_once_with("old")
+
+
+@pytest.mark.feature("read-stream-publishes-nothing")
+def test_a_reader_of_a_new_stream_publishes_nothing_and_a_writer_still_asks() -> None:
+    info = StreamInfo(
+        config=StreamConfig(name="new", subjects=["swarm.*.events.>"]),
+        state=StreamState(messages=0, bytes=0, first_seq=0, last_seq=0, consumer_count=0),
+        cluster=ClusterInfo(leader="n1"),
+        created=datetime.now(UTC),
+    )
+    js = SimpleNamespace(stream_info=AsyncMock(side_effect=[NotFoundError(), info] * 2), publish=AsyncMock())
+    assert asyncio.run(nats_names.read_stream(js, "new", "old")) == "new"
+    js.publish.assert_not_awaited()
+    assert asyncio.run(nats_names.existing_stream(js, "new", "old")) == "new"
+    js.publish.assert_awaited_once()
+
+
+@pytest.mark.feature("read-stream-publishes-nothing")
+def test_a_reader_gets_the_name_in_use_or_the_new_one() -> None:
+    for results, expected in (
+        ([object()], "old"),
+        ([NotFoundError(), object()], "new"),
+        ([NotFoundError(), NotFoundError()], "new"),
+    ):
+        js = SimpleNamespace(stream_info=AsyncMock(side_effect=results))
+        assert asyncio.run(nats_names.read_stream(js, "new", "old")) == expected
 
 
 def test_clean_consumers_need_no_compatibility_lookup():

@@ -102,21 +102,21 @@ A change to the split, like any change to the gate, grades from the next pull re
 
 ## Dev suite records
 
-A pull request can reuse the base suite collected on protected `dev` instead of collecting that same base again. The record contains the collected test ids, preserving both the count and the lost-test admission rules. For the count floor it never substitutes a dev result for the head collection or changes the floor. A dispatched gate also reads the record of the commit it grades, as [the list of its tests](#the-list-of-a-gate).
+A record holds the test ids collected on protected `dev`. No step hands one to the count floor, so `test-count` collects the base or takes it from the [collection cache](#configuration-and-ci-usage). A dispatched gate reads the record of the commit it grades, as [the list of its tests](#the-list-of-a-gate).
 
 The **Dev test count records** workflow runs on pushes to `dev`, independently of the Tests workflow. Its `count-record` job collects a clean detached checkout of the pushed commit and uploads `record.json` as `count-record-3.12`, retained for seven days. Its concurrency group holds one running and one waiting record. A newer push replaces the waiting one, whose run ends as cancelled, because GitHub fails every push past a hundred waiting runs. The full Tests run on `dev` also uploads the record of the head it grades, so a promoted head has a record even when the line skipped it, unless `tests/count_floor.py` changed since the last promotion: that step runs the base's copy and stays silent when the head's differs. A head that was neither the newest waiting one nor graded has none. The job is best effort, with a six minute job timeout and a two minute recording step timeout; an absent record leaves later grading to collection.
 
 ### Which record is trusted
 
-For a same-repository pull request into `dev`, Tests uses a CI App token with Actions read permission to look up the record. The base checkout's own `tests.count_floor.dev_record` selects from the first hundred artifacts named for the Python version. It accepts an unexpired artifact only when its run:
+The `collect` job uses a CI App token with Actions read permission to look up the record. `tests.count_floor.dev_record` selects from the first hundred artifacts named for the Python version. It accepts an unexpired artifact only when its run:
 
 - names branch `dev`;
-- names the exact merge base commit printed as `BASE: <sha>`;
+- names the exact commit asked for;
 - has matching repository and head repository ids, both present.
 
-A newer dev commit's record does not match an older merge base. Records supplied by the pull request's own run or by a fork are ignored. The artifact selector and the floor grader run from the base checkout, so editing the head's record or grader cannot lower its own floor. The count floor fetches these records only for pull request and merge group events; its other grading events use collection or the separate collection cache.
+A newer dev commit's record does not match an older commit. Records supplied by a fork are ignored.
 
-The base grader then validates the record's `identity` against the clean base checkout. Identity covers the Git tree, tests path, Python version, platform, installed package names and versions, collector source and `PYTEST_` environment options. The project's own commit-derived package version is excluded. `nodeids` must be a nonempty list of strings. A changed dependency environment can therefore cause a miss even for the correct commit.
+The reader then validates the record's `identity` against a clean checkout of that commit. Identity covers the Git tree, tests path, Python version, platform, installed package names and versions, collector source and `PYTEST_` environment options. The project's own commit-derived package version is excluded. `nodeids` must be a nonempty list of strings. A changed dependency environment can therefore cause a miss even for the correct commit.
 
 ### The list of a gate
 
@@ -131,7 +131,7 @@ Without a match, or when GitHub does not answer within two minutes, `Collect the
 
 ### Configuration and CI usage
 
-Reuse is automatic; contributors do not upload or commit records. The current producer and consumer both use Python 3.12. Maintainers changing that matrix must keep the artifact name and collection environment aligned. The consumer requires the existing `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets to mint its Actions read token.
+Contributors do not upload or commit records. The current producer and consumer both use Python 3.12. Maintainers changing that matrix must keep the artifact name and collection environment aligned. The consumer requires the existing `TCC_CI_CLIENT_ID` and `TCC_CI_APP_PRIVATE_KEY` secrets to mint its Actions read token.
 
 The producer runs this command inside its clean CI checkout, with the output directory already created:
 
@@ -145,13 +145,13 @@ The existing base grading command accepts these environment settings:
 
 | Setting | Use |
 |---|---|
-| `TEST_COUNT_BASE_RECORD` | Downloaded record file. Unset, unreadable, malformed or mismatched records fall back to base collection. |
+| `TEST_COUNT_BASE_RECORD` | Record file of the base. No workflow step writes it. Unset, unreadable, malformed or mismatched records fall back to base collection. |
 | `TEST_COUNT_COLLECTION_CACHE` | Directory for the separate exact collection cache, used for sides still needing collection. |
 | `TEST_COUNT_ENVIRONMENT` | Environment key required to enable that cache; CI uses the restored test environment's primary cache key. |
 | `TEST_COUNT_HEAD_COLLECTION` | Optional output file for collected head ids. No step of the Tests workflow sets it; the `collect` job's own `Collect the head's tests` step writes the head ids to its own `COLLECTED` file instead. |
 | `TEST_COUNT_REVIEWED_HEAD`, `TEST_COUNT_REVIEWS` | The pull request head and its reviews. No workflow sets them, since the Tests workflow starts on no pull request; see [Code owner approval](#code-owner-approval). |
 
-For example, the workflow grades from the base checkout with the downloaded record:
+For example, the floor grades from the base checkout with a record of the base:
 
 ```bash
 cd "$RUNNER_TEMP/base"
@@ -164,11 +164,11 @@ These are CI collection commands; collection imports the test suite. Run verific
 
 ### Inspecting a hit or miss
 
-Find a pull request's Tests run and read its job output:
+Find a Tests run and read its job output:
 
 ```bash
-gh run list --workflow test.yml --event pull_request --limit 10
-gh run view RUN_ID --log | rg 'BASE: |suite count|dev record|head collects'
+gh run list --workflow test.yml --event workflow_dispatch --limit 10
+gh run view RUN_ID --log | rg 'BASE: |dev record|head collects'
 gh run list --workflow count-record.yml --branch dev --limit 10
 gh api 'repos/the-cloud-clockwork/agentihooks/actions/artifacts?name=count-record-3.12&per_page=100' \
   --jq '.artifacts[] | {id, expired, workflow_run}'
@@ -178,13 +178,10 @@ Replace `RUN_ID` with the selected run's id. Compare the artifact run's `head_sh
 
 | Output or symptom | Meaning and action |
 |---|---|
-| `base count read from the dev record` | Provenance and identity matched; only the head needs collection, subject to its own collection cache. |
-| `No dev run recorded the suite count for <sha>.` | No eligible artifact appeared in the lookup. A newer push may have replaced the record of that commit while it waited. Otherwise check the producer for that exact commit, artifact expiry and the hundred-artifact lookup limit. Base collection continues. |
-| `no dev record matches the base, so it is collected` | The configured file is missing, invalid or has a different identity. Check environment differences and the downloaded artifact. |
-| Artifact listing, download or extraction failed | The fetch step leaves no usable record and grading falls back. Inspect that step's error before treating a slower job as a grading failure. |
+| `no dev record matches the base, so it is collected` | The usual line of every Tests run, since no step hands the floor a record. |
 | `The tree did not collect cleanly, so no record is written.` | The producer could not collect tests or its checkout identity was unavailable or changed. Fix that producer failure with a normal push to `dev`; later grading still collects the base. |
 
-A cache miss preserves normal grading. Token creation is a separate workflow step: its failure can fail the job before the best effort artifact fetch runs. A fallback collection error or empty suite still fails the floor as described above.
+A cache miss preserves normal grading. Token creation is a separate workflow step whose failure can fail the job. A fallback collection error or empty suite still fails the floor as described above.
 
 ## Admitted lost tests
 

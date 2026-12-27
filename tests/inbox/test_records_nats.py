@@ -16,7 +16,19 @@ from scripts.events import nats_batch
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
-from scripts.inbox.records import ANSWERS, NAMED, ROOM, WRITTEN, Record, Records, Step, Write, key_of, parts_of
+from scripts.inbox.records import (
+    ANSWERS,
+    NAMED,
+    ROOM,
+    TOGETHER,
+    WRITTEN,
+    Record,
+    Records,
+    Step,
+    Write,
+    key_of,
+    parts_of,
+)
 from tests.events.nats_server import cluster, running
 
 pytestmark = pytest.mark.xdist_group("nats-inbox")
@@ -475,6 +487,36 @@ def test_two_large_reads_share_the_answers_that_run_at_once(
             held: dict[str, Record] = found if read == "many" else found[0]
             assert all(one.value == b"x" for one in held.values())
     assert most == [at_once]
+
+
+@pytest.mark.feature("long-record-read-lets-others-in")
+def test_a_read_that_comes_during_a_long_one_is_sent_after_few_of_its_pages(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = [key_of("row", str(number)) for number in range(3000)]
+    records.load(dict.fromkeys(names, Write(b"x")))
+    answer, sent, begun = records._answer, list[int](), asyncio.Event()
+
+    async def noted(subjects: list[str]) -> Any:
+        sent.append(len(subjects))
+        begun.set()
+        return await answer(subjects)
+
+    monkeypatch.setattr(records, "_answer", noted)
+    claim = names[: 2 * NAMED]
+
+    async def a_claim_during_a_sweep() -> tuple[int, list[Any], list[Any]]:
+        sweep = asyncio.ensure_future(records._last_all(names))
+        await begun.wait()
+        before = len(sent)
+        found, _ = await records._last_all(claim, TOGETHER)
+        return before, found, (await sweep)[0]
+
+    before, claimed, swept = records._run(a_claim_during_a_sweep())
+    assert [last.data for last in claimed] == [b"x"] * len(claim)
+    assert [last.data for last in swept] == [b"x"] * len(names)
+    at = sent.index(len(claim) + 1)
+    assert at - before <= ROOM < len(sent) - at
 
 
 @pytest.mark.feature("swarm-record-store")

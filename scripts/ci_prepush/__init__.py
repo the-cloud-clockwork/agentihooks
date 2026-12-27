@@ -47,10 +47,15 @@ WARNED = "::warning::"
 UNTESTED_HOLD = "_untested_step"
 MODULE_PAGE_GRADER = "scripts/module_groups.py"
 MODULE_PAGE_HOLD = "_module_page_step"
+DEAD_NAMES_GRADER = "scripts/ci_prepush/dead_names.py"
+DEAD_NAMES_LIST = "tests/DEAD_CODE_ALLOWLIST.json"
+DEAD_NAMES_HOLD = "_dead_names_step"
 PUBLIC_PAGES = ("docs", "evidence", "changelog.d", "README.md")
 WORDS_GRADER = "scripts/docs_sanity.py"
 WORDS_BASELINE = "tests/DOCS_SANITY_BASELINE.json"
 DOCS_WORDS_HOLD = "_docs_words_step"
+WALL_CLOCK_GRADER = "scripts/ci_wall_clock.py"
+WALL_CLOCK_HOLD = "_wall_clock_step"
 RELEASED_MAP_HOLD = "_released_map_step"
 FRESH_CHECKS_GRADER = "scripts/ci_prepush/fresh_checks_proof.py"
 OWED = "ci_prepush.owed"
@@ -447,6 +452,21 @@ def _module_page_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
     return [("module groups page", [sys.executable, "-m", "scripts.module_groups", "--base", base])]
 
 
+def _dead_names_step(root: Path, merge_base: str, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a push which removes a name the list of allowed dead code still counts, or none when
+    the branch changes no file of that list, the repository holds no such check or list, or the hold is retired. Its
+    number is the red dev push runs per landing, which can be red for any cause, not only the list."""
+    if not all((root / name).is_file() for name in (DEAD_NAMES_GRADER, DEAD_NAMES_LIST)):
+        return []
+    if not _git(root, "ls-tree", merge_base, DEAD_NAMES_LIST):
+        return []
+    listed = sorted(own & json.loads(_git(root, "show", f"{merge_base}:{DEAD_NAMES_LIST}")).keys())
+    if not listed or not hold_expiry.live(_redis(), DEAD_NAMES_HOLD):
+        return []
+    command = [sys.executable, "-m", "scripts.ci_prepush.dead_names", "--base", merge_base, *listed]
+    return [("dead code list", command)]
+
+
 def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str, list[str]]]:
     """Return the steps that refuse a word the docs sanity scanner refuses in a public page the branch adds or changes
     and a baseline number a touched page no longer needs, or none when it touches no such page, the merge base holds no
@@ -469,6 +489,18 @@ def _docs_words_step(root: Path, merge_base: str, grade: Path) -> list[tuple[str
         command = [sys.executable, "-I", WORDS_GRADER, "--stale", "--baseline", WORDS_BASELINE, "--", *touched]
         steps.append(("public page baseline", command))
     return steps
+
+
+def _wall_clock_step(root: Path, own: set[str]) -> list[tuple[str, list[str]]]:
+    """Return the step that refuses a changed test which asserts elapsed seconds without the wall clock mark, or none
+    when the branch adds or changes no Python file under tests, the repository holds no such check or the hold is
+    retired. The lint job of the gate still reads the whole folder. Its number is the red dev push runs per landing,
+    which can be red for any cause, not only a missing mark."""
+    tests = sorted(name for name in own if name.startswith("tests/") and name.endswith(".py"))
+    names = [name for name in tests if (root / name).is_file()]
+    if not names or not (root / WALL_CLOCK_GRADER).is_file() or not hold_expiry.live(_redis(), WALL_CLOCK_HOLD):
+        return []
+    return [("wall clock markers", [sys.executable, "-m", "scripts.ci_wall_clock", "--files", *names])]
 
 
 def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
@@ -537,7 +569,9 @@ def plan(root: Path, base: str, grade: Path, branch: str = "", landing: bool = F
     steps.extend(_released_map_step(root, merge_base, grade))
     steps.extend(_untested_step(root, base))
     steps.extend(_module_page_step(root, base))
+    steps.extend(_dead_names_step(root, merge_base, own))
     steps.extend(_docs_words_step(root, merge_base, grade))
+    steps.extend(_wall_clock_step(root, own))
     from hooks.context.local_test_guard import local_tests_allowed
 
     if not local_tests_allowed():

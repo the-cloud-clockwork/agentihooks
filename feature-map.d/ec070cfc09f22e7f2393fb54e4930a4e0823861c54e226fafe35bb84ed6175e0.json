@@ -1,0 +1,15 @@
+{
+  "id": "lab-source-hashes-kept",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3209",
+  "behaviour": "Planning the test and mutation units of a head reads the function hashes, class names and imports of a source file once per content: a later head, a restarted child process and the second fingerprint pass of a grade read only the files whose text differs, and the units stay those of a planning that keeps nothing.",
+  "seam": "scripts.ci_lab.sources.Sources under scripts.ci_lab.expand_tests.units and scripts.ci_lab.mutation_build.units_apart",
+  "tests": [
+    "tests/ci_lab/test_sources.py::test_planning_reads_a_source_file_once_and_a_later_head_only_the_one_it_changed",
+    "tests/ci_lab/test_sources.py::test_the_imports_of_a_test_are_read_once_for_each_text_and_package",
+    "tests/ci_lab/test_sources.py::test_a_broken_line_is_read_again",
+    "tests/ci_lab/test_sources.py::test_another_reader_reads_every_file_again",
+    "tests/ci_lab/test_sources.py::test_the_registered_check_fails_once_hashes_are_used_for_another_text_or_never_kept",
+    "tests/ci_lab/test_mutation_build.py::test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones"
+  ]
+}

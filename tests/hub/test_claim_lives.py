@@ -35,7 +35,7 @@ def test_started_execution_counts_one_life_across_redelivery_and_reactor_restart
     claims.Claims(rig.store).handle(replace(event, id="redelivery"))
 
     assert rig.store.claims(SLUG, "t1") == 1
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
     claims.Claims(rig.store).handle(event)
     assert rig.store.claims(SLUG, "t1") == 0
 
@@ -56,6 +56,40 @@ def test_a_counted_start_clears_the_harness_its_earlier_launch_failed_on(rig):
     claims.Claims(rig.store).handle(started(admitted))
 
     assert rig.store.failed_harness(SLUG, "t1") == ""
+
+
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_tick_look_between_the_codex_bind_and_its_start_leaves_the_start_to_be_recorded(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT
+    from scripts.tick.steps import agents as agents_step
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    execution = admitted["task"]["execution_id"]
+    pending = rig.store.execution(SLUG, execution)
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    agent = AgentRecord(pending.name, "eng", "t1", seat=pending.seat)
+    supervisor.admit(
+        rig.store, supervisor.Launch(SLUG, agent, "/repo", "", {}, execution_id=execution), supervisor.Deps()
+    )
+    bound = rig.store.execution(SLUG, execution)
+    assert (bound.state, bound.harness, bound.launched_at) == ("starting", "codex", 0)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 23_000)
+    assert agents_step._reap_agent(judging, bound) == []
+
+    claims.Claims(rig.store).handle(started(admitted))
+
+    [recorded] = rig.store.agents(SLUG)
+    assert (recorded.state, recorded.pane_id, recorded.launched_at) == ("working", "w1:p3", 7_000)
 
 
 @pytest.mark.feature("events-started-working")
@@ -200,7 +234,7 @@ def test_reset_clears_the_pending_life(rig):
     rig.admitter.admit(SLUG, ask())
     assert rig.store.redis.hget(rig.store.key(SLUG, "pending-lives"), "t1") is not None
 
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
 
     assert rig.store.redis.hget(rig.store.key(SLUG, "pending-lives"), "t1") is None
 
@@ -255,7 +289,7 @@ def test_default_hub_registers_the_started_life_counter():
 
 def test_a_delayed_start_cannot_spend_a_reset_budget(rig):
     event = started(rig.admitter.admit(SLUG, ask()))
-    rig.store.reset_claims(SLUG, "t1")
+    store_seed.reset_claims(rig.store, SLUG, "t1")
     claims.Claims(rig.store).handle(event)
     assert rig.store.claims(SLUG, "t1") == 0
 

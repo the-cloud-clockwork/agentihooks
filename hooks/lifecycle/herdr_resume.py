@@ -16,7 +16,9 @@ from hooks.context.account_sessions import (
     codex_account_from_names,
     environment_account,
     route_kind,
+    started_by,
 )
+from scripts import pane_restore
 from scripts.claude_config import outside_login
 from scripts.herdr_setup import resume_off
 
@@ -32,6 +34,7 @@ HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME"}
 TOKENS = {"claude": TOKEN_PREFIX, "codex": CODEX_TOKEN_PREFIX}
 RESUME = {"claude": ["--resume"], "codex": ["resume"]}
 LAUNCHER = "AGENTIHOOKS_RESUME_LAUNCHER"
+HELD = "AGENTIHOOKS_PANE_HELD"
 ECHO = "echo"
 STORED_LOGIN = "agentihooks opens no agent here: this pane ran on a stored claude ai login of the masters, conversation"
 
@@ -63,7 +66,34 @@ def resume_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
     return None if argv is None or any("'" in arg for arg in argv) else argv
 
 
+def started_by_pane_shell(environ: Mapping[str, str]) -> bool:
+    """Whether the pane shell named in this environment started the agent that ran this hook."""
+    shell = pane_restore.shell_pid(environ)
+    return bool(shell) and started_by(shell)
+
+
+def holds_pane(environ: Mapping[str, str]) -> bool:
+    """Whether the agent of this session is the program the pane shell started. A session another agent started in
+    the same pane, a one shot run of a tool or a background session, carries the pane's environment and is not it.
+    The hook settles the answer and hands it on in HELD, because the reporter runs detached from the agent."""
+    settled = environ.get(HELD)
+    return settled == "1" if settled in ("0", "1") else started_by_pane_shell(environ)
+
+
 def chosen_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
+    """A session a typed command started in a pane whose shell records its commands comes back through pane restore;
+    a swarm, a named launcher and every other pane keep the command stored for them. The command names the address
+    the journal is kept under, so it still finds the journal after herdr gave a moved pane another address. A
+    session that is not the pane's own agent reports nothing, so herdr keeps what the pane's agent reported."""
+    if environ.get("AGENTIHOOKS_SWARM") or environ.get(LAUNCHER, "").split() or not pane_restore.typed_pane(environ):
+        return stored_argv(environ, session_id, target)
+    if not holds_pane(environ):
+        return None
+    restore = ["agentihooks", "pane", "restore", "--agent", target, "--conversation", session_id]
+    return [*restore, "--pane", environ["HERDR_PANE_ID"]]
+
+
+def stored_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str] | None:
     swarm = environ.get("AGENTIHOOKS_SWARM")
     if swarm:
         return [ECHO, "agentihooks", "swarm", swarm, "reopens", environ.get("AGENTIHOOKS_AGENT_NAME") or session_id]
@@ -172,11 +202,28 @@ def session_command(payload: Mapping[str, object], environ: Mapping[str, str]) -
     return [environ["HERDR_BIN_PATH"], "pane", "report-agent-session", *flags, environ["HERDR_PANE_ID"]]
 
 
+def note(payload: Mapping[str, object], environ: Mapping[str, str]) -> None:
+    """Leave the agent of this session, its conversation and the command stored for it in the journal of its pane,
+    when it is the pane's own agent."""
+    target = harness(environ)
+    session_id = payload.get("session_id")
+    if not isinstance(session_id, str) or not session_id or target not in HOMES or not holds_pane(environ):
+        return
+    try:
+        pane_restore.note_agent(payload, environ, target, stored_argv(environ, session_id, target))
+    except OSError as exc:
+        log("pane restore journal failed", {"error": type(exc).__name__})
+
+
 def kick(payload: Mapping[str, object], environ: Mapping[str, str] | None = None) -> bool:
     active = os.environ if environ is None else environ
-    if report_command(payload, active) is None:
+    settled = dict(active)
+    if pane_restore.shell_pid(active):
+        settled[HELD] = "1" if started_by_pane_shell(active) else "0"
+    note(payload, settled)
+    if report_command(payload, settled) is None:
         return False
     from hooks._async import fork_and_call
 
-    fork_and_call(report, dict(payload), dict(active), timeout_sec=90, task_name="herdr-resume-report")
+    fork_and_call(report, dict(payload), settled, timeout_sec=90, task_name="herdr-resume-report")
     return True

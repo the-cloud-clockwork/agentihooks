@@ -789,22 +789,94 @@ def test_prompt_reports_a_submission_herdr_refused(monkeypatch, error):
     assert herdr_host.prompt("w1:p2", "text", {}) is False
 
 
-def test_ensure_server_keeps_agent_identity_out_of_the_server(monkeypatch):
+def _started_with(monkeypatch: pytest.MonkeyPatch, environ: dict[str, str]) -> dict[str, str]:
+    """The environment a terminal server gets when a launch with ``environ`` starts it."""
     answers = iter([False, True])
-    started = {}
+    started: dict[str, dict[str, str]] = {}
     monkeypatch.setattr(herdr_host, "server_running", lambda environ: next(answers))
     monkeypatch.setattr(herdr_host, "binary", lambda: "/bin/herdr")
     monkeypatch.setattr(herdr_host.subprocess, "Popen", lambda args, env, **kw: started.update(env=env))
-    environ = {
-        "HOME": "/home/op",
-        "PATH": "/usr/bin",
-        "AGENTIHOOKS_PROFILE": "documentation",
-        "AGENTIHOOKS_SWARM": "s1",
-        "CLAUDE_CONFIG_DIR": "/home/op/.agentihooks/profiles/.homes/documentation/claude",
-        "CODEX_HOME": "/x",
-        "COPILOT_HOME": "/y",
-    }
-
+    before = dict(environ)
     assert herdr_host.ensure_server(environ) is True
-    assert started["env"] == {"HOME": "/home/op", "PATH": "/usr/bin"}
-    assert environ["AGENTIHOOKS_PROFILE"] == "documentation"
+    assert environ == before
+    return started["env"]
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+def test_a_server_an_agent_started_carries_nothing_of_that_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.mcp import _session
+
+    agent = {
+        *init_agent.SWARM_IDENTITY,
+        *_session.CALLER_VARIABLES,
+        *_session.SESSION_VARIABLES,
+        "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
+        "AGENTIHOOKS_SWARM_REPO",
+        "AGENTIHOOKS_SLOT_EXECUTION",
+        "AGENTIHOOKS_TERMINAL_LAUNCH",
+        "AGENTIHOOKS_PREDECESSOR_SESSION",
+        "AGENTIHOOKS_PROFILE",
+        "AGENTIHOOKS_PROFILE_REPORT",
+        "AGENTIHOOKS_QUICK_SWARM",
+        "AH_CC_TOKEN_one",
+        "CLAUDECODE",
+        "CLAUDE_CONFIG_DIR",
+        "CODEX_HOME",
+        "COPILOT_HOME",
+        "HERDR_PANE_ID",
+        "A_NAME_NOBODY_LISTED",
+    }
+    base = {"HOME": "/home/op", "PATH": "/usr/bin", "SHELL": "/bin/zsh"}
+    assert _started_with(monkeypatch, {**base, **dict.fromkeys(agent, "one agent")}) == base
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+@pytest.mark.parametrize(
+    "needed",
+    [
+        {
+            "LANG": "C.UTF-8",
+            "LC_ALL": "C.UTF-8",
+            "XDG_RUNTIME_DIR": "/run/user/1000",
+            "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+            "SSH_AUTH_SOCK": "/run/user/1000/agent",
+            "DISPLAY": ":0",
+            "WAYLAND_DISPLAY": "wayland-0",
+            "WSL_DISTRO_NAME": "Ubuntu",
+            "WSL_INTEROP": "/run/WSL/1_interop",
+            "HERDR_SOCKET_PATH": "/run/herdr.sock",
+        },
+        {
+            "AGENTIHOOKS_HOME": "/home/worker/.agentihooks",
+            "KUBERNETES_SERVICE_HOST": "10.0.0.1",
+            "SSL_CERT_FILE": "/etc/ca.pem",
+            "NPM_CONFIG_PREFIX": "/home/worker/.local",
+            "WT_MIN_FREE_GB": "20",
+            "HIVE_GITHUB_AUTH_MODE": "app",
+            "GITHUB_APP_ID": "1",
+            "OPENBAO_URL": "https://bao.invalid",
+            "MCP_SONAR_PROXY_API_KEY": "from the pod",
+        },
+    ],
+    ids=["workstation", "hive"],
+)
+def test_a_pane_still_finds_what_only_the_server_gives_it(
+    monkeypatch: pytest.MonkeyPatch, needed: dict[str, str]
+) -> None:
+    environ = {"HOME": "/home/op", "PATH": "/usr/bin", "SHELL": "/bin/bash", **needed}
+    assert _started_with(monkeypatch, environ) == environ
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+@pytest.mark.parametrize(("mode", "kept"), [("token", True), ("app", False), ("", True)])
+def test_a_github_token_reaches_panes_only_where_nothing_renews_it(
+    monkeypatch: pytest.MonkeyPatch, mode: str, kept: bool
+) -> None:
+    tokens = {"GITHUB_TOKEN": "made up", "GH_TOKEN": "made up"}
+    started = _started_with(monkeypatch, {"HOME": "/home/op", "HIVE_GITHUB_AUTH_MODE": mode, **tokens})
+    assert {name for name in tokens if name in started} == (set(tokens) if kept else set())
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+def test_a_server_without_a_shell_opens_panes_in_bash(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _started_with(monkeypatch, {"HOME": "/home/op"}) == {"HOME": "/home/op", "SHELL": "/bin/bash"}

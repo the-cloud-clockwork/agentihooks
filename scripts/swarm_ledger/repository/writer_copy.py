@@ -21,7 +21,7 @@ def refreshed(
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     ahead = refresh.read_ahead(connection, slug, paths)
     state = refresh.refreshed(connection, slug, cached.state, paths, ahead)
-    writer, cached.writer = cached.writer, None
+    writer = cached.take()
     if state is None or writer is None:
         return state, None
     writer = refresh.refreshed(connection, slug, writer, paths, ahead)

@@ -4,13 +4,14 @@ folder it makes itself and needs no network and no test package."""
 
 import os
 import subprocess
-import sys
 from importlib import import_module
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
+
+from scripts.feature_checks import loaded_modules
 
 SECONDS = 30
 AUTHOR = ("-c", "user.name=probe", "-c", "user.email=probe@example.invalid", "-c", "commit.gpgsign=false")
@@ -56,7 +57,7 @@ def picked() -> bool:
     with (
         TemporaryDirectory() as made,
         patch.dict(os.environ, environ, clear=True),
-        patch.dict(sys.modules, missing),
+        loaded_modules.lent(missing),
     ):
         repo = Path(made)
         subprocess.run(["git", "init", "--quiet", made], check=True, capture_output=True, timeout=SECONDS)

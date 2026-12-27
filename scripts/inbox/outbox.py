@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.inbox.store import Contended, DuplicateItem, Gone, InboxError, InboxStore, new_item_id
+from scripts.inbox.store import Contended, DuplicateItem, Gone, InboxError, InboxStore, Item, new_item_id
 
 FOLDER = "inbox-outbox"
 NAME = "inbox-outbox.jsonl"
@@ -41,7 +41,7 @@ BUSY_AGE_ENV = "AGENTIHOOKS_LEDGER_OUTBOX_BUSY_MAX_AGE_S"
 DEFAULT_BUSY_AGE = 3600
 QUEUED = (
     "agentihooks msg: Redis is unreachable or busy; the message is queued locally and replays when Redis returns, "
-    "where its address is checked; a refused replay is reported and kept in the skipped outbox"
+    "where its address is checked; a refused replay is told to its sender and kept in the skipped outbox"
 )
 
 
@@ -384,14 +384,15 @@ def _passed_on(store: Any, entry: dict[str, Any]) -> bool:
 
 
 def _reject(store: Any, line: str, entry: dict[str, Any], reason: str, report: Report) -> bool:
-    """Set a refused record aside, a reply only once its sender is told and none that landed before; False while the
-    store cannot take that."""
-    if entry["op"] == "reply":
+    """Set a refused record aside, one of the inbox only once its sender is told and none that landed before; False
+    while the store cannot take that."""
+    if lane(entry) == "redis":
         try:
-            if _landed(store, entry):
+            if entry["op"] in ("send", "reply", "post") and _landed(store, entry):
                 report.already.append(entry["item"])
                 return True
-            _tell_sender(store, entry, reason)
+            if entry["op"] != "post" or store.names.entry(entry["by"]):
+                _tell_sender(store, entry, reason)
         except DuplicateItem:
             pass
         except away():
@@ -413,13 +414,29 @@ def _landed(store: Any, entry: dict[str, Any]) -> bool:
 def _tell_sender(store: Any, entry: dict[str, Any], reason: str) -> None:
     from scripts.inbox.cli import SWARM
 
-    args = entry["args"]
+    what, again, lost = _lost(entry)
     text = (
-        f"Your reply to message {args.get('id')} reached nobody: {reason.split(';')[0]}. It was queued while the message "
-        "store did not answer and is not tried again. If it still matters, send it with agentihooks msg send ADDRESS. "
-        f"Its text:\n{args.get('text')}"
+        f"Your {what}: {reason.split(';')[0]}. It was queued while the message "
+        f"store did not answer and is not tried again. If it still matters, {again}. "
+        f"Its text:\n{lost}"
     )
-    store.send(SWARM, entry["by"], text, item_id=stable_id("reply given up", entry["item"]))
+    named = entry["sum"] if entry["op"] == "close" else entry["item"]
+    store.send(SWARM, entry["by"], text, item_id=stable_id(f"{entry['op']} given up", named))
+
+
+def _lost(entry: dict[str, Any]) -> tuple[str, str, Any]:
+    """What became of a refused record, how its sender does it again, and its text."""
+    args, item = entry["args"], entry["item"]
+    text, send = args.get("text"), "send it with agentihooks msg send ADDRESS"
+    if entry["op"] == "reply":
+        return f"reply to message {args.get('id')} reached nobody", send, text
+    if entry["op"] == "close":
+        words = f"{args.get('kind')} {args.get('detail')}"
+        return f"close of message {item} was refused", f"run agentihooks msg close {item} {words}", words
+    if entry["op"] == "say":
+        again = f"send it with agentihooks swarm {args.get('slug')} say to those who lack it"
+        return f"say line to {args.get('to')} did not reach all its readers, maybe none", again, text
+    return f"message to {args.get('address')} reached nobody", send, text
 
 
 def _keep_behind(entry: dict, down: set, held: set) -> bool:
@@ -528,14 +545,14 @@ class Post:
     item: str = ""
 
 
-def post(store, message: Post):
+def post(store: Any, message: Post) -> Item | None:
     """A send from swarm code, written now or queued on a Redis error; the live item, or None while it waits queued."""
     args = {"address": message.address, "text": message.text, "ref": message.ref, "fyi": message.fyi}
     entry = record("post", message.sender, {**args, "task": message.task}, item=message.item)
     try:
         found = submit(store, entry, lambda live, queued: apply_post(live, queued["by"], queued))
     except DuplicateItem:
-        return store.get(entry["item"])
+        return store.locate_anywhere(entry["item"])
     return None if isinstance(found, dict) else found
 
 

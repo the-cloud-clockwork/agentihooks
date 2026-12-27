@@ -9,8 +9,8 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
-from scripts.ci_lab import lease_times
 from scripts.ci_lab.delivery import CLASSES
+from scripts.ci_lab.joined_writes import Joined
 from scripts.ci_lab.outcomes import UNSERVED, UNSTORED
 from scripts.inbox.record_step import step
 
@@ -18,25 +18,31 @@ if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
 
 __all__ = [
+    "BACKFILL",
     "BAND",
     "FRONT",
     "GATE",
     "LAG",
     "LEAD",
+    "PROMOTION",
+    "PULL_REQUEST",
     "QUEUE",
     "RANKS",
     "Change",
     "claim",
     "crash",
+    "defer",
     "demote",
     "drop",
     "enqueue",
     "extend",
     "finish",
+    "place",
     "prune",
     "reap",
     "retire",
     "retry",
+    "score",
     "tally",
 ]
 
@@ -46,7 +52,10 @@ LAG = BAND // 2
 FRONT = BAND // 4
 GATE = 3 * BAND // 8
 LEAD = 2**13
+PULL_REQUEST = CLASSES.index("pull_request")
 QUEUE = CLASSES.index("queue")
+PROMOTION = CLASSES.index("promotion")
+BACKFILL = CLASSES.index("backfill")
 
 
 @dataclass(frozen=True)
@@ -54,13 +63,14 @@ class Change:
     """One atomic change of the queue. client may be a pipeline, which is executed in turn by whoever opened it. ahead
     names keys the body will read, so records are read together.
 
-    The queue's writes take turns, since two at once refuse each other and the scheduler is the queue's only writer. The
-    count of a finished job has a turn of its own: it changes one record, which no worker writes once the job
-    finished."""
+    The queue's writes take turns, since two at once refuse each other and the scheduler is the queue's only writer;
+    those that wait for the turn together are stored together. The count of a finished job has a turn of its own: it
+    changes one record, which no worker writes once the job finished."""
 
     client: Any
     body: "Callable[[Commands, Sequence[str], Sequence[Any]], int | str]"
     turn: Lock = field(default_factory=Lock)
+    joined: Joined = field(default_factory=Joined)
 
     def __call__(self, keys: Sequence[str], args: Sequence[Any], client: Any = None, ahead: Sequence[str] = ()) -> Any:
         def body(redis: "Commands") -> int | str:
@@ -69,12 +79,18 @@ class Change:
         together = (*keys, *ahead)
         if client is not None:
             return step(client, body, together)
-        with lease_times.taken(self.turn):
-            return step(self.client, body, together)
+        return self.joined.store(self.turn, self.client, getattr(self.body, "__name__", "write"), body, together)
 
 
-def _score(counter: int, rank: int) -> int:
+def score(counter: int, rank: int) -> int:
     return counter - (RANKS - rank) * BAND
+
+
+def place(rank: int, lag: int) -> tuple[int, bool]:
+    """Where the jobs of a class lease, the first lowest: a pull request class job behind every dev push job, unless a
+    release gate waits for it."""
+    behind = rank == PULL_REQUEST and lag > -GATE
+    return (PROMOTION if behind else rank), behind
 
 
 def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
@@ -82,9 +98,17 @@ def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
         redis.sadd(target, job)
 
 
+def _ranked(redis: "Commands", key: str, held: dict[str, str], rank: int | None, lag: int) -> None:
+    if rank is None or rank == int(held.get("rank", RANKS)):
+        return
+    redis.hset(key, mapping={"rank": rank, "lag": lag})
+    if not lag:
+        redis.hdel(key, "lag")
+
+
 def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
-    placed = _score(redis.incr(seq), RANKS if rank is None else int(rank))
+    placed = score(redis.incr(seq), RANKS if rank is None else int(rank))
     redis.zadd(pending, {job: placed + int(lag or 0) - ahead})
 
 
@@ -102,10 +126,11 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         if ended not in UNSTORED or (ended == UNSERVED and held.get("retired") == "1"):
             placed, before = redis.zscore(pending, job), int(held.get("rank", RANKS))
             had = int(held.get("lag", 0))
-            if placed is not None and (rank < before or (rank == before and lag < min(had, 0))):
+            sooner = place(rank, lag) < place(before, had) or (rank == before and lag < min(had, 0))
+            if placed is not None and sooner:
                 redis.hset(key, "rank", rank)
                 counter = int(placed) - had
-                redis.zadd(pending, {job: _score(counter, rank) - _score(0, before) + lag})
+                redis.zadd(pending, {job: score(counter, rank) - score(0, before) + lag})
                 if lag:
                     redis.hset(key, "lag", lag)
                 else:
@@ -114,7 +139,7 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         redis.delete(key)
         redis.srem(done, job)
     redis.hset(key, mapping={"head": head, **dict(zip(fields[::2], fields[1::2]))})
-    redis.zadd(pending, {job: _score(redis.incr(seq), rank) + lag})
+    redis.zadd(pending, {job: score(redis.incr(seq), rank) + lag})
     redis.sadd(waiting, job)
     return 1
 
@@ -188,7 +213,7 @@ def finish(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
 
 def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     key, leased, pending, seq, running, waiting, done = keys
-    job, now_ms, requeues, lost, retention_ms = args
+    job, now_ms, requeues, lost, retention_ms, full, rank, lag = args
     expires = redis.zscore(leased, job)
     if expires is None or expires > now_ms:
         return ""
@@ -204,7 +229,9 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     redis.zrem(leased, job)
     if int(held.get("attempts", 0)) < requeues and held.get("retired") != "1":
         redis.hincrby(key, "attempts", 1)
-        redis.hset(key, mapping={"state": "pending", "worker": "", "token": ""})
+        charge = {} if crashed else {"memory_bytes": max(int(held.get("memory_bytes", 0)), full)}
+        redis.hset(key, mapping={"state": "pending", "worker": "", "token": "", **charge})
+        _ranked(redis, key, held, rank, lag)
         _again(redis, key, pending, seq, job, ahead=FRONT)
         _moved(redis, running, waiting, job)
         redis.persist(key)
@@ -217,6 +244,7 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
 
 def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     key, pending, seq, done, waiting = keys
+    job, rank, lag = args
     held = redis.hgetall(key)
     if held.get("state") != "done" or held.get("retired") == "1":
         return 0
@@ -226,8 +254,9 @@ def retry(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     redis.hset(key, "lease_history", json.dumps(history))
     redis.hincrby(key, "attempts", 1)
     redis.hset(key, mapping={"state": "pending", "worker": "", "outcome": ""})
-    _again(redis, key, pending, seq, args[0])
-    _moved(redis, done, waiting, args[0])
+    _ranked(redis, key, held, rank, lag)
+    _again(redis, key, pending, seq, job)
+    _moved(redis, done, waiting, job)
     redis.persist(key)
     return 1
 
@@ -240,6 +269,20 @@ def demote(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     redis.hset(key, "lag", LAG)
     if (placed := redis.zscore(pending, args[0])) is not None:
         redis.zadd(pending, {args[0]: placed + LAG})
+    return 1
+
+
+def defer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
+    key, pending = keys
+    job, later = args
+    rank, lag = redis.hmget(key, ["rank", "lag"])
+    if rank is None or int(rank) >= QUEUE:
+        return 0
+    redis.hset(key, "rank", later)
+    redis.hdel(key, "lag")
+    if (placed := redis.zscore(pending, job)) is not None:
+        counter = int(placed) - int(lag or 0) - score(0, int(rank))
+        redis.zadd(pending, {job: score(counter, later)})
     return 1
 
 

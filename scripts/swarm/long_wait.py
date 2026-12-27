@@ -1,0 +1,264 @@
+"""A worker whose wait cannot end soon hands its task over and frees its place; a successor starts when the wait ends.
+
+A wait for a time more than thirty minutes away, on another task, or a bare wait of more than thirty minutes is long
+from its start. Any other wait is long once it passes one hour, counted over waits declared again on the same thing.
+The long-wait gate picks the mode in the swarm config: observe, the default, logs each long wait once and touches
+nothing else. enforce hangs the agent's task on a waiting task in the slave lane, which no worker claims, and asks the
+agent to park with its handoff. The agent keeps its place until that document arrives. The waiting task is closed when
+the wait ends, in every mode, so no parked task stays held.
+"""
+
+import json
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+from scripts.gates import Who, modes, quiet
+from scripts.gates import log as gate_log
+from scripts.swarm import done_gate, hash_pages, idle, waits
+from scripts.swarm.store import AgentRecord
+
+MINUTE_MS = 60_000
+START_MS = 30 * MINUTE_MS
+PASSED_MS = 60 * MINUTE_MS
+GAP_MS = 10 * MINUTE_MS
+OPEN = "long-waits"
+SEEN = "long-waits-seen"
+LOGGED = "long-waits-logged"
+LANE = "slave"
+SENDER = "swarm"
+CLOSABLE = ("open", "claimed", "blocked")
+NOT_DUPLICATE = "each long wait holds its own parked task"
+TEXT = (
+    "Your wait on task {task} is long: {reason}. The swarm hung the task on the waiting task {waiting}, which it closes "
+    "when the wait ends, and a successor then starts from your document. Commit and push your branch, write a Handoff "
+    "v2 with the handoff skill, run agentihooks swarm {slug} park <doc> and stop. When park refuses because the task "
+    "records no branch, run agentihooks swarm {slug} handoff <doc> --reason exit instead. You keep your place until "
+    "the document arrives. When the wait already ended, go on with the task and close this message with agentihooks "
+    "msg close and its id, done."
+)
+
+
+@dataclass(frozen=True)
+class LongWaitGate:
+    name: str = "long-wait"
+    default_mode: str = "observe"
+
+
+GATE = LongWaitGate()
+
+
+@dataclass(frozen=True)
+class Pass:
+    """What one pass over the long waits reads and writes."""
+
+    store: Any
+    slug: str
+    ledger: Any
+    reads: waits.Reads
+    now_ms: int
+
+    def key(self, name: str) -> str:
+        return str(self.store.key(self.slug, name))
+
+
+def _thing(held: dict[str, Any]) -> tuple[str, str]:
+    on: dict[str, str] = held.get("on") or {}
+    return on.get("kind", ""), on.get("target", "")
+
+
+def since(history: list[dict[str, Any]], held: dict[str, Any]) -> int:
+    """When the agent began to wait on the thing of ``held``, over waits declared again within ten minutes."""
+    start = int(held["at"])
+    for earlier in reversed(history):
+        if earlier["at"] >= start:
+            continue
+        if _thing(earlier) != _thing(held) or start - earlier["until"] > GAP_MS:
+            break
+        start = int(earlier["at"])
+    return start
+
+
+def why(held: dict[str, Any], start: int, now_ms: int) -> str:
+    """Why the wait ``held``, begun at ``start``, frees its agent's place, or '' while the agent keeps it."""
+    kind, target = _thing(held)
+    if kind == "task":
+        return f"it waits on task {target}"
+    if kind == "time" and (waits.time_ms(target) or 0) - held["at"] > START_MS:
+        return f"it waits until {target}"
+    planned = held["until"] - held["at"]
+    if not kind and planned > START_MS:
+        return f"it waits {planned // MINUTE_MS} minutes for {held['reason'] or 'something it did not name'}"
+    if now_ms - start > PASSED_MS:
+        return (
+            f"it has waited {(now_ms - start) // MINUTE_MS} minutes on {f'{kind} {target}'.strip() or held['reason']}"
+        )
+    return ""
+
+
+def run(work: Pass) -> list[str]:
+    """Close the waiting tasks whose wait ended, then log or hand over each long wait of a worker by the gate mode."""
+    closed = _close(work)
+    actions = [*closed.values()]
+    mode = str(modes.configured(GATE, work.store.config(work.slug).gates))  # pyright: ignore[reportUnknownMemberType]
+    if mode == "off":
+        return actions
+    agents: list[AgentRecord] = [
+        agent
+        for agent in work.store.agents(work.slug)
+        if agent.task not in closed and quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
+    ]
+    held = idle.waits(work.store.redis, work.slug, [agent.name for agent in agents])
+    seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
+    for agent in agents:
+        wait = held[agent.name]
+        if not wait or wait["until"] <= work.now_ms:
+            continue
+        try:
+            start, reason = _long(work, agent.name, wait)
+            if not reason:
+                continue
+            kept[agent.name] = start
+            if mode == "enforce":
+                actions += _hand_over(work, agent, wait, reason)
+            elif seen.get(agent.name) != str(start):
+                actions += _log(work, agent, reason)
+        except Exception as exc:
+            print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
+    _replace(work, kept)
+    return actions
+
+
+def _long(work: Pass, name: str, wait: dict[str, Any]) -> tuple[int, str]:
+    """When the wait of ``name`` began and why it is long; its history is read only when the wait alone is not."""
+    start = int(wait["at"])
+    if reason := why(wait, start, work.now_ms):
+        return start, reason
+    history: list[dict[str, Any]] = idle.wait_history(work.store.redis, work.slug, name)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+    start = since(history, wait)
+    return start, why(wait, start, work.now_ms)
+
+
+def _replace(work: Pass, kept: dict[str, int]) -> None:
+    pipe = work.store.redis.pipeline()
+    pipe.delete(work.key(SEEN))
+    if kept:
+        pipe.hset(work.key(SEEN), mapping=kept)
+    pipe.execute()
+
+
+def _log(work: Pass, agent: AgentRecord, reason: str) -> list[str]:
+    who = Who(name=agent.name, task=agent.task)
+    row = gate_log.Row.of(GATE.name, "observe", who, reason=reason, now_ms=work.now_ms)  # pyright: ignore[reportUnknownMemberType]
+    gate_log.append(work.slug, row)  # pyright: ignore[reportUnknownMemberType]
+    quiet.keep_line(work.store, work.slug, LOGGED, row)
+    return [f"would free the place of {agent.name}: {reason}"]
+
+
+def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str) -> list[str]:
+    """Hang the agent's task on a waiting task and ask for its handoff, once for each waiting task."""
+    raw = hash_pages.picked(work.store.redis, work.key(OPEN), [agent.task]).get(agent.task)
+    record = json.loads(raw) if raw else _record(agent, wait)
+    rows, waiting = work.reads.rows, record["waiting"]
+    if rows.get(waiting, {}).get("state") == "done":
+        return []
+    if record["asked"]:
+        return _follow(work, agent.task, record, wait)
+    _save(work, agent.task, record)
+    row = rows[agent.task]
+    if waiting not in rows:
+        work.ledger.add_task(work.slug, _waiting_task(row, waiting, reason, work.now_ms), SENDER)
+    depends: list[str] = (work.ledger.task(work.slug, agent.task) or row).get("depends_on") or []
+    live = work.ledger.update_task(
+        work.slug,
+        agent.task,
+        {"depends_on": list(dict.fromkeys([*depends, waiting]))},
+        if_state=tuple(sorted(quiet.HELD)),
+        if_match={"claimed_by": agent.name, "claim_generation": row.get("claim_generation", 0)},
+    )
+    if waiting not in (live.get("depends_on") or []):
+        return []
+    text = TEXT.format(task=agent.task, reason=reason, waiting=waiting, slug=work.slug)
+    ref = f"{GATE.name}:{waiting}:{work.now_ms}"
+    work.reads.inbox.send(SENDER, agent.seat or agent.name, text, ref=ref, task=agent.task)
+    _save(work, agent.task, {**record, "asked": True})
+    return [f"hung task {agent.task} on {waiting} and asked {agent.name} for its handoff: {reason}"]
+
+
+def _follow(work: Pass, task: str, record: dict[str, Any], wait: dict[str, Any]) -> list[str]:
+    """Hold the waiting task for the wait its agent declared last, when it declared another after it was asked."""
+    if (_thing(record), record["until"]) != (_thing(wait), wait["until"]):
+        _save(work, task, {**record, "on": wait.get("on"), "until": wait["until"]})
+    return []
+
+
+def _record(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
+    waiting = f"{agent.task[:47]}-wait-{int(wait['at']) // 1000}"
+    return {"waiting": waiting, "on": wait.get("on"), "until": wait["until"], "asked": False}
+
+
+def _save(work: Pass, task: str, record: dict[str, Any]) -> None:
+    work.store.redis.hset(work.key(OPEN), task, json.dumps(record))
+
+
+def _waiting_task(row: dict[str, Any], waiting: str, reason: str, now_ms: int) -> dict[str, Any]:
+    at = datetime.fromtimestamp(now_ms / 1000, timezone.utc).strftime("%H:%M UTC on %d %B")
+    return {
+        "task": waiting,
+        "title": f"Holds a parked task until its wait ends, begun {at}",
+        "lane": LANE,
+        "kind": "ops",
+        "phase": row.get("phase", ""),
+        "description": (
+            f"A waiting task and no work. Task {row['id']} hangs on it because its agent only waited: {reason}. The "
+            "swarm closes it when that wait ends and nobody claims it."
+        ),
+        "contract": {
+            "must": f"The wait of task {row['id']} has ended",
+            "check": "the long waits step of the swarm tick",
+            "judge": SENDER,
+        },
+        "not_duplicate": NOT_DUPLICATE,
+    }
+
+
+def _close(work: Pass) -> dict[str, str]:
+    """Close each open waiting task whose wait ended, forget one that is already closed, and return a line for each
+    under the task that hung on it."""
+    closed: dict[str, str] = {}
+    for task, raw in hash_pages.fields(work.store.redis, work.key(OPEN)).items():
+        record = json.loads(raw)
+        try:
+            ended = _ended(work, record)
+            if ended and _finished(work, record["waiting"], ended):
+                work.store.redis.hdel(work.key(OPEN), task)
+                closed[task] = f"closed the waiting task {record['waiting']}: {ended}"
+            elif json.dumps(record) != raw:
+                _save(work, task, record)
+        except Exception as exc:
+            print(f"waiting task {record['waiting']} failed: {exc}", file=sys.stderr)
+    return closed
+
+
+def _finished(work: Pass, waiting: str, ended: str) -> bool:
+    """Whether no waiting task is left open: closed here, closed by someone before, or gone from the ledger."""
+    row = work.reads.rows.get(waiting)
+    if row is None or row.get("state") == "done":
+        return True
+    fields = {**done_gate.DONE, "proof": {"command": "the long waits step of the swarm tick", "output": ended}}
+    texts = {waiting: f"The wait ended: {ended}."}
+    if waiting not in work.ledger.finish_tasks(work.slug, texts, fields, SENDER, CLOSABLE):
+        return False
+    row["state"] = "done"
+    return True
+
+
+def _ended(work: Pass, record: dict[str, Any]) -> str:
+    """What ended the wait of a waiting task, its own time at the latest, or '' while it holds."""
+    reads = work.reads
+    if work.now_ms >= record["until"]:
+        return "its time passed"
+    if not record["on"]:
+        return ""
+    return waits.resolution(record["on"], reads.rows, reads.inbox, reads.github, reads.reread, False, reads.verdicts)

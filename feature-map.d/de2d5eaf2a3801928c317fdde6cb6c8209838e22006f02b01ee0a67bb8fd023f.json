@@ -1,0 +1,16 @@
+{
+  "id": "quick-end-checks-pane",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-quick-end-checks-pane",
+  "behaviour": "A forced restart of a quick seat, by command or by the quick tick, ends a session only when it runs in the pane recorded for the seat, on the herdr server the restart uses. A session of the seat's name, or the seat's own session resumed by hand, in any other pane lives on, and with no session in the seat's pane nothing is ended and the seat starts anew. A live agent in the seat's pane is replaced there, found by its name, then by its session id, the master's seat included.",
+  "seam": "scripts.quick.launch.force and end_agent, scripts.terminate_agent.in_pane behind terminate-agent --pane",
+  "tests": [
+    "tests/quick/test_force_own_pane.py::test_a_session_of_the_same_name_in_another_pane_lives_on",
+    "tests/quick/test_force_own_pane.py::test_the_seats_session_resumed_by_hand_in_another_pane_lives_on",
+    "tests/quick/test_force_own_pane.py::test_the_same_pane_of_another_herdr_server_is_not_the_seats",
+    "tests/quick/test_force_own_pane.py::test_of_two_sessions_with_the_seats_name_the_one_in_its_pane_is_ended",
+    "tests/quick/test_force_own_pane.py::test_a_seat_with_no_recorded_pane_ends_no_session_outside_herdr",
+    "tests/quick/test_force_own_pane.py::test_a_live_agent_is_replaced_in_its_own_pane",
+    "tests/quick/test_force_own_pane.py::test_the_fresh_check_fails_once_the_pane_is_not_asked"
+  ]
+}

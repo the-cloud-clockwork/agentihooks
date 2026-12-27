@@ -17,8 +17,8 @@ EVIDENCE = Path(__file__).parents[1] / "evidence" / "SV2-CKP-04"
 
 
 @pytest.fixture
-def root(tmp_path):
-    return tmp_path / "durable"
+def root(memory_path: Path) -> Path:
+    return memory_path / "durable"
 
 
 def test_publish_promotes_verified_checkpoints_in_sequence(root):
@@ -482,6 +482,10 @@ def test_package_case_fixtures_run_on_the_memory_filesystem():
     with scratch() as directories:
         assert [path.parent for path in directories] == [MEMORY, MEMORY]
         assert all(path.is_dir() for path in directories)
+
+
+def test_the_durable_root_of_these_tests_is_on_the_memory_filesystem(root: Path) -> None:
+    assert root.parent.stat().st_dev == MEMORY.stat().st_dev
 
 
 TOKEN = "ghp_" + "Z9" * 18

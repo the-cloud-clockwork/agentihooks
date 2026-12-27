@@ -1,7 +1,8 @@
 """The opening of a NATS connection that starts TLS at once.
 
-A server that takes the handshake first holds its greeting back for a while, for clients that wait for one. One that
-greets first makes the early handshake fail at once, and this host then opens the usual way for GREETS_S.
+A server that takes the handshake first holds its greeting back for HELD_S, for clients that wait for one. One that
+greets first makes the early handshake fail at once, and this host then opens the usual way for GREETS_S. A handshake
+that comes later than HELD_S fails the same way, but the usual opening then takes at least that long.
 """
 
 import contextlib
@@ -16,6 +17,7 @@ from pathlib import Path
 from .config import BusConfig
 
 GREETS_S = 600.0
+HELD_S = 0.3
 
 
 def mark(what: str) -> Path:
@@ -49,8 +51,9 @@ def opened[BusT](config: BusConfig, opener: Callable[[BusConfig], BusT]) -> BusT
     try:
         return opener(replace(config, tls_first=True))
     except ssl.SSLError:
-        spent = time.monotonic() - begun
-        left = None if config.connect_s is None else max(config.connect_s - spent, 0.01)
+        failed_at = time.monotonic()
+        left = None if config.connect_s is None else max(config.connect_s - (failed_at - begun), 0.01)
         bus = opener(replace(config, connect_s=left))
-    remember(greets)
+    if time.monotonic() - failed_at < HELD_S:
+        remember(greets)
     return bus

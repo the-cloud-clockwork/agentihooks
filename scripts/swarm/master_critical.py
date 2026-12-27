@@ -19,7 +19,7 @@ from scripts.master_login_chain import BUDGET
 from scripts.swarm import lifetime, master_move, master_start, operator_grace, runtime
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER, SwarmError
-from scripts.swarm_v2 import front_door
+from scripts.swarm_v2 import front_door, stand_in
 
 KEY = "master-critical"
 BEAT = "master-critical-beat"
@@ -121,12 +121,14 @@ def watch(
 
 
 def _cleared_by(store: Any, ledger: Any, slug: str, live: set[str], now_ms: int) -> str:
-    """Why the swarm is out of critical mode now: a bound front door master, or a swarm that is not running or sleeps
-    with no work; empty while it runs with no bound master."""
+    """Why the swarm is out of critical mode now: a bound front door master or a live stand in for it, or a swarm that
+    is not running or sleeps with no work; empty while it runs with no bound master."""
     if master := bound(store, slug, live):
         return f"master {master} bound the front door seat"
     if any(front_door.holds(slug, seat) for seat in operator_grace.seats(store, slug, live, now_ms)):
         return "the front door master stays while the operator talks to it"
+    if master := stand_in.seated(store, slug, live, {}):
+        return f"master {master} stands in for the front door"
     if store.config(slug).state != "running" or _sleeping(store, ledger, slug):
         return "the swarm is not running or sleeps with no work"
     return ""

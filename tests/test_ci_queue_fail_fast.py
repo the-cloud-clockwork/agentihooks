@@ -181,6 +181,7 @@ def test_every_merge_queue_job_but_the_watcher_is_graded() -> None:
         "ledger-equivalence",
         "feature-suite",
         "hierarchy-cpu",
+        "power-cut",
         "tick-scale",
         "tick-pattern-tree",
     }

@@ -294,18 +294,26 @@ class Records:
         """A page of named keys goes in one request. The gate is asked for with every page, because an answer that holds
         nothing does not say how far its server is. What an answer had no room for is asked for again. A login that may
         not ask for such an answer reads key by key, so not of one moment. One key is asked of the leader, unless the
-        leader is believed for a while."""
+        leader is believed for a while. One read has no more pages in line than a connection answers at once, so a
+        read that comes later waits for a few of them and not for all. The first page that fails ends the others."""
         if not self._direct or (len(keys) <= 1 and not self._believed_s):
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
+        line = asyncio.Semaphore(ROOM if named <= NAMED else ANSWERS)
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
             subjects = [*{self._prefix + key: None for key in (*page, GATE)}]
-            return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
+            async with line:
+                return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
 
         pages = [[*page] for page in batched(keys, named)]
-        newest, answers = await asyncio.gather(leader, asyncio.gather(*map(answer, pages)))
+        reads = [asyncio.ensure_future(answer(page)) for page in pages]
+        try:
+            newest, answers = await asyncio.gather(leader, asyncio.gather(*reads))
+        finally:
+            for read in reads:
+                read.cancel()
         found: dict[str, Any] = {}
         one = len(pages) == 1
         for page, (held, upto, left) in zip(pages, answers):
@@ -593,27 +601,35 @@ class Records:
     def commit(self, step: Step) -> None:
         """Store what step staged if every record it read is unchanged, else raise StateConflict and store nothing.
 
-        A batch holds BATCH_LIMIT messages. The reads that do not fit are read again just before it, after every read
-        of the step, so a change that also writes a record in the batch is still caught. Fresh records that do not fit
-        go in batches of their own first: nothing names them before this step is stored, and the first of each value is
-        checked with it, so none of them was swept meanwhile. The checked records come last, so a server that holds one
-        of them holds everything it names."""
+        Fresh parts that do not fit go ahead. Their first parts are checked in the final batch where there is room;
+        otherwise that batch checks the stream sequence acknowledged for the last ahead batch, so a sweep intervened
+        only if the final batch refuses. The checked records come last, so a server that holds one holds its parts.
+        """
         if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
         name, rest = secrets.token_hex(8), {**step.unchecked, **step.writes}
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
+        firsts: dict[str, Record] = {}
+        ahead_at: int | None = None
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
             rest = {**step.fresh, **rest}
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
-                self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))
-            step.read = {**self._firsts(step), **step.read}
+                ahead_at = self._send(
+                    [self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16)
+                )
+                if not ahead_at:
+                    raise StateConflict(f"{self._stream} stored parts of a step without naming their sequence")
+            firsts = self._firsts(step)
+            step.read = {**firsts, **step.read}
         only_read = [key for key in step.read if key not in step.writes]
         room = BATCH_LIMIT - len(rest)
         self.verify(step, only_read[room:])
         messages = [self._message(step, key, write, name) for key, write in rest.items()]
         messages += self._checks(step, only_read[:room])
+        if len(firsts) > room:
+            messages[0][2]["Nats-Expected-Last-Sequence"] = str(ahead_at)
         with self._settled(step, name):
             self._send(messages, name)
 
@@ -625,12 +641,12 @@ class Records:
             raise StateConflict(f"parts of {self._stream} were swept before a step named them")
         return found
 
-    def _send(self, messages: list[Message], name: str) -> None:
+    def _send(self, messages: list[Message], name: str) -> int | None:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         since = time.monotonic()
         try:
-            self._run(self._publish(messages, name))
+            return self._run(self._publish(messages, name))
         except APIError as error:
             if error.err_code not in CHANGED:
                 self._name_refusal(since, error)
@@ -666,7 +682,7 @@ class Records:
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
-    async def _publish(self, messages: list[Message], name: str) -> None:
+    async def _publish(self, messages: list[Message], name: str) -> int | None:
         nc = self._bus._nc
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
@@ -681,6 +697,8 @@ class Records:
                 raise APIError.from_error(error)
             if number == len(messages):
                 self._wrote(stored)
+                return stored.get("seq")
+        return None
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:

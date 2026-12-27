@@ -38,7 +38,7 @@ inputs:
     default: ''
 outputs:
   authoritative:
-    value: ${{ steps.job_dev_push_select.outputs.authoritative || steps.job_proofs_focused_tests.outputs.authoritative || steps.job_proofs_tests_plan.outputs.authoritative }}
+    value: ${{ steps.job_dev_push_select.outputs.authoritative || steps.job_proofs_coverage_loss.outputs.authoritative || steps.job_proofs_focused_tests.outputs.authoritative || steps.job_proofs_tests_plan.outputs.authoritative }}
   collected:
     value: ${{ steps.job_protected_execution_proof_carrier.outputs.collected }}
   forwarded:
@@ -46,16 +46,16 @@ outputs:
   hit:
     value: ${{ steps.job_protected_execution_proof_carrier.outputs.hit }}
   matrix:
-    value: ${{ steps.job_dev_push_select.outputs.matrix || steps.job_proofs_tests_plan.outputs.matrix }}
+    value: ${{ steps.job_dev_push_select.outputs.matrix || steps.job_proofs_coverage_loss.outputs.matrix || steps.job_proofs_tests_plan.outputs.matrix }}
   paths:
     value: ${{ steps.job_proofs_tests_plan.outputs.paths }}
   scope:
-    value: ${{ steps.job_dev_push_select.outputs.scope }}
+    value: ${{ steps.job_dev_push_select.outputs.scope || steps.job_proofs_coverage_loss.outputs.scope }}
 runs:
   using: composite
   steps:
   - name: Refuse a job no composite carries
-    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","count-record/count-record","dev-push/docs","dev-push/lint","dev-push/private-words","dev-push/select","dev-push/tick-pattern-tree","dev-push/type-gate-tree","hive-worker/contracts","hive-worker/kind","proofs/focused-tests","proofs/mutation","proofs/mutation-stats","proofs/operations-cpu","proofs/operations-receipts","proofs/queue-evidence-verify","proofs/tests-plan","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","swarm-image/publish","swarm-image/release","swarm-node-base/copy","swarm-node-image/hive","swarm-node-image/image","swarm-node-image/release","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
+    if: ${{ !contains(fromJSON('["chaos/chaos","chaos/restore","ci-lab-image/image","ci-lab-image/refresh","codex-cache/seed","count-record/count-record","dev-push/docs","dev-push/lint","dev-push/private-words","dev-push/select","dev-push/tick-pattern-tree","dev-push/type-gate-tree","hive-worker/contracts","hive-worker/kind","proofs/coverage-loss","proofs/focused-tests","proofs/mutation","proofs/mutation-stats","proofs/operations-cpu","proofs/operations-receipts","proofs/queue-evidence-verify","proofs/tests-plan","protected-execution-proof/carrier","runner-reachability/probe","startup-stages/measure","swarm-image/publish","swarm-image/release","swarm-node-base/copy","swarm-node-image/hive","swarm-node-image/image","swarm-node-image/release","test-leaks/followup","test-leaks/one-process","worker-resources/measure"]'), fromJSON(inputs.context).job) }}
     shell: bash
     env:
       JOB: ${{ fromJSON(inputs.context).job }}
@@ -131,6 +131,11 @@ runs:
   - id: job_hive_worker_kind
     if: ${{ fromJSON(inputs.context).job == 'hive-worker/kind' }}
     uses: ./source/.github/jobs/hive-worker/kind
+    with:
+      context: ${{ inputs.context }}
+  - id: job_proofs_coverage_loss
+    if: ${{ fromJSON(inputs.context).job == 'proofs/coverage-loss' }}
+    uses: ./source/.github/jobs/proofs/coverage-loss
     with:
       context: ${{ inputs.context }}
   - id: job_proofs_focused_tests

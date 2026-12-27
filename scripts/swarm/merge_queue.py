@@ -10,6 +10,7 @@ from typing import Any
 from scripts.swarm import (
     delivery_batching,
     github_reads,
+    landing_stop,
     ledger_client,
     ledger_events,
     queue_admission,
@@ -329,6 +330,7 @@ def operate(
     merged: dict[str, Any] = {}
     evidence: dict[str, Any] = {}
     if action == "queue" and raw["mergeQueueEntry"] is None:
+        landing_stop.require(url, (getattr(journal, "context", None) or {}).get("task", ""))
         staged_compatibility.require(url, raw["headRefOid"], raw.get("body") or "", run)
         if admit is not None:
             admit(raw["headRefOid"])

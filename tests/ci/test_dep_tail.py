@@ -84,6 +84,16 @@ def test_invalid_and_missing_input_names_stay_excluded(tmp_path: Path) -> None:
     assert recorder.relative({str(tmp_path / "missing.txt"), str(tmp_path / "\0.txt")}) == []
 
 
+@pytest.mark.feature("mutation-stats-read-evidence")
+def test_a_recorded_folder_keeps_its_name_after_it_is_removed(tmp_path: Path) -> None:
+    recorder = DepInputs(tmp_path / "inputs", tmp_path)
+    folder = tmp_path / "notes"
+    folder.mkdir()
+    opened = {str(folder) + "/", str(tmp_path / "\0") + "/"}
+    folder.rmdir()
+    assert recorder.relative(opened) == ["notes/"]
+
+
 @pytest.mark.feature("dep-tail-finalization")
 def test_internal_file_checks_skip_metadata_instrumentation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     recorder = recorded(tmp_path, 1)

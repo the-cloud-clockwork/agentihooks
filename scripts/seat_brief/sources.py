@@ -13,7 +13,7 @@ from scripts.handoff import check, transfers
 from scripts.inbox import note_age, warrant
 from scripts.quick import member, paths
 from scripts.quick.layout import MASTER
-from scripts.swarm import naming, priming_trace
+from scripts.swarm import landing_stop, naming, priming_trace
 from scripts.swarm import store as swarm_store
 
 RECAP_SECTIONS = ("Done", "Stopped at", "Next")
@@ -151,6 +151,7 @@ class RedisSeat:
             recap=recaps[0]["text"] if recaps else "",
             learned=seat_notes(held["learned"], agent.seat, note_age.now_ms()),
             reads=Reads(culture=f"agentihooks swarm {self.slug} culture show"),
+            limits=landing_stop.line(store.redis, landing_stop.now_ms()),
         )
 
 

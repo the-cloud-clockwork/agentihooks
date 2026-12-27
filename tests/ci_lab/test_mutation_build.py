@@ -6,10 +6,11 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from scripts.ci_lab import expand_mutation, mutation_build, pass_times, scheduler
+from scripts.ci_lab import expand_mutation, expand_tests, mutation_build, pass_times, scheduler, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchPending
 from scripts.ci_lab.objects import LocalObjects
@@ -394,9 +395,63 @@ def test_a_second_build_beside_the_pass_reads_the_walk_the_first_child_kept(tmp_
         assert expander.expand(head) == plain.expand(head)
         expander.builds.drop(head)
         kept.append({path.name: path.stat().st_mtime_ns for path in walks.iterdir()})
-    assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".walk"]
+    assert sorted(Path(name).suffix for name in kept[0]) == [".facts", ".facts", ".walk"]
     assert kept[1] == kept[0]
-    assert len(kept[2]) == 3
+    assert len(kept[2]) == 4
+
+
+@pytest.mark.feature("lab-source-hashes-kept")
+@pytest.mark.usefixtures("staticless")
+def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_kept_ones(tmp_path: Path) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    texts = [fixtures.ALPHA.replace("return 1", f"return {number}") for number in (7, 8)]
+    commits = [fixtures._commit(suite.repo, {"scripts/alpha.py": text}) for text in texts]
+    heads = [suite.request(Priority.PULL_REQUEST, commit) for commit in commits]
+    walks = tmp_path / "walks"
+    expander = _building(tmp_path, suite, "beside", mutation_build.Builds(beside=True, walks=walks))
+    kept: list[set[str]] = []
+    for number, head in enumerate([heads[0], heads[0], heads[1]]):
+        with pytest.raises(mutation_build.Preparing):
+            expander.expand(head)
+        _settled(expander.builds)
+        plain = _building(tmp_path, suite, f"plain-{number}", mutation_build.Builds())
+        assert expander.expand(head) == plain.expand(head)
+        expander.builds.drop(head)
+        kept.append({line.partition(" ")[0] for line in (walks / sources.SOURCES).read_text().splitlines()})
+    assert kept[0]
+    assert kept[1] == kept[0]
+    assert len(kept[2] - kept[1]) == 1
+
+
+@pytest.mark.feature("lab-mutation-keys-only-the-tests-it-names")
+def test_the_mutant_units_key_only_the_tests_that_ran_a_changed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    head = fixtures._commit(suite.repo, {"scripts/alpha.py": fixtures.ALPHA.replace("return 1", "return 7")})
+    other = {"tests/test_other.py::test_run": {"units": [2], "files": [], "escapes": True}}
+    manifest: dict[str, Any] = {
+        **fixtures.SUITE_MANIFEST,
+        "units": [*fixtures.SUITE_MANIFEST["units"], "scripts/alpha.pyx::run"],
+        "tests": {**fixtures.SUITE_MANIFEST["tests"], **other},
+    }
+    contents = fixtures._contents(suite, head)
+    every = expand_tests.fingerprints(manifest, contents)
+    keyed: list[dict[str, str]] = []
+    real = expand_tests.fingerprints
+
+    def keying(asked: dict[str, Any], tree: dict[str, bytes]) -> dict[str, str]:
+        keyed.append(real(asked, tree))
+        return keyed[-1]
+
+    monkeypatch.setattr(expand_tests, "fingerprints", keying)
+    found = mutation_build.mutants(suite.repo, manifest, contents, suite.base, head)
+    assert keyed == [{test: every[test] for test in fixtures.SUITE_MANIFEST["tests"]}]
+    monkeypatch.setattr(expand_tests, "fingerprints", lambda *_: every)
+    assert found[1]
+    assert mutation_build.mutants(suite.repo, manifest, contents, suite.base, head) == found
 
 
 @pytest.mark.feature("lab-preparation-parts-line")
@@ -412,7 +467,7 @@ def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(
         expander.expand(heads[0])
     _settled(expander.builds)
     [line] = capsys.readouterr().out.splitlines()
-    title, _, parts = line.partition(": ")
+    title, _, parts = line.partition("; ")[0].partition(": ")
     assert re.fullmatch(rf"preparation of {heads[0].head} took \d+\.\d s", title)
     named = [re.fullmatch(r"(.+) \d+\.\d s in \d+", part) for part in parts.split(", ")]
     assert None not in named
@@ -420,6 +475,7 @@ def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(
         "checkout",
         "changed child",
         "manifest search",
+        "manifest read",
         "mutants child",
         "manifest parse",
         "file contents",
@@ -450,6 +506,8 @@ def test_a_preparation_that_fails_still_names_its_seconds(
 ) -> None:
     seconds = iter([0.0, 10.0, 50.0, 60.0])
     monkeypatch.setattr(pass_times, "clock", lambda: next(seconds))
+    memory = pass_times.memory_trace
+    monkeypatch.setattr(memory, "TRACE", memory.Trace(lambda: memory.Reading(1024**2, 0, 1024**2)))
     builds = mutation_build.Builds(beside=True)
 
     def broken() -> mutation_build.Gates:
@@ -458,7 +516,10 @@ def test_a_preparation_that_fails_still_names_its_seconds(
 
     _begin(builds, _asked(), broken)
     _settled(builds)
-    assert capsys.readouterr().out == f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1\n"
+    line = f"preparation of {HEAD_A} took 60.0 s: checkout 40.0 s in 1; 20.0 s in no step"
+    output = capsys.readouterr().out
+    assert output.startswith(line + "; sampled peak:")
+    assert "parent 1 MiB, children 0 MiB, tree 1 MiB" in output
 
 
 @pytest.mark.feature("lab-scheduler-kept-module-walk")

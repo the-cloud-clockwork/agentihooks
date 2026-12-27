@@ -6,6 +6,7 @@ import pytest
 
 from scripts import master_claude_login as login
 from scripts import openbao_kv
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}
 GRANT = {login.GRANT: {"refreshToken": "r"}}

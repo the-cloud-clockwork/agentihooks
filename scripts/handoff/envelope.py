@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from scripts.inbox.store import CLOSED, InboxStore
-from scripts.swarm import effort_range, freeze, publish, snapshot
+from scripts.swarm import effort_range, freeze, lane_lines, publish, snapshot
 from scripts.swarm.health import order_check
 from scripts.swarm.ledger_events import RED
 from scripts.swarm.naming import plain
@@ -67,17 +67,19 @@ def orders_unread(built: dict[str, Any], agent: AgentRecord) -> dict[str, Any]:
 
 
 def with_orders(built: dict[str, Any], store: RedisStore, ledger: Any, agent: AgentRecord) -> dict[str, Any]:
-    """A master's envelope with one plain line per open operator order, unknown when the ledger could not be read;
-    any other lane's envelope as it is."""
+    """A master's envelope with one plain line per open operator order, unknown when the ledger could not be read, and
+    one per swarm lane with open work when a lane beyond the first has any; any other lane's envelope as it is."""
     unread = orders_unread(built, agent)
     if "orders" not in unread:
         return unread
     slug: str = built["ledger"]
     try:
-        found = order_check.read(ledger.state(slug), freeze.fix_phase(store.config(slug)), slug)
+        doc, config = ledger.state(slug), store.config(slug)
+        found = order_check.read(doc, freeze.fix_phase(config), slug)
     except SwarmError:
         return unread
-    return {**unread, "orders": [entry["line"] for entry in found]}
+    lanes = lane_lines.lines(doc, config.lane_weights, config.lane_intents)
+    return {**unread, "orders": [entry["line"] for entry in found], **({lane_lines.OPEN: lanes} if lanes else {})}
 
 
 def _launch(store: RedisStore, slug: str, agent: AgentRecord) -> dict[str, Any]:

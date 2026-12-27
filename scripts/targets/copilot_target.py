@@ -1058,7 +1058,10 @@ class CopilotAdapter:
             _i._cprint(f"       left enabled: {', '.join(held)}")
 
     def post_install_reconcile(self, profile_chain: list[str], persisted_profile: str) -> None:
+        from scripts.profiles import installed_servers
+
         _i = _install_module()
+        installed_servers.finish(self.name)
         self._apply_mcp_default_disabled()
         _i._cprint("  [--] Copilot install complete. Verify with: agentihooks doctor --target copilot")
 

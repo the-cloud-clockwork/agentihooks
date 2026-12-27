@@ -1,0 +1,16 @@
+{
+  "id": "branch-check-stops-without-measured-base",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-check-stops-without-base",
+  "behaviour": "A Tests run started on a branch whose base has no measured dev run takes the newest measured dev ancestor of that base. When no ancestor is measured either, its selection ends red with that reason and no unit shard starts, because such a check ran 27 minutes of shards after its selection was already red. A measured base and the gate on dev behave as before.",
+  "seam": "The Find the dev push run of the dispatched base step of the Tests workflow select job, and the exclude list of the unit job's matrix",
+  "tests": [
+    "tests/swarm/test_unmeasured_base_stops.py::test_a_base_with_a_measured_run_is_taken_as_it_is",
+    "tests/swarm/test_unmeasured_base_stops.py::test_a_base_without_one_gives_way_to_its_newest_measured_ancestor",
+    "tests/swarm/test_unmeasured_base_stops.py::test_a_base_without_a_measured_ancestor_ends_red_with_the_reason",
+    "tests/swarm/test_unmeasured_base_stops.py::test_the_gate_on_dev_takes_no_ancestor",
+    "tests/swarm/test_unmeasured_base_stops.py::test_only_a_branch_check_whose_selection_failed_starts_no_shard",
+    "tests/swarm/test_unmeasured_base_stops.py::test_the_fresh_session_check_is_registered_and_passes",
+    "tests/swarm/test_unmeasured_base_stops.py::test_the_check_fails_once_a_repair_is_taken_out"
+  ]
+}

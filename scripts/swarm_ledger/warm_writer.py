@@ -177,8 +177,7 @@ def load_saved(repository: Any) -> None:
         if not host_entries.path(copies.held, (copies.database, slug)).is_file():
             continue
         try:
-            entry = repository.current(slug)
-            entry.writer = entry.for_write()
+            repository.current(slug).prepare()
         except Exception:
             logging.getLogger(__name__).exception("ledger %s was not loaded before the writer started", slug)
 

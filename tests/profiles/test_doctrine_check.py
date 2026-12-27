@@ -1,6 +1,7 @@
 """agentihooks doctrine check and lookup over rendered homes."""
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -12,7 +13,7 @@ from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
 from tests.profiles.test_doctrine_sidecar import SIDECAR, _render
-from tests.profiles.test_native_install import TARGETS, _install, _persona
+from tests.profiles.test_native_install import TARGETS, _install, _persona, _skills
 from tests.profiles.test_native_install import machine as machine
 from tests.test_profile_render import _commit, _write
 from tests.test_profile_render import world as world
@@ -310,6 +311,107 @@ def test_a_linked_profile_outside_the_installed_chain_defines_nothing(
 
     assert code == 1
     assert "FAULT: rule/named names the guard linked_here_guard, which no layer has" in out
+
+
+NOTES_FAULT = "FAULT: skill/eng-skill links the missing file notes.md"
+
+
+@pytest.fixture
+def linking(machine: Any, doctrine_world: dict[str, Path]) -> Any:
+    """A disclosed chain whose front door skill and deferred skill each link a file they ship."""
+    front = doctrine_world["profiles"] / "engineer" / ".claude" / "skills" / "eng-skill"
+    _write(front / "SKILL.md", "---\nname: eng-skill\n---\n\nRead [the notes](notes.md).\n")
+    _write(front / "notes.md", "NOTES MARKER\n")
+    deferred = doctrine_world["package"] / "skills" / "pkg-skill" / "SKILL.md"
+    deferred.write_text(f"{deferred.read_text()}\nRun [it](scripts/run.sh).\n")
+    disclose(doctrine_world["profiles"])
+    return machine
+
+
+def _faults_of(home: Path, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    return [line for line in _check(home, capsys)[1].splitlines() if line.startswith("FAULT")]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("session", ["", "rendered-elsewhere"])
+def test_the_plain_codex_home_finds_its_skills_where_the_installer_puts_them(
+    linking: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], session: str
+) -> None:
+    home = _installed(linking, "codex", "engineer", capsys)
+    if session:
+        monkeypatch.setenv("CODEX_HOME", str(tmp_path / session))
+
+    code, out = _check(home, capsys)
+
+    assert (_skills("codex") / "eng-skill" / "notes.md").is_file()
+    assert not (home / "skills" / "eng-skill").exists()
+    assert (code, out.splitlines()[-1]) == (0, "0 faults")
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("whole", [False, True])
+def test_a_skill_taken_from_the_plain_codex_home_is_the_only_fault(
+    linking: Any, capsys: pytest.CaptureFixture[str], whole: bool
+) -> None:
+    home = _installed(linking, "codex", "engineer", capsys)
+    skill = _skills("codex") / "eng-skill"
+    if whole:
+        shutil.rmtree(skill)
+    else:
+        (skill / "notes.md").unlink()
+
+    assert _faults_of(home, capsys) == [NOTES_FAULT]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+def test_the_plain_codex_home_installed_by_its_name_is_checked_with_the_skills_it_keeps(
+    linking: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("CODEX_HOME", str(Path.home() / ".codex"))
+    home = _installed(linking, "codex", "engineer", capsys)
+    monkeypatch.delenv("CODEX_HOME")
+    assert not (_skills("codex") / "eng-skill").exists()
+    assert _faults_of(home, capsys) == []
+
+    (home / "skills" / "eng-skill" / "notes.md").unlink()
+
+    assert _faults_of(home, capsys) == [NOTES_FAULT]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("named", [False, True])
+def test_a_copilot_home_finds_its_skills_where_the_installer_puts_them(
+    linking: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], named: bool
+) -> None:
+    home = tmp_path / "copilot-elsewhere" if named else _persona("copilot").parent
+    if named:
+        monkeypatch.setenv("COPILOT_HOME", str(home))
+    _installed(linking, "copilot", "engineer", capsys)
+    monkeypatch.delenv("COPILOT_HOME", raising=False)
+    assert not (home / "skills" / "eng-skill").exists()
+    assert _faults_of(home, capsys) == []
+
+    (_skills("copilot") / "eng-skill" / "notes.md").unlink()
+
+    assert _faults_of(home, capsys) == [NOTES_FAULT]
+
+
+@pytest.mark.feature("profile-doctrine-check")
+@pytest.mark.parametrize("kept", ["installed claude", "rendered codex", "rendered copilot"])
+def test_a_home_that_keeps_its_own_skills_is_not_checked_against_the_shared_folder(
+    linking: Any, capsys: pytest.CaptureFixture[str], kept: str
+) -> None:
+    from scripts.profiles import render
+
+    how, target = kept.split()
+    renders = {"codex": render.render_codex, "copilot": render.render_copilot}
+    home = renders[target]("engineer") if how == "rendered" else _installed(linking, target, "engineer", capsys)
+    assert home is not None
+    assert _faults_of(home, capsys) == []
+    _write(_skills("codex") / "eng-skill" / "notes.md", "ANOTHER INSTALL\n")
+    (home / "skills" / "eng-skill" / "notes.md").unlink()
+
+    assert _faults_of(home, capsys) == [NOTES_FAULT]
 
 
 @pytest.mark.feature("profile-doctrine-lookup")

@@ -13,7 +13,9 @@ rules:
       - pattern-inside: |
           def _withdrawn(...):
               ...
-      - pattern: $QUEUE._loop.run($QUEUE._js.delete_msg(...))
+      - pattern-either:
+          - pattern: $QUEUE._loop.run($QUEUE._delete(...))
+          - pattern: $QUEUE._loop.run($QUEUE._js.delete_msg(...))
       - pattern-not-inside: |
           try:
               ...

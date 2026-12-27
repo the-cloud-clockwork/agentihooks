@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import redirect_stderr
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -107,8 +107,8 @@ def through_lab(root: Path, route: LabRoute, fields: dict[str, str], head: str) 
         raise SwarmError(f"the lab grade {url} concluded {verdict}; origin was not pushed")
 
 
-def execute(argv: list[str], root: Path) -> str:
-    done = git_https.run(argv, cwd=root)
+def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -> str:
+    done = git_https.run(argv, cwd=root) if env is None else git_https.run(argv, cwd=root, env=env)
     if done.returncode:
         raise SwarmError(f"{shlex.join(argv)} failed: {done.stderr.strip() or done.stdout.strip()}")
     return done.stdout
@@ -178,19 +178,45 @@ def repository_name(value: str) -> str:
     return stack.repo_key(value).rpartition("/")[2].lower()
 
 
+def checkouts_named(name: str, repo: str) -> set[Path]:
+    """Return the primary checkouts of that name beside the swarm repository or under the hive's checkout root."""
+    from scripts.hive import daemon
+
+    candidates = [found.parent for found in Path(repo).parent.glob("*/.git")] + daemon._checkouts()
+    return {
+        repository_root(path) for path in candidates if (path / ".git").is_dir() and repository_name(str(path)) == name
+    }
+
+
 def local_repository(value: str, repo: str) -> Path:
     if Path(value).is_dir():
         return repository_root(Path(value))
-    from scripts.hive import daemon
-
     name = repository_name(value)
-    candidates = [found.parent for found in Path(repo).parent.glob("*/.git")] + daemon._checkouts()
-    found = {
-        repository_root(path) for path in candidates if (path / ".git").is_dir() and repository_name(str(path)) == name
-    }
+    found = checkouts_named(name, repo)
     if len(found) != 1:
         raise SwarmError(f"repository {value} has {len(found)} checkouts named {name} on this host")
     return found.pop()
+
+
+def same_owner(path: Path, repo: str) -> bool:
+    """Whether the checkout's origin belongs to the owner of the swarm repository's origin."""
+    home = stack.origin_key(repo) if Path(repo).is_dir() else stack.repo_key(repo)
+    owner = home.rpartition("/")[0]
+    return bool(owner) and stack.origin_key(str(path)).rpartition("/")[0] == owner
+
+
+def named_repositories(task: dict[str, Any], repo: str) -> list[Path]:
+    """Return the checkouts a task without a repositories list names: by the first word of its territory entries, else
+    by its recorded branch, its pull request or its issue. A checkout of another owner than the swarm repository's never
+    counts."""
+    areas = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0] for entry in task.get("territory") or []]
+    areas = [name for name in areas if not (Path(repo) / name).is_dir()]
+    links = [re.split(r"/(?:pull|issues)/", task.get(key) or "")[0] for key in ("branch_repo", "pr_url", "issue_url")]
+    for names in (areas, *([link] for link in links)):
+        matches = [checkouts_named(repository_name(name), repo) for name in dict.fromkeys(names) if name]
+        if found := [path for match in matches if len(match) == 1 for path in match if same_owner(path, repo)]:
+            return found
+    return []
 
 
 def mapped_branch(repo: Path, task: dict) -> str | None:
@@ -260,10 +286,10 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
         root = Path(current.stdout.strip())
         primary = repository_root(root)
     else:
-        repositories = task.get("repositories") or [repo]
+        repositories = task.get("repositories") or named_repositories(task, repo) or [repo]
         if len(repositories) != 1:
             raise SwarmError("publish from the task worktree to select one of its repositories")
-        primary = local_repository(repositories[0], repo)
+        primary = local_repository(str(repositories[0]), repo)
     try:
         declared = task.get("repositories")
         if root and declared and repository_name(str(primary)) not in {repository_name(value) for value in declared}:
@@ -283,14 +309,17 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
 
 
 def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
-    """Yield each task repository found here with its scoped task and the worktree that holds the task's work."""
+    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
+    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
     resolved: list[Path] = []
     for value in task.get("repositories") or []:
         try:
             resolved.append(local_repository(value, repo))
         except SwarmError:
             continue
-    candidates = resolved or ([repository_root(Path(repo))] if Path(repo).is_dir() else [])
+    default = [repository_root(Path(repo))] if Path(repo).is_dir() else []
+    named = [] if task.get("repositories") else named_repositories(task, repo)
+    candidates = resolved or [path for path in default if path not in named] + named
     for repository in dict.fromkeys(candidates):
         scoped = repository_task(repository, task)
         root = existing(repository, scoped, agent)
@@ -387,8 +416,9 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
 def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
-    repositories = dict.fromkeys(local_repository(value, repo) for value in task.get("repositories") or [repo])
-    for repository in repositories:
+    declared = task.get("repositories")
+    named = [] if declared else named_repositories(task, repo)
+    for repository in dict.fromkeys(named or [local_repository(value, repo) for value in declared or [repo]]):
         scoped = task
         try:
             scoped = repository_task(repository, task)
@@ -409,7 +439,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
                 command = ["bash", str(stack.WT_SCRIPT), "new", "--repo", str(repository)]
                 if scoped.get("branch") and (scoped.get("pr_url") or remote_head(repository, scoped["branch"])):
                     command.extend(["--from", f"origin/{scoped['branch']}"])
-                output = execute(command, repository)
+                output = execute(command, repository, env={**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name})
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)
             head = open_pull_head(root, scoped, checkout["branch"], checkout["branch_repo"])
@@ -427,7 +457,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
     update["repository_branches"].update({entry["repository"]: entry["branch"] for entry in fields})
     ledger.update_task(slug, agent.task, {**cleared, **update}, by=agent.name)
     result = fields[0] if len(fields) == 1 else {"worktrees": fields}
-    return {**result, "repository_source": "task" if task.get("repositories") else "swarm default"}
+    return {**result, "repository_source": "task" if declared or named else "swarm default"}
 
 
 def staged_changes(root: Path) -> set[str]:

@@ -147,6 +147,36 @@ def test_a_prompt_he_did_not_type_keeps_no_time(rig: SimpleNamespace) -> None:
     assert typed_time.last(SLUG, NAME) is None
 
 
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_his_words_in_a_session_of_no_swarm_keep_the_time_he_last_typed_anywhere(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    words: Any = import_module("hooks.context.operator_words")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    assert typed_time.last_any() is None
+    assert not words.typed(
+        {"session_id": "own", "prompt": "<task-notification>done</task-notification>"}, now=AT / 1000
+    )
+    assert typed_time.last_any() is None
+    assert words.typed({"session_id": "own", "prompt": "where are we?"}, now=AT / 1000)
+    assert typed_time.last_any() == AT
+
+
+@pytest.mark.feature("master-login-clock-waits-in-use")
+def test_a_disk_that_takes_no_time_never_loses_his_words(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    words: Any = import_module("hooks.context.operator_words")
+
+    def full(at: int) -> None:
+        raise OSError("no space left")
+
+    monkeypatch.delenv("AGENTIHOOKS_SWARM")
+    monkeypatch.delenv("AGENTIHOOKS_AGENT_NAME")
+    monkeypatch.setattr("scripts.swarm.typed_time.keep_any", full)
+    assert words.typed({"session_id": "own", "prompt": "where are we?"})
+
+
 @pytest.mark.feature("operator-typed-time-survives-store-loss")
 def test_a_failed_heartbeat_names_its_session(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     hook_manager: Any = import_module("hooks.hook_manager")
@@ -400,12 +430,12 @@ def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
     assert keep_going.held("s1")
 
 
-def _writes(monkeypatch: pytest.MonkeyPatch, pid: int) -> None:
+def _writes(monkeypatch: pytest.MonkeyPatch, pid: int, line: str = "Keep going") -> None:
     """The operator writes into the pane of the master, whose session runs as ``pid``, and sends nothing."""
     import subprocess
 
     rule = "─" * 40
-    done = subprocess.CompletedProcess([], 0, f"{rule}\n❯ Keep going\n{rule}\n", "")
+    done = subprocess.CompletedProcess([], 0, f"{rule}\n❯ {line}\n{rule}\n", "")
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
     monkeypatch.setattr("scripts.herdr_host.binary", lambda: "/bin/herdr")
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: pid)
@@ -426,6 +456,51 @@ def test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text(
     rig.elsewhere()
     assert _held(rig, AT + 299_999)
     assert not _held(rig, AT + 300_000)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_hive_tells_a_tick_on_another_machine_when_his_unsent_text_went_away(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    _writes(monkeypatch, os.getpid())
+    typed_time.resend(rig.redis)
+    _writes(monkeypatch, os.getpid(), "")
+    for later in (39_000, 54_000):
+        rig.clock.ms = AT + later
+        typed_time.resend(rig.redis)
+    rig.elsewhere()
+    assert _held(rig, AT + 338_999)
+    assert not _held(rig, AT + 339_000)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_full_disk_at_the_look_that_finds_his_text_gone_only_moves_the_start_to_the_next_look(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    errors: Any = import_module("scripts.storage.errors")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+
+    def full(*_arguments: object) -> None:
+        raise OSError("no space left on device")
+
+    _writes(monkeypatch, os.getpid())
+    typed_time.resend(rig.redis)
+    _writes(monkeypatch, os.getpid(), "")
+    rig.clock.ms = AT + 39_000
+    with monkeypatch.context() as patch:
+        patch.setattr(typed_time, "_write", full)
+        with pytest.raises(errors.StoreRefused):
+            typed_time.resend(rig.redis)
+    rig.clock.ms = AT + 54_000
+    typed_time.resend(rig.redis)
+    rig.elsewhere()
+    assert _held(rig, AT + 353_999)
+    assert not _held(rig, AT + 354_000)
 
 
 @pytest.mark.feature("master-unsent-text-holds")

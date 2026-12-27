@@ -12,6 +12,7 @@ from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
 CHECK = "new-stores-three-copies"
+HEARD = "new-store-waits-until-heard"
 
 
 @pytest.mark.feature("new-stores-start-with-three-copies")
@@ -42,3 +43,16 @@ def test_the_check_fails_once_the_feature_is_broken(monkeypatch: pytest.MonkeyPa
     }
     monkeypatch.setattr(*faults[fault])
     assert fresh_proof.CHECKS[CHECK]() is False
+
+
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_the_check_of_a_late_heard_store_passes_and_fails_once_the_bus_writes_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def at_once(js: Any, info: Any) -> Any:
+        return info
+
+    assert fresh_proof.CHECKS[HEARD] is new_store_copies.waited
+    assert new_store_copies.waited() is True
+    monkeypatch.setattr(nats_replicas, "heard", at_once, raising=False)
+    assert new_store_copies.waited() is False

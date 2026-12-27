@@ -1,0 +1,19 @@
+{
+  "id": "branch-guard-git-own-options",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-guard-git-options",
+  "behaviour": "The branch guard reads the subcommand of a git command past git's own options and their values, refuses and allows it as it does the command without them, and judges a commit by the branch of the repository those options name.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_git_options.py::test_each_refusal_holds_behind_an_option_of_git",
+    "tests/context/test_branch_guard_git_options.py::test_every_option_form_is_skipped",
+    "tests/context/test_branch_guard_git_options.py::test_a_command_the_guard_allows_passes_with_the_same_options",
+    "tests/context/test_branch_guard_git_options.py::test_a_command_that_runs_no_refused_git_call_passes",
+    "tests/context/test_branch_guard_git_options.py::test_the_branch_signal_opens_a_new_branch_behind_an_option",
+    "tests/context/test_branch_guard_git_options.py::test_a_commit_is_refused_on_a_protected_branch_of_the_named_folder",
+    "tests/context/test_branch_guard_git_options.py::test_a_commit_passes_when_the_named_folder_is_on_another_branch",
+    "tests/context/test_branch_guard_git_options.py::test_the_registered_check_passes_also_under_a_signal",
+    "tests/context/test_branch_guard_git_options.py::test_the_check_fails_once_a_guard_misses_a_refusal",
+    "tests/context/test_branch_guard_git_options.py::test_the_check_fails_once_every_command_is_refused"
+  ]
+}

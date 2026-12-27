@@ -1,0 +1,177 @@
+from __future__ import annotations
+
+import os
+import sys
+import threading
+import time
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from pathlib import Path
+
+MIB = 1024**2
+WARNING = 2048 * MIB
+INTERVAL = 0.1
+
+
+@dataclass(frozen=True)
+class Reading:
+    parent: int
+    children: int
+    tree: int
+
+    def highest(self, other: Reading) -> Reading:
+        return Reading(max(self.parent, other.parent), max(self.children, other.children), max(self.tree, other.tree))
+
+    def line(self) -> str:
+        return f"parent {self.parent // MIB} MiB, children {self.children // MIB} MiB, tree {self.tree // MIB} MiB"
+
+
+def _text(path: Path) -> str | None:
+    try:
+        return path.read_text()
+    except OSError:
+        return None
+
+
+def _sizes(folder: Path) -> tuple[int, int] | None:
+    text = _text(folder / "smaps_rollup")
+    if text is None:
+        return None
+    values: dict[str, int] = {}
+    for row in text.splitlines():
+        key, _, rest = row.partition(":")
+        if key in ("Rss", "Pss"):
+            values[key] = int(rest.split()[0]) * 1024
+    return (values["Rss"], values["Pss"]) if "Rss" in values and "Pss" in values else None
+
+
+def read(pid: int | None = None, proc: Path = Path("/proc")) -> Reading | None:
+    parent = os.getpid() if pid is None else pid
+    own = _sizes(proc / str(parent))
+    if own is None:
+        return None
+    resident, total = own
+    children, seen, pending = 0, {parent}, [parent]
+    while pending:
+        folder = proc / str(pending.pop())
+        for task in (folder / "task").glob("*/children"):
+            for name in (_text(task) or "").split():
+                child = int(name)
+                if child in seen:
+                    continue
+                seen.add(child)
+                pending.append(child)
+                if held := _sizes(proc / name):
+                    children += held[0]
+                    total += held[1]
+    return Reading(resident, children, total)
+
+
+@dataclass
+class Work:
+    name: str
+    parent: Work | None = None
+    peak: Reading | None = None
+    parts: dict[str, Reading | None] = field(default_factory=dict)
+
+    def include(self, held: Reading) -> None:
+        self.peak = held if self.peak is None else self.peak.highest(held)
+
+
+class Trace:
+    def __init__(
+        self, reader: Callable[[], Reading | None] = read, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self.reader, self.clock = reader, clock
+        self.lock = threading.RLock()
+        self.active: dict[int, Work] = {}
+        self.current: ContextVar[Work | None] = ContextVar("lab_memory_work", default=None)
+        self.last = float("-inf")
+        self.held: Reading | None = None
+        self.above = False
+
+    def sample(self) -> None:
+        with self.lock:
+            if not self.active:
+                return
+            now = self.clock()
+            if now - self.last < INTERVAL:
+                return
+            self.last = now
+            self.held = self.reader()
+            if self.held is None:
+                return
+            for work in self.active.values():
+                work.include(self.held)
+            above = self.held.tree >= WARNING
+            if above and not self.above:
+                names = ", ".join(sorted({work.name for work in self.active.values()}))
+                print(
+                    f"scheduler memory past 2048 MiB: {self.held.line()}; active: {names}", file=sys.stderr, flush=True
+                )
+            self.above = above
+
+    @contextmanager
+    def watching(self, name: str) -> Generator[Work]:
+        work = Work(name, self.current.get())
+        token = self.current.set(work)
+        with self.lock:
+            self.active[id(work)] = work
+        self.sample()
+        try:
+            yield work
+        finally:
+            self.sample()
+            self.current.reset(token)
+            with self.lock:
+                self.active.pop(id(work))
+                if work.parent is not None:
+                    root = work.parent
+                    while root.parent is not None:
+                        root = root.parent
+                    previous = root.parts.get(name)
+                    if work.peak is not None:
+                        root.parts[name] = work.peak if previous is None else previous.highest(work.peak)
+                    else:
+                        root.parts.setdefault(name, None)
+
+    @contextmanager
+    def part(self, name: str) -> Generator[None]:
+        if self.current.get() is None:
+            yield
+        else:
+            with self.watching(name):
+                yield
+
+    def line(self, work: Work | None = None) -> str:
+        self.sample()
+        work = self.current.get() if work is None else work
+        with self.lock:
+            if work is None or work.peak is None:
+                return ""
+            parts = "; ".join(
+                f"{name}: {held.line() if held is not None else 'not sampled'}"
+                for name, held in sorted(work.parts.items())
+            )
+            return f"; sampled peak: {work.peak.line()}" + (f"; step peaks: {parts}" if parts else "")
+
+
+TRACE = Trace()
+
+
+@contextmanager
+def watching(name: str) -> Generator[Work]:
+    with TRACE.watching(name) as work:
+        yield work
+
+
+@contextmanager
+def part(name: str) -> Generator[None]:
+    with TRACE.part(name):
+        yield
+
+
+def line(work: Work | None = None) -> str:
+    return TRACE.line(work)

@@ -37,6 +37,7 @@ def serve(folder, pipe):
     ledger_server.core.LEDGER_DIR = folder
     ledger_server.stored._path = folder / "ledger.sqlite3"
     server = ThreadingHTTPServer(("127.0.0.1", 0), ledger_server.Handler)
+    server.daemon_threads = False
     port = server.server_address[1]
     ledger_server.ALLOWED_HOSTS = {f"127.0.0.1:{port}"}
     pipe.send(port)

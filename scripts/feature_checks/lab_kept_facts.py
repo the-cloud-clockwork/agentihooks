@@ -14,20 +14,25 @@ FILES = {
     "scripts/two.py": "value = 2\n",
     **{f"scripts/{side}/use.py": "from . import near\n" for side in ("left", "right")},
     **{f"scripts/{side}/near.py": f"value = '{side}'\n" for side in ("left", "right")},
+    "scripts/listed.py": "import os\n\nNAMES = os.listdir('lacking')\n",
+    "scripts/scanned.py": "import os\n\nNAMES = list(os.scandir('absent'))\n",
 }
 
 
-def _walk(root: Path, folder: Path | None) -> dict[str, tuple[str, set[str]]]:
-    """Walk every module and return the hash of each file and the files it reaches, with the facts kept in folder."""
+def _walk(root: Path, folder: Path | None) -> dict[str, tuple[str, set[str], set[str]]]:
+    """Walk every module and return the hash of each file, the files it reaches and those its scans find, with the facts
+    kept in folder."""
     from scripts.ci_lab.module_walk import KeptInputs
 
     modules = {path.removesuffix(".py").replace("/", "."): path for path in FILES}
     inputs = KeptInputs(root, modules, {path: {path} for path in FILES}, {}, folder=folder)
-    return {path: inputs.records[False][path][:2] for path in inputs.every_module()}
+    closure = inputs.every_module()
+    return {path: (*inputs.records[False][path][:2], inputs.discovered[path]) for path in closure}
 
 
 def changed_file_read_again() -> bool:
-    """Whether a walk after one file changed parses that file alone and finds what a walk that keeps nothing finds."""
+    """Whether a walk after one file changed parses that file alone, matches two scans that find the same files once and
+    finds what a walk that keeps nothing finds."""
     from scripts.ci_mutation import stats_cache
 
     parsed: list[str] = []
@@ -38,7 +43,11 @@ def changed_file_read_again() -> bool:
         parsed.append(text)
         return parse(text, package)
 
-    with TemporaryDirectory() as name, patch.object(stats_cache, "parsed_source", noted):
+    with (
+        TemporaryDirectory() as name,
+        patch.object(stats_cache, "parsed_source", noted),
+        patch.object(stats_cache, "matched", wraps=stats_cache.matched) as matched,
+    ):
         root, folder = Path(name) / "tree", Path(name) / "cache"
         folder.mkdir()
         for path, text in FILES.items():
@@ -47,6 +56,7 @@ def changed_file_read_again() -> bool:
         first = _walk(root, folder) == _walk(root, None)
         (root / CHANGED).write_text(TEXT)
         parsed.clear()
+        matched.reset_mock()
         second = _walk(root, folder)
-        again = list(parsed)
-        return first and again == [TEXT] and second == _walk(root, None)
+        again, matches = list(parsed), matched.call_count
+        return first and again == [TEXT] and matches == 1 and second == _walk(root, None)

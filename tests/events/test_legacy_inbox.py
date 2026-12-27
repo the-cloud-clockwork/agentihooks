@@ -13,6 +13,7 @@ from scripts.events.nats_state import LegacyStateUnowned
 from scripts.events.subjects import stream_name
 from scripts.swarm import controller
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick.steps import review
 from tests.events.test_nats_migration import buses as buses
 from tests.hive.test_nats_grant import signer as signer
 from tests.store_double import StoreDouble
@@ -165,6 +166,15 @@ def test_a_refused_swarm_costs_one_read_until_the_shared_bucket_changes(
     assert reads == ["KV_inbox"] * 2
 
 
+def _forget_review_buses() -> None:
+    """Close and drop the buses the review step keeps for the process, which else reach the next test."""
+    for cached in (review._bus, review._hub_bus):
+        bus = cached() if cached.cache_info().currsize else None
+        cached.cache_clear()
+        if bus is not None:
+            bus.close()
+
+
 def _round(hub: nats.NatsBus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> dict[str, str]:
     """Run one controller round of the new swarm sw, with one agent, on the real server; how each step ended."""
     credentials = hub._config.credentials
@@ -180,7 +190,10 @@ def _round(hub: nats.NatsBus, monkeypatch: pytest.MonkeyPatch, capsys: pytest.Ca
     runtime.live.add("engineer@a1b2c3-0001")
     capsys.readouterr()
 
-    assert list(controller.run_once(store, ledger=ledger, runtime=runtime, messenger=FakeHerdr({}))) == ["sw"]
+    try:
+        assert list(controller.run_once(store, ledger=ledger, runtime=runtime, messenger=FakeHerdr({}))) == ["sw"]
+    finally:
+        _forget_review_buses()
 
     lines = [line for line in capsys.readouterr().err.splitlines() if line.startswith('{"event": "swarm_tick_step",')]
     ended = [row for row in map(json.loads, lines) if row["phase"] == "finished"]

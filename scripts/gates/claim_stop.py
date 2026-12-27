@@ -17,6 +17,7 @@ WORKERS = frozenset({"eng", "ci", "review"})
 ACTIVE = frozenset({"claimed", "pr"})
 STREAK = 3
 CHECKS_WAIT_MS = 12 * 60 * 60_000
+ONE_TRY_S = 0.0
 KEPT = frozenset({"reply", "task", "merge"})
 PLAIN = {
     "merged": "its pull request had merged and the task stayed open",
@@ -98,7 +99,7 @@ def accepted_handoff(store: "RedisStore", who: Who) -> bool:
     )
 
 
-def refusal(owed, slug, task, pull):
+def refusal(owed: str, slug: str, task: dict[str, Any], pull: Any) -> str:
     url, block = task.get("pr_url"), f'agentihooks swarm {slug} block "<why>"'
     name_wait = (
         f"Name the wait: agentihooks swarm {slug} wait --on checks <pr or Actions run url> | reply <inbox item> | task <id>, or a bare "
@@ -119,7 +120,14 @@ def refusal(owed, slug, task, pull):
         )
     if owed == "green":
         return f"checks passed on {url}: merge it, then run agentihooks swarm {slug} done --pr {url}"
-    return f"you hold task {task['id']} with no open pull request and no wait. {name_wait}"
+    kind = ledger_kinds.kind(task)
+    proof = f" {COMMAND}" if kind in ("ops", "tune") else ""
+    proven = (
+        f"Close it once proven: agentihooks swarm {slug} done{proof}. {ledger_kinds.ON_DEV} "
+        if kind in (*ledger_kinds.BRANCHED, "ops", "tune", "troubleshoot")
+        else ""
+    )
+    return f"you hold task {task['id']} with no open pull request and no wait. {proven}{name_wait}"
 
 
 def dependency_rows(ledger, slug, held):
@@ -253,8 +261,10 @@ class Streak:
 
 
 def block_task(store: "RedisStore", ledger: Any, who: Who, note: str) -> None:
+    from scripts.swarm.after_save import AfterBlock
     from scripts.swarm.cli import block_agent
     from scripts.swarm.store import AgentRecord
 
     found = next(iter(store.agents_named(who.swarm, [who.name])), None)
-    block_agent(store, who.swarm, found or AgentRecord(who.name, lane_of(who.name), who.task), note, ledger)
+    agent = found or AgentRecord(who.name, lane_of(who.name), who.task)
+    block_agent(store, who.swarm, agent, note, ledger, after=AfterBlock(retry_s=ONE_TRY_S))

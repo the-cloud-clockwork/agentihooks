@@ -120,6 +120,7 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "doc items map": frozenset({"ledger", "coordination"}),
         "step starvation": frozenset({"inbox"}),
         "progress heads": frozenset({"source_control"}),
+        "long waits": frozenset({"inbox", "ledger"}),
         "lab capacity": frozenset({"metrics"}),
         "focus unclaimed": frozenset({"coordination"}),
         "order waiting": frozenset({"coordination"}),
@@ -138,6 +139,8 @@ def test_only_the_reap_and_spawn_steps_declare_their_effects_yet() -> None:
         "hold expiry": frozenset({"host"}),
         "seat crons": frozenset({"coordination", "inbox"}),
         "master drain order": frozenset({"coordination", "inbox"}),
+        "stand in mail": frozenset({"coordination", "inbox"}),
+        "front door give back": frozenset({"coordination", "inbox"}),
     }
 
 

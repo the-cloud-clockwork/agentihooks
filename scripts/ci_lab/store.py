@@ -99,20 +99,23 @@ class Store:
 
     def get(self, kind: str, key: str, *, bypass_negative: bool = False) -> Verdict | None:
         """Return the stored verdict, or None for an unknown key, a disabled kind or a bypassed negative verdict."""
-        return self._answer(self.index.read, bypass_negative, kind, key)
+        return self._answer(self._disabled, self.index.read, bypass_negative, kind, key)
 
     def reader(self, units: Sequence[Unit], *, bypass_negative: bool = False) -> Callable[[str, str], Verdict | None]:
         """Return the lookup to ask for each of these units: `get`, the entries of the kinds that are not disabled read
-        ahead where the index does so."""
+        ahead where the index does so. It asks once per kind whether that kind is disabled, so a kind disabled later
+        misses from the next reader on."""
         disabled = cache(self._disabled)
         read = self.index.ahead((unit.kind, unit.key) for unit in units if not disabled(unit.kind))
-        return partial(self._answer, read, bypass_negative)
+        return partial(self._answer, disabled, read, bypass_negative)
 
     def _disabled(self, kind: str) -> bool:
         return bool(self.client.sismember(DISABLED, kind))
 
-    def _answer(self, read: Read, bypass_negative: bool, kind: str, key: str) -> Verdict | None:
-        if self._disabled(kind):
+    def _answer(
+        self, disabled: Callable[[str], bool], read: Read, bypass_negative: bool, kind: str, key: str
+    ) -> Verdict | None:
+        if disabled(kind):
             return None
         raw = read(kind, key)
         if raw is None:

@@ -14,6 +14,7 @@ from scripts.ci_lab import capacity, contract, metrics
 from scripts.ci_lab.capacity import Load
 from scripts.ci_lab.delivery import CLASSES
 from scripts.swarm import metrics_outbox
+from tests.joined_server import joined
 
 CONTRACT_NAMES = (
     "ci_lab_units_queued",
@@ -139,18 +140,19 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
         running_slots={"queue": 2, "backfill": 1},
         pending_slots={"pull_request": 3, "backfill": 4, "promotion": 5},
         workers_ready=2,
-        overdue=1,
+        overdue={"mutant": 1},
     )
     metrics.observe_load(registry, load)
     text = registry.render()
     assert "\nci_lab_slots_wanted 10.0\n" in text
     assert "\nci_lab_workers_ready 2.0\n" in text
-    assert "\nci_lab_units_overdue 1.0\n" in text
+    assert '\nci_lab_units_overdue{kind="mutant",middle="169",slow="317",limit="634"} 1.0\n' in text
+    assert '\nci_lab_units_overdue{kind="static",middle="2",slow="135",limit="270"} 0.0\n' in text
     idle = metrics.Registry()
     metrics.observe_load(idle, Load({}, {}, slots_total=0, slots_busy=0))
     assert "\nci_lab_slots_wanted 0.0\n" in idle.render()
     assert "\nci_lab_workers_ready 0.0\n" in idle.render()
-    assert "\nci_lab_units_overdue 0.0\n" in idle.render()
+    assert '\nci_lab_units_overdue{kind="mutant",middle="169",slow="317",limit="634"} 0.0\n' in idle.render()
 
 
 @pytest.mark.feature("lab-slot-admission")
@@ -415,7 +417,7 @@ def test_other_routes_and_methods_are_refused(method: str, target: str, status: 
 
 
 def test_served_routes_reach_a_scraper_over_http() -> None:
-    server = metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry())
+    server = joined(metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry()))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -444,7 +446,7 @@ def test_served_routes_reach_a_scraper_over_http() -> None:
 def test_a_registry_server_answers_only_the_metrics_route_over_http() -> None:
     registry = metrics.Registry()
     registry.inc(contract.UNITS_LOST_TOTAL)
-    server = metrics.serve_registry("127.0.0.1", 0, registry)
+    server = joined(metrics.serve_registry("127.0.0.1", 0, registry))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -488,7 +490,7 @@ def test_a_registry_server_runs_its_observers_before_each_metrics_answer_and_for
         calls.append("first")
         registry.set(contract.SLOTS_TOTAL, float(len(calls)))
 
-    server = metrics.serve_registry("127.0.0.1", 0, registry, first, lambda: calls.append("second"))
+    server = joined(metrics.serve_registry("127.0.0.1", 0, registry, first, lambda: calls.append("second")))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -694,8 +696,8 @@ def test_the_load_age_counts_the_seconds_since_the_served_build_started_never_be
 @pytest.mark.feature("lab-scheduler-cached-snapshot")
 def test_the_served_port_runs_its_actions_between_requests_and_a_port_without_actions_runs_none() -> None:
     ran: list[int] = []
-    acting = metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry(), lambda: ran.append(1))
-    plain = metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry())
+    acting = joined(metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry(), lambda: ran.append(1)))
+    plain = joined(metrics.serve("127.0.0.1", 0, lambda: LOAD, metrics.Registry()))
     try:
         acting.service_actions()
         acting.service_actions()

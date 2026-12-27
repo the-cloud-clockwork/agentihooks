@@ -35,6 +35,14 @@ class Lock(TypedDict):
     at: float
 
 
+class Sender(TypedDict):
+    """The seat and agent of a sent email, the seat empty outside one; at is the last_sent it belongs to."""
+
+    seat: str
+    agent: str
+    at: str
+
+
 class Record(TypedDict):
     """One repository's progress email; set_at is when its settings were last written, from which an email never sent
     is due."""
@@ -93,6 +101,14 @@ def change[T](store: RedisStore, repo: str, home: Path, edit: Callable[[Record],
     raise StateConflict(f"the progress email record of {repo} kept changing")
 
 
+def sent_at(record: Record) -> float | None:
+    """When the last email left, None while none did."""
+    try:
+        return datetime.fromisoformat(record["history"]["last_sent"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def due_at(record: Record) -> float | None:
     """When the next email is due, None while the email is off or has no cadence. It counts from the check that sent the
     last one, the last at or before that send, so the time a send takes never moves the next email to a later check."""
@@ -102,11 +118,8 @@ def due_at(record: Record) -> float | None:
         return None
     if record["state"].get("enabled") is not True:
         return None
-    try:
-        last = datetime.fromisoformat(record["history"]["last_sent"]).timestamp()
-    except (KeyError, TypeError, ValueError):
-        return record["set_at"]
-    return next_due(EMAIL_CHECK, "UTC", last - CHECK_EVERY_S) + every
+    last = sent_at(record)
+    return record["set_at"] if last is None else next_due(EMAIL_CHECK, "UTC", last - CHECK_EVERY_S) + every
 
 
 def check_at(record: Record) -> float | None:
@@ -120,10 +133,15 @@ def due(record: Record, now: float) -> bool:
     return at is not None and now >= at
 
 
+def locked(record: Record, now: float) -> bool:
+    """Whether a send of the last LOCK_S seconds holds the send lock."""
+    held = record["lock"]
+    return held is not None and now - held["at"] < LOCK_S
+
+
 def lock(record: Record, by: str, now: float) -> bool:
     """Take the send lock, only while the email is due and no other send of the last LOCK_S seconds holds it."""
-    held = record["lock"]
-    if not due(record, now) or (held is not None and now - held["at"] < LOCK_S):
+    if not due(record, now) or locked(record, now):
         return False
     record["lock"] = Lock(by=by, at=now)
     return True
@@ -149,14 +167,23 @@ def settings(record: Record, given: dict[str, Any], now: float) -> None:
     record["set_at"] = now
 
 
-def sent(record: Record, report: dict[str, Any], now: float) -> None:
-    """Record a sent email: its time, the tasks left it gave and the commits it named, and end the send lock."""
+def sent(record: Record, report: dict[str, Any], now: float, by: tuple[str, str] | None = None) -> None:
+    """Record a sent email: its time, the seat and agent that sent it, the tasks left it gave and the commits it named,
+    and end the send lock."""
     history = record["history"]
     commits: set[str] = {*(history.get("reported_commits") or []), *report["commits"]}
     history["last_sent"] = datetime.fromtimestamp(now, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    history["sender"] = None if by is None else Sender(seat=by[0], agent=by[1], at=history["last_sent"])
     history["left"] = report["left"]
     history["reported_commits"] = sorted(commits)
     record["lock"] = None
+
+
+def sent_by(record: Record) -> Sender | None:
+    """Who sent the last email; None for one recorded without its sender. An older install leaves the name of an earlier
+    send in place, whose time is not that of the last."""
+    sender: Sender | None = record["history"].get("sender")
+    return sender if sender and sender["at"] == record["history"].get("last_sent") else None
 
 
 def save_copy(store: RedisStore, repo: str, copy: dict[str, Any]) -> None:
@@ -182,6 +209,41 @@ def newest_copy(store: RedisStore, repo: str) -> dict[str, Any] | None:
     return None if entry is None else json.loads(entry.value)
 
 
+def _session(store: RedisStore) -> tuple[str, str, str] | None:
+    """The swarm of this session with the seat and name of its agent, both empty when it holds no seat; None outside a
+    swarm."""
+    from scripts.seat_brief import sources
+
+    if (session := sources.swarm_seat(os.environ)) is None:
+        return None
+    agent = session.agent(store)
+    return (session.slug, agent.seat, agent.name) if agent else (session.slug, "", "")
+
+
+def _sender(store: RedisStore, name: str) -> tuple[str, str] | None:
+    """The seat and agent of this session, the given name standing for an agent without a seat. None while the agents
+    cannot be read: a mail that left must be recorded, or it goes out again."""
+    from scripts.swarm import fencing
+
+    try:
+        _, seat, agent = _session(store) or ("", "", "")
+    except fencing.unavailable():
+        return None
+    return seat, agent or name
+
+
+def may_send(store: RedisStore) -> bool:
+    """Whether this session may send the email: a session outside a swarm, or the agent in the seat that acts as front
+    door or in its slave seat. An agent that holds no seat may not."""
+    from scripts.swarm_v2 import slave_seats, stand_in
+
+    if (session := _session(store)) is None:
+        return True
+    slug, seat, _ = session
+    acting = stand_in.acting_seat(store.redis, slug)
+    return seat in (acting, slave_seats.slave_seat_address(slug, acting))
+
+
 def main(argv: list[str]) -> int:
     """Run one action on a repository's record or on its copy of the doc; settings, sent and save-doc take their values
     as JSON on standard input. The recipient's address is left out of what read prints unless --address asks for it."""
@@ -197,11 +259,11 @@ def main(argv: list[str]) -> int:
     def act(record: Record) -> tuple[int, str]:
         match args.action:
             case "due":
-                return 0, "yes" if due(record, now) else "no"
+                return 0, "yes" if may_send(store) and due(record, now) else "no"
             case "lock":
-                return (0, "locked") if lock(record, by, now) else (1, "refused")
+                return (0, "locked") if may_send(store) and lock(record, by, now) else (1, "refused")
             case "renew":
-                return (0, "locked") if renew(record, by, now) else (1, "refused")
+                return (0, "locked") if may_send(store) and renew(record, by, now) else (1, "refused")
             case "unlock":
                 unlock(record, by)
                 return 0, "unlocked"
@@ -209,7 +271,7 @@ def main(argv: list[str]) -> int:
                 settings(record, given, now)
                 return 0, "saved"
             case "sent":
-                sent(record, given, now)
+                sent(record, given, now, _sender(store, by))
                 return 0, "recorded"
             case _:
                 hidden = () if args.address else ("recipient",)

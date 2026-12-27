@@ -8,12 +8,13 @@ import sys
 import threading
 import time
 from contextlib import suppress
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
 from scripts.swarm_ledger import ledger_link
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import test_ledger_tls
 
 pytestmark = pytest.mark.unit
@@ -442,6 +443,22 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
     assert result.returncode == 0, result.stderr
     saved = dotenv_values(home / "hive-container.env")
     assert {name: saved.get(name) for name in brain} == brain
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize("cluster", [True, False])
+def test_the_start_script_tells_the_sessions_of_a_cluster_pod_that_they_run_in_one(tmp_path, monkeypatch, cluster):
+    from dotenv import dotenv_values
+
+    if cluster:
+        monkeypatch.setenv("KUBERNETES_SERVICE_HOST", "10.43.0.1")
+    else:
+        monkeypatch.delenv("KUBERNETES_SERVICE_HOST", raising=False)
+    result, _, home, _ = startup(tmp_path)
+    assert result.returncode == 0, result.stderr
+    saved = dotenv_values(home / "hive-container.env")
+    assert saved.get("AGENTIHOOKS_HIVE_CLUSTER_POD") == ("true" if cluster else None)
+    assert "KUBERNETES_SERVICE_HOST" not in saved
 
 
 @pytest.mark.feature("hive-container-env-mcp-keys")
@@ -989,7 +1006,7 @@ def test_a_start_restores_the_declared_openbao_access_without_printing_it(
             self.send_response(200 if accepted else 403)
             self.end_headers()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Lookup)
+    server = JoinedServer(("127.0.0.1", 0), Lookup)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao")
     monkeypatch.setenv("OPENBAO_URL", f"http://127.0.0.1:{server.server_port}")

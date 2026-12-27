@@ -2,16 +2,20 @@
 
 import importlib
 import json
+import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
-from scripts.swarm import cli, doc_report, waits
+from scripts.swarm import cli, doc_report, fresh_proof, waits
 from scripts.swarm.store import RedisStore, SwarmError
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
@@ -31,17 +35,59 @@ CLOSES = [*(("waiting", step) for step in (NOTICES, SEAT, MAIL)), *(("done", ste
 MISSED = [(close, (step, error)) for close, step in CLOSES for error in ERRORS]
 
 
-@pytest.fixture
-def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """The pauses of the command, none of them waited for."""
+@pytest.fixture(autouse=True)
+def no_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    gh = tmp_path / "gh"
+    gh.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf called > "$0.called"\nexit 97\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    yield
+    assert not (tmp_path / "gh.called").exists(), "close test invoked gh"
+
+
+@pytest.mark.feature("close-survives-silent-store")
+def test_the_commit_read_keeps_its_github_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    answer = {"files": [{"filename": "scripts/swarm/cli.py"}]}
+
+    def command(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, json.dumps(answer), "")
+
+    monkeypatch.setattr(fresh_proof, "subprocess", SimpleNamespace(run=command))
+    path = f"repos/o/r/commits/{'a' * 40}?per_page=100&page=1"
+    assert fresh_proof._read(path) == answer
+    assert calls == [(["gh", "api", path], {"capture_output": True, "text": True, "timeout": 20})]
+
+
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The pauses the steps after the save take, none of them waited for; every other sleep of the process is real."""
     taken: list[float] = []
-    monkeypatch.setattr(time, "sleep", taken.append)
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=taken.append)
+    monkeypatch.setattr(importlib.import_module(RUNNER), "time", clock)
     return taken
 
 
 @pytest.fixture
-def mail(landed: Any) -> Any:  # noqa: F811
+def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    return pauses(monkeypatch)
+
+
+@pytest.mark.feature("close-survives-silent-store")
+def test_the_wait_for_a_child_process_is_no_pause_of_the_command(naps: list[float]) -> None:
+    subprocess.run([sys.executable, "-c", "import time; time.sleep(0.2)"], timeout=60, check=True)
+    assert naps == []
+
+
+@pytest.fixture
+def mail(landed: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     """The inbox, an open item a peer sent the agent, and the notice of an ended wait on the agent's task."""
+
+    def commit(path: str) -> dict[str, Any]:
+        assert path == f"repos/o/r/commits/{'a' * 40}?per_page=100&page=1"
+        return {"files": [{"filename": "scripts/swarm/cli.py"}]}
+
+    monkeypatch.setattr(fresh_proof, "_read", commit)
     store, rows, _ = landed
     peer = seat_agent(store, rows, SLUG, "t2").name
     [agent] = [found for found in store.agents(SLUG) if found.name == AGENT]
@@ -173,6 +219,24 @@ def test_a_second_close_finishes_what_a_silent_server_left(
     assert "left" not in said(capsys)
     assert closed(rows, close) and seat_state(store) == "finished"
     assert (mail.inbox.get(mail.item.id).state, len(told(mail))) == ("cancelled", 1)
+
+
+@pytest.mark.feature("ended-agent-sender-told")
+@pytest.mark.usefixtures("naps")
+def test_a_sender_the_close_left_untold_is_told_once_by_the_next_pass(
+    landed: Any,  # noqa: F811
+    mail: Any,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = landed[0]
+    ready_to_close(landed, "waiting")
+    with monkeypatch.context() as patch:
+        missed(patch, REPORT, StoreSilent("no answer"), None)
+        assert run(SLUG, "done", "--commit", COMMIT) == 0
+    assert (mail.inbox.get(mail.item.id).state, told(mail)) == ("cancelled", [])
+    for _ in range(2):
+        exits.sweep(mail.inbox, SLUG, store, dict)
+        assert len(told(mail)) == 1
 
 
 @pytest.mark.feature("close-survives-silent-store")

@@ -1,0 +1,90 @@
+---
+title: Stream keeper
+parent: Reference
+nav_order: 101
+---
+
+# Stream keeper
+
+After a power cut the message servers can start again with a record stream that
+has no leader. A copy whose snapshot is ahead of its records waits for a leader
+and never stands for election; when most copies wait, nothing ends that by
+itself, and every part of the swarm that reads the records waits with it. The
+stream keeper, `scripts.stream_keeper`, sees this and brings the stream back by
+the same steps every time. This page is for whoever deploys the keeper, reads
+its journal or switches it from looking to acting.
+
+## What it does
+
+The keeper looks at every message server's monitor each five seconds. A kept
+stream counts as due once it has had no leader for `leaderless_s` seconds while
+the metadata has a leader and every copy is in sight. For a due stream it:
+
+1. Secures every copy into its rescue folder. A waiting copy is read as it stood
+   before its server started, from the file server beside that message server.
+2. Reads each secured copy with a lone `nats-server` and takes, for every
+   subject, the record with the highest sequence.
+3. Takes the waiting copies out of the stream's group, one at a time, until the
+   stream leads.
+4. Holds the gate of the swarm, so no process works on records that are still
+   being written back.
+5. Writes back what the leading stream lacks and reads every subject back.
+6. Opens the gate as the copies held it, as its last step.
+
+A step that fails after a copy was taken out stops the keeper for that stream:
+the copies stay in the rescue folder, the gate stays held, and the journal says
+where it stopped. Nothing is tried again for that stream until `stopped.json` is
+removed from the stream's rescue folder.
+
+## Look only
+
+A keeper whose settings carry `look_only` changes nothing. It holds no gate,
+takes no copy out, writes no record, hands no lead over and tells no file
+server anything. For each due stream it writes one journal line `would repair`
+with the copies it sees, marked as an alert, and writes it again only after the
+stream led in between. Run a new keeper this way first and read its journal
+against the real state of the servers before `acts` is set.
+
+## Deployment
+
+The swarm chart renders the keeper when `streamKeeper.enabled` is true and the
+release is not a hive: one pod on the chart image with a rescue volume that
+stays, and the `nats-server` binary copied from `streamKeeper.server.image`,
+which must be the release the message servers run.
+
+| Value | Meaning |
+|---|---|
+| `streamKeeper.servers` | Each message server as `{name, monitor, store}`; `store` is the folder that holds its `jetstream` or the url of the file server beside it |
+| `streamKeeper.acts` | `false`, the default, only looks |
+| `streamKeeper.streams` | The kept streams, by default both record streams |
+| `streamKeeper.leadOn` | The server that should lead the kept streams, none when empty |
+| `streamKeeper.secretEnv` | `AGENTIHOOKS_BUS_CREDENTIALS` of the keeper's own login, by secret reference |
+| `streamKeeper.tokenSecret` | The secret and key of the token the file servers ask for |
+| `streamKeeper.rescue` | Size and storage class of the rescue volume |
+
+The settings the pod reads name no address, so the keeper takes the address and
+the login of the swarm from `AGENTIHOOKS_BUS_URL` and
+`AGENTIHOOKS_BUS_CREDENTIALS`, as every other part does. A change of the
+settings starts the pod again.
+
+## What it tells
+
+Every line is JSON on the pod's standard output. Lines about a stream are also
+kept in `journal.jsonl` of the rescue volume, with the hour, the stream and the
+step.
+
+| Line | Meaning |
+|---|---|
+| `started` | The keeper began: `look_only`, its streams, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
+| `first look` | The leader of each kept stream and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
+| `would repair` | Look only: the stream is due |
+| `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |
+| `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
+| `not begun`, `stopped`, `look failed` | A repair or a look failed; each carries `alert` |
+
+## Tests
+
+`tests/stream_keeper` holds the keeper's unit tests. `tests/chart_keeper.py`
+holds how the chart renders it, and the kind proof starts it on the built image
+with `ci/keeper-look-proof.sh`. The play that guards a release is described
+under [Power cut gate at promotion](delivery-tiers.md#power-cut-gate-at-promotion).

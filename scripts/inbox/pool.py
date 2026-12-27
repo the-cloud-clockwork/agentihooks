@@ -8,7 +8,7 @@ from scripts.inbox.seats import is_seat, master_of, seat_address  # pyright: ign
 from scripts.inbox.store import POOL_HOLDER, POOL_SKIP
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
-from scripts.swarm_v2 import masters
+from scripts.swarm_v2 import masters, stand_in
 
 PREFIX = f"{ROOT}:inbox:pool"
 POOLS = f"{PREFIX}s"
@@ -69,9 +69,10 @@ class MasterPool:
 
     def masters_for(self, sender: str, address: str) -> list[str]:
         """The live masters an item from sender to address is pooled across; empty sends it as before, as it does when
-        a live master's inbox sits in another hive member's keys."""
+        a live master's inbox sits in another hive member's keys, and while another master stands in for the front
+        door, whose seat then gets only notes for itself."""
         slug = slug_of(address)
-        if not slug or sender == OPERATOR:
+        if not slug or sender == OPERATOR or stand_in.current(self.redis, slug).state:
             return []
         live = live_masters(self.redis, slug)
         if any(self.inbox.home(seat) != self.inbox.world for seat in live):

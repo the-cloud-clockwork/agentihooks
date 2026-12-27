@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import sys
 import tempfile
 import time
 from array import array
@@ -19,12 +20,13 @@ from typing import IO, Any, Protocol
 import nats as nats_client
 from nats.aio.client import Client
 from nats.js import JetStreamContext, api
-from nats.js.errors import APIError, NotFoundError
+from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from hooks.memory import archive
 from scripts.events import nats_batch
-from scripts.events.config import REPLICAS_ENV
+from scripts.events.config import REPLICAS_ENV, BusConfig, copied_stores
 from scripts.events.nats import auth_options  # pyright: ignore[reportUnknownVariableType]
+from scripts.events.subjects import state_store
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
 
 FORMAT = "1.0"
@@ -38,13 +40,21 @@ WINDOW = 2048
 SETTLE_S = 60.0
 STAGING_S = 0.1
 FORGET_S = 0.3
+HEARD_S = 30.0
+ASKED_S = 2.0
+AGAIN_S = 0.05
 MORE = 100_000
 TRIES = 6
+LAG_S = 2.0
 GAP = "agentihooks-backup-gap"
 EVERY = ">"
 EXPECTATION = "Nats-Expected-"
 KV_OPERATION = "KV-Operation"
 REMOVED = ("DEL", "PURGE")
+NO_PEERS = 10005
+NO_CLUSTER = 10074
+TOO_FEW_SERVERS = (NO_PEERS, NO_CLUSTER)
+OTHER_STREAM = 10060
 FACTS = ("first_seq", "last_seq", "messages", "digest", "keys")
 NOT_EMPTY = "the restore target already holds an agentihooks stream; restore into an empty server or force it"
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
@@ -69,12 +79,25 @@ class Store(Protocol):
     def get(self, digest: str) -> bytes: ...
 
 
+def _state(stream: api.StreamConfig) -> str:
+    """The state store a stream holds, by the name the list of copied stores gives it, or an empty text."""
+    name = stream.name or ""
+    if name.startswith(BUCKET):
+        return name.removeprefix(BUCKET)
+    return next(filter(None, map(state_store, stream.subjects or [])), "")
+
+
 @dataclass(frozen=True)
 class Server:
     url: str
     credentials: str | None = None
     replicas: int = field(default_factory=_bus_replicas)
     inbox: str | None = None
+    copied: frozenset[str] = field(default_factory=copied_stores)
+
+    def counts(self, stream: api.StreamConfig) -> tuple[int, int]:
+        """The replica count of every stream, and the one this stream is to be created at."""
+        return BusConfig(replicas=self.replicas, copied=self.copied).counts(_state(stream))
 
 
 class Shifted(Exception):
@@ -307,6 +330,25 @@ async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> 
     raise Refused(f"{_name(info)} never stood still")
 
 
+def _counts(state: api.StreamState, stored: Sequence[int], end: int) -> tuple[int, int]:
+    have = sum(sequence >= state.first_seq for sequence in stored)
+    return have, max(0, state.messages - max(0, state.last_seq - end))
+
+
+async def compared(
+    js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int
+) -> tuple[int, int]:
+    """How many of the stored messages lie in the stream as it is now, and how many it still holds of the range that
+    ends with the sequence end, at least: each one after it is taken for held. All of them were there during the read, so
+    a first number below the second is a short copy. It is counted twice before it is told, since the server that sent
+    the messages may drop an old one before the leader. The records backup of the swarm calls this too."""
+    have, held = _counts(state, stored, end)
+    if have < held:
+        await asyncio.sleep(LAG_S)
+        have, held = _counts((await _answered(partial(js.stream_info, name))).state, stored, end)
+    return have, held
+
+
 async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> dict[str, Any]:
     """Copy one stream with the calls a login that lists nothing may make, so its consumers stay out."""
     tell(f"reading {name}")
@@ -322,13 +364,18 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
             raise Refused(f"{name} went back while it was copied")
         gone = spool.rewritten()
         tell(f"storing {len(spool.sequences) - len(gone)} messages of {name}")
-        summary, chunks = _Summary(name.startswith(BUCKET)), list[str]()
+        summary, chunks, stored = _Summary(name.startswith(BUCKET)), list[str](), array("Q")
         first, last = 0, info.state.last_seq
         for batch in _parts(spool.records(gone)):
             for record in batch:
                 summary.add(record)
+                stored.append(record["seq"])
             first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])
             chunks.append(await asyncio.to_thread(store.put, _encoded(batch)))
+    (have, held), count = await compared(js, name, after.state, stored, last), len(stored)
+    if have < held:
+        raise Refused(f"{name}: the copy holds {have} messages and the stream {held}")
+    tell(f"counted {name}: {count} messages stored, the stream holds {held} of them and {count - held} ended since")
     return {
         "config": info.config.as_dict(),
         "consumers": [],
@@ -418,7 +465,49 @@ async def _consumers_added(js: JetStreamContext, name: str, consumers: list[dict
         await add_consumer(name, api.ConsumerConfig.from_response(consumer))
 
 
-async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], replicas: int) -> None:
+async def _created(js: JetStreamContext, stream: api.StreamConfig, replicas: int, copies: int) -> api.StreamInfo:
+    """Create a stream with ``copies``, or with ``replicas`` and a line that says so while fewer servers are up.
+
+    The server gives a copy to one that is down only when too few others are up, and accepts the stream then. That
+    stream, still empty, is deleted and created with ``replicas``."""
+    if copies > replicas:
+        try:
+            created = await js.add_stream(stream, num_replicas=copies)  # pyright: ignore[reportUnknownMemberType]
+        except APIError as error:
+            if error.err_code not in TOO_FEW_SERVERS:
+                raise
+            reason = error.description
+        else:
+            peers = created.cluster.replicas if created.cluster else None
+            if not any(peer.offline for peer in peers or []):
+                return created
+            await js.delete_stream(str(stream.name))
+            reason = "a server that would hold a copy is down"
+        print(f"restore: {stream.name} gets {replicas} instead of {copies} copies: {reason}", file=sys.stderr)
+    return await js.add_stream(stream, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+
+
+async def _heard(js: JetStreamContext, subject: str) -> None:
+    """Wait until the connected server passes a write to ``subject``, the last one of a new stream, on to its leader.
+
+    The answer to a create can overtake the interest in the subjects, which arrives in their order. The write names
+    another stream, so the leader refuses it and stores nothing."""
+    stop = time.monotonic() + HEARD_S
+    while True:
+        try:
+            await js.publish(subject, b"", timeout=ASKED_S, headers={api.Header.EXPECTED_STREAM: GAP})
+        except (NoStreamResponseError, TimeoutError):
+            if time.monotonic() >= stop:
+                raise
+            await asyncio.sleep(AGAIN_S)
+            continue
+        except APIError as error:
+            if error.err_code != OTHER_STREAM:
+                raise
+        return
+
+
+async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], server: Server) -> None:
     js = bus.js
     config = api.StreamConfig.from_response(entry["config"])
     gap = f"{GAP}.{name}"
@@ -432,7 +521,8 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
         max_bytes=None,
         duplicate_window=STAGING_S,
     )
-    created = await js.add_stream(staging, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
+    created = await _created(js, staging, *server.counts(config))
+    await _heard(js, gap)
     interest = config.retention == api.RetentionPolicy.INTEREST
     if interest:
         await _consumers_added(js, name, entry["consumers"])
@@ -450,7 +540,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], r
         await _consumers_added(js, name, entry["consumers"])
 
 
-async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: int, tell: Tell) -> list[str]:
+async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, server: Server, tell: Tell) -> list[str]:
     manifest = json.loads(store.get(set_id))
     present = [_name(info) for info in await _streams(bus.js) if owned(_name(info))]
     if present and not force:
@@ -460,7 +550,7 @@ async def _restore(bus: _Bus, store: Store, set_id: str, force: bool, replicas: 
             await bus.js.delete_stream(name)
     for name, entry in manifest["streams"].items():
         tell(f"restoring {name}")
-        await _restored(bus, store, name, entry, replicas)
+        await _restored(bus, store, name, entry, server)
     return list(manifest["streams"])
 
 
@@ -505,9 +595,9 @@ def capture(server: Server, store: Store, now: float, names: Sequence[str] | Non
 
 
 def restore(store: Store, set_id: str, server: Server, force: bool = False, tell: Tell = _untold) -> list[str]:
-    """Restore a captured set into an empty server at its replica count and return the names of the streams it
-    recreated."""
-    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server.replicas, tell)))
+    """Restore a captured set into an empty server, its copied stores with COPIES copies when enough servers are up and
+    every other stream at its replica count, and return the names of the streams it recreated."""
+    return asyncio.run(_session(server, lambda bus: _restore(bus, store, set_id, force, server, tell)))
 
 
 def verify(store: Store, set_id: str, server: Server, tell: Tell = _untold) -> dict[str, Any]:

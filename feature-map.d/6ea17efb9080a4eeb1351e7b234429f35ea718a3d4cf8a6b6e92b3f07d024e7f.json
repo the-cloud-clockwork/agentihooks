@@ -1,0 +1,29 @@
+{
+  "id": "swarm-lane-offer-split",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-offers",
+  "behaviour": "The hub's offers and the dispatcher's queue hand each free worker seat to the swarm lane furthest under its share of the live worker agents, by the weights stored on the swarm and read on every pass. The live agents of every worker role count, each for the lane its task works in. A lane with nothing ready lends its share to the others by their weights. Urgent tasks go first whatever their lane, a task of the Doctor's fix phase keeps its place, and with every task in one lane the order stays as it was. A waiting offer moves behind a lane now further under its share, offers of one lane and class never move behind each other, and no live claim is withdrawn. The dispatcher's heads, its proposals below delegate and the capacity order agree with the offers. A fresh session check, swarm-lane-offer-split, asks the installed code for both orders over a ledger held in memory and fails once one of them ignores the shares.",
+  "seam": "scripts.swarm.readiness Source.snapshot, offers and behind; scripts.swarm.dispatcher claim_key, rank_gather, rank_plan and authority; scripts.swarm.swarm_lanes split; scripts.feature_checks.swarm_lane_offer_split dealt",
+  "tests": [
+    "tests/swarm/test_lane_offers.py::test_with_every_task_in_lane_1_the_offers_and_the_queue_keep_their_order",
+    "tests/swarm/test_lane_offers.py::test_the_first_offer_is_the_head_of_the_lane_furthest_under_its_share",
+    "tests/swarm/test_lane_offers.py::test_the_share_of_a_lane_with_nothing_ready_goes_to_the_others_by_their_weights",
+    "tests/swarm/test_lane_offers.py::test_an_urgent_lane_1_task_is_offered_first_whatever_the_live_counts",
+    "tests/swarm/test_lane_offers.py::test_the_lane_1_dependency_of_a_lane_2_task_is_offered_as_lane_2_work",
+    "tests/swarm/test_lane_offers.py::test_a_changed_weight_is_read_on_the_next_pass",
+    "tests/swarm/test_lane_offers.py::test_an_ended_agent_and_a_seat_that_is_no_worker_hold_no_share",
+    "tests/swarm/test_lane_offers.py::test_every_worker_role_counts_for_the_share_of_its_lane",
+    "tests/swarm/test_lane_offers.py::test_a_waiting_offer_moves_behind_the_lane_now_further_under_its_share",
+    "tests/swarm/test_lane_offers.py::test_offers_of_one_lane_and_class_never_move_behind_each_other",
+    "tests/swarm/test_lane_offers.py::test_no_change_of_the_shares_withdraws_a_live_claim",
+    "tests/swarm/test_lane_offers.py::test_the_dispatcher_heads_and_the_capacity_order_agree_with_the_offers",
+    "tests/swarm/test_lane_offers.py::test_a_high_rank_in_one_lane_does_not_outrank_the_share_of_another",
+    "tests/swarm/test_lane_offers.py::test_below_delegate_the_proposals_follow_the_shares",
+    "tests/swarm/test_lane_offers.py::test_the_doctor_fix_phase_keeps_its_place",
+    "tests/swarm/test_lane_offers.py::test_a_weight_changed_during_a_rank_pass_changes_its_authority",
+    "tests/swarm/test_lane_offers.py::test_blocked_work_ahead_in_a_lane_does_not_push_its_ready_task_back",
+    "tests/swarm/test_lane_offers.py::test_a_lane_with_only_blocked_work_leaves_the_claim_bands_as_they_were",
+    "tests/swarm/test_lane_offers.py::test_an_urgent_follow_up_no_operator_lifts_stays_last_in_its_lane",
+    "tests/swarm/test_lane_offers.py::test_the_registered_check_passes_and_fails_once_the_order_ignores_the_shares"
+  ]
+}

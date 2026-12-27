@@ -1,0 +1,3 @@
+from scripts.feature_checks import reader_binds_unwritten
+
+check = reader_binds_unwritten.unchanged_unwritten

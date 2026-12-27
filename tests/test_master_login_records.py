@@ -8,6 +8,7 @@ from scripts import claude_login, master_logins, openbao_kv, openbao_step
 from scripts import master_claude_login as login
 from scripts.routing import reservation
 from scripts.routing.settings import FileSettings
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 GRANT = {"refreshToken": "slot two", "expiresAt": 7}
 TWO = {"emailAddress": "two@example.com"}
@@ -279,8 +280,10 @@ def test_listing_and_removal_name_an_unknown_account_and_each_holder(
     monkeypatch.setattr(master_logins, "usage", lambda account, now: (1.0, 2.0, now))
     assert claude_login.listing() == 0
     assert capsys.readouterr().out == (
-        "slot 2: unknown, free, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown\n"
-        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown\n"
+        "slot 2: unknown, free, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, age unknown, "
+        "ends unknown, no renewal tried\n"
+        "slot 3: twoatexample_com, master@a-1, master@b-1, 5h 1% used, 7d 2% used, Fable unknown, reset unknown, "
+        "age unknown, ends unknown, no renewal tried\n"
     )
     assert claude_login.removal(2, False, {}, claude_login.Deps(console=None)) == 0
     assert capsys.readouterr().out == "master login slot 2 (unknown) removed\n"

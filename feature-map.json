@@ -1432,7 +1432,7 @@
       "id": "lab-retire-stale-pull-request-heads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-flip-static-gates",
-      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and ends its open check runs as cancelled; and the first pass of a scheduler retires every live pull request grade with no grade ref whose head is neither an open pull request head nor a branch head, from the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads, and one git listing of its branches, never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
+      "behaviour": "The CI lab ends the work of pull request heads nobody wants graded any more: a pull request head travels with a lane naming its head branch, owner and branch for a fork, so a newer head of the pull request drops the pending and held units of the older one, and a head already graded still takes its lane; a closed pull request ends what carries its base in its lane of the pull request class, dropping its waiting head and the pending units of its live head unless another live grade grades that head, and ends its open check runs as cancelled; and a restarted scheduler retires, after the work of its first passes, every pull request grade it found live with no grade ref whose head is neither an open pull request head nor a branch head, from a git listing of its branches and, for a head no branch holds, the paged listings of its open pull requests and its plant branches, read until two readings in a row name the same heads, and then its branches again, never one head at a time, retiring nothing of a repository whose listing fails or never settles. A close ends only its own work, told by the base GitHub repeats at the close: a waiting head or a live grade of another base stays, and while the lane holds live grades of one head against two bases, the grades of the closed base end and the lane keeps its waiting head. An event older than the newest one taken of its lane and pull request, by the time GitHub states, changes nothing: a late close leaves a reopened pull request alone and a late push after a close gets no work. Hotfix, queue, promotion and backfill grades and grades pushed to a grade ref are left alone.",
       "seam": "scripts.ci_lab.webhooks.head_events and envelope over pull request deliveries, scripts.ci_lab.scheduler.BusInbox.heads and Scheduler.tick over the store double with a listing fake, and scripts.ci_lab.stale_heads.OpenHeads over a fake GitHub",
       "rules": [
         "lab-pull-request-head-without-lane"
@@ -1502,7 +1502,7 @@
       "id": "lab-lease-class-order",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
-      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, pull request, queue, promotion, backfill, and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
+      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, queue, promotion, pull request, backfill, with one place in four for pull requests while queue or promotion work waits (lab-lease-dev-first), and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
       "seam": "scripts.ci_lab.queue.Queue.enqueue, waiting, reap and retry and scripts.ci_lab.leases.Leases.lease over the store double, and scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers",
       "tests": [
         "tests/ci_lab/test_queue.py::test_a_more_urgent_rank_sorts_ahead_of_work_enqueued_earlier",
@@ -1516,7 +1516,7 @@
         "tests/ci_lab/test_leases.py::test_a_lease_poll_reads_one_page_of_a_long_pending_order",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_no_page_once_its_slots_are_full",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_past_a_page_of_jobs_that_do_not_fit",
-        "tests/ci_lab/test_scheduler.py::test_a_pull_request_grade_admitted_after_a_merge_group_grade_is_leased_first"
+        "tests/ci_lab/test_scheduler.py::test_a_merge_group_grade_is_leased_before_a_pull_request_grade"
       ]
     },
     {
@@ -1578,8 +1578,8 @@
       "id": "lab-scheduler-pass-moves-changed-grades",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-grade-state-load",
-      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open job states come from one plain pipeline that builds no job; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from the lab's records.",
-      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.states over the store double",
+      "behaviour": "A lab scheduler pass reads and writes a live grade document only when the grade can change. A quiet pass leaves unread and unwritten every grade waiting on a pending or leased job, the budget, its own post hold, its repository's post hold or a held final post; a finished job moves only the grade holding it; a vanished job still drops its unit; a restarted scheduler reads each quiet live grade once and writes none; a live grade with no revision takes one in a save that writes none of its unchanged fields; a summarised grade's open jobs are looked for in the pending order, read once a pass, and in the leased jobs, and a job in neither, finished, lost or gone, moves its grade; a quiet pass reads the state of at most CHECKED pending or leased jobs, the next ones each pass, however many grades wait, and finds a record lost while its job still waits; and a scheduler keeping its per grade summaries grades every pass, reaps, supersedes and relays exactly like one rebuilt from the lab's records, comparing every action in order with the same multiplicity, counts and grade names while excluding measured elapsed seconds.",
+      "seam": "scripts.ci_lab.scheduler.Scheduler.tick over the scheduler lab fixture, recording the grade GET, SET, HGETALL, HSET and HDEL commands outside the demand build and comparing a warm scheduler with one rebuilt every pass, and scripts.ci_lab.queue.Queue.places, stand and states over the store double",
       "tests": [
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_and_writes_no_live_grade_whatever_holds_it",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_pass_after_one_job_finishes_reads_and_writes_only_the_grade_holding_it",
@@ -1590,10 +1590,18 @@
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_grade_ref_head_records_its_moves_for_the_relay_while_its_repository_posts_are_held",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_grade_another_scheduler_saves_is_read_again_and_advanced_on_the_next_pass",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_warm_scheduler_comparison_ignores_every_measured_time",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_warm_scheduler_comparison_rejects_different_actions",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_warm_scheduler_comparison_rejects_a_missing_close",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_restarted_scheduler_reads_each_quiet_live_grade_once_through_plain_pipelines_and_writes_none",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_live_grade_stored_without_a_revision_takes_one_with_no_field_write_and_is_then_left_unwritten",
         "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_after_a_grade_s_first_unit_was_collected_leaves_it_unread_while_its_other_unit_waits",
-        "tests/ci_lab/test_queue.py::test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_missing_job_reads_none"
+        "tests/ci_lab/test_queue.py::test_states_reads_each_job_state_in_order_through_plain_pipelines_and_a_missing_job_reads_none",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_quiet_pass_reads_a_bounded_number_of_job_records_and_the_waiting_order_once_however_many_grades_wait",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_same_pass",
+        "tests/ci_lab/test_scheduler_quiet_pass.py::test_a_job_leased_and_finished_after_the_pass_read_the_waiting_order_moves_its_grade_in_the_next_pass",
+        "tests/ci_lab/test_queue.py::test_jobs_stand_where_a_grade_left_them_until_one_is_leased_finished_or_gone",
+        "tests/ci_lab/test_queue.py::test_a_record_lost_while_its_job_stays_pending_or_leased_is_found_a_few_records_a_time"
       ]
     },
     {
@@ -1769,7 +1777,7 @@
       "id": "doctor-lab-health",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/swarm-doctor-lab-detector",
-      "behaviour": "The Doctor reports lab health as findings: the last capacity read failed (lab unreachable, measured from the last good read), a fresh reading predicts pull request grading more than AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES behind (lab behind), a class of a fresh reading has a verdict cache hit ratio below AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR, default 0.6 (lab cache hit ratio), and a gate the delivery.yaml of the swarm repository's dev branch makes authoritative disagrees with GitHub Actions on any of the newest ten pull request heads, the lab verdict being the newest lab/<gate> or lab-shadow/<gate> check run of the App AGENTIHOOKS_LAB_APP names and a head whose Actions job of the gate was skipped counting none, the detector failing while no App is named (lab gate mismatch); the delivery.yaml, workflows and static gate exclusions of that branch come from one GitHub call and never from a checkout, and a repository that cannot be named or read is a finding (lab gates unreadable); one pass reads those ten heads and each head's check runs once for every listed gate together and reads no head while no gate is listed; agentihooks doctor <slug> findings --json prints the findings the detectors find now.",
+      "behaviour": "The Doctor reports lab health as findings: the last capacity read failed (lab unreachable, measured from the last good read), a fresh reading predicts hotfix, merge group or dev grading more than AGENTIHOOKS_HEALTH_CI_BEHIND_MINUTES behind (lab behind), ignoring pull request and backfill waits, a class of a fresh reading has a verdict cache hit ratio below AGENTIHOOKS_DOCTOR_LAB_HIT_FLOOR, default 0.6 (lab cache hit ratio), and a gate the delivery.yaml of the swarm repository's dev branch makes authoritative disagrees with GitHub Actions on any of the newest ten pull request heads, the lab verdict being the newest lab/<gate> or lab-shadow/<gate> check run of the App AGENTIHOOKS_LAB_APP names and a head whose Actions job of the gate was skipped counting none, the detector failing while no App is named (lab gate mismatch); the delivery.yaml, workflows and static gate exclusions of that branch come from one GitHub call and never from a checkout, and a repository that cannot be named or read is a finding (lab gates unreadable); one pass reads those ten heads and each head's check runs once for every listed gate together and reads no head while no gate is listed; agentihooks doctor <slug> findings --json prints the findings the detectors find now.",
       "seam": "scripts.doctor.lab findings, gate_findings, mismatches, base_files, read and read_gates, registered as the lab and lab gate readers of scripts.doctor.detect.readers, through agentihooks doctor <slug> findings",
       "rules": [
         "doctor-reader-walks-the-acceptance-report"
@@ -1777,6 +1785,7 @@
       "tests": [
         "tests/doctor/test_lab.py::test_an_unreachable_lab_is_one_finding_measured_from_its_last_good_read",
         "tests/doctor/test_lab.py::test_a_fresh_reading_behind_the_limit_is_a_finding_and_at_the_limit_is_not",
+        "tests/doctor/test_lab.py::test_wanted_pull_request_and_backfill_waits_do_not_raise_lab_behind",
         "tests/doctor/test_lab.py::test_each_class_with_a_hit_ratio_under_the_floor_is_a_finding",
         "tests/doctor/test_lab.py::test_the_wait_limit_and_hit_floor_come_from_the_environment",
         "tests/doctor/test_lab.py::test_an_authoritative_gate_with_a_mismatch_is_a_finding",
@@ -3235,7 +3244,7 @@
       "id": "bus-state-batch",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2186",
-      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store without one round trip per key: up to 16 keys are asked of the stream's leader at the same time, more of them with one read of the leader's last sequence and one consumer per run of keys whose create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. No batch read answers with a record older than the last acknowledged write: a consumer on a server behind the leader is read until a message or a heartbeat shows it holds what the leader held when the read began, and one that stays behind fails the read. No batch read misses a held key that is written again while it reads: when a write during the read shows, the asked keys still missing are read once more from the leader, and without one nothing more is asked. A listing by wildcard does the same with the names the leader gives for the wildcard, so it leaves out no held key either, and a deleted key stays out. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer; one that says the consumer reached the end of the stream ends a listing that waits for a message whose life ended meanwhile, and no other heartbeat does. A read that ends, also by an error or a cancel, asks the server to remove its consumer when its login may, without waiting for an answer and without failing when that cannot be sent.",
+      "behaviour": "A swarm name lookup over several aliases reads every key from the bus state store without one round trip per key: up to 16 keys are asked of the stream's leader at the same time, more of them with one read of the leader's last sequence and one consumer per run of keys whose create fits the server payload limit, or one wildcard consumer over the keys' shared prefix when more than 256 are asked, keeping order, duplicates and missing keys. No batch read answers with a record older than the last acknowledged write: a consumer on a server behind the leader is read until a message or a heartbeat shows it holds what the leader held when the read began, and one that stays behind fails the read. No batch read misses a held key that is written again while it reads: when a write during the read shows, the asked keys still missing are read once more from the leader, and without one nothing more is asked. A listing by wildcard does the same with the names the leader gives for the wildcard, so it leaves out no held key either, and a deleted key stays out. A read that lost a message on the way fails. A paced read confirms what the server asks for, and heartbeats do not make its wait longer; one that says all sent messages came and the consumer passed the last sequence the leader held when the read began ends a listing that waits for a message that went meanwhile, and no earlier heartbeat does. The asked names such a listing lacks are then read from the leader, so one that was only written again is not left out. A read that ends, also by an error or a cancel, asks the server to remove its consumer when its login may, without waiting for an answer and without failing when that cannot be sent.",
       "seam": "NameRegistry.resolve_many through NameState.get_many to StateStore.get_many",
       "tests": [
         "tests/events/test_state_batch.py::test_memory_batch_preserves_order_missing_keys_and_duplicates",
@@ -3245,6 +3254,7 @@
         "tests/events/test_nats_batch.py::test_a_batch_read_answers_a_key_that_is_written_again_before_it_was_sent",
         "tests/events/test_nats_batch.py::test_many_reads_in_a_row_leave_no_reader_on_the_server",
         "tests/events/test_nats_batch.py::test_a_read_that_fails_or_is_cancelled_leaves_no_reader_on_the_server",
+        "tests/events/test_nats_batch.py::test_a_listing_does_not_wait_for_a_message_that_went_before_it_was_sent",
         "tests/events/test_read_after_write_nats.py::test_no_batch_or_leader_read_is_older_than_the_last_write_with_one_of_three_servers_stopped",
         "tests/events/test_read_after_write_nats.py::test_a_batch_read_from_a_server_behind_the_leader_waits_for_the_last_write",
         "tests/events/test_read_after_write_nats.py::test_a_batch_read_from_a_server_that_stays_behind_the_leader_fails",
@@ -3267,6 +3277,8 @@
         "tests/events/test_nats_batch_units.py::test_last_per_subject_reads_more_than_wide_subjects_through_one_wildcard_and_keeps_only_the_asked",
         "tests/events/test_nats_batch_units.py::test_a_paced_reader_confirms_what_it_is_asked_to_and_waits_no_longer_for_heartbeats",
         "tests/events/test_nats_batch_units.py::test_a_listing_ends_at_a_heartbeat_that_says_all_was_received_and_at_no_other",
+        "tests/events/test_nats_batch_units.py::test_a_listing_goes_on_at_a_heartbeat_before_all_the_leader_held",
+        "tests/events/test_nats_batch_units.py::test_a_counted_key_that_never_came_is_asked_of_the_leader",
         "tests/events/test_nats_batch_units.py::test_a_heartbeat_that_names_the_last_message_received_ends_no_listing",
         "tests/events/test_nats_batch_units.py::test_a_server_behind_the_leader_is_read_until_it_holds_what_the_leader_held",
         "tests/events/test_nats_batch_units.py::test_a_server_behind_the_leader_shows_by_a_heartbeat_that_nothing_newer_is_left",
@@ -5728,15 +5740,17 @@
       "id": "swarm-tick-step-overlap-hold",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-step-overlap-hold",
-      "behaviour": "A tick step still running from an earlier pass is held, not started again: the engine records it as held while its earlier run is alive, so placement runs once across two overlapping passes, and the step runs again once that earlier run ends. The hold is per swarm: a late step in one swarm's pass never holds the same step in another swarm's pass.",
+      "behaviour": "A tick step still running from an earlier pass is held, not started again: the engine records it as held while its earlier run is alive, so placement runs once across two overlapping passes, and the step runs again once that earlier run ends, even while the timing of that run is still being written. The hold is per swarm: a late step in one swarm's pass never holds the same step in another swarm's pass.",
       "seam": "scripts.tick.engine.run_step and scripts.tick.engine.run_group",
       "tests": [
         "tests/tick/test_step_overlap.py::test_a_step_whose_earlier_run_is_alive_is_held_without_running",
         "tests/tick/test_step_overlap.py::test_a_step_runs_again_once_its_earlier_run_ended",
+        "tests/tick/test_step_overlap.py::test_a_run_that_ended_holds_no_next_one_while_its_timing_is_written",
         "tests/tick/test_step_overlap.py::test_another_step_is_not_held_by_a_running_one",
         "tests/tick/test_step_overlap.py::test_placement_runs_once_across_two_overlapping_passes",
         "tests/tick/test_step_overlap.py::test_a_held_record_reads_held_unless_it_failed",
-        "tests/tick/test_step_overlap.py::test_a_late_step_in_one_swarm_does_not_hold_the_same_step_in_another"
+        "tests/tick/test_step_overlap.py::test_a_late_step_in_one_swarm_does_not_hold_the_same_step_in_another",
+        "tests/swarm/test_tick_completed_before_record_check.py::test_the_fresh_check_rejects_a_next_pass_held_by_a_run_that_only_writes_its_timing"
       ]
     },
     {
@@ -5924,11 +5938,15 @@
       "id": "tick-finished-step-ends-at-lane-expiry",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2893",
-      "behaviour": "When a tick lane expires, the pass engine ends every submitted step whose run already finished through the normal apply path with its real result, before it records any step cut or skipped: a step that finished inside its lane but was collected only after the lane ended keeps its outcome, its writes are applied and a dependent in a lane that has not expired runs. A step still running at the lane end is recorded cut, its writes are never applied and that dependent is dropped. Recording a step cut at a lane end without checking that its run is still going is the Semgrep incident cut-finished-step-at-lane-expiry.",
+      "behaviour": "When a tick lane expires, the pass engine ends every submitted step whose run already finished through the normal apply path with its real result, before it records any step cut or skipped: a step that finished inside its lane but was collected only after the lane ended keeps its outcome, its writes are applied and a dependent in a lane that has not expired runs. The work result is published and its runner released before timing persistence: a blocked or failed timing record cannot turn completed work into a cut or replace its work error. A step still running at the lane end is recorded cut, its writes are never applied and that dependent is dropped. Recording a step cut at a lane end without checking that its run is still going is the Semgrep incident cut-finished-step-at-lane-expiry.",
       "seam": "tick.engine.run_graph in a parallel pass with appliers and a finished callback; semgrep incident rule cut-finished-step-at-lane-expiry",
       "tests": [
         "tests/tick/test_lane_expiry_collect.py::test_a_step_still_running_at_its_lane_expiry_is_recorded_cut_with_its_writes_and_dependent_dropped",
-        "tests/tick/test_lane_expiry_collect.py::test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_keeps_its_result"
+        "tests/tick/test_lane_expiry_collect.py::test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_keeps_its_result",
+        "tests/tick/test_lane_expiry_collect.py::test_completed_work_and_its_dependent_finish_while_its_timing_record_is_blocked",
+        "tests/tick/test_lane_expiry_collect.py::test_a_failed_timing_record_preserves_the_work_result_or_its_original_error",
+        "tests/swarm/test_tick_completed_before_record_check.py::test_the_fresh_check_plays_blocked_records_real_cuts_and_recording_failures",
+        "tests/swarm/test_tick_completed_before_record_check.py::test_the_fresh_check_rejects_work_results_published_after_the_timing_record"
       ]
     },
     {
@@ -6477,12 +6495,14 @@
     {
       "id": "swarm-checked-waits",
       "origin": "inventory",
-      "behaviour": "A checked wait lasts until the tick ends it once its thing resolves and tells the agent; a bare wait is capped at sixty minutes.",
+      "behaviour": "A checked wait lasts until the tick ends it once its thing resolves and tells the agent; a bare wait is capped at sixty minutes; a wait on a time ends once that time came.",
       "seam": "agentihooks swarm wait and the tick wait pass",
       "tests": [
         "tests/swarm/test_waits.py::test_a_wait_on_checks_lasts_until_the_tick_ends_it",
         "tests/swarm/test_waits.py::test_the_tick_ends_a_checks_wait_once_and_tells_the_agent",
-        "tests/swarm/test_waits.py::test_a_bare_wait_is_capped_at_sixty_minutes"
+        "tests/swarm/test_waits.py::test_a_bare_wait_is_capped_at_sixty_minutes",
+        "tests/swarm/test_waits.py::test_a_wait_on_a_time_lasts_past_it_and_ends_once_it_came",
+        "tests/swarm/test_waits.py::test_a_wait_on_a_time_nobody_can_reach_is_refused"
       ]
     },
     {
@@ -6534,7 +6554,7 @@
     {
       "id": "swarm-push-wait",
       "origin": "inventory",
-      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again.",
+      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again. A live wait on the checks of a link that the agent set itself is never replaced from a push and ends only with that link.",
       "seam": "The pull request wait hook and tick pass",
       "tests": [
         "tests/swarm/test_pr_wait.py::test_the_tick_sets_a_checked_wait_on_the_pushed_task_pull_request",
@@ -6550,6 +6570,11 @@
         "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
         "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
         "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass",
+        "tests/swarm/test_pr_wait.py::test_a_wait_on_the_checks_of_a_named_pull_request_ends_only_with_that_one",
+        "tests/swarm/test_pr_wait.py::test_a_push_keeps_the_wait_its_agent_set_on_an_actions_run",
+        "tests/swarm/test_pr_wait.py::test_a_checks_wait_that_lapsed_or_came_from_a_push_follows_the_task",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_registered_check_passes_while_the_named_wait_is_kept",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_check_fails_once_a_push_swaps_the_named_wait",
         "tests/swarm/test_held_draft_wake_check.py::test_the_registered_check_passes_on_the_waits_pass_as_it_is",
         "tests/swarm/test_held_draft_wake_check.py::test_the_check_fails_once_every_push_wakes_or_none_does"
       ]
@@ -12237,16 +12262,13 @@
       "id": "tick-spawn-metrics-processes",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-fu-spawn-pass-ports",
-      "behaviour": "The spawn pass writes its dispatcher gate log rows and its dispatch metrics rows only through the Tools metrics port, and reads a launched Codex agent's process only through a processes port rescan: the gate log write is a metrics write a step must declare, the spawn step declares it and hands the pass its metrics and processes ports under the recording deadline, a failed metrics emit reports like the outbox, and helpers run outside a step use this host's gate log and process table.",
-      "seam": "scripts.tick.ports.contracts.Metrics.log and Processes.rescan, bound for the spawn helpers by scripts.tick.adapters.calls.MetricsCalls",
+      "behaviour": "The dispatcher log writes one gate log row and one dispatch metrics row for each action on its own host. In a tick step the gate log write of the Tools metrics port is a metrics write a step must declare and appends each row until its deadline, a rescan of the processes port needs no effect, and the legacy Codex admission reads the process table it is given, never the host's.",
+      "seam": "scripts.swarm.dispatcher.log, scripts.tick.ports.contracts.Metrics.log and Processes.rescan",
       "tests": [
-        "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_writes_gate_and_dispatch_rows_through_the_port",
         "tests/tick/test_spawn_metrics_ports.py::test_the_dispatcher_log_outside_a_pass_writes_the_host_gate_log_and_outbox",
-        "tests/tick/test_spawn_metrics_ports.py::test_a_failed_metrics_emit_reports_like_the_outbox",
         "tests/tick/test_spawn_metrics_ports.py::test_the_spool_metrics_appends_each_gate_row_to_the_gate_log",
         "tests/tick/test_spawn_metrics_ports.py::test_the_gate_log_write_needs_the_metrics_effect_and_a_rescan_needs_none",
-        "tests/tick/test_spawn_metrics_ports.py::test_the_codex_legacy_admission_reads_the_table_it_is_given",
-        "tests/tick/test_spawn_metrics_ports.py::test_spawn_helpers_outside_a_step_use_the_local_gate_log_and_process_table"
+        "tests/tick/test_spawn_metrics_ports.py::test_the_codex_legacy_admission_reads_the_table_it_is_given"
       ]
     },
     {
@@ -13296,6 +13318,16 @@
       ]
     },
     {
+      "id": "ready-line-rebuilt-unerased",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3124",
+      "behaviour": "The hub takes a waiting offer off a lane's line with a delete that tells the message server not to erase it, since the erase rewrites and syncs the whole storage block for every offer. A line of 88 waiting offers is rebuilt behind a better one in under 5 seconds on a server that stores on disk, with every offer there once and in the hub's order.",
+      "seam": "scripts.swarm.readiness.publish through NatsWorkQueue.withdraw and NatsWorkQueue.recall, read at the STREAM.MSG.DELETE requests and back through take",
+      "tests": [
+        "tests/hub/test_requeue_line.py::test_a_line_of_88_offers_is_rebuilt_without_the_server_erasing_each_one"
+      ]
+    },
+    {
       "id": "ready-ordered-offer-first",
       "origin": "regression",
       "ordered_at": "2026-11-21",
@@ -13746,6 +13778,7 @@
         "tests/quick/test_quick_hooks.py::test_a_quick_member_at_the_compact_limit_is_told_to_hand_off_into_its_seat",
         "tests/quick/test_quick_hooks.py::test_past_the_hard_gate_a_quick_member_may_only_read_write_its_handoff_and_hand_off",
         "tests/quick/test_quick_hooks.py::test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches",
+        "tests/quick/test_handoff_command_path.py::test_a_successor_uses_its_hook_install_when_the_shell_lost_its_path",
         "tests/quick/test_quick_hooks.py::test_init_agent_runs_in_a_given_pane_without_opening_or_owning_it",
         "tests/quick/test_quick_hooks.py::test_a_quick_seat_launcher_exports_its_quick_variables",
         "tests/quick/test_quick_skills.py::test_each_quick_skill_passes_the_skill_gate",
@@ -14086,10 +14119,9 @@
       "id": "sonar-reads-the-reused-plan-after-test-count-uploads-it",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-sonar-reused-artifacts-race",
-      "behaviour": "The sonar job of the Tests workflow waits for every job that uploads the reused test plan artifacts it downloads by the pattern {reused-branch,reused}-3.12, so its download lists both reused-branch-3.12 and reused-3.12 and each lands in its own folder where the branch coverage carrier reads it. Before, Sonar could list the run's artifacts between the two uploads, take the lone match into the bare folder, carry no reused coverage and fail the quality gate on new coverage. Sonar still runs when collect or test-count is skipped or fails, because its condition starts with !cancelled() and reads neither result.",
-      "seam": "The needs and the condition of the sonar job and the upload steps of the collect job in the Tests workflow",
+      "behaviour": "The sonar job of the Tests workflow runs when collect or test-count is skipped or fails, because its condition starts with !cancelled() and reads neither result.",
+      "seam": "The condition of the sonar job in the Tests workflow",
       "tests": [
-        "tests/test_ci_lone_artifact_download.py::test_sonar_lists_the_reused_test_plan_only_after_every_job_that_uploads_it_finished",
         "tests/test_ci_sonar_workflow.py::test_sonar_runs_when_test_count_is_skipped_or_failed"
       ]
     },
@@ -14207,9 +14239,15 @@
       "id": "lab-scheduler-test-units",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2629",
-      "behaviour": "The CI lab scheduler expands test units, one per batch of dependency manifest tests keyed by their fingerprints on the head tree. An ordinary pull request or hotfix head gets none; a plant pull request runs the listed batches and unlisted module units for the test modules it adds or changes. A merge group head runs the interaction rule over its entries with the entry limit of the grader's delivery.yaml and the batches the verdict store holds, and runs only the batches holding an invalidated test unless a clause sends it to the whole suite. A merge group head also runs one unit per test module its entries change that the head holds and the manifest lists no test of, its member the module path, keyed as a broad test over the measured and test trees, whether the rule chose a unit set or the whole suite; the test executor grades such a member, which the manifest records no files for. A promotion or backfill head runs every batch. A head that needs test units and has no stored manifest cannot expand. A finished unit whose outcome the retry policy allows another run goes back to pending with one more attempt, so a crashed worker's unit reruns once before it leaves the grade neutral, without a verdict.",
+      "behaviour": "The CI lab scheduler expands test units, one per batch of dependency manifest tests keyed by their fingerprints on the head tree. An ordinary pull request or hotfix head gets none; a plant pull request runs the listed batches and unlisted module units for the test modules it adds or changes. A merge group head runs the interaction rule over its entries with the entry limit of the grader's delivery.yaml and the batches the verdict store holds, and runs only the batches holding an invalidated test unless a clause sends it to the whole suite. A merge group head also runs one unit per test module its entries change that the head holds and the manifest lists no test of, its member the module path, keyed as a broad test over the measured and test trees, whether the rule chose a unit set or the whole suite; the test executor grades such a member, which the manifest records no files for. A promotion or backfill head runs every batch. There whole test files join into one unit of up to 60 seconds of recorded tests, in path order, a test without a recorded time counting the mean of the recorded ones; a head without any recorded time joins nothing, and the parts of a split file, a file over 60 seconds and a module that changed since the manifest stay units of their own. A failure in a joined unit names its test at the end of the log. A head that needs test units and has no stored manifest cannot expand. A finished unit whose outcome the retry policy allows another run goes back to pending with one more attempt, so a crashed worker's unit reruns once before it leaves the grade neutral, without a verdict.",
       "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand over a git origin fixture, scripts.ci_lab.scheduler.StoredManifests over the local object store, scripts.ci_lab.expand_tests.units, scripts.ci_lab.expand_tests.unlisted_units, scripts.ci_lab.run_tests.outside, scripts.ci_lab.queue.Queue.retry and scripts.ci_lab.scheduler.Scheduler.tick over the store double",
       "tests": [
+        "tests/ci_lab/test_expand_tests.py::test_small_files_join_in_path_order_up_to_the_target",
+        "tests/ci_lab/test_joined_units_check.py::test_the_registered_check_fails_once_each_file_is_its_own_unit",
+        "tests/ci_lab/test_expand_tests.py::test_the_parts_of_a_split_file_join_no_other_file",
+        "tests/ci_lab/test_expand_tests.py::test_a_joined_unit_is_keyed_by_every_member_and_a_changed_module_runs_whole_alone",
+        "tests/ci_lab/test_expand_tests.py::test_only_a_promotion_or_backfill_head_joins_small_test_files_into_one_unit",
+        "tests/ci_lab/test_broken_batch.py::test_a_failure_in_a_unit_of_several_files_names_its_test_at_the_end_of_the_log",
         "tests/ci_lab/test_expand_tests.py::test_each_batch_is_one_test_unit_keyed_by_its_fingerprints_opened_files_and_toolchain",
         "tests/ci_lab/test_queue.py::test_retry_moves_a_finished_job_back_to_pending_with_one_more_attempt",
         "tests/ci_lab/test_scheduler.py::test_a_crashed_unit_reruns_while_the_lost_retries_allow_then_leaves_the_grade_without_a_verdict",
@@ -14371,7 +14409,7 @@
       "id": "lab-scheduler-metrics",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2642",
-      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past their estimate from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
+      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past the limit of their kind from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over the store double and the local object store, scripts.ci_lab.metrics.observe_load and observe_unit, scripts.ci_lab.queue.Queue.claim and tally, scripts.ci_lab.leases.Leases.lease, scripts.ci_lab.worktrees.Worktrees.lease and own, scripts.ci_lab.caches.report and read, scripts.ci_lab.metrics.respond and Registry.render",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_the_exposition_asks_for_the_running_and_waiting_slots_after_a_pass",
@@ -15699,7 +15737,7 @@
       "id": "swarm-events-only-launch",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-legacy-events-only",
-      "behaviour": "Every swarm runs on the events engine: no registered tick step launches a task agent, the master and dispatcher seats being the only agents the tick places, no source under scripts defines a tick launch, declares a spawn, spawn due or preempt step, names the retired launch acknowledgement flag or state, or names the legacy engine outside the config refusal, a leftover launch row never keeps an agent the hub admitted and a hive started from working, a tick pass with its master seated over an open claimable task makes no runtime spawn call and writes no claim, a swarm config built without an engine reads as events, a config naming any other engine is refused, the store and the hub read every stored swarm as events whatever engine it stored, and swarm create stores the events engine, so agents launch only through hub admission and hive spokes.",
+      "behaviour": "Every swarm runs on the events engine: no registered tick step launches a task agent, the master and dispatcher seats being the only agents the tick places, no source under scripts defines a tick launch, declares a spawn, spawn due or preempt step, names the retired launch acknowledgement flag or state, or names the legacy engine outside the config refusal, the scan that proves it names every scripts file that does not compile and builds a tree only for a file that holds one of the words it looks for, a leftover launch row never keeps an agent the hub admitted and a hive started from working, a tick pass with its master seated over an open claimable task makes no runtime spawn call and writes no claim, a swarm config built without an engine reads as events, a config naming any other engine is refused, the store and the hub read every stored swarm as events whatever engine it stored, and swarm create stores the events engine, so agents launch only through hub admission and hive spokes.",
       "seam": "scripts.tick.registry steps, the scripts source tree, scripts.swarm.tick tick, scripts.swarm.store SwarmConfig and RedisStore config, scripts.hub.reconciler event_slugs, scripts.hub.claims Claims.handle, scripts.swarm.cli cmd_create",
       "tests": [
         "tests/tick/steps/test_events_only_launch.py::test_no_registered_tick_step_launches_an_agent",
@@ -15708,6 +15746,8 @@
         "tests/tick/steps/test_events_only_launch.py::test_each_spawn_helper_the_scan_spares_is_still_defined",
         "tests/tick/steps/test_events_only_launch.py::test_the_scan_finds_a_planted_tick_launch",
         "tests/tick/steps/test_events_only_launch.py::test_the_scan_spares_code_that_never_launches_from_the_tick",
+        "tests/tick/steps/test_events_only_launch.py::test_the_scan_names_a_file_that_does_not_parse",
+        "tests/tick/steps/test_events_only_launch.py::test_the_scan_builds_a_tree_only_for_a_file_that_holds_a_scan_word",
         "tests/tick/steps/test_events_only_launch.py::test_a_config_built_without_an_engine_runs_on_events",
         "tests/tick/steps/test_events_only_launch.py::test_a_stored_config_without_an_engine_field_reads_as_events",
         "tests/tick/steps/test_events_only_launch.py::test_a_config_naming_the_legacy_engine_is_refused",

@@ -1,0 +1,20 @@
+{
+  "id": "hive-retire-ends-resumed-process",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3229",
+  "behaviour": "When a hive resumes an agent whose record names a process, the record names the process the resume started from then on, by its process namespace, number and start time. A retire order ends that process and is answered done only once it is gone. A record that still names an earlier process is retired by the conversation of the agent, and the order is answered failed while a process of that conversation runs. A resume whose process cannot be read is ended and answered failed. The recorded process moves only with a later launch on the same host, and a copy read before the resume keeps it. A number that now belongs to another program is never ended, and an order its hive does not take ends nobody.",
+  "seam": "scripts.hive.orders.Consumer.resume, scripts.hive.orders.Consumer.command, scripts.swarm.execution.ExecutionRegistry.update",
+  "tests": [
+    "tests/hive/test_resumed_retire.py::test_the_process_of_a_resumed_agent_is_gone_once_its_hive_answers_the_retire_order",
+    "tests/hive/test_resumed_retire.py::test_a_resume_records_the_process_it_started",
+    "tests/hive/test_resumed_retire.py::test_a_process_the_record_does_not_name_is_ended_by_the_conversation_of_the_agent",
+    "tests/hive/test_resumed_retire.py::test_a_retire_order_is_not_done_while_a_process_of_the_agent_runs",
+    "tests/hive/test_resumed_retire.py::test_a_resume_whose_process_cannot_be_read_ends_it_and_is_refused",
+    "tests/hive/test_resumed_retire.py::test_a_number_that_now_belongs_to_another_program_is_never_ended",
+    "tests/hive/test_resumed_retire.py::test_a_hive_that_does_not_answer_ends_nobody",
+    "tests/hive/test_resumed_retire.py::test_a_copy_read_before_the_resume_keeps_the_process_that_runs_now",
+    "tests/hive/test_resumed_retire.py::test_only_a_later_launch_on_the_same_host_moves_the_recorded_process",
+    "tests/hive/test_resumed_retire.py::test_a_refused_resume_says_when_its_process_could_not_be_ended",
+    "tests/hive/test_resumed_retire.py::test_the_registered_check_fails_once_a_retire_order_misses_the_resumed_process"
+  ]
+}

@@ -81,7 +81,10 @@ def test_existing_replies_and_targeted_messages_use_aliases(store):
     assert inbox.get(item.id).state == "done"
 
 
-def test_wait_and_heartbeat_survive_rename_and_old_session_publication(store):
+def test_wait_and_heartbeat_survive_rename_and_old_session_publication(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("time.time", lambda: 100.0)
     old = "sw-eng-1"
     idle.declare_wait(store.redis, "sw", old, 200, "checks", 1)
     idle.beat(store.redis, "sw", old, "working", 2)

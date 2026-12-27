@@ -249,7 +249,7 @@ def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, no
 def _ending(
     bus: Bus, report: dict[str, Any] | None, hive: str, event: Envelope, agent: AgentRecord, now: int
 ) -> Envelope | None:
-    if presence.lost(bus, hive, now):
+    if presence.lost(bus, hive, now - presence.ROLL_MS):
         data = {**event.data, "reason": "lost"}
         return replace(event, id=f"lost:{event.id}", type="execution.exited", time=now, cause=event.id, data=data)
     if report is None or not _exited(report, event, agent, now):

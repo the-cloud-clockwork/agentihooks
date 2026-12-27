@@ -70,6 +70,7 @@ def test_a_process_is_a_member_only_while_it_talks_redis_as_that_member(environ,
 def test_a_member_beat_lands_below_its_own_hive_key_and_the_controller_reads_it_there(redis, swarm, monkeypatch):
     from scripts.swarm import idle
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     name = place(swarm, "m1")
     join(redis, "m1")
     with monkeypatch.context() as member:
@@ -92,9 +93,12 @@ def test_a_member_beat_lands_below_its_own_hive_key_and_the_controller_reads_it_
     assert idle.waited(redis, "fixture", name) == 60
 
 
-def test_the_controller_records_a_member_agents_beat_prompt_and_wait_below_its_member(redis, swarm):
+def test_the_controller_records_a_member_agents_beat_prompt_and_wait_below_its_member(
+    redis: Any, swarm: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from scripts.swarm import idle
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     name = place(swarm, "m1")
     join(redis, "m1")
     idle.beat(redis, "fixture", name, "idle", 5)
@@ -136,6 +140,7 @@ def test_one_pass_reads_the_member_records_once_per_redis_client(redis, swarm, m
 def test_the_controller_ends_a_member_agents_wait_below_its_member(redis, swarm, monkeypatch):
     from scripts.swarm import idle, waits
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     name = place(swarm, "m1")
     join(redis, "m1")
     with monkeypatch.context() as member:
@@ -483,6 +488,7 @@ def test_a_member_reads_the_waits_of_its_agents_below_its_own_key(
     from scripts.hive import scope
     from scripts.swarm import idle
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     mine = place(swarm, "m1")
     as_member(monkeypatch)
     monkeypatch.setattr(scope, "members", lambda client: pytest.fail("a member read the member records"))
@@ -492,10 +498,11 @@ def test_a_member_reads_the_waits_of_its_agents_below_its_own_key(
 
 
 @pytest.mark.feature("hub-wait-ends-read-waits-once")
-def test_the_batched_waits_follow_a_renamed_agent(redis: Any, swarm: Any) -> None:
+def test_the_batched_waits_follow_a_renamed_agent(redis: Any, swarm: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import idle
     from scripts.swarm.naming import NameRegistry
 
+    monkeypatch.setattr("time.time", lambda: 100.0)
     current = place(swarm, "")
     redis.set(NameRegistry.key("alias", "engineer@old"), current)
     idle.declare_wait(redis, "fixture", current, 100, "checks", 7)

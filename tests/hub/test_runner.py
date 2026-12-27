@@ -14,7 +14,7 @@ from typing import Any, cast
 import pytest
 
 from scripts import cli_delegates
-from scripts.events import memory
+from scripts.events import memory, scope
 from scripts.events.bus import Bus, StateEntry, StateStore
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
@@ -237,6 +237,29 @@ def test_a_singleton_reactor_runs_only_on_the_lease_holder(bus, clock):
     assert one.run_once(batch=10, timeout_ms=0) == {"timers": ["standby"]}
     assert two.run_once(batch=10, timeout_ms=0) == {"timers": ["handled"]}
     assert lease.read(bus.state(lease.BUCKET), "reactor.timers").holder == "b"
+
+
+@pytest.mark.feature("hub-reader-binds-swarms-at-once")
+def test_a_hub_without_the_lease_binds_no_reader_of_a_swarm(clock: Clock, monkeypatch: pytest.MonkeyPatch) -> None:
+    scoped = memory.open_bus(BusConfig(scoped=True), clock=clock)
+    scoped.for_swarm("rig")
+    reactors = [registry.Reactor("timers", "swarm.*.task.>", Recorder(), singleton=True)]
+    other = lease.Lease(scoped.state(lease.BUCKET), "reactor.timers", "a", 100, clock)
+    assert other.acquire()
+    standby = hub(scoped, reactors, "b", clock)
+    bound: list[str] = []
+    bind = scope.ScopedLog.consumer
+
+    def binding(self: Any, durable: str, subject: str, policy: Any = None) -> Any:
+        bound.append(durable)
+        return bind(self, durable, subject, policy)
+
+    monkeypatch.setattr(scope.ScopedLog, "consumer", binding)
+    assert standby.run_once(batch=10, timeout_ms=100) == {"timers": ["standby"]}
+    assert bound == []
+    assert other.release()
+    assert standby.run_once(batch=10, timeout_ms=100) == {"timers": []}
+    assert bound == ["hub-timers"]
 
 
 def test_a_stopped_holder_hands_the_singleton_to_the_other_replica(bus, clock):

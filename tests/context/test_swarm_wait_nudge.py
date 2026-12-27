@@ -414,6 +414,73 @@ def test_a_worker_cannot_wait_or_read_one_run_again_in_a_loop_over_read_items(wo
         nudge.check_github_watch(_bash(command))
 
 
+POLLS = ["while true; do gh pr checks 7; sleep 30; done", "for i in 1 2 3; do gh pr checks 7; sleep 30; done"]
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize("poll", POLLS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentihooks msg reply 5 'POLL'",
+        "agentihooks msg send master@s 'POLL' --channel watch",
+        'agentihooks msg reply 5 "POLL was refused" 2>&1 | tail -1',
+        "agentihooks msg reply 5 \"$(cat <<'E'\nPOLL\nE\n)\"",
+        "TEXT='POLL'; agentihooks msg reply 5 \"$TEXT\"",
+        "git commit -m $'Refuse this:\\n' -m 'POLL'",
+        "gh pr checks 7; echo 'POLL'; bash build.sh",
+        "cat > page.md <<'E'\nPOLL\nE\ntail -1 page.md",
+        'cat > page.md <<"E"\nPOLL\nE',
+        "cat > page.md <<'E'\nIt ran `POLL` and $(POLL)\nE",
+        "cat > page.md <<E\n$(date)\nPOLL\nE",
+        "cat > page.md <<'E' && bash build.sh\nPOLL\nE",
+        "python3 - <<'E'\nseen = ['POLL']\nE",
+    ],
+)
+def test_a_worker_keeps_a_command_that_only_quotes_a_loop(worker: object, command: str, poll: str) -> None:
+    nudge.check_github_watch(_bash(command.replace("POLL", poll)))
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize("poll", POLLS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'POLL'",
+        'timeout 900 /bin/bash -lc "POLL"',
+        "sh -c 'POLL'",
+        "$SHELL -c 'POLL'",
+        "docker exec box sh -c 'POLL'",
+        "nohup watch 'POLL'",
+        "trap 'POLL' EXIT",
+        "eval 'POLL'",
+        'ssh host "POLL"',
+        "bash <<< 'POLL'",
+        ". <(echo 'POLL')",
+        "echo 'POLL' | sh",
+        "echo 'POLL' > /dev/stdout | tee log | ssh host bash",
+        "bash <<'E'\nPOLL\nE",
+        "ssh host <<'E'\nPOLL\nE",
+        "cat <<'E' | sh\nPOLL\nE",
+        "bash -c \"$(cat <<'E'\nPOLL\nE\n)\"",
+        "TEXT='POLL'; eval \"$TEXT\"",
+        "for text in 'POLL'; do bash -c \"$text\"; done",
+        "cat > poll.sh <<'E'\nPOLL\nE\nbash poll.sh",
+        "cat <<'E' > poll.sh\nPOLL\nE\nnohup bash poll.sh &",
+        "cat > ./poll.sh <<'E' && chmod +x poll.sh && ./poll.sh\nPOLL\nE",
+        'agentihooks msg reply 5 "$(POLL)"',
+        'agentihooks msg reply 5 "`POLL`"',
+        "cat > page.md <<E\n$(POLL)\nE",
+        "cat > page.md <<E\n$(date) `POLL`\nE",
+        "echo 'done with one' && POLL",
+        'await tools.exec_command({cmd:"POLL"});',
+    ],
+)
+def test_a_worker_cannot_hand_a_loop_to_whatever_runs_it(worker: object, command: str, poll: str) -> None:
+    with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on"):
+        nudge.check_github_watch(_bash(command.replace("POLL", poll)))
+
+
 @pytest.mark.parametrize("tool_input", [{}, {"command": ""}, {"command": None, "cmd": ""}])
 def test_empty_monitor_commands_are_allowed(worker, tool_input):
     assert nudge.check_github_watch({"tool_name": "Monitor", "tool_input": tool_input}) is None
@@ -843,6 +910,118 @@ def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_seats_a
     assert counted_loops.seats_refused() is False
     monkeypatch.setattr(nudge, "check_github_watch", lambda payload: None)
     assert counted_loops.seats_refused() is False
+
+
+RUNS_READ = "for r in 7 8; do gh api repos/o/r/actions/runs/$r --jq .status; done"
+UNTIL_BOTH = f'until [ "$({RUNS_READ} | grep -c completed)" = 2 ]; do sleep 30; done'
+NESTED_LOOPS = [
+    UNTIL_BOTH,
+    f"timeout 900 bash -c '{UNTIL_BOTH}'; gh run view 7 --json conclusion",
+    f'while [ "$({RUNS_READ} | grep -c completed)" != 2 ]\ndo\n  sleep 30\ndone',
+    "until [ \"$(gh run view 7 --json status --jq '(.status)')\" = completed ]; do sleep 30; done",
+    'while true; do s="$(gh run view 7 --json jobs --jq \'.jobs[] | select(.name == "x") | .status\')"; '
+    '[ "$s" = completed ] && break; sleep 30; done',
+]
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize("command", NESTED_LOOPS)
+@pytest.mark.parametrize("name", [NAME, "ci@abc123-0001", *SEATS])
+@pytest.mark.parametrize("tool", ["Bash", "Monitor"])
+def test_a_loop_whose_check_read_is_nested_runs_and_leaves_one_row_that_names_the_swarm_wait(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, command: str, name: str, tool: str
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
+    [row] = log.recent("rig")
+    seen = {key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")}
+    assert seen == {
+        "gate": "nested-check-loop",
+        "kind": "observe",
+        "agent": name,
+        "task": "t7",
+        "tool": tool,
+        "reason": LOOP_REFUSAL,
+    }
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "gh run view 7 --json status --jq '(.status)'",
+        RUNS_READ,
+        "gh run list --json databaseId --jq '.[].databaseId' | while read r; do "
+        'echo "$r $(gh run view $r --json jobs --jq \'.jobs[] | select(.name == "x") | .conclusion\')"; done',
+        "read a b < <(gh run list --json databaseId --jq '.[].databaseId' | while read r; do "
+        'echo "$r $(gh run view $r --json jobs --jq \'.jobs[] | select(.name == "x") | .databaseId\')"; done)',
+        "until [ \"$(gh api repos/o/r/actions/runs/7/logs | grep -c '(ok)')\" = 1 ]; do sleep 30; done",
+        "until [ \"$(gh run view 7 --log-failed | grep -c '(ok)')\" = 1 ]; do sleep 30; done",
+        'until [ "$(for p in 1 2; do curl -s localhost/$p; done | grep -c up)" = 2 ]; do sleep 5; done',
+        f"agentihooks msg reply 5 '{NESTED_LOOPS[3].replace(chr(39), '')}'",
+    ],
+)
+def test_a_single_read_a_pass_a_log_read_and_other_loops_leave_no_row(gate_log: Any, command: str) -> None:
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize("command", [CHECK_LOOPS[0][1], COUNTED_LOOPS[0], RUN_LIST_LOOPS[0]])
+def test_a_loop_the_guard_refuses_stays_refused_and_leaves_no_row(gate_log: Any, command: str) -> None:
+    with pytest.raises(hook_manager.BlockAction):
+        nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+QUOTED_READ = '$(gh run view 7 --json status --jq "(.status)")'
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize("head", ["while true", "until pgrep build", "for i in 1 2 3"])
+@pytest.mark.parametrize("text", [f"echo '{QUOTED_READ}'", f": # later: {QUOTED_READ}\n"])
+def test_a_loop_that_holds_a_github_read_only_as_text_is_neither_refused_nor_logged(
+    gate_log: Any, head: str, text: str
+) -> None:
+    nudge.check_github_watch(_bash(f"{head}; do {text}; sleep 5; done".replace("\n;", "\n")))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+def test_a_loop_that_hands_the_read_to_a_shell_in_single_quotes_still_leaves_a_row(gate_log: Any) -> None:
+    nudge.check_github_watch(_bash(f"while true; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
+    assert [row["gate"] for row in log.recent("rig")] == ["nested-check-loop"]
+
+
+@pytest.mark.feature("counted-check-loop-refused")
+def test_a_counted_loop_that_hands_the_read_to_a_shell_in_single_quotes_stays_refused(gate_log: Any) -> None:
+    with pytest.raises(hook_manager.BlockAction, match="A loop over GitHub check status"):
+        nudge.check_github_watch(_bash(f"for i in 1 2; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize("command", NESTED_LOOPS)
+@pytest.mark.parametrize(
+    ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
+)
+def test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_nested_loop(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
+) -> None:
+    monkeypatch.setenv(key, value)
+    nudge.check_github_watch(_bash(command))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+def test_a_gate_log_that_cannot_be_written_never_stops_the_nested_loop(
+    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def full(*args: Any) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(log, "append", full)
+    nudge.check_github_watch(_bash(UNTIL_BOTH))
+    assert "nested loop over GitHub not logged: disk full" in capsys.readouterr().err
 
 
 @pytest.mark.feature("waited-run-read-told")

@@ -2,6 +2,7 @@
 store over a server held in memory."""
 
 import asyncio
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -26,7 +27,7 @@ class _Server:
 
         if self.prompt:
             self.store(subject, headers)
-            return SimpleNamespace(data=b"{}")
+            return SimpleNamespace(data=json.dumps({"seq": self.held[subject].seq}).encode())
         if "Nats-Batch-Id" in headers:
             self.queued.append((subject, headers))
         if "Nats-Batch-Commit" in headers:

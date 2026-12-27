@@ -265,6 +265,15 @@ def herdr_pane(pid: int, proc: Path = Path("/proc")) -> tuple[str, str]:
     return pane, socket
 
 
+def in_pane(items: list[Session], pane: str) -> list[Session]:
+    """The sessions that run in ``pane`` of the caller's herdr server; none for an empty pane."""
+    from scripts.herdr_host import server_socket
+
+    here = (pane, server_socket(dict(os.environ)))
+    placed = ((item, *herdr_pane(item.process.pid)) for item in items if pane)
+    return [item for item, held, socket in placed if (held, server_socket({"HERDR_SOCKET_PATH": socket})) == here]
+
+
 def talked_to(session: Session, proc: Path = Path("/proc")) -> str:
     """The name of the live master in ``session``, of a ledger or a quick swarm, the operator still talks to; empty
     for any other session."""
@@ -340,6 +349,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--stand-down", action="store_true")
     parser.add_argument("--swarm")
     parser.add_argument("--term-timeout", type=float, default=3.0)
+    parser.add_argument("--pane", help="Match only sessions that run in this pane of the caller's herdr server")
     parser.add_argument("--keep-pane", action="store_true", help="Leave the agent's herdr pane open")
     parser.add_argument("--now", action="store_true", help="End a master the operator still talks to at once")
     parser.add_argument("--json", action="store_true")
@@ -351,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.term_timeout <= 0:
         print("terminate-agent: --term-timeout must be positive", file=sys.stderr)
         return 2
-    items = sessions()
+    items = sessions() if args.pane is None else in_pane(sessions(), args.pane)
     scoped = [item for item in items if args.type == "any" or item.target == args.type]
     if args.list:
         _print_sessions(scoped)

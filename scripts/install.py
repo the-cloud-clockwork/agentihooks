@@ -13,7 +13,7 @@ import re
 import shutil
 import sys
 import sysconfig
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from copy import deepcopy
 from datetime import datetime, timezone
 from importlib import import_module, metadata
@@ -22,8 +22,6 @@ from types import ModuleType
 from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
-
-import yaml
 
 from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
@@ -108,7 +106,7 @@ _CLAUDE_SUBDIR = ".claude"
 _USER_BUNDLE_ENV = "AGENTIHOOKS_USER_BUNDLE_PATH"
 _SHARED_BUNDLE_ENV = "AGENTIHOOKS_SHARED_BUNDLE_PATH"
 _BUNDLE_LABELS = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
-_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr")
+_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr", "connectors")
 _CLAUDE_MD_NAME = "CLAUDE.md"
 _MCP_JSON_NAME = ".mcp.json"
 
@@ -387,7 +385,7 @@ def _global_record(state: dict, target: str = DEFAULT_TARGET, *, create: bool = 
 
     With *create* the intermediate dicts are materialized (setdefault chain)
     so mutations land back in *state*; otherwise missing levels yield ``{}``.
-    ``_load_state`` migrates the legacy flat shape on disk, but callers can
+    ``_load_state`` migrates the legacy flat shape in memory, but callers can
     hold state dicts from other sources (tests, snapshots), so the migration
     runs here too — it is idempotent and in-place.
     """
@@ -425,8 +423,7 @@ def _load_state() -> dict:
             state = load_json(STATE_JSON)
         except (json.JSONDecodeError, OSError):
             return {}
-        if _migrate_targets_shape(state):
-            _save_state(state)
+        _migrate_targets_shape(state)
         return state
     return {}
 
@@ -483,36 +480,12 @@ def _migrate_profile_rename(state: dict, old_name: str, new_name: str) -> None:
 
 
 def _state_add_mcp(mcp_path: Path) -> None:
-    """Record *mcp_path* in state.json so --sync can restore it."""
+    """Record *mcp_path* in state.json so every init merges it again."""
     state = _load_state()
     paths: list[str] = state.get("mcpFiles", [])
     path_str = str(mcp_path)
     if path_str not in paths:
         paths.append(path_str)
-        state["mcpFiles"] = paths
-        _save_state(state)
-
-
-def _state_set_mcp_lib(path: Path) -> None:
-    """Persist the MCP library directory in state.json."""
-    state = _load_state()
-    state["mcpLibPath"] = str(path)
-    _save_state(state)
-
-
-def _state_get_mcp_lib() -> Path | None:
-    """Return the saved MCP library directory, or None if not set."""
-    val = _load_state().get("mcpLibPath")
-    return Path(val) if val else None
-
-
-def _state_remove_mcp(mcp_path: Path) -> None:
-    """Remove *mcp_path* from state.json."""
-    state = _load_state()
-    paths: list[str] = state.get("mcpFiles", [])
-    path_str = str(mcp_path)
-    if path_str in paths:
-        paths.remove(path_str)
         state["mcpFiles"] = paths
         _save_state(state)
 
@@ -745,12 +718,9 @@ def _unregister_target_project(project_path: Path) -> None:
 
 
 @contextlib.contextmanager
-def _sync_lock(*, blocking: bool = True):
-    """Advisory file lock for install operations.
-
-    Default ``blocking=True`` waits for any concurrent install to finish.
-    """
-    with platform_compat.file_lock(_SYNC_LOCK_FILE, blocking=blocking):
+def _sync_lock(*, blocking: bool = True) -> Generator[None]:
+    """The lock of every change of the install record; the thread that holds it enters it again at once."""
+    with platform_compat.reentrant_file_lock(_SYNC_LOCK_FILE, blocking=blocking):
         yield
 
 
@@ -980,11 +950,7 @@ def _chain_targets(for_target: str | None) -> tuple[str, ...]:
 
 
 def _run_pending_installs(pending: list[argparse.Namespace] | None) -> None:
-    """Re-install each target whose chain a command just changed.
-
-    Called *outside* ``_sync_lock`` — ``install_global`` takes the lock itself
-    and flock is not reentrant in-process.
-    """
+    """Re-install each target whose chain a command just changed."""
     for install_args in pending or []:
         print()
         install_global(install_args)
@@ -999,12 +965,7 @@ def cmd_link_profile(
     no_init: bool = False,
     for_target: str | None = None,
 ) -> None:
-    """Handle 'agentihooks link-profile' subcommands.
-
-    State mutation runs under ``_sync_lock``. ``install_global`` is invoked
-    *outside* the lock to avoid a same-process flock deadlock (it acquires
-    its own ``_sync_lock``).
-    """
+    """Handle 'agentihooks link-profile' subcommands."""
     if action in ("link", "unlink"):
         _refuse_inside_rendered_home()
     if action == "link":
@@ -1036,6 +997,7 @@ def cmd_link_profile(
         sys.exit(1)
 
 
+@_sync_lock()
 def _link_profile_link(
     profile_dir: Path | None,
     *,
@@ -1314,403 +1276,18 @@ def _link_profile_list() -> None:
         print(f"    linked: {linked_at}")
 
 
-# ---------------------------------------------------------------------------
-# Connector helpers
-# ---------------------------------------------------------------------------
-
-
-def _load_connectors(profile_name: str) -> tuple[dict, list[str], list[str]]:
-    """Load linked connectors and return merged (env_dict, deny_list, disabled_servers) for *profile_name*.
-
-    Connectors are external directories registered in state.json that provide
-    per-profile permissions.deny rules, disabledMcpjsonServers, and env var
-    overrides. They are additive only — they append rules and merge env vars.
-    """
+def _drop_old_connectors() -> None:
+    """Take the entries of the removed connector command out of the install record and name each one."""
     state = _load_state()
-    connectors = state.get("connectors", {})
-    if not connectors:
-        return {}, [], []
-
-    merged_env: dict[str, str] = {}
-    merged_deny: list[str] = []
-    merged_disabled_servers: list[str] = []
-
-    for name, info in connectors.items():
-        conn_dir = Path(info["path"])
-        conn_yml = conn_dir / "connector.yml"
-        if not conn_yml.exists():
-            _cprint(f"  [WARN] Connector '{name}' at {conn_dir} missing connector.yml — skipping")
-            continue
-        if not conn_dir.is_dir():
-            _cprint(f"  [WARN] Connector '{name}' path {conn_dir} not found — skipping")
-            continue
-
-        try:
-            meta = yaml.safe_load(conn_yml.read_text())
-        except Exception as exc:
-            _cprint(f"  [WARN] Connector '{name}' connector.yml parse error: {exc} — skipping")
-            continue
-
-        # Base env (applied to all profiles)
-        base_env = (meta.get("base") or {}).get("env", {})
-        merged_env.update(base_env)
-
-        # Profile-specific settings (fall back to "default" if exact profile missing)
-        profile_dir = conn_dir / "profiles" / profile_name
-        if not profile_dir.is_dir():
-            fallback = conn_dir / "profiles" / "default"
-            if fallback.is_dir():
-                _cprint(f"  [--] Connector '{name}': no profile '{profile_name}', falling back to 'default'")
-                profile_dir = fallback
-        if profile_dir.is_dir():
-            perms_file = profile_dir / "permissions.json"
-            if perms_file.exists():
-                try:
-                    perms = json.loads(perms_file.read_text())
-                    merged_deny.extend(perms.get("deny", []))
-                    merged_disabled_servers.extend(perms.get("disabledMcpjsonServers", []))
-                except (json.JSONDecodeError, OSError) as exc:
-                    _cprint(f"  [WARN] Connector '{name}' permissions.json error: {exc}")
-
-            env_file = profile_dir / "env.json"
-            if env_file.exists():
-                try:
-                    env_data = json.loads(env_file.read_text())
-                    merged_env.update(env_data)
-                except (json.JSONDecodeError, OSError) as exc:
-                    _cprint(f"  [WARN] Connector '{name}' env.json error: {exc}")
-
-    return merged_env, merged_deny, merged_disabled_servers
-
-
-def cmd_connector(action: str, path: str | None = None, name: str | None = None, **kwargs) -> None:
-    """Handle 'agentihooks connector' subcommands."""
-    if action == "link":
-        _connector_link(Path(path).expanduser().resolve() if path else None)
-    elif action == "unlink":
-        _connector_unlink(name or "")
-    elif action == "list":
-        _connector_list()
-    elif action == "inspect":
-        _connector_inspect(Path(path).expanduser().resolve() if path else None)
-    elif action == "new":
-        _connector_new(
-            conn_name=name,
-            conn_path=path,
-            description=kwargs.get("description"),
-            profiles_list=kwargs.get("profiles"),
-            base_env_str=kwargs.get("base_env"),
-            auto_link=kwargs.get("auto_link", False),
+    if not state.get("connectors"):
+        return
+    entries: dict[str, dict[str, str]] = state.pop("connectors")
+    _save_state(state)
+    for name, info in entries.items():
+        _cprint(
+            f"  [WARN] Connector '{name}' ({info.get('path')}) left the install record and no install applies it any more. "
+            "Move its deny rules and env values into a profile of your bundle, see docs/connectors.md."
         )
-    else:
-        print(f"Unknown connector action: {action}", file=sys.stderr)
-        sys.exit(1)
-
-
-def _connector_link(conn_dir: Path | None) -> None:
-    """Link an external connector directory into state.json."""
-    if conn_dir is None:
-        print("ERROR: Provide the path to a connector directory.", file=sys.stderr)
-        sys.exit(1)
-
-    conn_yml = conn_dir / "connector.yml"
-    if not conn_yml.exists():
-        print(f"ERROR: {conn_dir} does not contain a connector.yml", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        meta = yaml.safe_load(conn_yml.read_text())
-    except Exception as exc:
-        print(f"ERROR: Failed to parse connector.yml: {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    conn_name = meta.get("name", conn_dir.name)
-    state = _load_state()
-    connectors = state.setdefault("connectors", {})
-
-    if conn_name in connectors:
-        existing = connectors[conn_name]["path"]
-        print(f"Connector '{conn_name}' already linked at {existing}")
-        print(f"Updating path to {conn_dir}")
-
-    connectors[conn_name] = {
-        "path": str(conn_dir),
-        "linked_at": datetime.now(timezone.utc).isoformat(),
-    }
-    _save_state(state)
-
-    # Show summary
-    desc = meta.get("description", "")
-    version = meta.get("version", "?")
-    profiles_dir = conn_dir / "profiles"
-    profile_names = sorted(p.name for p in profiles_dir.iterdir() if p.is_dir()) if profiles_dir.is_dir() else []
-
-    _cprint(f"[OK] Linked connector '{conn_name}' v{version}")
-    if desc:
-        print(f"     {desc}")
-    if profile_names:
-        print(f"     Profiles: {', '.join(profile_names)}")
-    print()
-    print("Run 'agentihooks init' to apply connector rules to your settings.")
-
-
-def _connector_unlink(conn_name: str) -> None:
-    """Unlink a connector by name."""
-    if not conn_name:
-        print("ERROR: Provide the connector name to unlink.", file=sys.stderr)
-        sys.exit(1)
-
-    state = _load_state()
-    connectors = state.get("connectors", {})
-
-    if conn_name not in connectors:
-        print(f"Connector '{conn_name}' is not linked.", file=sys.stderr)
-        available = list(connectors.keys())
-        if available:
-            print(f"Linked connectors: {', '.join(available)}")
-        sys.exit(1)
-
-    del connectors[conn_name]
-    _save_state(state)
-    _cprint(f"[OK] Unlinked connector '{conn_name}'")
-    print()
-    print("Run 'agentihooks init' to remove connector rules from your settings.")
-
-
-def _connector_list() -> None:
-    """List all linked connectors."""
-    state = _load_state()
-    connectors = state.get("connectors", {})
-
-    if not connectors:
-        print("No connectors linked.")
-        print()
-        print("Link one with:")
-        print("  agentihooks connector link /path/to/connector")
-        return
-
-    print(f"Linked connectors ({len(connectors)}):")
-    print()
-    for name, info in connectors.items():
-        conn_dir = Path(info["path"])
-        linked_at = info.get("linked_at", "?")
-        exists = conn_dir.is_dir()
-        status = "OK" if exists else "MISSING"
-
-        print(f"  {name}")
-        print(f"    Path:   {conn_dir}")
-        print(f"    Linked: {linked_at}")
-        print(f"    Status: {status}")
-
-        if exists:
-            conn_yml = conn_dir / "connector.yml"
-            if conn_yml.exists():
-                try:
-                    meta = yaml.safe_load(conn_yml.read_text())
-                    desc = meta.get("description", "")
-                    version = meta.get("version", "?")
-                    if desc:
-                        print(f"    Desc:   {desc}")
-                    print(f"    Version: {version}")
-                except Exception:
-                    pass
-
-            profiles_dir = conn_dir / "profiles"
-            if profiles_dir.is_dir():
-                profile_names = sorted(p.name for p in profiles_dir.iterdir() if p.is_dir())
-                if profile_names:
-                    print(f"    Profiles: {', '.join(profile_names)}")
-        print()
-
-
-def _connector_inspect(conn_dir: Path | None) -> None:
-    """Preview what a connector would merge for each profile."""
-    if conn_dir is None:
-        print("ERROR: Provide the path to a connector directory.", file=sys.stderr)
-        sys.exit(1)
-
-    conn_yml = conn_dir / "connector.yml"
-    if not conn_yml.exists():
-        print(f"ERROR: {conn_dir} does not contain a connector.yml", file=sys.stderr)
-        sys.exit(1)
-
-    try:
-        meta = yaml.safe_load(conn_yml.read_text())
-    except Exception as exc:
-        print(f"ERROR: Failed to parse connector.yml: {exc}", file=sys.stderr)
-        sys.exit(1)
-
-    conn_name = meta.get("name", conn_dir.name)
-    desc = meta.get("description", "")
-    version = meta.get("version", "?")
-    base_env = (meta.get("base") or {}).get("env", {})
-
-    print(f"Connector: {conn_name} v{version}")
-    if desc:
-        print(f"  {desc}")
-    print()
-
-    if base_env:
-        print("Base env (all profiles):")
-        for k, v in base_env.items():
-            print(f"  {k}={v}")
-        print()
-
-    profiles_dir = conn_dir / "profiles"
-    if not profiles_dir.is_dir():
-        print("No profile directories found.")
-        return
-
-    for profile_dir in sorted(profiles_dir.iterdir()):
-        if not profile_dir.is_dir():
-            continue
-        profile_name = profile_dir.name
-        print(f"Profile: {profile_name}")
-
-        perms_file = profile_dir / "permissions.json"
-        if perms_file.exists():
-            try:
-                perms = json.loads(perms_file.read_text())
-                deny = perms.get("deny", [])
-                if deny:
-                    print(f"  Deny rules ({len(deny)}):")
-                    for rule in deny:
-                        print(f"    - {rule}")
-            except Exception as exc:
-                print(f"  [ERROR] permissions.json: {exc}")
-
-        env_file = profile_dir / "env.json"
-        if env_file.exists():
-            try:
-                env_data = json.loads(env_file.read_text())
-                if env_data:
-                    print("  Env overrides:")
-                    for k, v in env_data.items():
-                        print(f"    {k}={v}")
-            except Exception as exc:
-                print(f"  [ERROR] env.json: {exc}")
-
-        print()
-
-
-def _connector_new(
-    conn_name: str | None = None,
-    conn_path: str | None = None,
-    description: str | None = None,
-    profiles_list: str | None = None,
-    base_env_str: str | None = None,
-    auto_link: bool = False,
-) -> None:
-    """Create a new connector scaffold — interactive or headless.
-
-    Headless mode (all args provided):
-        agentihooks connector new --name my-mcp --path ~/dev/tools/connectors --description "..." --profiles default,coding --base-env KEY=VAL,KEY2=VAL2 --link
-
-    Interactive mode (missing args → prompt user):
-        agentihooks connector new
-    """
-    interactive = sys.stdin.isatty()
-
-    # --- Name ---
-    if not conn_name:
-        if not interactive:
-            print("ERROR: --name required in headless mode.", file=sys.stderr)
-            sys.exit(1)
-        conn_name = input("Connector name (lowercase, hyphens): ").strip()
-        if not conn_name:
-            print("ERROR: Name cannot be empty.", file=sys.stderr)
-            sys.exit(1)
-
-    # --- Path ---
-    if not conn_path:
-        if not interactive:
-            print("ERROR: --path required in headless mode.", file=sys.stderr)
-            sys.exit(1)
-        default_path = str(Path.cwd() / "connectors")
-        conn_path = input(f"Parent directory [{default_path}]: ").strip() or default_path
-
-    parent = Path(conn_path).expanduser().resolve()
-    conn_dir = parent / conn_name
-
-    if conn_dir.exists():
-        print(f"ERROR: {conn_dir} already exists.", file=sys.stderr)
-        sys.exit(1)
-
-    # --- Description ---
-    if not description:
-        if interactive:
-            description = input("Description (optional): ").strip()
-        description = description or f"Connector: {conn_name}"
-
-    # --- Profiles ---
-    available = _available_profiles()
-    if not profiles_list:
-        if interactive:
-            print(f"Available profiles: {', '.join(available)}")
-            profiles_list = input(f"Profiles to create (comma-separated) [{','.join(available)}]: ").strip()
-        if not profiles_list:
-            profiles_list = ",".join(available)
-
-    profiles = [p.strip() for p in profiles_list.split(",") if p.strip()]
-
-    # --- Base env ---
-    base_env: dict[str, str] = {}
-    if base_env_str:
-        for pair in base_env_str.split(","):
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                base_env[k.strip()] = v.strip()
-    elif interactive:
-        print("Base env vars (applied to all profiles). Empty line to finish.")
-        while True:
-            pair = input("  KEY=VALUE: ").strip()
-            if not pair:
-                break
-            if "=" in pair:
-                k, v = pair.split("=", 1)
-                base_env[k.strip()] = v.strip()
-            else:
-                print("  Invalid format — use KEY=VALUE")
-
-    # --- Create structure ---
-    conn_dir.mkdir(parents=True)
-
-    # connector.yml
-    yml_data = {"name": conn_name, "description": description, "version": "1.0.0"}
-    if base_env:
-        yml_data["base"] = {"env": base_env}
-
-    (conn_dir / "connector.yml").write_text(yaml.dump(yml_data, default_flow_style=False, sort_keys=False))
-
-    # profiles
-    for profile_name in profiles:
-        profile_dir = conn_dir / "profiles" / profile_name
-        profile_dir.mkdir(parents=True)
-        (profile_dir / "permissions.json").write_text(json.dumps({"deny": []}, indent=2) + "\n")
-
-    _cprint(f"[OK] Created connector at {conn_dir}")
-    print()
-    print("Structure:")
-    print(f"  {conn_dir}/")
-    print("    connector.yml")
-    for profile_name in profiles:
-        print(f"    profiles/{profile_name}/permissions.json")
-    print()
-    print("Next steps:")
-    print("  1. Edit profiles/*/permissions.json with deny rules")
-    print(f"  2. agentihooks connector link {conn_dir}")
-    print("  3. agentihooks init --profile <name>")
-
-    # --- Auto-link ---
-    if auto_link:
-        _connector_link(conn_dir)
-    elif interactive:
-        answer = input("\nLink this connector now? [y/N] ").strip().lower()
-        if answer == "y":
-            _connector_link(conn_dir)
-
-
-# ---------------------------------------------------------------------------
 
 
 # ---------------------------------------------------------------------------
@@ -1770,8 +1347,6 @@ def _cmd_settings_profile(args: argparse.Namespace) -> None:
 
 def _clean_state_dir() -> None:
     """Reset install state + session caches for a fresh install. Preserves persistent data."""
-    import shutil
-
     # ~/.claude first, and before the state-dir guard: the two directories fail
     # independently. A missing ~/.agentihooks (deleted by hand, or a fresh
     # AGENTIHOOKS_HOME) must not leave managed artifacts stranded in ~/.claude.
@@ -1992,8 +1567,9 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
 
     _is_force = getattr(args, "force", False)
     profile_name = args.profile
-    _prev_state = _load_state()
-    _migrate_profile_rename(_prev_state, "colt", "anton")
+    with _sync_lock():
+        _prev_state = _load_state()
+        _migrate_profile_rename(_prev_state, "colt", "anton")
     # Resolve install target — flag > AGENTIHOOKS_TARGET env > exactly-one-
     # installed-target recall > interactive TTY prompt > DEFAULT_TARGET (with
     # a stderr warning when multiple targets are on record and the choice is
@@ -2178,7 +1754,7 @@ def _update_bashrc_block() -> None:
         f"agentienv\n"
         f'case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) export PATH="$HOME/.local/bin:$PATH" ;; esac\n'
         f'if [[ $- == *i* ]] && command -v agentihooks >/dev/null; then eval "$(agentihooks accounts env)" && eval "$(agentihooks access env)"; fi\n'
-        f'alias agenti="agentihooks claude"\n'
+        f'alias agenti="agentihooks claude"\n{import_module("scripts.pane_restore").shell_line()}'
         f"{_BLOCK_END}\n"
     )
 
@@ -2285,89 +1861,9 @@ def _seed_user_env_file() -> list[str]:
     return added
 
 
-# ---------------------------------------------------------------------------
-# --loadenv: install agentihooksenv alias into ~/.bashrc (managed block)
-# ---------------------------------------------------------------------------
-
 _BASHRC = Path.home() / ".bashrc"
 _BLOCK_START = "# === agentihooks ==="
 _BLOCK_END = "# === end-agentihooks ==="
-
-
-def _cmd_loadenv(env_file: Path, exec_cmd: list[str], *, force: bool = False) -> None:
-    """Write a managed alias block into ~/.bashrc so `agentienv` sources the .env."""
-    if not env_file.is_file():
-        _cprint(f"[!!] env file not found: {env_file}", file=sys.stderr)
-        sys.exit(1)
-
-    env_dir = env_file.parent
-    block = (
-        f"{_BLOCK_START}\n"
-        f"agentienv() {{\n"
-        f'  if [ ! -f "{env_file}" ]; then\n'
-        f'    echo "[agentienv] no .env found at {env_file} — skipping"\n'
-        f"    return 0\n"
-        f"  fi\n"
-        f"  set -a\n"
-        f'  . "{env_file}" 2>/dev/null || {{ echo "[agentienv] ERROR: failed to source {env_file}"; set +a; return 1; }}\n'
-        f"  _aih_count=1\n"
-        f'  for f in "{env_dir}"/*.env; do\n'
-        f'    [ -f "$f" ] && [ "$f" != "{env_file}" ] && {{\n'
-        f'      . "$f" 2>/dev/null || echo "[agentienv] WARNING: failed to source $f"\n'
-        f"      _aih_count=$((_aih_count + 1))\n"
-        f"    }}\n"
-        f"  done\n"
-        f"  set +a\n"
-        f'  echo "[agentienv] loaded $_aih_count env file(s) from {env_dir}"\n'
-        f"}}\n"
-        f"agentienv\n"
-        f"# alias: launch claude with profile flags + env\n"
-        f'alias agenti="agentihooks claude"\n'
-        f"{_BLOCK_END}\n"
-    )
-
-    bashrc_text = _BASHRC.read_text(encoding="utf-8") if _BASHRC.exists() else ""
-
-    if _BLOCK_START in bashrc_text:
-        # Replace existing block
-        lines = bashrc_text.splitlines(keepends=True)
-        new_lines = []
-        inside = False
-        for line in lines:
-            if line.rstrip() == _BLOCK_START:
-                inside = True
-                new_lines.append(block)
-            elif line.rstrip() == _BLOCK_END:
-                inside = False
-            elif not inside:
-                new_lines.append(line)
-        _BASHRC.write_text("".join(new_lines), encoding="utf-8")
-        _cprint(f"[OK] Updated agentihooks block in {_BASHRC}")
-    else:
-        # Append new block
-        sep = "\n" if bashrc_text and not bashrc_text.endswith("\n") else ""
-        _BASHRC.write_text(bashrc_text + sep + block, encoding="utf-8")
-        _cprint(f"[OK] Added agentihooks block to {_BASHRC}")
-
-    print()
-    print("Now reload your shell and use:")
-    print("  source ~/.bashrc")
-    print("  agentienv")
-    print()
-
-    _prompt_install_requirements(force=force)
-
-
-def _find_requirements_files() -> list[Path]:
-    """Return requirements.txt files found in ~/.agentihooks/ and mcpLibPath."""
-    candidates: list[Path] = []
-    for search_dir in [AGENTIHOOKS_STATE_DIR, _state_get_mcp_lib()]:
-        if search_dir is None:
-            continue
-        req = search_dir / "requirements.txt"
-        if req.is_file() and req not in candidates:
-            candidates.append(req)
-    return candidates
 
 
 def _detect_venv() -> Path | None:
@@ -2383,6 +1879,8 @@ def _detect_venv() -> Path | None:
     2. ``$VIRTUAL_ENV`` — explicit operator activation.
     3. ``.venv`` beside the repo — the workspace-level
        ``AGENTIHOOKS_ROOT/../.venv`` first, then ``AGENTIHOOKS_ROOT/.venv``.
+       Hooks run under the workspace one; a repo-local one is usually left
+       by ``uv run``, and both can ``import hooks``, so the order decides.
        Candidates that cannot ``import hooks`` are demoted.
     4. ``./.venv`` in cwd — last-resort for plain ``cd repo && python``
        workflows.
@@ -2414,13 +1912,6 @@ def _detect_venv() -> Path | None:
         if python.exists():
             return python
 
-    # 3. Venv beside the repo — WORKSPACE level first, then repo level. The
-    #    workspace venv is the one the fleet installs into and the one hooks
-    #    actually run under; a repo-local .venv is usually incidental (`uv run`
-    #    creates one), and letting it win means `--loadenv` installs
-    #    dependencies into an interpreter no hook ever executes. The probe
-    #    alone cannot separate them — both can `import hooks` — so the order is
-    #    load-bearing and the probe only demotes a candidate that is unusable.
     tier3 = [Path(base) / ".venv" / "bin" / "python" for base in (AGENTIHOOKS_ROOT.parent, AGENTIHOOKS_ROOT)]
     existing = [c for c in tier3 if c.exists()]
     for candidate in existing:
@@ -2460,56 +1951,6 @@ def _python_can_import_hooks(python_path: Path | str) -> bool:
         return result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
-
-
-def _prompt_install_requirements(*, force: bool = False) -> None:
-    """Discover requirements.txt files and offer to install each with uv.
-
-    *force* skips venv detection and installs into system Python (for Docker/CI).
-    """
-    import subprocess
-
-    req_files = _find_requirements_files()
-    if not req_files:
-        return
-
-    uv = shutil.which("uv")
-    if not uv:
-        _cprint("  [!!] uv not found — skipping requirements install.")
-        return
-
-    for req in req_files:
-        try:
-            answer = input(f"Found {req} — install with uv? [y/N] ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\nSkipped.")
-            return
-
-        if answer != "y":
-            _cprint("  [--] Skipped.")
-            continue
-
-        if force:
-            python = Path(sys.executable)
-            print(f"  [..] Installing into system Python ({python}) ...")
-        else:
-            python = _detect_venv()
-            if python is None:
-                _cprint("  [!!] No virtual environment found.")
-                print("       Create and activate one first:")
-                print("         python3 -m venv .venv && source .venv/bin/activate")
-                print("       Or use --force to install into system Python (Docker/CI).")
-                print("       Then re-run: agentihooks --loadenv")
-                continue
-            print(f"  [..] Installing into {python.parent.parent} ...")
-        result = subprocess.run(
-            [uv, "pip", "install", "--python", str(python), "-r", str(req)],
-            capture_output=False,
-        )
-        if result.returncode == 0:
-            _cprint(f"  [OK] Installed {req}")
-        else:
-            _cprint(f"  [!!] uv pip install failed (exit {result.returncode})")
 
 
 # ---------------------------------------------------------------------------
@@ -2742,6 +2183,7 @@ def install_global(args: argparse.Namespace) -> None:
     _refuse_inside_rendered_home()
     with _sync_lock():
         _install_global_inner(args)
+        _drop_old_connectors()
 
 
 def _install_global_inner(args: argparse.Namespace) -> None:
@@ -3182,7 +2624,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
     so the next profile that drops the name deletes the operator's server
     outright. Such names are left alone and remembered as foreign.
     """
-    from scripts.targets._common import drop_if_credentialed, sanitize_env_and_headers
+    from scripts.targets._common import drop_if_credentialed, is_shipped, sanitize_env_and_headers
 
     existing: dict = load_json(_CLAUDE_JSON) if _CLAUDE_JSON.exists() else {}
     existing_servers: dict = existing.get("mcpServers", {})
@@ -3201,7 +2643,7 @@ def _merge_mcp_to_user_scope(servers: dict) -> None:
             # sweep.
             if (
                 name not in ours
-                and existing_servers[name] != config
+                and not is_shipped(name, existing_servers[name], config, CLAUDE_HOME)
                 and not _is_legacy_mcp(name, existing_servers[name])
             ):
                 skipped.append(name)
@@ -3543,11 +2985,12 @@ def _migrate_legacy_claude_mcp(own_url: str | None) -> None:
     _cprint(f"  [OK] Renamed MCP server {', '.join(legacy)} -> {MCP_SERVER_NAME} in {_CLAUDE_JSON}")
 
 
-def manage_user_mcp(mcp_path: Path, *, uninstall: bool = False) -> None:
-    """Install or uninstall MCP servers from an external file into user scope.
+@_sync_lock()
+def manage_user_mcp(mcp_path: Path) -> None:
+    """Install MCP servers from an external file into user scope.
 
-    Reads *mcp_path* (must contain a ``mcpServers`` dict) and either merges
-    all servers into ``~/.claude.json`` (install) or removes them (uninstall).
+    Reads *mcp_path* (must contain a ``mcpServers`` dict) and merges all
+    servers into ``~/.claude.json``.
     No path substitution is applied — the file is used as-is.
     """
     if not mcp_path.exists():
@@ -3564,16 +3007,11 @@ def manage_user_mcp(mcp_path: Path, *, uninstall: bool = False) -> None:
         _cprint(f"  [--] No mcpServers found in {mcp_path} — nothing to do.")
         return
 
-    action = "Uninstalling" if uninstall else "Installing"
-    print(f"{action} MCP servers from {mcp_path}:")
+    print(f"Installing MCP servers from {mcp_path}:")
     print(f"  Servers: {', '.join(servers.keys())}")
     print()
-    if uninstall:
-        _remove_mcp_from_user_scope(servers)
-        _state_remove_mcp(mcp_path)
-    else:
-        _merge_mcp_to_user_scope(servers)
-        _state_add_mcp(mcp_path)
+    _merge_mcp_to_user_scope(servers)
+    _state_add_mcp(mcp_path)
 
 
 def _reseed_managed_mcp_sources() -> None:
@@ -3669,132 +3107,6 @@ def sync_user_mcp() -> None:
             continue
         print(f"  From {p.name}: {', '.join(servers.keys())}")
         _merge_mcp_to_user_scope(servers)
-
-
-# ---------------------------------------------------------------------------
-# Interactive MCP uninstall (--mcp --uninstall without a path)
-# ---------------------------------------------------------------------------
-
-
-def _cmd_mcp_interactive_uninstall() -> None:
-    """Show tracked MCP files, let user pick one, uninstall its servers."""
-    state = _load_state()
-    paths: list[str] = state.get("mcpFiles", [])
-
-    if not paths:
-        print(f"No MCP files tracked in {STATE_JSON} — nothing to uninstall.")
-        return
-
-    print("Tracked MCP files:\n")
-    for i, path_str in enumerate(paths, 1):
-        p = Path(path_str)
-        if not p.exists():
-            print(f"  {i}. {path_str}  [file not found]")
-            continue
-        try:
-            servers = load_json(p).get("mcpServers", {})
-            names = ", ".join(servers.keys()) if servers else "(no servers)"
-            print(f"  {i}. {path_str}")
-            print(f"     {len(servers)} server(s): {names}")
-        except (json.JSONDecodeError, OSError):
-            print(f"  {i}. {path_str}  [unreadable]")
-
-    print()
-    try:
-        raw = input(f"Select file to uninstall [1-{len(paths)}] (or q to quit): ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\nAborted.")
-        sys.exit(0)
-
-    if raw.lower() == "q":
-        print("Aborted.")
-        sys.exit(0)
-
-    try:
-        idx = int(raw) - 1
-        if not 0 <= idx < len(paths):
-            raise ValueError
-    except ValueError:
-        print("Invalid selection.")
-        sys.exit(1)
-
-    selected = Path(paths[idx])
-    print()
-    manage_user_mcp(selected, uninstall=True)
-    print()
-    print("Restart Claude Code for the changes to take effect.")
-
-
-# ---------------------------------------------------------------------------
-# --mcp-lib: browse a directory of .mcp.json files and install one
-# ---------------------------------------------------------------------------
-
-
-def _cmd_mcp_lib(lib_path: Path | None) -> None:
-    """Scan a directory for .mcp.json files and interactively install one."""
-    if lib_path is None:
-        lib_path = _state_get_mcp_lib()
-        if lib_path is None:
-            print("No MCP library path set. Provide one:")
-            print("  agentihooks --mcp-lib /path/to/dir")
-            sys.exit(1)
-        print(f"Using saved MCP library: {lib_path}")
-
-    lib_path = lib_path.expanduser().resolve()
-    if not lib_path.is_dir():
-        _cprint(f"[!!] Not a directory: {lib_path}", file=sys.stderr)
-        sys.exit(1)
-
-    # Keep only files that contain mcpServers
-    mcp_files: list[tuple[Path, dict]] = []
-    for f in sorted(lib_path.glob("*.json")):
-        try:
-            data = load_json(f)
-            if "mcpServers" in data:
-                mcp_files.append((f, data["mcpServers"]))
-        except (json.JSONDecodeError, OSError):
-            pass
-
-    if not mcp_files:
-        print(f"No .json files with mcpServers found in {lib_path}")
-        sys.exit(0)
-
-    # Save path for future --mcp-lib calls
-    _state_set_mcp_lib(lib_path)
-
-    already_tracked = set(_load_state().get("mcpFiles", []))
-
-    print(f"MCP files in {lib_path}:\n")
-    for i, (f, servers) in enumerate(mcp_files, 1):
-        names = ", ".join(servers.keys())
-        tracked = "  [installed]" if str(f) in already_tracked else ""
-        print(f"  {i}. {f.name}{tracked}")
-        print(f"     {len(servers)} server(s): {names}")
-
-    print()
-    try:
-        raw = input(f"Select file to install [1-{len(mcp_files)}] (or q to quit): ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\nAborted.")
-        sys.exit(0)
-
-    if raw.lower() == "q":
-        print("Aborted.")
-        sys.exit(0)
-
-    try:
-        idx = int(raw) - 1
-        if not 0 <= idx < len(mcp_files):
-            raise ValueError
-    except ValueError:
-        print("Invalid selection.")
-        sys.exit(1)
-
-    selected, _ = mcp_files[idx]
-    print()
-    manage_user_mcp(selected)
-    print()
-    print("Restart Claude Code for the changes to take effect.")
 
 
 _CLI_NAME = "agentihooks"
@@ -4906,109 +4218,6 @@ def _install_project_inner(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 
-def _scan_mcp_dir(scan_dir: Path) -> list[tuple[Path, dict]]:
-    """Scan *scan_dir* for JSON files containing ``mcpServers``.
-
-    Returns a sorted list of (path, servers_dict) tuples.
-    """
-    results: list[tuple[Path, dict]] = []
-    if not scan_dir.is_dir():
-        return results
-    for f in sorted(scan_dir.glob("*.json")):
-        try:
-            data = load_json(f)
-            if "mcpServers" in data and data["mcpServers"]:
-                results.append((f, data["mcpServers"]))
-        except (json.JSONDecodeError, OSError):
-            pass
-    # Also check hidden .json files (e.g., .anton-mcp.json)
-    for f in sorted(scan_dir.glob(".*.json")):
-        try:
-            data = load_json(f)
-            if "mcpServers" in data and data["mcpServers"]:
-                results.append((f, data["mcpServers"]))
-        except (json.JSONDecodeError, OSError):
-            pass
-    # Deduplicate by path (glob patterns may overlap)
-    seen: set[str] = set()
-    deduped: list[tuple[Path, dict]] = []
-    for fpath, servers in results:
-        key = str(fpath)
-        if key not in seen:
-            seen.add(key)
-            deduped.append((fpath, servers))
-    return deduped
-
-
-def _find_companion_env(mcp_file: Path) -> Path | None:
-    """Find a companion .env file for an MCP JSON file.
-
-    Checks for: anton-mcp.env, anton.env (from anton-mcp.json).
-    """
-    stem = mcp_file.stem  # e.g. "anton-mcp"
-    for candidate_name in [f"{stem}.env", f"{stem.removesuffix('-mcp')}.env"]:
-        candidate = mcp_file.parent / candidate_name
-        if candidate.is_file():
-            return candidate
-    return None
-
-
-def _display_mcp_list(mcp_files: list[tuple[Path, dict]], tracked: set[str]) -> None:
-    """Print a numbered list of MCP files; servers shown as bullet points."""
-    for i, (f, servers) in enumerate(mcp_files, 1):
-        marker = "  \033[32m[installed]\033[0m" if str(f) in tracked else ""
-        print(f"  {i}. {f.name}{marker}")
-        for name in servers:
-            print(f"     \033[2m•\033[0m {name}")
-        env_file = _find_companion_env(f)
-        if env_file:
-            print(f"     \033[2menv: {env_file.name}\033[0m")
-
-
-def _prompt_server_selection(servers: dict, action: str = "install") -> dict | None:
-    """Stage-2 prompt: pick individual servers or all from *servers*.
-
-    Returns a ``{name: config}`` subset, or ``None`` if the user aborted.
-    Accepts:
-      0          — all servers
-      1          — single server by number
-      1,3        — comma-separated selection
-    """
-    names = list(servers.keys())
-    print(f"  0. All ({len(names)} server{'s' if len(names) != 1 else ''})")
-    for i, name in enumerate(names, 1):
-        print(f"  {i}. {name}")
-    print()
-    if len(names) == 1:
-        try:
-            raw = input(f"{action.capitalize()} {names[0]}? [Y/n]: ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\nAborted.")
-            return None
-        return None if raw in ("n", "no") else servers
-    try:
-        raw = input(f"Select (0=all, 1-{len(names)}, or comma list): ").strip()
-    except (EOFError, KeyboardInterrupt):
-        print("\nAborted.")
-        return None
-    if not raw or raw.lower() == "q":
-        print("Aborted.")
-        return None
-    if raw == "0":
-        return servers
-    try:
-        selected: dict = {}
-        for part in raw.split(","):
-            idx = int(part.strip()) - 1
-            if not 0 <= idx < len(names):
-                raise ValueError(f"{idx + 1}")
-            selected[names[idx]] = servers[names[idx]]
-        return selected
-    except ValueError as exc:
-        print(f"Invalid selection: {exc}")
-        return None
-
-
 # ---------------------------------------------------------------------------
 # MCP prune helpers
 # ---------------------------------------------------------------------------
@@ -5057,6 +4266,7 @@ def _get_managed_mcp_names() -> set[str] | None:
         return None
 
 
+@_sync_lock()
 def _prune_stale_mcp_servers(known_servers_file: Path, *, verbose: bool = False, sweep_all: bool = False) -> dict:
     """Remove stale MCP entries from all tracking locations.
 
@@ -5758,7 +4968,7 @@ def _cmd_conditions(args: argparse.Namespace) -> None:
             print(f"\n{s} {call}: {', '.join(e['file'] for e in fired) or 'no conditions fire'}")
 
 
-def cmd_migrate(args) -> None:
+def cmd_migrate(args: argparse.Namespace) -> None:
     """Remap ~/.claude.json project entries when repos move to a new parent dir."""
     target = Path(args.target_path).expanduser().resolve()
     dry_run = getattr(args, "dry_run", False)
@@ -5835,20 +5045,25 @@ def cmd_migrate(args) -> None:
         print("[DRY RUN] No changes written.")
         return
 
-    # Apply remaps
+    _apply_migration(remap)
+
+    if skipped:
+        print("\nSkipped:")
+        for name, reason in skipped:
+            print(f"  {name}: {reason}")
+
+
+@_sync_lock()
+def _apply_migration(remap: list[tuple[str, str]]) -> None:
+    data = load_json(_CLAUDE_JSON)
+    projects = data.setdefault("projects", {})
     for old, new in remap:
-        old_data = projects.pop(old, {})
-        new_data = projects.get(new, {})
         # Merge: old data is base, new data (if any) overrides
-        merged = {**old_data, **new_data}
-        projects[new] = merged
+        projects[new] = {**projects.pop(old, {}), **projects.get(new, {})}
 
-    state = _load_state()
     # Claude-scoped on purpose: this seeds ~/.claude.json project entries.
-    active_profile = _global_record(state).get("profile", "default")
+    active_profile = _global_record(_load_state()).get("profile", "default")
 
-    # Save
-    data["projects"] = projects
     save_json(_CLAUDE_JSON, data)
     print(f"[OK] Migrated {len(remap)} project(s) in ~/.claude.json")
 
@@ -5859,11 +5074,6 @@ def cmd_migrate(args) -> None:
 
     _snapshot_claude_json()
     print("[OK] Updated claude_json_snapshot in state.json")
-
-    if skipped:
-        print("\nSkipped:")
-        for name, reason in skipped:
-            print(f"  {name}: {reason}")
 
 
 def _crew_doctor(argv: list[str]) -> bool:
@@ -6140,8 +5350,8 @@ def main() -> None:
     mcp_p = sub.add_parser("mcp", help="MCP surface area analysis and agentihooks MCP daemon lifecycle")
     mcp_p.add_argument(
         "mcp_action",
-        choices=["report", "start", "stop", "restart", "status", "probe"],
-        help="report = surface-area analysis; start/stop/restart/status/probe = agentihooks MCP daemon",
+        choices=["report", "export", "start", "stop", "restart", "status", "probe"],
+        help="report = surface-area analysis; export = the server's entry for other clients; the rest = the MCP daemon",
     )
     mcp_p.add_argument("--project", default=None, help="Project path to include (report only, default: CWD)")
 

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -12,6 +13,8 @@ import pytest
 
 from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus, open_bus
+
+REVOKED = "Claim ownership of engineer@a1b2c3-0004 changed; this agent is ending."
 
 
 @pytest.fixture(autouse=True)
@@ -81,6 +84,103 @@ def test_a_master_and_a_session_without_a_swarm_never_ask_for_a_claim(
     kill.assert_not_called()
 
 
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
+@pytest.mark.parametrize("name", ["expert@a1b2c3-0004", "dispatcher@a1b2c3-0004", "master-2@a1b2c3-0001", ""])
+def test_a_session_whose_lane_holds_no_claim_outlives_a_claim_it_inherited(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    from hooks.context import claim_fence
+
+    bus = open_bus(BusConfig())
+    bus.state("spoke-work").create("claim-a", b'{"state":"claimed"}')
+    monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 9}))
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
+    with (
+        patch.object(claim_fence, "open_bus", return_value=bus) as connect,
+        patch.object(claim_fence, "terminate") as kill,
+    ):
+        assert claim_fence.check({"hook_event_name": "SessionStart"}) is None
+    connect.assert_not_called()
+    kill.assert_not_called()
+
+
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
+def test_the_guard_asks_for_the_lanes_a_hive_claims_work_for() -> None:
+    from hooks.context import claim_fence
+    from scripts.hive import lanes
+
+    assert set(claim_fence.CLAIM_LANES) == set(lanes.LANES)
+
+
+@pytest.mark.feature("claim-fence-ends-a-stale-worker")
+@pytest.mark.parametrize(
+    ("claimed_by", "told"),
+    [({"name": "engineer@a1b2c3-0009"}, "engineer@a1b2c3-0009"), ({}, "engineer@a1b2c3-0004")],
+    ids=["named claim", "claim of an older launch"],
+)
+def test_the_refusal_names_the_agent_whose_claim_was_read(
+    monkeypatch: pytest.MonkeyPatch, claimed_by: dict[str, str], told: str
+) -> None:
+    from hooks.context import claim_fence
+
+    monkeypatch.setenv("AGENTIHOOKS_CLAIM_FENCE", json.dumps({"key": "claim-a", "revision": 1, **claimed_by}))
+    with (
+        patch.object(claim_fence, "open_bus", return_value=open_bus(BusConfig())),
+        patch.object(claim_fence, "agent_pid", return_value=4321),
+        patch.object(claim_fence, "terminate"),
+    ):
+        said = claim_fence.check({"hook_event_name": "PreToolUse"})
+    assert said == f"Claim ownership of {told} changed; this agent is ending."
+
+
+def _session_under(server: dict[str, str], own: dict[str, str]) -> dict[str, str]:
+    """The variables of a session whose launch script runs in a pane of that terminal server."""
+    from scripts.init_agent import _swarm_exports
+
+    script = f"{_swarm_exports(own)}export AGENTIHOOKS_AGENT_NAME={own['AGENTIHOOKS_AGENT_NAME']}\nenv -0"
+    done = subprocess.run(["bash", "--norc", "-c", script], env=server, capture_output=True, text=True, check=True)
+    return dict(pair.split("=", 1) for pair in done.stdout.split("\0") if pair)
+
+
+@pytest.mark.feature("terminal-server-carries-no-agent")
+@pytest.mark.parametrize("server_keeps_all", [False, True], ids=["new server", "server from before the fix"])
+def test_an_expert_outlives_the_claim_of_the_engineer_whose_launch_started_the_server(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, server_keeps_all: bool
+) -> None:
+    from hooks.context import claim_fence
+    from scripts import herdr_host
+
+    bus = open_bus(BusConfig())
+    claims = bus.state("spoke-work")
+    held = claims.create("claim-a", b'{"state":"started"}')
+    base = {"PATH": os.environ["PATH"], "HOME": str(tmp_path), "SHELL": "/bin/bash", "AGENTIHOOKS_SWARM": "rig"}
+    engineer = {
+        **base,
+        "AGENTIHOOKS_AGENT_NAME": "engineer@a1b2c3-0004",
+        "AGENTIHOOKS_SWARM_LANE": "eng",
+        "AGENTIHOOKS_CLAIM_FENCE": json.dumps({"key": "claim-a", "revision": held}),
+    }
+    expert = {**base, "AGENTIHOOKS_AGENT_NAME": "expert@a1b2c3-0005", "AGENTIHOOKS_SWARM_LANE": "expert"}
+    server = engineer if server_keeps_all else herdr_host.server_environ(engineer)
+    claims.update("claim-a", b'{"state":"claimed"}', held)
+    monkeypatch.setattr(bus, "close", lambda: None)
+    monkeypatch.setattr(claim_fence, "CACHE_SECONDS", 0)
+
+    def said(own: dict[str, str]) -> tuple[str | None, int]:
+        with (
+            patch.dict(os.environ, _session_under(server, own), clear=True),
+            patch.object(claim_fence, "open_bus", return_value=bus),
+            patch.object(claim_fence, "agent_pid", return_value=4321),
+            patch.object(claim_fence, "terminate") as kill,
+        ):
+            return claim_fence.check({"hook_event_name": "SessionStart"}), kill.call_count
+
+    assert "AGENTIHOOKS_CLAIM_FENCE" not in _session_under(server, expert)
+    assert said(expert) == (None, 0)
+    refused, ended = said(engineer)
+    assert refused and ended == 1
+
+
 def test_launcher_preserves_the_claim_fence_for_every_harness():
     from scripts.init_agent import _swarm_exports
 
@@ -112,7 +212,7 @@ def test_revoked_or_missing_claim_ends_the_old_agent(monkeypatch, state):
         patch.object(claim_fence, "agent_pid", return_value=4321),
         patch.object(claim_fence, "terminate") as kill,
     ):
-        assert claim_fence.check({"hook_event_name": "PreToolUse"}) == claim_fence.REVOKED
+        assert claim_fence.check({"hook_event_name": "PreToolUse"}) == REVOKED
     kill.assert_called_once_with(4321)
 
 
@@ -215,7 +315,7 @@ def test_a_superseded_claim_is_still_refused_after_a_transient_read_failure(monk
         patch.object(claim_fence, "agent_pid", return_value=4321),
         patch.object(claim_fence, "terminate") as kill,
     ):
-        assert claim_fence.check({"hook_event_name": "UserPromptSubmit"}) == claim_fence.REVOKED
+        assert claim_fence.check({"hook_event_name": "UserPromptSubmit"}) == REVOKED
     assert connect.call_count == 2
     pause.assert_called_once_with(claim_fence.DELAY)
     kill.assert_called_once_with(4321)
@@ -392,7 +492,7 @@ def test_a_moved_claim_still_blocks_once_the_cached_answer_expires(monkeypatch: 
         assert current is not None
         bus.state("spoke-work").update("claim-a", b'{"state":"claimed"}', current.revision)
         with patch.object(claim_fence, "CACHE_SECONDS", 0):
-            assert claim_fence.check({"hook_event_name": "PreToolUse"}) == claim_fence.REVOKED
+            assert claim_fence.check({"hook_event_name": "PreToolUse"}) == REVOKED
     kill.assert_called_once_with(4321)
 
 
@@ -414,7 +514,7 @@ def test_a_fresh_held_answer_skips_the_read_for_its_own_claim_generation_only(
         patch.object(claim_fence, "agent_pid", return_value=4321),
         patch.object(claim_fence, "terminate") as kill,
     ):
-        assert claim_fence.check({"hook_event_name": "PreToolUse"}) == claim_fence.REVOKED
+        assert claim_fence.check({"hook_event_name": "PreToolUse"}) == REVOKED
     connect.assert_called_once()
     kill.assert_called_once_with(4321)
 

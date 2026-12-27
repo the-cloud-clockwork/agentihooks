@@ -12,6 +12,7 @@ from scripts.profiles import binding
 from scripts.routing import master_account, reservation
 from scripts.routing.master_account import MasterAccount
 from scripts.routing.settings import FileSettings
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 OPERATOR_ACCOUNT = {"emailAddress": "operator@example.com"}
 MASTER_ACCOUNT = {"emailAddress": "master@example.com"}

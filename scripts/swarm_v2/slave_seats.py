@@ -13,6 +13,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
+from hooks.context import quota_refresh
 from hooks.secrets import redact
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[reportUnknownVariableType]
@@ -30,7 +31,7 @@ from scripts.swarm import (
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.templates import DEFAULT_PROFILES
 from scripts.swarm_ledger import ledger_alerts
-from scripts.swarm_v2 import finished_seats, front_door, master_fence, masters, revive_requests
+from scripts.swarm_v2 import finished_seats, front_door, master_fence, masters, revive_requests, stand_in
 
 ENDED = "stopping"
 SETTINGS = {"slave-effort": "slave_effort", "slave-harness": "slave_harness"}
@@ -65,6 +66,7 @@ ALERT_AFTER = 3
 RAISED, TOLD, FRESH = "raised", "told", "fresh"
 CLOCK = "%Y-%m-%d %H:%M:%S UTC"
 MASTER_DOWN = "master-down"
+UNSENT = "unsent"
 REVIVE_SOURCE = ledger_alerts.SLAVE
 REVIVE_WINDOW_MS = 30 * MINUTE_MS
 REVIVE_GRACE_MS = 2 * MINUTE_MS
@@ -245,7 +247,7 @@ def _settle(
 
 def launch_front(slug: str, lane: str, seat: str) -> bool:
     """Whether a master or its paired slave launches as the front door, for launch routing and effort only; never
-    for page chat or operator authority, which stays with front_door.holds."""
+    for page chat or operator authority."""
     if lane == SLAVE:
         return seat.partition("@")[0] == SLAVE
     return front_door.holds(slug, seat)
@@ -277,11 +279,58 @@ def _is_bare(bare: str, lane: str) -> bool:
     return bare == lane or bare.startswith(f"{lane}-")
 
 
+def home_seat(redis: Any, address: str) -> str:
+    """The front door seat or its slave seat that address names, itself or as a session of it; '' for any other."""
+    seat = SeatRegistry(redis).known_seat(address) if naming.NAME_RE.fullmatch(address) else address
+    bare, at, _ = seat.partition("@")
+    return seat if at and bare in (MASTER, SLAVE) else ""
+
+
+def mail_seat(redis: Any, seat: str) -> str:
+    """The seat that gets the mail of a home seat: while another master stands in, that master for the front door seat,
+    and for its slave seat the slave beside that master or, with none live there, the master; else the seat itself."""
+    bare, _, slug = seat.partition("@")
+    record = stand_in.current(redis, slug)
+    if not record.state:
+        return seat
+    beside = slave_seat_address(slug, record.seat)
+    return beside if bare == SLAVE and _seated(redis, slug, beside) else record.seat
+
+
+def _acting(redis: Any, sender: str, address: str, ref: str) -> str:
+    """Where an item goes before the rules of reroute_item; a quota order is for one session, and a note the acting
+    pair marks for the front door waits at its seat."""
+    lane = address.partition("@")[0]
+    if not (_is_bare(lane, MASTER) or _is_bare(lane, SLAVE)) or ref.startswith(quota_refresh.ORDER):
+        return address
+    seat = home_seat(redis, address)
+    to = mail_seat(redis, seat) if seat else address
+    if to in (seat, address):
+        return address
+    if ref.startswith(stand_in.NOTE):
+        slug = seat.partition("@")[2]
+        master = stand_in.acting_seat(redis, slug)
+        if (SeatRegistry(redis).seat_of(sender) or sender) in (master, slave_seat_address(slug, master)):
+            return address
+    return to
+
+
+def stands_in(redis: Any, address: str, to: str) -> str:
+    """The words in the history of an item for address that reached to, a seat that stands in for it; '' for an item
+    that kept its pair."""
+    seat = home_seat(redis, address) if address != to else ""
+    if not seat or to.partition("@")[0] in (MASTER, SLAVE):
+        return ""
+    return stand_in.STANDS_IN.format(acting=to, seat=seat)
+
+
 def reroute_item(redis: Any, sender: str, address: str, *, scheduler_cron: bool = False, ref: str = "") -> str:
     """The live slave receives master seat items except operator, slave and ordinary master messages and the safety
     nudge, the master's own timer; a slave seat item from anyone but the operator, a master or a slave goes to its
     master seat while no slave is live there. A slave session name is no seat: while the session is live or has never
-    held a seat it keeps the item, and once it is gone the item goes by the seat it held."""
+    held a seat it keeps the item, and once it is gone the item goes by the seat it held. All of it holds for the
+    acting pair first while another master stands in for the front door."""
+    address = _acting(redis, sender, address, ref)
     bare, at, slug = address.partition("@")
     sender_bare = sender.partition("@")[0]
     if at and _is_bare(bare, SLAVE):
@@ -405,8 +454,8 @@ def _keep_seats(
     live_names = runtime.live_names()
     live_masters = masters.held(store.redis, slug, store.agents(slug))  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
     live_masters = operator_grace.seats(store, slug, live_names, now_ms) | live_masters
-    actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
     actions += _serve_requests(slug, store, runtime, doc, now_ms, live_masters)
+    actions += _watch_masters(slug, store, runtime, doc, now_ms, ledger, live_masters)
     actions += _retire_orphans(slug, store, runtime, live_masters, live_names)
     records = respawn_records(store, slug)
     live_bares = {address.partition("@")[0] for address in live_masters}
@@ -593,40 +642,60 @@ def _watch_masters(
     for address in sorted(down):
         if slave_seat_address(slug, address) not in slaves:
             continue
-        if address not in records:
-            actions.append(_wake(slug, store, address, now_ms))
-        elif now_ms - records[address]["since_ms"] >= REVIVE_GRACE_MS:
+        record = records.get(address)
+        if not record or record.get(UNSENT):
+            actions.append(_wake(slug, store, address, record, now_ms))
+        elif now_ms - record["since_ms"] >= REVIVE_GRACE_MS:
             actions += _fallback(slug, store, runtime, doc, now_ms, ledger, address)
     return actions
 
 
-def _wake(slug: str, store: RedisStore, address: str, now_ms: int) -> str:
-    """Open the down episode of a master seat and send its slave one urgent wake item naming the revive command."""
-    from scripts.inbox.store import InboxError, InboxStore
+def _wake(slug: str, store: RedisStore, address: str, record: dict[str, Any] | None, now_ms: int) -> str:
+    """Open the down episode of a master seat and send its slave one urgent wake item naming the revive command. The
+    episode reads unsent until the item went out, so a pass stopped in between sends the same item again."""
+    from scripts.inbox.store import DuplicateItem, InboxError, InboxStore
     from scripts.swarm_v2.masters_channel import SWARM
 
-    slave = slave_seat_address(slug, address)
+    slave, answer = slave_seat_address(slug, address), WOKEN
     item = _item_id(f"{MASTER_DOWN}:{address}", now_ms)
-    _save_down(store, slug, address, {"since_ms": now_ms, "item": item, "alerted": False, "expired": False})
+    record = record or {"since_ms": now_ms, "item": item, "alerted": False, "expired": False, UNSENT: True}
+    _save_down(store, slug, address, record)
+    error: InboxError | None = None
     try:
-        InboxStore(store.redis).send(SWARM, slave, WAKE_ITEM.format(master=address, slug=slug), item_id=item)  # pyright: ignore[reportUnknownMemberType]
-    except InboxError as error:
-        return NO_WAKE.format(slave=slave, master=address, error=error)
-    return WOKEN.format(master=address, slave=slave)
+        InboxStore(store.redis).send(SWARM, slave, WAKE_ITEM.format(master=address, slug=slug), item_id=record["item"])  # pyright: ignore[reportUnknownMemberType]
+    except DuplicateItem:
+        pass
+    except InboxError as refused:
+        answer, error = NO_WAKE, refused
+    _save_down(store, slug, address, {key: value for key, value in record.items() if key != UNSENT})
+    return answer.format(slave=slave, master=address, error=error)
 
 
 def _serve_requests(
     slug: str, store: RedisStore, runtime: Any, doc: dict[str, Any], now_ms: int, live_masters: dict[str, str]
 ) -> list[str]:
-    """Revive each master seat whose revive another host handed over, with no grace; a seat a live master holds is
-    left alone and spends no respawn."""
+    """Revive each master seat whose revive another host handed over, with no grace, and only then drop its request; a
+    seat a live master holds is left alone and spends no respawn, and one whose respawn budget is spent keeps its
+    request, because a stopped pass may have spent it and respawned nobody."""
     actions: list[str] = []
-    for address in revive_requests.take(store, slug, now_ms):
+    for address, asked in revive_requests.waiting(store, slug, now_ms).items():
         if live_masters.get(address) in runtime.live_names():
             actions.append(REVIVE_EMPTY.format(master=address))
+        elif wait := _respawn_wait(store, slug, address.partition("@")[0], now_ms):
+            actions.append(REVIVE_WAITS.format(master=address, at=clock(wait)))
+            continue
         else:
             actions += _revive_in_pass(slug, store, runtime, doc, now_ms, address)
+        revive_requests.served(store, slug, address, asked)
     return actions
+
+
+def _respawn_wait(store: RedisStore, slug: str, master_bare: str, now_ms: int) -> int:
+    """0 when the respawn budget of a master seat allows a respawn now, else the time it next does."""
+    from scripts.swarm.health import night_watch
+
+    recent = night_watch.recent_respawns(night_watch.read(store, slug), master_bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+    return night_watch.next_respawn_ms(recent, now_ms)
 
 
 def _revive_in_pass(
@@ -682,8 +751,8 @@ def _mail(store: RedisStore, slug: str, text: str) -> str:
 
 
 def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record: dict[str, Any]) -> list[str]:
-    """Close the down episode of a master seat that is held again or removed: its alert, then its record and its
-    slave's wake item; a refused close keeps the record so the next pass closes it."""
+    """Close the down episode of a master seat that is held again or removed: its alert, its slave's wake item, then
+    its record; a refused close or a pass stopped before the end keeps the record, so the next pass closes it."""
     from scripts.inbox.store import InboxError, InboxStore
     from scripts.swarm_v2.masters_channel import SWARM
 
@@ -694,23 +763,24 @@ def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record
             ledger.close_item_alerts(slug, address, MASTER_HELD)
     except (SwarmError, OSError) as error:
         return [NO_MASTER_ALERT.format(master=address, error=error)]
-    store.redis.hdel(store.key(slug, MASTER_DOWN), address)  # pyright: ignore[reportUnknownMemberType]
-    actions = [MASTER_BACK.format(master=address)]
     try:
         InboxStore(store.redis).settle(record["item"], SWARM, "done", MASTER_HELD)  # pyright: ignore[reportUnknownMemberType]
     except InboxError as error:
-        actions.append(NO_WAKE.format(slave=slave_seat_address(slug, address), master=address, error=error))
-    return actions
+        return [NO_WAKE.format(slave=slave_seat_address(slug, address), master=address, error=error)]
+    store.redis.hdel(store.key(slug, MASTER_DOWN), address)  # pyright: ignore[reportUnknownMemberType]
+    return [MASTER_BACK.format(master=address)]
 
 
 def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:
     """Respawn a master seat through the respawn budget the night watch shares, or name when the budget next allows; a
-    seat asked to retire is left empty and spends no respawn."""
+    seat asked to retire, or a front door a stand in holds, is left empty and spends no respawn."""
     from scripts.swarm.health import night_watch
 
     address = seat_address(slug, master_bare)
     if address in _retiring(store, slug):
         return [REVIVE_RETIRING.format(master=address)]
+    if master_bare == MASTER and (refused := stand_in.refusal(store, slug, now_ms)):
+        return [refused]
     if wait := night_watch.take_respawn(store, slug, master_bare, now_ms):
         return [REVIVE_WAITS.format(master=address, at=clock(wait))]
     actions = respawn() or [REVIVE_EMPTY.format(master=address)]
@@ -734,15 +804,12 @@ def revive_target(store: RedisStore, slug: str, caller: str, seat: str | None) -
 def _hand_over(store: RedisStore, slug: str, master_bare: str, now_ms: int, handed: str) -> str:
     """Hand the revive of a master seat to the next tick pass and answer ``handed``, unless the swarm is stopping, the
     seat is retiring or the respawn budget is spent, and say which."""
-    from scripts.swarm.health import night_watch
-
     address = seat_address(slug, master_bare)
     if store.config(slug).state in (ENDED, "stopped"):
         return REVIVE_NOT_RUN.format(master=address)
     if address in _retiring(store, slug):
         return REVIVE_RETIRING.format(master=address)
-    recent = night_watch.recent_respawns(night_watch.read(store, slug), master_bare, now_ms)  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    if wait := night_watch.next_respawn_ms(recent, now_ms):
+    if wait := _respawn_wait(store, slug, master_bare, now_ms):
         return REVIVE_WAITS.format(master=address, at=clock(wait))
     revive_requests.ask(store, slug, address, now_ms)
     return handed

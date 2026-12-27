@@ -348,20 +348,22 @@ def refresh_rules(rules_dir: Path, claude_md: Path, local_md: Path, dry_run: boo
 
 
 def _refresh_rule_files(rules_dir: Path) -> None:
-    layers = next(
-        (
-            entry["rule_sources"]
-            for link, entry in _install_module()._state_links().items()
-            if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
-        ),
-        None,
-    )
-    if layers:
-        _install_rule_files(
-            rules_dir,
-            [Path(src) for src in layers],
-            lambda path: path.suffix == ".md" and path.name != "README.md",
+    _i = _install_module()
+    with _i._sync_lock():
+        layers = next(
+            (
+                entry["rule_sources"]
+                for link, entry in _i._state_links().items()
+                if Path(link).parent == rules_dir and not Path(link).is_symlink() and "rule_sources" in entry
+            ),
+            None,
         )
+        if layers:
+            _install_rule_files(
+                rules_dir,
+                [Path(src) for src in layers],
+                lambda path: path.suffix == ".md" and path.name != "README.md",
+            )
 
 
 def refresh_every_home(caller: str) -> None:
@@ -483,6 +485,8 @@ class ClaudeAdapter:
         Guard: only prune when the FULL intended profile chain resolved this run — a transiently-missing profile source
         would otherwise shrink the managed set and falsely delete that profile's servers.
         """
+        from scripts.profiles import installed_servers
+
         _i = _install_module()
 
         intended_chain = [p.strip() for p in persisted_profile.split(",") if p.strip()]
@@ -501,4 +505,5 @@ class ClaudeAdapter:
                 "resolve this run (transient source loss); ledger left unchanged."
             )
 
+        installed_servers.finish(self.name)
         _i._snapshot_claude_json()

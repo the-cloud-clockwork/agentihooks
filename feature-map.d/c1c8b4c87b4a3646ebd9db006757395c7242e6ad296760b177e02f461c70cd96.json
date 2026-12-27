@@ -1,0 +1,10 @@
+{
+  "id": "lab-removal-reads-parts-together-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3257",
+  "behaviour": "The fresh session check lab-removal-reads-parts-together drops, supersedes and retires 300 units of one head from an installed CI lab queue in which 450 units of another head wait, over records in memory. It passes when each takes at most twelve reads of the store and the other head's units keep their order, and fails when one of them reads each part of the waiting order by itself.",
+  "seam": "scripts.feature_checks.lab_enqueue_reads.removed, registered in scripts.feature_checks.registered",
+  "tests": [
+    "tests/swarm/test_lab_queue_check.py::test_the_removal_check_fails_once_one_way_out_reads_each_part_by_itself"
+  ]
+}

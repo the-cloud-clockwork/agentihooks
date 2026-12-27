@@ -146,6 +146,21 @@ def test_the_records_lookup_asks_the_store_only_when_it_is_called(tmp_path: Path
 
 
 @pytest.mark.feature("lab-verdict-bus")
+def test_one_reader_asks_once_per_kind_whether_it_is_disabled_and_the_next_one_asks_again(index: Index) -> None:
+    units = [unit(number, "test") for number in range(20)] + [unit(number, "static") for number in range(20)]
+    for item in units:
+        index.store.put(Verdict(item.kind, item.key, True, False, 1.0), {}, b"")
+    index.store.disable("static")
+    asked: list[tuple[Any, ...]] = []
+    index.store.client.server.on_command = lambda *command: asked.append(command)
+    lookup = index.store.reader(units)
+    assert [lookup(item.kind, item.key) is not None for item in units] == [True] * 20 + [False] * 20
+    assert asked == [("SISMEMBER", DISABLED, "test"), ("SISMEMBER", DISABLED, "static")]
+    index.store.disable("test")
+    assert index.store.reader(units)("test", units[0].key) is None
+
+
+@pytest.mark.feature("lab-verdict-bus")
 def test_the_switch_opens_both_buckets_without_creating_them(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     opened: list[tuple[str, bool]] = []
     configs: list[BusConfig] = []

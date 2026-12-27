@@ -32,6 +32,7 @@ _HEAP_MB = 5120
 _NODE_OPTIONS = f"--max-old-space-size={_HEAP_MB}"
 _RUN = 200
 _SECOND_COUNTS = 40
+_SHOWN = 50
 _WORKERS = 4
 _WORKER_MB = 1280
 _UNLIMITED = 1 << 60
@@ -210,19 +211,21 @@ def _counted(
     return dict(sorted(counts.items()))
 
 
-def compared(head: Path, files: list[str], allowed: dict[str, int]) -> dict[str, int]:
+def compared(
+    head: Path, files: list[str], allowed: dict[str, int], found: dict[str, list[dict[str, Any]]] | None = None
+) -> dict[str, int]:
     """Count the given sources for a grade against their allowed errors, reading no other source unless one is above.
 
     The sources are first checked on their own, two hundred to a process. One above its allowed errors is counted in its
     run of the head's every source layout, and once more alone, as `measure` and `settled` count it, so a source is
-    refused only by the counts its record was written with.
+    refused only by the counts its record was written with. The errors of such a source are kept in `found`.
     """
     counts = _counted(head, [files[start : start + _RUN] for start in range(0, len(files), _RUN)], set(files))
     above = [path for path, count in counts.items() if count > allowed.get(path, 0)]
     if not above:
         return counts
     kept = {path: count for path, count in counts.items() if path not in above}
-    return dict(sorted({**kept, **settled(head, measure(head, above), allowed)}.items()))
+    return dict(sorted({**kept, **settled(head, measure(head, above, found), allowed, found)}.items()))
 
 
 def settled(
@@ -485,12 +488,16 @@ def _write(base: Path | None, head: Path) -> int:
     return 1 if errors else 0
 
 
-def _growth(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
+def _grown(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
     """Return every file whose errors grew against the base, on every file when touched is None."""
+    return [path for path, count in head.items() if count > base.get(path, 0) and (touched is None or path in touched)]
+
+
+def _growth(base: dict[str, int], head: dict[str, int], touched: set[str] | None) -> list[str]:
+    """Return the refusal of every file whose errors grew against the base."""
     return [
-        f"{path} has {count} type errors, more than the {base.get(path, 0)} the base allows"
-        for path, count in head.items()
-        if count > base.get(path, 0) and (touched is None or path in touched)
+        f"{path} has {head[path]} type errors, more than the {base.get(path, 0)} the base allows"
+        for path in _grown(base, head, touched)
     ]
 
 
@@ -545,6 +552,23 @@ def _report(head: dict[str, int], base: dict[str, int], errors: list[str]) -> in
     return 1 if errors else 0
 
 
+def _print_new(base: Path, head: Path, refused: dict[str, list[dict[str, Any]]]) -> None:
+    """Print the checker's message and line of at most fifty errors of each refused file, those on a line the base's
+    file does not hold first, and how many are left out."""
+    for path, errors in refused.items():
+        known = set((_contents(base / path) or b"").split(b"\n"))
+        lines = (_contents(head / path) or b"").split(b"\n")
+        placed = [(error["range"]["start"]["line"], error["message"]) for error in errors]
+        placed.sort(key=lambda item: known.issuperset(lines[item[0] : item[0] + 1]))
+        for line, message in placed[:_SHOWN]:
+            print(f"{path}:{line + 1}: {message}")
+        if len(placed) > _SHOWN:
+            print(
+                f"{path}: {len(placed) - _SHOWN} more errors not shown; "
+                "those on lines the base does not hold come first"
+            )
+
+
 def _grade_tree(head: Path) -> int:
     """Measure every graded source of the whole tree, grade it against its own committed baseline and print each error
     of a file above it.
@@ -591,11 +615,12 @@ def main(argv: list[str] | None = None) -> int:
             touched = graded(args.base, args.head, os.environ.get(DIRECT_IMPORTERS) != "1")
             checked = touched | edited(base, recorded or {})
         held = recorded or {}
+        found: dict[str, list[dict[str, Any]]] = {}
         allowed = held if base is None else {path: min(count, held.get(path, 0)) for path, count in base.items()}
         if checked is None:
-            head = settled(args.head, measure(args.head), allowed)
+            head = settled(args.head, measure(args.head, found=found), allowed, found)
         else:
-            head = compared(args.head, [path for path in sources(args.head) if path in checked], allowed)
+            head = compared(args.head, [path for path in sources(args.head) if path in checked], allowed, found)
     except (GradeError, ValueError, KeyError, OSError) as exc:
         print(f"::error::{exc}")
         return 1
@@ -607,6 +632,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::notice::The base carries no {BASELINE}; this head introduces it.")
         base = recorded or {}
     errors = grade(base, head, recorded, touched)
+    _print_new(args.base, args.head, {path: found.get(path, []) for path in _grown(base, head, touched)})
     return _report(head, base, errors)
 
 

@@ -1,0 +1,17 @@
+{
+  "id": "prepare-worktree-of-the-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3264",
+  "behaviour": "Swarm prepare makes the worktree under the name of the agent it runs for, whatever agent name or session the environment holds. A task that lists no repositories is prepared, published and blocked in the checkouts its territory entries name with their first word, else in the one its recorded branch, pull request or issue names, else in the swarm repository; a checkout of another owner than the swarm repository is never taken. A folder in the swarm repository takes precedence over a sibling repository inferred from that folder name, preserving the earlier branch; a full repository declaration still selects the declared repository.",
+  "seam": "scripts.swarm.publish.prepare with the package's wt.sh, scripts.swarm.publish.publishing_root and task_worktrees",
+  "tests": [
+    "tests/swarm/test_publish_repositories.py::test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_holds",
+    "tests/swarm/test_publish_repositories.py::test_a_task_without_repositories_works_in_the_checkout_it_names",
+    "tests/swarm/test_publish_repositories.py::test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout",
+    "tests/swarm/test_publish_repositories.py::test_a_checkout_of_another_owner_is_never_taken",
+    "tests/swarm/test_publish_repositories.py::test_a_workflow_folder_keeps_the_swarm_repository_and_earlier_branch",
+    "tests/swarm/test_publish_repositories.py::test_a_full_repository_declaration_wins_over_the_swarm_folder",
+    "tests/swarm/test_prepare_own_repository_check.py::test_registered_repository_check_passes_and_removes_its_fixtures",
+    "tests/swarm/test_prepare_own_repository_check.py::test_repository_check_rejects_broken_selection"
+  ]
+}

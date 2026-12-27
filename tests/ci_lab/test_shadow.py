@@ -73,6 +73,7 @@ CHECK_RUNS = {
     "install-smoke": "unmapped",
     "ledger-load": "unmapped",
     "brain-smoke": "unmapped",
+    "power-cut": "unmapped",
     "tick-scale": "unmapped",
     "admission": "unmapped",
     "kind-due": "unmapped",

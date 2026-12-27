@@ -16,6 +16,7 @@ from scripts.ci_budget import flakes as budget
 from scripts.ci_lab import flakes, lease_api, objects
 from scripts.swarm import lab_control
 from tests.ci_lab.test_flakes import FIRST, NOW_S, OLD, SECOND, WEEK_S, rows, stored
+from tests.joined_server import joined
 from tests.test_ci_budget_flakes import OTHER, TEST, TEXT, _budget, _gh
 
 TOKEN = "tok"
@@ -33,8 +34,8 @@ def lab_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     from tests.store_double import StoreDouble
 
     read = partial(flakes.week, objects.LocalObjects(tmp_path), lambda: NOW_MS)
-    server = lease_api.serve_control(
-        "127.0.0.1", 0, lease_api.ControlRoutes(StoreDouble(), TOKEN, lambda: NOW_MS, read)
+    server = joined(
+        lease_api.serve_control("127.0.0.1", 0, lease_api.ControlRoutes(StoreDouble(), TOKEN, lambda: NOW_MS, read))
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

@@ -139,18 +139,24 @@ class MemoryRecords(Answering):
     async def _subjects(self, wanted: str) -> list[str]:
         return [*self._matching(wanted)]
 
-    async def _publish(self, messages: list[Message], name: str) -> None:
+    async def _publish(self, messages: list[Message], name: str) -> int:
         """Store a batch when every subject it names is at the sequence it expects there, else none of it."""
         for subject, _, headers in messages:
             last = self._last(headers.get(LAST_OF, subject))
             if LAST in headers and int(headers[LAST]) != (last.seq if last else 0):
                 raise StateConflict(f"a record of {self._stream} changed meanwhile")
+            if (
+                "Nats-Expected-Last-Sequence" in headers
+                and int(headers["Nats-Expected-Last-Sequence"]) != self._sequence
+            ):
+                raise StateConflict(f"the stream {self._stream} changed meanwhile")
         for subject, data, headers in messages:
             if LAST_OF in headers:
                 continue
             self._sequence += 1
             ends = time.time() + int(headers[LIFE].removesuffix("s")) if LIFE in headers else float("inf")
             self._stored[subject] = Last(data, headers, self._sequence), ends
+        return self._sequence
 
 
 class StoreServer:

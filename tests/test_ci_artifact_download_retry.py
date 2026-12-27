@@ -35,8 +35,6 @@ def test_every_tests_job_downloading_artifacts_is_covered():
         "select",
         "unit",
         "unit-rerun",
-        "unit-selected",
-        "sonar",
         "coverage-ratchet",
         "refresh-durations",
         "flake-budget",

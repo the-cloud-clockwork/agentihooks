@@ -197,6 +197,16 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     assert found == {}
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
+def test_wake_record_check_refuses_retained_closed_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import inbox_wake_records
+    from scripts.hub.inbox_wake import InboxWake
+
+    assert inbox_wake_records.ended()
+    monkeypatch.setattr(InboxWake, "_end_wake", lambda *args: None)
+    assert not inbox_wake_records.ended()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.parametrize("fault", ["unrecorded", "room-counted"])
 def test_slave_placement_check_rejects_broken_refusal_recording(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
@@ -305,10 +315,10 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     for name in ("manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"):
         (tmp_path / name).parent.mkdir()
         (tmp_path / name).write_text((shipped / name).read_text())
-    assert fresh_proof._fast_to_dev(tmp_path) is True
+    assert fresh_proof.fast_to_dev(tmp_path) is True
 
     (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
-    assert fresh_proof._fast_to_dev(tmp_path) is False
+    assert fresh_proof.fast_to_dev(tmp_path) is False
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
@@ -491,6 +501,12 @@ def test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live
     assert fresh_proof.contains(source, found, PR)
     assert not fresh_proof.contains(source, found, "https://github.com/o/r/pull/13")
     assert not fresh_proof.contains(source, found, "https://github.com/o/other/pull/12")
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_checkout_without_a_remote_names_no_runtime(source: Path) -> None:
+    git(source, "remote", "remove", "origin")
+    assert fresh_proof.runtime(source) is None
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

@@ -3,7 +3,7 @@ import hashlib
 import json
 import threading
 from contextlib import contextmanager
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from unittest import mock
 
@@ -14,6 +14,7 @@ from scripts.swarm_v2.api.executions import ExecutionsAPI
 from scripts.swarm_v2.auth_context import LaunchAuthority, LaunchKey
 from scripts.swarm_v2.authority import TaskAuthority
 from scripts.swarm_v2.controller import Controller
+from tests.joined_server import JoinedServer
 from tests.store_double import StoreDouble, StoreServer
 
 FIXTURES = Path(__file__).parent / "fixtures" / "swarm_v2"
@@ -63,7 +64,7 @@ class Brain:
             def log_message(self, format: str, *args: object) -> None:
                 return
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = JoinedServer(("127.0.0.1", 0), Handler)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
 

@@ -18,6 +18,7 @@ from scripts.swarm import launch_check, launch_model, naming, operator_grace
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_link
 from scripts.swarm_v2 import masters as master_seats
+from scripts.swarm_v2 import stand_in
 from scripts.swarm_v2.runtime import process
 
 PROC = Path("/proc")
@@ -130,6 +131,27 @@ def take(
     replace_live: bool = False,
     admit: Callable[[str], Any] = lambda name: None,
 ) -> tuple[AgentRecord, dict[str, Any] | None]:
+    from scripts.swarm import master_lock
+
+    with master_lock.held(store, slug, "take master") as refused:
+        if refused:
+            raise SwarmError(refused)
+        return _take(store, slug, name, runtime, now_ms, replace_live, admit)
+
+
+def _take(
+    store: RedisStore,
+    slug: str,
+    name: str,
+    runtime: Any,
+    now_ms: int,
+    replace_live: bool = False,
+    admit: Callable[[str], Any] = lambda name: None,
+) -> tuple[AgentRecord, dict[str, Any] | None]:
+    from scripts.swarm.commands import hive_id
+
+    if refused := stand_in.refusal(store, slug, now_ms, hive_id()):
+        raise SwarmError(refused)
     hive = hive_of()
     live = runtime.live_names()
     carried, name = name, store.names.resolve(name)

@@ -113,7 +113,11 @@ def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def ports(folder: Path) -> Iterator[Callable[[str], int]]:
-    """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away."""
+    """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away.
+
+    The client part of anyio is loaded here, as pytest writes its compiled copy, which no installer of a test may."""
+    import anyio._backends._asyncio  # noqa: F401
+
     _write(folder / "package" / "fake_brain.py", CONNECTOR)
     info = folder / "package" / "fake_brain-1.0.dist-info"
     _write(info / "METADATA", "Metadata-Version: 2.1\nName: fake-brain\nVersion: 1.0\n")
@@ -249,12 +253,57 @@ def test_a_home_that_does_not_name_the_brain_keeps_the_direct_one(brain: dict[st
 
 
 @pytest.mark.feature("brain-server-once-per-home")
-def test_copilot_names_no_home_to_the_shared_server_and_keeps_the_direct_brain(
+def test_copilot_names_its_role_home_and_leaves_out_the_served_direct_brain(
     brain: dict[str, Path], serve: Serve
 ) -> None:
-    serve("on")
+    from hooks.mcp import _session
+    from hooks.mcp._library import OWN_HOME
 
-    assert _servers("copilot")["agentibrain"]["url"] == DIRECT["url"]
+    serve("on")
+    home = _home("copilot")
+    servers = _servers("copilot", home)
+
+    assert servers["agentihooks"]["headers"][_session.header(OWN_HOME["copilot"])] == str(home)
+    assert "agentibrain" not in servers
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("policy", [{"tools": ["brain_feed"]}, {"tools": []}, {"excludeTools": ["brain_feed"]}])
+def test_copilot_keeps_an_explicit_direct_brain_filter(
+    brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
+) -> None:
+    serve("on")
+    _write(
+        brain["profiles"] / "dc-base" / ".claude" / ".mcp.json",
+        json.dumps({"mcpServers": {"agentibrain": {**DIRECT, **policy}}}),
+    )
+    _commit(brain["bundle"], "filter the direct brain")
+
+    direct = _servers("copilot")["agentibrain"]
+
+    assert direct["url"] == DIRECT["url"]
+    for key, value in policy.items():
+        assert direct[key] == value
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_read"]}, {"excludeTools": ["brain_feed"]}])
+def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
+    brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
+) -> None:
+    serve("on")
+    shared = _servers("copilot")["agentihooks"]
+    _write(
+        brain["profiles"] / "dc-base" / ".copilot" / "mcp-config.overrides.json",
+        json.dumps({"mcpServers": {"agentihooks": {**shared, **policy}, "agentibrain": DIRECT}}),
+    )
+    _commit(brain["bundle"], "filter the shared server")
+
+    servers = _servers("copilot")
+
+    for key, value in policy.items():
+        assert servers["agentihooks"][key] == value
+    assert servers["agentibrain"]["url"] == DIRECT["url"]
 
 
 @pytest.mark.feature("brain-server-once-per-home")

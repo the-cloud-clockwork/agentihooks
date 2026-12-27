@@ -46,9 +46,3 @@ def parse_budget(value: object) -> Budget:
         if isinstance(value, str) and value == bound.expression():
             return bound
     raise ValueError("Timeout must be a bounded integer or a protected event budget")
-
-
-def validate_step_budget(step: Budget, job: Budget) -> None:
-    for event, ref in (("pull_request", ""), ("merge_group", ""), ("push", "refs/heads/dev")):
-        if step.resolve(event, ref) > job.resolve(event, ref):
-            raise ValueError("A step deadline cannot exceed its job deadline")

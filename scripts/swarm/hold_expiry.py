@@ -48,8 +48,11 @@ class HoldSpec:
 HOLDS: dict[str, HoldSpec] = {
     "_untested_step": HoldSpec("_untested_step", RED_PER_LANDING, DOWN, GITHUB),
     "_module_page_step": HoldSpec("_module_page_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_dead_names_step": HoldSpec("_dead_names_step", RED_PER_LANDING, DOWN, GITHUB),
     "_released_map_step": HoldSpec("_released_map_step", RED_PER_LANDING, DOWN, GITHUB),
     "_docs_words_step": HoldSpec("_docs_words_step", RED_PER_LANDING, DOWN, GITHUB),
+    "_wall_clock_step": HoldSpec("_wall_clock_step", RED_PER_LANDING, DOWN, GITHUB),
+    "order-expert": HoldSpec("order-expert", RED_PER_LANDING, DOWN, GITHUB),
 }
 Measure = Callable[[str, int, int], float | None]
 
@@ -89,7 +92,7 @@ def measured(metric: str, value: float | None) -> float | None:
 
 def judged(spec: HoldSpec, baseline: float, current: float) -> str:
     """Kept when the metric moved in the hold's direction, else retired."""
-    moved = current < baseline if spec.direction == DOWN else current > baseline
+    moved = current > baseline if spec.direction == UP else current < baseline
     return KEPT if moved else RETIRED
 
 

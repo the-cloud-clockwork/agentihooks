@@ -87,6 +87,12 @@ def accounts(environ: Mapping[str, str]) -> dict[str, str]:
     return _shell_exports(environ, ACCOUNT_PREFIX)
 
 
+def exported(environ: Mapping[str, str], names: Iterable[str]) -> dict[str, str]:
+    """What the operator's login shell exports of ``names``, without the empty ones."""
+    found = _shell_exports(environ, "")
+    return {name: found[name] for name in names if found.get(name)}
+
+
 def _claude_settings_env(environ: Mapping[str, str], prefix: str) -> dict[str, str]:
     path = Path(environ.get("HOME") or Path.home()) / ".claude" / "settings.json"
     try:

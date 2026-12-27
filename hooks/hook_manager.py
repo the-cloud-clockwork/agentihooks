@@ -315,7 +315,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
 
     session_event()
     operator_mode.reset(payload)
-    rules_refresh.compacted(payload)
+    rules_refresh.started(payload)
     master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
@@ -646,7 +646,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going, scheduled_prompts
+    from hooks.context import keep_going, scheduled_prompts, swarm_gates
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
@@ -660,8 +660,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id, typed)
     run("signals", _prompt_signals, payload, session_id, typed)
-    if typed:
-        run("gate_lifts", _arm_gate_lifts, payload)
+    for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
+        run(name, step, payload)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
@@ -1244,8 +1244,7 @@ def _order_limits(payload: dict, typed: bool) -> None:
     try:
         from hooks.common import inject_context
 
-        text = master_checkpoints.limits(payload, typed)
-        if text:
+        if text := master_checkpoints.limits(payload, typed):
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
     except (ImportError, OSError, ValueError, TypeError, LookupError) as e:
         log("order limits failed", {"error": str(e)})
@@ -1432,8 +1431,7 @@ def _plan_read_guard(payload: dict, tool_name: str) -> None:
     try:
         from hooks.context.plan_read_guard import check as _plan_read_check
 
-        _plan_refusal = _plan_read_check(payload)
-        if _plan_refusal:
+        if _plan_refusal := _plan_read_check(payload):
             otel.emit_event(
                 "agentihooks.guardrail.plan_read_blocked",
                 {"session.id": payload.get("session_id", ""), "tool_name": tool_name},
@@ -1458,18 +1456,16 @@ def _shell_guard(name: str) -> Iterator[None]:
 
 def _check_shell_guards(payload: dict[str, Any]) -> None:
     from hooks.context.approval_guard import check_approval
+    from hooks.context.blocker_window import checked as _blocker_checked
     from hooks.context.local_test_guard import check_local_tests
+    from hooks.context.session_cron_guard import refusal as _session_cron_refusal
     from hooks.context.swarm_wait_nudge import check_github_watch
 
     check_local_tests(payload)
     check_github_watch(payload)
     check_approval(payload)
-    from hooks.context.session_cron_guard import refusal as _session_cron_refusal
-
     if _cron_refusal := _session_cron_refusal(payload):
         raise BlockAction(_cron_refusal)
-    from hooks.context.blocker_window import checked as _blocker_checked
-
     if _blocker_block := _blocker_checked(payload):
         raise BlockAction(_blocker_block)
     if payload.get("tool_name") != "Bash":
@@ -1491,6 +1487,10 @@ def _check_shell_guards(payload: dict[str, Any]) -> None:
         from hooks.context.venv_guard import check_venv_guard
 
         check_venv_guard(payload)
+    with _shell_guard("pane_texts"):
+        from hooks.context.pane_texts import remember
+
+        remember(payload)
 
 
 def _fit_pretool(blocks: list[tuple[str, str]]) -> str:
@@ -2562,15 +2562,17 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
 
 def on_subagent_stop(payload: dict[str, Any]) -> None:
     """Handle SubagentStop event — capture brain markers from subagent output."""
-    agent_id = payload.get("agent_id") or payload.get("session_id", "")
+    if not (agent_id := payload.get("agent_id")):
+        return
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
     last_msg = payload.get("last_assistant_message", "")
     log("Subagent stopped", {"agent_id": agent_id})
-    from hooks.context.enforcement import forget_sub_agent
+    from hooks.context import broadcast, enforcement
     from hooks.lifecycle import helpers
 
     helpers.end(payload)
-    forget_sub_agent(payload)
+    enforcement.forget_sub_agent(payload)
+    broadcast.end_sub_agent(payload)
 
     try:
         from hooks.config import BRAIN_WRITER_ENABLED
@@ -2594,10 +2596,8 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
         from hooks.context.branch_guard import clear_branch_signal, clear_pr_signal
         from hooks.context.prod_lockdown import clear_bypass, clear_release_signal
 
-        clear_bypass(agent_id)
-        clear_release_signal(agent_id)
-        clear_branch_signal(agent_id)
-        clear_pr_signal(agent_id)
+        for clear in (clear_bypass, clear_release_signal, clear_branch_signal, clear_pr_signal):
+            clear(agent_id)
     except Exception:
         pass
 

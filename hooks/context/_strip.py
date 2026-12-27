@@ -7,14 +7,25 @@ message bodies that happen to match blocked patterns.
 """
 
 import re
+from pathlib import Path
 
 import tree_sitter_bash
-from tree_sitter import Language, Parser, Query, QueryCursor
+from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
-from hooks.context.credential_guard import BODY_SUBSTITUTION_OPEN, substitutions
+from hooks.context.credential_guard import BODY_SUBSTITUTION_OPEN, SCRIPT_RUNNERS, SHELLS, substitutions
+from hooks.context.shell_commands import unwrap
 
 _BASH = Language(tree_sitter_bash.language())
 _HEREDOCS = Query(_BASH, "(heredoc_redirect (heredoc_start) @start (heredoc_body) @body (heredoc_end) @end) @redirect")
+
+
+_TEXT_RUNNERS = SCRIPT_RUNNERS | {"ssh", "tmux", "screen", "herdr", "watch", "trap"}
+_QUOTED_TEXT = frozenset({"string", "raw_string", "ansi_c_string", "heredoc_body", "comment"})
+_SUBSTITUTIONS = frozenset({"command_substitution", "process_substitution"})
+_FEEDS = frozenset({"command", "pipeline", "redirected_statement"})
+_NOT_WORDS = frozenset({"variable_assignment", "file_redirect", "herestring_redirect", "heredoc_redirect"})
+_SETS = {"variable_assignment": "name", "for_statement": "variable"}
+_LOOP_WORD = re.compile(rb"\b(?:for|while|until|done|do)\b|\$\(")
 
 
 def _without_heredocs(command: str) -> str:
@@ -51,6 +62,110 @@ def _substitution_lines(body: bytes) -> bytes:
     text = body.decode(errors="surrogatepass")
     lines = (f"\n{_without_heredocs(inner)}" for inner in substitutions(text, BODY_SUBSTITUTION_OPEN))
     return "".join(lines).encode(errors="surrogatepass")
+
+
+def without_unrun_loops(command: str) -> str:
+    """The command with loop words and substitutions in text no shell runs marked."""
+    return _without_unrun_words(command, _LOOP_WORD)
+
+
+def without_unrun_waits(command: str) -> str:
+    return _without_unrun_words(command, re.compile(rb"\b(sleep|while|until|gh)\b"))
+
+
+def _without_unrun_words(command: str, words: re.Pattern[bytes]) -> str:
+    source = command.encode("utf-8", "surrogatepass")
+    root = Parser(_BASH).parse(source).root_node
+    if root.has_error:
+        return command
+    marked = _marked(root, "\n".join(_run_text(root)), words, text=False, runs=False)
+    return b"".join((source[: root.start_byte], marked, source[root.end_byte :])).decode(errors="surrogatepass")
+
+
+def _marked(node: Node, run: str, words: re.Pattern[bytes], *, text: bool, runs: bool) -> bytes:
+    """The source of a node, its words marked where they are text no shell runs."""
+    if node.type in _SUBSTITUTIONS:
+        text = False
+    elif node.type in _QUOTED_TEXT:
+        text = True
+    runs = runs or _fed_to_shell(node) or _named_in(node, run)
+    source, end = node.text or b"", 0
+    pieces: list[bytes] = []
+    if node.type == "heredoc_body" and not runs:
+        return _words_marked(source, True, words) + _live_lines(node, words)
+    for child in node.children:
+        start = child.start_byte - node.start_byte
+        pieces += [
+            _words_marked(source[end:start], text and not runs, words),
+            _marked(child, run, words, text=text, runs=runs),
+        ]
+        end = child.end_byte - node.start_byte
+    return b"".join([*pieces, _words_marked(source[end:], text and not runs, words)])
+
+
+def _words_marked(piece: bytes, unrun: bool, words: re.Pattern[bytes]) -> bytes:
+    return words.sub(rb"\g<0>_", piece) if unrun else piece
+
+
+def _live_lines(body: Node, words: re.Pattern[bytes]) -> bytes:
+    """Each command substitution bash runs in the body of an unquoted heredoc, on a line of its own."""
+    opener = next(child for child in body.parent.children if child.type == "heredoc_start") if body.parent else body
+    if re.search(r"['\"\\]", _source(opener)):
+        return b""
+    lives = substitutions(_source(body), BODY_SUBSTITUTION_OPEN)
+    return "".join(f"{_without_unrun_words(live, words)}\n" for live in lives).encode("utf-8", "surrogatepass")
+
+
+def _run_text(node: Node) -> list[str]:
+    """The source of each statement whose text a shell runs, and the name of every other command."""
+    if _fed_to_shell(node):
+        return [_source(node)]
+    name = [_source(node)] if node.type == "command_name" else []
+    return name + [text for child in node.named_children for text in _run_text(child)]
+
+
+def _fed_to_shell(node: Node) -> bool:
+    """Whether a command runs the text it is given, or a pipeline or redirected statement hands its text to one."""
+    return node.type in _FEEDS and _holds_runner(node)
+
+
+def _holds_runner(node: Node) -> bool:
+    return _runs_text(node) if node.type == "command" else any(map(_holds_runner, _fed_parts(node)))
+
+
+def _fed_parts(node: Node) -> list[Node]:
+    """The parts of a node its text can flow through; a command after ``<<E &&`` reads nothing of the heredoc."""
+    return [child for child in node.named_children if node.type != "heredoc_redirect" or child.type == "pipeline"]
+
+
+def _runs_text(command: Node) -> bool:
+    """Whether a command runs the text it is given: its program does, or it starts a shell, as docker exec can."""
+    sources = [_source(child) for child in command.named_children if child.type not in _NOT_WORDS]
+    words, _ = unwrap([re.sub(r"^(['\"])(.*)\1$", r"\2", source, flags=re.S) for source in sources])
+    program = "".join(words[:1])
+    started = any(Path(word).name in SHELLS | {"ssh"} for word in words if not re.search(r"\s", word))
+    return started or program.startswith("$") or Path(program).name in _TEXT_RUNNERS or program == "."
+
+
+def _named_in(node: Node, run: str) -> bool:
+    """Whether the text a shell runs names the variable a node sets or a file a statement writes."""
+    if node.type in _SETS:
+        name = node.child_by_field_name(_SETS[node.type])
+        return name is not None and re.search(rf"\$\{{?{re.escape(_source(name))}\b", run) is not None
+    if node.type != "redirected_statement":
+        return False
+    inner = [part for child in node.named_children if child.type == "heredoc_redirect" for part in child.named_children]
+    targets = [
+        _source(target).strip("'\"")
+        for redirect in (*node.named_children, *inner)
+        if redirect.type == "file_redirect" and (target := redirect.child_by_field_name("destination"))
+    ]
+    files = [Path(target).name for target in targets if not target.startswith("/dev/") and not target.isdigit()]
+    return any(re.search(rf"(?<![\w.-]){re.escape(file)}(?![\w.-])", run) for file in files)
+
+
+def _source(node: Node) -> str:
+    return (node.text or b"").decode(errors="surrogatepass")
 
 
 def strip_non_command_content(command: str) -> str:

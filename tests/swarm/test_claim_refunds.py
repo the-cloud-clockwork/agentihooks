@@ -56,7 +56,7 @@ def test_retirement_does_not_refund_an_already_reset_claim(store: RedisStore, en
 
     ledger, runtime = CommentingLedger([{"id": "t1"}]), FakeRuntime()
     agent = launched(store, runtime, seat_agent(store, ledger, "sw", "t1"))
-    store.reset_claims("sw", "t1")
+    store_seed.reset_claims(store, "sw", "t1")
     store.update("sw", state="paused")
     if ending == "stop":
         stop_now(store, "sw", runtime, ledger)

@@ -21,6 +21,7 @@ from _pytest.monkeypatch import MonkeyPatch
 from scripts.auth import service as auth_service
 from scripts.auth import tokens
 from scripts.swarm_ledger import ledger_authority as authority
+from tests.joined_server import joined
 from tests.swarm_ledger.test_ledger_authority import SLUG, send, server
 from tests.swarm_ledger.test_ledger_authority import live as _authority_live
 
@@ -136,7 +137,7 @@ def test_the_session_response_is_never_cached(live: dict) -> None:
 @pytest.fixture
 def auth(live: dict, monkeypatch: MonkeyPatch) -> Iterator[dict]:
     """An auth service with a signing key, legacy credentials off, the ledger in edge mode."""
-    httpd = auth_service.server(("127.0.0.1", 0))
+    httpd = joined(auth_service.server(("127.0.0.1", 0)))
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     monkeypatch.setenv(tokens.KEY_ENV, KEY)

@@ -13,6 +13,7 @@ from urllib.request import urlopen
 import pytest
 
 from scripts.lifecycle import html_pages, html_server, html_service
+from tests.joined_server import joined
 
 pytestmark = pytest.mark.feature("durable-html-pages")
 
@@ -40,7 +41,7 @@ def test_bookmark_survives_source_removal_and_server_restart(repository: Path, t
     saved = html_pages.save(page, repository, seat="eng-2@sample")
     shutil.rmtree(scratch)
     for _ in range(2):
-        server = html_server.make_server(port=0)
+        server = joined(html_server.make_server(port=0))
         thread = Thread(target=server.serve_forever)
         thread.start()
         try:
@@ -197,8 +198,7 @@ def test_server_refuses_traversal_and_escaping_symlinks(repository: Path, tmp_pa
         html_pages.save(page, repository)
     (source / "escape.css").unlink()
     html_pages.save(page, repository)
-    server = html_server.make_server(port=0)
-    server.daemon_threads = False
+    server = joined(html_server.make_server(port=0))
     thread = Thread(target=server.serve_forever)
     thread.start()
     try:

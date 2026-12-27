@@ -2,7 +2,7 @@
   "id": "test-plan-stops-once-nothing-is-left",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3157",
-  "behaviour": "The test planner of a gate spends time only on what can still change its answer. It follows changed names only while at least one percent of the recorded tests are left to reuse, and runs the last few below that without following any, looks at each file once in a round and stops as soon as a changed name reaches the top conftest.py, which reruns every test. It compares a changed file only when the record holds a unit of it, and the command runs without garbage collection. No test is left out that was not before.",
+  "behaviour": "The test planner of a gate spends time only on what can still change its answer. It follows changed names only while at least one percent of the recorded tests are left to reuse, and runs the last few below that without following any, reads the syntax tree of a file once, reads the tree of a wide change in the background, in as many processes as the job has processors and at most four, from the moment a record is chosen and while it still downloads, looks at each file once in a round and stops as soon as a changed name reaches the top conftest.py, which reruns every test. A full check of dev takes the record from the cache the dev push keeps, and downloads it only when the cache does not hold it. It compares a changed file only when the record holds a unit of it, and the command runs without garbage collection. No test is left out that was not before.",
   "seam": "scripts.dep_manifest.plan, scripts.dep_manifest.affected_units and scripts.dep_names.readers, run by scripts.ci_test_plan as a command",
   "tests": [
     "tests/test_dep_manifest.py::test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_left",
@@ -10,6 +10,25 @@
     "tests/test_dep_manifest.py::test_a_changed_file_the_record_holds_no_unit_of_is_not_compared",
     "tests/test_dep_names.py::test_a_changed_name_the_top_conftest_uses_reruns_every_test_and_is_followed_no_further",
     "tests/test_dep_names.py::test_a_file_that_uses_names_of_two_changed_files_is_looked_at_once_a_round",
-    "tests/test_ci_test_plan.py::test_the_planner_started_as_a_command_runs_without_garbage_collection"
+    "tests/swarm/test_planner_one_walk_check.py::test_the_registered_check_sees_each_statement_asked_once",
+    "tests/swarm/test_planner_one_walk_check.py::test_the_registered_check_fails_once_a_file_is_walked_again",
+    "tests/test_dep_names.py::test_reading_a_file_asks_each_statement_for_its_parts_once",
+    "tests/test_ci_test_plan.py::test_the_planner_started_as_a_command_runs_without_garbage_collection",
+    "tests/swarm/test_planner_stop_check.py::test_the_registered_check_sees_the_last_tests_run_with_no_name_followed",
+    "tests/swarm/test_planner_stop_check.py::test_the_registered_check_fails_once_names_are_followed_always_or_never",
+    "tests/test_dep_ahead.py::test_each_text_gets_its_own_answer_from_the_processes",
+    "tests/test_dep_ahead.py::test_the_owner_works_through_a_share_no_process_has_begun",
+    "tests/test_dep_ahead.py::test_after_a_lost_process_the_rest_is_left_to_the_owner_and_told_once",
+    "tests/test_dep_ahead.py::test_a_job_of_one_processor_starts_no_process",
+    "tests/test_dep_ahead.py::test_no_more_processes_than_the_limit_of_the_job",
+    "tests/test_dep_ahead.py::test_files_read_ahead_name_the_same_tests",
+    "tests/test_dep_ahead.py::test_a_real_process_reads_a_file_as_this_one_does",
+    "tests/test_dep_ahead.py::test_the_tree_is_read_early_once_a_record_leaves_tests_to_reuse",
+    "tests/test_dep_ahead.py::test_nothing_is_read_early_for_a_change_without_code_or_a_commit_git_does_not_know",
+    "tests/test_dep_ahead.py::test_one_reading_serves_every_record_and_is_closed_by_its_owner",
+    "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_sees_the_files_read_beside_the_planner",
+    "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_fails_once_the_planner_reads_alone",
+    "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_fails_once_a_file_read_beside_the_planner_names_nothing",
+    "tests/test_ci_workflow_collect.py::test_the_planner_of_a_dev_gate_takes_the_record_the_dev_push_kept"
   ]
 }

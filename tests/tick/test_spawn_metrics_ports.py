@@ -1,6 +1,6 @@
-"""The gate log, metrics spool and process table the spawn pass reaches through the tick metrics and processes ports."""
+"""The gate log, metrics spool and process table: the dispatcher log, the tick ports and the codex admission."""
 
-from collections.abc import Iterator
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -9,12 +9,10 @@ import pytest
 from scripts.gates import log as gate_log
 from scripts.swarm import dispatcher, metrics
 from scripts.swarm_v2.runtime import codex
-from scripts.tick.adapters.calls import LocalMetrics, MetricsCalls
-from scripts.tick.adapters.fakes import FakeMetrics, FakeProcesses, fake_tools
+from scripts.tick.adapters.fakes import Call, FakeMetrics, FakeProcesses, fake_tools
 from scripts.tick.adapters.metrics import SpoolMetrics
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports import UndeclaredEffect
-from scripts.tick.steps import place
 
 pytestmark = pytest.mark.unit
 
@@ -23,42 +21,7 @@ EXPIRED = Deadline(0, lambda: 0)
 
 
 def _refuse(*args: object, **kwargs: object) -> None:
-    raise AssertionError("the spawn pass reached the host gate log, metrics spool or process table directly")
-
-
-def _ports(answers: dict[str, object] | None = None) -> tuple[FakeMetrics, FakeProcesses, MetricsCalls]:
-    measured, scanned = FakeMetrics(), FakeProcesses(answers or {})
-    return measured, scanned, MetricsCalls(measured, scanned, DEADLINE)
-
-
-@pytest.fixture
-def held(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[FakeMetrics, FakeProcesses]]:
-    monkeypatch.setattr(gate_log, "append", _refuse)
-    monkeypatch.setattr(metrics, "record", _refuse)
-    monkeypatch.setattr(codex, "processes", _refuse)
-    measured, scanned, calls = _ports({"rescan": {41: "agent"}})
-    token = place.PASS_METRICS.set(calls)
-    yield measured, scanned
-    place.PASS_METRICS.reset(token)
-
-
-@pytest.mark.feature("tick-spawn-metrics-processes")
-def test_the_dispatcher_log_writes_gate_and_dispatch_rows_through_the_port() -> None:
-    measured, _, calls = _ports()
-    action = dispatcher.Action(dispatcher.CHAIN, "apply", "chain claimed", {"id": "t1"})
-
-    token = dispatcher.PORT.set(calls)
-    try:
-        assert dispatcher.log("sw", [action], 9) == []
-    finally:
-        dispatcher.PORT.reset(token)
-
-    assert [call.operation for call in measured.calls] == ["log", "emit"]
-    [row] = cast(tuple[gate_log.Row, ...], measured.calls[0].args[1])
-    assert row == gate_log.Row(
-        9, dispatcher.AUTHOR, "apply", dispatcher.AUTHOR, "t1", dispatcher.CHAIN, "chain claimed"
-    )
-    assert measured.calls[1].args == ({dispatcher.TABLE.name: [dispatcher.dispatch_row("sw", 0, action, 9)]},)
+    raise AssertionError("the codex admission scanned the host process table itself")
 
 
 @pytest.mark.feature("tick-spawn-metrics-processes")
@@ -76,13 +39,6 @@ def test_the_dispatcher_log_outside_a_pass_writes_the_host_gate_log_and_outbox(
     row = gate_log.Row(9, dispatcher.AUTHOR, "apply", dispatcher.AUTHOR, "t1", dispatcher.CHAIN, "chain claimed")
     assert landed == [("sw", row)]
     assert recorded == [(dispatcher.TABLE, [dispatcher.dispatch_row("sw", 0, action, 9)], 9)]
-
-
-@pytest.mark.feature("tick-spawn-metrics-processes")
-def test_a_failed_metrics_emit_reports_like_the_outbox() -> None:
-    calls = MetricsCalls(SpoolMetrics(cast(Any, None), {}), FakeProcesses(), DEADLINE)
-
-    assert calls.record(dispatcher.TABLE, []) == ["metrics outbox failed: 'unknown metrics table: dispatch_actions'"]
 
 
 @pytest.mark.feature("tick-spawn-metrics-processes")
@@ -107,6 +63,10 @@ def test_the_gate_log_write_needs_the_metrics_effect_and_a_rescan_needs_none() -
     assert tools.processes.rescan(deadline=DEADLINE) is None
     calls = cast(FakeProcesses, cast(Any, tools.processes).adapter).calls
     assert [(call.operation, call.args, call.deadline) for call in calls] == [("rescan", (), DEADLINE)]
+    metrics_port = FakeMetrics({"log": 1})
+    declared = replace(fake_tools(), metrics=metrics_port).for_effects(frozenset({"metrics"}))
+    assert declared.metrics.log("sw", ["row"], deadline=DEADLINE) == 1
+    assert metrics_port.calls == [Call("log", ("sw", ("row",)), DEADLINE)]
 
 
 @pytest.mark.feature("tick-spawn-metrics-processes")
@@ -137,19 +97,3 @@ def test_the_codex_legacy_admission_reads_the_table_it_is_given(monkeypatch: pyt
 
     assert seen == [(41, "ns", {41: "agent"})]
     assert retired == [agent]
-
-
-@pytest.mark.feature("tick-spawn-metrics-processes")
-def test_spawn_helpers_outside_a_step_use_the_local_gate_log_and_process_table(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    landed: list[tuple[str, object]] = []
-    monkeypatch.setattr(gate_log, "append", lambda slug, row: landed.append((slug, row)))
-    monkeypatch.setattr("hooks.proc.processes", lambda: {7: "self"})
-
-    ports = place._ports()
-    ports.log("sw", ["row"])
-
-    assert isinstance(ports, LocalMetrics)
-    assert landed == [("sw", "row")]
-    assert ports.table() == {7: "self"}

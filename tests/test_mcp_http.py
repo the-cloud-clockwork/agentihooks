@@ -138,6 +138,23 @@ async def test_two_callers_on_one_server_read_their_own_homes(url: str, tmp_path
 
 
 @pytest.mark.feature("mcp-http-caller-identity")
+async def test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inherited(
+    url: str, tmp_path: Path
+) -> None:
+    headers = {"claude": HOME, "codex": "x-agentihooks-codex-home", "copilot": "x-agentihooks-copilot-home"}
+    homes = {target: str(_home(tmp_path / target, f"home of {target}")) for target in headers}
+    every = {headers[target]: home for target, home in homes.items()}
+
+    async def read(sent: dict[str, str]) -> Any:
+        return await _call(url, "doctrine_read", {"id": "rule/one"}, sent)
+
+    for target, home in homes.items():
+        assert (await read({**every, "x-agentihooks-target": target}))["home"] == home
+    for target in ("codex", "copilot"):
+        assert (await read({HOME: homes["claude"], "x-agentihooks-target": target}))["success"] is False
+
+
+@pytest.mark.feature("mcp-http-caller-identity")
 @pytest.mark.parametrize("headers", [{}, {HOME: "${CLAUDE_CONFIG_DIR:-}"}, {HOME: ""}])
 async def test_a_call_without_identity_is_refused_and_never_answered_from_the_servers_shell(
     url: str, headers: dict[str, str]

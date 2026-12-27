@@ -1,0 +1,20 @@
+rules:
+  - id: stream-keeper-looks-until-told-to-act
+    languages: [yaml]
+    severity: ERROR
+    message: The chart ships the stream keeper off and looking only. A release turns it on, and lets it act, in its own values, after its look only journal was read against the servers.
+    paths:
+      include:
+        - /deploy/helm/agentihooks-swarm/values.yaml
+        - '*.test.yaml'
+    pattern-either:
+      - pattern: |
+          streamKeeper:
+            ...
+            acts: true
+            ...
+      - pattern: |
+          streamKeeper:
+            ...
+            enabled: true
+            ...

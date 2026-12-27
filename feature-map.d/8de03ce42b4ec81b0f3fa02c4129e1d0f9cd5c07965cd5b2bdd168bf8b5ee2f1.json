@@ -1,0 +1,10 @@
+{
+  "id": "lab-enqueue-reads-parts-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-admit-and-order-parts",
+  "behaviour": "On NATS records the CI lab scheduler lets several hundred units into the waiting queue with a few questions to the store. The parts of the waiting order and of the head's waiting set that the units belong to are read together before the first unit is written, and the units wait in the order they were given, a known one untouched.",
+  "seam": "scripts.ci_lab.queue.Queue.enqueue over a real nats-server, counting the requests of the record store",
+  "tests": [
+    "tests/ci_lab/test_queue_reads_nats.py::test_letting_many_units_in_asks_the_store_a_few_times_and_keeps_their_order"
+  ]
+}

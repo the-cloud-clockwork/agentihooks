@@ -1,0 +1,32 @@
+{
+  "id": "stand-in-holds-launches",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-holds-launches",
+  "behaviour": "While a stand in record is open a front door master starts only on the home hive and only while that hive beats, with or without a master hive list, forced starts included. The home hive is then the whole placement list of the front door, and a silent one gives a wait that names the stand in. The night watch, critical mode and the master fallback count the live acting stand in as a held seat, so none of them launches or alerts. The tick launch, the tick watch repair, the master down step and a revive of the front door do nothing and say why in one line, and a session that takes the seat or a swarm restore is refused away from home. Only a replace order the operator types at a terminal ends the stand in: it closes the record inside the master launch lock and launches. With no record open nothing changes.",
+  "seam": "scripts.hive.placement.master_hosts, scripts.hive.placement.master_home_refusal and scripts.swarm_v2.stand_in.refusal",
+  "tests": [
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_home_hive_is_the_whole_list_for_the_front_door_only",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_held_front_door_waits_for_room_and_never_counts_as_a_failed_launch",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_hive_launcher_places_the_front_door_only_on_its_beating_home",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_hive_launcher_leaves_the_other_seats_and_the_slaves_where_they_go_today",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_local_controller_refuses_the_front_door_with_no_master_hive_list",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_move_and_a_drain_send_the_front_door_nowhere_but_home",
+    "tests/swarm/test_stand_in_holds_launches.py::test_no_automatic_master_up_starts_a_front_door_or_ends_the_stand_in",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_last_front_door_is_not_brought_back_away_from_home",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_replace_order_the_operator_types_ends_the_stand_in_and_launches_here",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_operators_replace_on_a_host_the_list_refuses_keeps_the_stand_in",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_replace_on_the_beating_home_leaves_the_record_to_the_give_back",
+    "tests/swarm/test_stand_in_holds_launches.py::test_only_an_operator_at_a_terminal_types_an_order",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_fallback_counts_the_live_stand_in_as_a_live_master",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_night_watch_counts_only_a_live_acting_stand_in_as_a_held_seat",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_tick_launch_starts_no_process_and_says_why",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_tick_watch_repair_drops_and_starts_nothing",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_revive_of_the_front_door_spends_no_respawn_while_another_seat_revives",
+    "tests/swarm/test_stand_in_holds_launches.py::test_the_master_down_step_tells_the_operator_nothing",
+    "tests/swarm/test_stand_in_holds_launches.py::test_no_session_takes_the_front_seat_away_from_home",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_restore_reopens_the_front_door_only_on_its_beating_home",
+    "tests/swarm/test_stand_in_holds_launches.py::test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings_one",
+    "tests/swarm/test_stand_in_holds_launches.py::test_a_wait_of_the_held_front_door_raises_no_finding_and_one_of_another_seat_does",
+    "tests/swarm/test_stand_in_holds_launches.py::test_with_no_record_open_the_front_door_starts_as_today"
+  ]
+}

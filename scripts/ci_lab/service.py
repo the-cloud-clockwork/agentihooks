@@ -57,4 +57,4 @@ class Routes:
 
 def serve(host: str, port: int, routes: Routes) -> ThreadingHTTPServer:
     """Bind the scheduler port's routes on host and port; the caller runs serve_forever."""
-    return lease_api.bind(host, port, routes.respond)
+    return lease_api.bind(host, port, routes.respond, observed=True)

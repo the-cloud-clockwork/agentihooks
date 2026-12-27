@@ -1,0 +1,16 @@
+{
+  "id": "old-keys-join-an-open-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-chart-empty-store-way-back",
+  "behaviour": "The Kubernetes guide gives a way back to an install that Argo CD updated to an empty store in NATS while the volume of its old Redis stayed. It quotes the refusal of the released move command word for word, shows how to tell a store that was never moved, and holds a script for the image of release 2.17.1581. The script holds the gate of the store while it writes, adds every key only the old Redis holds, adds the missing members of a set, a hash or a sorted set both hold, keeps the higher number of a counter and the value written since of any other key, and names the keys it left as they were. It never writes the old Redis, does nothing without --apply, leaves a moved or closed store alone, and opens the store again when a key reads back wrong.",
+  "seam": "the part of docs/getting-started/kubernetes-quick-start.md named Bring old keys into a store that is already in use, its script run on a stand in for the released module",
+  "tests": [
+    "tests/test_old_keys_guide.py::test_the_guide_names_the_refusal_of_the_move_command_and_how_to_see_the_state",
+    "tests/test_old_keys_guide.py::test_old_keys_are_added_and_nothing_written_since_is_lost",
+    "tests/test_old_keys_guide.py::test_the_names_of_the_keys_that_stay_as_they_were_are_printed",
+    "tests/test_old_keys_guide.py::test_a_count_writes_nothing",
+    "tests/test_old_keys_guide.py::test_a_store_that_was_moved_or_is_not_open_is_left_alone",
+    "tests/test_old_keys_guide.py::test_a_key_that_reads_back_wrong_opens_the_store_again_and_the_next_run_ends_the_work",
+    "tests/test_old_keys_guide.py::test_a_run_that_was_killed_is_taken_up_by_the_next_one"
+  ]
+}

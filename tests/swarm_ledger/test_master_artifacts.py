@@ -2,7 +2,6 @@ import json
 import sys
 import threading
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import ledger
 import ledger_core as core
@@ -11,6 +10,7 @@ import pytest
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_artifacts as artifacts
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.test_bin import make_ledger
 
@@ -35,7 +35,7 @@ def publication(ledger_dir, tmp_path, monkeypatch):
     token = legacy_page.stored_token(html)
     core.sync(slug, ops=[{"op": "join", "id": "join", "by": MASTER, "role": "orchestrator"}])
     core.sync(slug, ops=[{"op": "add", "id": "requested", "thread": "chat", "text": "Publish the audit summary"}])
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     port = httpd.server_address[1]
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {f"127.0.0.1:{port}"})
     monkeypatch.setattr(ledger, "BASE", f"http://127.0.0.1:{port}")

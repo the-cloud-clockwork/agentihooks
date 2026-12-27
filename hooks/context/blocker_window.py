@@ -323,6 +323,11 @@ def held_push(cwd: str, branch: str, slug: str) -> str | None:
 
 
 def checked(payload: Any) -> str | None:
+    """The refusal of a running stop of landings, else what pretool says."""
+    from hooks.context import landing_stop
+
+    if held := landing_stop.checked(payload):
+        return held
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
     notice, block = pretool(
         str(payload.get("tool_name") or ""),

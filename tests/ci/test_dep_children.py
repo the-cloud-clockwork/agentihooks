@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -173,6 +174,32 @@ def test_the_hook_of_another_recorder_that_runs_later_marks_nothing(tmp_path: Pa
 
 
 @pytest.mark.feature("dep-child-tree-reports")
+def test_the_hook_of_a_recorder_copied_elsewhere_marks_nothing(tmp_path: Path) -> None:
+    root, suite = tmp_path / "repository", tmp_path / "suite"
+
+    def hook(name: str) -> str:
+        return hashlib.sha256(str(root / name / "children").encode()).hexdigest()
+
+    other = next(name for name in map("other{}".format, range(1000)) if hook(name) > hook("inputs"))
+    for folder in (root / other, suite, tmp_path / "scratch"):
+        folder.mkdir(parents=True)
+    for name in ("dep_inputs.py", "dep_child.py"):
+        shutil.copy(ROOT / "tests" / name, suite / name)
+    (root / "conftest.py").write_text(
+        "import importlib.util\nfrom pathlib import Path\n"
+        f"spec = importlib.util.spec_from_file_location('copied', {str(suite / 'dep_inputs.py')!r})\n"
+        "copied = importlib.util.module_from_spec(spec)\nspec.loader.exec_module(copied)\n"
+        f"other = copied.DepInputs(Path({other!r}).resolve(), Path.cwd())\nother.follow_children()\n"
+        "def pytest_unconfigure():\n    other.pytest_unconfigure(None)\n"
+    )
+    script = "def child():\n    start(sys.executable, '-c', 'pass')\n@pytest.fixture\ndef held():\n    child()\n"
+    row = recorded(root, script + "def test_child(held):\n    child()\n", TMPDIR=str(tmp_path / "scratch"))[
+        "test_child"
+    ]
+    assert [kind for kind, *_ in row.get("reasons", ()) if kind.startswith("subprocess")] == []
+
+
+@pytest.mark.feature("dep-child-tree-reports")
 def test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at(tmp_path: Path) -> None:
     (tmp_path / "pages").mkdir()
     (tmp_path / "pages" / "one.md").write_text("x")
@@ -193,4 +220,45 @@ def test_a_child_reports_the_folders_it_lists_and_the_files_it_looks_at(tmp_path
         "test_looks": (["seen.json"], False),
         "test_removes": ([], False),
         "test_descriptor": (["pages/", "pages/one.md"], False),
+    }
+
+
+@pytest.mark.feature("dep-child-tree-reports")
+def test_a_message_server_keeps_the_mark_only_when_its_start_can_reach_the_repository(tmp_path: Path) -> None:
+    root, scratch = tmp_path / "repository", tmp_path / "scratch"
+    root.mkdir()
+    (root / "server.conf").write_text("{}")
+    for name in ("bin", "script"):
+        (scratch / name).mkdir(parents=True)
+    for folder in (scratch / "bin", root):
+        shutil.copy(str(shutil.which("true")), folder / "nats-server")
+    (scratch / "script" / "nats-server").write_text("#!/bin/sh\nexit 0\n")
+    (scratch / "script" / "nats-server").chmod(0o755)
+    configs = {
+        "own": '{"jetstream": {"store_dir": "' + str(scratch / "store") + '"}}',
+        "include": "include ./more.conf",
+        "root": '{"tls": {"cert_file": "' + str(root / "server.conf") + '"}}',
+        "beside": "tls { cert_file: server.conf }",
+        "variable": "jetstream { store_dir: $STORE }",
+        "subject": '{"permissions": {"publish": ["$JS.API.>"]}}',
+    }
+    for name, text in configs.items():
+        (scratch / f"{name}.conf").write_text(text)
+    server = str(scratch / "bin" / "nats-server")
+    starts = {
+        "plain": (server, "-js", "-p", "-1", "-sd", str(scratch / "store")),
+        **{name: (server, "-c", str(scratch / f"{name}.conf")) for name in configs},
+        "word": (server, "-c", "server.conf"),
+        "joined": (server, "--config=server.conf"),
+        "script": (str(scratch / "script" / "nats-server"), "-js"),
+        "held": (str(root / "nats-server"), "-js"),
+    }
+    script = "".join(f"def test_{name}():\n    start(*{command!r})\n" for name, command in starts.items())
+    nested = f"import subprocess; subprocess.run([{server!r}, '-js'], check=True)"
+    script += f"def test_nested():\n    start(sys.executable, '-c', {nested!r})\n"
+    rows = recorded(root, script, TMPDIR=str(scratch))
+    mark = [["subprocess.Popen:nats-server", "test_sample.py", False]]
+    unmarked = {"plain", "own", "subject", "nested"}
+    assert {name.removeprefix("test_"): row.get("reasons") for name, row in rows.items()} == {
+        name: None if name in unmarked else mark for name in (*starts, "nested")
     }

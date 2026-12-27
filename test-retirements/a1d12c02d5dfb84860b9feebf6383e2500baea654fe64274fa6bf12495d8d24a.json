@@ -1,0 +1,6 @@
+{
+  "tests/dep_tail_replay.py::test_recorded_dependency_tail_is_equivalent_and_faster": {
+    "reader": "Standards reader",
+    "reason": "No run collected this file. It compared the recorder with commit 840499a3c4 for the one change that made its end faster. Dropped with it, and held by no collected test: the time medians, the equality of the record with that commit and the equality of the coverage data. The cause of that speed, one check of each path per flush, stays held by test_final_flush_checks_each_overlapping_path_once, and the content of the record by test_finalization_keeps_complete_and_incremental_records, both in tests/ci/test_dep_tail.py."
+  }
+}

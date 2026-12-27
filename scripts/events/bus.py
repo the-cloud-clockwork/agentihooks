@@ -146,3 +146,11 @@ class OpensSwarms(Protocol):
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Opens every swarm's view within ``within_s`` seconds and returns why each that stayed closed did."""
         ...
+
+
+@runtime_checkable
+class OpensOneStore(Protocol):
+    def swarm_state(self, swarm: str, bucket: str) -> StateStore:
+        """One state store of ``swarm`` without its view, which first asks the server for the names of the swarm's
+        event and dead letter streams."""
+        ...

@@ -41,11 +41,9 @@ def test_publisher_uploads_the_passed_dev_baseline_for_queue_runs():
     assert upload["with"]["if-no-files-found"] == "error"
 
 
-def test_queue_runs_mint_a_read_only_app_token_and_skip_the_dev_cache_lookup():
+def test_queue_runs_mint_a_read_only_app_token():
     job = _jobs().get("durations", _jobs()["select"])
-    lookup = _step(job["steps"], "Look up the base revision's dev durations")
     mint = _step(job["steps"], "Mint the tcc main ci App token")
-    assert not _runs_on(lookup, "merge_group")
     assert _runs_on(mint, "merge_group")
     assert mint["uses"] == "actions/create-github-app-token@v3.2.0"
     assert mint["with"] == {
@@ -307,7 +305,6 @@ def test_dispatch_runs_restore_durations_and_the_base_baseline_on_the_app_token(
                 "Record the protected tested tree",
                 "Publish protected tested tree evidence",
                 "Turn off automatic git maintenance",
-                "Look up the base revision's dev durations",
                 "Mint the tcc main ci App token",
             ],
         ),

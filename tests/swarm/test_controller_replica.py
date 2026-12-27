@@ -2,13 +2,14 @@ import json
 import threading
 import time
 from collections.abc import Callable
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.swarm import replica
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -301,7 +302,7 @@ class _Leader(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def leader() -> Any:
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Leader)
+    server = JoinedServer(("127.0.0.1", 0), _Leader)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield f"127.0.0.1:{server.server_address[1]}"

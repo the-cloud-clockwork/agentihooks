@@ -1,0 +1,17 @@
+{
+  "id": "lab-scheduler-memory-attribution",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-memory-cause",
+  "behaviour": "Existing scheduler work and request activity samples parent and descendant memory with bounded cost, attributes peaks to concurrent steps and preparation, and immediately names active work when a sample crosses two gibibytes. Pass and waiting answer lines include the readings, including response serialization; unavailable process records never change a unit or reply.",
+  "seam": "scripts.ci_lab.memory_trace over injected process readings, pass_times and an actual scheduler HTTP response",
+  "tests": [
+    "tests/ci_lab/test_memory_trace.py::test_steps_keep_separate_parent_child_and_shared_tree_peaks_even_on_error",
+    "tests/ci_lab/test_memory_trace.py::test_a_threshold_warning_names_concurrent_work_before_either_work_finishes",
+    "tests/ci_lab/test_memory_trace.py::test_existing_activity_samples_at_most_ten_times_a_second_and_never_while_idle",
+    "tests/ci_lab/test_memory_trace.py::test_a_read_follows_children_of_every_thread_and_counts_shared_pages_once",
+    "tests/ci_lab/test_memory_trace.py::test_existing_pass_lines_include_step_memory_without_changing_their_seconds",
+    "tests/ci_lab/test_memory_trace.py::test_waiting_answer_serialization_is_attributed_and_leaves_every_unit_in_the_reply",
+    "tests/ci_lab/test_memory_trace.py::test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold",
+    "tests/ci_lab/test_memory_trace.py::test_a_new_step_never_inherits_a_high_reading_taken_before_it_started"
+  ]
+}

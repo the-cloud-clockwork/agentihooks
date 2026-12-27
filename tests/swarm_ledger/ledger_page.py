@@ -2,11 +2,12 @@ import contextlib
 import json
 import re
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlsplit
+
+from tests.joined_server import JoinedServer
 
 MODULES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js"
 SHELL = MODULES.parents[1] / "shell.html"
@@ -51,6 +52,7 @@ ORDER += (
     "swarm",
     "recovery",
     "context",
+    "logins",
     "hives",
     "status_note",
     "controls",
@@ -200,6 +202,17 @@ def show(tab, html, url=PAGE_URL, ledger=None, swarm=None):
         loaded(tab)
 
 
+def load_module(tab: Any, name: str) -> None:
+    """Load a page module as window[name], since wait_for_function takes the promise of an async check as true."""
+    tab.evaluate(
+        """async name => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          window[name] = await import(new URL(`${name}.js`, main));
+        }""",
+        name,
+    )
+
+
 def loaded(tab):
     """Wait until the page applied the stream's first ledger state."""
     tab.wait_for_function(
@@ -274,11 +287,6 @@ def page_source():
         source = (MODULES / worker).read_text(encoding="utf-8")
         page += f'<script type="text/worker">{source}</script>\n'
     return page
-
-
-class JoinedServer(ThreadingHTTPServer):
-    # Non daemon request threads are joined by server_close, so none outlives its test and imports a module mid flight.
-    daemon_threads = False
 
 
 @contextlib.contextmanager

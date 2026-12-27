@@ -28,6 +28,7 @@ MOVE_ATTEMPTS = 3
 SETTLED_EXITS = "exits-settled"
 REOPENED_EXITS = "exits-reopened"
 REOPENED_LIFE_S = 86_400
+OWED_NOTICES = "owed-notices"
 # The swarm Redis over TLS closes connections mid pipeline on reads of a thousand item rows or more.
 ROW_BATCH = 500
 RAMP_ROWS = 50
@@ -279,6 +280,7 @@ class InboxStore:
         requested = self.names.resolve(address)
         sender = self.names.resolve(sender)
         requested, address = self.pool.rerouted(requested, self.seats.recipient(requested))
+        aimed = address
         if not self.keep_seat:
             address = slave_seats.reroute_item(self.redis, sender, address, scheduler_cron=self.scheduler_cron, ref=ref)
         home = self.home(address)
@@ -309,6 +311,7 @@ class InboxStore:
         key = self.key("item", item.id)
         pooled = home == self.world and requested == address and not self.keep_seat
         masters = self.pool.masters_for(sender, address) if pooled else []
+        stands_in = slave_seats.stands_in(self.redis, aimed, address)
         with self.redis.pipeline() as pipe:
             if item_id:
                 pipe.watch(key)
@@ -326,7 +329,7 @@ class InboxStore:
             else:
                 pipe.zadd(self.key("pending", address), {item.id: at})
                 pipe.sadd(self.key("waiting"), address)
-            pipe.rpush(self.key("history", item.id), _entry("pending", sender, "", at))
+            pipe.rpush(self.key("history", item.id), _entry("pending", sender, stands_in, at))
             pipe.sadd(self.key("wake-outbox"), item.id)
             if self.persist is not None:
                 self.persist(pipe)
@@ -471,7 +474,28 @@ class InboxStore:
                 return sorted(self._listed(item_ids, address), key=_order)
 
     def open_items(self, address: str) -> list[Item]:
-        items = self._listed(self._open_ids(address), address)
+        return self._still_open(address, self._listed(self._open_ids(address), address))
+
+    def open_items_of(self, addresses: list[str]) -> dict[str, list[Item]]:
+        """open_items of each address, read together; only one whose open index is not current is read alone."""
+        wanted = list(dict.fromkeys(addresses))
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in wanted:
+                pipe.sismember(self.key("open-indexed"), address)
+                pipe.get(self.key("open-size", address))
+                pipe.zcard(self.key("address", address))
+                pipe.zrange(self.key("open", address), 0, -1)
+            rows = iter(pipe.execute())
+        listed: dict[str, list[str]] = {
+            address: opened
+            if _index_current(indexed, size, total) or not (total or opened)
+            else self._open_ids(address)
+            for address, indexed, size, total, opened in zip(wanted, rows, rows, rows, rows, strict=True)
+        }
+        found = {item.id: item for item in self._listed_at({i: a for a, ids in listed.items() for i in ids})}
+        return {a: self._still_open(a, [found[i] for i in ids if i in found]) for a, ids in listed.items()}
+
+    def _still_open(self, address: str, items: list[Item]) -> list[Item]:
         closed = [item.id for item in items if item.state in CLOSED]
         if closed:
             self.redis.zrem(self.key("open", address), *closed)
@@ -511,6 +535,17 @@ class InboxStore:
     def reopened_exits(self) -> set[str]:
         """Agents mail opened at since a sweep last took them."""
         return set(self.redis.smembers(self.key(REOPENED_EXITS)))
+
+    def sweep_notes(self) -> tuple[set[str], dict[str, str]]:
+        """``reopened_exits`` and the notices still owed, by the withdrawn item each is about, read together."""
+        with self.redis.pipeline(transaction=False) as pipe:
+            pipe.smembers(self.key(REOPENED_EXITS))
+            pipe.hgetall(self.key(OWED_NOTICES))
+            reopened, owed = pipe.execute()
+        return set(reopened), owed
+
+    def strike_owed(self, item_id: str) -> None:
+        self.redis.hdel(self.key(OWED_NOTICES), item_id)
 
     def take_reopened(self, names: list[str]) -> None:
         self.redis.srem(self.key(REOPENED_EXITS), *names)
@@ -932,9 +967,17 @@ class InboxStore:
             world.settle(item_id, closer, kind, detail)
 
     def withdraw(
-        self, item_id: str, by: str, reason: str, expected_address: str = "", expected_receiver: str | None = ""
+        self,
+        item_id: str,
+        by: str,
+        reason: str,
+        expected_address: str = "",
+        expected_receiver: str | None = "",
+        *,
+        owed: str = "",
     ) -> Item | None:
-        return self.redirect(item_id, by, "", reason, expected_address, expected_receiver)
+        """owed is the text of the notice its sender is told, recorded with the withdrawal until it is sent."""
+        return self.redirect(item_id, by, "", reason, expected_address, expected_receiver, owed=owed)
 
     def redirect(
         self,
@@ -943,20 +986,29 @@ class InboxStore:
         address: str,
         reason: str,
         expected_address: str = "",
-        expected_receiver: str = "",
+        expected_receiver: str | None = "",
+        *,
+        owed: str = "",
     ) -> Item | None:
         """Return an open item to pending at another address; a swarm step, so no actor check."""
         from scripts.swarm.store_faults import Changed
 
         for _ in range(MOVE_ATTEMPTS):
             try:
-                return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver)
+                return self._try_redirect(item_id, by, address, reason, expected_address, expected_receiver, owed)
             except Changed:
                 continue
         raise InboxError(f"message {item_id} changed meanwhile; run the command again")
 
     def _try_redirect(
-        self, item_id: str, by: str, address: str, reason: str, expected_address: str, expected_receiver: str | None
+        self,
+        item_id: str,
+        by: str,
+        address: str,
+        reason: str,
+        expected_address: str,
+        expected_receiver: str | None,
+        owed: str,
     ) -> Item | None:
         key = self.key("item", item_id)
         with self.redis.pipeline() as pipe:
@@ -972,9 +1024,11 @@ class InboxStore:
                 entries = [json.loads(entry) for entry in pipe.lrange(history, 0, -1)]
                 if last_taker(entries) != expected_receiver:
                     return None
-            return self._redirect_open(pipe, item, by, address, reason)
+            return self._redirect_open(pipe, item, by, address, reason, owed=owed)
 
-    def _redirect_open(self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "") -> Item:
+    def _redirect_open(
+        self, pipe: Any, item: Item, by: str, address: str, reason: str, receipt: str = "", *, owed: str = ""
+    ) -> Item:
         dest = self.home_store(address)
         key = self.key("item", item.id)
         last = self.last_pending(pipe, item)
@@ -1003,6 +1057,8 @@ class InboxStore:
             pipe.srem(self.key("waiting"), item.address)
         if address:
             self.stage_pending(pipe, item, address)
+        if owed:
+            pipe.hset(self.key(OWED_NOTICES), item.id, owed)
         pipe.rpush(self.key("history", item.id), transition)
         if moved.state in CLOSED:
             self.stage_end(pipe, moved.id, moved.address)
@@ -1180,10 +1236,13 @@ class InboxStore:
                 return None
 
     def front_door_of(self, sender: str) -> tuple[str, bool]:
-        """The front door master seat of sender's swarm, '' outside a swarm, and whether sender holds it: only its
+        """The seat that acts as front door of sender's swarm, '' outside a swarm, and whether sender holds it: only its
         holder writes to the operator."""
+        from scripts.swarm_v2 import stand_in
+
         sender = self.names.resolve(sender)
-        door = master_of(sender, self.names)
+        home = master_of(sender, self.names)
+        door = stand_in.acting_seat(self.redis, home.partition("@")[2]) if home else ""
         held = sender if is_seat(sender) else self.seats.seat_of(sender)
         return door, bool(door) and held == door
 
@@ -1193,19 +1252,24 @@ class InboxStore:
             answer = self.send(replier, door, text, ref=item.id, fyi=fyi, item_id=answer_id)
         except DuplicateItem:
             answer = self.locate_anywhere(answer_id)
-        self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
+        if item.address != door:
+            self.redirect(item.id, replier, door, f"handed to {door}: only the front door answers the operator")
         return answer
+
+    def _taken_over(self, item: "Item", replier: str, door: str) -> bool:
+        """Whether the item of the operator moved from replier, the old front door, to the seat that acts for it."""
+        return item.sender == OPERATOR and item.address == door and self.acts_for(replier, master_of(door))
 
     def reply(self, item_id: str, replier: str, text: str, fyi: bool = False, answer_id: str = "") -> Item:
         from scripts.swarm.store_faults import Changed
 
         item = self.get(item_id)
         replier = self.names.resolve(replier)
-        if not self.acts_for(replier, item.address):
+        door, holds = self.front_door_of(replier)
+        if not self.acts_for(replier, item.address) and not self._taken_over(item, replier, door):
             raise InboxError(f"message {item_id} belongs to {item.address}, not {replier}")
         if not text.strip():
             raise InboxError("a reply needs text")
-        door, holds = self.front_door_of(replier)
         if item.sender == OPERATOR and door and not holds:
             if item.state in CLOSED:
                 raise InboxError(f"message {item_id} is closed: {item.reason}")

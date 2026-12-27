@@ -4,11 +4,12 @@ import threading
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
 from scripts.swarm_ledger import ledger_server
-from scripts.swarm_ledger.api import routes, task_list
+from scripts.swarm_ledger.api import routes, summary, task_list
 from scripts.swarm_ledger.repository import refresh
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 
@@ -43,6 +44,7 @@ def ledger(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[SQLiteLedge
 
     monkeypatch.setattr(repository, "read", counted)
     monkeypatch.setattr(ledger_server, "repository", repository)
+    monkeypatch.setattr(ledger_server, "stored", repository)
     monkeypatch.setattr(ledger_server, "SECTIONS", {})
     monkeypatch.setattr(ledger_server, "SUMMARY_BUILDS", {})
     monkeypatch.setattr(task_list, "HELD", {})
@@ -82,7 +84,7 @@ def test_a_write_makes_the_sections_read_only_the_parts_it_touched(
 
 @pytest.mark.feature("ledger-page-parts-kept")
 @pytest.mark.parametrize(("operation", "part"), [(RENAME, "phases"), (NOTE, "notes")], ids=["phase", "note"])
-def test_a_touched_part_is_read_again_and_shows_the_write(
+def test_a_touched_part_shows_the_write_and_is_not_read_whole(
     ledger: tuple[SQLiteLedgerRepository, list[str]],
     monkeypatch: pytest.MonkeyPatch,
     operation: dict[str, Any],
@@ -93,9 +95,117 @@ def test_a_touched_part_is_read_again_and_shows_the_write(
     asked.clear()
     SQLiteLedgerRepository(repository.path).apply_ops(SLUG, ops=[operation])
     after = shown(repository)
-    assert asked.count(part) == 1
+    assert part not in asked
     assert after[part] != before[part]
     assert after == fresh(repository, monkeypatch)
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_member_write_keeps_every_other_member_and_the_member_order(
+    ledger: tuple[SQLiteLedgerRepository, list[str]],
+) -> None:
+    repository, asked = ledger
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[{"op": "join", "id": f"j{name}", "by": name} for name in ("first", "second")])
+    held = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
+    asked.clear()
+    writer.apply_ops(
+        SLUG, ops=[{"op": "join", "id": "j3", "by": "third"}, {"op": "ack", "id": "a2", "by": "second", "rev": 2}]
+    )
+    found = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
+    assert asked == []
+    assert found["first"] is held["first"]
+    assert found["second"] != held["second"]
+    assert "third" not in held
+    assert list(found.items()) == list(writer.read(SLUG, "_meta.members")["_meta"]["members"].items())
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_part_that_lost_a_row_is_shown_without_it(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, asked = ledger
+    writer = SQLiteLedgerRepository(repository.path)
+    focus = {"op": "freeze_set", "verb": "focus"}
+    writer.apply_ops(SLUG, ops=[{**focus, "id": f"f{at}", "target": f"phases/p{at}"} for at in (1, 2)])
+    assert len(refresh.read_kept(repository, SLUG, "freezes")["freezes"]) == 2
+    asked.clear()
+    writer.apply_ops(SLUG, ops=[{"op": "freeze_clear", "id": "c1", "target": "phases/p1"}])
+    found = refresh.read_kept(repository, SLUG, "freezes")
+    assert asked == ["freezes"]
+    assert [row["target"] for row in found["freezes"]] == ["phases/p2"]
+    assert shown(repository) == fresh(repository, monkeypatch)
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_member_who_left_is_gone_from_the_kept_members(ledger: tuple[SQLiteLedgerRepository, list[str]]) -> None:
+    repository, _ = ledger
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[{"op": "join", "id": f"j{name}", "by": name} for name in ("first", "second")])
+    assert list(refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]) == ["first", "second"]
+    writer.apply_ops(SLUG, ops=[{"op": "leave", "id": "l1", "by": "first"}])
+    found = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
+    assert found == writer.read(SLUG, "_meta.members")["_meta"]["members"]
+    assert list(found) == ["second"]
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_part_the_change_log_names_no_row_of_is_read_whole(
+    ledger: tuple[SQLiteLedgerRepository, list[str]],
+) -> None:
+    repository, asked = ledger
+    refresh.read_kept(repository, SLUG, "_meta.events", "title")
+    asked.clear()
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[NOTE])
+    found = refresh.read_kept(repository, SLUG, "_meta.events", "title")
+    assert asked == ["_meta.events"]
+    assert found["_meta"]["events"] == writer.read(SLUG, "_meta.events")["_meta"]["events"]
+
+
+@pytest.mark.feature("ledger-page-marks-kept")
+def test_the_marks_are_built_again_only_after_a_write_to_their_inputs(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, _ = ledger
+    builder = Mock(wraps=summary.marks_part)
+    monkeypatch.setattr(summary, "marks_part", builder)
+    first = ledger_server.ledger_section(SLUG, "marks")
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[CHAT, {"op": "join", "id": "j1", "by": "someone"}])
+    assert ledger_server.ledger_section(SLUG, "marks") is first
+    assert builder.call_count == 1
+    writer.apply_ops(SLUG, ops=[RENAME])
+    assert ledger_server.ledger_section(SLUG, "marks") == first
+    assert builder.call_count == 2
+    writer.apply_ops(SLUG, ops=[{"op": "freeze_set", "id": "f1", "verb": "focus", "target": "phases/p1"}])
+    assert repository.read(SLUG, "freezes")["freezes"]
+    ledger_server.ledger_section(SLUG, "marks")
+    assert builder.call_count == 3
+    monkeypatch.setattr(ledger_server, "doctor_holds", lambda _: ("", True))
+    writer.apply_ops(SLUG, ops=[NOTE])
+    assert ledger_server.ledger_section(SLUG, "marks") != first
+    assert builder.call_count == 4
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_write_during_a_read_leaves_no_part_older_than_the_revision(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, _ = ledger
+    refresh.read_kept(repository, SLUG, "phases", "_meta.rev")
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[RENAME])
+    read = repository.read
+
+    def overtaken(slug: str, *keys: str) -> dict[str, Any]:
+        writer.apply_ops(SLUG, ops=[{**RENAME, "id": "r2", "fields": {"title": "Later"}}])
+        return read(slug, *keys)
+
+    monkeypatch.setattr(repository, "read", overtaken)
+    found = refresh.read_kept(repository, SLUG, "phases", "_meta.rev")
+    assert found["_meta"]["rev"] == writer.read(SLUG, "_meta.rev")["_meta"]["rev"]
+    assert [phase["title"] for phase in found["phases"]] == ["One", "Later"]
 
 
 @pytest.mark.feature("ledger-page-parts-kept")

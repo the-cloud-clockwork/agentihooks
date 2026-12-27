@@ -234,7 +234,7 @@ def test_git_failures_are_raised_and_every_git_process_has_a_deadline(
 def test_the_lint_fixture_turns_only_import_sorting_red(repository: Path) -> None:
     pair = plant_proofs.prepare(repository, "lint", "HEAD")
     target = repository / "scripts/ci_lab/head_notice.py"
-    command = [sys.executable, "-m", "ruff", "check", "--select", "I001", str(target)]
+    command = [sys.executable, "-m", "ruff", "check", "--no-cache", "--select", "I001", str(target)]
     green = subprocess.run(command, capture_output=True, text=True, check=False)
     assert green.returncode == 0, green.stdout + green.stderr
     target.write_text(git(repository, "show", f"{pair.red}:scripts/ci_lab/head_notice.py") + "\n")

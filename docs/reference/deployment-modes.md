@@ -65,6 +65,11 @@ handled nothing rests as long as its round took, and at least two seconds. A hub
 before it turns ready (see [How the hub marks itself serving](#how-the-hub-marks-itself-serving)), so its first read
 waits only for a swarm that did not open in time. Before that, first reads of 3 to 28 seconds were measured on
 25 December 2026, and the events waited. A swarm started later is opened by the next read.
+Once a reactor holds its lease, its first round binds its reader in every swarm, eight side by side and before
+the time of the round starts; the bus calls for it share ten seconds. A swarm that is not bound by then is tried again
+at its turn, and that round fails if it still can not be bound.
+A bind reads the stored settings of the reader and writes them only when they differ from the wanted ones, so a new
+hub with unchanged settings writes none.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 When a stall split the leases between two hubs, the one with fewer gives its own to the other within about a minute, so
@@ -232,7 +237,7 @@ column, the probe command names `test -f /tmp/hub.serving`, and the last command
 | `AGENTIHOOKS_BUS_CREDENTIALS` | A NATS credentials file, or `openbao:<path>`, which reads that record's `credentials` field. Either may hold `user:password` instead, for a server with a password login: letters, digits, dot, `-` and `_` only. |
 | `AGENTIHOOKS_BUS_BIND` | `1` binds to streams and buckets the hub created, without creating any itself. |
 | `AGENTIHOOKS_BUS_REPLICAS` | Replica count of every stream and bucket a provisioning bus creates; default `1`. At start it raises each stream holding fewer replicas in place and keeps a higher count. Set it to the server count of a NATS cluster; a single server refuses more than one. |
-| `AGENTIHOOKS_BUS_COPIED_STORES` | Names of the state stores a provisioning bus creates with three replicas, separated by commas; default empty. `inbox` is the inbox of each swarm; a plain bucket goes by its own name, such as `names` or `hub-leases`. A store that exists is never changed by it, and an unknown name does nothing. Queues, events, dead letters, the swarm's records and a restore from a backup follow `AGENTIHOOKS_BUS_REPLICAS` instead. Fewer than three servers refuse to create a listed store. |
+| `AGENTIHOOKS_BUS_COPIED_STORES` | Names of the state stores a provisioning bus creates with three replicas, separated by commas; default empty. `inbox` is the inbox of each swarm; a plain bucket goes by its own name, such as `names` or `hub-leases`. A store that exists is never changed by it, and an unknown name does nothing. A restore from a backup creates a listed store with three replicas too, or at `AGENTIHOOKS_BUS_REPLICAS` with a line that says so while fewer than three servers are up. Queues, events, dead letters and the swarm's records follow `AGENTIHOOKS_BUS_REPLICAS` instead. Outside a restore, fewer than three servers refuse to create a listed store. |
 
 A hive gets these settings from its invite. The hub operator runs `agentihooks hive invite <label> --bus-url <url>`.
 On the hive, `agentihooks hive join <invite>` writes `AGENTIHOOKS_BUS=nats` and the URL into `hive.env`. When the

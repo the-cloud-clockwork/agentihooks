@@ -357,7 +357,7 @@ def test_the_test_planner_reports_its_calls(monkeypatch, capsys, tmp_path):
     monkeypatch.setattr(ci_test_plan, "find_record", lambda *_: None)
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     ci_test_plan.main(["--repository", "o/r", "--head", "h", "--out", str(tmp_path / "plan.json"), "--before", "t"])
-    assert capsys.readouterr().err == "The test planner made 6 GitHub API calls\n"
+    assert capsys.readouterr().err.splitlines()[-1] == "The test planner made 6 GitHub API calls"
 
 
 @pytest.mark.parametrize("status, expected", [(200, 2), (304, 1)])

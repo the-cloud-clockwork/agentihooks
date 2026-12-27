@@ -2,6 +2,7 @@
 that does, whose pass spends one respawn on it, and that a reap pass cut by its deadline judges a finished agent first
 and the agents it left over first in the next, asked of the installed code over a stand in store."""
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, patch
@@ -27,8 +28,14 @@ class _Keys(dict[str, Any]):
         for field in fields:
             self.get(key, {}).pop(field, None)
 
+    def hget(self, key: str, field: str) -> Any:
+        return self.get(key, {}).get(field)
+
     def lrange(self, *_asked: Any) -> list[str]:
         return []
+
+    def run_step(self, body: Callable[[Any], Any], _keys: Any) -> Any:
+        return body(self)
 
 
 def _key(*parts: str) -> str:

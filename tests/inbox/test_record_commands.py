@@ -197,6 +197,17 @@ def test_a_stream_answers_as_redis_did(on_redis: dict[str, Any], seed: int) -> N
 
 
 @pytest.mark.feature("swarm-record-store")
+@pytest.mark.usefixtures("small")
+def test_the_scores_of_several_members_come_in_their_order_with_none_for_a_missing_one() -> None:
+    memory, scores = Memory(), {field: number / 2 for number, field in enumerate(FIELDS)}
+    with _step(memory) as step:
+        assert step.zmscore("key", ["f1"]) == [None]
+        step.zadd("key", scores)
+    with _step(memory) as step:
+        assert step.zmscore("key", (*reversed(FIELDS), "gone", 7)) == [*reversed(scores.values()), None, None]
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_a_key_past_its_end_is_gone_and_a_rewrite_keeps_the_end() -> None:
     memory = Memory()
 

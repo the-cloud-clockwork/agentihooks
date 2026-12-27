@@ -82,6 +82,7 @@ empty.
 - A lab check run on your pull request, by its check run url: `agentihooks swarm <slug> wait --on lab <url>`.
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.
 - Another task: `agentihooks swarm <slug> wait --on task <id>`.
+- A time, at most a day away: `agentihooks swarm <slug> wait --on time 2026-12-27T08:15Z`.
 - A pipeline or rollout, at most an hour: `agentihooks swarm <slug> wait 20 --reason "<what>"`.
 
 ## Close with the proof
@@ -110,7 +111,7 @@ direct merge there. Once it merges, remove the worktree, then
 |---|---|
 | ci, code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`, with `--commit <commit-url>` when the work landed by a commit on dev |
-| tune | `agentihooks swarm <slug> done --command "<measuring command>" --output "<before and after>"` |
+| tune | `agentihooks swarm <slug> done --command "<measuring command>" --output "<before and after>"`, with `--commit <commit-url>` when the work landed by a commit on dev |
 
 The ledger refuses `done` without the proof its kind needs. Stop after `done`.
 

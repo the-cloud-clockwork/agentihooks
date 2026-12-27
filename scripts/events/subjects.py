@@ -9,6 +9,7 @@ EXITS = "exits"
 GRANTS = "grants"
 
 _TOKEN = re.compile(r"[^.*>\s]+")
+_STATE = re.compile(rf"{PREFIX}\.[^.]+\.state\.([^.]+)\.>")
 
 
 def _token(value: str) -> str:
@@ -21,6 +22,12 @@ def subject(swarm: str, *tokens: str) -> str:
     if not tokens:
         raise ValueError("event subject needs at least one token")
     return ".".join([PREFIX, _token(swarm), *map(_token, tokens)])
+
+
+def state_store(taken: str) -> str | None:
+    """The store whose entries a stream takes on ``taken``, the way back from ``subject(swarm, "state", store)``."""
+    matched = _STATE.fullmatch(taken)
+    return matched[1] if matched else None
 
 
 def slot_request(swarm: str, hive: str) -> str:

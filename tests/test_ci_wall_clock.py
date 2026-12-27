@@ -261,6 +261,29 @@ def test_reports_an_empty_tree_with_an_actionable_error(tmp_path, capsys):
     assert "::error::No Python test files found" in capsys.readouterr().out
 
 
+@pytest.mark.feature("prepush-wall-clock-markers")
+def test_a_list_of_files_reads_only_those_and_follows_their_helpers(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts.ci_wall_clock import main
+
+    directory = tmp_path / "tests"
+    directory.mkdir()
+    timed = "import time\ndef {}():\n    start = time.monotonic()\n    {} time.monotonic() - start{}\n"
+    (directory / "measurement.py").write_text(timed.format("measured", "return", ""))
+    (directory / "test_other.py").write_text(timed.format("test_other", "assert", " < 1"))
+    (directory / "test_listed.py").write_text(
+        "from tests.measurement import measured\ndef test_listed():\n    assert measured() < 1\n"
+    )
+
+    assert main(["--root", str(tmp_path), "--files", "tests/measurement.py", "tests/test_listed.py"]) == 1
+
+    assert capsys.readouterr().out == (
+        "Wall clock markers: 2 files, 1 elapsed bounds, 1 problems\n"
+        "::error::tests/test_listed.py:3: test_listed requires pytest.mark.wall_clock\n"
+    )
+
+
 @pytest.mark.parametrize(
     ("body", "expected"),
     [

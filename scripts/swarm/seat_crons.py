@@ -20,7 +20,7 @@ from scripts.scheduler.lease import LEASE_SECONDS, Busy, Lease, LostLock, dispat
 from scripts.scheduler.slots import InboxSlot, swarm_store
 from scripts.swarm import duty_state, naming, progress_email, safety_nudge
 from scripts.swarm.store import MASTER, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import front_door, slave_seats
+from scripts.swarm_v2 import front_door, slave_seats, stand_in
 
 OWNER = "agentihooks master seat crons"
 SAFETY_OWNER = "agentihooks master safety nudge"
@@ -454,6 +454,10 @@ def lacking(cron: SeatCron, where: Place) -> list[str] | None:
     return lacked + [tool for tool in cron.tools if shutil.which(tool) is None]
 
 
+def _stood_in(on: Scheduler, slug: str) -> bool:
+    return bool(stand_in.current(swarm_store(on.state).redis, slug).state)
+
+
 def _text(cron: SeatCron, where: Place) -> str:
     return cron.prompt.format(
         slug=where.slug,
@@ -505,7 +509,10 @@ def ensure(on: Scheduler, config: SwarmConfig, home: Path, wait_s: float | None 
     executable for keeps every live cron on its schedule and adds none. A cron the swarm does not want, and every cron
     of a stopping or stopped swarm, is cancelled. A cron on a retired schedule on either seat, whoever made it, and the
     retired slave report cron the code aimed at the slave seat are cancelled. What this computer's
-    files hold of the duty state is brought over to the swarm store where it holds none."""
+    files hold of the duty state is brought over to the swarm store where it holds none. While another master stands in
+    for the front door no row changes: its inbox delivers them to the acting pair."""
+    if _stood_in(on, config.slug):
+        return []
     where = place(config, home)
     store = swarm_store(on.state)
     email = progress_email.read(store, where.email.parent.name, home)
@@ -627,16 +634,19 @@ def _reports(views: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def drop_retired(on: Scheduler, slave: str) -> None:
-    """Cancel the retired 30 minute slave report cron the code once aimed at a slave seat."""
+    """Cancel the retired 30 minute slave report cron the code once aimed at a slave seat, but none while another master
+    stands in for the front door."""
     with held(on.state, on.name(LOCK), WAIT_S, on.holder):
-        _drop(on, _reports(aimed(on, slave)))
+        if not _stood_in(on, slave.partition("@")[2]):
+            _drop(on, _reports(aimed(on, slave)))
 
 
 def cancel_slave(on: Scheduler, slave: str) -> None:
     """Cancel the crons a retired slave made by hand on its seat; the standing crons the code owns stay, because the
-    seat outlives its agent."""
+    seat outlives its agent, and all of them stay while another master stands in for the front door."""
     with held(on.state, on.name(LOCK), WAIT_S, on.holder):
-        _drop(on, [view for view in aimed(on, slave) if view["owner"] not in CODE_OWNERS])
+        if not _stood_in(on, slave.partition("@")[2]):
+            _drop(on, [view for view in aimed(on, slave) if view["owner"] not in CODE_OWNERS])
 
 
 def on_slave_placed(slug: str, slave: str) -> None:

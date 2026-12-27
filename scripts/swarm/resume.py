@@ -164,6 +164,14 @@ def continuity_text(slug: str, agent: AgentRecord, transfer: dict[str, Any]) -> 
     return f"{prompt.SEAT_BRIEF}\n{text}" if agent.seat else text
 
 
+def front_hold(store: RedisStore, slug: str, agent: AgentRecord, now_ms: int) -> str:
+    """Why this host may not reopen ``agent`` while a stand in acts; only the front door is held."""
+    from scripts.swarm.commands import hive_id
+    from scripts.swarm_v2 import masters, stand_in
+
+    return stand_in.refusal(store, slug, now_ms, hive_id()) if masters.is_lead(slug, agent) else ""
+
+
 def _attempt(
     store: RedisStore, slug: str, agent: AgentRecord, worktree: str, context: "RestoreContext", transfer: dict
 ) -> "Outcome":
@@ -180,6 +188,8 @@ def _attempt(
     from scripts.swarm import slave_login
 
     why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
+    why = why or front_hold(store, slug, agent, context.at)
+    placed = None
     if not why:
         try:
             placed = context.runtime.resume(
@@ -198,6 +208,7 @@ def _attempt(
                 effort=placed.effort or agent.effort,
                 model_source=placed.model_source,
                 model_confidence=placed.model_confidence,
+                profile_decision={**agent.profile_decision, **placed.profile_decision},
                 launched_at=relaunched_at(agent, placed.launched_at or context.at),
                 idle_ticks=0,
                 state="working",
@@ -206,7 +217,7 @@ def _attempt(
         agent = replace(agent, state=AWAITING)
         store.put_agent(slug, agent)
     else:
-        spawn_counts.placed(store, slug, agent, context.runtime)
+        spawn_counts.placed(store, slug, agent, context.runtime, placed)
     live = context.runtime.live_names() if context.runtime else set()
     transfers.observe(store, slug, live)
     return Outcome(
@@ -520,6 +531,7 @@ def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any,
                         profile_decision={**agent.profile_decision, **placed.profile_decision},
                     ),
                     context.runtime,
+                    placed,
                 )
                 return ""
         return _restart_from_handoff(store, slug, agent, task, context)
@@ -555,6 +567,7 @@ def _restart_from_handoff(store: Any, slug: str, agent: Any, task: Any, context:
             idle_ticks=0,
         ),
         context.runtime,
+        placed,
     )
     return ""
 

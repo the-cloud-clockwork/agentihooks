@@ -1,0 +1,15 @@
+{
+  "id": "hive-ceiling-keeps-reservation",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-10-switch",
+  "behaviour": "A hive whose pod has a CPU reservation it has not spent keeps the places that reservation leaves while other work loads its machine: its agent ceiling is at least the agents it runs plus the reserved room the headroom admission gives, from the one function both use. The hive's cap and the memory rule of the ceiling still bind, a quiet machine keeps its larger room, and a hive with no reservation or a spent one counts as before.",
+  "seam": "scripts.hive.ceiling.ceiling on a headroom reading and scripts.hive.launch.loaded_hives on a stored one, with the reading of hive five of 27 December 2026",
+  "tests": [
+    "tests/hive/test_hive_ceiling.py::test_the_ceiling_keeps_the_room_of_the_reservation_on_a_machine_others_load",
+    "tests/hive/test_hive_ceiling.py::test_the_memory_rule_still_binds_the_room_of_the_reservation",
+    "tests/hive/test_hive_ceiling.py::test_a_spent_or_missing_reservation_leaves_the_ceiling_at_the_agents_running",
+    "tests/hive/test_hive_ceiling.py::test_the_reservation_never_lowers_the_room_of_a_quiet_machine",
+    "tests/hive/test_hive_ceiling.py::test_two_pods_of_one_hive_keep_the_reservation_of_both",
+    "tests/hive/test_hive_ceiling.py::test_placement_offers_the_places_of_the_reservation"
+  ]
+}

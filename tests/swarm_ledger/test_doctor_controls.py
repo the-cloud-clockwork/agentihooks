@@ -4,12 +4,12 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from unittest.mock import patch
 
 from scripts.swarm_ledger import api_service, new_ledger
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page
 from tests.swarm_ledger.ledger_front import Front
 from tests.swarm_ledger.ledger_page import page_source
@@ -29,7 +29,7 @@ class DoctorControls(unittest.TestCase):
         content = {"title": "Demo", "overview": "o", "phases": [{"title": "One", "description": "d"}]}
         new_ledger.create(SLUG, content)
         cls.token = legacy_page.stored_token(legacy_page.paths(SLUG, core)[0])
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        cls.httpd = JoinedServer(("127.0.0.1", 0), Front)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, args=(0.01,), daemon=True).start()
 

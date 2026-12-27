@@ -9,17 +9,18 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from scripts import mcp_daemon, serena_router_daemon
-from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
+from scripts.hive import dispatch, launch_steps, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
-from scripts.swarm_v2.runtime.process import launch_target
+from scripts.swarm_v2.runtime.process import launch_target, reopened_process
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
+    from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 RECEIPT_SECONDS = 86400
@@ -398,7 +399,13 @@ class Consumer:
             return RECORDED
         if order.execution_id:
             self._fence_launch(order)
-        outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
+        homes = tuple(reaper.scratch_homes(order.slug, agent.task))
+        outcome = self.runtime.terminate(agent, homes)
+        if outcome.ok and (left := reopened_process(agent)) is not None:
+            named = {**agent.runtime_target, **launch_target(left.pid, self.runtime.namespace(), {left.pid: left})}
+            outcome = self.runtime.terminate(replace(agent, runtime_target=named), homes)
+            if outcome.ok and reopened_process(agent) is not None:
+                return Ack(FAILED, agent.runtime_target, f"process {left.pid} of {agent.name} still runs")
         if outcome.ok:
             return Ack(DONE, agent.runtime_target)
         return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)
@@ -479,7 +486,8 @@ class Consumer:
             return Ack(FAILED, {"host_id": self.hive}, refused) if refused else self._reopen(order, held)
 
     def _reopen(self, order: CommandOrder, held: AgentRecord) -> Ack:
-        """Reopen the conversation of ``held`` in a new pane once no process carries its name, and record that pane."""
+        """Reopen the conversation of ``held`` in a new pane once no process carries its name, and record that pane and
+        the process started in it."""
         runtime: Any = self.runtime
         store: Any = self.store
         reopened = expert_lineage.resumed(store, order.slug, held)
@@ -493,9 +501,15 @@ class Consumer:
         if not outcome.ok:
             return Ack(FAILED, {"host_id": self.hive}, outcome.detail or outcome.status.value)
         placed = outcome.value
+        try:
+            live = replace(held, pane_id=placed.pane_id, runtime_target=self._resumed_target(held, placed))
+        except SwarmError:
+            ended = runtime.terminate(replace(held, pane_id=placed.pane_id, runtime_target={"host_id": self.hive}))
+            failure = "ambiguous" if ended.ok else f"ambiguous: {ended.detail or ended.status.value}"
+            return Ack(FAILED, {"host_id": self.hive}, failure)
         current: Any = self._holding(order)
         if current is None:
-            runtime.terminate(replace(held, pane_id=placed.pane_id))
+            runtime.terminate(live)
             return FOREIGN
         launched = relaunched_at(current, placed.launched_at or lease.now_ms(store))
         try:
@@ -504,6 +518,7 @@ class Consumer:
             spawn_counts.record(store, order.slug, current.harness, current.name, launched)
             moved: dict[str, Any] = {
                 "pane_id": placed.pane_id,
+                "runtime_target": live.runtime_target,
                 "launched_at": launched,
                 "idle_ticks": 0,
                 **pod_identity.own(),
@@ -511,9 +526,17 @@ class Consumer:
             relaunched = dead_resume.relaunched(current, placed, launched) if current.lane == MASTER else current
             store.put_agent(order.slug, replace(relaunched, **moved))
         except Exception:
-            runtime.terminate(replace(held, pane_id=placed.pane_id))
+            runtime.terminate(live)
             raise
         return Ack(DONE, {"host_id": self.hive})
+
+    def _resumed_target(self, held: AgentRecord, placed: "Placed") -> dict[str, Any]:
+        from scripts.swarm_v2.runtime.process import record_launch
+
+        if not held.runtime_target.get("pid"):
+            return held.runtime_target
+        pid = placed.profile_decision.get("validation", {}).get("pid")
+        return record_launch(held, pid, self.runtime.namespace(), self.runtime.table()).runtime_target
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
@@ -561,20 +584,39 @@ class Consumer:
         return current if found == judged and owner == order.name else None
 
     def reap_execution(self, order: CommandOrder, agent: AgentRecord) -> Ack:
+        from scripts.swarm_v2.runtime.process import resolve
+
         receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
         raw = self.store.redis.hget(receipt, "ack")
         ack = Ack(**json.loads(raw)) if raw is not None else None
-        if ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
+        current = agent.runtime_target
+        if (
+            agent.generation == order.generation
+            and (current.get("host_id") or agent.hive) == self.hive
+            and all(current.get(field) for field in ("process_namespace", "pid", "pid_start"))
+        ):
+            live = agent
+        elif ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
             live = replace(
                 agent, generation=order.generation, runtime_target=ack.target, pane_id=ack.execution["pane_id"]
             )
         elif order.action == "reap" and (ack is None or ack.failure in ("expired", "restarted", "retired")):
-            if not all(agent.runtime_target.get(field) for field in ("process_namespace", "pid", "pid_start")):
-                return Ack(DONE, {})
-            live = agent
+            return Ack(FAILED, {}, "no process found; nothing ended")
         else:
             return FOREIGN
+        found = resolve(live, self.runtime.namespace(), self.runtime.table())
+        if found is None:
+            return Ack(FAILED, live.runtime_target, "no process found; nothing ended")
         outcome = self.runtime.terminate(live)
+        remaining = self.runtime.table()
+        left = remaining.get(found) if isinstance(found, int) else None
+        if (
+            outcome.ok
+            and left is not None
+            and left.state != "Z"
+            and resolve(live, self.runtime.namespace(), remaining) == found
+        ):
+            return Ack(FAILED, live.runtime_target, f"process {found} still runs; nothing ended")
         return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)
 
     def begin(self, start: Start) -> None:
@@ -669,6 +711,7 @@ class Consumer:
         return order.slot
 
     def launch(self, order: Start, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
+        launch_steps.mark("read")
         config = self.store.config(order.slug)
         chosen = {**config.lanes.get(order.lane, {}), "agent": order.harness, "role": order.profile}
         config = replace(config, repo=task.get(ORIGIN) or config.repo, lanes={**config.lanes, order.lane: chosen})
@@ -692,14 +735,20 @@ class Consumer:
             "overlays": list(worn),
         }
         lease.require_epoch(self.store, order.slug, order.epoch)
+        launch_steps.mark("config")
         if task.get("workspace"):
             task["workspace"] = str(ledger_workspace.materialize(order.slug, order.task, task.get(SEEDS) or {}))
+        launch_steps.mark("workspace")
         if not serena_router_daemon.ensure():
             return Ack("failed", {}, "serena")
+        launch_steps.mark("serena")
         mcp_daemon.ensure()
+        launch_steps.mark("mcp")
         if self.store.redis.hexists(self.orders.receipt(order), "retired"):
             return Ack("failed", {}, "retired")
-        outcome = self.runtime.spawn(SpawnRequest(config, order.lane, agent.name, task))
+        launch_steps.mark("order")
+        request = SpawnRequest(config, order.lane, agent.name, task)
+        outcome, timed = launch_steps.spawn(self.runtime, request, self.hive)
         if not outcome.ok:
             return self._failed_spawn(order, agent, outcome)
         placed = outcome.value
@@ -732,7 +781,7 @@ class Consumer:
                 launch_check.HOST_OVERLAYS: launch_check.declared(order.profile, placed.overlays),
             },
             "launched_at": placed.launched_at,
-            "launch_timings": placed.launch_timings,
+            "launch_timings": {**placed.launch_timings, **timed},
             "overlays": list(placed.overlays),
             **({"remote_control": placed.remote_control} if placed.remote_control else {}),
             **pod_identity.own(),

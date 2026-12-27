@@ -225,7 +225,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "hooks/hook_manager.py",
         "scripts/brain-smoke",
         "scripts/ci_batch_runner_ceiling.py",
-        "scripts/ci_branch_coverage.py",
         "scripts/ci_budget/__main__.py",
         "scripts/ci_budget/jobs.py",
         "scripts/ci_budget/rate_limit.py",
@@ -318,6 +317,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_hive_pinned.py",
         "tests/chart_hive_rollout.py",
         "tests/chart_hub.py",
+        "tests/chart_keeper.py",
         "tests/chart_ledger_rollout.py",
         "tests/chart_nats.py",
         "tests/chart_network.py",
@@ -337,7 +337,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/coverage_baseline.py",
         "tests/coverage_ratchet.py",
         "tests/coverage_summary.py",
-        "tests/branch_record.py",
         "scripts/dep_manifest.py",
         "tests/dep_child.py",
         "tests/dep_git.py",
@@ -366,6 +365,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/shard_check.py",
         "tests/shard_summary.py",
         "tests/tick_scale/gate.py",
+        "tests/chaos/gate.py",
         "scripts/ci_select.py",
         "tests/__init__.py",
         "tests/browser_coverage.py",
@@ -769,8 +769,6 @@ def test_sonar_takes_this_runs_coverage_through_the_runtime_token_as_the_shards_
         "admission",
         "lab-authority",
         "unit",
-        "unit-selected",
-        "sonar-prepare",
     ]
     steps = sonar["steps"]
     arrivals = next(step for step in steps if step.get("name") == "Take each shard's coverage as it lands")

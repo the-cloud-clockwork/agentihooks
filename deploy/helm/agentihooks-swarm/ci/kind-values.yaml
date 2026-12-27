@@ -40,3 +40,13 @@ nats:
       periodSeconds: 1
   reloader:
     enabled: false
+streamKeeper:
+  enabled: true
+  servers:
+    - name: agentihooks-swarm-nats-0
+      monitor: http://agentihooks-swarm-nats-0.agentihooks-swarm-nats-headless:8222
+      store: /data
+  server:
+    image: mirror.gcr.io/library/nats:2.15.4-alpine
+  rescue:
+    size: 64Mi

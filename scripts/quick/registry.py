@@ -18,6 +18,7 @@ READY = "ready"
 PENDING = "handoff"
 LAUNCHING = "launching"
 BEGAN = "launching.at"
+NEXT_NAME = "next-name"
 START_LIMIT_S = 900.0
 
 
@@ -95,7 +96,7 @@ def locked(folder: Path) -> Generator[None, None, None]:
         yield
 
 
-def _change(folder: Path, name: str, allowed: Callable[[Seat], bool], **fields: str) -> Seat | None:
+def _change(folder: Path, name: str, allowed: Callable[[Seat], bool], /, **fields: str) -> Seat | None:
     with locked(folder):
         swarm = load(folder)
         found = swarm.seat(name) if swarm else None
@@ -135,6 +136,24 @@ def set_state(folder: Path, name: str, state: str) -> Seat | None:
 def move(folder: Path, name: str, pane_id: str) -> Seat | None:
     """Record the new pane of a seat whose pane was closed; None when the seat is launching or not there."""
     return _change(folder, name, lambda seat: seat.state != LAUNCHING, pane_id=pane_id)
+
+
+def ask_name(folder: Path, seat: str, name: str) -> None:
+    """Keep the session name the seat's next agent starts under; the running one is still ended by the saved name."""
+    (paths.seat_dir(folder, seat) / NEXT_NAME).write_text(name)
+
+
+def give_name(folder: Path, seat: Seat) -> Seat:
+    """The launching seat under the name asked for it, or unchanged when none was."""
+    asked = paths.seat_dir(folder, seat.seat) / NEXT_NAME
+    name = paths.read_text(asked)
+    if not name:
+        return seat
+    named = _change(folder, seat.seat, lambda found: found.state == LAUNCHING, name=name)
+    if named is None:
+        return seat
+    asked.unlink(missing_ok=True)
+    return named
 
 
 def take(folder: Path, name: str, want: str, then: str) -> Seat | None:

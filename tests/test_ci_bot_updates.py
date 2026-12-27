@@ -91,27 +91,26 @@ def test_unit_shards_adopt_dev_durations_through_the_script_before_the_tests_run
 
 def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -> None:
     jobs = _workflow("test.yml")["jobs"]
-    steps = jobs["unit-selected"]["steps"]
-    restore = next(s for s in steps if s.get("name") == "Restore latest dev durations")
-    adopt = next(s for s in jobs["split"]["steps"] if s.get("name") == "Adopt latest dev durations")
+    steps = jobs["split"]["steps"]
+    restore = next(s for s in steps if s.get("id") == "kept-times")
+    adopt = next(s for s in steps if s.get("name") == "Adopt latest dev durations")
     refresh = jobs["refresh-durations"]
     save = next(s for s in refresh["steps"] if s.get("uses") == "actions/cache/save@v4")
     stage = next(s for s in refresh["steps"] if s.get("name") == "Stage merged durations for the cache")
     assert "github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && " in refresh["if"]
     assert refresh["steps"].index(stage) == refresh["steps"].index(save) - 1
-    assert restore["uses"] == "./.github/actions/retry-cache"
-    assert steps[steps.index(restore) + 1]["name"] == "Adopt latest dev durations"
-    assert "restore-keys" not in restore["with"]
+    assert restore["uses"] == "actions/cache/restore@v4"
+    assert restore["if"] == "github.event_name == 'workflow_dispatch'"
+    assert restore["with"]["restore-keys"] == "durations-merged-"
+    assert steps.index(restore) < steps.index(adopt)
     assert restore["with"]["path"] == save["with"]["path"] == "~/dev-durations"
-    assert save["with"]["key"] == "durations-merged-${{ github.event.inputs.head || github.sha }}"
-    producer = "durations" if "durations" in jobs else "select"
-    assert restore["with"]["key"] == "${{ needs." + producer + ".outputs.key }}"
-    assert restore["if"] == f"needs.{producer}.outputs.key != ''"
-    assert restore["with"]["fail-on-cache-miss"] is True
+    assert (
+        restore["with"]["key"]
+        == save["with"]["key"]
+        == "durations-merged-${{ github.event.inputs.head || github.sha }}"
+    )
     assert jobs["split"]["needs"] == ["admission"]
-    lookup = next(s for s in jobs.get("durations", jobs["select"])["steps"] if s.get("id") == "stored")
-    assert {key: jobs.get("durations", jobs["select"])["outputs"][key] for key in ("key", "queued", "base")} == {
-        "key": "${{ steps.stored.outputs.cache-matched-key }}",
+    assert {key: jobs["select"]["outputs"][key] for key in ("queued", "base")} == {
         "queued": "${{ steps.republished.outputs.queued }}",
         "base": "${{ steps.base-run.outputs.sha }}",
     }
@@ -119,15 +118,6 @@ def test_unit_shards_restore_dev_durations_from_the_cache_the_dev_push_saves() -
         5,
         "${{ (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && 4 || 2 }}",
     )
-    assert lookup["id"] == "stored"
-    assert lookup["uses"] == "actions/cache/restore@v4"
-    assert lookup["with"] == {
-        "path": "~/dev-durations",
-        "key": "durations-merged-${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha"
-        " || github.event.before || github.event.inputs.head || github.sha }}",
-        "restore-keys": "durations-merged-",
-        "lookup-only": True,
-    }
     assert {"durations" if "durations" in jobs else "select", "split"} <= set(jobs["gate-required"]["needs"])
     assert "run" not in restore
     assert adopt["run"] in (ADOPT, PRECOLLECTED_ADOPT)

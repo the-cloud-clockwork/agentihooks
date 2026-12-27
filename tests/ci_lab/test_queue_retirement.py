@@ -67,10 +67,10 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
         assert not any(jobs.client.hexists(f"{queue.PREFIX}job:{name}", "retired") for name in names)
     elif call == "enqueue":
         added = [f"new:test:{one.key}" for one in units]
-        assert second == added[400:]
+        assert second == added[398:]
         assert jobs.pending()[len(left) :] == added
     else:
-        assert len(left) == (500 if call == "retire" else 499)
+        assert len(left) == (502 if call == "retire" else 501)
         assert set(second) == left
         assert jobs.pending() == []
     assert found(jobs, leased).state == "leased"

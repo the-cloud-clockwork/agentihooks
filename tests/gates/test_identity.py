@@ -237,7 +237,7 @@ class TestEntry:
         assert code == 1
         assert (
             err
-            == "agentihooks gate: name one gate of: build, claim-stop, expert-stop, first-read, identity, intent, one-push, placement, prompts, push-stop, quiet, recon, reruns, subagents, watch\n"
+            == "agentihooks gate: name one gate of: build, claim-stop, expert-stop, first-read, front-lease, identity, intent, one-push, placement, prompts, push-stop, quiet, recon, reruns, subagents, watch\n"
         )
 
     @pytest.mark.feature("host-log-only-gates-removed")

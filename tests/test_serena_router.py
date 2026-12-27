@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import json
+import shutil
 import subprocess
 import sys
 from collections.abc import AsyncIterator
@@ -584,6 +585,101 @@ async def test_only_a_backend_idle_for_thirty_minutes_is_released(
     assert [row["root"] for row in pool.snapshot()] == [str(repo["b"])]
     assert not past.alive
     assert inside.alive
+
+
+CACHE_LIMIT = 128 * 1024 * 1024
+RECORDS_ITS_CACHE = (
+    "import runpy, sys; from pathlib import Path; "
+    "Path('cache-at-start').write_text(str(Path('.serena/cache').exists())); "
+    "runpy.run_path(sys.argv[1], run_name='__main__')"
+)
+
+
+def _cache(folder: Path, size: int) -> Path:
+    python = folder / "python"
+    python.mkdir(parents=True, exist_ok=True)
+    for name, part in (("document_symbols.pkl", size - 1024), ("raw_document_symbols.pkl", 1024)):
+        with (python / name).open("wb") as handle:
+            handle.truncate(part)
+    return folder
+
+
+@pytest.fixture
+async def recording_pool() -> AsyncIterator[Pool]:
+    from hooks.serena_router.pool import BackendConfig, Pool
+
+    pool = Pool(BackendConfig(command=(sys.executable, "-c", RECORDS_ITS_CACHE, str(FAKE)), start_timeout=30))
+    yield pool
+    await pool.close()
+
+
+@pytest.mark.feature("serena-router-clears-oversized-cache")
+async def test_an_oversized_cache_is_gone_before_the_backend_starts(
+    recording_pool: Pool, repo: dict[str, Path], caplog: pytest.LogCaptureFixture
+) -> None:
+    root = repo["primary"]
+    cache = _cache(root / ".serena" / "cache", CACHE_LIMIT + 1)
+    config = root / ".serena" / "project.yml"
+    config.write_text("language_servers: [python]\n")
+    assert (await recording_pool.get(root)).alive
+    assert (root / "cache-at-start").read_text() == "False"
+    assert not cache.exists()
+    assert config.read_text() == "language_servers: [python]\n"
+    assert str(cache) in caplog.text
+
+
+@pytest.mark.feature("serena-router-clears-oversized-cache")
+async def test_a_cache_of_the_limit_is_kept(recording_pool: Pool, repo: dict[str, Path]) -> None:
+    root = repo["a"]
+    cache = _cache(root / ".serena" / "cache", CACHE_LIMIT)
+    await recording_pool.get(root)
+    assert (root / "cache-at-start").read_text() == "True"
+    assert sum(file.stat().st_size for file in cache.rglob("*.pkl")) == CACHE_LIMIT
+
+
+@pytest.mark.feature("serena-router-clears-oversized-cache")
+async def test_a_running_backend_keeps_its_cache_until_its_next_start(
+    recording_pool: Pool, repo: dict[str, Path]
+) -> None:
+    root = repo["primary"]
+    running = await recording_pool.get(root)
+    cache = _cache(root / ".serena" / "cache", CACHE_LIMIT + 1)
+    assert await recording_pool.get(root) is running
+    assert running.alive
+    assert cache.exists()
+    await recording_pool.release(root)
+    await recording_pool.get(root)
+    assert not cache.exists()
+
+
+@pytest.mark.feature("serena-router-clears-oversized-cache")
+@pytest.mark.parametrize("linked", [".serena", ".serena/cache"])
+async def test_a_cache_behind_a_link_is_left_alone(
+    recording_pool: Pool, repo: dict[str, Path], tmp_path: Path, linked: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    root = repo["a"]
+    outside = tmp_path / "outside"
+    cache = _cache(outside if linked.endswith("cache") else outside / "cache", CACHE_LIMIT + 1)
+    link = root / linked
+    link.parent.mkdir(exist_ok=True)
+    link.symlink_to(outside)
+    assert (await recording_pool.get(root)).alive
+    assert link.is_symlink()
+    assert len(list(cache.rglob("*.pkl"))) == 2
+    assert "Serena symbol cache" not in caplog.text
+
+
+@pytest.mark.feature("serena-router-clears-oversized-cache")
+async def test_a_cache_that_cannot_be_removed_is_logged_and_the_backend_starts(
+    recording_pool: Pool, repo: dict[str, Path], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def refuse(path: Path) -> None:
+        raise PermissionError(f"no removal of {path}")
+
+    monkeypatch.setattr(shutil, "rmtree", refuse)
+    cache = _cache(repo["a"] / ".serena" / "cache", CACHE_LIMIT + 1)
+    assert (await recording_pool.get(repo["a"])).alive
+    assert f"no removal of {cache}" in caplog.text
 
 
 async def test_app_shutdown_awaits_eviction_cleanup_before_closing_the_pool(monkeypatch):

@@ -4,11 +4,16 @@ import re
 from pathlib import Path
 from typing import Any, TypeGuard
 
-import ledger_comments
-import ledger_kinds
-
 from scripts.forge.remote import CHANGE_LINK
-from scripts.swarm_ledger import ledger_plans, ledger_rank, ports, task_dependencies
+from scripts.swarm_ledger import (
+    ledger_comments,
+    ledger_kinds,
+    ledger_plans,
+    ledger_rank,
+    ledger_swarm_lane,
+    ports,
+    task_dependencies,
+)
 from scripts.swarm_ledger.op_context import OpContext
 
 AUTHOR_RE = re.compile(r"^[A-Za-z][\w.@-]{0,63}$")
@@ -65,6 +70,7 @@ UPDATABLE = (
     "seams",
     "intended_files",
     "watchdog",
+    "swarm_lane",
     "recovery",
     "review_rounds",
     "review_readers",
@@ -82,7 +88,7 @@ HARNESSES = ("", "claude", "codex")
 DIFFICULTIES = ("S", "M", "L")
 DIFFICULTY_SOURCES = ("operator", "rule", "classifier", "default")
 DIFFICULTY_FIELDS = ("difficulty", "difficulty_source", "difficulty_confidence")
-NUMBER_FIELDS = ("difficulty_confidence", "pr_number")
+NUMBER_FIELDS = ("difficulty_confidence", "pr_number", "swarm_lane")
 MATCHED: dict[str, Any] = {
     "claimed_by": "",
     "claim_generation": 0,
@@ -209,6 +215,7 @@ def check(op: dict[str, Any]) -> None:
         check_requires_harness(op)
         check_urls(op)
         check_rank(op)
+        ledger_swarm_lane.check_fields(op)
         check_difficulty(op)
         ledger_kinds.check(op)
         ports.swarm().change_class.check(op)
@@ -244,6 +251,7 @@ def check(op: dict[str, Any]) -> None:
     check_requires_harness(fields)
     check_urls(fields)
     check_rank(fields)
+    ledger_swarm_lane.check_fields(fields)
     ledger_kinds.check(fields)
     ports.swarm().change_class.check(fields)
 
@@ -496,6 +504,7 @@ def check_task(task: dict[str, Any]) -> None:
     check_profile(task)
     check_requires_harness(task)
     check_rank(task)
+    ledger_swarm_lane.check_fields(task)
     check_difficulty(task)
     ledger_kinds.check(task)
     check_lane(task)
@@ -520,6 +529,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if refusal := (
         add_refusal(tasks, op, appended)
         or ("rank" in op and rank_refusal(op["by"]))
+        or ("swarm_lane" in op and rank_refusal(op["by"], "swarm_lane"))
         or follow_up_refusal(op)
         or unsliced_refusal(doc, op, op["by"])
         or class_refusal({}, {key: op[key] for key in CLASS_FIELDS if key in op}, op["by"], doc)
@@ -563,6 +573,7 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         "requires_harness",
         "needs",
         "covers_job",
+        "swarm_lane",
         *CLASS_FIELDS,
         *ledger_kinds.WORKFLOW_FIELDS,
     ):
@@ -593,9 +604,16 @@ def _add(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return False
     tasks.append(task)
     ctx.record(op["by"], "added", f"tasks/{task['id']}", text=task["title"])
-    if "rank" in task:
-        ctx.stamp(f"tasks/{task['id']}/rank", op["by"])
+    _stamp_added(task, op["by"], ctx)
     return True
+
+
+def _stamp_added(task: dict[str, Any], by: str, ctx: OpContext) -> None:
+    item = f"tasks/{task['id']}"
+    if "rank" in task:
+        ctx.stamp(f"{item}/rank", by)
+    if "swarm_lane" in task:
+        ledger_swarm_lane.note(item, task["swarm_lane"], by, ctx)
 
 
 def expert_refusal(by: str, cannot: str) -> str:
@@ -649,7 +667,9 @@ def unsliced_refusal(doc: dict, task: dict, by: str) -> str:
     return ""
 
 
-def rank_refusal(by, field="rank"):
+def rank_refusal(by: str, field: str = "rank") -> str:
+    if field == "swarm_lane":
+        return ledger_swarm_lane.refusal(by, "task")
     lane_of = ports.swarm().naming.lane_of
 
     lane = lane_of(by)
@@ -671,7 +691,7 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         and any(key in op["fields"] for key in ("state", "proof", "pr_url", "claimed_by"))
     ):
         return "committed outcomes require controller reconciliation"
-    for field in ("rank", "difficulty", "phase", "lane"):
+    for field in ("rank", "difficulty", "phase", "lane", "swarm_lane"):
         if field in op["fields"] and (refusal := rank_refusal(op["by"], field)):
             return refusal
     if refusal := pinned_refusal(op, meta):
@@ -876,7 +896,7 @@ def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> None:
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
     named = {{**task, **closing[task["id"]]}.get(proof.FIELD) for task in doc.get("tasks", []) if task["id"] in closing}
-    if named - {None, "", *proof.CHECKS}:
+    if any(check and check not in proof.CHECKS for check in named):
         proof.served()
 
 
@@ -893,8 +913,10 @@ def _apply_update(
     if "state" in changed:
         task["done"] = changed["state"] == "done"
     _record_timing(task, changed, op, ctx)
-    for key in changed:
+    for key in [key for key in changed if key != "swarm_lane"]:
         ctx.stamp(f"{op['item']}/{key}", op["by"])
+    if "swarm_lane" in changed:
+        ledger_swarm_lane.note(op["item"], changed["swarm_lane"], op["by"], ctx)
     ctx.dirty = ctx.dirty or bool(changed)
 
 

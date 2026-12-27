@@ -13,8 +13,10 @@ from functools import partial
 from threading import Event, Lock, Thread
 from typing import Any
 from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 from scripts.swarm import tick_report, timing
+from scripts.swarm.tenure import Tenure, into
 from scripts.tick import pool, registry
 from scripts.tick.adapters.inbox import notify_pass_budget
 from scripts.tick.deadline import Deadline
@@ -50,10 +52,10 @@ HELD = "held"
 SKIPPED = "skipped"
 CUT = "cut"
 CUT_EVENT = "swarm_tick_step_cut"
-END_GRACE_S = 1.0
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
+_RUNS: "WeakKeyDictionary[Thread, _Run]" = WeakKeyDictionary()
 _RUNNING_LOCK = Lock()
 
 
@@ -78,8 +80,8 @@ class StepRecord:
 
     @property
     def outcome(self) -> str:
-        """Return skipped when its interval had not elapsed, failed when the step raised, held when its earlier run was
-        alive, cut when its lane ended while it ran inside its budget, late when it ran past its budget or was left
+        """Return skipped when its interval had not elapsed, failed when the step raised, held when its earlier run
+        had not ended, cut when its lane ended while it ran inside its budget, late when it ran past its budget or was left
         running at it, else ok."""
         if self.rested:
             return SKIPPED
@@ -107,7 +109,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     """Run one step under a copied context and its own deadline, waiting at most its budget for it to end.
 
     A step still running at its budget is recorded late and left running in its daemon thread; its result is dropped.
-    While that earlier run is alive, a new run of the same step for the same swarm is held: no thread starts and the
+    Until that earlier run ends, a new run of the same step for the same swarm is held: no thread starts and the
     record reads held. Another swarm's run of that step is never held by it. The budget is read once, in the pass's
     context, and the deadline, the join and the worker's timed step record use that value.
     """
@@ -119,8 +121,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     caller = copy_context()
     key = (timing.SWARM.get(), step.name)
     with _RUNNING_LOCK:
-        earlier = _RUNNING.get(key)
-        if earlier is not None and earlier.is_alive():
+        if _working(_RUNNING.get(key)):
             return StepRecord(step.name, 0.0, step.budget_s, held=True)
         tools = None if ctx.tools is None else ctx.tools.for_effects(step.effects)
         run = _Run()
@@ -130,11 +131,11 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
             daemon=True,
         )
         _RUNNING[key] = worker
+        _RUNS[worker] = run
         worker.start()
-    worker.join(budget_s)
+    run.finished.wait(budget_s)
     if run.give_up():
         return _left(step, outcome, clock() - started)
-    worker.join(END_GRACE_S)
     if not outcome:
         _lost_writes(step, CUT_EVENT)
         return StepRecord(step.name, clock() - started, step.budget_s, cut=True)
@@ -151,23 +152,39 @@ def run_step(step: Step, ctx: Context) -> StepRecord:
 
 @dataclass
 class _Run:
-    """One step run's end, decided once under a lock: it ended inside its budget, or was given up at it."""
+    """One step run's end, decided once under a lock: it ended inside its budget, or was given up at it. ``tenure`` holds
+    what the run may still do after that."""
 
     lock: Lock = field(default_factory=Lock)
+    finished: Event = field(default_factory=Event)
     ended: bool = False
     given_up: bool = False
+    tenure: Tenure = field(default_factory=Tenure)
 
     def end(self) -> bool:
         """Mark the run ended and return whether it had already been given up at its budget."""
         with self.lock:
             self.ended = True
+            self.finished.set()
             return self.given_up
 
     def give_up(self) -> bool:
-        """Give the run up at its budget unless it already ended, and return whether it was given up."""
+        """Give the run up at its budget unless it already ended, and return whether it was given up. A run given up
+        lets go of its host locks."""
         with self.lock:
             self.given_up = not self.ended
-            return self.given_up
+        if self.given_up:
+            self.tenure.give_up()
+        return self.given_up
+
+
+def _working(worker: Thread | None) -> bool:
+    """Return whether the run of ``worker`` still works: its thread is alive and not merely writing the timing of a run
+    that ended."""
+    if worker is None or not worker.is_alive():
+        return False
+    run = _RUNS.get(worker)
+    return run is None or not run.ended
 
 
 @dataclass
@@ -230,15 +247,21 @@ def _finished(step: Step, outcome: list[Result | BaseException], wall_s: float) 
 def _record(
     outcome: list[Result | BaseException], caller: ContextCopy, step: Step, ctx: Context, run: _Run, budget_s: float
 ) -> None:
-    """Run ``step`` in the caller's copied context, recorded under its registered name with ``budget_s``, the budget
-    the pass joins it on, and append its result or the error it raised; the run reads abandoned when ``run`` was
-    given up at its budget before it ended."""
+    def work(ctx: Context) -> Result:
+        try:
+            with into(run.tenure):
+                result = step.run(ctx)
+        except BaseException as exc:
+            outcome.append(exc)
+            raise
+        outcome.append(result)
+        return result
+
     try:
-        outcome.append(
-            caller.run(timing.within, budget_s, step.run, ctx, lane=step.lane, name=step.name, on_end=run.end)
-        )
+        caller.run(timing.within, budget_s, work, ctx, lane=step.lane, name=step.name, on_end=run.end)
     except BaseException as exc:
-        outcome.append(exc)
+        if not outcome:
+            outcome.append(exc)
     finally:
         run.end()
 

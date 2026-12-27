@@ -171,11 +171,14 @@ def _blocked(record: dict[str, Any]) -> set[str]:
 
 
 def _outcomes(
-    record: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str], root: Path
+    record: dict[str, Any],
+    changed: list[tuple[str, str | None, str | None]],
+    reading: dep_names.Reading,
+    root: Path,
 ) -> tuple[set[str], set[str]]:
     hit, cause = dep_manifest.invalidated(record["manifest"], changed)
     if cause is None:
-        hit |= dep_names.readers(record["manifest"], changed, tree)
+        hit |= dep_names.readers(record["manifest"], changed, reading.tree, reading)
         hit |= dep_manifest.relisted(record["manifest"], root, "HEAD")
     known = _nodes(record["manifest"]["tests"])
     valid = known - _nodes(hit)
@@ -199,7 +202,7 @@ def _evaluate(
         else:
             summary = {key: record[key] for key in ("run", "attempt", "commit", "head")}
             if TREE not in cache:
-                cache[TREE] = dep_names.sources(Path(root), "HEAD")
+                cache[TREE] = dep_names.Reading(dep_names.sources(Path(root), "HEAD"))
             usable.append((summary, *_outcomes(record, changed, cache[TREE], Path(root))))
     if missing:
         raise Barrier(f"commit {missing[0]} could not be fetched", unfetched.union(*(v for _, _, v in usable)))
@@ -223,8 +226,19 @@ def _settled(actions: str, args: argparse.Namespace) -> tuple[list[dict[str, Any
 
 
 def considered(args: argparse.Namespace) -> tuple[list[tuple[dict[str, Any], set[str], set[str]]], set[str]]:
+    cache: dict[str, Any] = {}
+    try:
+        return _considered(args, cache)
+    finally:
+        if TREE in cache:
+            cache[TREE].close()
+
+
+def _considered(
+    args: argparse.Namespace, cache: dict[str, Any]
+) -> tuple[list[tuple[dict[str, Any], set[str], set[str]]], set[str]]:
     actions = f"repos/{args.repository}/actions"
-    found, cache = cast("list[tuple[dict[str, Any], set[str], set[str]]]", []), cast("dict[str, Any]", {})
+    found = cast("list[tuple[dict[str, Any], set[str], set[str]]]", [])
     with ThreadPoolExecutor() as pool:
         runs, requests = _settled(actions, args)
         done = takewhile(lambda run: run["status"] == "completed", runs)

@@ -16,7 +16,6 @@ from scripts.ci_mutation import scope
 from scripts.feature_checks import docs_page_selects
 from scripts.feature_map import entry_path
 from scripts.swarm import fresh_proof
-from tests.shard_budget import step_seconds
 from tests.test_docs_sanity import PUBLIC
 
 pytestmark = pytest.mark.unit
@@ -702,6 +701,13 @@ def test_a_tree_without_the_catalogue_page_test_never_selects_it(repo: Path) -> 
     assert decide(repo, ["scripts/tick/steps/report.py"]) == ("selected", [["tests/tick/test_report.py"]])
 
 
+@pytest.mark.feature("fresh-checks-own-files")
+def test_a_changed_registration_of_a_fresh_session_check_selects_the_test_of_all_checks(repo: Path) -> None:
+    every, own = "tests/swarm/test_fresh_proof.py", "scripts/feature_checks/registered/lane_cap.py"
+    write(repo, {every: "from scripts.swarm import fresh_proof\n", own: "check = bool\n"})
+    assert decide(repo, [own]) == ("selected", [[every]])
+
+
 @pytest.mark.feature("ci-select-tick-catalogue-page-edit")
 def test_a_hand_edited_catalogue_page_selects_its_page_test(repo: Path) -> None:
     source = Path(__file__).with_name("test_docs_tick.py").read_text()
@@ -818,11 +824,6 @@ def selected_leg_replay_ratio(path: Path) -> float:
     )
     assert ratio == 291 / 385.4, "selected leg replay ratio changed; recalibrate its recorded worst ratio"
     return ratio
-
-
-@pytest.mark.feature("ci-selected-leg-budget")
-def test_a_selected_leg_budget_fits_its_test_step() -> None:
-    assert ci_select.LEG_SECONDS * selected_leg_replay_ratio(REPLAY_PATH) <= step_seconds("unit-selected")
 
 
 @pytest.mark.feature("ci-selected-leg-budget")
@@ -1433,11 +1434,6 @@ def test_the_workflow_caps_a_selection_at_the_unit_shard_count(repo):
     )
 
 
-def test_a_selected_leg_has_the_time_of_a_full_suite_shard():
-    assert step_seconds("unit-selected") >= step_seconds("unit")
-    assert jobs()["unit-selected"]["timeout-minutes"] >= jobs()["unit"]["timeout-minutes"]
-
-
 def test_the_workflow_hands_every_leg_its_files(
     repo: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1459,14 +1455,8 @@ def test_the_workflow_hands_every_leg_its_files(
         'tee "$RUNNER_TEMP/selection/selection.txt"'
         in next(s for s in jobs()["select"]["steps"] if s.get("id") == "select")["run"]
     )
-    read = next(s for s in jobs()["unit-selected"]["steps"] if s.get("name") == "Read this leg's test paths")
     expected = dict(line.split("=", 1) for line in printed.splitlines() if line.startswith("files_"))
     assert len(expected) == 9
-    for leg in range(1, 10):
-        environment = tmp_path / f"env-{leg}"
-        given = {"PATH": os.environ["PATH"], "RUNNER_TEMP": str(tmp_path), "LEG": str(leg)}
-        subprocess.run(["bash", "-e", "-c", read["run"]], check=True, env=given | {"GITHUB_ENV": str(environment)})
-        assert environment.read_text() == f"FILES={expected[f'files_{leg}']}\n"
 
 
 def test_a_recorded_read_selects_the_tests_that_read_the_changed_file_as_data(repo):

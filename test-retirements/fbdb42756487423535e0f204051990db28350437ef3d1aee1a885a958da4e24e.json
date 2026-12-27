@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_selected_bundle.py::test_selected_legs_publish_every_record_in_one_cancel_safe_upload": {
+    "reader": "Standards reader",
+    "reason": "The old ledger equivalence workflow, the selected tests job, the Sonar preparation job and the steps that only fed them are gone, since no event started them; this case held one of them, and the live jobs keep their own cases."
+  }
+}

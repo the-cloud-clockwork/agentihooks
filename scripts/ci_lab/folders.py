@@ -10,6 +10,7 @@ from scripts.ci_lab.objects import ROOT
 __all__ = ["FOLDERS", "main", "matched"]
 
 NAMES = (
+    "cut-times",
     "flakes",
     "grades",
     "heads",
@@ -20,6 +21,7 @@ NAMES = (
     "stats",
     "stats-records",
     "test",
+    "times",
     "uploads",
 )
 FOLDERS = tuple(f"{ROOT}{name}/" for name in NAMES)

@@ -13,7 +13,7 @@ __all__ = ["BEHIND", "CLASS", "FRESH_MS", "KEY", "TABLE", "TIMEOUT_S", "behind",
 KEY = "lab-capacity"
 CLASS = "pull_request"
 FRESH_MS = 600_000
-BEHIND = "the lab is {minutes} minutes behind on pull request grading"
+BEHIND = "the lab is {minutes} minutes behind on hotfix, merge group or dev grading"
 TIMEOUT_S = 3
 DEV = "dev"
 PUBLISHED_MS = 300_000
@@ -71,12 +71,14 @@ def status(store: Any, slug: str) -> dict[str, Any] | None:
 
 
 def behind(reading: dict[str, Any] | None, now_ms: int) -> int:
-    """Whole minutes a lab reading taken within the fresh window predicts pull request grading waits; zero for an
-    older, failed or missing reading and for one that predicts none."""
+    """Whole minutes a fresh lab reading predicts hotfix, merge group or dev grading waits."""
     if not reading or now_ms - reading.get("at", 0) > FRESH_MS:
         return 0
-    wait_s = reading["capacity"]["classes"].get(CLASS, {}).get("predicted_wait_s")
-    return 0 if wait_s is None else max(int(wait_s) // 60, 0)
+    waits = (
+        reading["capacity"]["classes"].get(kind, {}).get("predicted_wait_s")
+        for kind in ("hotfix", "queue", "promotion")
+    )
+    return max((max(int(wait_s) // 60, 0) for wait_s in waits if wait_s is not None), default=0)
 
 
 def _opened(request: Request, timeout: float) -> Any:

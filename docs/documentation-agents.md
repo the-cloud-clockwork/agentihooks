@@ -216,7 +216,7 @@ task on the ledger.
 
 A source task's documentation task carries only the diff of the commits or the
 pull request recorded on that task. A commit counts when the
-task's `pr_url`, or the evidence of a code, ci or ops task, holds nothing but
+task's `pr_url`, or the evidence of a code, ci, ops or tune task, holds nothing but
 full GitHub commit links. A commit named inside a sentence, or in the evidence
 of a task of another kind, does not. The checkout's history after the session started plays
 no part, so merges that reached `dev` from other tasks, or a primary checkout

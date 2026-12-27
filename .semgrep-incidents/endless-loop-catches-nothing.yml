@@ -1,0 +1,120 @@
+rules:
+  - id: endless-loop-catches-nothing
+    languages: [python]
+    severity: ERROR
+    message: >-
+      One error ends this endless loop for good. On its own thread or task the service around it goes on without it and
+      nothing starts it again, as the hub renewal, the hive headroom, the inbox channel and the Serena router loops
+      ended. Catch Exception for each round inside the loop, log it with its traceback, wait and go on. A loop meant to
+      end its process with its error runs in the calling thread, in a function named run, main or supervise.
+    paths:
+      include:
+        - /hooks/**
+        - /scripts/**
+        - endless-loop-catches-nothing.py
+    patterns:
+      - pattern-either:
+          - pattern: |
+              while True:
+                  ...
+          - pattern: |
+              while 1:
+                  ...
+          - pattern: |
+              while not $STOP.is_set():
+                  ...
+          - pattern: |
+              while not $STOP.wait(...):
+                  ...
+          - pattern: |
+              for $ROUND in itertools.count(...):
+                  ...
+          - pattern: |
+              for $ROUND in count(...):
+                  ...
+          - pattern: |
+              for $ROUND in itertools.count(...) if $FREE else $ROUNDS:
+                  ...
+          - patterns:
+              - pattern-either:
+                  - pattern: |
+                      while $FLAG:
+                          ...
+                  - pattern: |
+                      while not $FLAG:
+                          ...
+              - metavariable-regex:
+                  metavariable: $FLAG
+                  regex: ^(?:\w+\.)*_*(?:running|alive|serving|closed|closing|stop|stopped|stopping|shutdown|shutting_down)$
+      - pattern-not: |
+          while $WAITING:
+              pass
+      # An unconditional loop that leaves by itself: a return or a yield of its own function.
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:return|yield)\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The same with a break of its own; one that only leaves a loop inside it is none.
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while (?:True|1):|for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class|for|while)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class|for|while)\b)(?:\1 [^\n]*)?\n)*?\1 +break\b[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The loop holds a handler that takes more than a cancellation or an end of the process and does not only raise.
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)(?:while |for \w+ in (?:itertools\.)?count\()[^\n]*\n(?:(\1 +)(?:async )?(?:def|class)\b[^\n]*+\n(?:\2 [^\n]*+\n|\n)*+|(?!\1 +(?:async )?(?:def|class)\b)(?:\1 [^\n]*)?\n)*?\1 +(?:except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b[^\n]*+(?!\n +raise\b)|with (?:contextlib\.)?suppress\((?!asyncio\.CancelledError\)))[^\n]*(?:\n(?:\1 [^\n]*)?)*
+      # The function catches and reports the error around the loop.
+      - pattern-not-inside:
+          patterns:
+            - pattern-regex: >-
+                ^( *)try:\n(?:(?:\1 [^\n]*)?\n)*(?:\1except[^\n]*\n(?:(?:\1 [^\n]*)?\n)*)*?\1except(?! \(?(?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit)(?:, (?:(?:asyncio\.)?CancelledError|KeyboardInterrupt|SystemExit))*\)?(?: as \w+)?:)\b
+      # A loop of the file calls this function inside a handler and so starts it again.
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    def $LOOP(...):
+                        ...
+                - pattern: |
+                    async def $LOOP(...):
+                        ...
+            - pattern-inside: |
+                def $LOOP(...):
+                    ...
+                ...
+                while True:
+                    ...
+                    try:
+                        ...
+                        $LOOP(...)
+                        ...
+                    except Exception as $CAUGHT:
+                        ...
+                    ...
+      # A loop meant to end its process; the same name started on its own thread is none.
+      - pattern-not-inside:
+          patterns:
+            - pattern-either:
+                - pattern: |
+                    def $NAME(...):
+                        ...
+                - pattern: |
+                    async def $NAME(...):
+                        ...
+            - metavariable-regex:
+                metavariable: $NAME
+                regex: ^(run|main|supervise)$
+            - pattern-not-inside: |
+                def $NAME(...):
+                    ...
+                ...
+                threading.Thread(..., target=$NAME, ...)
+            - pattern-not-inside: |
+                class $OWNER(...):
+                    ...
+                    def $STARTER(...):
+                        ...
+                        threading.Thread(..., target=self.$NAME, ...)
+                        ...
+                    ...

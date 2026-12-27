@@ -2,11 +2,12 @@
   "id": "mutation-self-plant-on-the-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-gate-required-plant",
-  "behaviour": "The mutation gate's self plant runs on a dispatched gate run when the mutation gate or an input it reads changed since the base of the run. A failed plant is only reported on the first day, until 26 December 2026 22:00 UTC, and fails the lint-actions job from then on.",
+  "behaviour": "The mutation gate's self plant runs on a dispatched gate run when the mutation gate or an input it reads changed since the base of the run. A failed plant or a shell error fails the lint-actions job; a clean pair passes. There is no report-only deadline.",
   "seam": "the three self plant steps of the lint-actions job in .github/workflows/test.yml",
   "tests": [
-    "tests/test_ci_self_plant_detector.py::test_a_failed_plant_is_only_reported_on_the_first_day",
-    "tests/test_ci_self_plant_detector.py::test_a_failed_plant_fails_the_job_after_the_first_day",
-    "tests/test_ci_self_plant_detector.py::test_a_clean_plant_passes_without_a_warning"
+    "tests/test_ci_self_plant_detector.py::test_self_plant_has_no_report_only_deadline",
+    "tests/test_ci_self_plant_detector.py::test_a_failed_plant_fails_the_job",
+    "tests/test_ci_self_plant_detector.py::test_a_clean_plant_passes_without_a_warning",
+    "tests/test_ci_self_plant_detector.py::test_a_self_plant_step_error_fails_the_job"
   ]
 }

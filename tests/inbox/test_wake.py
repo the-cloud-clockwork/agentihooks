@@ -722,7 +722,7 @@ def test_master_seat_mail_waits_for_the_next_master(inbox):
     assert events(inbox, item.id) == ["escalated_operator"] and len(ledger.alerts) == 1
 
 
-def test_master_seat_mail_on_a_stopped_swarm_escalates_as_before(inbox):
+def test_master_seat_mail_of_a_departed_reader_waits_also_on_a_stopped_swarm(inbox: InboxStore) -> None:
     from scripts.swarm.store import RedisStore, SwarmConfig
 
     store = RedisStore(inbox.redis)
@@ -732,7 +732,8 @@ def test_master_seat_mail_on_a_stopped_swarm_escalates_as_before(inbox):
     item = inbox.send("sw-eng-4", "master@sw", "check the plan")
     ledger = FakeLedger()
     run(inbox, FakeHerdr({}), ledger, sent_at(item) + W, SEATED[:2])
-    assert events(inbox, item.id) == ["escalated_operator"] and len(ledger.alerts) == 1
+    assert events(inbox, item.id) == [] and ledger.alerts == []
+    assert inbox.get(item.id).state == "pending"
 
 
 def test_seat_mail_to_a_live_occupant_escalates_after_one_window(inbox):
@@ -792,13 +793,14 @@ def test_mail_on_a_never_seated_lane_of_a_stopped_swarm_waits_out_its_first_wind
     assert events(inbox, item.id) == []
 
 
-@pytest.mark.parametrize(("seat", "held"), [("eng-1@sw", True), ("eng-2@sw", False)])
-def test_a_running_swarm_holds_only_seats_inside_the_lane_cap(inbox, seat, held):
+@pytest.mark.parametrize("seat", ["eng-1@sw", "eng-2@sw"])
+def test_a_departed_readers_seat_mail_waits_also_above_the_lane_cap(inbox: InboxStore, seat: str) -> None:
     swarm_config(inbox)
     inbox.seats.occupy(seat, "sw-eng-gone", at=1)
     item = inbox.send("sw-eng-4", seat, "rebase please")
     run(inbox, FakeHerdr({}), FakeLedger(), sent_at(item) + W, [SEATED[2]])
-    assert events(inbox, item.id) == ([] if held else ["escalated_master"])
+    assert events(inbox, item.id) == []
+    assert inbox.get(item.id).state == "pending"
 
 
 def test_a_handover_before_the_prompt_leaves_the_old_pane_alone(inbox):

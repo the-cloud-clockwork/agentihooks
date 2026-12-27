@@ -1,0 +1,14 @@
+{
+  "id": "install-record-reader-writes-nothing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-record-lock-and-page",
+  "behaviour": "A command that only reads the install record never writes it. It reads a record in the flat shape from before Codex right, in memory, and leaves the file as it is, so an install beside it keeps its entry. The next command that holds the install lock and saves writes the record in the new shape.",
+  "seam": "scripts.install.main with a reading command, and scripts.install.query_active_profile beside scripts.install.install_project, on one old state.json",
+  "tests": [
+    "tests/test_targets.py::TestStateShapeMigration::test_a_load_reads_the_old_shape_right_and_leaves_the_file_alone",
+    "tests/profiles/test_command_record_lock.py::test_a_command_that_only_reads_leaves_an_old_record_alone",
+    "tests/profiles/test_command_record_lock.py::test_a_reader_of_an_old_record_beside_an_install_loses_no_entry",
+    "tests/profiles/test_command_record_lock.py::test_an_install_writes_an_old_record_in_the_new_shape",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_a_reader_writes_the_record"
+  ]
+}

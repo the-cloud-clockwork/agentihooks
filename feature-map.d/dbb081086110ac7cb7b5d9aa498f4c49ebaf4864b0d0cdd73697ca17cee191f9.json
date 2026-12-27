@@ -1,0 +1,15 @@
+{
+  "id": "ledger-claim-write-held-events",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-claim-work-slow",
+  "behaviour": "A hub claim takes the ledger's event log from the copy its process holds and reads only the events written since, so the time it holds the ledger lock does not grow with the log; it reads the whole log when it holds no copy, when the copy is newer than the stored ledger or when the writes since are not all on record, and it stores what the whole ledger write stores.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.apply_task_update on a stored ledger",
+  "tests": [
+    "tests/swarm_ledger/test_claim_held_events.py::test_a_claim_behind_another_process_stores_what_the_whole_write_stores",
+    "tests/swarm_ledger/test_claim_held_events.py::test_a_claim_fetches_no_more_rows_for_a_longer_event_log",
+    "tests/swarm_ledger/test_claim_held_events.py::test_a_claim_leaves_the_held_copy_as_it_was_read",
+    "tests/swarm_ledger/test_claim_held_events.py::test_a_claim_reads_the_whole_log_after_it_was_replaced",
+    "tests/swarm_ledger/test_claim_held_events.py::test_a_claim_reads_the_whole_log_when_the_held_copy_was_never_stored",
+    "tests/swarm/test_claim_write_rows_check.py::test_the_check_fails_once_a_claim_reads_the_whole_event_log"
+  ]
+}

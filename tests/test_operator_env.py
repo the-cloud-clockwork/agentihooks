@@ -127,6 +127,12 @@ def test_accounts_are_empty_when_the_shell_exits_before_listing(tmp_path):
     assert operator_env.accounts({"HOME": str(tmp_path), "PATH": os.environ["PATH"]}) == {}
 
 
+def test_only_the_asked_names_come_from_the_login_shell(tmp_path: Path) -> None:
+    (tmp_path / ".profile").write_text("export ASKED=value\nexport ASKED_NOT=other\nexport EMPTY=\n")
+    environ = {"HOME": str(tmp_path), "PATH": os.environ["PATH"]}
+    assert operator_env.exported(environ, ["ASKED", "EMPTY", "UNSET"]) == {"ASKED": "value"}
+
+
 def test_the_files_see_home_path_and_agentihooks_home_and_nothing_else(tmp_path, monkeypatch):
     state = tmp_path / "state"
     tools = tmp_path / "tools"

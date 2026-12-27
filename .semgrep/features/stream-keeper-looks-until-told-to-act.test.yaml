@@ -1,0 +1,18 @@
+acting:
+  # ruleid: stream-keeper-looks-until-told-to-act
+  streamKeeper:
+    enabled: false
+    acts: true
+    servers: []
+running:
+  # ruleid: stream-keeper-looks-until-told-to-act
+  streamKeeper:
+    enabled: true
+    acts: false
+shipped:
+  # ok: stream-keeper-looks-until-told-to-act
+  streamKeeper:
+    enabled: false
+    acts: false
+    server:
+      enabled: true

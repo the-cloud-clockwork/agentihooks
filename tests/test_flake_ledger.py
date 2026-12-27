@@ -512,7 +512,7 @@ def test_unit_shards_retry_on_the_command_line_and_upload_the_ledger() -> None:
 
 
 @pytest.mark.feature("test-timeout-reported-by-name")
-@pytest.mark.parametrize("job", ["unit", "unit-selected"])
+@pytest.mark.parametrize("job", ["unit"])
 def test_every_absorbed_flake_raises_a_warning_on_the_run(tmp_path: Path, job: str) -> None:
     steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"][job]["steps"]
     record = next(step for step in steps if step.get("name") == "Record flaky tests")

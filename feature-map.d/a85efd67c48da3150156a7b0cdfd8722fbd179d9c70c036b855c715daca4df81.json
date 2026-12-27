@@ -1,0 +1,11 @@
+{
+  "id": "coverage-proof-isolates-nested-pytest",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-round-names-lost-line",
+  "behaviour": "A coverage proof consumes and removes its coverage and shard options before pytest runs so nested test runners inherit no such options.",
+  "seam": "tests.coverage_loss and the optional coverage proof head measurement",
+  "semgrep_rule": "coverage-proof-isolates-nested-pytest",
+  "tests": [
+    "tests/ci/test_coverage_loss.py::test_coverage_options_do_not_reach_a_nested_proof_runner"
+  ]
+}

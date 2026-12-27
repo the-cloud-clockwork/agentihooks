@@ -182,6 +182,36 @@ def test_a_launch_is_reported_to_the_hub_with_its_harness_profile_and_account(hu
     ]
 
 
+@pytest.mark.feature("hive-launch-step-timing")
+def test_the_total_of_a_launch_travels_in_the_one_launch_report(hub: SimpleNamespace) -> None:
+    placed = SimpleNamespace(
+        harness="codex",
+        account="work",
+        profile="engineer",
+        model="m",
+        effort="e",
+        launch_timings={"claim_to_launch_ms": 935},
+    )
+
+    lanes.LaneTasks(hub.bus, "hive-a", Mock()).launched(offer(), placed)
+
+    [(op, _, request)] = hub.hub.seen
+    assert (op, request["launch"]["launch_timings"]) == ("launched", {"claim_to_launch_ms": 935})
+
+
+@pytest.mark.feature("hive-launch-step-timing")
+def test_the_admission_of_a_lane_offer_names_its_steps_and_asks_the_hub_once(hub: SimpleNamespace) -> None:
+    from scripts.hive import launch_steps
+    from scripts.swarm.store import SwarmConfig
+
+    steps = launch_steps.Steps()
+    with launch_steps.on(steps):
+        lanes.LaneTasks(hub.bus, "hive-a", Mock(return_value=SwarmConfig("rig", "/repo", 1, 1))).request(offer())
+
+    assert list(steps.marks) == ["admit", "config", "workspace", "serena", "mcp"]
+    assert [op for op, *_ in hub.hub.seen] == ["admit"]
+
+
 @pytest.mark.parametrize(
     ("excluded", "taken"),
     [

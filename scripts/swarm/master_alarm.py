@@ -6,7 +6,7 @@ import json
 from scripts.doctor.priming import TEMPLATE
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import InboxStore
-from scripts.swarm.store import MASTER
+from scripts.swarm.store import MASTER, RedisStore
 
 KEY = "master-alarm"
 SENDER = "swarm"
@@ -37,19 +37,18 @@ def failed(store, slug, text, at) -> None:
     _save(store, slug, {**read(store, slug), "error": text, "at": at})
 
 
-def clear(store, slug) -> list[str]:
-    state = drop(store, slug)
+def clear(store: RedisStore, slug: str) -> list[str]:
+    state = read(store, slug)
     told = [*state.get("told", []), *([seat_address(state["doctor"], MASTER)] if state.get("doctor") else [])]
     inbox = InboxStore(store.redis)
     for address in told:
         inbox.send(SENDER, address, BACK.format(slug=slug), fyi=True)
+    drop(store, slug)
     return [f"told {address} the master is back" for address in told]
 
 
-def drop(store, slug) -> dict:
-    state = read(store, slug)
+def drop(store: RedisStore, slug: str) -> None:
     store.redis.delete(store.key(slug, KEY))
-    return state
 
 
 def run(slug, store, runtime, promoted) -> list[str]:

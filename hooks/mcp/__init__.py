@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import gc
 import importlib
 import os
@@ -29,6 +30,7 @@ RETIRED_TRANSPORT = "stdio"
 _DEFAULT_HOST = "localhost"
 _DEFAULT_PORT = 8642
 ASK_VARIABLE = "AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION"
+_M_ARENA_MAX = -8
 
 
 def _stateless() -> bool:
@@ -134,12 +136,19 @@ def _ready(transport: str) -> FastMCP[Any]:
     return mcp
 
 
+def _share_arenas() -> None:
+    """Let all threads allocate from two arenas: glibc gives each thread its own, which keeps what a call freed."""
+    if sys.platform == "linux" and (mallopt := getattr(ctypes.CDLL(None), "mallopt", None)):
+        mallopt(_M_ARENA_MAX, 2)
+
+
 def serve() -> None:
     """Serve every session of this machine until the process is stopped.
 
     The identity of the shell that started the process names one session, so the process drops it. What the start loads
     lives as long as the process, so garbage collection waits until then and never walks it again.
     """
+    _share_arenas()
     _current.remember()
     set_env_fallback_allowed(False)
     for name in (*CALLER_VARIABLES, *SESSION_VARIABLES, LEDGER_TOKEN):

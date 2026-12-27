@@ -4,7 +4,7 @@ import asyncio
 import base64
 import hashlib
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -13,6 +13,7 @@ import nats
 import pytest
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext, api
+from nats.js.errors import NotFoundError
 
 from hooks.memory import archive
 from scripts.events import nats_batch, nats_replicas
@@ -555,6 +556,87 @@ def test_a_part_of_a_copy_ends_when_its_data_is_large_enough(
     assert backup_jetstream.drill(store, set_id, backup_jetstream.Server(target))["status"] == backup.VERIFIED
 
 
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("given", [0, 2])
+def test_a_reader_that_ends_early_fails_the_copy_with_both_counts(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch, given: int
+) -> None:
+    read = nats_batch._numbered  # pyright: ignore[reportPrivateUsage]
+    calls = 0
+
+    async def ending(*args: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        return await read(*args) if calls <= given else None
+
+    async def nothing_left(*_: object, **__: object) -> None:
+        raise NotFoundError
+
+    monkeypatch.setattr(nats_batch, "_numbered", ending)
+    monkeypatch.setattr(JetStreamContext, "get_msg", nothing_left)
+    with pytest.raises(backup.Refused, match=f"^{EVENTS}: the copy holds {given} messages and the stream 4$"):
+        backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+
+
+async def _grown(js: JetStreamContext) -> None:
+    for index in (8, 9):
+        await js.publish(f"drill.event.{index}", b"written after the read")
+
+
+async def _ended(js: JetStreamContext) -> None:
+    for sequence in (2, 5):
+        await js.delete_msg(EVENTS, sequence)
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize(("change", "held", "ended"), [(_grown, 4, 0), (_ended, 2, 2)], ids=["grown", "ended"])
+def test_what_changes_after_the_read_is_counted_apart_and_fails_no_copy(
+    source: str,
+    store: archive.ObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+    change: Callable[[JetStreamContext], Awaitable[None]],
+    held: int,
+    ended: int,
+) -> None:
+    ask = JetStreamContext.stream_info
+    calls = 0
+    told: list[str] = []
+
+    async def changing(js: JetStreamContext, name: str) -> api.StreamInfo:
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            await change(js)
+        return await ask(js, name)
+
+    monkeypatch.setattr(JetStreamContext, "stream_info", changing)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS], told.append)
+    assert _manifest(store, set_id)["streams"][EVENTS]["messages"] == 4
+    assert told[-1] == f"counted {EVENTS}: 4 messages stored, the stream holds {held} of them and {ended} ended since"
+    assert calls == 2
+
+
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_stream_that_still_counts_a_message_that_went_is_asked_once_more(
+    source: str, store: archive.ObjectStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ask = JetStreamContext.stream_info
+    answers: list[api.StreamInfo] = []
+
+    async def lagging(js: JetStreamContext, name: str) -> api.StreamInfo:
+        before_the_read, right_after_it = not answers, len(answers) == 1
+        answer = answers[0] if right_after_it else await ask(js, name)
+        answers.append(answer)
+        if before_the_read:
+            await js.delete_msg(EVENTS, 4)
+        return answer
+
+    monkeypatch.setattr(JetStreamContext, "stream_info", lagging)
+    set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS])
+    assert _manifest(store, set_id)["streams"][EVENTS]["messages"] == 3
+    assert len(answers) == 3
+
+
 async def _repeated(url: str) -> None:
     client = await nats.connect(url)
     js = client.jetstream()
@@ -619,7 +701,8 @@ def test_each_step_is_told_with_its_stream_before_it_starts(
 ) -> None:
     told: list[str] = []
     set_id = backup_jetstream.capture(backup_jetstream.Server(source), store, NOW, [EVENTS], told.append)
-    assert told == [f"reading {EVENTS}", f"storing 4 messages of {EVENTS}"]
+    counted = f"counted {EVENTS}: 4 messages stored, the stream holds 4 of them and 0 ended since"
+    assert told == [f"reading {EVENTS}", f"storing 4 messages of {EVENTS}", counted]
     told.clear()
     backup_jetstream.drill(store, set_id, backup_jetstream.Server(target), tell=told.append)
     assert told == [f"restoring {EVENTS}", f"comparing {EVENTS}"]

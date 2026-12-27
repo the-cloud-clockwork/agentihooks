@@ -263,3 +263,18 @@ def test_the_list_dev_keeps_names_the_same_tests_as_the_list_a_gate_makes(tmp_pa
     assert kept is not None
     assert len(kept) == 4
     assert sorted(kept) == sorted(collected_tests(tmp_path))
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_the_planner_of_a_dev_gate_takes_the_record_the_dev_push_kept() -> None:
+    steps = _workflow()["jobs"]["collect"]["steps"]
+    [restore] = [step for step in steps if step.get("with", {}).get("restore-keys") == "dep-records-"]
+    [plan] = [step for step in steps if step.get("name") == "Plan the tests whose inputs did not change"]
+    assert steps.index(restore) < steps.index(plan)
+    assert restore["uses"].startswith("actions/cache/restore@")
+    assert restore["with"]["path"] == "~/dep-records"
+    assert restore["continue-on-error"] is True
+    assert 'export DEP_RECORDS="$HOME/dep-records"' in plan["run"]
+    events = ("merge_group", "workflow_dispatch", "pull_request")
+    assert [event for event in events if enabled(restore["if"], event, {})] == ["workflow_dispatch"]
+    assert not enabled(restore["if"], "workflow_dispatch", {}, ref="refs/heads/feature")

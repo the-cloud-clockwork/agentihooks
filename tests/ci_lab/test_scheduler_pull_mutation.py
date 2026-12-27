@@ -9,10 +9,12 @@ import pytest
 
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.manifests import FetchPending, FetchUnanswered
+from scripts.ci_lab.queue import GATE
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.worktrees import Mirror
 from scripts.ci_mutation import scope
 from scripts.dep_manifest import _git
+from scripts.storage.errors import StoreSilent
 from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, plan, pull_plan, scrape, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -213,18 +215,155 @@ def _admitted(lab: Callable[..., Run], hotfix: bool = False) -> tuple[Run, list[
     run.push(HEAD_M, lane="gh-readonly-queue/dev/pr-3", event="merge_group", action="checks_requested")
     run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
     run.tick(2000)
-    order = [(HEAD_A, linted), (HEAD_B, later), (HEAD_A, stats), (HEAD_A, mutant), (HEAD_M, grouped)]
+    order = [(HEAD_A, linted), (HEAD_B, later), (HEAD_M, grouped), (HEAD_A, stats), (HEAD_A, mutant)]
     return run, [scheduler.job_id(head, item) for head, item in order]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
 @pytest.mark.parametrize("hotfix", [False, True])
-def test_a_pull_request_grade_queues_its_mutation_units_after_every_pull_request_unit_and_before_merge_groups(
+def test_a_pull_request_grade_queues_its_mutation_units_behind_every_unit_of_a_merge_group_or_a_dev_push(
     lab: Callable[..., Run], hotfix: bool
 ) -> None:
     run, order = _admitted(lab, hotfix)
     assert run.engine.queue.pending() == order
-    assert [grant.job for grant in run.lease(slots=4)] == order[:4]
+    pushed = run.engine.queue.enqueue([unit(6), unit(7, "mutant")], "dev", {}, rank=Priority.PROMOTION)
+    order[3:3] = pushed
+    assert run.engine.queue.pending() == order
+    linted, later, grouped = order[:3]
+    leased = [linted, grouped, *pushed, later] if hotfix else [grouped, *pushed, linted, later]
+    assert [job for job, _ in run.engine.queue.waiting()] == [*leased, *order[5:]]
+    assert [grant.job for grant in run.lease(slots=4)] == leased[:4]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_the_first_pass_that_ends_moves_the_waiting_mutation_units_behind_dev(
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run, asked = lab({}), list[int]()
+
+    def defer(wanted: Mapping[str, int]) -> list[str]:
+        asked.append(len(asked))
+        if len(asked) == 1:
+            raise StoreSilent("nats did not answer")
+        return ["old:mutant:m"]
+
+    monkeypatch.setattr(run.engine.queue, "defer", defer)
+    with pytest.raises(StoreSilent):
+        run.tick(1000)
+    assert run.tick(2000)[0] == "moved 1 waiting mutation units of pull requests behind dev"
+    run.tick(3000)
+    assert asked == [0, 1]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_waiting_mutation_unit_a_dev_push_needs_too_moves_into_the_class_of_dev(lab: Callable[..., Run]) -> None:
+    shared, own, linted = unit(1, "mutant"), unit(2, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,), "lint": (linted,)}), HEAD_B: plan({"mutation": (own,)})})
+    run.push(HEAD_A, lane="dev")
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    jobs = run.engine.queue
+    waited = [scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)]
+    assert jobs.retire(waited) == sorted(waited)
+    for head, item in ((HEAD_A, shared), (HEAD_B, own)):
+        jobs.enqueue([item], head, {}, rank=Priority.PULL_REQUEST)
+    assert [job.rank for name in waited if (job := jobs.job(name))] == [Priority.PULL_REQUEST] * 2
+
+    run.engine._deferred = False  # pyright: ignore[reportPrivateUsage]
+    assert "moved 2 waiting mutation units of pull requests behind dev" in run.tick(2000)
+
+    assert [job.rank for name in waited if (job := jobs.job(name))] == [Priority.PROMOTION, Priority.BACKFILL]
+    assert jobs.pending()[-1] == waited[1]
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_leased_mutation_unit_a_dev_push_needs_too_comes_back_in_the_class_of_dev_when_its_worker_is_lost(
+    lab: Callable[..., Run],
+) -> None:
+    shared, own, waiting = unit(1, "mutant"), unit(2, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,)}), HEAD_B: plan({"mutation": (own,)})})
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    jobs = run.engine.queue
+    both, alone = scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)
+    assert {grant.job for grant in run.lease(slots=2, ttl_ms=100)} == {both, alone}
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+    jobs.enqueue([waiting], HEAD_M, {}, rank=Priority.PROMOTION)
+    assert jobs.pending() == [scheduler.job_id(HEAD_M, waiting)]
+
+    assert {f"reaped {both} pending", f"reaped {alone} pending"} <= set(run.tick(1100))
+
+    order = [both, scheduler.job_id(HEAD_M, waiting), alone]
+    assert jobs.pending() == order
+    assert [job.rank for name in (both, alone) if (job := jobs.job(name))] == [Priority.PROMOTION, Priority.BACKFILL]
+    assert [grant.job for grant in run.lease(slots=3)] == order
+    assert run.lease(slots=3) == []
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_crashed_mutation_unit_a_dev_push_needs_too_runs_again_in_the_class_of_dev(lab: Callable[..., Run]) -> None:
+    shared, waiting = unit(1, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,)})})
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.tick(1000)
+    [grant] = run.lease()
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+    jobs = run.engine.queue
+    audit, dev = unit(2), scheduler.job_id(HEAD_M, waiting)
+    jobs.enqueue([waiting], HEAD_M, {}, rank=Priority.PROMOTION)
+    jobs.enqueue([audit], HEAD_B, {}, rank=Priority.BACKFILL)
+
+    run.finish(grant, "crash")
+    run.tick(1100)
+
+    assert jobs.pending() == [dev, grant.job, scheduler.job_id(HEAD_B, audit)]
+    again = jobs.job(grant.job)
+    assert again is not None and (again.rank, again.attempts) == (Priority.PROMOTION, 1)
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+@pytest.mark.parametrize("dev_first", [True, False])
+@pytest.mark.parametrize("crashed", [True, False])
+def test_a_unit_a_dev_push_and_a_pull_request_need_comes_back_in_the_class_that_leases_first(
+    lab: Callable[..., Run], dev_first: bool, crashed: bool
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    pushes: list[dict[str, str]] = [
+        {"lane": "dev"},
+        {"lane": "pr-1", "event": "pull_request", "action": "synchronize"},
+    ]
+    first, second = pushes if dev_first else pushes[::-1]
+    run.push(HEAD_A, **first)
+    run.tick(1000)
+    [grant] = run.lease(ttl_ms=100)
+    run.push(HEAD_A, **second)
+    run.tick(1050)
+
+    if crashed:
+        run.finish(grant, "crash")
+    run.tick(1100)
+
+    again = run.engine.queue.job(grant.job)
+    assert again is not None and (again.state, again.rank, again.attempts) == ("pending", Priority.PROMOTION, 1)
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_a_lost_unit_of_a_release_gate_keeps_its_lead_when_a_dev_push_needs_it_too(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run.push(HEAD_A, lane="gate", event="gate")
+    run.tick(1000)
+    [grant] = run.lease(ttl_ms=100)
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+
+    run.tick(1100)
+
+    again = run.engine.queue.job(grant.job)
+    assert again is not None and (again.state, again.rank, again.lag) == ("pending", Priority.PULL_REQUEST, -GATE)
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")

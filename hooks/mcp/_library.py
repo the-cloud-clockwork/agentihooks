@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
 from hooks.context import profile_chain
-from hooks.mcp._session import caller_value
+from hooks.mcp._session import TARGET, caller_value
 from scripts.profiles import doctrine
 from scripts.profiles.sidecar import DoctrineError
 
@@ -29,6 +29,7 @@ HOMES_KEPT = 16
 SKILL = "skill/"
 SKILL_FILE = "SKILL.md"
 PACKAGES = "node_modules"
+OWN_HOME: dict[str, str] = dict(zip(("claude", "codex", "copilot"), doctrine.HOMES, strict=True))
 UNREADABLE = (LookupError, OSError, TypeError, ValueError)
 Stamp = frozenset[tuple[str, int, int]]
 
@@ -246,8 +247,13 @@ LIBRARY = Library()
 
 
 def caller_root() -> Path | None:
-    """The profile home the caller names, None when it names none that keeps doctrine."""
-    return doctrine.session_home({name: caller_value(name) for name in doctrine.HOMES})
+    """The profile home the caller names, None when it names none that keeps doctrine.
+
+    A session inherits the home variable of a harness it was started from, so a caller that names its own harness is
+    answered from that harness's variable only.
+    """
+    own = OWN_HOME.get(caller_value(TARGET))
+    return doctrine.session_home({name: caller_value(name) for name in ([own] if own else doctrine.HOMES)})
 
 
 async def caller_home() -> Home | None:

@@ -4,7 +4,7 @@ An offer's id carries the task's claim generation, so the bus drops a repeat onl
 """
 
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import cached_property
 from typing import Any
@@ -18,7 +18,9 @@ from scripts.swarm import (
     claim_hold,
     claim_order,
     freeze,
+    lane_settings,
     offer_quota,
+    swarm_lanes,
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.probe import ROOT
@@ -44,6 +46,8 @@ class Snapshot:
     fix: str
     claimed: Callable[[str], bool]
     admits: Callable[[dict], bool]
+    weights: Sequence[int] = lane_settings.DEFAULT_WEIGHTS
+    held: tuple[str, ...] = ()
 
     @cached_property
     def classes(self) -> Classes:
@@ -54,6 +58,21 @@ class Snapshot:
     def admitted(self) -> frozenset[str] | None:
         """The focus queue of the snapshot's document, worked out once for every claimable check over it."""
         return admitted_queue(self.doc, self.graph, self.rows, self.classes)
+
+    @cached_property
+    def split(self) -> swarm_lanes.Split:
+        """The shares of the swarm lanes, ``held`` naming the task of each live worker agent."""
+        back = {task_id for task_id, task in self.rows.items() if self.classes.band(task)[0] == FOLLOWUP}
+        return swarm_lanes.split(self.doc, self.held, self.weights, self.fix, back)
+
+    @cached_property
+    def line(self) -> list[dict[str, Any]]:
+        """The claimable tasks in the order the hub offers them, worked out once for the offers and their places."""
+        return _line(self)
+
+    @cached_property
+    def places(self) -> dict[str, int]:
+        return {task["id"]: place for place, task in enumerate(self.line)}
 
 
 def _classes(doc: dict[str, Any]) -> Classes:
@@ -112,7 +131,8 @@ class Source:
         config = self._store.config(slug)
         doc = self.state(slug)
         rows = {task["id"]: task for task in doc["tasks"]}
-        owned = {agent.task for agent in self._store.agents(slug) if agent.state != "finished"}
+        agents = self._store.agents(slug)
+        owned = {agent.task for agent in agents if agent.state != "finished"}
         fix = freeze.fix_phase(config)
         return Snapshot(
             slug,
@@ -122,6 +142,8 @@ class Source:
             fix,
             lambda task_id: task_id in owned or self._store.claimant(slug, task_id) is not None,
             lambda task: config.state == "running",
+            config.lane_weights,
+            swarm_lanes.held_tasks(agents),
         )
 
 
@@ -236,9 +258,15 @@ def anywhere(event: Envelope) -> bool:
 
 
 def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
-    """Each claimable task's offer: focused and urgent tasks first, then the tasks under an operator order, oldest
-    order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by ledger
-    rank band and focused tasks by focus record order."""
+    """Each claimable task's offer, in the order of the snapshot's line."""
+    return [offer(task, view, now_ms) for task in view.line]
+
+
+def _line(view: Snapshot) -> list[dict[str, Any]]:
+    """The claimable tasks in one swarm lane: focused and urgent tasks first, then the tasks under an operator order,
+    oldest order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by
+    ledger rank band and focused tasks by focus record order. Over several swarm lanes each keeps that order, urgent
+    tasks go first, and each next task comes from the lane furthest under its share of the live worker agents."""
     from scripts.swarm import focus_budget
 
     rows: Any = view.rows
@@ -250,7 +278,7 @@ def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
         and claimable(task, task["lane"], view)
     ]
     focus, unfocused, band = view.classes
-    return [offer(task, view, now_ms) for _, task in focus_budget.ordered(ready, focus, band, unfocused)]
+    return view.split.deal(task for _, task in focus_budget.ordered(ready, focus, band, unfocused))
 
 
 def publish(
@@ -323,24 +351,22 @@ def behind(kept: list[Envelope], fresh: list[Envelope], view: Snapshot, now_ms: 
     """The ids of one lane's waiting offers that sit ahead of an offer the hub would offer before them, waiting or
     about to be offered. A better offer placed before the one ahead of it was handed back by a hive that cannot take
     it, which puts it last again every few seconds, so only an offer at least one dedupe window old moves behind it.
-    An offer is graded by the key it is offered by, short of the focus record order: first whether no focus covers it,
-    then one urgent or focused by its ledger rank, one under an operator order by its order time then its rank, one of
-    the rest by its rank, and a follow up no operator lifts behind all of them by its rank. So a focused offer raised
-    to urgent passes the focused offers of a lower rank queued before it, and offers apart only by focus record order
-    never move behind each other."""
-    classes = view.classes
+    An offer is graded by its place in the snapshot's line, so a focused offer raised to urgent passes the focused
+    offers of a lower rank queued before it, and an offer passes those of a swarm lane further over its share. Offers
+    of one swarm lane and one class, apart only by focus record or ledger order, never move behind each other."""
+    classes, lanes, last = view.classes, view.split.lanes, len(view.places)
 
-    def grade(event: Envelope) -> tuple[bool, tuple[int, ...]]:
+    def grade(event: Envelope) -> tuple[int, tuple[int | None, bool, tuple[int, ...]]]:
         unfocused, found, _ = classes.key(view.rows[event.key])
-        return unfocused, found
+        return view.places.get(event.key, last), (lanes.get(event.key), unfocused, found)
 
-    after = [(grade(event), event.time) for event in fresh]
+    after = [(*grade(event), event.time) for event in fresh]
     moving: set[str] = set()
     for event in reversed(kept):
-        own, old = grade(event), not _young(event, now_ms)
-        if any(own > better and (old or event.time <= placed) for better, placed in after):
+        (own, group), old = grade(event), not _young(event, now_ms)
+        if any(own > better and group != other and (old or event.time <= placed) for better, other, placed in after):
             moving.add(event.id)
-        after.append((own, event.time))
+        after.append((own, group, event.time))
     return moving
 
 

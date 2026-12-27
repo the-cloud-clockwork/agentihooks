@@ -7,6 +7,7 @@ import math
 import sys
 import time
 import uuid
+import zlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -16,9 +17,12 @@ from scripts.ci_lab import audit, contract, lab_records, scheduler, verdict_bus
 from scripts.ci_lab.audit_runtime import Execution, Lab
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.intake import GradeRequest
+from scripts.ci_lab.measured_times import CutTimes, copied
+from scripts.ci_lab.objects import Objects
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.units import Priority, Unit
 from scripts.ci_lab.worker_image import WorkerImage
+from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S
 from scripts.github_app import GitHubAppAuth
 from scripts.swarm.ledger_client import LedgerClient
 
@@ -39,6 +43,19 @@ class Runtime:
     lab: Lab
 
 
+def _times(objects: Objects, path: str) -> CutTimes:
+    """Return the test times a grade names as the ones it was cut with; without them nothing can say whether it holds
+    its complete suite."""
+    if not path:
+        raise ValueError("audit source is not auditable: it names no test times it was cut with")
+    if not objects.exists(path):
+        raise ValueError(f"audit source is not auditable: its test times {path} are gone")
+    try:
+        return copied(objects, path)
+    except (EOFError, OSError, ValueError, zlib.error) as error:
+        raise ValueError(f"audit source is not auditable: its test times {path} cannot be read") from error
+
+
 def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     client = lab_records.opened(environ)
     objects = scheduler.storage(environ)
@@ -48,6 +65,7 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
     source = scheduler.parse_grade(raw)
     if source.repo != options.repo or source.head != options.head:
         raise ValueError("audit source repository or head differs")
+    times = _times(objects, source.times)
     store = verdict_bus.opened(environ, client, objects)
 
     def auth(repo: str) -> GitHubAppAuth:
@@ -65,6 +83,8 @@ def build(options: Options, environ: Mapping[str, str]) -> Runtime:
         store.get,
         auth=auth,
     )
+    expander.measured = lambda slug: times
+    expander.mirror(source.repo).fetch(source.head, timeout=START_FETCH_TIMEOUT_S)
     request = GradeRequest(source.repo, source.head, source.base, Priority.PROMOTION, "ci-lab-audit", True)
     plan = expander.expand(request)
     tests = {(unit.kind, unit.key): unit for group in plan.gates.values() for unit in group if unit.kind == "test"}

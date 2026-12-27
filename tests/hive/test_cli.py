@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from scripts.hive import auth, cli, registry, server
+from tests.joined_server import joined
 
 PUBLIC = "redis://hive.example:6380/2"
 
@@ -34,7 +35,7 @@ def _serve(httpd):
 @pytest.fixture
 def hive(admin, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 0.5)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     port = _serve(httpd)
     yield port
     httpd.shutdown()
@@ -132,7 +133,7 @@ def cert(tmp_path):
 
 def stalled_tls_client(admin, cert, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 0.5)
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     port = _serve(httpd)
     try:
         with socket.create_connection(("localhost", port), timeout=5) as stalled:
@@ -153,7 +154,7 @@ def test_a_stalled_tls_client_is_dropped_after_the_request_timeout(admin, cert, 
 
 
 def test_an_https_refresh_completes_the_tls_handshake(admin, cert, tmp_path, monkeypatch, capsys):
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     port = _serve(httpd)
     trusting = ssl.create_default_context(cafile=cert[0])
     real = urllib.request.urlopen
@@ -173,7 +174,7 @@ def test_an_https_refresh_completes_the_tls_handshake(admin, cert, tmp_path, mon
 
 
 def _refresh_over_tls(admin, cert, tmp_path, monkeypatch):
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     port = _serve(httpd)
     for name in ("LEDGER_CA_PEM", "LEDGER_CA_FILE"):
         monkeypatch.setenv(name, "")
@@ -260,7 +261,7 @@ def test_every_answer_carries_its_length(hive, request_line, body, expected):
 
 @pytest.fixture
 def tls_hive(admin, cert):
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     port = _serve(httpd)
     yield port
     httpd.shutdown()
@@ -319,7 +320,7 @@ def _half_hello(conn):
 
 @pytest.mark.parametrize("drop", [socket.socket.close, _half_hello])
 def test_a_connection_dropped_before_or_during_the_tls_handshake_logs_nothing(admin, cert, monkeypatch, capsys, drop):
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     errors = []
     monkeypatch.setattr(
         httpd, "handle_error", lambda *args: errors.append(sys.exc_info()[1]) or type(httpd).handle_error(httpd, *args)
@@ -342,7 +343,7 @@ def test_an_unexpected_handler_error_is_still_logged(admin, monkeypatch, capsys,
         raise error("refresh broke")
 
     monkeypatch.setattr(auth, "refresh", broken)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     client = socket.create_connection(("127.0.0.1", httpd.server_address[1]), timeout=5)
     address = client.getsockname()
     try:
@@ -495,7 +496,7 @@ def test_a_handler_error_is_still_logged_when_the_client_resets_before_the_tls_c
         raise RuntimeError("refresh broke")
 
     monkeypatch.setattr(auth, "refresh", broken)
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     trusting = ssl.create_default_context(cafile=cert[0])
 
     def client():

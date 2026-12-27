@@ -1,0 +1,11 @@
+{
+  "id": "read-stream-publishes-nothing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-2pods-10-switch",
+  "behaviour": "A caller that only reads a store of the message server, as the drill's capture of the work records does, finds the name of the stream in use without the probe message a new stream gets, so reading publishes nothing. A caller that writes still waits until the server passes a write on to a stream made within the last ten seconds.",
+  "seam": "scripts.events.nats_names.read_stream and existing_stream on a stream information answer of a stream made this moment",
+  "tests": [
+    "tests/events/test_nats_names.py::test_a_reader_of_a_new_stream_publishes_nothing_and_a_writer_still_asks",
+    "tests/events/test_nats_names.py::test_a_reader_gets_the_name_in_use_or_the_new_one"
+  ]
+}

@@ -138,7 +138,6 @@ ANSWER = "42"
 HANDS_OFF = "Run exactly this one command, change nothing else, then stop: {command}"
 GOING, HANDOFF = "keep going", "handoff now"
 UNSENT = "I am still writing"
-LOOK_S = 30
 DOCUMENT = """# Handoff v2
 ## Intent
 Prove that the seat passes on.
@@ -693,7 +692,7 @@ class Play:
             if time.time() > cleared + operator_grace.GRACE_S + LATE_S:
                 raise Red(f"the master still sits {LATE_S} s after nothing holds it")
             time.sleep(1)
-        if (quiet := time.time() - cleared) < operator_grace.GRACE_S - LOOK_S:
+        if (quiet := time.time() - cleared) < operator_grace.GRACE_S:
             raise Red(f"the master left {quiet:.0f} s after his unsent text went away")
         self.came("left after five quiet minutes", "successor seated")
         wait("a successor in the seat", SUCCESSOR_S, self.master.successor, every=5)

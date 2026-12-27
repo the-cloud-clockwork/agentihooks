@@ -3,7 +3,7 @@ import hashlib
 import json
 from collections.abc import Generator
 from contextlib import contextmanager
-from typing import Any, cast
+from typing import Any
 
 from nats.js.errors import APIError, NotFoundError
 
@@ -234,14 +234,12 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
     for swarm in names:
         result["buckets"][swarm] = {}
         for name in SCOPED_STATE_BUCKETS:
-            stream = await cast(Any, nats_names).existing_stream(
+            stream = await nats_names.read_stream(
                 js, stream_name(swarm, f"STATE_{name}"), legacy_stream_name(swarm, f"STATE_{name}")
             )
             result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
         for family in ("EVENTS", "DEAD"):
-            stream = await cast(Any, nats_names).existing_stream(
-                js, stream_name(swarm, family), legacy_stream_name(swarm, family)
-            )
+            stream = await nats_names.read_stream(js, stream_name(swarm, family), legacy_stream_name(swarm, family))
             found = (
                 await messages(js, infos[stream])
                 if family == "DEAD"

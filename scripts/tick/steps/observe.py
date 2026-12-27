@@ -33,6 +33,7 @@ master_start: Any = import_module("scripts.swarm.master_start")
 readiness: Any = import_module("scripts.swarm.readiness")
 reaper: Any = import_module("scripts.swarm.reaper")
 retire_watch: Any = import_module("scripts.swarm.retire_watch")
+stand_in: Any = import_module("scripts.swarm_v2.stand_in")
 
 RAISED = "raised"
 PASS_SETUP = "pass setup"
@@ -110,6 +111,10 @@ def step_master_move_fail_over(slug: str, config: SwarmConfig, store: Any, runti
 
 def step_recover_master(slug: str, config: SwarmConfig, store: Any, runtime: Any, now_ms: int) -> list[str]:
     return tick.skip_refused(tick._recover_master, slug, config, store, runtime, now_ms)
+
+
+def step_front_door_give_back(slug: str, config: SwarmConfig, store: Any, runtime: Any, now_ms: int) -> list[str]:
+    return tick.skip_refused(stand_in.give_back, slug, config, store, runtime, now_ms)
 
 
 def step_ledger_state(slug: str, store: Any, ledger: Any, box: dict[str, Any]) -> list[str]:
@@ -455,5 +460,19 @@ registry.register(
         lane=Lane("slow"),
         effects=frozenset({"coordination"}),
         feature="quota-pace-samples",
+    )
+)
+
+registry.register(
+    CallStep(
+        "front door give back",
+        "observe",
+        partial(_run, step_front_door_give_back),
+        needs=CONFIGURED | {"recover master"},
+        reads=CONFIG,
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="front-door-give-back",
     )
 )

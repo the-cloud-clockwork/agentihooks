@@ -1,0 +1,34 @@
+{
+  "id": "stand-in-takeover",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-takeover",
+  "behaviour": "When the home hive of the front door is silent past the master move grace and the store's front door lease has run out, the failover opens the stand in record for the lowest live master on another hive. It writes no fence, no recovery handoff and no pending move, launches nobody and keeps the records of the front door and its slave past the hour after which the tick drops an agent of a silent hive, so a session that was only cut off goes on. It waits while the operator talks to a front door whose hooks report and while a numbered master is still starting. The acting master gets the open mail of both home seats and one item that names its duties. When the hive of the acting master goes silent past the grace too, the record passes to the next live master with its mail; with none left it closes, the mail goes back, the front door is fenced and the failover of before runs. With no other live master, or for a front door lost away from its home hive, that failover runs at once. A drain or a stop of the whole home hive orders the front door nowhere while a candidate exists, a stop still writes its recovery handoff, and master scaling never retires the acting seat. A pass cut after any write is finished by the next. With no record open and no silent hive nothing changes.",
+  "seam": "scripts.swarm_v2.takeover.settle, scripts.swarm.master_move.fail_over, scripts.swarm.master_move.drain_orders, scripts.hive.remove.settle, scripts.swarm_v2.stand_in.take_mail, scripts.swarm_v2.stand_in.keeps_record, scripts.swarm_v2.master_scale.run",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.stand_in_takeover"
+  ],
+  "tests": [
+    "tests/swarm/test_stand_in_round.py::test_the_full_round_has_one_acting_seat_at_every_step_and_launches_nobody",
+    "tests/swarm/test_stand_in_round.py::test_the_progress_email_changes_hands_with_the_duties",
+    "tests/swarm/test_stand_in_round.py::test_a_lease_the_store_still_holds_delays_the_takeover",
+    "tests/swarm/test_stand_in_round.py::test_no_takeover_while_the_operator_talks_to_a_front_door_whose_hooks_report",
+    "tests/swarm/test_stand_in_round.py::test_with_no_other_master_the_front_door_is_replaced_as_before",
+    "tests/swarm/test_stand_in_round.py::test_a_master_two_that_is_starting_is_waited_for",
+    "tests/swarm/test_stand_in_round.py::test_a_front_door_lost_away_from_its_home_hive_is_replaced_as_before",
+    "tests/swarm/test_stand_in_round.py::test_the_duties_pass_on_when_the_hive_of_the_stand_in_goes_too",
+    "tests/swarm/test_stand_in_round.py::test_mail_sent_to_the_former_stand_in_while_the_duties_pass_on_follows_them",
+    "tests/swarm/test_stand_in_round.py::test_with_both_hives_gone_the_record_closes_and_the_front_door_is_replaced",
+    "tests/swarm/test_stand_in_round.py::test_a_front_door_whose_record_was_dropped_is_fenced_before_the_record_closes",
+    "tests/swarm/test_stand_in_round.py::test_a_home_hive_that_beats_again_keeps_its_front_door_when_the_stand_in_is_lost",
+    "tests/swarm/test_stand_in_round.py::test_a_takeover_cut_after_any_write_is_finished_by_the_next_pass",
+    "tests/swarm/test_stand_in_round.py::test_a_close_cut_after_any_write_is_finished_by_the_next_pass",
+    "tests/swarm/test_stand_in_round.py::test_a_stand_in_that_recycles_on_a_live_hive_keeps_the_duties",
+    "tests/swarm/test_stand_in_round.py::test_a_stopped_return_tells_the_acting_master_nothing_again",
+    "tests/swarm/test_stand_in_round.py::test_a_draining_home_hive_orders_the_front_door_nowhere_while_master_two_can_take_over",
+    "tests/swarm/test_stand_in_round.py::test_a_stop_of_the_home_hive_leaves_the_front_door_with_a_recovery_handoff_and_no_order",
+    "tests/swarm/test_stand_in_round.py::test_a_smaller_swarm_never_retires_the_acting_seat",
+    "tests/swarm/test_stand_in_round.py::test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over"
+  ]
+}

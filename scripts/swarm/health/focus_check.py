@@ -8,12 +8,13 @@ seat.
 
 import sys
 import urllib.error
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
 from typing import IO, Any
 
-from scripts.swarm import claim_hold, freeze
+from scripts.swarm import claim_hold, freeze, lane_lines
 from scripts.swarm.store import SLAVE, SwarmError
+from scripts.swarm_ledger import ledger_swarm_lane
 from scripts.swarm_ledger.repository import hierarchy
 
 CLAIMABLE = "claimable"
@@ -36,6 +37,7 @@ class View:
     covered: dict[str, list[dict[str, Any]]]
     fix: str
     slug: str = ""
+    lanes: Mapping[str, int] = field(default_factory=dict[str, int])
 
 
 def view(doc: dict[str, Any], fix: str, slug: str = "") -> View:
@@ -46,7 +48,8 @@ def view(doc: dict[str, Any], fix: str, slug: str = "") -> View:
     for task in doc["tasks"]:
         for node in freeze.ancestry(task, graph):
             covered.setdefault(node, []).append(task)
-    return View(doc, graph, {task["id"]: task for task in doc["tasks"]}, covered, fix, slug)
+    rows = {task["id"]: task for task in doc["tasks"]}
+    return View(doc, graph, rows, covered, fix, slug, lane_lines.beyond_first(doc))
 
 
 def verdict(task: dict[str, Any], seen: View) -> str:
@@ -93,6 +96,7 @@ def target(name: str, seen: View) -> dict[str, Any]:
             "lane": task.get("lane") or "",
             "state": task.get("state") or "open",
             "verdict": verdict(task, seen),
+            **({ledger_swarm_lane.FIELD: seen.lanes[task["id"]]} if task["id"] in seen.lanes else {}),
         }
         for task in tasks
         if task.get("state") != "done"

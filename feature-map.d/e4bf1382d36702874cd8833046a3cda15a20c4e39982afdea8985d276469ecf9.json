@@ -1,0 +1,14 @@
+{
+  "id": "hub-reader-binds-swarms-at-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-first-wake-sooner",
+  "behaviour": "A reader over all swarms binds every swarm it has not tried before side by side, eight at a time, with one limit shared by the bus calls for it, before the time of its round starts, so a new hub reads every swarm in the first rounds after it takes a lease. A swarm that can not be bound drops no event of the others and is bound again at its turn. A swarm started later is bound by the next round, each swarm is bound once, and a hub without the lease of a singleton reactor binds none for it.",
+  "seam": "scripts.events.scope.MergedConsumer.fetch, read by scripts.hub.runner.HubRunner.run_once",
+  "tests": [
+    "tests/events/test_scope.py::test_a_new_reader_binds_its_swarms_side_by_side_and_reads_each_in_its_first_round",
+    "tests/events/test_scope.py::test_a_swarm_that_can_not_be_bound_drops_no_event_of_the_others_and_is_bound_later",
+    "tests/events/test_scope.py::test_a_swarm_started_later_is_bound_and_read_by_the_next_round",
+    "tests/events/test_scope.py::test_the_calls_that_bind_a_swarm_share_one_limit",
+    "tests/hub/test_runner.py::test_a_hub_without_the_lease_binds_no_reader_of_a_swarm"
+  ]
+}
