@@ -530,10 +530,7 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_e
 
 
 @pytest.mark.feature("master-graphql-protection-refused")
-def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(
-    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(master_coding, "WHITESPACE_ESCAPE", master_coding.re.compile(r"\\+[nrt]"))
+def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(judged: Callable[[str], None]) -> None:
     commands = [f"gh api graphql -f query='{BACKSLASH * length}'" for length in (10_000, 40_000)]
     judged(commands[0])
 
