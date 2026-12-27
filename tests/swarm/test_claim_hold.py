@@ -1,3 +1,5 @@
+from typing import Any
+
 import pytest
 
 from scripts.swarm import lab_capacity
@@ -5,8 +7,7 @@ from scripts.swarm import lab_capacity
 LAB_NOW = 1_800_000_000_000
 
 
-def lab(wait_s, at=None, name="pull_request"):
-    """A stored lab block whose pull request class predicts ``wait_s`` seconds, read at ``at`` or now."""
+def lab(wait_s: float | None, at: int | None = None, name: str = "promotion") -> dict[str, Any]:
     import time
 
     entry = {"pending": 4, "running": 2, "predicted_wait_s": wait_s}
@@ -22,7 +23,8 @@ def test_a_stale_failed_missing_or_unpredicted_lab_reading_reads_no_minutes_behi
     assert lab_capacity.behind(None, LAB_NOW) == 0
     assert lab_capacity.behind({"url": "http://lab", "error": "refused", "error_at": LAB_NOW}, LAB_NOW) == 0
     assert lab_capacity.behind(lab(None, LAB_NOW), LAB_NOW) == 0
-    assert lab_capacity.behind(lab(35 * 60, LAB_NOW, "queue"), LAB_NOW) == 0
+    assert lab_capacity.behind(lab(35 * 60, LAB_NOW, "pull_request"), LAB_NOW) == 0
+    assert lab_capacity.behind(lab(35 * 60, LAB_NOW, "backfill"), LAB_NOW) == 0
     unread = {"capacity": lab(35 * 60)["capacity"]}
     assert lab_capacity.behind(unread, lab_capacity.FRESH_MS + 1) == 0
     assert [lab_capacity.behind(lab(wait, LAB_NOW), LAB_NOW) for wait in (None, -1.0, 0.0, 59.9, 1199.0)] == [
