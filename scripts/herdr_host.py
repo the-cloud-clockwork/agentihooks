@@ -63,7 +63,7 @@ def server_socket(environ: dict[str, str]) -> str:
     return environ.get("HERDR_SOCKET_PATH") or str(Path.home() / ".config" / "herdr" / "herdr.sock")
 
 
-KEPT_KIND = "LC_"
+KEPT_PREFIX = "LC_"
 KEPT_BASE = "HOME USER LOGNAME PATH SHELL LANG LANGUAGE TZ TERM COLORTERM TMPDIR"
 KEPT_DESKTOP = (
     "XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_STATE_HOME XDG_DATA_HOME XDG_CACHE_HOME XDG_DATA_DIRS XDG_CONFIG_DIRS "
@@ -86,15 +86,15 @@ KEPT_HIVE = (
     "MCP_CONNECTOR_FACTORY_PROXY_API_KEY MCP_SONAR_PROXY_API_KEY MCP_OAUTH_VIRTUAL_KEY"
 )
 KEPT = frozenset(f"{KEPT_BASE} {KEPT_DESKTOP} {KEPT_NETWORK} {KEPT_TOOLS} {KEPT_HIVE}".split())
+GITHUB_TOKENS = frozenset({"GITHUB_TOKEN", "GH_TOKEN"})
 
 
 def server_environ(environ: dict[str, str]) -> dict[str, str]:
     """Every pane inherits the server's environment, so it holds only what no env file and no launch script gives a
     pane, and nothing of the agent whose launch starts it. A hive pod names no shell, and a pane in sh reads no env
-    file. A GitHub token is kept only where the hive has no App to renew it."""
-    kept = {key: value for key, value in environ.items() if key in KEPT or key.startswith(KEPT_KIND)}
-    if environ.get("HIVE_GITHUB_AUTH_MODE") == "token" and environ.get("GITHUB_TOKEN"):
-        kept["GITHUB_TOKEN"] = environ["GITHUB_TOKEN"]
+    file. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the hour."""
+    listed = KEPT if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | GITHUB_TOKENS
+    kept = {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
     return {"SHELL": "/bin/bash", **kept}
 
 

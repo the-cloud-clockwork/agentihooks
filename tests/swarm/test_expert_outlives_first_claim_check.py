@@ -1,7 +1,5 @@
 """The fresh session check of the terminal server's variables and the claim guard's lanes."""
 
-from typing import Any
-
 import pytest
 
 from hooks.context import claim_fence
@@ -26,6 +24,8 @@ def test_the_check_fails_once_the_terminal_server_keeps_every_variable(monkeypat
 
 @pytest.mark.feature("claim-fence-ends-a-stale-worker")
 @pytest.mark.parametrize("lanes", [("eng", "ci", "review", "plan", "expert"), ()], ids=["expert asked", "none asked"])
-def test_the_check_fails_once_the_guard_asks_the_wrong_lanes(monkeypatch: pytest.MonkeyPatch, lanes: Any) -> None:
+def test_the_check_fails_once_the_guard_asks_the_wrong_lanes(
+    monkeypatch: pytest.MonkeyPatch, lanes: tuple[str, ...]
+) -> None:
     monkeypatch.setattr(claim_fence, "CLAIM_LANES", lanes)
     assert expert_outlives_first_claim.outlives() is False

@@ -6,7 +6,6 @@ import json
 import os
 import tempfile
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import patch
 
 SLUG = "probe"
@@ -48,14 +47,13 @@ def _guard(environ: dict[str, str]) -> tuple[str | None, bool]:
     """What the guard says to a session with these variables, and whether it ended it."""
     from hooks.context import claim_fence
 
-    fence: Any = claim_fence
     with (
-        patch.dict(os.environ, environ),
-        patch.object(fence, "open_bus", return_value=_Moved()),
-        patch.object(fence, "agent_pid", return_value=0),
-        patch.object(fence, "terminate") as ended,
+        patch.dict(os.environ, environ, clear=True),
+        patch.object(claim_fence, "open_bus", return_value=_Moved()),
+        patch.object(claim_fence, "agent_pid", return_value=0),
+        patch.object(claim_fence, "terminate") as ended,
     ):
-        return fence.check({"hook_event_name": "SessionStart"}), ended.called
+        return claim_fence.check({"hook_event_name": "SessionStart"}), ended.called
 
 
 def outlives() -> bool:
