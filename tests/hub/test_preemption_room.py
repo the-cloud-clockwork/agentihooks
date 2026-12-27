@@ -27,13 +27,16 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=4, max_ci=2, engine="events"))
     rows: dict[str, dict[str, Any]] = {
-        "ranked": {"id": "ranked", "lane": "eng", "rank": "high", "state": "claimed", "claimed_by": "e1"},
-        "lower": {"id": "lower", "lane": "eng", "state": "claimed", "claimed_by": "e2"},
+        "ranked": {"id": "ranked", "lane": "eng", "rank": "high", "state": "claimed"},
+        "lower": {"id": "lower", "lane": "eng", "state": "claimed"},
         "fix": {"id": "fix", "lane": "ci", "rank": "urgent", "state": "open", "claimed_by": ""},
     }
-    for name, task in (("e1", "ranked"), ("e2", "lower")):
-        store.put_agent(SLUG, AgentRecord(name, "eng", task, hive="anton", state="working"))
+    for number, task in enumerate(("ranked", "lower"), 1):
+        name = store.next_name(SLUG, "eng", START)
+        seat = f"eng-{number}@{SLUG}"
+        store.start_execution(SLUG, AgentRecord(name, "eng", task, harness="claude", hive="anton", seat=seat))
         store.claim(SLUG, task, name, 600_000)
+        rows[task]["claimed_by"] = name
     ledger: Any = SimpleNamespace(
         metadata=lambda slug: {"_meta": {"rev": 1}},
         state=lambda slug: {"tasks": list(rows.values()), "phases": [], "freezes": []},
@@ -82,7 +85,8 @@ def test_an_urgent_task_below_its_lane_cap_asks_the_lowest_holder_of_the_full_hi
 
     assert asked(rig) == ["lower"]
     (line,) = capsys.readouterr().err.splitlines()
-    assert line.startswith(f"hub: preemption swarm={SLUG}: asked e2 to hand off task lower for urgent task fix ")
+    holder = rig.rows["lower"]["claimed_by"]
+    assert line.startswith(f"hub: preemption swarm={SLUG}: asked {holder} to hand off task lower for urgent task fix ")
     lanes = json.loads(line.split(" decision=", 1)[1])["lanes"]
     assert lanes["ci"] == {"held": 0, "cap": 2} and lanes["eng"] == {"held": 2, "cap": 4}
 
