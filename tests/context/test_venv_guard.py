@@ -75,6 +75,48 @@ def test_no_active_venv_allowed(workspace, monkeypatch):
     check_venv_guard(_bash("uv sync --active", project))
 
 
+@pytest.mark.feature("venv-active-after-cd")
+@pytest.mark.parametrize("command", ["uv run --active pytest", "uv sync --active"])
+@pytest.mark.parametrize(
+    "form",
+    ["later-cd", "two-cds", "subshell-cd"],
+)
+def test_active_sync_after_directory_changes_is_refused(
+    workspace: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, command: str, form: str
+) -> None:
+    base, _, project = workspace
+    other = base / "other"
+    other.mkdir()
+    (other / "pyproject.toml").write_text("[project]\nname = 'other'\n")
+    monkeypatch.setenv("VIRTUAL_ENV", str(project / ".venv"))
+    commands = {
+        "later-cd": f"true && cd {other} && {command}",
+        "two-cds": f"cd {project}/sub && cd {other} && {command}",
+        "subshell-cd": f"(cd {other} && {command})",
+    }
+    with pytest.raises(BlockAction, match="not this project's own .venv"):
+        check_venv_guard(_bash(commands[form], project))
+
+
+@pytest.mark.feature("venv-active-after-cd")
+@pytest.mark.parametrize("command", ["uv run --active pytest", "uv sync --active"])
+@pytest.mark.parametrize("subshell", [False, True])
+def test_active_sync_in_own_project_keeps_passing(
+    workspace: tuple[Path, Path, Path], monkeypatch: pytest.MonkeyPatch, command: str, subshell: bool
+) -> None:
+    base, _, project = workspace
+    monkeypatch.setenv("VIRTUAL_ENV", str(project / ".venv"))
+    check_venv_guard(_bash(f"(cd {base} && true) && {command}" if subshell else command, project))
+
+
+@pytest.mark.feature("venv-active-after-cd")
+@pytest.mark.parametrize("command", ["uv run --active '", "uv sync --active '"])
+def test_unreadable_active_sync_keeps_its_parse_error(workspace: tuple[Path, Path, Path], command: str) -> None:
+    _, _, project = workspace
+    with pytest.raises(ValueError):
+        check_venv_guard(_bash(command, project))
+
+
 def _git(*args: str) -> None:
     subprocess.run(["git", *args], check=True, capture_output=True)
 
