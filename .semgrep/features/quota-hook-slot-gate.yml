@@ -31,3 +31,14 @@ rules:
       - pattern: from scripts.routing.reservation import other_logins
       - pattern: from scripts.routing.reservation import other_logins_for_worker
       - pattern: from scripts.routing.reservation import LOWEST
+      - patterns:
+          - pattern: |
+              def main(...):
+                  ...
+                  $ROWS = _claude(...) + _codex(...)
+                  ...
+          - pattern-not: |
+              def main(...):
+                  ...
+                  $ROWS = with_slot_gate(...)
+                  ...
