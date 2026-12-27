@@ -797,7 +797,7 @@ def ci_steps(me, led, name, phase):
     return steps
 
 
-def ops_steps(me, led, name, phase):
+def ops_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end, then stop:",
         issue_step(me, "the system state this task must reach"),
@@ -808,7 +808,7 @@ def ops_steps(me, led, name, phase):
     ]
 
 
-def tune_steps(me, led, name, phase):
+def tune_steps(me: str, led: str, name: str, phase: str) -> list[str]:
     return [
         "Work it end to end, then stop:",
         issue_step(me, "the setting and the number it must reach"),

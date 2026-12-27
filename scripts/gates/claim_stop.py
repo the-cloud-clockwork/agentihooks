@@ -99,7 +99,7 @@ def accepted_handoff(store: "RedisStore", who: Who) -> bool:
     )
 
 
-def refusal(owed, slug, task, pull):
+def refusal(owed: str, slug: str, task: dict[str, Any], pull: Any) -> str:
     url, block = task.get("pr_url"), f'agentihooks swarm {slug} block "<why>"'
     name_wait = (
         f"Name the wait: agentihooks swarm {slug} wait --on checks <pr or Actions run url> | reply <inbox item> | task <id>, or a bare "
