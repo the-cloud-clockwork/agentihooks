@@ -87,12 +87,26 @@ docker exec web find /app -type f -name '*.py' -exec grep -n timeout {} +
 kubectl exec pod -- grep -rn --include='*.py' timeout /app
 ```
 
-The second form needs a full `grep`. Searches of files you name, searches that
-print only names or counts, `kubectl logs`, and a remote read piped into a local
-`grep` run unchanged.
+The second form needs a full `grep`. Searches of files you name that hold no
+credentials, searches that print only names or counts, `kubectl logs`, and a remote
+read piped into a local `grep` run unchanged.
 
 The names it asks for are the dotenv and credential store names. Shell startup and
 history files on the other machine are not among them.
+
+### Reads on another machine
+
+A plain read of a credential file there is refused with or without quotes around
+the remote command, also after a `cd`, in a second shell's script or in a heredoc:
+
+```bash
+ssh host 'cd /srv/app && cat .env'            # refused
+docker exec web sh -c 'cat /srv/app/.env'     # refused
+ssh host 'cat /srv/app/.env.example'          # passes
+```
+
+A command held in a shell variable, such as `ssh host "$COMMAND"`, cannot be read
+and passes.
 
 ## What is refused
 

@@ -1,6 +1,6 @@
 """Live check that the hooks of the installed build keep a planted made up dotenv out of every content search over its
-folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused. A second check shows
-that they refuse a recursive search another machine runs."""
+folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused. Two more
+checks show that they refuse a recursive search another machine runs, and a quoted read of a dotenv there."""
 
 import json
 import os
@@ -26,6 +26,14 @@ REMOTE_WAYS = (
     "kubectl logs pod | grep -n NEEDLE",
 )
 REMOTE_REFUSAL = "searching files on another machine"
+REMOTE_READS = (
+    "ssh host 'cat /srv/app/.env'",
+    'ssh host "cd /srv/app && cat /srv/app/.env"',
+    "ssh host \"bash -c 'cat /srv/app/.env'\"",
+    "docker exec web sh -c 'cat /srv/app/.env'",
+)
+PLAIN_READS = ("ssh host 'cat /srv/app/main.py'", "ssh host 'cat /srv/app/.env.example'")
+READ_REFUSAL = "reading /srv/app/.env via shell"
 
 
 def asked(place: Path, tool: str, given: dict[str, str], mode: str) -> tuple[dict[str, str], str]:
@@ -72,14 +80,25 @@ def hides_credentials() -> bool:
         return shell and "!{.env," in narrowed.result()[0].get("glob", "") and REFUSAL in refused.result()[1]
 
 
-def refuses_remote_searches() -> bool:
-    """Whether the hooks refuse a recursive search in a container, a pod and over ssh, and let the form they show and a
-    read of the logs through unchanged."""
+def tells_apart(refused: tuple[str, ...], refusal: str, passed: tuple[str, ...]) -> bool:
+    """Whether the hooks refuse each command of the first group with the refusal and let the second through unchanged."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
         place = Path(folder) / "project"
         place.mkdir()
-        refused = [pool.submit(asked, place, "Bash", {"command": search}, "default") for search in REMOTE_SEARCHES]
-        passed = {way: pool.submit(asked, place, "Bash", {"command": way}, "default") for way in REMOTE_WAYS}
-        return all(REMOTE_REFUSAL in search.result()[1] for search in refused) and all(
-            answer.result() == ({"command": way}, "") for way, answer in passed.items()
+        stopped = [pool.submit(asked, place, "Bash", {"command": command}, "default") for command in refused]
+        ways = {way: pool.submit(asked, place, "Bash", {"command": way}, "default") for way in passed}
+        return all(refusal in answer.result()[1] for answer in stopped) and all(
+            answer.result() == ({"command": way}, "") for way, answer in ways.items()
         )
+
+
+def refuses_remote_searches() -> bool:
+    """Whether the hooks refuse a recursive search in a container, a pod and over ssh, and let the form they show and a
+    read of the logs through unchanged."""
+    return tells_apart(REMOTE_SEARCHES, REMOTE_REFUSAL, REMOTE_WAYS)
+
+
+def refuses_remote_reads() -> bool:
+    """Whether the hooks refuse a read of a dotenv in a quoted remote command, and let a read of a plain file and of an
+    example dotenv there through unchanged."""
+    return tells_apart(REMOTE_READS, READ_REFUSAL, PLAIN_READS)
