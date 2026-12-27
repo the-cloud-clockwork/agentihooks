@@ -19,7 +19,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nats.aio.client import Client
-from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.api import DeliverPolicy
 
@@ -198,10 +197,7 @@ async def held(client: Client, stream: str) -> Held:
         )
         try:
             while True:
-                try:
-                    one = await reader.next_msg(timeout=QUIET_S)
-                except NatsError:
-                    break
+                one = await reader.next_msg(timeout=QUIET_S)
                 subjects[one.subject] = one.metadata.sequence.stream
                 if one.metadata.num_pending == 0:
                     break
