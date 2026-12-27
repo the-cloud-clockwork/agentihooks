@@ -387,7 +387,8 @@ def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     acting, asked = by_url(tmp_path, monkeypatch, {})
-    keeper = Keeper(replace(acting.settings, look_only=True, lead_on="nats-1"))
+    told = list[dict[str, object]]()
+    keeper = Keeper(replace(acting.settings, look_only=True, lead_on="nats-1"), told.append)
     client, done = Answers(), list[str]()
 
     async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> service.Outcome:
@@ -411,6 +412,8 @@ def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks
     assert journal(tmp_path) == [("KV_kept", "would repair"), ("KV_kept", "would repair")]
     first = json.loads((tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()[0])
     assert [one["server"] for one in first["copies"]] == ["nats-0", "nats-1", "nats-2"]
+    assert told[0] == {"step": "first look", "leaders": {"KV_kept": ""}, "silent": []}
+    assert [line["step"] for line in told] == ["first look", "would repair", "would repair"]
 
 
 def test_settings_that_name_no_address_take_the_address_and_the_login_of_the_swarm_from_the_environment(

@@ -466,6 +466,7 @@ fi
 kubectl delete statefulset "$release-redis"
 printf 'the chart refused to upgrade over the Redis of an older release\n'
 helm install "$release" "$chart" -f "$chart/ci/kind-values.yaml" "${database[@]}" --wait --timeout 5m
+bash "$chart/ci/keeper-look-proof.sh" "$release"
 helm test "$release" --logs --timeout 2m
 wait "$terminal"
 if ! bash "$chart/ci/store-readiness-proof.sh" "$release"; then
