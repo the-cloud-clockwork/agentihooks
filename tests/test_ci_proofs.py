@@ -45,6 +45,7 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "tests-plan",
         "tests-leg",
         "queue-evidence-verify",
+        "admission-answer",
     }
     verifier = workflow["jobs"]["queue-evidence-verify"]
     assert verifier["needs"] == "queue-evidence"

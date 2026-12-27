@@ -80,6 +80,7 @@ def _stateless(steps: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def _current(contract: dict[str, Any]) -> dict[str, Any]:
     contract["on"]["workflow_call"].pop("outputs", None)
+    contract["jobs"]["admission"]["outputs"].pop("authoritative", None)
     kept = {"admission", "execute", "execute_toolchain", "execute_comparison", "execute_composites"}
     for name in [name for name in contract["jobs"] if name not in kept]:
         del contract["jobs"][name]
@@ -509,6 +510,8 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
     assert names == set(_api().OUTPUTS)
     for name in names:
         chain = " || ".join(f"jobs.{job}.outputs.{name}" for job in jobs)
+        if name in ("commit", "authoritative"):
+            chain = f"inputs.recipe == 'admission' && jobs.admission.outputs.{name} || " + chain
         assert calls[name] == {"value": "${{ " + chain + " }}"}, name
         for job in jobs:
             assert contract["jobs"][job]["outputs"][name] == "${{ steps.command.outputs." + name + " }}", (job, name)
@@ -521,7 +524,9 @@ def test_candidate_declares_every_producer_output_through_job_and_workflow_call_
         assert ids == ["command"], job
     assert calls["state_cleanup"] == {"value": "${{ jobs.execute_state.outputs.state_cleanup }}"}
     assert calls["service_redis"] == {"value": "${{ jobs.execute_services.outputs.service_redis }}"}
+    assert calls["runner"] == {"value": "${{ inputs.recipe == 'admission' && jobs.admission.outputs.runner || '' }}"}
     assert set(calls) == names | {
+        "runner",
         "state_notes",
         "state_env",
         "state_path",

@@ -92,7 +92,9 @@ def test_the_live_report_lists_every_job_and_only_the_known_gaps() -> None:
     assert {entry.job for entry in found if entry.kind == "carried"} == behind
     for entry in found:
         if entry.kind in ("carried", "direct"):
-            assert entry.recipe in ci_executor.CARRIERS and entry.pool in ci_runner_trust.CLASS_POOLS, entry.job
+            assert entry.recipe in (*ci_executor.CARRIERS, "admission") and entry.pool in ci_runner_trust.CLASS_POOLS, (
+                entry.job
+            )
     assert {f"{entry.job}: {problem}" for entry in found for problem in entry.problems} == KNOWN_GAPS
 
 
