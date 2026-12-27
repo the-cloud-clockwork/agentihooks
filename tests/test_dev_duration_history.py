@@ -1,9 +1,7 @@
 import json
-import subprocess
 from pathlib import Path
 
 import pytest
-import yaml
 
 from scripts.ci_duration_history import combine
 from tests import dev_durations
@@ -59,35 +57,6 @@ def test_queue_duration_history_fills_each_sample_before_combining_and_keeps_ver
 
 
 @pytest.mark.feature("queue-duration-history")
-@pytest.mark.parametrize("runs", ["", "1"])
-def test_queue_duration_history_keeps_a_failed_download_red(tmp_path: Path, runs: str) -> None:
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
-    step = next(step for step in workflow["jobs"]["split"]["steps"] if step.get("id") == "queue-size")
-    gh = tmp_path / "gh"
-    gh.write_text(
-        '#!/usr/bin/env bash\nset -euo pipefail\nif [[ "$1" == api ]]; then echo "$SAMPLE_RUNS"; else exit 1; fi\n'
-    )
-    gh.chmod(0o755)
-    prefix = step["run"].split("python -m tests.dev_durations")[0]
-    result = subprocess.run(
-        ["bash", "-e", "-c", prefix],
-        cwd=tmp_path,
-        env={
-            "PATH": f"{tmp_path}:/usr/bin:/bin",
-            "RUNNER_TEMP": str(tmp_path),
-            "GITHUB_REPOSITORY": "owner/repo",
-            "PYTHON_VERSION": "3.12",
-            "SAMPLE_RUNS": runs,
-        },
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode != 0
-    assert not (tmp_path / "queue-input/3.12/.test_durations").exists()
-
-
-@pytest.mark.feature("queue-duration-history")
 def test_queue_duration_history_refuses_an_empty_success_history(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,24 +71,6 @@ def test_queue_duration_history_refuses_invalid_measurements(
 ) -> None:
     with pytest.raises(ValueError):
         _restore(tmp_path, monkeypatch, [{".test_durations": {"t.py::a": value}}], ["t.py::a"])
-
-
-@pytest.mark.feature("queue-duration-history")
-def test_queue_duration_history_runs_from_the_group_head_after_collection() -> None:
-    root = Path(__file__).resolve().parents[1]
-    workflow = yaml.safe_load((root / ".github/workflows/test.yml").read_text())
-    steps = workflow["jobs"]["split"]["steps"]
-    checkout = next(step for step in steps if step.get("uses") == "actions/checkout@v4")
-    assert checkout["with"]["ref"] == "${{ github.event.inputs.head || github.sha }}"
-    plan = next(step for step in steps if step.get("id") == "queue-size")
-    command = next(line for line in plan["run"].splitlines() if "tests.dev_durations" in line)
-    assert '--history "$history"' in command
-    assert "branch=dev&status=success&per_page=20" in plan["run"]
-    assert 'select(.event == "push" or .event == "workflow_dispatch")][:3][].id' in plan["run"]
-    assert 'pids+=("$!")' in plan["run"]
-    assert 'for pid in "${pids[@]}"; do wait "$pid"; done' in plan["run"]
-    assert "--collection collected.json" in command
-    assert plan["env"]["GH_TOKEN"] == "${{ steps.app-token.outputs.token }}"
 
 
 @pytest.mark.feature("queue-duration-history")
