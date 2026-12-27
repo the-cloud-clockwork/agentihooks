@@ -69,6 +69,8 @@ class InboxWake:
             self.store = self.store or connect()
             if not self._open(event.key):
                 self._end_wake(event.swarm, event.key)
+                cancelled = deadlines.cancel(event, "inbox")
+                self.bus.events.publish(deadlines.subject(cancelled), cancelled)
                 return
             key = self._key(event.swarm, event.key)
             entry = self.state.get(key)

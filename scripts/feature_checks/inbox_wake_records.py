@@ -1,6 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 from scripts.swarm import naming
@@ -8,6 +8,7 @@ from scripts.swarm import naming
 
 def ended() -> bool:
     from scripts.events import memory
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
     from scripts.hub import inbox_wake
@@ -21,9 +22,9 @@ def ended() -> bool:
     inbox.worlds.return_value = [inbox]
     inbox.closed_names.return_value = [(key, seat) for key in items]
     inbox.get.side_effect = items.__getitem__
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
     try:
-        reactor = inbox_wake.InboxWake(
+        reactor: Any = inbox_wake.InboxWake(
             bus, store=SimpleNamespace(redis=inbox.redis), ledger=MagicMock(), herdr=MagicMock()
         )
         arrivals = [Envelope(key, "inbox.wake", swarm, "inbox-wake", key, 1, 1, "sender", {}) for key in items]

@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -39,7 +39,7 @@ def test_wake_forgetting_preserves_a_concurrent_newer_revision(hub: Any, monkeyp
     purge = hub._js.purge_stream
 
     async def raced(stream: str, **kwargs: Any) -> Any:
-        await records.state._kv.update("closed", b"newer", last=revision)
+        await cast(Any, records.state)._kv.update("closed", b"newer", last=revision)
         return await purge(stream, **kwargs)
 
     monkeypatch.setattr(hub._js, "purge_stream", raced)
