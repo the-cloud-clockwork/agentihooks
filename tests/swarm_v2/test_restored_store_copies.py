@@ -8,7 +8,8 @@ from pathlib import Path
 import nats
 import pytest
 from nats.errors import Error as NatsError
-from nats.js import JetStreamContext
+from nats.js import JetStreamContext, api
+from nats.js.errors import NoStreamResponseError
 
 from hooks.memory import archive
 from scripts.events.config import COPIED_STORES_ENV, REPLICAS_ENV, BusConfig
@@ -222,3 +223,41 @@ def test_another_refusal_of_a_listed_store_ends_the_restore_and_tells_nothing_of
     assert report["status"] == backup.FAILED
     assert "overlap" in report["error"]
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.feature("new-stores-start-with-three-copies")
+@pytest.mark.parametrize("size", [2, 3], ids=["never-had-a-third", "one-is-down"])
+def test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new_stream(
+    copy: str,
+    store: archive.ObjectStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    size: int,
+) -> None:
+    monkeypatch.setenv(COPIED_STORES_ENV, LISTED)
+    with nats_server.cluster(tmp_path / "cluster", size, late=backup_jetstream.GAP) as servers:
+        for spare in servers[2:]:
+            servers.stop(spare)
+        report = backup_jetstream.drill(store, copy, backup_jetstream.Server(servers[0]))
+        assert (report["status"], _copies(servers[0])) == (backup.VERIFIED, {INBOX: 1, NAMES: 1, PLAIN: 1})
+
+
+@pytest.mark.feature("new-stores-start-with-three-copies")
+def test_a_restore_into_a_stream_nobody_listens_for_ends_in_the_error(
+    copy: str,
+    target: str,
+    store: archive.ObjectStore,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created = backup_jetstream._created  # pyright: ignore[reportPrivateUsage]
+
+    async def gone(js: JetStreamContext, stream: api.StreamConfig, replicas: int, copies: int) -> api.StreamInfo:
+        info = await created(js, stream, replicas, copies)
+        await js.delete_stream(str(stream.name))
+        return info
+
+    monkeypatch.setattr(backup_jetstream, "_created", gone)
+    monkeypatch.setattr(backup_jetstream, "HEARD_S", 0.5, raising=False)
+    with pytest.raises(NoStreamResponseError):
+        backup_jetstream.drill(store, copy, backup_jetstream.Server(target))

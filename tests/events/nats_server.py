@@ -1,13 +1,15 @@
 import asyncio
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import Path
 
 import nats as nats_py
@@ -25,6 +27,7 @@ READY_STREAM = "CLUSTER_READY"
 LISTENING = "Listening for client connections on"
 PORT_TAKEN = "address already in use"
 LOG_LINES = 20
+LATE_S = 1.0
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 32 << 20
 STORE_LIMIT = 1 << 40
@@ -223,23 +226,67 @@ class Servers(list[str]):
         return list(self)
 
 
+def _carried(source: socket.socket, sink: socket.socket, late: str) -> None:
+    interest = re.compile(rb"RS\+ (\S+ )?" + re.escape(late.encode()))
+    unended = b""
+    try:
+        with suppress(OSError):
+            while part := source.recv(1 << 16):
+                if interest.search(unended + part):
+                    time.sleep(LATE_S)
+                unended = (unended + part).rpartition(b"\n")[2]
+                sink.sendall(part)
+    finally:
+        for end in (source, sink):
+            with suppress(OSError):
+                end.shutdown(socket.SHUT_RDWR)
+
+
+def _relayed(door: socket.socket, target: tuple[str, int], late: str) -> None:
+    with suppress(OSError):
+        while True:
+            near, _ = door.accept()
+            try:
+                far = socket.create_connection(target)
+            except OSError:
+                near.close()
+                continue
+            for ends in ((near, far), (far, near)):
+                threading.Thread(target=_carried, args=(*ends, late), daemon=True).start()
+
+
 @contextmanager
-def cluster(root: Path, size: int = 3) -> Iterator[Servers]:
+def _relay(listen: str, late: str) -> Iterator[str]:
+    """Yield an address that leads to `listen`, where the interest in a subject that starts with `late` arrives LATE_S
+    later, with all that follows it on its connection."""
+    host, _, port = listen.partition(":")
+    with socket.create_server((host, 0)) as door:
+        threading.Thread(target=_relayed, args=(door, (host, int(port)), late), daemon=True).start()
+        try:
+            yield f"{host}:{door.getsockname()[1]}"
+        finally:
+            door.shutdown(socket.SHUT_RDWR)
+
+
+@contextmanager
+def cluster(root: Path, size: int = 3, late: str = "") -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
-    held port and every server is given the route to all of them.
+    held port and every server is given the route to all of them. With `late` the routes pass a relay, and a server
+    hears LATE_S later that another one listens for a subject that starts with it.
     """
     executable = binary()
     ports = root / "ports"
     ports.mkdir(parents=True, exist_ok=True)
     holds = [_held_port() for _ in range(size)]
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
-    routes = [f"nats://{listen}" for listen in listens]
     processes: list[subprocess.Popen] = []
-    with storage(root / "stores") as stores:
+    with storage(root / "stores") as stores, ExitStack() as relays:
         try:
-            for index, listen in enumerate(listens):
+            doors = [relays.enter_context(_relay(listen, late)) for listen in listens] if late else listens
+            routes = [f"nats://{door}" for door in doors]
+            for index, (listen, door) in enumerate(zip(listens, doors, strict=True)):
                 config = root / f"server-{index}.conf"
                 config.write_text(
                     json.dumps(
@@ -248,7 +295,7 @@ def cluster(root: Path, size: int = 3) -> Iterator[Servers]:
                             "listen": "127.0.0.1:-1",
                             "ports_file_dir": str(ports),
                             "jetstream": {"store_dir": str(stores / f"store-{index}"), "max_file_store": STORE_LIMIT},
-                            "cluster": {"name": CLUSTER, "listen": listen, "routes": routes},
+                            "cluster": {"name": CLUSTER, "listen": listen, "advertise": door, "routes": routes},
                         }
                     )
                 )

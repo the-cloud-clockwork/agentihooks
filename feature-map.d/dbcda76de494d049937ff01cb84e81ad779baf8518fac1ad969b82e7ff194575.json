@@ -19,6 +19,8 @@
     "tests/swarm_v2/test_restored_store_copies.py::test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_single_server",
     "tests/swarm_v2/test_restored_store_copies.py::test_a_restore_into_a_single_server_still_fails_when_every_stream_is_to_have_three_copies",
     "tests/swarm_v2/test_restored_store_copies.py::test_another_refusal_of_a_listed_store_ends_the_restore_and_tells_nothing_of_copies",
+    "tests/swarm_v2/test_restored_store_copies.py::test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new_stream",
+    "tests/swarm_v2/test_restored_store_copies.py::test_a_restore_into_a_stream_nobody_listens_for_ends_in_the_error",
     "tests/swarm/test_restored_store_copies_check.py::test_the_restore_check_passes_on_the_code_as_it_is",
     "tests/swarm/test_restored_store_copies_check.py::test_the_restore_check_fails_once_the_feature_is_broken"
   ]
