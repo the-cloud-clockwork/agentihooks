@@ -10,7 +10,7 @@ from scripts.swarm_ledger import request_metrics
 
 from . import mutation, outbox, refresh
 from .entry import thawed
-from .events import append_events, read_events, trim_events  # pyright: ignore[reportUnknownVariableType]
+from .events import append_events, trim_events  # pyright: ignore[reportUnknownVariableType]
 from .rows import (
     FIELDS,
     RESOURCES,
@@ -212,8 +212,8 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
         rows.update(read(connection, slug, named, UNTHREADED))
     if parts is not own:
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
-    state["_meta"]["events"] = read_events(connection, slug)
     before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]
+    state["_meta"]["events"] = repository.event_log(connection, slug)
     rejected, ctx = mutation.narrow(slug, state, repository.domain, op, gate)
     persist(repository, connection, slug, (rows, partial_containers(parts)), (before, state), ctx)
     written = row_of(state, task_id)
