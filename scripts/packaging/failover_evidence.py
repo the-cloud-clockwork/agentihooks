@@ -248,26 +248,34 @@ def validate_cron(name: str, record: dict[str, Any], outage: Outage) -> int:
 
 
 def validate_mail(record: dict[str, Any], outage: Outage) -> str:
-    """The seat that sent the status mail of the outage, empty when none was due. The store keeps no sender, so it is
-    the session that last took the due check before the send."""
+    """The seat that sent the status mail of the outage, empty when none was due. A mail recorded without its sender
+    counts as sent by the session that last took the due check before the send."""
     mails = [reading["mail"] for reading in (*record["during"], record["after"]) if reading["mail"]]
-    sent = max((mail["sent_at"] for mail in mails if outage.holds(mail["sent_at"])), default=None)
-    if sent is None:
-        for mail in mails:
-            if mail["due_at"] is None or mail["due_at"] >= outage.closed:
+    mail = max((mail for mail in mails if outage.holds(mail["sent_at"])), key=mailed_at, default=None)
+    if mail is None:
+        for due in (unsent["due_at"] for unsent in mails):
+            if due is None or due >= outage.closed:
                 continue
-            check = next_due(progress_email.EMAIL_CHECK, "UTC", max(mail["due_at"], outage.opened) / 1000 - 0.001)
+            check = next_due(progress_email.EMAIL_CHECK, "UTC", max(due, outage.opened) / 1000 - 0.001)
             if check * 1000 < outage.closed - LATE_MS:
                 raise EvidenceError("mail: due during the outage and not sent")
         return ""
+    sender = mail.get("sender") or due_check_taker(record, mail["sent_at"])
+    if outage.silent(mail["sent_at"], sender["seat"], sender["hive"]):
+        raise EvidenceError(f"mail: sent by {sender['seat'] or sender['name']}, which did not act")
+    return sender["seat"]
+
+
+def due_check_taker(record: dict[str, Any], sent: float) -> dict[str, Any]:
     checks = [take for receipt in record["crons"]["progress-email"]["receipts"] for take in receipt["taken"]]
     before = [take for take in checks if take["at"] <= sent]
     if not before:
         raise EvidenceError("mail: missing sender")
-    sender = max(before, key=taken_at)
-    if outage.silent(sent, sender["seat"], sender["hive"]):
-        raise EvidenceError(f"mail: sent by {sender['seat']}, which did not act")
-    return sender["seat"]
+    return max(before, key=taken_at)
+
+
+def mailed_at(mail: dict[str, Any]) -> float:
+    return mail["sent_at"]
 
 
 def taken_at(take: dict[str, Any]) -> float:

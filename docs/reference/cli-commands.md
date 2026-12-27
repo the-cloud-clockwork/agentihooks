@@ -1308,7 +1308,7 @@ agentihooks progress-data rig-grade-swarm
 
 ## `agentihooks progress-email`
 
-The settings, last send time and send lock of the operator's progress email are one
+The settings, last send with its sender, and send lock of the operator's progress email are one
 record per repository in the swarm store, alike on every computer. The progress email
 skill and the late email alarm read and write it through this command's record.
 
@@ -1325,7 +1325,7 @@ agentihooks progress-email due agentihooks
 | `renew` | Holds the caller's own lock another 15 minutes, right before the send. It exits 1 with `refused` once another caller took the lock over; then nothing may be sent |
 | `unlock` | Ends the caller's own send lock |
 | `settings` | Merges the settings given as JSON on standard input |
-| `sent` | Records a sent email now, with `left` and `commits` as JSON on standard input, and ends the lock |
+| `sent` | Records a sent email now with the seat and agent that sent it, takes `left` and `commits` as JSON on standard input, and ends the lock. A session without a seat is kept by its name alone |
 | `save-doc` | Saves the Google doc given as JSON on standard input as the repository's only copy, with the time and who saved it. It prints `saved`, never the doc, and exits 1 with `refused` when it was given no document |
 | `doc` | Prints the copy as JSON with `saved_at`, `by` and `document`, or `null` while there is none |
 
