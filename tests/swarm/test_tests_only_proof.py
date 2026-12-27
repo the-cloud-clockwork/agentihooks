@@ -1,11 +1,12 @@
 import io
 import json
+import subprocess
 import zipfile
 from typing import Any
 
 import pytest
 
-from scripts.swarm import fresh_proof, merge_queue
+from scripts.swarm import fresh_proof, github_reads, merge_queue
 
 SHA = "a" * 40
 LATER = "b" * 40
@@ -71,6 +72,12 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             output.writestr("focused-leg-1.json", json.dumps(state["record"]))
         return archive.getvalue()
 
+    def fetch(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+        content = download(None, args[1], deadline=None)
+        return subprocess.CompletedProcess(args, 0, content.decode() if options.get("text") else content)
+
+    monkeypatch.setattr(github_reads, "rest", fetch)
+    monkeypatch.setattr(github_reads, "job_log", lambda endpoint, fetch: fetch())
     monkeypatch.setattr(fresh_proof, "_read", read)
     monkeypatch.setattr(fresh_proof, "_unloaded", lambda *args: False)
     monkeypatch.setattr(merge_queue.GitHubSourceControl, "download", download)

@@ -1,0 +1,137 @@
+import io
+import json
+import re
+import subprocess
+import zipfile
+from collections.abc import Callable
+from typing import Any
+
+from scripts.swarm import done_gate, github_reads, merge_queue
+from scripts.swarm.store import SwarmError
+from scripts.tick.deadline import Deadline
+
+ALLOWED = ("tests/", "changelog.d/", "feature-map.d/")
+ARTIFACT = re.compile(r"proof-reports-leg-(\d+)-attempt-(\d+)$")
+OUTCOME = re.compile(r"\b(PASSED|SKIPPED|FAILED|ERROR|XFAIL|XPASS)\s+(tests/[^\s:]+)::")
+ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
+
+
+def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
+    separator = "&" if "?" in resource else "?"
+    for page in range(1, done_gate.PAGES + 1):
+        answer = read(f"{resource}{separator}per_page=100&page={page}")
+        rows = answer[field] if field else answer
+        result.extend(rows)
+        if len(rows) < 100:
+            return result
+    raise SwarmError(f"GitHub did not return the complete {resource}")
+
+
+def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> set[str] | None:
+    root = f"repos/{repo}"
+    files = _pages(f"{root}/commits/{sha}", "files", read)
+    for page in range(1, done_gate.HISTORY // done_gate.PER_PAGE + 1):
+        history = read(f"{root}/commits?sha={sha}&per_page=100&page={page}")
+        for row in history:
+            if row["sha"] != sha and done_gate._own_landing(task, row["commit"]["message"]):
+                files.extend(_pages(f"{root}/commits/{row['sha']}", "files", read))
+        if len(history) < done_gate.PER_PAGE:
+            break
+    else:
+        return None
+    if not files:
+        return None
+    tests: set[str] = set()
+    for row in files:
+        for path in (row["filename"], row.get("previous_filename") or ""):
+            if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
+                return None
+        if row["filename"].startswith("tests/") and row.get("status") != "removed":
+            tests.add(row["filename"])
+    return tests or None
+
+
+def _selected(path: str, selected: str) -> bool:
+    return "::" not in selected and (path == selected or path.startswith(f"{selected.rstrip('/')}/"))
+
+
+def _log(repo: str, job: int) -> str:
+    path = f"repos/{repo}/actions/jobs/{job}/logs"
+
+    def fetch() -> str:
+        return github_reads.rest(
+            "swarm.tests_only_proof",
+            ["api", path, "--allow-escape-sequences"],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=60,
+        ).stdout
+
+    return github_reads.job_log(path, fetch)
+
+
+def _executed(repo: str, run: dict[str, Any], tests: set[str], read: Callable[[str], Any]) -> bool:
+    root = f"repos/{repo}/actions"
+    artifacts = _pages(f"{root}/runs/{run['id']}/artifacts", "artifacts", read)
+    jobs = _pages(f"{root}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs", "jobs", read)
+    covered: set[str] = set()
+    for artifact in artifacts:
+        found = ARTIFACT.fullmatch(artifact["name"])
+        if not found or artifact.get("expired") or int(found[2]) != run["run_attempt"]:
+            continue
+        leg = int(found[1])
+        content = merge_queue.READER.download(f"{root}/artifacts/{artifact['id']}/zip", deadline=Deadline.after(60))
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            record = json.loads(archive.read(f"focused-leg-{leg}.json"))
+        if record["attempt"] != run["run_attempt"] or record["leg"] != leg or not record["items"]:
+            continue
+        counts = record["counts"]
+        if not counts.get("passed") or counts.get("failed") or counts.get("error") or counts.get("errors"):
+            continue
+        selected = {path for path in tests if any(_selected(path, entry) for entry in record["paths"])}
+        if not selected:
+            continue
+        for job in jobs:
+            if job["conclusion"] != "success" or not job["name"].endswith(f"tests leg {leg}"):
+                continue
+            outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"])))
+            passed = {path for outcome, path in outcomes if outcome == "PASSED"}
+            skipped = {path for outcome, path in outcomes if outcome != "PASSED"}
+            covered.update(selected.intersection(passed).difference(skipped))
+        if tests <= covered:
+            return True
+    return False
+
+
+def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
+    from scripts.swarm import fresh_proof
+
+    link = fresh_proof.COMMIT_RE.match(task.get("pr_url") or "")
+    if link is None:
+        return None
+    repo, sha = link.groups()
+    try:
+        tests = _changed(task, repo, sha, read)
+        if tests is None:
+            return None
+        runs = read(
+            f"repos/{repo}/actions/workflows/dev-push.yml/runs?branch=dev&event=push&status=success&per_page=20"
+        )
+        for run in runs["workflow_runs"]:
+            if (run["head_branch"], run["event"], run["status"], run["conclusion"]) != (
+                "dev",
+                "push",
+                "completed",
+                "success",
+            ):
+                continue
+            head = run["head_sha"]
+            if head != sha and read(f"repos/{repo}/compare/{sha}...{head}")["status"] not in ("ahead", "identical"):
+                continue
+            if _executed(repo, run, tests, read):
+                return ""
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
+        raise SwarmError(f"could not verify the tests only landing on GitHub: {exc}") from exc
+    return f"tasks/{task['id']} needs a green dev run that executed its changed tests before it closes"
