@@ -9,8 +9,6 @@ from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.feature("swarm-lane-metrics")
-
 INTENT = "Ship the page of the lanes"
 LEDGER: dict[str, Any] = {
     "phases": [{"id": "p3", "swarm_lane": 3}],
@@ -47,6 +45,7 @@ def lanes(store: RedisStore, ledger: dict[str, Any]) -> dict[str, dict[str, Any]
     return status.status_report(store, "sw", ledger)["swarm_lanes"]
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_each_lane_counts_its_unfinished_tasks_in_scope_with_a_pulled_dependency(store: RedisStore) -> None:
     assert lanes(store, LEDGER) == {
         "1": {"tasks": 2, "agents": 0, "share": 0, "intent": ""},
@@ -55,6 +54,7 @@ def test_each_lane_counts_its_unfinished_tasks_in_scope_with_a_pulled_dependency
     }
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_a_ledger_without_tasks_still_answers_three_lanes(store: RedisStore) -> None:
     empty = {"tasks": 0, "agents": 0, "share": 0}
     assert lanes(store, {"tasks": []}) == {
@@ -64,6 +64,7 @@ def test_a_ledger_without_tasks_still_answers_three_lanes(store: RedisStore) -> 
     }
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_the_live_workers_of_every_role_count_in_the_lane_their_task_works_in(store: RedisStore) -> None:
     seat(
         store,
@@ -91,6 +92,7 @@ def test_the_live_workers_of_every_role_count_in_the_lane_their_task_works_in(st
     ],
     ids=["ready", "waits on a task", "parked on a task", "its dependency is done", "blocked", "out of scope"],
 )
+@pytest.mark.feature("swarm-lane-metrics")
 def test_the_share_splits_the_live_workers_over_the_lanes_with_ready_work(
     store: RedisStore, third: dict[str, Any], shares: list[int]
 ) -> None:
@@ -102,6 +104,7 @@ def test_the_share_splits_the_live_workers_over_the_lanes_with_ready_work(
     assert [row["agents"] for row in found.values()] == [10, 0, 0]
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_a_lane_with_an_agent_and_no_ready_work_keeps_its_share(store: RedisStore) -> None:
     seat(store, ("one", "eng", "taken"), ("two", "eng", "third"))
     assert [
@@ -109,6 +112,7 @@ def test_a_lane_with_an_agent_and_no_ready_work_keeps_its_share(store: RedisStor
     ] == [1, 0, 1]
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_the_weights_of_the_swarm_set_the_shares(store: RedisStore) -> None:
     store.create(SwarmConfig("even", "/repo", 1, 1, lane_weights=[50, 0, 50]))
     for at, task in enumerate(("taken", "third", "taken", "taken")):
@@ -117,6 +121,7 @@ def test_the_weights_of_the_swarm_set_the_shares(store: RedisStore) -> None:
     assert [row["share"] for row in found["swarm_lanes"].values()] == [2, 0, 2]
 
 
+@pytest.mark.feature("swarm-lane-metrics")
 def test_the_page_reads_the_lanes_as_one_part_of_the_published_status(store: RedisStore) -> None:
     seat(store, ("engineer", "eng", "taken"))
     report = status.status_report(store, "sw", LEDGER)
