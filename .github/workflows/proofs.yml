@@ -634,21 +634,17 @@ jobs:
     name: coverage loss head ${{ matrix.leg }}
     needs: coverage-loss-plan
     if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected'
-    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
-    timeout-minutes: 20
-    permissions:
-      contents: read
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix) }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: ./.github/jobs/proofs/focused-tests
-        with:
-          context: '{"paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: batch
+      recipe: job
+      command: '{"job": "proofs/focused-tests", "minutes": 20, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
   coverage-loss-report:
     if: ${{ !cancelled() && inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' }}

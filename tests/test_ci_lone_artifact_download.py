@@ -22,6 +22,7 @@ MUTATION = ("workflows/proofs.yml", "gate-mutation", "mutation-report-*")
 LONE_FOLDER = {MUTATION}
 ROOT_READ = {("workflows/test.yml", "test-summary", "{durations,flakes}-3.*")}
 UNAFFECTED = {
+    ("jobs/proofs/coverage-loss/action.yml", "runs", "coverage-loss-head-*"),
     ("workflows/proofs.yml", "tests", "proof-reports-leg-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "load-pair-*"),
     ("workflows/hierarchy-cpu.yml", "grade", "hierarchy-pair-*"),
@@ -106,6 +107,22 @@ def test_every_pattern_download_without_merge_multiple_says_where_a_lone_match_l
     assert not LONE_FOLDER & ROOT_READ
     assert not (LONE_FOLDER | ROOT_READ) & UNAFFECTED
     assert unmerged == LONE_FOLDER | ROOT_READ | UNAFFECTED
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_a_lone_coverage_head_artifact_is_reported_as_unjudged(tmp_path: Path) -> None:
+    from tests import coverage_loss
+
+    key = ("jobs/proofs/coverage-loss/action.yml", "runs", "coverage-loss-head-*")
+    artifact = {
+        "measurement.json": json.dumps({"head": "head", "shard": 1, "shards": 20, "complete": True}),
+        "executed-lines.json": json.dumps({".coverage": {"scripts/one.py": [1]}}),
+    }
+    _download(_pattern_downloads()[key], {"coverage-loss-head-1": artifact}, tmp_path, {})
+    folder = tmp_path / "coverage-loss-head"
+    assert (folder / "measurement.json").is_file()
+    with pytest.raises(coverage_loss.Unmeasured, match="head shard 1 not measured"):
+        coverage_loss.measurements(folder, "head", 20)
 
 
 @pytest.mark.feature("pattern-downloads-keep-a-lone-artifact-where-its-reader-looks")

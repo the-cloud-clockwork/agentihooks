@@ -5,14 +5,13 @@
   "behaviour": "An author can start a warning only coverage proof on dev, using complete head measurements and the gate base and grader for the Python files a landing changed; missing evidence is named not judged and no landing or release depends on it.",
   "seam": "tests.coverage_loss.judge and measurements; Proofs coverage-loss jobs",
   "semgrep_rule": "coverage-loss-shared-grader",
-  "rules": ["coverage-proof-isolates-nested-pytest", "coverage-loss-real-history"],
   "tests": [
-    "tests/ci/test_coverage_loss.py::test_real_unchanged_losses_use_the_gate_grade",
     "tests/ci/test_coverage_loss.py::test_a_loss_outside_the_landing_is_left_to_the_gate",
     "tests/ci/test_coverage_loss.py::test_a_missing_measurement_names_every_unjudged_file",
     "tests/ci/test_coverage_loss.py::test_partial_or_wrong_head_receipts_are_never_graded",
     "tests/ci/test_coverage_loss.py::test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_dependency",
     "tests/ci/test_coverage_loss.py::test_the_proof_uses_the_canonical_gate_base_and_grader",
-    "tests/ci/test_coverage_loss.py::test_coverage_options_do_not_reach_a_nested_proof_runner"
+    "tests/ci/test_coverage_loss.py::test_head_measurements_keep_gate_collection_and_crash_status",
+    "tests/test_ci_lone_artifact_download.py::test_a_lone_coverage_head_artifact_is_reported_as_unjudged"
   ]
 }

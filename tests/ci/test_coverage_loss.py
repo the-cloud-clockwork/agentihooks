@@ -48,7 +48,7 @@ def fixture_commit(root: Path, path: str, original: str) -> str:
 
 @pytest.mark.parametrize("case", CASES, ids=[case["name"] for case in CASES])
 @pytest.mark.parametrize("repaired", [False, True])
-@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.feature("coverage-loss-real-history")
 def test_real_unchanged_losses_use_the_gate_grade(tmp_path: Path, case: dict[str, Any], repaired: bool) -> None:
     proof = module()
     root = tmp_path / "source"
@@ -134,7 +134,8 @@ def test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_depe
     jobs = workflow["jobs"]
     assert "refs/heads/dev" in jobs["coverage-loss-plan"]["if"]
     assert jobs["coverage-loss-head"]["needs"] == "coverage-loss-plan"
-    context = jobs["coverage-loss-head"]["steps"][-1]["with"]["context"]
+    context = jobs["coverage-loss-head"]["with"]["command"]
+    assert jobs["coverage-loss-head"]["with"]["recipe"] == "job"
     assert '"paths": "tests/"' in context
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
     measure = next(step for step in action["runs"]["steps"] if step.get("name", "").startswith("Measure every test"))
@@ -154,7 +155,7 @@ def test_the_proof_uses_the_canonical_gate_base_and_grader() -> None:
     assert proof.gate_base is gate_base
 
 
-@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.feature("coverage-proof-isolates-nested-pytest")
 def test_coverage_options_do_not_reach_a_nested_proof_runner(tmp_path: Path) -> None:
     action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
     step = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
@@ -171,3 +172,16 @@ def test_coverage_options_do_not_reach_a_nested_proof_runner(tmp_path: Path) -> 
         text=True,
     )
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_head_measurements_keep_gate_collection_and_crash_status() -> None:
+    gate = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
+    unit = next(step for step in gate["jobs"]["unit"]["steps"] if step.get("name") == "Run tests")
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    measure = next(step for step in action["runs"]["steps"] if step.get("name", "").startswith("Measure every test"))
+    run = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
+    for plugin in ("anyio", "xdist.looponfail", "legacypath", "doctest", "pastebin", "junitxml"):
+        assert f"-p no:{plugin}" in unit["run"]
+        assert f"-p no:{plugin}" in measure["run"]
+    assert run.get("continue-on-error", False) is False
