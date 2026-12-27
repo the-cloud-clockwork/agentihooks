@@ -18,6 +18,8 @@
   "tests/test_locked_test_retirements.py::test_an_entry_the_base_already_holds_excuses_no_later_change",
   "tests/test_locked_test_retirements.py::test_an_entry_kept_after_its_landing_was_promoted_is_no_error",
   "tests/test_locked_test_retirements.py::test_only_the_calls_inside_the_retired_assertion_leave_with_it",
+  "tests/test_locked_test_retirements.py::test_a_call_two_retired_assertions_share_leaves_once",
+  "tests/test_locked_test_retirements.py::test_two_landings_before_one_promotion_pass_against_either_base",
   "tests/test_locked_test_retirements.py::test_writing_the_manifest_keeps_its_entries"
  ]
 }

@@ -220,6 +220,19 @@ def test_an_entry_kept_after_its_landing_was_promoted_is_no_error(
 
 
 @pytest.mark.feature("locked-assertion-retirement")
+def test_two_landings_before_one_promotion_pass_against_either_base(
+    base: Path, changed: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    between = _new_text(changed, BLOCKS, COMMAND)
+    _retire(changed, _record(between))
+    head = _tree(tmp_path / "second", GUARD.replace("    assert code\n", "    assert code > 1\n"))
+    last = _new_text(head, BLOCKS, COMMAND)
+    _retire(head, _record(last), _record(last, text=between))
+    assert _grade(base, head, capsys) == (0, GREEN)
+    assert _grade(changed, head, capsys) == (0, GREEN)
+
+
+@pytest.mark.feature("locked-assertion-retirement")
 def test_only_the_calls_inside_the_retired_assertion_leave_with_it(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -232,6 +245,19 @@ def test_only_the_calls_inside_the_retired_assertion_leave_with_it(
     weaker = _tree(tmp_path / "weaker", GUARD)
     _retire(weaker, _record(CODE, text=retired))
     code, out = _grade(base, weaker, capsys)
+    assert code == 1
+    assert f"::error::The locked test {BLOCKS} has 1 calls, the base locks 2.\n" in out
+
+
+@pytest.mark.feature("locked-assertion-retirement")
+def test_a_call_two_retired_assertions_share_leaves_once(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    text = GUARD.replace("    assert code\n", "    str(command)\n    assert _blocked(code)\n")
+    base = _tree(tmp_path / "base", text)
+    retired = [known for known in _texts(base, BLOCKS) if known != COMMAND]
+    head = _tree(tmp_path / "head", CHANGED.replace("code > 0\n", "code > 0\n    assert code < 9\n"))
+    successors = [new for new in _texts(head, BLOCKS) if new != COMMAND]
+    _retire(head, *(_record(new, text=known) for new, known in zip(successors, retired, strict=True)))
+    code, out = _grade(base, head, capsys)
     assert code == 1
     assert f"::error::The locked test {BLOCKS} has 1 calls, the base locks 2.\n" in out
 
