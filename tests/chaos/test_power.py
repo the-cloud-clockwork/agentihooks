@@ -33,7 +33,8 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     assert steps[-1] == ("KV_swarm-records", "opened"), power.told(report)
     assert [step for _, step in steps].count("mended") == 2 and ("KV_swarm-records", "secured") in steps
     assert steps.index(("KV_swarm-records", "secured")) < steps.index(("KV_swarm-records", "led"))
-    assert all(one["lost"] == [] for one in report["streams"].values())
+    assert all(one["lost"] == [] and one["revived"] == [] for one in report["streams"].values())
+    assert all(one["way"].startswith("by the keeper") for one in report["streams"].values()), power.told(report)
 
 
 @pytest.mark.timeout(240)
