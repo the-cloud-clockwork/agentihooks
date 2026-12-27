@@ -116,3 +116,30 @@ def test_a_plugin_of_the_command_line_counts_as_loaded_by_every_test_module(tmp_
         "tests/test_a.py": True,
         "tests/test_b.py": True,
     }
+
+
+@pytest.mark.feature("changed-helper-reruns-its-loaders")
+@pytest.mark.parametrize("helper", ["tests/store_double.py", "tests/store_double_client.py"])
+def test_store_helpers_are_loaded_only_by_store_consumers(tmp_path: Path, helper: str) -> None:
+    from scripts import dep_manifest
+    from tests.dep_inputs import DepInputs
+
+    recorder = DepInputs(tmp_path, ROOT)
+    plain = "tests/test_feature_map_churn.py"
+    consumer = "tests/test_deps_pod_identity.py"
+    loaded = {module: recorder.loads(module)[0] for module in (plain, consumer)}
+    stand_ins = {"tests/store_double.py", "tests/store_double_client.py"}
+    assert stand_ins.isdisjoint(loaded[plain]), loaded[plain]
+    assert stand_ins.issubset(loaded[consumer]), loaded[consumer]
+    manifest = {
+        "version": 2,
+        "commit": "c",
+        "environment": "e",
+        "units": [],
+        "loaded": loaded,
+        "tests": {f"{module}::test_it": {"units": [], "files": [], "escapes": False} for module in loaded},
+    }
+    before = (ROOT / helper).read_text()
+    hit, cause = dep_manifest.invalidated(manifest, [(helper, before, before + "\n")])
+    assert cause is None
+    assert hit == {f"{consumer}::test_it"}
