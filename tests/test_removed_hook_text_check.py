@@ -110,6 +110,34 @@ def test_the_session_reaches_what_made_each_deleted_module_speak(
     assert removed_hook_text.silent() is False
 
 
+PUBLISHER = """
+from hooks.context import brain_adapter, broadcast
+
+read = brain_adapter._refresh
+
+
+def publish():
+    changed = read()
+    entries = brain_adapter._get_source().fetch()
+    rows = [{"message": entry.content, "source": "brain-adapter", "persistent": True} for entry in entries]
+    broadcast.reconcile_channel_broadcasts(brain_adapter.feed_channel(), rows)
+    return changed
+
+
+brain_adapter._refresh = publish
+"""
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("target", removed_hook_text.TARGETS)
+def test_the_session_is_told_the_feed_once_the_adapter_publishes_it_again(
+    target: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(removed_hook_text, "SESSION", PUBLISHER + removed_hook_text.SESSION)
+    assert removed_hook_text.FEED in removed_hook_text.REMOVED
+    assert removed_hook_text.FEED in removed_hook_text.told(tmp_path, target)
+
+
 @pytest.mark.feature("hook-modules-marked")
 def test_the_session_starts_no_cleanup_sweep_of_the_machine(tmp_path: Path) -> None:
     assert removed_hook_text.KEPT in removed_hook_text.told(tmp_path / "home", "claude")

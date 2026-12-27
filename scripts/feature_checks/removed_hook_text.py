@@ -1,7 +1,7 @@
 """Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
 helper start, a seated prompt, an accepted plan, a failed install, an Opus helper and twenty tool calls in all on Claude
-and Codex, in a new process with the brain on, a repository to work in and a home that holds only a crowded MCP file and
-a raised signal of the brain."""
+and Codex, in a new process with the brain on, a repository to work in and a home that holds only a crowded MCP file, a
+raised signal of the brain and an entry of its feed."""
 
 import os
 import subprocess
@@ -16,6 +16,7 @@ TARGETS = ("claude", "codex")
 KEPT = "session_id is `removed-hook-text-"
 RULE = "a rule body of the project"
 SIGNAL = "an emergency the brain raised"
+FEED = "an arc the brain feed holds"
 REMOVED = (
     "TOOL MEMORY",
     "DEPENDENCY INSTALL",
@@ -31,6 +32,7 @@ REMOVED = (
     "[Project memory:",
     RULE,
     SIGNAL,
+    FEED,
 )
 SESSION = """
 import json
@@ -82,18 +84,21 @@ for _, text in emitter.drain_blocks():
 
 def told(home: Path, target: str) -> str:
     """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own, on a machine
-    whose brain raised an emergency."""
+    whose brain raised an emergency and keeps a feed."""
     rules = home / "project" / ".claude" / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (rules / "one.md").write_text(RULE, encoding="utf-8")
     subprocess.run(["git", "init", "--quiet", str(home / "project")], check=True, timeout=SECONDS)
     signal = home / "signal.md"
     signal.write_text(SIGNAL, encoding="utf-8")
+    feed = home / ".agentihooks" / "brain-feed"
+    feed.mkdir(parents=True, exist_ok=True)
+    (feed / "arcs.md").write_text(FEED, encoding="utf-8")
     env = {
         "PATH": os.environ.get("PATH", os.defpath),
         "HOME": str(home),
         "AGENTIHOOKS_TARGET": target,
-        "AGENTIHOOKS_BASE_CHANNELS": "amygdala",
+        "AGENTIHOOKS_BASE_CHANNELS": "amygdala,brain",
         "AMYGDALA_ENABLED": "true",
         "AMYGDALA_SIGNAL_PATH": str(signal),
         "BRAIN_ENABLED": "true",
