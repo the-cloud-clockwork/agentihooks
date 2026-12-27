@@ -93,7 +93,17 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+TLS_END_LINE = "returning true from eof_received() has no effect when using ssl"
 SERVER_FILLED = frozenset({"name", "metadata", "max_waiting", "max_ack_pending"})
+
+
+def _worth_showing(record: logging.LogRecord) -> bool:
+    """False only for the line asyncio logs at the end of every TLS connection of nats-py, which upgrades a plain
+    stream that asyncio never marks as TLS; printed last, it hides the error a command failed with."""
+    return record.getMessage() != TLS_END_LINE
+
+
+logging.getLogger("asyncio").addFilter(_worth_showing)
 
 
 def queue_stream(name: str) -> str:
