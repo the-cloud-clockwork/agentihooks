@@ -5719,6 +5719,8 @@ A failed lookup, such as Redis down, writes `swarm wait nudge failed` with the e
 | `write_stdin` (Codex) | It sends no characters: `chars` is empty or missing, which polls a running process. A call that types input, such as `"y\n"`, is not a wait. |
 | Codex code mode `exec` program, arriving as a `Bash` command | The program text itself matches the shell rules above, or the `cmd` of any `exec_command({...})` call in it does. |
 
+The reminder uses the polling guard's shared Bash reader to ignore quoted text and here documents that no program runs. Sleep loops passed to a shell or `ssh`, and waits inside command substitutions, still count. A command the Bash parser cannot read is judged whole.
+
 For an `exec` program, each `exec_command({...})` field is read on its own and only double quoted strings are decoded, with JavaScript escapes translated one pair at a time (`\$`, `\v`, a backslash before a line break). A field that cannot be decoded, such as `"\uZZ"`, reads as unknown and is not matched; its sibling fields are still read. A `cmd` in single quotes or backticks is not read. So:
 
 ```javascript

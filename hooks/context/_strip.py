@@ -65,18 +65,25 @@ def _substitution_lines(body: bytes) -> bytes:
 
 
 def without_unrun_loops(command: str) -> str:
-    """The command with the loop words and the ``$(`` of each quoted text, comment and heredoc that no shell runs marked,
-    so they open and close no loop and run nothing. A command that does not parse stays as it is."""
+    """The command with loop words and substitutions in text no shell runs marked."""
+    return _without_unrun_words(command, _LOOP_WORD)
+
+
+def without_unrun_waits(command: str) -> str:
+    return _without_unrun_words(command, re.compile(rb"\b(sleep|while|until|gh)\b"))
+
+
+def _without_unrun_words(command: str, words: re.Pattern[bytes]) -> str:
     source = command.encode("utf-8", "surrogatepass")
     root = Parser(_BASH).parse(source).root_node
     if root.has_error:
         return command
-    marked = _marked(root, "\n".join(_run_text(root)), text=False, runs=False)
+    marked = _marked(root, "\n".join(_run_text(root)), words, text=False, runs=False)
     return b"".join((source[: root.start_byte], marked, source[root.end_byte :])).decode(errors="surrogatepass")
 
 
-def _marked(node: Node, run: str, *, text: bool, runs: bool) -> bytes:
-    """The source of a node, its loop words marked where they are text no shell runs."""
+def _marked(node: Node, run: str, words: re.Pattern[bytes], *, text: bool, runs: bool) -> bytes:
+    """The source of a node, its words marked where they are text no shell runs."""
     if node.type in _SUBSTITUTIONS:
         text = False
     elif node.type in _QUOTED_TEXT:
@@ -85,26 +92,28 @@ def _marked(node: Node, run: str, *, text: bool, runs: bool) -> bytes:
     source, end = node.text or b"", 0
     pieces: list[bytes] = []
     if node.type == "heredoc_body" and not runs:
-        return _words_marked(source, True) + _live_lines(node)
+        return _words_marked(source, True, words) + _live_lines(node, words)
     for child in node.children:
         start = child.start_byte - node.start_byte
-        pieces += [_words_marked(source[end:start], text and not runs), _marked(child, run, text=text, runs=runs)]
+        pieces += [
+            _words_marked(source[end:start], text and not runs, words),
+            _marked(child, run, words, text=text, runs=runs),
+        ]
         end = child.end_byte - node.start_byte
-    return b"".join([*pieces, _words_marked(source[end:], text and not runs)])
+    return b"".join([*pieces, _words_marked(source[end:], text and not runs, words)])
 
 
-def _words_marked(piece: bytes, unrun: bool) -> bytes:
-    return _LOOP_WORD.sub(rb"\g<0>_", piece) if unrun else piece
+def _words_marked(piece: bytes, unrun: bool, words: re.Pattern[bytes]) -> bytes:
+    return words.sub(rb"\g<0>_", piece) if unrun else piece
 
 
-def _live_lines(body: Node) -> bytes:
-    """Each command substitution bash runs in the body of an unquoted heredoc, on a line of its own. The parse misses
-    a backtick one there."""
+def _live_lines(body: Node, words: re.Pattern[bytes]) -> bytes:
+    """Each command substitution bash runs in the body of an unquoted heredoc, on a line of its own."""
     opener = next(child for child in body.parent.children if child.type == "heredoc_start") if body.parent else body
     if re.search(r"['\"\\]", _source(opener)):
         return b""
     lives = substitutions(_source(body), BODY_SUBSTITUTION_OPEN)
-    return "".join(f"{without_unrun_loops(live)}\n" for live in lives).encode("utf-8", "surrogatepass")
+    return "".join(f"{_without_unrun_words(live, words)}\n" for live in lives).encode("utf-8", "surrogatepass")
 
 
 def _run_text(node: Node) -> list[str]:

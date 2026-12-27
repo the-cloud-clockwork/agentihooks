@@ -26,6 +26,9 @@ def redis(monkeypatch: pytest.MonkeyPatch) -> StoreDouble:
     "command",
     [
         "sleep 30",
+        'sleep "30"',
+        'gh pr checks 7 "--watch"',
+        "cat <<TEXT\n$(while true; do sleep 30; done)\nTEXT",
         "while true; do sleep 30; done",
         "ssh worker 'while true; do sleep 30; done'",
         'echo "$(while true; do sleep 30; done)"',
