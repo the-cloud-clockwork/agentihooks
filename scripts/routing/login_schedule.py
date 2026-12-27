@@ -16,7 +16,6 @@ if TYPE_CHECKING:
 
 OWNER = "agentihooks master login check"
 CRON = f"{login_clock.MINUTE} * * * *"
-LIVE = ("ready", "active", "pending")
 LOCK_WAIT_S = 30
 TIMEOUT_S = 300
 ROOT = Path(__file__).resolve().parents[2]
@@ -30,12 +29,7 @@ def reconcile() -> str:
     try:
         scheduler = Scheduler()
         with held(scheduler.state, scheduler.name("login-check-lock"), LOCK_WAIT_S):
-            older = [entry for entry in scheduler.owned(OWNER) if entry.state in LIVE]
-            cron = scheduler.cron(owner=OWNER, payload="master login check", expression=CRON)
-            cron.timeout.connect(fire)  # pyright: ignore[reportUnknownMemberType]
-            cron.start()
-            for entry in older:
-                entry.cancel()
+            scheduler.cron(owner=OWNER, payload="master login check", expression=CRON, slot=fire, replace=True)
     except (*state.unavailable(), Busy) as exc:
         return f"[--] Master login check not scheduled: {type(exc).__name__}: {exc}"
     service.ensure_running(store.child_environ())

@@ -112,12 +112,9 @@ def _schedule(home: Path) -> str:
     try:
         scheduler = _scheduler()
         payload = json.dumps({"script": str(home / LINKS[0])})
-        stale = [entry for entry in _entries(scheduler) if entry.record["payload"] == payload]
-        entry = scheduler.interval(owner=OWNER, payload=payload, every=EVERY)
-        entry.timeout.connect(tick)
-        entry.start()
-        for old in stale:
-            old.cancel()
+        scheduler.interval(
+            owner=OWNER, payload=payload, every=EVERY, slot=tick, replace=lambda row: row["payload"] == payload
+        )
     except state.unavailable():
         return f"[!!] Host guard linked in {home}; the scheduler store is unreachable, so the guard is not scheduled"
     _start()
