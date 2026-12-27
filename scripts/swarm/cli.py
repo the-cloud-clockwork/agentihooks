@@ -1228,7 +1228,7 @@ def cmd_take_master(store: RedisStore, args: argparse.Namespace) -> None:
         "peer": store.peer(args.slug),
         "transfer": transfer,
     }
-    task = primed(store, args.slug, record.seat, task) | lane_lines.for_seat(config, MASTER)
+    task = primed(store, args.slug, record.seat, task) | lane_lines.for_seat(config, MASTER, ledger)
     print(prompt.build_master(args.slug, config.repo, record.name, task, config.autonomy))
     injection_trace.record_rows(os.environ.get("CLAUDE_CODE_SESSION_ID", ""), priming_trace.rows(args.slug, task))
     store.clear_handoff(args.slug, MASTER)

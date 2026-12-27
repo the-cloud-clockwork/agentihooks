@@ -1,4 +1,5 @@
 import os
+from typing import Any
 
 import pytest
 
@@ -6,7 +7,7 @@ from hooks.context import account_sessions, broadcast
 from hooks.proc import Process
 from scripts.gates import base
 from scripts.swarm import take_master
-from scripts.swarm.ledger_client import LedgerRefused
+from scripts.swarm.ledger_client import LedgerRefused, LedgerUnreachable
 from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.swarm_ledger import ledger as remote
 from scripts.swarm_ledger import ledger_authority as authority
@@ -34,9 +35,6 @@ def _hive_client(sent):
             if path != "agent-token":
                 return {"data": {}}
             return {"data": {"token": f"minted for {self.credentials['X-Ledger-Agent']}"}}
-
-        def snapshot(self, slug: str) -> dict[str, list[object]]:
-            return {"tasks": [], "phases": []}
 
     return HiveClient
 
@@ -130,6 +128,26 @@ def test_a_session_already_named_this_master_mints_its_token_with_the_hive_crede
     assert run("sw", "take-master") == 0
     assert seen == [(PINNED, True)]
     assert "AGENTIHOOKS_LEDGER_AGENT_TOKEN" not in os.environ
+    assert sent == [("sw", "agent-token", MINT), ("sw", "metadata", {})]
+
+
+@pytest.mark.feature("swarm-lane-intent-lines")
+@pytest.mark.parametrize("answers", [True, False])
+def test_a_remote_master_reads_the_open_lanes_through_the_ledger_it_holds_and_starts_without_an_answer(
+    remote_taker: Any, capsys: pytest.CaptureFixture[str], answers: bool
+) -> None:
+    _, ledger, _, _, sent = remote_taker
+
+    def state(slug: str) -> dict[str, Any]:
+        if not answers:
+            raise LedgerUnreachable("down")
+        return {"tasks": [{"id": "t1"}, {"id": "t2", "swarm_lane": 2}], "phases": []}
+
+    ledger.state = state
+    assert run("sw", "take-master") == 0
+    said = capsys.readouterr().out
+    assert ("\nSwarm lane 2, weight 20, 1 unfinished task\n" in said) is answers
+    assert "You are master@" in said
     assert sent == [("sw", "agent-token", MINT), ("sw", "metadata", {})]
 
 

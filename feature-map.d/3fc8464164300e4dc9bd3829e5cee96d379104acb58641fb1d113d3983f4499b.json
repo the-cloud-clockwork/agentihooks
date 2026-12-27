@@ -25,6 +25,7 @@
     "tests/swarm/test_prompt_lanes.py::test_a_session_that_takes_the_master_seat_reads_the_open_lanes",
     "tests/swarm/test_prompt_lanes.py::test_the_master_refocus_block_names_the_open_lanes_above_the_plan",
     "tests/swarm/test_prompt_lanes.py::test_the_refocus_reads_the_lanes_only_when_a_master_is_due_its_block",
-    "tests/swarm/test_prompt_lanes.py::test_a_store_that_is_down_keeps_the_refocus_block_without_lanes"
+    "tests/swarm/test_prompt_lanes.py::test_a_store_that_is_down_keeps_the_refocus_block_without_lanes",
+    "tests/swarm/test_take_master_remote.py::test_a_remote_master_reads_the_open_lanes_through_the_ledger_it_holds_and_starts_without_an_answer"
   ]
 }
