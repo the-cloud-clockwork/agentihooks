@@ -140,3 +140,12 @@ def test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch(
     play.store.put_agent("sw", replace(launched, state="working"))
     play.fail_over()
     assert play.acting() == SECOND
+
+
+@pytest.mark.feature("front-seat-empty-passes-duties")
+def test_the_fresh_check_detects_an_empty_front_that_never_passes_duties(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import front_seat_empty_passes_duties
+
+    assert front_seat_empty_passes_duties.checked()
+    monkeypatch.setattr(stand_in, "candidate", lambda *_args, **_kwargs: None)
+    assert not front_seat_empty_passes_duties.checked()

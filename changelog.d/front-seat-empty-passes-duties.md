@@ -1,1 +1,0 @@
-Fix an empty front seat on a beating hive leaving the operator's duties without a master. Duties pass to the lowest live master on another hive after the configured grace or a failed launch hook deadline and return on the front door's first hook. With no second master the automation fallback uses the same grace.
