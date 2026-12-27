@@ -364,7 +364,8 @@ def test_a_real_outage_returns_once_only_to_its_down_recipients(store: RedisStor
 @pytest.mark.feature("master-outage-notices")
 @pytest.mark.parametrize("written", [False, True])
 def test_the_alarm_uses_ledger_evidence_to_decide_whether_a_starting_master_is_seated(
-    store: RedisStore, written: bool  # noqa: F811
+    store: RedisStore,
+    written: bool,  # noqa: F811
 ) -> None:
     runtime = FakeRuntime()
     agent(store, runtime, ENGINEER)
