@@ -384,6 +384,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/chart-grader-copy-keeps-source-modes.yml",
         ".semgrep-incidents/test-clock-read-at-load.yml",
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
+        ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -431,6 +432,24 @@ def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
         assert f"# ruleid: {rule['id']}" in text
         assert f"# ok: {rule['id']}" in text
     assert "tests/" in (_ROOT / ".semgrepignore").read_text().splitlines()
+
+
+@pytest.mark.feature("short-declared-test-wait-refused")
+def test_a_declared_wait_under_a_third_of_a_second_is_refused_in_every_test_file() -> None:
+    name = ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    bounds = [
+        entry["metavariable-comparison"]["comparison"]
+        for shape in rule["patterns"][0]["pattern-either"]
+        for entry in shape["patterns"]
+        if "metavariable-comparison" in entry
+    ]
+    assert bounds == [
+        "$UNTIL - $AT > 0 and $UNTIL - $AT < 334",
+        "$UNTIL > 0 and $UNTIL < 334",
+        "$LIFE > 0 and $LIFE < 334",
+    ]
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"
