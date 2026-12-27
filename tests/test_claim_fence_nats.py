@@ -7,9 +7,12 @@ from typing import Any
 from unittest.mock import Mock
 
 import pytest
+from nats.js.manager import JetStreamManager
 
 from hooks import common
 from hooks.context import claim_fence
+from scripts.events.resource_names import legacy_stream_name
+from scripts.events.subjects import stream_name
 from scripts.hive import nats_grant
 from tests.events.test_scoped_nats import hub as hub
 from tests.hive.test_nats_grant import signer as signer
@@ -84,3 +87,24 @@ def test_a_read_the_server_refuses_leaves_one_row_and_ends_nobody(
     assert row["message"] == "claim fence read refused"
     assert "permissions violation" in row["payload"]["refusal"]
     assert row["payload"]["swarm"] == "rig"
+
+
+@pytest.mark.feature("claim-check-asks-only-for-the-claim")
+def test_the_claim_check_asks_the_server_for_no_stream_but_the_one_of_the_claims(
+    hub: Any, signer: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    revision = hub.for_swarm("rig").state("spoke-work").create("claim-a", b'{"state": "started"}')
+    worker(monkeypatch, tmp_path, signer, "rig", revision)
+    monkeypatch.setattr(claim_fence, "READ_S", 5.0)
+    asked: set[str] = set()
+    ask = JetStreamManager.stream_info
+
+    async def noted(manager: Any, name: str, *args: Any, **kwargs: Any) -> Any:
+        asked.add(name)
+        return await ask(manager, name, *args, **kwargs)
+
+    monkeypatch.setattr(JetStreamManager, "stream_info", noted)
+    answers = [claim_fence.owned(json.dumps({"key": "claim-a", "revision": pinned})) for pinned in (revision, 99)]
+    assert answers == [True, False]
+    kind = "STATE_spoke-work"
+    assert asked == {legacy_stream_name("rig", kind), stream_name("rig", kind)}
