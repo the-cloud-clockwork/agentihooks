@@ -11,6 +11,8 @@ import pytest
 from scripts.swarm_ledger import lock_timing, request_metrics
 from scripts.swarm_ledger.repository import postgres
 
+pytestmark = pytest.mark.feature("ledger-lock-holder-timing")
+
 
 class Clock:
     def __init__(self) -> None:
