@@ -7,7 +7,9 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -22,6 +24,7 @@ from scripts.swarm.store import AgentRecord, RedisStore
 DEADLINE_MS = 60 * 1000
 REPORT_KEEP_MS = 24 * 60 * 60_000
 REPORT_BATCH = 100
+_SHOWN = ContextVar[Sequence[AgentRecord] | None]("launch-report-agents", default=None)
 STAMP = ".agentihooks-render.json"
 HOST_OVERLAYS = "host_overlays"
 HUB = "hub"
@@ -274,6 +277,15 @@ def cleanup(store: RedisStore, slug: str, at: int) -> list[str]:
     return [f"collected {removed} launch check reports"] if removed else []
 
 
+@contextmanager
+def showing(agents: Sequence[AgentRecord]) -> Iterator[None]:
+    token = _SHOWN.set(agents)
+    try:
+        yield
+    finally:
+        _SHOWN.reset(token)
+
+
 def reports(store: RedisStore, slug: str, agents: Sequence[AgentRecord] | None = None) -> list[dict[str, Any]]:
     tasks = None if agents is None else sorted({agent.task for agent in agents})
 
@@ -312,7 +324,10 @@ def told(found: dict, outcome: str) -> str:
 
 def findings(store: RedisStore, slug: str, agents: Sequence[AgentRecord] | None = None) -> list[Finding]:
     groups: dict[str, dict] = {}
-    for found in sorted(reports(store, slug, agents), key=lambda report: report["at"], reverse=True):
+    selected = _SHOWN.get()
+    for found in sorted(
+        reports(store, slug, agents if selected is None else selected), key=lambda report: report["at"], reverse=True
+    ):
         for field, values in found["misses"].items():
             if field in REPORT_ONLY:
                 continue
