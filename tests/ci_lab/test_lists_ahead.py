@@ -258,3 +258,19 @@ def test_build_reads_the_lists_of_waiting_heads_through_its_expander(
     expander = built.ports.expander
     assert isinstance(expander, scheduler.MirrorExpander)
     assert built.lists_ahead.reader == expander.list_reader
+
+
+@pytest.mark.feature("lab-lists-beside-pass")
+@pytest.mark.parametrize("one_by_one", [False, True])
+def test_the_registered_check_fails_once_lists_are_stored_one_after_the_other(
+    monkeypatch: pytest.MonkeyPatch, one_by_one: bool
+) -> None:
+    from scripts.ci_lab import manifest_cache
+    from scripts.feature_checks import lab_lists_beside
+    from scripts.swarm import fresh_proof
+
+    monkeypatch.setattr(lab_lists_beside, "WAIT_S", 1.0)
+    if one_by_one:
+        monkeypatch.setattr(manifest_cache, "STORERS", 1)
+    assert fresh_proof.CHECKS["lab-lists-beside"] is lab_lists_beside.lists_stored_together
+    assert fresh_proof._observe("lab-lists-beside") is not one_by_one

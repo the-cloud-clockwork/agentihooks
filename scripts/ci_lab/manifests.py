@@ -71,7 +71,10 @@ class FetchUnanswered(FetchRefused):
 
 
 class FetchPending(FetchUnanswered):
-    """A manifest fetch still runs off the scheduler pass, so a later call answers it."""
+    """A manifest fetch still runs off the scheduler pass, so a later call answers it. `search` is that fetch, when one
+    can be waited for."""
+
+    search: Future[tuple[str, bytes] | None] | None = None
 
 
 class GitHub(Protocol):
@@ -279,7 +282,9 @@ class Background:
                 self.fetches[key] = (now, self.pool.submit(self.fetch, slug, commits))
             future = self.fetches[key][1]
             if not future.done():
-                raise FetchPending(f"{slug} manifest of {key[1]} is still fetching")
+                pending = FetchPending(f"{slug} manifest of {key[1]} is still fetching")
+                pending.search = future
+                raise pending
             if future.exception() is not None:
                 del self.fetches[key]
         return future.result()
