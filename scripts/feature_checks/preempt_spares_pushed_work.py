@@ -32,7 +32,7 @@ def _asked(pushed_minutes: int, critical: bool = False, refusal: str = "") -> bo
         patch.object(record_bell, "publish"),
     ):
         for at in (NOW_MS - 1, NOW_MS):
-            preempt.step(SLUG, store, rows, doc, {LANE: ([waiting], [holder])}, at, placement)
+            cast(Any, preempt).step(SLUG, store, rows, doc, {LANE: ([waiting], [holder])}, at, placement)
         return bool(InboxStore(store.redis).open_items(holder.name))
 
 
