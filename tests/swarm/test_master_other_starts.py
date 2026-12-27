@@ -145,8 +145,8 @@ def test_the_fresh_check_detects_each_start_bypassing_the_existing_lock(monkeypa
     from scripts.swarm import fresh_proof
 
     assert fresh_proof.CHECKS["master-other-starts-take-lock"] is master_other_starts.locked
-    assert master_other_starts.locked(None, "", "")
+    assert master_other_starts.locked()
     for module, public in ((snapshot, "restore"), (reboot, "boot_pass"), (take_master, "take")):
         with monkeypatch.context() as change:
             change.setattr(module, public, lambda *_given, **_named: [])
-            assert not master_other_starts.locked(None, "", "")
+            assert not master_other_starts.locked()
