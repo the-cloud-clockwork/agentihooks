@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from nats.aio.client import Client
+from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext
 from nats.js.api import DeliverPolicy
 
@@ -187,7 +188,7 @@ async def held(client: Client, stream: str) -> Held:
     """The record of every subject the stream holds, read without their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
-    subjects = dict[str, int]()
+    subjects, read = dict[str, int](), 0
     if state.messages:
         reader = await js.subscribe(
             ">",
@@ -200,13 +201,26 @@ async def held(client: Client, stream: str) -> Held:
         )
         try:
             while True:
-                one = await reader.next_msg(timeout=QUIET_S)
+                try:
+                    one = await reader.next_msg(timeout=QUIET_S)
+                except NatsTimeout:
+                    if await all_sent(reader, read):
+                        break
+                    raise
+                read += 1
                 subjects[one.subject] = one.metadata.sequence.stream
                 if one.metadata.num_pending == 0:
                     break
         finally:
             await reader.unsubscribe()
     return Held(state.first_seq, state.last_seq, subjects)
+
+
+async def all_sent(reader: JetStreamContext.PushSubscription, read: int) -> bool:
+    """Whether the server has nothing left to send and the list took all it sent. A record that ended before the
+    server sent it was still counted as left by the record sent before it, and no record follows that one."""
+    left = await reader.consumer_info()
+    return left.num_pending == 0 and (left.delivered.consumer_seq if left.delivered else 0) == read
 
 
 def secure(source: Path, into: Path, account: str, stream: str) -> Path:
