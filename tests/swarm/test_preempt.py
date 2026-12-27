@@ -777,6 +777,16 @@ class Crowd:
     probed: list[tuple[str, str]] = field(default_factory=lambda: list[tuple[str, str]]())
     ordered: list[str] = field(default_factory=lambda: list[str]())
 
+    def seat(self, task: str, hive: str) -> None:
+        name, number = self.store.next_name(SLUG, "eng", 1), len(self.store.agents(SLUG)) + 1
+        seat = f"eng-{number}@{SLUG}"
+        self.store.start_execution(SLUG, AgentRecord(name, "eng", task, harness="claude", hive=hive, seat=seat))
+
+    def asked(self) -> dict[str, list[str]]:
+        """The text of each ask, by the task of the agent it went to."""
+        sent = {agent.task: asks(self.store, agent.name) for agent in self.store.agents(SLUG)}
+        return {task: [item.text for item in items] for task, items in sent.items() if items}
+
     def at(self, *times: int) -> list[str]:
         rows = {**ROWS, "t5": {"id": "t5", "rank": "low", "state": "claimed"}, **{t["id"]: t for t in self.tasks}}
 
@@ -803,19 +813,19 @@ class Crowd:
 def crowd(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Crowd:
     monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
     store.update(SLUG, max_eng=9)
-    for name, task, hive in (("e1", "t1", "a"), ("e2", "t2", "a"), ("e5", "t5", "b")):
-        store.put_agent(SLUG, AgentRecord(name, "eng", task, hive=hive))
-    return Crowd(store, [FIX])
+    found = Crowd(store, [FIX])
+    for task, hive in (("t1", "a"), ("t2", "a"), ("t5", "b")):
+        found.seat(task, hive)
+    return found
 
 
 @pytest.mark.feature("hub-preemption-hive-room")
 def test_an_urgent_task_no_hive_has_room_for_asks_the_lowest_holder_on_a_crowded_hive(crowd: Crowd) -> None:
     assert crowd.at(1) == []
     (action,) = crowd.at(2)
-    (sent,) = asks(crowd.store, "e2")
-    assert asks(crowd.store, "e1") == asks(crowd.store, "e5") == []
-    assert sent.text == preempt.ROOM_TEXT.format(slug=SLUG, waiting="fix", lane="ci", task="t2")
-    assert "no hive that takes ci work has room for one more agent" in sent.text and "seat is busy" not in sent.text
+    text = preempt.ROOM_TEXT.format(slug=SLUG, waiting="fix", lane="ci", task="t2")
+    assert crowd.asked() == {"t2": [text]}
+    assert "while no hive that takes ci work has room for one more agent, and your" in text
     lanes = json.loads(action.split(" decision=", 1)[1])["lanes"]
     assert lanes["ci"] == {"held": 0, "cap": 1} and lanes["eng"] == {"held": 3, "cap": 9}
     assert preempt.reservations(crowd.store, SLUG, 3) == {"fix": ("ci", 2)}
@@ -825,10 +835,10 @@ def test_an_urgent_task_no_hive_has_room_for_asks_the_lowest_holder_on_a_crowded
 @pytest.mark.feature("hub-preemption-hive-room")
 def test_a_holder_with_no_hive_on_record_sits_on_the_root_hive(crowd: Crowd) -> None:
     crowd.hives = frozenset({"root"})
-    crowd.store.put_agent(SLUG, holder("home", "t9"))
+    crowd.seat("t9", "")
     crowd.tasks.append({"id": "t9", "lane": "eng", "state": "claimed"})
     assert len(crowd.at(1, 2)) == 1
-    assert len(asks(crowd.store, "home")) == 1
+    assert list(crowd.asked()) == ["t9"]
 
 
 @pytest.mark.feature("hub-preemption-hive-room")
@@ -858,7 +868,7 @@ def test_a_full_lane_and_a_crowded_task_ask_two_holders_in_one_pass(crowd: Crowd
     crowd.store.update(SLUG, max_eng=3)
     crowd.tasks.append({"id": "t6", "lane": "eng", "rank": "urgent", "state": "open"})
     assert len(crowd.at(1, 2)) == 2
-    assert [len(asks(crowd.store, name)) for name in ("e1", "e2", "e5")] == [0, 1, 1]
+    assert sorted(crowd.asked()) == ["t2", "t5"]
     assert crowd.ordered == ["eng", "ci"] * 2 and set(crowd.probed) == {("ci", "fix")}
 
 
@@ -872,7 +882,7 @@ def test_a_recorded_wait_for_hive_room_does_not_hold_the_ask_back(crowd: Crowd) 
 def test_an_asked_holder_of_another_lane_is_not_asked_again(crowd: Crowd) -> None:
     crowd.at(1, 2, 3)
     assert len(crowd.at(2 + preempt.VICTIM_MS)) == 1
-    assert [len(asks(crowd.store, name)) for name in ("e1", "e2")] == [1, 1]
+    assert {task: len(texts) for task, texts in crowd.asked().items()} == {"t1": 1, "t2": 1}
 
 
 MINUTE_MS = 60_000
