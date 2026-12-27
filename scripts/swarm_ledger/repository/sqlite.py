@@ -885,11 +885,13 @@ class SQLiteLedgerRepository:
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
     def _prepare(self, slug: str) -> None:
-        """Load the ledger and make the writer copy of its next write, unless this process holds one or a write has it
+        """Bring this process's copy up to date and make the writer copy of its next write, unless a write has that
         out; called before that write takes the ledger lock."""
         cached: Entry | None = self._cache.get(self._key(slug))
-        if cached is None or cached.unready:
-            self.current(slug).prepare()
+        lent = cached is not None and cached.out
+        entry = self.current(slug)
+        if not lent:
+            entry.prepare()
 
     def apply_ops(
         self,
