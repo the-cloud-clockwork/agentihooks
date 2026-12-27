@@ -1,0 +1,9 @@
+{
+  "id": "late-resume-may-not-act",
+  "origin": "inventory",
+  "behaviour": "Red first, playing the front door master's ruling: once a resume order's deadline is past and its task has given way to a fresh launch, the late hive's own answer to that resume order must not win the task back. Today nothing refuses it, and today's product never reaches this state before RESUME_DEADLINE_MS (thirty minutes) besides.",
+  "seam": "scripts.hub.lifecycle.Lifecycle.handle and scripts.hive.orders.answer over a resume order answered after its task gave way",
+  "tests": [
+    "tests/chaos/test_late_resume.py::test_a_late_resume_answer_after_the_task_gave_way_may_not_act"
+  ]
+}
