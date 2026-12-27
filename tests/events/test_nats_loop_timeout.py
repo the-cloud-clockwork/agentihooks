@@ -15,7 +15,7 @@ from scripts.events.config import BusConfig
 from scripts.inbox import bus
 from scripts.inbox.record_store import as_redis
 from scripts.inbox.store import InboxStore
-from scripts.storage.errors import StoreSilent
+from scripts.storage.errors import StoreGone, StoreSilent
 
 
 async def _never_finishes(cancelled: threading.Event) -> None:
@@ -149,21 +149,21 @@ def test_a_store_call_past_the_bound_is_a_silent_store_that_names_the_call_and_i
 
 
 @pytest.mark.feature("nats-loop-timeout")
-def test_a_timeout_a_call_raises_itself_keeps_its_kind_and_a_bare_one_gets_the_calls_name() -> None:
+def test_a_timeout_a_call_raises_itself_keeps_its_kind_and_stays_an_unreachable_store() -> None:
     loop = nats._Loop()
 
     async def unanswered() -> None:
         raise BusTimeout
 
-    async def bare() -> None:
-        raise TimeoutError
+    async def late() -> None:
+        raise TimeoutError("the server did not finish the connect handshake")
 
     try:
         with pytest.raises(BusTimeout):
             loop.run(unanswered())
-        with pytest.raises(TimeoutError, match=r"bare had no end after \d+\.\d s") as raised:
-            loop.run(bare())
-        assert type(raised.value) is TimeoutError
+        with pytest.raises(StoreGone, match="nats is unreachable: the server did not finish") as raised, as_redis():
+            loop.run(late())
+        assert type(raised.value.__cause__) is TimeoutError
     finally:
         loop.close()
 

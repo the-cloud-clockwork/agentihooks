@@ -18471,7 +18471,7 @@
       "id": "nats-loop-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
-      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises a TimeoutError that names the call and its seconds, which the record store reports as a silent store and never as an unreachable one; a timeout the call raises itself keeps its kind and a bare one gets the call's name; inbox sends retain pending Redis delivery and defer to the Redis recheck. Calls made inside scripts.events.bus.calls_within share one deadline under that bound, and a call past it is not sent. Healthy results and coroutine errors still propagate.",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises a TimeoutError that names the call and its seconds, which the record store reports as a silent store and never as an unreachable one; a timeout the call raises itself, a late connect handshake too, keeps its kind and stays an unreachable store; inbox sends retain pending Redis delivery and defer to the Redis recheck. Calls made inside scripts.events.bus.calls_within share one deadline under that bound, and a call past it is not sent. Healthy results and coroutine errors still propagate.",
       "seam": "scripts.events.nats._Loop.run, scripts.inbox.record_store.as_redis around it and InboxStore.send through SeatPublisher.publish",
       "tests": [
         "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
@@ -18479,7 +18479,7 @@
         "tests/events/test_nats_loop_timeout.py::test_calls_under_one_deadline_share_it_and_a_call_past_it_is_not_sent",
         "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
         "tests/events/test_nats_loop_timeout.py::test_a_store_call_past_the_bound_is_a_silent_store_that_names_the_call_and_its_seconds",
-        "tests/events/test_nats_loop_timeout.py::test_a_timeout_a_call_raises_itself_keeps_its_kind_and_a_bare_one_gets_the_calls_name",
+        "tests/events/test_nats_loop_timeout.py::test_a_timeout_a_call_raises_itself_keeps_its_kind_and_stays_an_unreachable_store",
         "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
         "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"
       ],

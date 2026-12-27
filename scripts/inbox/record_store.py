@@ -13,7 +13,7 @@ from functools import partial
 from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
-from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.bus import CallRanOut, StateConflict, StateRefused
 from scripts.events.record_names import HEADS
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
@@ -46,7 +46,7 @@ def as_redis() -> Generator[None, None, None]:
         raise NotPermitted(str(error)) from error
     except BusTimeout as error:
         raise StoreSilent(f"nats did not answer: {error}") from error
-    except TimeoutError as error:
+    except CallRanOut as error:
         raise StoreSilent(f"nats timed out: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
         raise StoreGone(f"nats is unreachable: {error}") from error

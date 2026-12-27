@@ -36,6 +36,10 @@ class BusClosed(RuntimeError):
     """The bus was closed, so it takes no more calls."""
 
 
+class CallRanOut(TimeoutError):
+    """A call had no end within its limit, or was not sent because the deadline its calls share had passed."""
+
+
 class PayloadTooLarge(ValueError):
     """The bus refused a message larger than its server limit; sending it again can never succeed."""
 

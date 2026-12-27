@@ -38,6 +38,7 @@ from .bus import (
     SERVE_WAITED_MS,
     Bus,
     BusClosed,
+    CallRanOut,
     Delivery,
     EventLog,
     NoStream,
@@ -235,7 +236,7 @@ class _Loop:
         left = CALLS_UNTIL.get() - began
         if left <= 0:
             coro.close()
-            raise TimeoutError(f"the deadline the calls share passed before {name}")
+            raise CallRanOut(f"the deadline the calls share passed before {name}")
         request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
@@ -243,9 +244,9 @@ class _Loop:
         except TimeoutError as error:
             raised = future.done()
             future.cancel()
-            if raised and (type(error) is not TimeoutError or str(error)):
+            if raised:
                 raise
-            raise TimeoutError(f"{name} had no end after {time.monotonic() - began:.1f} s") from error
+            raise CallRanOut(f"{name} had no end after {time.monotonic() - began:.1f} s") from error
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
