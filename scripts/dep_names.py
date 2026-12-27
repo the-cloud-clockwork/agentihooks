@@ -5,11 +5,7 @@ test. A changed name is followed instead: to each function and module level stat
 in a file that names its module by an import, an attribute or a text its imports allow to mean that module, and from
 such a statement to the names it binds. A statement that binds none, such as a call that registers something, can touch
 every name of its own module and of each module its code, not its prose, names. Code that names a module and one of
-ANY_NAME can read any name of it.
-
-A method is no such name: only code that says its name, puts that name together or walks the members of what it holds
-can tell that a class has it. So a class that differs in plain methods alone is not followed, its methods are. A class
-with bases, keywords or decorators, a special method, one PROTOCOL holds and a default that runs code count as before.
+ANY_NAME can read any name of it. A plain method is followed by its own name, see changed_methods.
 
 A Reach holds the words by which code can name something of another file, each with the base it is looked up on: a dotted
 name the file's imports give, with leading dots for a relative one, ANYWHERE when they do not tell, or all the words of
@@ -531,7 +527,11 @@ def _methods(text: str) -> tuple[dict[str, list[str]], dict[str, dict[str, list[
 
 def changed_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     """Return the plain methods that differ in each class of both modules that differs in nothing else, none for a
-    class whose methods differ only in their bodies and annotations."""
+    class whose methods differ only in their bodies and annotations.
+
+    Only code that says the name of a method, puts it together or walks the members of what it holds can tell that a
+    class has it. A class with bases, keywords or decorators, a special method, one PROTOCOL holds and a default that
+    runs code are followed by the name of the class."""
     if old is None or new is None:
         return {}
     (one, before), (other, after) = _methods(old), _methods(new)
