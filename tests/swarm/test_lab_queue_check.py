@@ -8,6 +8,7 @@ import pytest
 
 from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler
 from scripts.feature_checks import (
+    lab_enqueue_reads,
     lab_newer_push,
     lab_old_grades,
     lab_quiet_grades,
@@ -15,7 +16,7 @@ from scripts.feature_checks import (
     lab_shared_listing,
     lab_start_branches,
 )
-from scripts.inbox import record_store
+from scripts.inbox import record_commands, record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
 
@@ -144,4 +145,13 @@ def test_the_quiet_grade_check_fails_once_each_unit_s_record_is_read_or_a_finish
     with patch.object(queue.Queue, "stand", _every_state):
         assert not check()
     with patch.object(queue.Queue, "stand", return_value=True):
+        assert not check()
+
+
+@pytest.mark.feature("lab-enqueue-reads-parts-together-check")
+def test_the_enqueue_check_fails_once_each_part_of_the_waiting_order_is_read_by_itself() -> None:
+    check = lab_enqueue_reads.together
+    assert fresh_proof.CHECKS["lab-enqueue-reads-parts-together"] is check
+    assert check()
+    with patch.object(record_commands, "members_in", return_value=[]):
         assert not check()
