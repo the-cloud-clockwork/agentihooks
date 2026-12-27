@@ -2,6 +2,7 @@
 the times and his last word kept in the master's seat folder, because a quick swarm asks no store."""
 
 import os
+import subprocess
 import time
 from functools import partial
 from pathlib import Path
@@ -50,12 +51,20 @@ def keep_word(folder: Path, word: str) -> None:
 
 
 def _notice(folder: Path, seat: registry.Seat, text: str) -> None:
+    """Write the reason of a hold into the pane once; a pane that cannot be told changes nothing of the hold."""
+    from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+    from scripts import herdr_host
     from scripts.quick import tick
 
     target = paths.seat_dir(folder, MASTER) / "hold-notice.txt"
     notice = f"{_at(folder, HANDED)}:{_at(folder, TYPED)}\n{text}"
-    if paths.read_text(target) != notice and tick.tell(folder, seat, tick.LiveHerdr(dict(os.environ)), text) == "room":
-        target.write_text(notice)
+    if paths.read_text(target) == notice:
+        return
+    try:
+        if tick.tell(folder, seat, tick.LiveHerdr(dict(os.environ)), text) == "room":
+            target.write_text(notice)
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        log("quick master hold notice not told", {"error": str(error)})
 
 
 def held(folder: Path) -> bool:
@@ -78,7 +87,7 @@ def held(folder: Path) -> bool:
         word = idle.said(paths.read_text(_file(folder, WORD)))
         until = (
             typed + operator_grace.GRACE_MS
-            if handed and max(handed, answered) >= typed
+            if handed >= typed > answered
             else operator_grace.released_at(typed, answered, beat, word=word)
         )
     holding = draft or now < until

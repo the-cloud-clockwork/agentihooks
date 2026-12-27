@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -331,7 +332,7 @@ def test_accepted_handoff_releases_from_typing_despite_an_old_answer(seat: Seat,
 
 
 @pytest.mark.feature("quick-master-operator-grace")
-def test_a_late_stop_does_not_extend_an_accepted_handoff(seat: Seat) -> None:
+def test_a_late_answer_after_an_accepted_handoff_gives_him_five_minutes_and_no_later_stop_adds_any(seat: Seat) -> None:
     from scripts.quick import grace
 
     seat.types()
@@ -339,7 +340,34 @@ def test_a_late_stop_does_not_extend_an_accepted_handoff(seat: Seat) -> None:
     assert seat.run("handoff") == 0
     seat.clock.seconds = 290
     seat.answers()
-    seat.clock.seconds = 300
+    seat.clock.seconds = 400
+    seat.answers()
+    seat.clock.seconds = 589
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 590
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.parametrize("fault", [FileNotFoundError("herdr"), subprocess.TimeoutExpired("herdr", 30)])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_pane_that_cannot_be_told_changes_nothing_of_the_hold(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    asked = Mock(side_effect=fault)
+    monkeypatch.setattr(herdr_host, "prompt", asked)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 320
+    seat.works()
+    assert grace.held(seat.host.folder)
+    asked.assert_called_once()
+    seat.answers()
+    seat.clock.seconds = 620
     assert not grace.held(seat.host.folder)
 
 
@@ -363,6 +391,8 @@ def test_a_new_unanswered_message_is_named_once_and_keeps_its_grace(
     assert len(notices) == 1
     assert "Please explain why the crew has no master" in notices[0]
     seat.answers()
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 621
     assert not grace.held(seat.host.folder)
 
 
