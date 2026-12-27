@@ -73,6 +73,9 @@ def misses(report: Mapping[str, Any]) -> list[str]:
         f"the {name} is not at work behind the open gate: {said[-MOST_SAID:]}"
         for name, said in starters.get("not_at_work", {}).items()
     ]
+    found += [
+        f"{name} holds more than one copy and has no leader after the way back" for name in report.get("leaderless", [])
+    ]
     if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
         found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
     return found

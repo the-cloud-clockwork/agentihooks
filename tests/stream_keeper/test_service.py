@@ -95,7 +95,8 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
 
     assert asked == ["nats://127.0.0.1:1"] * 2 and waits == [0.01] * 3 and len(looks) == 3 and closed == [True]
     started = told[0]
-    assert (started["step"], started["look_only"], started["streams"]) == ("started", False, ["KV_kept"])
+    assert (started["step"], started["look_only"], started["keeps"]) == ("started", False, service.KEEPS)
+    assert "streams" not in started and "more than one copy" in service.KEEPS
     assert (started["machine"], started["rescue"]) == ("worker-9", str(tmp_path / "rescue"))
     assert cast(int, started["rescue_bytes"]) >= cast(int, started["rescue_free"]) > 0
     assert journal(tmp_path) == [("", "started"), ("", "look failed")]
@@ -155,7 +156,7 @@ def test_the_time_without_a_leader_counts_only_while_every_copy_is_in_sight_and_
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert repaired == [63.0]
-    assert journal(tmp_path) == [("KV_kept", "waits"), ("KV_swarm-records", "opened")]
+    assert journal(tmp_path) == [("", "silent"), ("KV_kept", "waits"), ("KV_swarm-records", "opened")]
 
 
 def test_a_repair_that_fails_before_any_copy_is_taken_out_is_tried_again_and_told_once(
