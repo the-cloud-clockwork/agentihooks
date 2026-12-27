@@ -666,7 +666,22 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
     aliases = dict(module.imported)
     for name, origin in re.findall(r"(?m)^\s*(\w+)\s*=\s*([\w.]+)\s*$", source):
         first, _, tail = origin.partition(".")
-        aliases[name] = ".".join(filter(None, (aliases.get(first, first), tail)))
+        resolved = ".".join(filter(None, (aliases.get(first, first), tail)))
+        if resolved.rsplit(".", 1)[-1] in {
+            "getattr",
+            "hasattr",
+            "getattr_static",
+            "getmembers",
+            "getmembers_static",
+            "vars",
+            "dir",
+            "attrgetter",
+            "methodcaller",
+            "signature",
+            "raises",
+            "suppress",
+        }:
+            aliases.setdefault(name, resolved)
     return aliases, frozenset[str]().union(*(found.binds for found in module.statements))
 
 
