@@ -15,6 +15,64 @@ def test_type_details() -> None:
     assert not found, json.dumps(found, indent=2)
 
 
+def _explanations(
+    manifest: dict[str, Any], names: dep_names.Names, selected: set[str], baseline: set[str], tree: dict[str, str]
+) -> tuple[dict[str, Any], int]:
+    from functools import cache
+
+    @cache
+    def handler(unit: str) -> bool:
+        path, _, name = unit.partition("::")
+        if path not in tree:
+            return False
+        module = dep_names.read(tree[path])
+        while name not in module.functions and "." in name:
+            name = name.rsplit(".", 1)[0]
+        found = module.functions.get(name)
+        texts = found.texts if found else tuple(part.text for part in module.statements if not part.imports)
+        return any(dep_names.method_facts(text, tree[path])[2] for text in texts)
+
+    units = manifest["units"]
+    common = set(manifest.get("loading", units))
+    common_handlers = sorted(unit for unit in common if handler(unit))
+    common_inspections = sorted(common & names.inspections)
+    common_lookups = sorted(common & names.lookups)
+    folders = [path.removesuffix("conftest.py") for path in names.tests if path.endswith("/conftest.py")]
+    explanations: dict[str, Any] = {}
+    bound = 0
+    for test in sorted(selected - baseline):
+        ran = {units[index] for index in manifest["tests"][test]["units"]}
+        path, _, name = test.split("|", 1)[0].partition("::")
+        ran.add(f"{path}::{name.split('[', 1)[0].replace('::', '.')}")
+        normal = sorted(ran & names.units)
+        inspected = sorted(ran & names.inspections)
+        looked = sorted(ran & names.lookups)
+        handled = sorted(unit for unit in ran if handler(unit))
+        followed = path in names.tests or any(test.startswith(folder) for folder in folders)
+        local = any(handler(unit) for unit in [*looked, *common_lookups])
+        only_bound = not (normal or inspected or common_inspections or followed or local)
+        bound += only_bound
+        explanations[test] = {
+            "name_units": normal,
+            "inspection_units": inspected,
+            "lookup_units": looked,
+            "handlers": handled,
+            "test_file_followed": followed,
+            "only_cross_function_bound": only_bound,
+            "common_inspections": common_inspections,
+            "common_lookups": common_lookups,
+            "common_handlers": common_handlers,
+        }
+        assert (
+            normal
+            or inspected
+            or common_inspections
+            or followed
+            or ((looked or common_lookups) and (handled or common_handlers))
+        ), test
+    return explanations, bound
+
+
 def replay() -> None:
     root = Path.cwd()
     blob = subprocess.check_output(
@@ -38,23 +96,7 @@ def replay() -> None:
     names.spread()
     with patch.object(dep_names, "gained_methods", return_value={}):
         previous = dep_names.readers(manifest, changed, tree)
-    units = manifest["units"]
-    explanations: dict[str, Any] = {}
-    for test in sorted(selected - baseline):
-        found = manifest["tests"][test]
-        ran = [units[index] for index in found["units"]]
-        explanations[test] = {
-            "name_units": sorted(set(ran) & names.units),
-            "inspection_units": sorted(set(ran) & names.inspections),
-            "lookup_units": sorted(set(ran) & names.lookups),
-            "handlers": [
-                unit
-                for unit in ran
-                if unit.partition("::")[0] in tree
-                and any(word in tree[unit.partition("::")[0]] for word in ("except", "raises", "suppress"))
-            ],
-            "test_file_followed": test.split("::", 1)[0] in names.tests,
-        }
+    explanations, bound = _explanations(manifest, names, selected, baseline, tree)
     out = root / "added-method-proof"
     out.mkdir(exist_ok=True)
     (out / "selected.json").write_text(json.dumps(sorted(selected)))
@@ -67,6 +109,8 @@ def replay() -> None:
         "previous_reused": len(set(manifest["tests"]) - baseline - previous),
         "reused": len(set(manifest["tests"]) - baseline - selected),
         "name_reruns": len(selected - baseline),
+        "cross_function_bound_reruns": bound,
+        "reused_without_cross_function_bound": len(set(manifest["tests"]) - baseline - selected) + bound,
         "cpu_seconds": seconds,
         "wall_seconds": wall,
         "gained": sorted(names.gained),
