@@ -34,9 +34,7 @@ def _retirement(front_live: bool) -> bool:
         names: set[str] = set()
         for seat in (front, second) if front_live else (second,):
             name: str = store.next_name(SLUG, MASTER)
-            store.start_execution(
-                SLUG, AgentRecord(name, MASTER, seat.partition("@")[0], seat=seat, state="working")
-            )
+            store.start_execution(SLUG, AgentRecord(name, MASTER, seat.partition("@")[0], seat=seat, state="working"))
             store.seats.occupy(seat, name, 1)
             names.add(name)
         table = masters.MasterSeats(store.redis)
