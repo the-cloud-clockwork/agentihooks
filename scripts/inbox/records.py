@@ -699,33 +699,37 @@ class Records:
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
-    async def _publish(self, messages: list[Message], name: str, again: bool = False) -> int | None:
+    async def _publish(self, messages: list[Message], name: str) -> int | None:
         """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
         stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
         incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
         if not self._ready_for_writes:
             await nats_replicas.ready(self._bus._js, self._stream)
             self._ready_for_writes = True
-        nc, last = self._bus._nc, len(messages)
+        stored = await self._batch(messages, name)
+        if len(messages) > 1 and (stored.get("error") or {}).get("err_code") == INCOMPLETE:
+            stored = await self._batch(messages, name, started=True)
+        if error := stored.get("error"):
+            raise APIError.from_error(error)
+        self._wrote(stored)
+        return stored.get("seq")
+
+    async def _batch(self, messages: list[Message], name: str, started: bool = False) -> dict[str, Any]:
+        """The answer to the commit of messages, or with started the refusal of the first of them."""
+        nc, stored = self._bus._nc, dict[str, Any]()
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
-            if number == last:
+            if number == len(messages):
                 batch["Nats-Batch-Commit"] = "1"
-            elif number > 1 or not again:
+            elif number > 1 or not started:
                 await nc.publish(subject, data, headers=batch)
                 continue
-            with store_calls.part("commit" if number == last else "first answer"):
+            with store_calls.part("commit" if number == len(messages) else "first answer"):
                 answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
-            stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
-            if error := stored.get("error"):
-                refused = APIError.from_error(error)
-                if refused.err_code == INCOMPLETE and last > 1 and not again:
-                    return await self._publish(messages, name, again=True)
-                raise refused
-            if number == last:
-                self._wrote(stored)
-                return stored.get("seq")
-        return None
+            stored = json.loads(answer.data) if answer.data else {}
+            if stored.get("error"):
+                break
+        return stored
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
