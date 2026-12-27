@@ -172,7 +172,7 @@ PY
   fi
 }
 place_ledger_ca
-env -u LEDGER_CA_PEM agentihooks hive join "$AGENTIHOOKS_HOME/hive.env"
+env -u LEDGER_CA_PEM agentihooks hive join --wait "$AGENTIHOOKS_HOME/hive.env"
 bundle=()
 [[ -n "${HIVE_BUNDLE_URL:-}" && -d "$bundle_dir/.git" ]] && bundle=(--bundle "$bundle_dir")
 install_env=(env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u COPILOT_HOME AGENTIHOOKS_SWARM= AGENTIHOOKS_PROFILE=)
