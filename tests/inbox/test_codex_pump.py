@@ -1693,8 +1693,9 @@ def test_a_scout_completion_before_a_late_steer_reply_keeps_the_bound_thread_idl
     rig.pump.step()
     steer = rig.server.turn_steer
 
-    def complete_before_reply(params: dict) -> dict | str:
+    def complete_before_reply(params: dict) -> dict:
         result = steer(params)
+        assert isinstance(result, dict)
         rig.server.finish(announce=False)
         rig.server.early.extend(
             [
