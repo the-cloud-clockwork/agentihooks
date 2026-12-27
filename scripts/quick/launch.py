@@ -6,11 +6,12 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
+from datetime import UTC, datetime
 from pathlib import Path
 
 from scripts import herdr_host
 from scripts.claude_config import outside_login
-from scripts.quick import authentication, paths, recipe, registry, seeds, tick
+from scripts.quick import authentication, paths, recipe, registry, room, seeds, tick
 from scripts.quick.member import DIR_ENV, QUICK_ENV, SEAT_ENV, Member
 
 WAIT_BARE_S = 60.0
@@ -19,6 +20,10 @@ BIND_S = 90.0
 POLL_S = 1.0
 END_TIMEOUT_S = 120.0
 SWARM_KEYS = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_SWARM_LANE", "AGENTIHOOKS_AGENT_NAME")
+FIRED = (
+    "These schedules of your seat fired and no session read them. Do each once now, then run `agentihooks quick room`, "
+    "which marks them read:\n"
+)
 Start = Callable[[list[str], dict[str, str]], int]
 
 
@@ -43,16 +48,29 @@ def environ(base: Mapping[str, str], folder: Path, swarm: registry.Swarm, seat: 
 
 
 def opening(found: Member) -> str:
-    """The seat's role seed, followed by its predecessor's handoff when the seat is being taken over."""
+    """The seat's role seed, followed by its predecessor's handoff and the schedules that fired unread when the seat is
+    being taken over."""
     seed = seeds.opening(found)
     if found.seat.state == registry.READY:
         return seed
     handed = paths.read_text(paths.handoff(found.folder, found.seat.seat)).strip()
-    return (
-        f"{seed}\n\nYour predecessor in this seat handed off. Continue from its handoff:\n\n{handed}"
-        if handed
-        else seed
-    )
+    parts = [seed]
+    if handed:
+        parts.append(f"Your predecessor in this seat handed off. Continue from its handoff:\n\n{handed}")
+    if fired := _fired(found):
+        parts.append(FIRED + "\n".join(fired))
+    return "\n\n".join(parts)
+
+
+def _fired(found: Member) -> list[str]:
+    """One line per text a schedule sent the seat that no session read: how often it fired and when last."""
+    times: dict[str, list[int]] = {}
+    for _, line in room.fired(found.folder, found.seat.seat):
+        times.setdefault(line["text"], []).append(line["at"])
+    return [
+        f"- fired {len(at)} times, last {datetime.fromtimestamp(at[-1], UTC):%Y-%m-%d %H:%M} UTC: {text}"
+        for text, at in times.items()
+    ]
 
 
 def init_agent(arguments: list[str], env: dict[str, str]) -> int:
