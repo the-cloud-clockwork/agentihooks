@@ -26,7 +26,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
@@ -2003,7 +2003,7 @@ class Scheduler:
         poster = self.ports.checks(_slug(state.repo))
         actions: list[str] = []
         with ThreadPoolExecutor(max_workers=OLD_GRADE_CLOSES) as pool:
-            posts = []
+            posts: list[Future[int]] = []
             for check, status, conclusion in moved:
                 shadow = check not in state.authoritative
                 gate = GATE_REQUIRED if check == REQUIRED and state.posts_gate else check
