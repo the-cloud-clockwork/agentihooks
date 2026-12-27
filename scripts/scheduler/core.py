@@ -286,7 +286,6 @@ class Scheduler:
         now: float | None = None,
         slot: Slot | Callable[..., None] | None = None,
     ) -> Entry:
-        """A ready timer or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if (delay is None) == (at is None):
             raise ValueError("a timer needs either delay or at")
@@ -304,7 +303,6 @@ class Scheduler:
         now: float | None = None,
         slot: Slot | Callable[..., None] | None = None,
     ) -> Entry:
-        """A ready stopwatch or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if limit < 0:
             raise ValueError("limit must not be negative")
