@@ -2,10 +2,9 @@
   "id": "hive-invite-ledger-address",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-invite-ledger-address",
-  "behaviour": "A machine joined by an invite saves the ledger address under the name the ledger client reads, keeps it through a later refresh, and compares equal when only joined hives carry that address.",
+  "behaviour": "A machine joined by an invite saves the ledger address under the name the ledger client reads and keeps it through a later refresh.",
   "seam": "Hive join command written settings consumed by ledger_link.base",
   "tests": [
-    "tests/hive/test_join.py::test_an_invite_address_reaches_the_ledger_client",
-    "tests/hive/test_compare_parity.py::test_full_join_environment_does_not_create_shared_setting_gaps"
+    "tests/hive/test_join.py::test_an_invite_address_reaches_the_ledger_client"
   ]
 }

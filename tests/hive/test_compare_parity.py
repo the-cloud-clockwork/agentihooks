@@ -173,7 +173,6 @@ def test_each_declared_local_key_is_excluded_without_hiding_its_shared_neighbor(
 
 
 @pytest.mark.feature("hive-compare-like-for-like")
-@pytest.mark.feature("hive-invite-ledger-address")
 def test_full_join_environment_does_not_create_shared_setting_gaps(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
