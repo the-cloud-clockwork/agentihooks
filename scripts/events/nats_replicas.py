@@ -4,6 +4,7 @@ import asyncio
 import sys
 import time
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
@@ -32,14 +33,22 @@ async def raised(js: JetStreamContext, info: StreamInfo, replicas: int) -> Strea
     return await js.update_stream(config=replace(info.config, num_replicas=replicas))  # pyright: ignore[reportUnknownMemberType]
 
 
+def _new(info: StreamInfo) -> bool:
+    """Whether this create made the stream, or any process did within HEARD_S; only its maker is told did_create."""
+    created = getattr(info, "created", None)
+    return getattr(info, "did_create", None) is True or (
+        isinstance(created, datetime) and datetime.now(UTC) - created < timedelta(seconds=HEARD_S)
+    )
+
+
 async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
-    """Return the stream a create answered with, a new one of a cluster only once the connected server passes a write
-    on to its leader, or once HEARD_S and the ask then under way are over.
+    """Return the stream, a new one of a cluster only once the connected server passes a write on to its leader, or
+    once HEARD_S and the ask then under way are over.
 
     The answer to a create can overtake the interest in the subjects, which arrives in their order, and a write in that
     gap is refused. The write asked with names another stream, so the leader refuses it and stores nothing. A login that
     may not write the subject gets no answer, which ends the wait."""
-    if getattr(info, "did_create", None) is not True or info.cluster is None or not info.config.subjects:
+    if not _new(info) or info.cluster is None or not info.config.subjects:
         return info
     subject = info.config.subjects[-1].replace("*", "heard").replace(">", f"{CHECKS}.heard")
     stop = time.monotonic() + HEARD_S
@@ -74,7 +83,8 @@ async def create(
         if held(info) == asked:
             raise
     info = await raised(js, info, replicas)
-    return await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]
+    kept = await js.add_stream(config, name=name, num_replicas=held(info))  # pyright: ignore[reportUnknownMemberType]
+    return await heard(js, kept)
 
 
 async def raise_all(js: JetStreamContext, replicas: int) -> None:

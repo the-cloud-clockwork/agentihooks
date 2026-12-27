@@ -598,10 +598,11 @@ def require_migrated(info: api.StreamInfo) -> None:
 async def provision_queue(js: JetStreamContext, names: QueueNames, config: BusConfig, scoped: bool) -> None:
     if scoped:
         try:
-            await js.stream_info(names.stream)
+            found = await js.stream_info(names.stream)
         except NotFoundError:
             pass
         else:
+            await nats_replicas.heard(js, found)
             return
     await nats_replicas.create(
         js,
@@ -632,6 +633,16 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
     return await js.key_value(bucket)
 
 
+async def _bound(js: JetStreamContext, bucket: str) -> KeyValue:
+    """The bucket another process made, its stream read beside it, since a bucket does not say when it was made."""
+    kv, info = await asyncio.gather(js.key_value(bucket), js.stream_info(f"KV_{bucket}"), return_exceptions=True)
+    if isinstance(kv, BaseException):
+        raise kv
+    if not isinstance(info, BaseException):
+        await nats_replicas.heard(js, info)
+    return kv
+
+
 async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, new_replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"
@@ -644,6 +655,7 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, 
         if bucket not in STATE_LIMITS and info.config.max_msgs_per_subject != limits["history"]:
             raise
     info = await nats_replicas.sealed(js, await nats_replicas.raised(js, info, replicas))
+    await nats_replicas.heard(js, info)
     held = (info.config.max_msgs_per_subject, info.config.max_bytes)
     if bucket not in STATE_LIMITS or held == (limits["history"], limits["max_bytes"]):
         return await js.key_value(bucket)
@@ -773,7 +785,7 @@ class NatsStateStore:
         self._bucket = bucket
         self._refusals = refusals
         self._chunked = chunked
-        self._kv = self._run(provision_state(js, bucket, *counts) if provision else js.key_value(bucket))
+        self._kv = self._run(provision_state(js, bucket, *counts) if provision else _bound(js, bucket))
 
     def _run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         since = time.monotonic()

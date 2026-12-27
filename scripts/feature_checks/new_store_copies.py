@@ -4,6 +4,7 @@ none by default, on a stand in for the message server that only keeps what it wa
 import asyncio
 import threading
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +20,7 @@ class _Server:
     def __init__(self, late: int = 0) -> None:
         self.streams: dict[str, Any] = {}
         self.late, self.unheard, self.asked = late, 0, 0
+        self.made = datetime.now(UTC)
 
     def counts(self) -> list[int]:
         return [config.num_replicas for config in self.streams.values()]
@@ -33,6 +35,7 @@ class _Server:
             state=SimpleNamespace(messages=0),
             cluster=SimpleNamespace(leader="other"),
             did_create=new,
+            created=self.made,
         )
 
     async def add_stream(self, config: Any, name: str | None = None, num_replicas: int = 1) -> SimpleNamespace:
@@ -90,9 +93,12 @@ def held() -> bool:
 
 
 def waited() -> bool:
-    """Both new stores are asked for until the third write is passed on, and once they exist they open unasked."""
+    """Both new stores are asked for until the third write is passed on, by a second process that opens them at once
+    too, and an hour later they open unasked."""
     server = _Server(late=2)
     _open(server, LISTED)
-    new = server.asked
+    new, server.unheard = server.asked, 2
     _open(server, LISTED)
-    return (new, server.asked) == (6, 6)
+    second, server.made = server.asked, server.made - timedelta(hours=1)
+    _open(server, LISTED)
+    return new == 6 and server.unheard == 0 and server.asked == second

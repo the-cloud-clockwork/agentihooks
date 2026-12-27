@@ -44,7 +44,7 @@ class ScopedStateStore:
 
     async def _provision(self, importing: bool) -> None:
         try:
-            await self._root._js.stream_info(self._stream)
+            found = await self._root._js.stream_info(self._stream)
         except NotFoundError:
             try:
                 legacy = await self._root._js.stream_info(f"KV_{self._bucket}")
@@ -61,6 +61,8 @@ class ScopedStateStore:
                 metadata={IMPORT_PENDING: "true"} if importing else None,
             )
             await nats_replicas.create(self._root._js, replicas, self._stream, config, new_replicas)
+        else:
+            await nats_replicas.heard(self._root._js, found)
 
     async def _may_own(self, state: StreamState) -> bool:
         """Whether the shared bucket may hold entries of this swarm; a read that fails counts as yes, since the hub

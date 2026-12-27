@@ -3,7 +3,7 @@ from typing import Any
 
 from nats.js.errors import NotFoundError
 
-from . import nkey
+from . import nats_replicas, nkey
 from .memory import subject_matches
 
 LEGACY_CONSUMER = re.compile(r"[A-Za-z0-9_-]+")
@@ -20,9 +20,10 @@ def permits(jwt: str, subject: str) -> bool:
 async def existing_stream(js, desired: str, legacy: str) -> str:
     for name in (legacy, desired):
         try:
-            await js.stream_info(name)
+            info = await js.stream_info(name)
         except NotFoundError:
             continue
+        await nats_replicas.heard(js, info)
         return name
     return desired
 
