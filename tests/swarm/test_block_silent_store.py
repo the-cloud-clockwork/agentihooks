@@ -9,8 +9,9 @@ import pytest
 
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import NotPermitted, StoreError, StoreSilent
-from scripts.swarm import cli, dev_red, prerequisite_wait, trace_plan, waits, workflow_task
+from scripts.swarm import cli, dev_red, prerequisite_wait, trace_plan, waits
 from scripts.swarm.store import RedisStore, SwarmError
+from scripts.swarm_ledger import workflow_task
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm import test_close_silent_store as close
 from tests.swarm.test_cli import env, run
