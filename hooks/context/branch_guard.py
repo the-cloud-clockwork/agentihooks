@@ -21,7 +21,8 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.shell_commands import _GLOBAL_VALUES, _SHELLS, _options
+from hooks.context.git_folders import git_call, is_cut, option_values, place, readings
+from hooks.context.shell_commands import _SHELLS
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -322,27 +323,12 @@ def _writes_tag_config(arguments: list[str]) -> bool:
 
 
 def _git_sends_tags_via_config(arguments: list[str]) -> bool:
-    settings: list[str] = []
-    index = 0
-    for _ in arguments:
-        if index >= len(arguments):
-            return False
-        token = arguments[index]
-        if token == "-c":
-            index += 1
-            if index >= len(arguments):
-                return False
-            settings.append(arguments[index])
-        elif token.startswith("-c"):
-            settings.append(token[2:])
-        elif re.fullmatch(r"-C|--(?:git-dir|work-tree|namespace|config-env|super-prefix)", token):
-            index += 1
-        elif not token.startswith("-"):
-            if token == "push":
-                return any(_enables_tag_config(setting) for setting in settings)
-            return token == "config" and _writes_tag_config(arguments[index + 1 :])
-        index += 1
-    return False
+    options, call = git_call(arguments)
+    if call[:1] != ["push"]:
+        return call[:1] == ["config"] and _writes_tag_config(call[1:])
+    settings = [value for name, value in option_values(options) if name == "-c"]
+    settings += [word[2:] for word in options if word.startswith("-c") and word != "-c"]
+    return any(map(_enables_tag_config, settings))
 
 
 def _prints_words(words: list[str], text: str) -> bool:
@@ -359,14 +345,20 @@ def _git_calls(text: str, commands: list[list[str]]) -> Iterator[tuple[list[str]
         for index, word in enumerate(words, 1):
             if Path(word).name != "git":
                 continue
-            call = _options(words[index:], set(_GLOBAL_VALUES["git"]))
-            options = words[index : len(words) - len(call)]
+            options, call = git_call(words[index:])
             if options and not _GIT_PRINTS.intersection(options):
                 yield options, call
 
 
-def _without_git_options(text: str, commands: list[list[str]]) -> list[str]:
-    calls = (call for _, call in _git_calls(text, commands))
+def _read_calls(text: str) -> Iterator[tuple[list[str], list[str]]]:
+    for depth, reading in enumerate(readings(text)):
+        commands: list[list[str]] = []
+        _command_lines(reading, commands=commands)
+        yield from (found for found in _git_calls(reading, commands) if not depth or is_cut(found[0]))
+
+
+def _without_git_options(text: str) -> list[str]:
+    calls = (call for _, call in _read_calls(text))
     return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
 
 
@@ -401,7 +393,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     text = strip_non_command_content(command)
     check_text = _command_lines(text, commands=commands)
     _check_tag_config(text, commands)
-    check_texts = [check_text, *_without_git_options(text, commands)]
+    check_texts = [check_text, *_without_git_options(text)]
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
@@ -447,7 +439,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
         _check_pr_creation(line, command, session_id)
 
 
-_COMMIT_PATTERN = re.compile(r"\bgit\s+commit\b")
+_COMMIT_PATTERN = re.compile(r"(?<!\.)\bgit\s+commit\b")
 _CD_PREFIX_PATTERN = re.compile(r"^\s*cd\s+(\S+)\s*(?:&&|;)")
 
 
@@ -466,18 +458,19 @@ def _resolve_cwd(command: str, payload_cwd: str) -> str:
 def _commit_options(command: str) -> list[list[str]]:
     from hooks.context._strip import strip_non_command_content
 
-    commands: list[list[str]] = []
-    text = strip_non_command_content(command)
-    _command_lines(text, commands=commands)
-    return [options for options, call in _git_calls(text, commands) if call[:1] == ["commit"]]
+    return [options for options, call in _read_calls(strip_non_command_content(command)) if call[:1] == ["commit"]]
+
+
+def _selected(cwd: str, options: Sequence[str]) -> list[str]:
+    folder, git_dir = place(Path(cwd), options, "commit")
+    return ["-C", str(folder), *(["--git-dir", str(git_dir)] if git_dir else [])]
 
 
 def _current_branch(cwd: str, options: Sequence[str] = ()) -> str:
     """Return the current branch of the repository git's own options select, or empty string on failure."""
-    selected = [os.path.expanduser(os.path.expandvars(option)) for option in options]
     try:
         result = subprocess.run(
-            ["git", *selected, "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", *options, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -505,7 +498,7 @@ def check_commit_on_main(payload: dict[str, Any]) -> None:
 
     payload_cwd = payload.get("cwd") or payload.get("tool_input", {}).get("cwd") or ""
     cwd = _resolve_cwd(command, payload_cwd)
-    branches = (_current_branch(cwd, options) for options in commits)
+    branches = (_current_branch(cwd, _selected(cwd, options)) for options in commits)
     branch = next((name for name in branches if name in ("main", "master")), "")
     if branch:
         log(

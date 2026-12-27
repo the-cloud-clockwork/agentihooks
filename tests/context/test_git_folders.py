@@ -33,6 +33,7 @@ NAMED = (
     "git -c user.name=$(whoami) -C {repo} {call}",
     "git -C $FOLDERS/{name} {call}",
     "git -C $PWD/../{name} {call}",
+    "bash -c 'R={repo}; git -C $R {call}'",
 )
 UNREAD = (
     "git -C $UNSET_HERE {call}",

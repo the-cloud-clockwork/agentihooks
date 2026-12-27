@@ -195,6 +195,8 @@ Prevents destructive git operations that bypass the normal PR and release workfl
 
 Each refusal also holds when options of git itself stand before the subcommand, such as `git -C <folder>`, `git -c <name>=<value>`, `--git-dir` or `--work-tree`. A commit is refused when the repository those options name is on `main` or `master`.
 
+The commit guard and the check before a push read the folder those options name through one reader, `hooks/context/git_folders.py`. A folder in a variable the same command sets, or the environment holds, is filled in. A folder only the shell knows, such as `$(pwd)`, a loop variable or a pattern, counts as one on a protected branch: the commit or push is refused, and the refusal names the plain form `git -C /absolute/path/to/worktree`.
+
 The prod lockdown guard also refuses `gh pr merge` into a base branch with a merge queue: a gh that predates merge queues, or a current one with `--admin`, lands the pull request directly through the admin bypass, cancelling the running group build. Queue it with `agentihooks swarm <slug> merge queue <url>` (the GraphQL `enqueuePullRequest` mutation). Only bypass mode lifts this refusal. The guard reads `gh pr merge` only; a merge through `gh api` is not checked.
 
 The words `emergency`, `prod override` and `--emergency-prod` lift the refusal of a docker push, tag or build with a production tag (`latest`, `prod`, `stable`): for five minutes by themselves, and for four hours as hotfix signals, unless a CI manifesto names other hotfix signals. They count only in a prompt he typed, outside a pasted block: an inbox message, a swarm delivery, a cron prompt or a pasted text leaves the lockdown closed. Codex and Copilot mark no pasted text, so a paste there counts as typed.

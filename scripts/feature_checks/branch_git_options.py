@@ -9,6 +9,12 @@ PASSED = (
     "git -C '/my repo' switch dev",
     "git -c user.name=x merge origin/main",
     "git -C /on-dev commit -m x",
+    "R=/on-dev; git -C $R commit -m x",
+)
+ANY_FOLDER_FORM = (
+    "R=/on-main; git -C $R commit -m x",
+    "git -C $(pwd) commit -m x",
+    "git --git-dir $(pwd)/.git push origin HEAD",
 )
 REFUSED = (
     "git -C /repo switch -c x",
@@ -16,6 +22,7 @@ REFUSED = (
     "git -c user.name=x merge main",
     "git --git-dir /repo/.git reset --hard main",
     "git -C /on-main commit -m x",
+    *ANY_FOLDER_FORM,
 )
 
 
