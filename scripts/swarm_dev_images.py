@@ -377,7 +377,7 @@ def move_lab(repository: str, now: datetime) -> Outcome:
     """Point the lab tags, which the CI lab's scheduler and workers follow, at the newest green pair of images. The
     scheduler's tag moves last, since it records the move: a move cut in half is repeated by the next round."""
     last, history = last_lab_move(), _history()
-    repairs = _repairs(history, last) if last else set()
+    repairs: set[str] = _repairs(history, last) if last else set()
     soon = now + PAUSE if any(graded(repository, commit) for commit in repairs) else None
     pair = newest_lab(repository, history, last)
     if pair is None:
