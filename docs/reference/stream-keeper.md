@@ -16,9 +16,12 @@ its journal or switches it from looking to acting.
 
 ## What it does
 
-The keeper looks at every message server's monitor each five seconds. A kept
-stream counts as due once it has had no leader for `leaderless_s` seconds while
-the metadata has a leader and every copy is in sight. For a due stream it:
+The keeper looks at every message server's monitor each five seconds. It keeps
+every stream that has more than one copy, found from those pages on each look.
+No list of names decides it: a stream that gains its second copy is kept from
+the next look on, with no change of settings. A kept stream counts as due once
+it has had no leader for `leaderless_s` seconds while the metadata has a leader
+and every copy is in sight. For a due stream it:
 
 1. Secures every copy into its rescue folder. A waiting copy is read as it stood
    before its server started, from the file server beside that message server.
@@ -56,8 +59,8 @@ which must be the release the message servers run.
 |---|---|
 | `streamKeeper.servers` | Each message server as `{name, monitor, store}`; `store` is the folder that holds its `jetstream` or the url of the file server beside it |
 | `streamKeeper.acts` | `false`, the default, only looks |
-| `streamKeeper.streams` | The kept streams, by default both record streams |
-| `streamKeeper.leadOn` | The server that should lead the kept streams, none when empty |
+| `streamKeeper.streams` | The streams whose lead belongs on `leadOn`, by default both record streams; it does not narrow what the keeper keeps |
+| `streamKeeper.leadOn` | The server that should lead the streams of `streamKeeper.streams`, none when empty |
 | `streamKeeper.secretEnv` | `AGENTIHOOKS_BUS_CREDENTIALS` of the keeper's own login, by secret reference |
 | `streamKeeper.tokenSecret` | The secret and key of the token the file servers ask for |
 | `streamKeeper.rescue` | Size and storage class of the rescue volume |
@@ -75,11 +78,13 @@ step.
 
 | Line | Meaning |
 |---|---|
-| `started` | The keeper began: `look_only`, its streams, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
+| `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
 | `first look` | The leader of each kept stream and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
 | `would repair` | Look only: the stream is due |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
+| `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
+| `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds; once for as long as it lasts, with the servers seen and `alert` |
 | `not begun`, `stopped`, `look failed` | A repair or a look failed; each carries `alert` |
 
 ## Tests
