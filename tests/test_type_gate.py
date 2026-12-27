@@ -586,7 +586,8 @@ def _record_checks(monkeypatch: pytest.MonkeyPatch, root: Path) -> list[list[str
             return subprocess.CompletedProcess(command, 0, f"basedpyright {type_gate.BASEDPYRIGHT_VERSION}\n", "")
         checked = command[command.index("--pythonpath") + 2 :]
         runs.append(checked)
-        diagnostics = [{"file": str(root / path), "severity": "error"} for path in checked]
+        error = {"severity": "error", "message": "Wrong", "range": {"start": {"line": 0}}}
+        diagnostics = [{"file": str(root / path), **error} for path in checked]
         report = {"generalDiagnostics": diagnostics, "summary": {"filesAnalyzed": len(checked)}}
         return subprocess.CompletedProcess(command, 1, json.dumps(report), "")
 
