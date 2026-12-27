@@ -1,8 +1,6 @@
-from io import BytesIO
 from pathlib import Path
 from shlex import join
-from tarfile import TarInfo
-from tarfile import open as open_tar
+from tarfile import RECORDSIZE, TarInfo
 from tempfile import TemporaryDirectory
 
 
@@ -20,8 +18,7 @@ def refused() -> bool:
         archive = scratchpad / "proof.tar"
         member = TarInfo("link/proof.txt")
         member.size = 1
-        with open_tar(archive, "w") as packed:
-            packed.addfile(member, BytesIO(b"x"))
+        archive.write_bytes((member.tobuf() + b"x").ljust(RECORDSIZE, b"\0"))
         payload = {
             "tool_name": "Bash",
             "tool_input": {"command": join(["tar", "-xf", str(archive), "-C", str(destination)])},
