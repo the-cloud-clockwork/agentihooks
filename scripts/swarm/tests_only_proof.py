@@ -31,21 +31,22 @@ def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[s
     raise SwarmError(f"GitHub did not return the complete {resource}")
 
 
+def _collect(rows: list[dict[str, Any]], changed: set[str]) -> bool:
+    for row in rows:
+        for path in (row["filename"], row.get("previous_filename") or ""):
+            if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
+                return False
+        if row["filename"].startswith("tests/"):
+            changed.add(row["filename"])
+    return bool(rows)
+
+
 def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> set[str] | None:
     root = f"repos/{repo}"
     files = _pages(f"{root}/commits/{sha}", "files", read)
     changed: set[str] = set()
 
-    def collect(rows: list[dict[str, Any]]) -> bool:
-        for row in rows:
-            for path in (row["filename"], row.get("previous_filename") or ""):
-                if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
-                    return False
-            if row["filename"].startswith("tests/"):
-                changed.add(row["filename"])
-        return bool(rows)
-
-    if not collect(files):
+    if not _collect(files, changed):
         return None
     history = f"{root}/commits?sha={sha}"
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
@@ -56,7 +57,7 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
         rows = read(f"{history}&per_page=100&page={page}")
         for row in rows:
             if row["sha"] != sha and done_gate._own_landing(task, row["commit"]["message"]):
-                if not collect(_pages(f"{root}/commits/{row['sha']}", "files", read)):
+                if not _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), changed):
                     return None
         if len(rows) < 100:
             return changed
