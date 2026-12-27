@@ -3,7 +3,6 @@ the grace, and master three once the seat of master two stood empty as long, ove
 nothing of a real swarm or hive and sends nothing."""
 
 import os
-from dataclasses import replace
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any, cast
@@ -24,7 +23,7 @@ def played() -> tuple[list[str], str, int, int, str]:
     from scripts.hive import registry, scope
     from scripts.inbox import bus, record_bell
     from scripts.inbox.store import InboxStore
-    from scripts.swarm import fresh_proof, master_move
+    from scripts.swarm import fresh_proof, master_move, operator_grace
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_v2 import stand_in
 
@@ -65,7 +64,7 @@ def played() -> tuple[list[str], str, int, int, str]:
                 acting.append(stand_in.acting_seat(store.redis, SLUG))
 
         passes(grace_ms, grace_ms + 1, grace_ms + 60_000)
-        store.put_agent(SLUG, replace(second, state="finished"))
+        operator_grace.end(store, SLUG, second)
         live.discard(second.name)
         passes(grace_ms + 61_000, 2 * grace_ms + 61_001)
         told = sum(note.sender == stand_in.TAKER for note in inbox.open_items(SECOND))
