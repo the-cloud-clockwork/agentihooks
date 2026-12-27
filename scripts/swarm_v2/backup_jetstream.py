@@ -42,6 +42,7 @@ STAGING_S = 0.1
 FORGET_S = 0.3
 MORE = 100_000
 TRIES = 6
+LAG_S = 2.0
 GAP = "agentihooks-backup-gap"
 EVERY = ">"
 EXPECTATION = "Nats-Expected-"
@@ -325,6 +326,22 @@ async def _filled(js: JetStreamContext, info: api.StreamInfo, spool: _Spool) -> 
     raise Refused(f"{_name(info)} never stood still")
 
 
+async def _counted(js: JetStreamContext, name: str, state: api.StreamState, stored: Sequence[int], end: int) -> int:
+    """How many messages the stream still holds of the range that ends with the sequence end, at least: each one after it
+    is taken for held. All of them were there during the read, so fewer stored ones since the stream's first are a short
+    copy, unless a second look says that they went: the server that sent them may drop an old one before the leader."""
+    have = held = 0
+    for look in range(2):
+        if look:
+            await asyncio.sleep(LAG_S)
+            state = (await _answered(partial(js.stream_info, name))).state
+        have = sum(sequence >= state.first_seq for sequence in stored)
+        held = max(0, state.messages - max(0, state.last_seq - end))
+        if have >= held:
+            return held
+    raise Refused(f"{name}: the copy holds {have} messages and the stream {held}")
+
+
 async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> dict[str, Any]:
     """Copy one stream with the calls a login that lists nothing may make, so its consumers stay out."""
     tell(f"reading {name}")
@@ -340,13 +357,16 @@ async def _named(js: JetStreamContext, store: Store, name: str, tell: Tell) -> d
             raise Refused(f"{name} went back while it was copied")
         gone = spool.rewritten()
         tell(f"storing {len(spool.sequences) - len(gone)} messages of {name}")
-        summary, chunks = _Summary(name.startswith(BUCKET)), list[str]()
+        summary, chunks, stored = _Summary(name.startswith(BUCKET)), list[str](), array("Q")
         first, last = 0, info.state.last_seq
         for batch in _parts(spool.records(gone)):
             for record in batch:
                 summary.add(record)
+                stored.append(record["seq"])
             first, last = first or batch[0]["seq"], max(last, batch[-1]["seq"])
             chunks.append(await asyncio.to_thread(store.put, _encoded(batch)))
+    held, count = await _counted(js, name, after.state, stored, last), len(stored)
+    tell(f"counted {name}: {count} messages stored, the stream holds {held} of them and {count - held} ended since")
     return {
         "config": info.config.as_dict(),
         "consumers": [],
