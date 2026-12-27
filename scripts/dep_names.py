@@ -34,11 +34,8 @@ IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import
 COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
 LOADED = re.compile(r"\b(?:import_module|__import__|run_module)\(\s*[\"'](\w[\w.]*)[\"']\s*[,)]")
 WRITTEN = re.compile(rf"\bfrom\s+importlib\s+import\s+import_module\b|{LOADED.pattern}")
-MADE_HERE = re.compile(
-    r"\s*(?:@|(?:async\s+)?def\b|class\b|\w+(?:\s*:[^=\n]+)?\s*=\s*(?:[A-Z]\w*\(|[\"'\d]|\[\]|\{\}|\(\)))"
-)
-SPELLED = re.compile(r"\w+(?:[./]\w+)+")
-DERIVED = re.compile(r"^\s*class\s+\w+\(([^)]*)\)", re.MULTILINE)
+SPELLED = re.compile(r"[\w./]+")
+DERIVED = re.compile(r"\bclass \w+\(([^)]*)\)")
 REPLACED = re.compile(r"sys\.modules\[__name__\](?:\.__class__)?\s*=(?!=)")
 PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
 DEFINED = re.compile(r"\b(?:def|class)\s+(\w+)")
@@ -564,8 +561,24 @@ def spoken(text: str, own: set[str]) -> tuple[set[str], set[str]]:
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             held = words(node.value)
             found |= held if len(held) == 1 else NO_NAME
-            spelled |= {name.replace("/", ".").removesuffix(".py") for name in SPELLED.findall(node.value)}
+            names = {name.strip("./").removesuffix(".py").replace("/", ".") for name in SPELLED.findall(node.value)}
+            spelled |= {name for name in names if "." in name}
     return found, spelled
+
+
+def _made_here(text: str) -> bool:
+    """Whether a statement binds something its own file makes, a function, a class, a constant or an instance of a
+    class, which can be no module of another file."""
+    if re.match(r"\s*(?:@|async def|def|class)\b|\s*@", text):
+        return True
+    try:
+        node = ast.parse(text.strip()).body[0]
+    except (SyntaxError, IndexError):
+        return False
+    value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+    if isinstance(value, ast.Call):
+        return isinstance(value.func, ast.Name) and value.func.id[:1].isupper()
+    return isinstance(value, ast.Constant)
 
 
 def sources(repo: Path, revision: str) -> dict[str, str]:
@@ -645,7 +658,7 @@ class Names:
             return
         module = read(self.tree[path])
         self.follow(path, self.mentioned(module, statement.words))
-        held = [found for found in module.statements if not found.imports and not MADE_HERE.match(found.text)]
+        held = [found for found in module.statements if not found.imports and not _made_here(found.text)]
         own = set[str]().union(*(found.binds for found in module.statements))
         said, spelled = spoken(
             statement.text, own - module.imported.keys() - set[str]().union(*(s.binds for s in held))
@@ -1014,7 +1027,7 @@ class Names:
         if not methods.isdisjoint(WORD.findall(text)):
             return True
         for walk in WALKS.finditer(text):
-            held = module.imported.get(walk[1] or walk[2] or "", TREES[0])
+            held = module.imported.get(walk[1] or walk[2] or "") or TREES[0]
             if held.startswith(".") or held.split(".")[0] in TREES:
                 return True
         if not BUILT.search(text):
