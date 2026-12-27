@@ -1,0 +1,10 @@
+{
+  "id": "lab-mutation-keys-only-the-tests-it-names",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3209",
+  "behaviour": "Naming the mutant units of a head keys only the manifest tests that ran a unit of a changed file, and the units stay those named with a key for every test of the manifest.",
+  "seam": "scripts.ci_lab.mutation_build.mutants over scripts.ci_lab.expand_tests.fingerprints",
+  "tests": [
+    "tests/ci_lab/test_mutation_build.py::test_the_mutant_units_key_only_the_tests_that_ran_a_changed_file"
+  ]
+}
