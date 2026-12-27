@@ -20,7 +20,7 @@ from scripts.tick.steps import masters as master_steps
 from tests.store_double import StoreDouble
 from tests.swarm.test_tick import FakeRuntime, tasks
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("told-before-marked")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 FRONT, SLAVE_FRONT = f"master@{SLUG}", f"slave@{SLUG}"
@@ -258,6 +258,7 @@ def _broken_once(patch: pytest.MonkeyPatch, world: World, error: BaseException, 
     patch.setattr(owner, name, call)
 
 
+@pytest.mark.feature("told-before-marked")
 @pytest.mark.parametrize("told", [False, True], ids=["stopped before it told", "stopped before it marked"])
 @pytest.mark.parametrize("build", WORLDS)
 def test_a_step_stopped_at_its_telling_tells_on_the_next_pass(
@@ -274,6 +275,7 @@ def test_a_step_stopped_at_its_telling_tells_on_the_next_pass(
     assert world.heard() == heard
 
 
+@pytest.mark.feature("told-before-marked")
 @pytest.mark.parametrize("build", WORLDS)
 def test_a_step_that_ends_well_tells_once(
     monkeypatch: pytest.MonkeyPatch, build: Callable[[pytest.MonkeyPatch], World]
@@ -285,6 +287,7 @@ def test_a_step_that_ends_well_tells_once(
     assert [heard.count(one) for one in world.wanted] == [1] * len(world.wanted)
 
 
+@pytest.mark.feature("told-before-marked")
 @pytest.mark.parametrize("build", CHATS)
 def test_a_notice_the_ledger_did_not_take_ends_no_step_and_is_told_on_the_next_pass(
     monkeypatch: pytest.MonkeyPatch, build: Callable[[pytest.MonkeyPatch], World]
@@ -297,6 +300,7 @@ def test_a_notice_the_ledger_did_not_take_ends_no_step_and_is_told_on_the_next_p
     assert [heard.count(one) for one in world.wanted] == [1] * len(world.wanted)
 
 
+@pytest.mark.feature("told-before-marked")
 def test_a_wake_the_inbox_refuses_keeps_the_down_episode(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.inbox.store import InboxError
 
@@ -307,6 +311,7 @@ def test_a_wake_the_inbox_refuses_keeps_the_down_episode(monkeypatch: pytest.Mon
     assert [agent.name for agent in store.agents(SLUG)] == [SLAVE_NAME]
 
 
+@pytest.mark.feature("told-before-marked")
 def test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     store, _, step = _slave_pass(monkeypatch)
     again = BASE + 1
@@ -322,6 +327,7 @@ def test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass(monkeyp
     assert client.hgetall(store.key(SLUG, revive_requests.KEY)) == {FRONT: str(again)}
 
 
+@pytest.mark.feature("told-before-marked")
 def test_an_owed_post_names_the_count_and_the_owners_of_now(monkeypatch: pytest.MonkeyPatch) -> None:
     world = master_count(monkeypatch)
     _broken_once(monkeypatch, world, Stopped(), told=False)
