@@ -32,7 +32,7 @@ def printed() -> bool:
         with (
             patch.dict(os.environ, {"XDG_CACHE_HOME": folder}),
             patch.object(type_gate, "_basedpyright_version", lambda: type_gate.BASEDPYRIGHT_VERSION),
-            patch.object(type_gate, "config_errors", lambda _head: []),
+            patch.object(type_gate, "config_errors", return_value=[]),
             patch.object(type_gate, "_check", _checked),
             contextlib.redirect_stdout(out),
         ):
