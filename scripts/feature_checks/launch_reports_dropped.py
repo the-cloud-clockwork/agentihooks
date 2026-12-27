@@ -21,7 +21,7 @@ def dropped() -> bool:
         return {key: sequence for sequence, key in rows[:17]}, rows[17][0] if len(rows) > 17 else 0
 
     records.stored = page
-    store = RedisStore(lab._lab_client(records))
+    store = cast(Any, RedisStore(lab._lab_client(records)))
     batch = getattr(launch_check, "REPORT_BATCH", 100)
     agents = [
         AgentRecord(naming.build("engineer", "a1b2c3", number), "eng", f"task-{number}", state=state)
@@ -37,11 +37,11 @@ def dropped() -> bool:
     for number in range(batch + 1):
         agent = AgentRecord(naming.build("engineer", "a1b2c3", number + 4), "eng", f"old-{number}")
         launch_check.record(store, SLUG, agent, miss, AT, 1)
-    before = store.redis.hlen(key)
-    changes = []
+    before = int(store.redis.hlen(key))
+    changes = list[int]()
     for _ in range(100):
         automated_gc.run(SLUG, store, SimpleNamespace(), cast(Runtime, SimpleNamespace()), AT + 1)
-        after = store.redis.hlen(key)
+        after = int(store.redis.hlen(key))
         changes.append(before - after)
         before = after
         if after == 2:
