@@ -6009,6 +6009,21 @@ own affinity in their own values keys; a match the grep shows outside a `-worker
 names its own. It must name a PriorityClass that already exists in the cluster, or the API server refuses the pod.
 Empty, the default, the pod carries no `priorityClassName` and the chart renders as before. No other workload takes it.
 
+`workers.hostAliases` lists fixed host entries for every hive pod, and a `workers.hives` entry inherits the list or
+replaces it with its own. A name in it resolves from the pod's hosts file, so its lookup sends no packet and none can be
+lost on the way to the name service:
+
+```yaml
+workers:
+  hostAliases:
+    - ip: 192.0.2.7
+      hostnames: [messages.example.com]
+```
+
+The entry wins over the name service on every port of that name, so change it together with the address, and check the
+two against each other where you keep the values. A change restarts the hive. Empty, the default, the pod carries no
+`hostAliases` and the chart renders as before. No other workload takes it.
+
 The swarm control pods take their own values: `ledger.priorityClassName`, `controller.priorityClassName`,
 `hub.priorityClassName`, `api.priorityClassName`, `redis.priorityClassName`, `githubWebhook.priorityClassName` and
 `hive.join.priorityClassName`. Each sets the `priorityClassName` of its component's pod and of no other, so a cluster
