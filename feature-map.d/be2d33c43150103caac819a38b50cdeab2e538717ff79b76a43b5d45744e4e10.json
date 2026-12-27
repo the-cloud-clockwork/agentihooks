@@ -1,0 +1,24 @@
+{
+  "id": "status-mail-keeps-sender",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-status-mail-keeps-sender",
+  "behaviour": "Recording a sent progress email keeps the seat and the agent that sent it with the time of that send; a session outside a swarm or without a seat keeps an empty seat and its own name. The name counts only for the send it came with, so a record without one, or one whose later send came from an install that keeps no name, names nobody and still reads, and the due time of the next email stays the same. The collector of the stand in record names the seat, session and hive of the sender, and the failover grader takes the sender from there: one that did not act is refused whoever took the due check, and only a mail without a name is graded from the due check. A fresh session check, status-mail-keeps-sender, plays one send over a store in memory and grades it.",
+  "seam": "agentihooks progress-email sent <repo>, scripts.swarm.progress_email.sent_by, scripts.packaging.stand_in_evidence.add, scripts.packaging.failover_evidence.grade",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.progress_email_sender"
+  ],
+  "tests": [
+    "tests/integration/test_workstation_failover.py::test_the_sender_in_the_record_stands_over_the_due_check",
+    "tests/integration/test_workstation_failover.py::test_a_sender_in_the_record_that_did_not_act_is_refused",
+    "tests/swarm/test_progress_email.py::test_a_sent_email_keeps_the_seat_and_agent_that_sent_it",
+    "tests/swarm/test_progress_email.py::test_a_session_outside_a_swarm_is_kept_by_its_name_alone",
+    "tests/swarm/test_progress_email.py::test_a_record_without_the_name_or_with_that_of_an_earlier_send_names_nobody",
+    "tests/swarm/test_progress_email.py::test_the_name_of_the_sender_does_not_move_the_next_email",
+    "tests/swarm/test_progress_email_sender_check.py::test_the_check_is_registered_and_passes",
+    "tests/swarm/test_progress_email_sender_check.py::test_the_check_fails_once_the_name_is_dropped_or_the_grader_infers_it",
+    "tests/swarm/test_stand_in_evidence.py::test_the_reading_names_the_seat_session_and_hive_that_sent_the_mail",
+    "tests/swarm/test_stand_in_evidence.py::test_a_mail_recorded_without_its_sender_is_still_graded_from_the_due_check"
+  ]
+}

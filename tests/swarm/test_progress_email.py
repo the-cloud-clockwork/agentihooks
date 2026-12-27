@@ -3,6 +3,7 @@ computer."""
 
 import io
 import json
+import os
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -360,6 +361,64 @@ def test_a_mail_that_left_as_the_duties_moved_is_recorded_and_not_sent_again(
     sit("slave-2")
     assert (email("due"), email("lock")) == ((0, "no"), (1, "refused"))
     assert json.loads(email("read")[1])["history"]["reported_commits"] == ["a1", "b2"]
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+@pytest.mark.parametrize("seat", ["slave", "master-2", ""])
+def test_a_sent_email_keeps_the_seat_and_agent_that_sent_it(
+    move: Callable[[str], Path], sit: Callable[[str], None], email: Command, clock: SimpleNamespace, seat: str
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    clock.now = at("25T08:00")
+    sit(seat)
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    history = json.loads(email("read")[1])["history"]
+    address, agent = f"{seat}@{SLUG}" if seat else "", os.environ["AGENTIHOOKS_AGENT_NAME"]
+    assert history["sender"] == {"seat": address, "agent": agent, "at": history["last_sent"]}
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_session_outside_a_swarm_is_kept_by_its_name_alone(
+    redis: Any, move: Callable[[str], Path], email: Command
+) -> None:
+    folder(move("workstation"), stamp(5))
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    record = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert record is not None
+    sender = progress_email.sent_by(record)
+    assert sender is not None and (sender["seat"], sender["agent"]) == ("", "slave-on-workstation")
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_record_without_the_name_or_with_that_of_an_earlier_send_names_nobody(
+    redis: Any, move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    old = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert old is not None and progress_email.sent_by(old) is None
+    assert progress_email.sent_at(old) == at("25T00:00")
+    clock.now = at("25T08:00")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    kept = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert kept is not None and progress_email.sent_by(kept) is not None
+    kept["history"]["last_sent"] = "2026-12-25T12:00:00Z"
+    assert progress_email.sent_by(kept) is None
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_the_name_of_the_sender_does_not_move_the_next_email(
+    redis: Any, move: Callable[[str], Path], email: Command, clock: SimpleNamespace
+) -> None:
+    folder(move("workstation"), "2026-12-25T00:00:00Z")
+    clock.now = at("25T08:14")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    record = progress_email.read(RedisStore(redis), "repo", Path.home())
+    assert record is not None and record["history"].pop("sender")
+    assert progress_email.due_at(record) == at("25T12:13")
+    clock.now = at("25T12:13") - 1
+    assert email("due") == (0, "no")
+    clock.now += 1
+    assert email("due") == (0, "yes")
 
 
 @pytest.mark.feature("progress-email-state-in-store")

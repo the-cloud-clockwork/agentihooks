@@ -49,7 +49,7 @@ def pass_minutes(play: Round, minutes: int) -> None:
                 inbox.deliver(item.id, agent.name)
 
 
-def outage(play: Round, evidence: Path) -> dict[str, Any]:
+def outage(play: Round, evidence: Path, named: bool = True) -> dict[str, Any]:
     """The workstation goes, master two acts for an hour, mails and answers a typed line, and the workstation returns."""
     settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
     progress_email.change(play.store, "repo", Path.home(), lambda kept: progress_email.settings(kept, settings, 0))
@@ -61,8 +61,9 @@ def outage(play: Round, evidence: Path) -> dict[str, Any]:
     play.run()
     pass_minutes(play, 45)
     report: dict[str, Any] = {"left": 1, "commits": []}
+    by = (SECOND_SLAVE, play.second_slave.name) if named else None
     progress_email.change(
-        play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000)
+        play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000, by)
     )
     idle.prompted(play.store.redis, "sw", play.second.name, play.now.ms)
     idle.answered(play.store.redis, "sw", play.second.name, play.now.ms + SECOND_MS)
@@ -84,6 +85,24 @@ def test_a_full_round_read_from_the_store_is_accepted(play: Round, evidence: Pat
     assert (result["accepted"], result["not_due"], result["acted"]) == (True, [], [SECOND])
     assert (result["mail"], result["phone"]) == (SECOND_SLAVE, SECOND)
     assert set(result["crons"]) == {cron.name for cron in seat_crons.CRONS}
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_the_reading_names_the_seat_session_and_hive_that_sent_the_mail(play: Round, evidence: Path) -> None:
+    record = outage(play, evidence)
+    sender = {"seat": SECOND_SLAVE, "name": play.second_slave.name, "hive": "spare"}
+    assert record["before"]["mail"]["sender"] is None
+    assert [reading["mail"]["sender"] for reading in (*record["during"], record["after"])] == [sender, sender]
+    record["crons"]["progress-email"] = {"slots": [], "receipts": []}
+    assert grade(record, live=True)["mail"] == SECOND_SLAVE
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_mail_recorded_without_its_sender_is_still_graded_from_the_due_check(play: Round, evidence: Path) -> None:
+    record = outage(play, evidence, named=False)
+    assert record["after"]["mail"]["sender"] is None
+    result = grade(record, live=True)
+    assert (result["accepted"], result["mail"]) == (True, SECOND_SLAVE)
 
 
 @pytest.mark.feature("stand-in-evidence")
