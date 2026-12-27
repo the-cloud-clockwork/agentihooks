@@ -690,7 +690,7 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
     if not source:
         return {}, frozenset()
     module = read(source)
-    return module.imported, frozenset().union(*(found.binds for found in module.statements))
+    return module.imported, frozenset[str]().union(*(found.binds for found in module.statements))
 
 
 def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
@@ -1533,7 +1533,7 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
             texts = found.texts if found else ()
         reached = f"{path}::{name}"
         caught = any(
-            re.search(r"\b(?:except|raises|suppress)\b", text) and method_facts(text, names.tree[path])[2]
+            re.search(r"\b(?:except|raises|suppress|with)\b", text) and method_facts(text, names.tree[path])[2]
             for text in texts
         )
         return reached in names.lookups, reached in names.inspections, caught
@@ -1545,7 +1545,7 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
     for test, found in manifest["tests"].items():
         path, _, name = test.split("|", 1)[0].partition("::")
         own = flags(f"{path}::{name.split('[', 1)[0].replace('::', '.')}")
-        ran = [indexed[index] for index in found["units"]]
+        ran = [indexed[int(index)] for index in found["units"]]
         lookup = common[0] or own[0] or any(value[0] for value in ran)
         inspection = common[1] or own[1] or any(value[1] for value in ran)
         caught = common[2] or own[2] or any(value[2] for value in ran)
