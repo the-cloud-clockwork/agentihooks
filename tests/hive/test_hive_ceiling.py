@@ -5,7 +5,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.hive import ceiling, headroom, launch, registry
+from scripts.hive import admission, ceiling, headroom, launch, registry
 from scripts.swarm import host_budget
 from scripts.swarm.store import RedisStore
 
@@ -62,6 +62,68 @@ def test_the_pod_memory_limit_binds_when_it_is_lower_than_the_node() -> None:
     per = host_budget.MEMORY_PER_AGENT_MB
     assert ceiling.ceiling(None, reading(available_mb=30 * per, pod_available_mb=5 * per)) == 3 + 5
     assert ceiling.ceiling(None, reading(available_mb=4 * per, pod_available_mb=5 * per)) == 3 + 4
+
+
+def busy_node(**fields: object) -> dict:
+    """The reading of hive five of 27 December 2026, 07:35 UTC: CI fills its machine, its own pod rests."""
+    return reading(
+        **{
+            "cpus": 32,
+            "load1": 60.38,
+            "load5": 52.01,
+            "used_cpus": 30.73,
+            "used_cpus5": 30.73,
+            "available_mb": 34631,
+            "total_mb": 61941,
+            "pod_total_mb": 30896,
+            "pod_available_mb": 27972,
+            "pod_cpus": 16.0,
+            "pod_load": 1.51,
+            "pod_cpu_request": 15.0,
+            **fields,
+        }
+    )
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_the_ceiling_keeps_the_room_of_the_reservation_on_a_machine_others_load() -> None:
+    found = busy_node()
+    assert ceiling.ceiling(None, found) == 3 + 19
+    assert ceiling.ceiling(None, found) == 3 + admission.room(found).room
+    assert ceiling.ceiling(16, found) == 16
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_the_memory_rule_still_binds_the_room_of_the_reservation() -> None:
+    per = host_budget.MEMORY_PER_AGENT_MB
+    assert ceiling.ceiling(None, busy_node(pod_available_mb=4 * per)) == 3 + 4
+    assert ceiling.ceiling(None, busy_node(pod_available_mb=per - 1)) == 3
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_a_spent_or_missing_reservation_leaves_the_ceiling_at_the_agents_running() -> None:
+    assert ceiling.ceiling(None, busy_node(pod_load=15.0)) == 3
+    unreserved = busy_node()
+    del unreserved["pod_cpu_request"]
+    assert ceiling.ceiling(None, unreserved) == 3
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_the_reservation_never_lowers_the_room_of_a_quiet_machine() -> None:
+    per = host_budget.MEMORY_PER_AGENT_MB
+    quiet = busy_node(load1=1.0, pod_load=14.0, available_mb=9 * per)
+    assert ceiling.ceiling(None, quiet) == 3 + 9
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_placement_offers_the_places_of_the_reservation(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    registry.update(redis, "five", ["ui=no", "max-agents=16"])
+    redis.set(headroom.key("five"), json.dumps(busy_node(measured_at=10)))
+    store = cast("RedisStore", SimpleNamespace(redis=redis, slugs=lambda: [], agents=lambda slug: []))
+    monkeypatch.setattr(launch.lease, "now_ms", lambda store: 20)
+    assert [hive["max_agents"] for hive in launch.loaded_hives(store)] == [16]
 
 
 @pytest.mark.feature("hive-agent-ceiling")
