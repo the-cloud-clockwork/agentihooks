@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shlex
+import subprocess
 import sys
 from collections.abc import Callable, Mapping
 from glob import glob as matching_paths
@@ -1391,6 +1392,7 @@ def recursive_verdict(roots: list[str], ctx: Context, filters: "Filters | None" 
 
 SCAN_PRUNE = {".git", ".hg", "node_modules", ".venv", "venv", "__pycache__"}
 SCAN_MAX_ENTRIES = 200_000
+GIT_LIST_SECONDS = 5
 CAPPED_PROBES = (".env", ".env.local", "stack.env", *sorted(CREDENTIAL_FILES))
 HOME_ROOTS = re.compile(r"^(/|/home|/home/[^/]+|/root)/?$")
 
@@ -1780,6 +1782,23 @@ def search_verdict(stage_text: str, ctx: Context) -> Verdict:
     return scanned_verdict(search, options, operands, roots, ctx)
 
 
+def tracked_paths(roots: list[str], ctx: Context) -> list[str] | None:
+    """The files git tracks under the folders, the only ones a plain git grep reads; None when git can not say."""
+    paths: list[str] = []
+    for root in roots:
+        folder = ctx.resolve(root)
+        try:
+            listed = subprocess.run(
+                ["git", "-C", folder, "ls-files", "-z"], capture_output=True, text=True, timeout=GIT_LIST_SECONDS
+            )
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+            return None
+        if listed.returncode:
+            return None
+        paths.extend(os.path.join(folder, name) for name in listed.stdout.split("\0") if name)
+    return paths
+
+
 def scanned_verdict(
     search: Search, options: list[Option], operands: list[str], roots: list[str], ctx: Context
 ) -> Verdict:
@@ -1795,6 +1814,10 @@ def scanned_verdict(
     indexed = any(option.name == "--cached" for option in options)
     if ctx.recursive and (stored or indexed) and filters.lets_in_credentials():
         return Verdict(block=block("searching files stored in git that no scan can verify", KIND_RECURSIVE))
+    if ctx.recursive and search.verb == "git" and not any(o.name in ("--untracked", "--no-index") for o in options):
+        tracked = tracked_paths(roots, ctx)
+        if tracked is not None:
+            roots = [path for path in tracked if sensitive_kind(path)]
     return recursive_verdict(roots, ctx, filters, search.fed or is_recursive(search, options))
 
 
