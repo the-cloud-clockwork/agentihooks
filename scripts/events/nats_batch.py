@@ -201,9 +201,9 @@ async def _numbered(js: JetStreamContext, sub: Subscription, number: int, after:
     """The next message of a consumer, which numbers them from 1: one lost while the client reconnected is a gap. What a
     paced consumer asks to be confirmed on the way is confirmed; its heartbeats do not make the wait longer.
 
-    With after, the stream sequence of the last message received, it is None once a heartbeat says that the consumer
-    sent no other message and is past after: only the end of the stream moves it on without a message. A heartbeat that
-    names after itself proves nothing, the consumer may wait for its reader or for its store."""
+    With after, a stream sequence the caller gives, it is None once a heartbeat says that the consumer sent no other
+    message and is past after. A heartbeat that names after itself or a place before it proves nothing, the consumer may
+    wait for its reader or for its store."""
     stop = time.monotonic() + TIMEOUT_S
     msg = await sub.next_msg(timeout=TIMEOUT_S)
     while (headers := msg.headers or {}).get(STATUS) == CONTROL:

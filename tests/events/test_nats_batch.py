@@ -180,18 +180,20 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
+@pytest.mark.parametrize("gone", [7, 8], ids=["last but one", "last"])
 def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
-    filled: Any, monkeypatch: pytest.MonkeyPatch
+    filled: Any, monkeypatch: pytest.MonkeyPatch, gone: int
 ) -> None:
-    """Flow control stops the server about 2 MiB into the 7 MB it holds, and then the last message but one goes."""
+    """Flow control stops the server about 2 MiB into the 7 MB it holds, and then one it did not send yet goes."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
     js = filled._js
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
-        while sub.pending_msgs < 2:
-            await asyncio.sleep(0.01)
-        await js.delete_msg("BIG", 7)
+        async with asyncio.timeout(LEFT_S):
+            while sub.pending_msgs < 2:
+                await asyncio.sleep(0.01)
+        await js.delete_msg("BIG", gone)
         return sub, info
 
     filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
@@ -199,7 +201,7 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
         filled._loop.run(js.publish(f"big.{number}", b"x" * 900_000))
     monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
     began = time.monotonic()
-    assert filled._loop.run(_sequences(js, "BIG")) == [1, 2, 3, 4, 5, 6, 8]
+    assert filled._loop.run(_sequences(js, "BIG")) == [seq for seq in range(1, 9) if seq != gone]
     assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
 
 
