@@ -21,3 +21,13 @@ def pytest_sessionfinish(session: Any) -> None:
     lines = [f"PROBE {worker} opened {len(OPENED)} nats clients, left {len(left)} open"]
     lines += [f"PROBE {worker} left open: {url} by {test}" for test, url in left]
     os.write(2, ("\n" + "\n".join(lines) + "\n").encode())
+
+
+def pytest_generate_tests(metafunc: Any) -> None:
+    times = {
+        "test_listen_serves_the_control_routes_only_on_the_control_port": 50,
+        "test_the_control_port_test_on_the_port_of_a_left_client": 5,
+    }.get(metafunc.function.__name__)
+    if times:
+        metafunc.fixturenames.append("again")
+        metafunc.parametrize("again", range(times))
