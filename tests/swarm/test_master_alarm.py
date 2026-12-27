@@ -367,7 +367,7 @@ def remote_master(
     beat: int = DOWN,
 ) -> AgentRecord:
     record = AgentRecord(
-        "master@a1b2c3-0002", MASTER, MASTER, state=state, seat="master-2@sw", hive=hive, started_at=10
+        store.next_name("sw", MASTER), MASTER, MASTER, state=state, seat="master-2@sw", hive=hive, started_at=10
     )
     store.start_execution("sw", record)
     key = idle.key("sw", "heartbeat", record.name, f"{scope.root(hive)}:swarm")
