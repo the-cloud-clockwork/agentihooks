@@ -72,6 +72,10 @@ _PYTHON_TEST = re.compile(
     r"\b(?:pytest|unittest|tox|nox|mutmut|mutatest|mutpy)\b|scripts\.ci_mutation\b(?!\.clearances\b)"
 )
 _MUTATION_PATH = re.compile(r"(?:^|/)scripts/ci_mutation(?!/clearances\.py$)(?:/|$)")
+_PYTHON_MODULE = re.compile(r"-[bBdEiIOPqsSuvx]*m(.*)")
+_TYPE_CHECKER = "basedpyright"
+_TYPE_MODULES = frozenset({_TYPE_CHECKER, "scripts.type_gate", "scripts.type_env"})
+_TYPE_PATH = re.compile(rf"/(?:scripts/type_(?:gate|env)\.py|{_TYPE_CHECKER})$")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(?P<q>['\"]?)(?P<end>\w+)(?P=q)")
 _WRITTEN_SCRIPT = re.compile(r"(?:>>?|\btee(?:\s+-\w+)*)\s*['\"]?([^\s'\"<>|;&]+\.py)\b")
 _NODE_TEST = re.compile(r"\b(?:jest|vitest|mocha)\b|node:test")
@@ -107,8 +111,9 @@ _READ_NODES = (
     ast.Load,
 )
 _DENY = (
-    "BLOCKED: Local test and mutation runs are disabled. Push the branch and run Proofs so CI runs the tests: "
-    'gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="TEST PATHS"; without a Proofs workflow, '
+    "BLOCKED: Local test, mutation and type check runs are disabled. Push the branch and run Proofs so CI runs the "
+    'tests: gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests="TEST PATHS", or the type check: '
+    "gh workflow run proofs.yml --ref BRANCH -f proof=type-gate; without a Proofs workflow, "
     "its own Tests workflow: gh workflow run tests.yml --ref BRANCH. No pull request is needed. "
     "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs."
 )
@@ -281,6 +286,30 @@ def _test_command(tokens: list[str]) -> bool:
     return name.startswith(("test-", "test_")) and name.endswith(".sh")
 
 
+def _python_module(args: list[str]) -> str:
+    value = False
+    for index, arg in enumerate(args):
+        if value:
+            value = False
+        elif match := _PYTHON_MODULE.fullmatch(arg):
+            return match[1] or "".join(args[index + 1 : index + 2])
+        elif arg in _PYTHON_VALUE_OPTIONS:
+            value = True
+        elif arg == "-" or arg.startswith("-c") or not arg.startswith("-"):
+            return ""
+    return ""
+
+
+def _type_check(tokens: list[str], folders: list[str], cwd: str) -> bool:
+    name = Path(tokens[0]).name.partition("@")[0]
+    if not _PYTHON.fullmatch(name):
+        return name == _TYPE_CHECKER
+    if module := _python_module(tokens[1:]):
+        return module in _TYPE_MODULES
+    script = _python_script(tokens[1:])
+    return script is not None and bool(_TYPE_PATH.search(posixpath.normpath(posixpath.join(cwd, *folders, script))))
+
+
 def _heredoc_scripts(command: str) -> dict[str, str]:
     written, lines = {}, iter(command.splitlines(keepends=True))
     for line in lines:
@@ -331,7 +360,9 @@ def check_local_tests(payload: dict[str, Any]) -> None:
             return
         written, cwd = _heredoc_scripts(command), payload.get("cwd") or os.getcwd()
         runs_tests = any(
-            _test_command(tokens) or _script_runs_tests(tokens, folders, written, cwd)
+            _test_command(tokens)
+            or _type_check(tokens, folders, cwd)
+            or _script_runs_tests(tokens, folders, written, cwd)
             for tokens, folders in revealed(command)
         )
     except ValueError:
