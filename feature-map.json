@@ -14726,7 +14726,8 @@
         "tests/ci_lab/test_scheduler.py::test_a_paused_class_holds_its_heads_but_the_excepted_ones_until_resume",
         "tests/ci_lab/test_scheduler.py::test_a_pause_of_another_class_leaves_pull_request_grading_alone",
         "tests/ci_lab/test_scheduler.py::test_the_hotfix_port_reads_the_heads_the_control_routes_marked",
-        "tests/ci_lab/test_contract.py::test_doc_names_every_lab_route_on_its_port"
+        "tests/ci_lab/test_contract.py::test_doc_names_every_lab_route_on_its_port",
+        "tests/ci_lab/test_silent_client.py::test_a_test_server_closes_beside_a_client_that_never_speaks"
       ]
     },
     {
