@@ -242,7 +242,7 @@
       "id": "lab-slot-admission",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-budget-remove",
-      "behaviour": "Every lab class leases work when slots are available after historical daily spend. Queue priority, backfill slot use, supersession and exactly once runtime accounting remain covered without daily counter writes.",
+      "behaviour": "Every lab class leases work when slots are available after historical daily spend. Admission reads waiting queue capacity only when it reaches backfill, counts earlier urgent enqueues once and retains one offers prune call whenever held units exist. Queue priority, backfill slot use, supersession and exactly once runtime accounting remain covered without daily counter writes.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick and scripts.ci_lab.leases.Leases.lease",
       "tests": [
         "tests/ci_lab/test_scheduler_budget_classes.py::test_every_class_leases_with_room_after_the_former_daily_allowance_was_spent",
@@ -14205,7 +14205,7 @@
       "id": "lab-intake-drain",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-intake-drain",
-      "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged until the pass confirms that it stored them. A rerequested check the bus delivers twice is graded once, and a later rerequest is graded again. Remaining heads are read on the next call so release and admission can continue each pass.",
+      "behaviour": "One scheduler intake drains successive head consumer batches until a short or empty fetch or a ten second monotonic budget ends, including batches containing only completed checks, while preserving delivery order and keeping collected heads unacknowledged until the pass confirms that it stored them. A rerequested check the bus delivers twice is graded once, and a later rerequest is graded again. Remaining heads are read on the next call so release and admission can continue each pass. Each intake prints fetched event and returned head counts, the unfinished completed-check recording backlog and whether a short fetch, deadline or full recording backlog stopped intake.",
       "seam": "scripts.ci_lab.scheduler.BusInbox.heads over a paginated bus consumer and a controlled monotonic clock",
       "rules": [
         "lab-intake-single-batch"
