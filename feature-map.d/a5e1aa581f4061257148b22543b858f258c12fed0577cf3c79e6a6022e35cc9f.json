@@ -1,0 +1,15 @@
+{
+  "id": "departed-mail-quiet",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mail-after-handoff-ends-quietly",
+  "behaviour": "Mail whose reader departed waits for the exit sweep without master or operator escalation; actionable mail reaches the task successor or returns to its sender once, and information ends silently. Live and external readers retain their escalation timing.",
+  "seam": "scripts.inbox.wake.wake_pass before scripts.inbox.exits.settle and the registered departed-mail-quiet session check",
+  "tests": [
+    "tests/inbox/test_departed_wake.py::test_departure_before_the_raise_leaves_mail_for_the_sweep",
+    "tests/inbox/test_departed_wake.py::test_a_departed_reader_missing_from_the_snapshot_is_not_raised",
+    "tests/inbox/test_departed_wake.py::test_a_seat_rebound_before_the_raise_waits_for_its_successor",
+    "tests/inbox/test_departed_wake.py::test_held_actionable_mail_reaches_its_successor_or_returns_to_its_sender",
+    "tests/inbox/test_departed_wake.py::test_departed_readers_information_ends_without_another_message",
+    "tests/inbox/test_departed_wake.py::test_live_and_external_readers_keep_the_existing_escalation"
+  ]
+}
