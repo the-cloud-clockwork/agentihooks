@@ -5,6 +5,7 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 """
 
 import json
+from itertools import chain
 from typing import Any
 
 from scripts.swarm import agent_reads
@@ -133,18 +134,40 @@ def remember_wait(redis, slug: str, name: str, entry: dict, end: int, prefix: st
     redis.hset(key(slug, "wait-history", name, prefix), str(entry["at"]), json.dumps(ended))
 
 
-def wait_history(redis, slug: str, name: str) -> list[dict]:
+def wait_history(redis: Any, slug: str, name: str) -> list[dict[str, Any]]:
+    return history(stored_waits(redis, slug, [name])[name])
+
+
+def history(stored: dict[str, str]) -> list[dict[str, Any]]:
+    """The waits ``stored_waits`` read of one agent, in the order they began."""
+    return sorted((json.loads(raw) for raw in stored.values()), key=lambda held: held["at"])
+
+
+def stored_waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, str]]:
+    """Every wait each of ``names`` declared, as stored, by when it began, under each of its aliases and on every hive;
+    the current names, hosts, aliases and waits are read in one call each."""
     from scripts.hive import scope
     from scripts.swarm.naming import NameRegistry
 
-    names = NameRegistry(redis)
-    name, prefix = _resolved(redis, slug, name)
-    sources = dict.fromkeys((PREFIX, prefix, *(f"{scope.root(hive)}:swarm" for hive in scope.joined(redis))))
-    entries = {}
-    for candidate in [*names.aliases(name), name]:
-        for source in sources:
-            entries.update(redis.hgetall(key(slug, "wait-history", candidate, source)))
-    return sorted((json.loads(raw) for raw in entries.values()), key=lambda held: held["at"])
+    if not names:
+        return {}
+    resolved = agent_reads.resolutions(redis, slug, names)
+    aliases = NameRegistry(redis).aliases_each(list(dict.fromkeys(current for current, _ in resolved.values())))
+    hives = [f"{scope.root(hive)}:swarm" for hive in scope.joined(redis)]
+    keys = {
+        name: [
+            key(slug, "wait-history", candidate, source)
+            for candidate in (*aliases[current], current)
+            for source in dict.fromkeys((PREFIX, prefix, *hives))
+        ]
+        for name, (current, prefix) in resolved.items()
+    }
+    with redis.pipeline(transaction=False) as pipe:
+        for one in chain.from_iterable(keys.values()):
+            pipe.hgetall(one)
+        found: list[dict[str, str]] = pipe.execute()
+    read = iter(found)
+    return {name: dict(chain.from_iterable(next(read).items() for _ in own)) for name, own in keys.items()}
 
 
 def declare_wait(redis, slug, name, until, reason, at, on=None):

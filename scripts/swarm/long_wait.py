@@ -104,39 +104,46 @@ def run(work: Pass) -> list[str]:
     mode = str(modes.configured(GATE, work.store.config(work.slug).gates))  # pyright: ignore[reportUnknownMemberType]
     if mode == "off":
         return actions
+    waiting = _waiting(work, closed)
+    stored = idle.stored_waits(work.store.redis, work.slug, [agent.name for agent, _ in waiting])
+    seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
+    tasks = [agent.task for agent, _ in waiting] if mode == "enforce" else []
+    hung = hash_pages.picked(work.store.redis, work.key(OPEN), tasks)
+    for agent, wait in waiting:
+        try:
+            start, reason = _long(work, stored[agent.name], wait)
+            if not reason:
+                continue
+            kept[agent.name] = start
+            if mode == "enforce":
+                actions += _hand_over(work, agent, wait, reason, hung.get(agent.task))
+            elif seen.get(agent.name) != str(start):
+                actions += _log(work, agent, reason)
+        except Exception as exc:
+            print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
+    if seen != {name: str(start) for name, start in kept.items()}:
+        _replace(work, kept)
+    return actions
+
+
+def _waiting(work: Pass, closed: dict[str, str]) -> list[tuple[AgentRecord, dict[str, Any]]]:
+    """Each worker that holds its claim and waits now, with its wait."""
     agents: list[AgentRecord] = [
         agent
         for agent in work.store.agents(work.slug)
         if agent.task not in closed and quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
     ]
     held = idle.waits(work.store.redis, work.slug, [agent.name for agent in agents])
-    seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
-    for agent in agents:
-        wait = held[agent.name]
-        if not wait or wait["until"] <= work.now_ms:
-            continue
-        try:
-            start, reason = _long(work, agent.name, wait)
-            if not reason:
-                continue
-            kept[agent.name] = start
-            if mode == "enforce":
-                actions += _hand_over(work, agent, wait, reason)
-            elif seen.get(agent.name) != str(start):
-                actions += _log(work, agent, reason)
-        except Exception as exc:
-            print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
-    _replace(work, kept)
-    return actions
+    return [(agent, wait) for agent in agents if (wait := held[agent.name]) and wait["until"] > work.now_ms]
 
 
-def _long(work: Pass, name: str, wait: dict[str, Any]) -> tuple[int, str]:
-    """When the wait of ``name`` began and why it is long; its history is read only when the wait alone is not."""
+def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
+    """When the wait of an agent began and why it is long; its ``stored`` waits count only when the wait alone is
+    not."""
     start = int(wait["at"])
     if reason := why(wait, start, work.now_ms):
         return start, reason
-    history: list[dict[str, Any]] = idle.wait_history(work.store.redis, work.slug, name)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    start = since(history, wait)
+    start = since(idle.history(stored), wait)
     return start, why(wait, start, work.now_ms)
 
 
@@ -156,9 +163,9 @@ def _log(work: Pass, agent: AgentRecord, reason: str) -> list[str]:
     return [f"would free the place of {agent.name}: {reason}"]
 
 
-def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str) -> list[str]:
-    """Hang the agent's task on a waiting task and ask for its handoff, once for each waiting task."""
-    raw = hash_pages.picked(work.store.redis, work.key(OPEN), [agent.task]).get(agent.task)
+def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str, raw: str | None) -> list[str]:
+    """Hang the agent's task on a waiting task, the one its record ``raw`` names, and ask for its handoff, once for
+    each waiting task."""
     record = json.loads(raw) if raw else _record(agent, wait)
     rows, waiting = work.reads.rows, record["waiting"]
     if rows.get(waiting, {}).get("state") == "done":
