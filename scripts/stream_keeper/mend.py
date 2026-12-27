@@ -11,7 +11,8 @@ import asyncio
 import base64
 import hashlib
 import json
-from collections.abc import Iterator, Mapping, Sequence
+from collections import Counter
+from collections.abc import Coroutine, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -31,6 +32,22 @@ AT_ONCE = 64
 
 class Refused(Exception):
     """The servers refused a request or did not answer it."""
+
+
+class Unanswered(Refused):
+    """No answer came to a write, which may have reached the servers or not."""
+
+
+async def together(writes: Iterable[Coroutine[Any, Any, object]]) -> None:
+    """Run the writes of one wave side by side, started in their order. When one fails the others are ended before
+    its failure is passed on, so no write goes on after a repair has stopped."""
+    running = [asyncio.ensure_future(one) for one in writes]
+    try:
+        await asyncio.gather(*running)
+    finally:
+        for one in running:
+            one.cancel()
+        await asyncio.gather(*running, return_exceptions=True)
 
 
 async def ask(
@@ -95,7 +112,7 @@ async def put(client: Client, one: Record, expected: int) -> int:
     try:
         answer = await client.request(one.subject, one.data, timeout=API_S, headers=headers | {EXPECTED: str(expected)})
     except (NatsError, OSError) as error:
-        raise Refused(f"{one.subject}: {type(error).__name__}") from error
+        raise Unanswered(f"{one.subject}: {type(error).__name__}") from error
     found = json.loads(answer.data)
     if "error" in found:
         if found["error"].get("err_code") == WRONG_SEQUENCE:
@@ -174,7 +191,7 @@ async def write_back(
             done.raced.append(subject)
 
     for start in range(0, len(order), AT_ONCE):
-        await asyncio.gather(*(one(subject, *found) for subject, found in order[start : start + AT_ONCE]))
+        await together(one(subject, *found) for subject, found in order[start : start + AT_ONCE])
     return done
 
 
@@ -232,15 +249,19 @@ def owed(
     ]
 
 
+Written = list[tuple[str, int, str, bool]]
+
+
 @dataclass
 class HistoryMended:
-    """What writing back a stream with a history did: every record written, with its subject, new sequence, digest
-    and whether it was written with a lifetime; how many records the stream was owed; and the subjects left alone
-    since a write after the stream's return had reached them."""
+    """What writing back a stream with a history did: how many records of the newest copy the stream was owed, how
+    many were written, the subjects left alone since a write after the stream's return had reached them, and for
+    every subject the stream holds fewer records of than the newest copy did, how many fewer."""
 
-    written: list[tuple[str, int, str, bool]] = field(default_factory=list)
     owed: int = 0
+    written: int = 0
     raced: set[str] = field(default_factory=set)
+    short: dict[str, int] = field(default_factory=dict)
 
 
 async def put_next(live: Client, stream: str, one: Record, expected: int, again: tuple[int, float]) -> int:
@@ -253,10 +274,10 @@ async def put_next(live: Client, stream: str, one: Record, expected: int, again:
     for left in range(tries - 1, -1, -1):
         try:
             now = await put(live, one, expected)
-        except Refused:
+        except Refused as error:
             if not left:
                 raise
-            unanswered = True
+            unanswered = unanswered or isinstance(error, Unanswered)
             await asyncio.sleep(pause_s)
             continue
         if now:
@@ -281,21 +302,22 @@ def waves(rows: Sequence[tuple[int, str]]) -> Iterator[list[tuple[int, str]]]:
         yield wave
 
 
-async def write_history(
+async def write_wave(
     live: Client,
     copy: Client,
     stream: str,
-    rows: Sequence[tuple[int, str]],
-    held: Mapping[str, int],
+    wave: Sequence[tuple[int, str]],
+    last: dict[str, int],
     raced: set[str],
     again: tuple[int, float],
-) -> HistoryMended:
-    """Write back the records `rows` names, each read from the newest copy and sent by `put_next` as the next record
-    of its subject after the sequence `held` shows of it. A record whose lifetime ended in the copy since it was
-    listed is not written. A subject another write has reached is left alone from there on and added to `raced`.
-    Sent in waves, so the order inside a subject is kept by its expected sequence and the order across subjects by
-    the order they are asked for on the one connection."""
-    done, last = HistoryMended(owed=len(rows), raced=raced), dict(held)
+) -> Written:
+    """Write back the records one wave names, each read from the newest copy and sent by `put_next` as the next
+    record of its subject after the sequence `last` holds for it, which then holds the new one. A record whose
+    lifetime ended in the copy since it was listed is not written. A subject another write has reached is added to
+    `raced` and left alone from there on. The order inside a subject is kept by its expected sequence, across the
+    subjects of the wave by the order they are asked for on the one connection. The records written, each with its
+    subject, new sequence, digest and whether it carries a lifetime."""
+    written = Written()
 
     async def one(sequence: int, subject: str) -> None:
         if subject in raced:
@@ -308,20 +330,19 @@ async def write_history(
             raise
         if now := await put_next(live, stream, record, last.get(subject, 0), again):
             last[subject] = now
-            done.written.append((subject, now, record.digest, TTL in record.headers))
+            written.append((subject, now, record.digest, TTL in record.headers))
         else:
             raced.add(subject)
 
-    for wave in waves(rows):
-        await asyncio.gather(*(one(sequence, subject) for sequence, subject in wave))
-    return done
+    await together(one(sequence, subject) for sequence, subject in wave)
+    return written
 
 
-async def missing_history(client: Client, stream: str, done: HistoryMended) -> list[str]:
+async def missing_history(client: Client, stream: str, written: Sequence[tuple[str, int, str, bool]]) -> list[str]:
     """Read back every record written: its digest at its new sequence must match what was sent. A record that is
     not there is missing, unless it was written with a lifetime that may have ended since."""
     lost = list[str]()
-    for subject, sequence, digest, lapsing in done.written:
+    for subject, sequence, digest, lapsing in written:
         try:
             held = await at(client, stream, sequence)
         except Refused as error:
@@ -333,3 +354,21 @@ async def missing_history(client: Client, stream: str, done: HistoryMended) -> l
         if held.digest != digest:
             lost.append(f"{subject}@{sequence}")
     return lost
+
+
+async def counts(client: Client, stream: str) -> dict[str, int]:
+    """How many records the stream holds of every subject, asked page by page."""
+    found = dict[str, int]()
+    while True:
+        page = await ask(client, f"STREAM.INFO.{stream}", {"subjects_filter": ">", "offset": len(found)})
+        held: dict[str, int] = page["state"].get("subjects") or {}
+        found |= held
+        if not held or len(found) >= int(page.get("total", 0)):
+            return found
+
+
+def short(rows: Sequence[tuple[int, str]], held: Mapping[str, int], skipped: frozenset[str]) -> dict[str, int]:
+    """For every subject of the newest copy that the stream holds fewer records of, how many fewer; the `skipped`
+    subjects are not counted."""
+    wanted = Counter(subject for _, subject in rows if subject not in skipped)
+    return {subject: count - held.get(subject, 0) for subject, count in wanted.items() if count > held.get(subject, 0)}
