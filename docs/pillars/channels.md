@@ -93,6 +93,8 @@ agentihooks channel publish ops-alerts "DB replica lag > 5s" -s alert -t 30m
 agentihooks channel publish deploy "Deploy freeze until 3am" -s critical -t 4h
 ```
 
+The command sends one inbox message to each live session on this host that listens to the channel. The two ways below still write the broadcast file.
+
 Or via MCP tool from inside a session:
 
 ```

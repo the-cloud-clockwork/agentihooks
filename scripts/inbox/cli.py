@@ -42,7 +42,8 @@ from scripts.swarm_ledger import ledger_comments
 from scripts.swarm_v2 import master_fence
 
 SWARM = "swarm"
-NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer"})
+BROADCAST = "broadcast"
+NOTICE_SENDERS = frozenset({SWARM, "ledger", "doctor-timer", BROADCAST})
 UNREAD = ("pending", "delivered")
 
 

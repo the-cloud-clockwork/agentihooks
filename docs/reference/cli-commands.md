@@ -189,7 +189,7 @@ agentihooks settings-profile --clear
 
 ## `agentihooks broadcast`
 
-Send a message to Claude Code and Codex sessions sharing the broadcast store.
+Send a message to the inbox of every live Claude Code and Codex session on this host.
 
 ```
 agentihooks broadcast [OPTIONS] MESSAGE
@@ -197,20 +197,14 @@ agentihooks broadcast [OPTIONS] MESSAGE
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
-| `-t`, `--ttl` | per severity | Time-to-live: `5m`, `30m`, `1h`, `8h`, `24h` |
-| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
-| `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
-| `--list` | | Show all active broadcasts |
-| `--clear [ID]` | | Clear all broadcasts, or a specific one by ID |
+| `-s`, `--severity` | `info` | `critical`, `alert`, or `info`; the first two are named at the start of the text |
+| `-t`, `--ttl` | none | Adds the time the message ends to its text: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
+| `--list` | | Show the texts other senders still keep in the broadcast file |
+| `--clear [ID]` | | Clear those texts, or a specific one by ID |
 
-### Severity behavior
+### Whom it reaches
 
-| Severity | Injection | Default TTL | Persistent |
-|----------|-----------|-------------|------------|
-| `critical` | Every turn + every tool call | 30 min | Yes |
-| `alert` | Every turn | 1 hour | Yes |
-| `info` | Once per session | 4 hours | No |
+The message lands in the inbox of every live session on this host: under the name of the session, or under its session id when it has no name. The session sees it once, at its next tool call, and it closes on receipt. The command prints whom it reached. Sessions on other hosts, sub agents, worker runs and the sender itself get nothing.
 
 ### `agentihooks broadcast emit`
 
@@ -220,7 +214,7 @@ AI-assisted broadcast composition. Describe the message in natural language and 
 agentihooks broadcast emit NATURAL_LANGUAGE_DESCRIPTION
 ```
 
-The subcommand sends the description to Claude Haiku, which returns a structured broadcast (severity, TTL, message text) and immediately posts it.
+The subcommand sends the description to Claude Haiku, which picks the severity, the TTL and the text and runs `agentihooks broadcast` with them.
 
 ```bash
 # Haiku picks severity=critical, TTL=30m
@@ -248,7 +242,7 @@ agentihooks broadcast -s info "SonarQube is down"
 # AI-assisted emit
 agentihooks broadcast emit "prod database is read-only until the migration completes"
 
-# List / clear
+# Texts other senders keep in the broadcast file
 agentihooks broadcast --list
 agentihooks broadcast --clear
 ```
@@ -257,7 +251,7 @@ agentihooks broadcast --clear
 
 ## `agentihooks channel`
 
-Channel-scoped broadcast publishing and inspection. A session only receives a channel-tagged message if its subscription list (from `AGENTIHOOKS_BASE_CHANNELS`) includes that channel. Global broadcasts (no channel) reach everyone.
+Sends a message to the inbox of the live sessions on this host that listen to a channel: those whose `AGENTIHOOKS_BASE_CHANNELS` names it or holds `*`. When none does, the command fails and sends nothing.
 
 ### Subcommands
 

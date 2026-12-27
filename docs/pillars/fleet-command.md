@@ -165,12 +165,12 @@ agentihooks broadcast --clear f47ac10b-58cc-4372-a567-0e02b2c3d479
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-s`, `--severity` | `alert` | `critical`, `alert`, or `info` |
-| `-t`, `--ttl` | per severity | Duration: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
-| `--persistent` | per severity | Keep the message standing until its TTL: sent once and again after a compaction, or on every applicable event when it is critical |
-| `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
-| `--list` | | Show all active broadcasts with IDs and expiry |
-| `--clear [ID]` | | Clear all broadcasts, or a specific one |
+| `-s`, `--severity` | `info` | `critical`, `alert`, or `info`; the first two are named at the start of the text |
+| `-t`, `--ttl` | none | Adds the time the message ends to its text: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
+| `--list` | | Show the texts other senders still keep in the broadcast file |
+| `--clear [ID]` | | Clear those texts, or a specific one by ID |
+
+The message lands in the inbox of every live session on this host: under the name of the session, or under its session id when it has no name. The session sees it once, at its next tool call, and it closes on receipt. The command prints whom it reached. Sessions on other hosts, sub agents, worker runs and the sender itself get nothing.
 
 ### AI-Assisted Emit
 
