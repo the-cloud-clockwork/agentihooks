@@ -19,7 +19,7 @@ from typing import Any, Callable
 
 from hooks.classifier import ClassifierError, code_rules, decide, definitions, runner
 from hooks.classifier.questions import MAX_QUESTIONS
-from scripts.gates import intent_carry, intent_history, lift, log, plan_verdicts
+from scripts.gates import intent_carry, intent_history, intent_judge, lift, log, plan_verdicts
 from scripts.gates.base import Call, Decision, Who
 from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
@@ -928,8 +928,9 @@ def _stands(
 ) -> bool:
     """Return whether the plan verdict in ``record`` outlives the scope ruling made at ``ruled`` and the coverage
     ruling ``covered``: a pass does, so does a fail on a weakened phase until a coverage ruling has ``lifted`` it, and
-    one on missing work while the plan keeps the same ``pieces`` and no coverage ruling was given on it."""
-    if record["verdict"] == PASS:
+    one on missing work while the plan keeps the same ``pieces`` and no coverage ruling was given on it. A fail its
+    judge was asked about waits for that judge."""
+    if record["verdict"] == PASS or intent_judge.held(record, covered):
         return True
     if record.get("weakened"):
         return not lifted
@@ -970,11 +971,10 @@ def plan_check(
     inputs, ruled = _fingerprint(doc, task), _ruled(task)
     kept = [row for row in traced["pieces"] if row["kept"]]
     pieces = [row["what"] for row in kept]
-    if previous and (
-        previous.get("planned") != traced["plan_hash"]
-        or previous.get("inputs") != inputs
-        or not _same_phase(previous, task)
-    ):
+    if previous and (previous.get("inputs") != inputs or not _same_phase(previous, task)):
+        previous = None
+    rounds = intent_judge.carried(previous or {}, task)
+    if previous and previous.get("planned") != traced["plan_hash"] and not previous.get("asked"):
         previous = None
     covered = _covered(task, previous)
     lifted = _lifts_weaken(covered, [*(area for row in kept for area in row["areas"]), *(task.get("territory") or [])])
@@ -1000,6 +1000,7 @@ def plan_check(
         **({"covered": covered} if covered else {}),
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
+        **(rounds if verdict != PASS else {}),
     }
     record = verdicts.write(task_id, verdict, reason, now_ms, **fields)
     if verdict != UNCHECKED:
@@ -1646,8 +1647,9 @@ class IntentGate:
                 return Decision()
             text = f"intent check failed for task {who.task}: {record['reason']}. {fix_steps(who.swarm)}"
             if record.get("planned"):
-                text += f" {RETRACE.format(slug=who.swarm)}"
-            if mode == "coach":
+                noted = intent_judge.note(state, who, record, call.command)
+                text += f" {RETRACE.format(slug=who.swarm)} {intent_judge.next_step(who.swarm, noted)}"
+            elif mode == "coach":
                 text += f" Run fix round {rounds + 1} of 2."
             return Decision.deny(text)
         if verdict != PENDING:

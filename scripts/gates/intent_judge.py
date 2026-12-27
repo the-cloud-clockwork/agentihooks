@@ -1,0 +1,254 @@
+"""The rounds and the judge of a direct landing whose plan verdict stands.
+
+A direct landing has no pull request whose head could count a fix round, so the intent gate notes each new commit link
+a refused close gives. `swarm trace-plan` counts the noted commits that are on dev and name the task. After ROUNDS of
+them it sends the finding and the agent's own answer to the judge, and only a later comment of that judge closes the
+task or sends it back to new rounds. Rounds alone never pass a task.
+"""
+
+import re
+from collections.abc import Callable, Iterator
+from pathlib import PurePosixPath
+from typing import Any
+
+from scripts.gates import plan_verdicts
+from scripts.gates.base import Who
+from scripts.gates.identity import program_index, simple_commands
+from scripts.gates.verdicts import Verdicts
+from scripts.swarm import naming, trace_plan
+from scripts.swarm_ledger import ledger_kinds
+
+GATE = "intent"
+ROUNDS = 2
+MET, UNMET, ANSWER = "intent met:", "intent unmet:", "answer:"
+CARRIED = ("landed", "judge", "asked", "word")
+VERDICT_FIELDS = ("verdict", "reason", "at")
+MASTER = "master"
+MASTER_SEAT = re.compile(rf"{MASTER}(?:-\d+)?")
+SHA_LENGTH = 40
+
+
+def carried(record: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
+    """Return what a new refusal of the same task text keeps of ``record``: the rounds, the question and the judge,
+    which is the one the contract of ``task`` named at the first refusal."""
+    kept = {key: record[key] for key in CARRIED if key in record}
+    return {"judge": str((task.get("contract") or {}).get("judge", "")).strip(), **kept}
+
+
+def held(record: dict[str, Any], covered: dict[str, Any] | None) -> bool:
+    """Return whether ``record`` waits for its judge, so nothing but a coverage ruling of that judge, given after the
+    question, has the plan judged again."""
+    asked = record.get("asked")
+    if not asked:
+        return False
+    return covered is None or covered["at"] <= asked["at"] or not speaks(covered["by"], asked["judge"], "")
+
+
+def speaks(by: str, judge: str, claimant: str) -> bool:
+    """Return whether a comment of ``by`` is the word of ``judge``: the agent itself, any master for a master seat, or
+    the operator, and never the agent that holds the task."""
+    if by == claimant:
+        return False
+    return by in (judge, naming.OPERATOR) or (_master_seat(judge) and trace_plan.rules(by))
+
+
+def _master_seat(address: str) -> bool:
+    return bool(MASTER_SEAT.fullmatch(address.partition("@")[0])) and naming.parse(address) is None
+
+
+def note(state: Verdicts, who: Who, record: dict[str, Any], command: str) -> dict[str, Any]:
+    """Keep each new commit link a refused close gives in ``record``, unless its judge was asked. The links are proven
+    at the plan trace: a gate that waited for GitHub past its time limit would let the close through."""
+    links: list[str] = list(record.get("landed") or [])
+    if record.get("asked"):
+        return record
+    known = {link[-SHA_LENGTH:] for link in links}
+    fresh = [link for link in dict.fromkeys(_given(command)) if link[-SHA_LENGTH:] not in known]
+    if not fresh:
+        return record
+    try:
+        return _keep(state, who, record, landed=[*links, *fresh])
+    except OSError:
+        return record
+
+
+def _given(command: str) -> Iterator[str]:
+    """The commit links the `swarm done --commit` calls of ``command`` name."""
+    for words in simple_commands(command):
+        index = program_index(words)
+        if index is None or PurePosixPath(words[index]).name != "agentihooks":
+            continue
+        rest = words[index + 1 :]
+        if rest[:1] != ["swarm"] or rest[2:3] != ["done"]:
+            continue
+        for at, word in enumerate(rest):
+            value = rest[at + 1] if word == "--commit" and at + 1 < len(rest) else word.removeprefix("--commit=")
+            if ledger_kinds.COMMIT_LINK.fullmatch(value) and word.startswith("--commit"):
+                yield value
+
+
+def _keep(state: Verdicts, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
+    """Write ``record`` with its ``changed`` fields, a None dropping its field, here and for the other machines."""
+    merged = {**record, **changed}
+    fields = {key: value for key, value in merged.items() if key not in VERDICT_FIELDS and value is not None}
+    kept: dict[str, Any] = state.write(who.task, merged["verdict"], merged["reason"], merged["at"], **fields)
+    plan_verdicts.share(state.slug, who, kept, state.home)
+    return kept
+
+
+def next_step(slug: str, record: dict[str, Any]) -> str:
+    """Return what a refused close says about the rounds of ``record``."""
+    retrace = f"agentihooks swarm {slug} trace-plan"
+    if asked := record.get("asked"):
+        return f"The finding is with its judge {asked['judge']}. Once the judge answered, run {retrace}, then close."
+    rounds = len(record.get("landed") or [])
+    if rounds < ROUNDS:
+        return f"Run fix round {rounds + 1} of {ROUNDS}."
+    return f"Both fix rounds are used. {_answer_step(slug)}"
+
+
+def _answer_step(slug: str) -> str:
+    return (
+        "Write your own answer to the finding as a comment on the task that starts with Answer: and then run "
+        f"agentihooks swarm {slug} trace-plan, which sends both to the judge."
+    )
+
+
+def settle(
+    store: Any, doc: dict[str, Any], who: Who, checked: dict[str, str] | None, now_ms: int
+) -> dict[str, str] | None:
+    """Return the plan verdict ``checked`` after the rounds of a direct landing: unchanged while they run, with the
+    next step once they are used, and the judge's word once it is given."""
+    if checked is None:
+        return None
+    state = Verdicts(who.swarm, GATE)
+    record: dict[str, Any] | None = state.read(who.task)
+    if not record or record["verdict"] != trace_plan.FAIL or not record.get("planned"):
+        return checked
+    task = next(row for row in doc["tasks"] if row["id"] == who.task)
+    if record.get("asked"):
+        return _heard(store, task, state, who, record, now_ms)
+    if not record.get("landed"):
+        return checked
+    landed, unread = _on_dev(task, record["landed"])
+    if unread:
+        return _refused(record, f"GitHub did not answer for {unread}; run trace-plan again.")
+    if landed != record["landed"]:
+        record = _keep(state, who, record, landed=landed)
+    if len(landed) < ROUNDS:
+        return _refused(record, f"{len(landed)} of {ROUNDS} fix rounds are on dev and name the task.")
+    since = max(record["at"], (record.get("word") or {}).get("at", 0))
+    answer = _newest(task, ANSWER, lambda by: by == who.name, since)
+    if answer is None:
+        return _refused(record, _answer_step(who.swarm))
+    return _ask(store, state, who, record, answer)
+
+
+def _refused(record: dict[str, Any], step: str) -> dict[str, str]:
+    return {"verdict": record["verdict"], "reason": record["reason"], "next": step}
+
+
+def _on_dev(task: dict[str, Any], links: list[str]) -> tuple[list[str], str]:
+    """Return the first ROUNDS of ``links`` that dev holds under the name of ``task``, and a link GitHub did not
+    answer for, if any."""
+    from scripts.swarm import done_gate, ledger_events
+
+    found: list[str] = []
+    for link in links:
+        message = ledger_events.landed(link)
+        if message is None:
+            return links, link
+        if message and done_gate.names_task(task, message):
+            found.append(link)
+        if len(found) == ROUNDS:
+            break
+    return found, ""
+
+
+def _newest(task: dict[str, Any], mark: str, by: Callable[[str], bool], since: int) -> dict[str, Any] | None:
+    """Return the newest comment on ``task`` after ``since`` whose text starts with ``mark`` and gives a reason, of an
+    author ``by`` accepts. An edited one does not count: another hand may have changed it under the same name."""
+    found = [
+        {"id": comment["id"], "by": comment["by"], "at": comment["at"], "text": text[len(mark) :].strip()}
+        for comment in task.get("comments") or []
+        if not comment.get("deleted")
+        and not comment.get("edited_at")
+        and (comment.get("at") or 0) > since
+        and (text := comment["text"].strip()).lower().startswith(mark)
+        and text[len(mark) :].strip()
+        and by(comment["by"])
+    ]
+    return max(found, key=lambda comment: comment["at"], default=None)
+
+
+def _judge(store: Any, who: Who, named: str) -> str:
+    """Return who is asked: the live agent or the master seat of this swarm ``named``, else the lead master seat."""
+    from scripts.inbox.seats import seat_address
+
+    if _master_seat(named) and named.endswith(f"@{who.swarm}"):
+        return named
+    if naming.parse(named) and named != who.name:
+        if any(agent.state != "finished" for agent in store.agents_named(who.swarm, [named])):
+            return named
+    return seat_address(who.swarm, MASTER)
+
+
+def _ask(store: Any, state: Verdicts, who: Who, record: dict[str, Any], answer: dict[str, Any]) -> dict[str, str]:
+    """Send the finding and ``answer`` to the judge, then keep whom ``record`` waits for."""
+    from scripts.inbox import outbox
+    from scripts.inbox.store import InboxStore
+
+    judge = _judge(store, who, record.get("judge", ""))
+    item = outbox.stable_id("intent-judge", who.swarm, who.task, judge, answer["id"])
+    text = (
+        f"You judge task {who.task}: it landed {ROUNDS} fix rounds on dev and its intent finding still stands. "
+        f"Finding and shortfall: {record['reason']} Landed: {', '.join(record['landed'])}. "
+        f"Answer of {who.name}: {answer['text']} Only your word closes it. Write it as a comment on the task with "
+        f'agentihooks api --slug {who.swarm} --as <your name> comment tasks/{who.task} "Intent met: <why>" to close '
+        'it, or "Intent unmet: <what is missing>" to send it back, then answer this message.'
+    )
+    message = outbox.Post(who.name, judge, text, ref=f"tasks/{who.task}", task=who.task, item=item)
+    outbox.post(InboxStore(store.redis), message)
+    asked = {"judge": judge, "at": answer["at"], "answer": answer, "item": item}
+    return _refused(_keep(state, who, record, asked=asked), _wait_step(who.swarm, asked))
+
+
+def _wait_step(slug: str, asked: dict[str, Any]) -> str:
+    return (
+        f"The finding and your answer are with the judge {asked['judge']}: run agentihooks swarm {slug} wait --on "
+        f"reply {asked['item']}, then trace-plan again."
+    )
+
+
+def _heard(
+    store: Any, task: dict[str, Any], state: Verdicts, who: Who, record: dict[str, Any], now_ms: int
+) -> dict[str, str]:
+    """Write the word of the judge ``record`` waits for, or ask the master seat once that judge has ended."""
+    asked = record["asked"]
+
+    def judge(by: str) -> bool:
+        return speaks(by, asked["judge"], who.name)
+
+    words = [(mark, _newest(task, mark, judge, asked["at"])) for mark in (MET, UNMET)]
+    given = [(mark, word) for mark, word in words if word is not None]
+    if not given:
+        if _judge(store, who, asked["judge"]) != asked["judge"]:
+            return _ask(store, state, who, record, asked["answer"])
+        return _refused(record, _wait_step(who.swarm, asked))
+    mark, word = max(given, key=lambda pair: pair[1]["at"])
+    finding = record.get("finding") or record["reason"]
+    met = mark == MET
+    ruled = f"{word['by']} ruled that the work {'meets' if met else 'does not meet'} its intent: {word['text']}"
+    kept = _keep(
+        state,
+        who,
+        record,
+        verdict=trace_plan.PASS if met else trace_plan.FAIL,
+        reason=ruled if met else f"{finding}; {ruled}",
+        at=now_ms,
+        landed=None,
+        asked=None,
+        word=word,
+        finding=finding,
+    )
+    return {"verdict": kept["verdict"], "reason": kept["reason"]}

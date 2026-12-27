@@ -1983,6 +1983,40 @@ own. A ruling without a reason, one deleted before the plan is judged on it and
 one of an engineer or ci seat clear nothing; a pass it gave is kept. It reads the verdict of a plan, so it does not reach the verdict
 of a pull request.
 
+### Take a standing finding of a direct landing to its judge
+
+A direct landing has no pull request, so the intent check judges its plan, and a
+finding that stands refuses `swarm done --commit`. Each new commit given to that
+command counts one fix round, and the same commit counts once. Two rounds never
+pass the task by themselves: they take the finding to its judge.
+
+1. Land a fix for the finding and give its commit to `done`, twice at most.
+2. Write your answer as a comment on the task that starts with `Answer:`.
+3. Run `trace-plan`. It counts the commits that are on `dev` and name the task or
+   its issue, sends the finding, the commits and your answer to the judge once,
+   and prints the wait to run.
+4. The judge writes one comment on the task, with a reason after the colon.
+5. Run `trace-plan` again. It reads that word.
+
+| Comment of the judge | What follows |
+|---|---|
+| `Intent met: <why>` | The verdict is a pass and `done` closes the task. |
+| `Intent unmet: <what is missing>` | The verdict stays a fail with that text, and two new rounds begin. |
+
+The judge is the agent or master seat the task's contract named when the plan
+first failed. A contract that names no live agent and no master seat, in free
+text or as the operator, sends the question to `master@<slug>`, and so does one
+that names the agent holding the task or an agent that has ended since. For a
+master seat the word of any master or slave counts, and the operator's always
+does. A comment written before the question, edited or deleted, and one of the
+agent that holds the task count for nothing.
+
+Once the judge was asked, a changed plan or a scope ruling has nothing judged
+again; a `Covered:` line of the judge still does. A changed task text or phase is
+judged afresh and starts new rounds. The rounds, the question and the word sit in
+the shared plan verdict, so every machine reads the same ones. A pull request
+keeps its own rounds.
+
 ## Parking on a dependency already merged into dev
 
 A dependency task can stay open after its pull request merged into `dev`, for

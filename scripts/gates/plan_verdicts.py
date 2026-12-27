@@ -67,6 +67,8 @@ def _replaces(shared: dict[str, Any], own: dict[str, Any]) -> bool:
         return shared["at"] > own["at"]
     if own["verdict"] == trace_plan.PASS:
         return False
+    if _settled(shared) > _settled(own):
+        return True
     coverage_only = bool(own.get("weakened") or own.get("missing_work"))
     return _ruled(shared, coverage_only) > _ruled(own, coverage_only)
 
@@ -76,3 +78,14 @@ def _ruled(record: dict[str, Any], coverage_only: bool) -> int:
     covered: dict[str, Any] = record.get("covered") or {}
     times: list[int | None] = [covered.get("at"), None if coverage_only else record.get("ruled")]
     return max((at for at in times if at is not None), default=-1)
+
+
+def _settled(record: dict[str, Any]) -> tuple[int, int, int]:
+    """Return how far the rounds of a direct landing got in ``record``: the time of its judge's last word, then on a
+    refusal the time of the question that waits for the next one and the commits noted. A pass counts by the word alone,
+    so one given without a word clears no refusal."""
+    word: dict[str, Any] = record.get("word") or {}
+    asked: dict[str, Any] = record.get("asked") or {}
+    if record["verdict"] != trace_plan.FAIL:
+        return word.get("at", 0), 0, 0
+    return word.get("at", 0), asked.get("at", 0), len(record.get("landed") or [])

@@ -140,10 +140,10 @@ def authorizations(task: dict[str, Any]) -> list[dict[str, str]]:
 
 def _authorizes(comment: dict[str, Any]) -> bool:
     marked = comment["text"].lstrip().lower().startswith(SCOPE_MARK)
-    return "relayed_by" in comment or (marked and _rules(comment["by"]))
+    return "relayed_by" in comment or (marked and rules(comment["by"]))
 
 
-def _rules(by: str) -> bool:
+def rules(by: str) -> bool:
     return by == "operator" or by.startswith("master@") or naming.master_lane(by)
 
 
@@ -153,7 +153,7 @@ def coverage_rulings(task: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         {"id": c["id"], "by": c["by"], "at": max(c.get("at") or 0, c.get("edited_at") or 0), "reason": reason}
         for c in task.get("comments", [])
-        if not c.get("deleted") and _rules(c["by"]) and (reason := _coverage_reason(c["text"]))
+        if not c.get("deleted") and rules(c["by"]) and (reason := _coverage_reason(c["text"]))
     ]
 
 
