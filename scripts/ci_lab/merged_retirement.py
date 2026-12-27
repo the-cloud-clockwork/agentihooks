@@ -24,7 +24,7 @@ SEQUENCE = f"{PREFIX}merged:sequence:"
 CURSORS = f"{PREFIX}merged:cursors"
 REGISTERED = f"{PREFIX}merged:registered"
 LOOKUPS_PER_PASS = 8
-LANE_HELD_MS = 30 * 60_000
+LANE_HELD_MS = 4 * 60 * 60_000
 
 
 def _register(redis: Commands, keys: Sequence[str], args: Sequence[Any]) -> int:
