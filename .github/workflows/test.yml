@@ -1029,20 +1029,7 @@ jobs:
       - *install
       - *use-venv
 
-      - *count-base
-
       - *count-token
-
-      - name: Restore the last coverage record
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
-        with:
-          path: ~/dep-records
-          key: dep-records-${{ github.event.inputs.head || github.sha }}
-          restore-keys: dep-records-
 
       # The protected grader plans, so a queued change cannot widen what it reuses.
       - name: Plan the tests whose inputs did not change
@@ -1057,7 +1044,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/planner" "$GRADER"
           export GITHUB_OUTPUT="$RUNNER_TEMP/plan-outputs.txt"
           : > "$GITHUB_OUTPUT"
-          export DEP_RECORDS="$HOME/dep-records"
+          export DEP_RECORDS="$RUNNER_TEMP/dep-records"
           plan() {
             if [[ ! -f "$RUNNER_TEMP/planner/scripts/ci_test_plan.py" ]]; then
               echo "The grader has no test planner; every test runs."
@@ -1082,6 +1069,8 @@ jobs:
           }
           ( (set -e; plan); echo "$?" > "$RUNNER_TEMP/plan.status.tmp"; mv "$RUNNER_TEMP/plan.status.tmp" "$RUNNER_TEMP/plan.status" ) > "$RUNNER_TEMP/plan.log" 2>&1 &
           echo "$!" > "$RUNNER_TEMP/plan.pid"
+
+      - *count-base
 
       # Dev labels a gate run with its newest commit, not the one it grades: the record's identity decides, never the label alone.
       - name: Take the list the push of this commit made
@@ -1113,6 +1102,17 @@ jobs:
         env:
           COLLECTED: ${{ runner.temp }}/collected.json
         run: python -c 'import json, os; from pathlib import Path; from tests.duration_coverage import collected_tests; Path(os.environ["COLLECTED"]).write_text(json.dumps(collected_tests(Path.cwd())))'
+
+      - name: Restore the last coverage record
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dep-records
+          key: dep-records-${{ github.event.inputs.head || github.sha }}
+          restore-keys: dep-records-
 
       - name: Wait for the test plan
         id: plan
