@@ -314,7 +314,7 @@ smoke script's live tier uses exactly this, never reading the file).
 the `agentihooks` entry as the fixed header `x-agentihooks-copilot-home`, so the
 shared server lists that home's documents, skills and prompts to the session.
 It leaves the direct `agentibrain` entry out when the shared server serves the
-brain to that home.
+brain to that home, unless that entry carries a tool filter.
 
 **Role homes.** `agentihooks profile render <role> --target copilot` renders a
 `copilot` home beside the role's Claude home. Its `mcp-config.json` holds the

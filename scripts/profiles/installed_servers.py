@@ -103,9 +103,8 @@ def _codex(home: Path) -> None:
 def _copilot(home: Path) -> None:
     """Copilot sends a header as it stands and each of its homes has its own list, so this one names the home as a fixed
     header. A direct brain with a tool filter stays."""
-    from scripts.targets.copilot_target import CopilotAdapter
-
-    adapter: Any = CopilotAdapter()
+    _i = _installer()
+    adapter: Any = get_adapter("copilot")
     path, ours = home / "mcp-config.json", managed_mcp_names("copilot")
     written: Servers = adapter._load_json(path).get("mcpServers") or {}
     if MCP_SERVER_NAME not in written or MCP_SERVER_NAME not in ours:
@@ -120,6 +119,10 @@ def _copilot(home: Path) -> None:
     doc = adapter._load_json(path)
     _settle(doc["mcpServers"], mounted, served, "Copilot")
     _atomic_write(path, json.dumps(doc, indent=2) + "\n")
+    if served:
+        state = _i._load_state()
+        _i._global_record(state, "copilot", create=True)["managed_mcp"] = sorted({*ours} - {brain_binding.SERVER})
+        _i._save_state(state)
 
 
 def finish(target: str) -> None:

@@ -50,14 +50,14 @@ def _names_the_installed_home(target: str) -> bool:
 
 def _put(target: str, name: str, entry: dict[str, Any]) -> None:
     """An entry the user wrote before any install."""
-    if target == "claude":
-        path = Path.home() / ".claude.json"
-        doc = json.loads(path.read_text()) if path.is_file() else {}
-        doc.setdefault("mcpServers", {})[name] = entry
-        path.write_text(json.dumps(doc))
+    if target == "codex":
+        path = Path.home() / ".codex" / "config.toml"
+        path.write_text(f'{path.read_text()}\n[mcp_servers.{name}]\nurl = "{entry["url"]}"\n')
         return
-    path = Path.home() / ".codex" / "config.toml"
-    path.write_text(f'{path.read_text()}\n[mcp_servers.{name}]\nurl = "{entry["url"]}"\n')
+    path = Path.home() / {"claude": ".claude.json", "copilot": ".copilot/mcp-config.json"}[target]
+    doc = json.loads(path.read_text()) if path.is_file() else {}
+    doc.setdefault("mcpServers", {})[name] = entry
+    path.write_text(json.dumps(doc))
 
 
 @pytest.mark.feature("brain-server-installed-home")
@@ -170,6 +170,22 @@ def test_a_brain_the_user_adds_after_ours_left_is_theirs(machine: Any, brain: di
     _install(machine, "claude")
 
     assert _servers("claude")["agentibrain"] == mine
+
+
+@pytest.mark.feature("brain-server-installed-home")
+def test_a_brain_the_user_adds_to_copilot_after_ours_left_and_no_profile_ships_one_is_theirs(
+    machine: Any, brain: dict[str, Path], serve: Serve
+) -> None:
+    serve("on")
+    _install(machine, "copilot")
+    assert "agentibrain" not in _servers("copilot")
+    (brain["profiles"] / "dc-base" / ".claude" / ".mcp.json").unlink()
+    _commit(brain["bundle"], "ship no brain server")
+    mine = {"type": "http", "url": "https://mine.example.test/mcp"}
+    _put("copilot", "agentibrain", mine)
+    _install(machine, "copilot")
+
+    assert _servers("copilot")["agentibrain"] == mine
 
 
 @pytest.mark.feature("brain-server-installed-home")

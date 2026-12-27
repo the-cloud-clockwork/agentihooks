@@ -19,6 +19,7 @@
     "tests/profiles/test_installed_servers.py::test_an_install_that_lost_its_record_knows_its_entry_that_names_the_home",
     "tests/test_copilot_home_named_check.py::test_the_registered_check_passes_in_a_new_process",
     "tests/test_copilot_home_named_check.py::test_the_check_fails_once_the_home_is_not_named_or_is_shown_to_a_caller_that_names_none",
-    "tests/test_copilot_home_named_check.py::test_the_check_writes_nothing_outside_its_folder"
+    "tests/test_copilot_home_named_check.py::test_the_check_writes_nothing_outside_its_folder",
+    "tests/profiles/test_installed_servers.py::test_a_brain_the_user_adds_to_copilot_after_ours_left_and_no_profile_ships_one_is_theirs"
   ]
 }
