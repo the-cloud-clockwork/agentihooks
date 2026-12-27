@@ -478,10 +478,11 @@ def _claimable(
 ) -> set[str]:
     from scripts.swarm import readiness
 
+    queue = freeze.admitted(doc, graph)
     return {
         task_id
         for task_id, t in known.items()
-        if task_id not in deferred and readiness.ready(t, known, doc, graph, fix, slug=slug)
+        if task_id not in deferred and readiness.ready(t, known, doc, graph, fix, admitted_queue=queue, slug=slug)
     }
 
 
