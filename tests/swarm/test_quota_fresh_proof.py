@@ -51,3 +51,13 @@ def test_the_quota_check_rejects_the_exact_code_before_the_lock_repair(
     monkeypatch.setattr(tick, "quota_path", parent)
     spec.loader.exec_module(parent)
     assert not check()
+
+
+@pytest.mark.feature("quota-check-reads-lock")
+def test_quota_type_diagnostics() -> None:
+    from scripts import type_gate
+
+    paths = ["scripts/feature_checks/registered/quota_pass_recovery.py", "tests/swarm/test_quota_fresh_proof.py"]
+    report = type_gate._check(Path(__file__).resolve().parents[2], paths)
+    errors = [item for item in report if item["severity"] == "error" and any(item["file"].endswith(path) for path in paths)]
+    assert not errors, errors
