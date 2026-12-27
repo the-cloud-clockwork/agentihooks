@@ -93,12 +93,15 @@ def test_the_open_items_of_many_addresses_are_those_of_each(fleet: Fleet) -> Non
 
 
 @pytest.mark.feature("exits-sweep-reads-together")
-def test_one_sweep_moves_the_mail_of_every_gone_occupant_of_a_seat_in_every_world(fleet: Fleet) -> None:
+@pytest.mark.parametrize("hives", [("m1", "", "m2"), ("m1", "m1", "m1")])
+def test_one_sweep_moves_the_mail_of_every_gone_occupant_of_a_seat_in_every_world(
+    fleet: Fleet, hives: tuple[str, ...]
+) -> None:
     _, store, inbox = fleet
     items: list[str] = []
     worlds: list[str] = []
     previous = ""
-    for hive in ("m1", "", "m2"):
+    for hive in hives:
         name = seated(store, "eng-1@sw", hive, previous)
         home = inbox.home_store(name)
         worlds.append(home.world)
@@ -106,10 +109,15 @@ def test_one_sweep_moves_the_mail_of_every_gone_occupant_of_a_seat_in_every_worl
         home.deliver(taken, name)
         items += [own, taken]
         previous = leave(store, name)
-    assert worlds == ["m1", "", "m2"]
+    assert worlds == list(hives)
     assert exits.sweep(inbox, "sw", store, dict) == []
-    left = {item.id: item.state for world in inbox.worlds() for item in world.open_items("eng-1@sw")}
-    assert left == dict.fromkeys(items, "pending")
+    left = {
+        item.id: [entry["state"] for entry in world.history(item.id)]
+        for world in inbox.worlds()
+        for item in world.open_items("eng-1@sw")
+    }
+    moved, returned = ["pending", "pending"], ["pending", "delivered", "pending"]
+    assert left == {item: returned if at % 2 else moved for at, item in enumerate(items)}
 
 
 @pytest.mark.feature("exits-sweep-reads-together")
