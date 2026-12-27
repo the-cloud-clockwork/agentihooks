@@ -7,16 +7,22 @@ import os
 import subprocess
 import tempfile
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from coverage.exceptions import NotPython
 
 from scripts.ci_gate_dispatch import gate_base
-from tests.coverage_grade import GRADED, Result, Unmeasured
+from tests import coverage_ratchet
+from tests.coverage_grade import GRADED, Measurement, Result, Unmeasured
 from tests.coverage_history import git
-from tests.coverage_ratchet import _grade, report
+from tests.coverage_ratchet import report
 
+_grade = cast(
+    Callable[[argparse.Namespace, list[Path], Path], tuple[dict[str, set[int]], Measurement, Result]],
+    getattr(coverage_ratchet, "_grade"),
+)
 SHARDS = 20
 
 
@@ -31,17 +37,14 @@ def changed_files(root: Path, before: str, landing: str) -> set[str]:
 
 
 def measurements(folder: Path, head: str, shards: int) -> list[Path]:
-    summaries = []
-    for shard in range(1, shards + 1):
-        leg = folder / f"coverage-loss-head-{shard}"
+    summaries = [folder / f"coverage-loss-head-{n}" / "executed-lines.json" for n in range(1, shards + 1)]
+    for shard, summary in enumerate(summaries, 1):
         try:
-            receipt = json.loads((leg / "measurement.json").read_text())
+            receipt = json.loads((summary.parent / "measurement.json").read_text())
             if receipt != {"head": head, "shard": shard, "shards": shards, "complete": True}:
                 raise Unmeasured(f"head shard {shard} has no complete measurement of {head}")
-            summary = leg / "executed-lines.json"
             if not summary.is_file():
                 raise Unmeasured(f"head shard {shard} coverage missing")
-            summaries.append(summary)
         except (OSError, ValueError) as error:
             raise Unmeasured(f"head shard {shard} not measured: {error}") from error
     return summaries
@@ -168,25 +171,25 @@ def main(argv: list[str] | None = None) -> int:
         if value["reason"]:
             warning(not_judged(set(value["paths"]), value["reason"]), args.out)
     else:
-        value = {}
+        saved = cast(dict[str, Any], {})
         try:
-            value = json.loads((args.out / "plan.json").read_text())
-            paths = set(value["paths"])
-            if value["reason"]:
-                text = not_judged(paths, value["reason"])
+            saved = json.loads((args.out / "plan.json").read_text())
+            paths = set(saved["paths"])
+            if saved["reason"]:
+                text = not_judged(paths, saved["reason"])
             elif not paths:
                 text = "The landing changed no Python file under the gate's graded trees.\n"
             else:
                 if args.summaries is None:
                     raise Unmeasured("head summaries were not provided")
-                args.base, args.base_baseline = value["base"], args.out / "baseline.json"
+                args.base, args.base_baseline = saved["base"], args.out / "baseline.json"
                 args.head_summaries = args.summaries
-                files = measurements(args.summaries, value["head"], SHARDS)
-                if git("rev-parse", "HEAD", cwd=args.head).strip() != value["head"]:
+                files = measurements(args.summaries, saved["head"], SHARDS)
+                if git("rev-parse", "HEAD", cwd=args.head).strip() != saved["head"]:
                     raise Unmeasured("the report checkout differs from the measured head")
                 text = judge(args, files, paths)
         except (Unmeasured, OSError, ValueError, KeyError) as error:
-            text = not_judged(set(value.get("paths", [])), str(error))
+            text = not_judged(set(saved.get("paths", [])), str(error))
         warning(text, args.out)
     return 0
 

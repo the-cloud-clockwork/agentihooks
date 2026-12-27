@@ -150,7 +150,7 @@ runs:
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
         workers=$(python -m scripts.ci_cpu_quota)
-        python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
+        python -c 'import os, shlex, sys, pytest; sys.exit(pytest.main(shlex.split(os.environ.pop("PYTEST_ADDOPTS", "")) + sys.argv[1:]))' "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
     - name: Keep a complete head shard measurement
