@@ -113,12 +113,10 @@ def test_a_lane_with_an_agent_and_no_ready_work_keeps_its_share(store: RedisStor
 
 
 @pytest.mark.feature("swarm-lane-metrics")
-def test_the_weights_of_the_swarm_set_the_shares(store: RedisStore) -> None:
-    store.create(SwarmConfig("even", "/repo", 1, 1, lane_weights=[50, 0, 50]))
-    for at, task in enumerate(("taken", "third", "taken", "taken")):
-        store.put_agent("even", AgentRecord(f"a{at}", "eng", task, runtime_backend="kubernetes"))
-    found = status.status_report(store, "even", {**LEDGER, "tasks": [LEDGER["tasks"][1], LEDGER["tasks"][4]]})
-    assert [row["share"] for row in found["swarm_lanes"].values()] == [2, 0, 2]
+def test_the_weights_of_the_swarm_set_the_shares() -> None:
+    config = SwarmConfig("sw", "/repo", 1, 1, lane_weights=[50, 0, 50])
+    agents = [AgentRecord(f"a{at}", "eng", task) for at, task in enumerate(("taken", "third", "taken", "taken"))]
+    assert [row["share"] for row in status.lane_rows(LEDGER, config, agents).values()] == [2, 0, 2]
 
 
 @pytest.mark.feature("swarm-lane-metrics")
