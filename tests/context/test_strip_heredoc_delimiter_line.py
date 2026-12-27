@@ -4,10 +4,13 @@ from collections.abc import Callable
 
 import pytest
 
+from hooks.context import _strip, credential_guard
 from hooks.context._strip import strip_non_command_content
 from hooks.context.branch_guard import check_branch_guard
 from hooks.context.prod_lockdown import check_prod_lockdown
 from hooks.hook_manager import BlockAction
+from scripts.feature_checks import escaped_backtick_push
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.usefixtures("outside_a_guarded_repository")
 
@@ -245,3 +248,21 @@ def test_branch_guard_refuses_a_push_to_main_nested_behind_an_escaped_backtick(b
 )
 def test_branch_guard_lets_an_escaped_backtick_that_runs_no_push_pass(command: str) -> None:
     check_branch_guard(_payload(command))
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_registered_escaped_backtick_check_passes_on_the_guard() -> None:
+    assert fresh_proof.CHECKS["escaped-backtick-push"] is escaped_backtick_push.read_as_the_shell_does
+    assert escaped_backtick_push.read_as_the_shell_does() is True
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_escaped_backtick_check_fails_once_the_escape_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(credential_guard, "is_escaped", lambda text, index: False)
+    assert escaped_backtick_push.read_as_the_shell_does() is False
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_escaped_backtick_check_fails_once_body_text_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_strip, "strip_non_command_content", lambda command: command)
+    assert escaped_backtick_push.read_as_the_shell_does() is False

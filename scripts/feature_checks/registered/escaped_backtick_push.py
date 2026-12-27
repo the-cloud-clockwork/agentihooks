@@ -1,0 +1,3 @@
+from scripts.feature_checks import escaped_backtick_push
+
+check = escaped_backtick_push.read_as_the_shell_does
