@@ -14,6 +14,7 @@ def _names(hub: Any) -> list[str]:
     return hub._loop.run(nats_batch.subjects_under(hub._js, "KV_inbox-wake", "$KV.inbox-wake.>"))
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_wake_forgetting_removes_subject_and_every_old_revision(hub: Any) -> None:
     from scripts.hub.inbox_wake_store import WakeRecords
 
@@ -29,6 +30,7 @@ def test_wake_forgetting_removes_subject_and_every_old_revision(hub: Any) -> Non
     assert hub._loop.run(hub._js.stream_info("KV_inbox-wake")).state.messages == 1
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_wake_forgetting_preserves_a_concurrent_newer_revision(hub: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hub.inbox_wake_store import WakeRecords
 
@@ -46,6 +48,7 @@ def test_wake_forgetting_preserves_a_concurrent_newer_revision(hub: Any, monkeyp
     assert _names(hub) == ["$KV.inbox-wake.closed"]
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
 def test_legacy_wake_scan_is_bounded_and_eventually_reaches_every_subject(hub: Any) -> None:
     from scripts.hub.inbox_wake_store import WakeRecords
 
