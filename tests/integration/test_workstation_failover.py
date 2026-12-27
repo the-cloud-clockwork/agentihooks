@@ -447,6 +447,36 @@ def test_each_stand_in_fault_is_refused_for_its_own_reason(
     assert refusal(record).startswith(reason)
 
 
+def mailed_by(seat: str, hive: str) -> dict[str, Any]:
+    """The good record, whose due check slave two took, with that sender in the mail of the outage."""
+    record = stood_in()
+    for reading in (record["during"][1], record["after"]):
+        reading["mail"] = {**reading["mail"], "sender": {"seat": seat, "name": "someone", "hive": hive}}
+    return record
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_the_sender_in_the_record_stands_over_the_due_check() -> None:
+    record = mailed_by(SECOND, "spare")
+    assert grade(record, live=True)["mail"] == SECOND
+    mail_without_check(record)
+    assert grade(record, live=True)["mail"] == SECOND
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+@pytest.mark.parametrize(
+    ("seat", "hive", "named"),
+    [
+        ("slave@sw", "root", "slave@sw"),
+        ("slave@sw", "spare", "slave@sw"),
+        (SECOND_SLAVE, "root", SECOND_SLAVE),
+        ("", "spare", "someone"),
+    ],
+)
+def test_a_sender_in_the_record_that_did_not_act_is_refused(seat: str, hive: str, named: str) -> None:
+    assert refusal(mailed_by(seat, hive)) == f"mail: sent by {named}, which did not act"
+
+
 @pytest.mark.feature("stand-in-evidence")
 def test_a_missing_stand_in_reading_is_refused_by_name() -> None:
     for phase in ("before", "during", "after"):
