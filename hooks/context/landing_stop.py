@@ -18,12 +18,16 @@ EVERY_BRANCH = frozenset({"--all", "--branches", "--mirror"})
 
 
 def _pushed(command: str, cwd: str) -> Iterator[str]:
-    """The repository of each push that writes dev."""
+    """The repository of each push that writes dev on GitHub; a push the lab relays writes the one of origin."""
+    from scripts.ci_lab.remote import checkout
     from scripts.gates import one_push
 
     for kind, here, args in one_push.actions(command, cwd):
-        if kind == "push" and (EVERY_BRANCH.intersection(args) or "dev" in one_push.written(here, args)):
-            yield one_push.repo_of(here, args)
+        if kind != "push" or not (EVERY_BRANCH.intersection(args) or "dev" in one_push.written(here, args)):
+            continue
+        relayed = one_push.positionals(args)[:1] == [checkout.REMOTE]
+        if repository := one_push.repo_of(here, [] if relayed else args):
+            yield repository
 
 
 def _merged(command: str) -> Iterator[str]:
