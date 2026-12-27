@@ -20,7 +20,7 @@ def _never(*given: Any) -> list[str]:
 
 
 @pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
-def test_the_registered_check_fails_once_every_or_no_unanswered_start_is_marked() -> None:
+def test_the_registered_check_passes_only_while_the_start_gap_alone_is_spared() -> None:
     check = fresh_proof.CHECKS["start-gap-not-suspect"]
     assert check is start_gap_not_suspect.spared
     assert check()
