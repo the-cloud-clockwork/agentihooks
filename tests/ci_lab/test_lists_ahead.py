@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import scheduler
+from scripts.ci_lab.beside import LOGGER_NAME
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects, manifest_folder, unit_path
 from scripts.ci_lab.retry import Policy
@@ -254,7 +255,8 @@ def test_a_read_that_cannot_be_prepared_is_logged_and_not_tried_again_for_its_ba
     for _ in range(2):
         ahead([request])
     assert asked == [suite.base]
-    assert caplog.messages == [f"cannot read the manifest of {suite.head} ahead: OSError"]
+    logged = [line.getMessage() for line in caplog.records if line.name == LOGGER_NAME]
+    assert logged == [f"cannot read the manifest of {suite.head} ahead: OSError"]
     ahead([replace(request, base=suite.seed)])
     assert asked == [suite.base, suite.seed]
 
