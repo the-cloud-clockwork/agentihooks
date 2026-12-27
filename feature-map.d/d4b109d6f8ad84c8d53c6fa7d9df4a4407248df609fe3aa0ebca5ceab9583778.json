@@ -1,0 +1,19 @@
+{
+  "id": "tests-only-fix-closes-on-dev-tests",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-tests-only-fix-closes",
+  "behaviour": "A fix whose entire landing changes only tests, changelog fragments or feature map records closes on a successful GitHub dev push at its landing or a later dev descendant whose current attempt executed all changed tests. Mixed landings and earlier product changes still require a registered fresh session check; omitted, skipped, expired, stale or unrelated test evidence cannot close the task.",
+  "seam": "scripts.swarm.fresh_proof.require",
+  "tests": [
+    "tests/swarm/test_tests_only_proof.py::test_tests_only_landing_closes_on_its_executed_green_dev_tests",
+    "tests/swarm/test_tests_only_proof.py::test_later_dev_descendant_can_prove_the_landing",
+    "tests/swarm/test_tests_only_proof.py::test_one_product_file_keeps_the_registered_check_requirement",
+    "tests/swarm/test_tests_only_proof.py::test_earlier_task_product_commit_keeps_the_check",
+    "tests/swarm/test_tests_only_proof.py::test_renamed_product_file_keeps_the_check",
+    "tests/swarm/test_tests_only_proof.py::test_green_run_without_execution_of_changed_tests_stays_refused",
+    "tests/swarm/test_tests_only_proof.py::test_wrong_or_incomplete_run_stays_refused",
+    "tests/swarm/test_tests_only_proof.py::test_a_stale_or_unrelated_commit_cannot_prove_the_landing",
+    "tests/swarm/test_tests_only_proof.py::test_an_expired_record_cannot_prove_execution",
+    "tests/swarm/test_tests_only_proof.py::test_a_green_leg_must_cover_every_changed_test_file"
+  ]
+}
