@@ -8,6 +8,7 @@
     "tests/ci_lab/test_scheduler_old_grade_posts.py::test_three_old_grade_checks_close_together_once",
     "tests/ci_lab/test_scheduler_old_grade_posts.py::test_old_grade_closes_have_at_most_four_requests_in_flight",
     "tests/ci_lab/test_scheduler_old_grade_posts.py::test_only_the_refused_old_grade_close_is_retried",
-    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_normal_grade_posts_remain_serial"
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_normal_grade_posts_remain_serial",
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_an_invalid_old_grade_close_is_final_without_holding_its_siblings"
   ]
 }

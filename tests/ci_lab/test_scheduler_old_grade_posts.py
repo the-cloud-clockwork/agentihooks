@@ -6,7 +6,7 @@ from threading import Event, Lock
 import pytest
 
 from scripts.ci_lab import scheduler
-from scripts.ci_lab.checks import Output, PostRefused
+from scripts.ci_lab.checks import Output, PostInvalid, PostRefused
 from scripts.github_app import GitAuthRefused
 from tests.ci_lab.test_scheduler import HEAD_A, Poster, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
@@ -65,8 +65,10 @@ def test_three_old_grade_checks_close_together_once(lab: Callable[..., Run]) -> 
     run.lab.poster = poster
     state.superseded = True
 
-    run.engine._post(state, 2000)
+    actions = run.engine._post(state, 2000)
 
+    assert actions[-1].startswith(f"attempted 3 check closes of {state.run} in ")
+    assert actions[-1].endswith(" s")
     assert poster.peak == 3
     assert Counter(poster.attempts) == Counter(before.keys())
     assert poster.seeded == before == state.runs
@@ -121,3 +123,18 @@ def test_normal_grade_posts_remain_serial(lab: Callable[..., Run]) -> None:
 
     assert poster.peak == 1
     assert len(poster.posts) == 3
+
+
+@pytest.mark.feature("lab-old-grade-close-together")
+def test_an_invalid_old_grade_close_is_final_without_holding_its_siblings(lab: Callable[..., Run]) -> None:
+    run, state = opened(lab)
+    poster = Closing(refusal=PostInvalid("invalid"))
+    run.lab.poster = poster
+    state.superseded = True
+
+    run.engine._post(state, 2000)
+
+    assert "gate-0" in state.refused_checks
+    assert len(poster.posts) == 2
+    assert run.engine._post(state, 2001) == []
+    assert Counter(poster.attempts) == Counter(state.runs.keys())
