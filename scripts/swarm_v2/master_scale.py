@@ -131,14 +131,23 @@ def _address(slug: str, index: int) -> str:
     return seat_address(slug, masters.seat(index))
 
 
-def _ask(slug, store, occupied, retiring, indexes, want, now_ms):
-    actions, lead = [], _address(slug, 1)
+def _ask(
+    slug: str,
+    store: RedisStore,
+    occupied: dict[str, AgentRecord],
+    retiring: dict[str, list[Any]],
+    indexes: range,
+    want: int,
+    now_ms: int,
+) -> list[str]:
+    actions: list[str] = []
+    lead = _address(slug, 1)
     for index in indexes:
         address = _address(slug, index)
         agent = occupied.get(address)
         if agent and address not in retiring:
             text = ASK.format(slug=slug, want=want, address=address, lead=lead)
-            retiring[address] = [now_ms, InboxStore(store.redis).send(SENDER, address, text).id]
+            retiring[address] = [now_ms, InboxStore(store.redis, keep_seat=True).send(SENDER, address, text).id]
             actions.append(f"asked {agent.name} to hand off retiring seat {address}")
     return actions
 

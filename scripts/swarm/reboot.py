@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -56,7 +57,7 @@ def entry(agent):
     return {field: getattr(agent, field) for field in FIELDS}
 
 
-def prepare(store, slug, now_ms, run=subprocess.run):
+def prepare(store: RedisStore, slug: str, now_ms: int, run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
     """Record the swarm's local agents and ask each master for its handoff, then snapshot the swarm.
 
     The record lands first because a full snapshot can take minutes and the shutdown may not wait for it."""
@@ -72,7 +73,7 @@ def prepare(store, slug, now_ms, run=subprocess.run):
     target = record_path(slug)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(doc))
-    inbox = InboxStore(store.redis)
+    inbox = InboxStore(store.redis, keep_seat=True)
     for master in (a for a in agents if a.lane == MASTER and local(a)):
         inbox.send(exits.BY, master.name, ASK.format(path=handoff_path(slug)))
     snapshot.take(store, slug, now_ms, run)
