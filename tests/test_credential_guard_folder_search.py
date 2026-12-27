@@ -120,6 +120,37 @@ def test_the_way_the_refusal_names_passes_without_a_rewrite(tree: Path, command:
     assert guard.evaluate(_bash(command, tree)) == guard.ALLOW
 
 
+@pytest.mark.parametrize(
+    "command", ["git grep -n NEEDLE HEAD~1", "git grep -n NEEDLE HEAD~1 -- '*.env'", "git grep -n --cached NEEDLE"]
+)
+@pytest.mark.feature("credential-guard-folder-search")
+def test_a_git_search_of_files_no_folder_holds_any_more_is_refused(tree: Path, command: str) -> None:
+    git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+    for name in CREDENTIAL_NAMES:
+        (tree / name).unlink()
+    if "--cached" not in command:
+        subprocess.run([*git, "commit", "-qam", "drop"], cwd=tree, check=True)
+    assert PLANTED in _run(command, tree)
+    assert guard.evaluate(_bash(command, tree)).block
+    assert guard.evaluate(_bash("git grep -n NEEDLE HEAD -- '*.py'", tree)) == guard.ALLOW
+
+
+@pytest.mark.parametrize(
+    "command", ["grep -rn NEEDLE .>/dev/stdout", "grep -rn NEEDLE conf&>/dev/stdout", "rg NEEDLE .&"]
+)
+@pytest.mark.feature("credential-guard-folder-search")
+def test_an_operator_glued_to_the_folder_does_not_hide_it(tree: Path, command: str) -> None:
+    assert guard.evaluate(_bash(command, tree)).block
+
+
+@pytest.mark.parametrize("folder", ["build", "dist"])
+@pytest.mark.feature("credential-guard-folder-search")
+def test_a_build_folder_is_scanned_too(tmp_path: Path, folder: str) -> None:
+    (tmp_path / folder).mkdir()
+    (tmp_path / folder / ".env").write_text(PLANTED + "\n")
+    assert guard.evaluate(_bash("grep -rn NEEDLE .", tmp_path)).block
+
+
 @pytest.mark.feature("credential-guard-folder-search")
 def test_a_startup_file_the_refusal_names_can_be_left_out_by_name(tmp_path: Path) -> None:
     (tmp_path / ".bashrc").write_text(PLANTED + "\n")
