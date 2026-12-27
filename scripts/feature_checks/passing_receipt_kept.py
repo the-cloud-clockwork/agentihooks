@@ -61,7 +61,7 @@ def kept() -> bool:
 
     found = fresh_proof.Runtime("o/r", "a" * 40, LIVE_MS)
     with (
-        patch.dict(fresh_proof.CHECKS, {CHECK: answer}),
+        patch.object(fresh_proof, "CHECKS", {CHECK: answer}),
         patch.object(fresh_proof, "runtime", return_value=found),
         patch.object(fresh_proof, "contains", return_value=True),
         patch.object(fresh_proof.profile_chain, "bundle_roots", return_value=[]),

@@ -1,0 +1,3 @@
+from scripts.feature_checks import lab_count_base_packages
+
+check = lab_count_base_packages.lent_to_the_base_alone
