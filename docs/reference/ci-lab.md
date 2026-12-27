@@ -5005,6 +5005,9 @@ where they are. To move a lab to a later release:
 kind is disabled, every `get` of it misses, so every unit of that kind runs again; puts still store
 and index its verdicts, which become hits after `enable`. Other kinds keep hitting.
 
+The start of a grade asks once per kind whether that kind is disabled, not once per unit, so a kind
+disabled while a grade starts misses from the next start on.
+
 ```python
 verdicts.disable("test")
 verdicts.enable("test")
