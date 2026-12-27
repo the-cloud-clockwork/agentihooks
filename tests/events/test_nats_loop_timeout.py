@@ -90,8 +90,9 @@ def test_a_never_completing_coroutine_times_out_and_is_cancelled(
 ) -> None:
     loop, futures, cancelled = stalled_loop
     started = time.monotonic()
-    with pytest.raises(TimeoutError, match=r"_never_finishes had no end after \d+\.\d s"):
+    with pytest.raises(TimeoutError, match=r"_never_finishes had no end after \d+\.\d s") as raised:
         loop.run(_never_finishes(cancelled))
+    assert type(raised.value).__name__ == "TimeoutError"
     assert time.monotonic() - started < 5
     assert futures[0].cancelled()
     assert cancelled.wait(10)

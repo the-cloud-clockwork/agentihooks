@@ -92,7 +92,7 @@ def test_a_swarm_that_hangs_stops_at_the_limit_and_leaves_the_others_open(
     built = built_by(monkeypatch, hang)
     with closing(started(signer)) as hub:
         closed = hub.open_swarms(LIMIT_S)
-        assert [*closed] == ["rig"] and re.fullmatch(r"CallRanOut: sleep had no end after \d\.\d s", closed["rig"])
+        assert [*closed] == ["rig"] and re.fullmatch(r"TimeoutError: sleep had no end after \d\.\d s", closed["rig"])
         assert len(left) == 2 and all(0 < seconds <= LIMIT_S for seconds in left)
         hub.for_swarm("other")
         assert built.count("other") == 1

@@ -37,7 +37,11 @@ class BusClosed(RuntimeError):
 
 
 class CallRanOut(TimeoutError):
-    """A call had no end within its limit, or was not sent because the deadline its calls share had passed."""
+    """A call had no end within its limit, or was not sent because the deadline its calls share had passed. It goes by
+    the name of the timeout it is: lines, reports and counts name a failure by its class."""
+
+
+CallRanOut.__name__ = TimeoutError.__name__
 
 
 class PayloadTooLarge(ValueError):
