@@ -16,10 +16,12 @@ pytestmark = pytest.mark.unit
 def test_registered_repository_check_passes_and_removes_its_fixtures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    monkeypatch.setattr(prepare_own_repository, "TemporaryDirectory", partial(TemporaryDirectory, dir=tmp_path))
+    scratch = tmp_path / "fixtures"
+    scratch.mkdir()
+    monkeypatch.setattr(prepare_own_repository, "TemporaryDirectory", partial(TemporaryDirectory, dir=scratch))
 
     assert fresh_proof.CHECKS["prepare-own-repository"]()
-    assert list(tmp_path.iterdir()) == []
+    assert list(scratch.iterdir()) == []
 
 
 @pytest.mark.feature("prepare-worktree-of-the-task")

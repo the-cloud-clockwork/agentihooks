@@ -13,6 +13,10 @@ def selected() -> bool:
         sibling.mkdir()
         bundle.mkdir()
         checkouts = {path.name: {path} for path in (own, sibling, bundle)}
+
+        def found(name: str, repo: str) -> set[Path]:
+            return checkouts.get(name, set())
+
         cases = [
             ({"territory": [".github/workflows/proofs.yml"]}, own),
             ({"territory": [".github"]}, own),
@@ -20,7 +24,7 @@ def selected() -> bool:
             ({"branch_repo": "https://github.com/example/.github"}, sibling),
         ]
         with (
-            patch.object(publish, "checkouts_named", side_effect=lambda name, repo: checkouts.get(name, set())),
+            patch.object(publish, "checkouts_named", side_effect=found),
             patch.object(publish, "same_owner", return_value=True),
         ):
             return all((publish.named_repositories(task, str(own)) or [own]) == [expected] for task, expected in cases)
