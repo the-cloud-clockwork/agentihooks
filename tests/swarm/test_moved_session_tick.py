@@ -7,7 +7,6 @@ import pytest
 
 from scripts import master_claude_login as login
 from scripts.hive import login_screens
-from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, launch_check, live_binding, master_retire, operator_grace
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
@@ -61,11 +60,6 @@ def account(store: RedisStore, name: str) -> str:
     return next(a.account for a in store.agents("sw") if a.name == name)
 
 
-def asks(store: RedisStore, name: str) -> list[str]:
-    seat = store.seats.seat_of(name) or name
-    return [i.ref for i in InboxStore(store.redis).inbox(seat) if i.ref.startswith(f"{master_retire.REF}:")]
-
-
 @pytest.mark.feature("master-login-dead-sessions-move")
 def test_a_master_whose_record_the_hive_moved_to_the_account_of_its_slot_is_asked_for_its_handoff(
     swarm: Swarm,
@@ -76,7 +70,7 @@ def test_a_master_whose_record_the_hive_moved_to_the_account_of_its_slot_is_aske
     assert account(store, master.name) == STORED
     actions = tick("sw", store, ledger, runtime, 300)
     assert f"asked {master.name} for a handoff before retiring it: mismatched account" in actions
-    assert runtime.killed == [] and len(asks(store, master.name)) == 1
+    assert runtime.killed == [] and master_retire.reason(store, "sw", master.name) == "mismatched account"
 
 
 @pytest.mark.feature("master-login-dead-sessions-move")
@@ -86,7 +80,7 @@ def test_a_moved_master_the_operator_talks_to_keeps_its_seat_and_is_asked_for_no
     idle.prompted(store.redis, "sw", master.name, 200)
     actions = tick("sw", store, ledger, runtime, 300)
     assert f"holding {master.name} in its seat: {operator_grace.TALKING}" in actions
-    assert master.name not in runtime.killed and asks(store, master.name) == []
+    assert master.name not in runtime.killed and master_retire.reason(store, "sw", master.name) == ""
     assert account(store, master.name) == STORED
 
 
