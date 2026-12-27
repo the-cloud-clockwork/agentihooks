@@ -69,6 +69,7 @@ def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) 
 
     with alone.opened(copy, binary(), "ACME") as url:
         assert asyncio.run(listed(url)).subjects == last
+        assert not (copy / "alone.conf").exists()
     with alone.opened(copy, binary(), "ACME") as again:
         assert urlsplit(again).password not in (None, "keeper", urlsplit(url).password)
 
@@ -86,6 +87,17 @@ def test_a_damaged_copy_is_refused_and_left_as_it_is(tmp_path: Path) -> None:
     assert meta.read_bytes() == before
     with pytest.raises(alone.NotACopy, match="no stream under"):
         alone.stand_alone(tmp_path / "nothing")
+
+
+def test_a_copy_during_which_the_server_wrote_to_the_stream_is_none(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "msgs").mkdir(parents=True)
+    sizes = iter(range(10))
+    monkeypatch.setattr(alone, "listing", lambda folder: [("msgs/1.blk", next(sizes), 0)])
+
+    with pytest.raises(alone.NotACopy, match="changed while they were copied"):
+        alone.secure(tmp_path / "store", tmp_path / "copy", "$G", STREAM)
 
 
 def test_a_list_of_a_copy_that_ends_early_is_an_error_and_never_a_shorter_list(monkeypatch: pytest.MonkeyPatch) -> None:

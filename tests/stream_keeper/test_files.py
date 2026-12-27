@@ -1,3 +1,4 @@
+import io
 import tarfile
 import threading
 import urllib.error
@@ -45,6 +46,30 @@ def test_a_copy_with_more_files_or_bytes_than_a_stream_may_hold_is_refused_befor
 
     assert isinstance(refused.value, tarfile.TarError)
     assert not list((tmp_path / "copy").rglob("1.blk"))
+
+
+def test_a_copy_that_was_cut_off_or_whose_files_changed_while_they_were_read_is_refused(
+    served: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cut = io.BytesIO()
+    with tarfile.open(fileobj=cut, mode="w") as packed:
+        packed.addfile(tarfile.TarInfo("./meta.inf"))
+    cut.seek(0)
+    with tarfile.open(fileobj=cut, mode="r|") as held, pytest.raises(files.Cut):
+        files.unpack(held, tmp_path / "cut")
+    sizes = iter(range(10))
+    monkeypatch.setattr(files, "listing", lambda folder: [("msgs/1.blk", next(sizes), 0)])
+
+    with pytest.raises(files.Cut):
+        files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "changed")
+
+
+def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_size(tmp_path: Path) -> None:
+    (tmp_path / "msgs").mkdir()
+    (tmp_path / "msgs" / "1.blk").write_bytes(b"12345")
+    (tmp_path / "msgs" / files.STATE_FILE).write_bytes(b"state")
+
+    assert [(name, size) for name, size, _ in files.listing(tmp_path)] == [("msgs/1.blk", 5)]
 
 
 @pytest.mark.parametrize(
