@@ -295,7 +295,7 @@ def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
     shared = _servers("copilot")["agentihooks"]
     _write(
         brain["profiles"] / "dc-base" / ".copilot" / "mcp-config.json",
-        json.dumps({"mcpServers": {"agentihooks": {**shared, **policy}}}),
+        json.dumps({"mcpServers": {"agentihooks": {**shared, **policy}, "agentibrain": DIRECT}}),
     )
     _commit(brain["bundle"], "filter the shared server")
 
