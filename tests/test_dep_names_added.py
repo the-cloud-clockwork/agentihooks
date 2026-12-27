@@ -14,10 +14,10 @@ def _readers(
     old_source: str = "",
     broken: bool = False,
 ) -> set[str]:
-    old = old_source or "class Box:\n    pass\n"
+    old = old_source or "class Box:\n    value = 1\n"
     if signature:
-        old = "class Box:\n    def key(self):\n        return 1\n"
-    new = "class Box:\n    def key(self, value):\n        return value\n"
+        old = "class Box:\n    value = 1\n    def key(self):\n        return 1\n"
+    new = "class Box:\n    value = 1\n    def key(self, value):\n        return value\n"
     tree = {
         "scripts/box.py": new,
         "scripts/use.py": f"{imports}\ndef lookup(box):\n    {reader}\n",
@@ -112,7 +112,7 @@ def test_aliased_error_context_in_an_executed_helper_keeps_the_lookup(imports: s
 
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_property_replaced_by_a_method_keeps_descriptor_observers() -> None:
-    old = "class Box:\n    @property\n    def key(self):\n        return 1\n"
+    old = "class Box:\n    value = 1\n    @property\n    def key(self):\n        return 1\n"
     assert _readers("return callable(box.key)", old_source=old) == {
         "tests/test_client.py::test_one|run",
         "tests/test_client.py::test_two|run",
