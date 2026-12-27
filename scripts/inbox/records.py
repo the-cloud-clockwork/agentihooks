@@ -33,6 +33,7 @@ from scripts.inbox import store_calls
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
 GATE = "_gate"
+TOGETHER = 500
 NAMED = 8
 LISTED = 400
 ANSWER_BYTES = 8 * 1024 * 1024
@@ -287,15 +288,13 @@ class Records:
 
     def at_once(self, keys: list[str]) -> tuple[dict[str, Record], bool]:
         """Each of keys as the stream's leader holds it, and whether all are of one moment. One key comes from the
-        leader, up to NAMED of them in one answer of a server that holds everything the leader held when this began. No
-        write lands within one such answer, not even a part of a step. More of them are read in pages like a plain
-        read, so not of one moment: a server loads the block of each record a request names inside one hold of the
-        stream."""
-        found, one = self._run(self._last_all(keys))
+        leader, more of them in one answer of a server that holds everything the leader held when this began. No write
+        lands within one such answer, not even a part of a step."""
+        found, one = self._run(self._last_all(keys, TOGETHER))
         return {key: _record(last) for key, last in zip(keys, found)}, one
 
-    async def _last_all(self, keys: list[str]) -> tuple[list[Any], bool]:
-        """A page of NAMED keys goes in one request. The gate is asked for with every page, because an answer that holds
+    async def _last_all(self, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
+        """A page of named keys goes in one request. The gate is asked for with every page, because an answer that holds
         nothing does not say how far its server is. What an answer had no room for is asked for again. A login that may
         not ask for such an answer reads key by key, so not of one moment. One key is asked of the leader, unless the
         leader is believed for a while. One read has no more pages in line than a connection answers at once, so a
@@ -304,14 +303,14 @@ class Records:
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
-        line = asyncio.Semaphore(ROOM)
+        line = asyncio.Semaphore(ROOM if named <= NAMED else ANSWERS)
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
             subjects = [*{self._prefix + key: None for key in (*page, GATE)}]
             async with line:
-                return await self._caught_up(Few(subjects), leader)
+                return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
 
-        pages = [[*page] for page in batched(keys, NAMED)]
+        pages = [[*page] for page in batched(keys, named)]
         reads = [asyncio.ensure_future(answer(page)) for page in pages]
         try:
             newest, answers = await asyncio.gather(leader, asyncio.gather(*reads))
@@ -327,7 +326,7 @@ class Records:
                 asked = [key for key in page if found[key] is None] if left else []
             if asked:
                 one = False
-                again = (await self._last_all(asked))[0] if upto >= newest else await self._from_leader(asked)
+                again = (await self._last_all(asked, named))[0] if upto >= newest else await self._from_leader(asked)
                 found |= dict(zip(asked, again))
         return [found[key] for key in keys], one
 
@@ -377,12 +376,11 @@ class Records:
     ) -> tuple[dict[str, nats_batch.Last], int, int]:
         """The last messages of subjects in one answer, asked for again, at most REPEATS times, while the server that
         answers holds less than leader names, the sequence the leader had when the read began or a revision read from it.
-        Each wait is twice the one before. An answer that had no room for all of them is not asked for again, and none is
-        once REPEAT_S went by since the first answer: the leader answers the few subjects of a page in one round, and a
-        hook has a second for its whole read. A reader that believes the leader needs the sequence the answer names from
-        then on."""
+        Each wait is twice the one before. An answer that had no room for all of them is not asked for again. A few subjects are not asked for again
+        once REPEAT_S went by since the first answer: the leader answers them in one round, and a hook has a second for
+        its whole read. A reader that believes the leader needs the sequence the answer names from then on."""
         found = await self._together(subjects, **start)
-        ends = time.monotonic() + REPEAT_S
+        ends = time.monotonic() + REPEAT_S if len(subjects) <= nats_batch.READERS else math.inf
         for turn in range(REPEATS):
             _, upto, left = found
             if left or not 0 <= upto < await leader or time.monotonic() > ends:
