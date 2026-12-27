@@ -119,7 +119,7 @@ def test_the_first_error_is_raised_in_time_when_the_close_fails_or_hangs(
         nats.open_bus(BusConfig(backend="nats", url="nats://localhost:4222"))
     assert caught.value is FIRST
     client.close.assert_called_once_with()
-    assert time.monotonic() - began < nats.LOOP_STOP_S
+    assert time.monotonic() - began < 3 * nats.FAILED_OPEN_CLOSE_S
     assert _bus_threads() == before
 
 
