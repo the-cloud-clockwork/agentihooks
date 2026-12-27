@@ -231,6 +231,12 @@ operations to. `Entry.for_write()` hands the writer copy over once. When there
 is none, it builds a fresh copy whose stamp map shares its records with the
 stored state.
 
+`apply_ops` takes the copy through `Entry.lent()`. A write that raises, such as
+one refused for a revision conflict, gives it back equal to the stored state:
+each leaf that still holds its stored fragment stays the same object, and every
+other leaf is made again from its fragment. The next write then copies no whole
+ledger while it holds the ledger's locks.
+
 `writer_copy.written(state, previous)` builds both from the state the
 operations produced and the previous tree. `_write` calls it inside the
 transaction `apply_ops` opens, so it runs while the write holds that ledger's

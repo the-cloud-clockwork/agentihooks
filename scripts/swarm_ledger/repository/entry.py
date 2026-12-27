@@ -1,6 +1,7 @@
 import json
-from collections.abc import Iterable
-from typing import cast
+from collections.abc import Generator, Iterable
+from contextlib import contextmanager
+from typing import Any, cast
 
 from .fragments import Fragment, encoded, pieces
 from .rows import encode
@@ -19,13 +20,15 @@ def thawed(value: object) -> object:
     return json.loads(encode(value))
 
 
-def writing(document: Fragment) -> dict[str, object]:
+def writing(document: Fragment, left: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A private copy of the stored ledger for one write, keeping what no write changed in left, an earlier copy."""
     parts = cast(dict[str, Fragment], document.parts)
+    known: dict[str, Any] = left or {"_meta": {}}
     meta = {
-        key: dict(cast(dict[str, object], part.value)) if key == "stamps" else copied(part)
+        key: dict(cast(dict[str, object], part.value)) if key == "stamps" else copied(part, known["_meta"].get(key))
         for key, part in cast(dict[str, Fragment], parts["_meta"].parts).items()
     }
-    return {key: meta if key == "_meta" else copied(part) for key, part in parts.items()}
+    return {key: meta if key == "_meta" else copied(part, known.get(key)) for key, part in parts.items()}
 
 
 class Entry:
@@ -57,3 +60,14 @@ class Entry:
             return writing(cast(Fragment, self.fragments))
         meta = {key: value.copy() if key == "stamps" else thawed(value) for key, value in self.state["_meta"].items()}
         return {key: meta if key == "_meta" else thawed(value) for key, value in self.state.items()}
+
+    @contextmanager
+    def lent(self) -> Generator[dict[str, Any]]:
+        """The writer copy for one write; a write that raises gives it back equal to the stored ledger."""
+        state: dict[str, Any] = self.for_write()
+        meta = state["_meta"]
+        try:
+            yield state
+        except Exception:
+            self.writer = writing(cast(Fragment, self.fragments), {**state, "_meta": meta})
+            raise
