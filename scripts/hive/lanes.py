@@ -179,6 +179,7 @@ class HiveCount:
 
     def renew(self) -> None:
         self._agents: dict[str, list[Any]] = {}
+        self._history: dict[str, list[dict[str, Any]]] = {}
         self._slugs: list[str] | None = None
         self._record: dict[str, Any] | None = None
         self._waiting: list[tuple[str, str]] | None = None
@@ -196,11 +197,18 @@ class HiveCount:
     def swarm_room(self, slug: str, launching: str) -> tuple[int, int]:
         if launching:
             self._agents.pop(slug, None)
+            self._history.pop(slug, None)
         return swarm_room(self.store, slug, launching, self.agents)
+
+    def history(self, slug: str) -> list[dict[str, Any]]:
+        if slug not in self._history:
+            self._history[slug] = lane_places.history(self.store, slug)
+        return self._history[slug]
 
     def places(self, slug: str, lane: str) -> lane_places.Places:
         """The places of the swarm's lane, counted as the hub claim counts them."""
-        return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms())
+        rows = partial(self.history, slug)
+        return lane_places.read(self.store, slug, lane, self.agents(slug), registry.wall_ms(), rows=rows)
 
     def left(self, measured: dict[str, Any] | None) -> SlotsLeft | None:
         """The slots the hive has left, None with no max agents. The root hive leaves the slots the hub keeps for the

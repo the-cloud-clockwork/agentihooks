@@ -13,7 +13,7 @@ from pathlib import Path
 from time import perf_counter_ns
 from typing import TYPE_CHECKING, Any
 
-from hooks.context import account_sessions, broadcast, profile_chain
+from hooks.context import account_sessions, broadcast, profile_chain, quota_usage
 from scripts import claude_quota_balancer as balancer
 from scripts import codex_router, dependency_environment, github_app_cli, master_claude_login, session_bands, updater
 from scripts.ci_lab.remote import checkout
@@ -27,6 +27,7 @@ from scripts.hive import (
     quota_refresh,
     registry,
 )
+from scripts.hive.process_table import TABLE
 from scripts.routing import claude_api, codex_api
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.scheduler.service import revision
@@ -68,20 +69,23 @@ def beat(redis: "StoreClient", local_id: str) -> None:
     alive(redis, local_id)
     consumer = Consumer.local(redis, local_id)
     fenced = fence(redis, local_id, consumer.runtime)
-    processes = account_sessions.local_processes()
+    with TABLE.anew():
+        processes = TABLE.read()
     executions = _executions(redis, local_id, processes)
-    report = observe(processes=processes)
-    adopt_caps(redis, report)
-    if executions:
-        report["sessions"]["_executions"] = executions
     key = registry.key(local_id)
     member = local_id == os.environ.get("AGENTIHOOKS_HIVE_ID")
-    if not member:
-        _index_hive(redis, local_id)
-    fields = {name: report[name] for name in ("slots", "interactive", "repos")}
-    master_claude_login.prune_all()
-    fields.update(_kept_login(redis, local_id))
-    logins = _pod_logins(redis, local_id, _master_login_inventory())
+    with quota_usage.one_reading():
+        report = observe(processes=processes)
+        adopt_caps(redis, report)
+        if executions:
+            report["sessions"]["_executions"] = executions
+        if not member:
+            _index_hive(redis, local_id)
+        fields = {name: report[name] for name in ("slots", "interactive", "repos")}
+        master_claude_login.prune_all()
+        fields.update(_kept_login(redis, local_id))
+        logins = _pod_logins(redis, local_id, _master_login_inventory())
+        quota_usage.clear_ended(time.time(), broadcast._load_sessions())
     fields["master_logins"] = logins
     fields["master_login"] = {"claude": logins[0]["account"] if logins else master_claude_login.signed_in()}
     fields["master_login_enabled"] = "yes"
@@ -368,7 +372,8 @@ def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str,
             return
         try:
             now_ms = int(time.time() * 1000)
-            headroom.publish(redis, local_id, now_ms)
+            with TABLE.anew():
+                headroom.publish(redis, local_id, now_ms)
             registry.touch(redis, local_id, now_ms)
             orders.alive(redis, local_id)
             refresh_ready()
@@ -391,7 +396,7 @@ def emit_presence(redis: "StoreClient", local_id: str, now_ms: int) -> None:
     from hooks.observability import presence, token_monitor
 
     shown = registry.show(redis, local_id) or {}
-    agents = {harness: len(pids) for harness, pids in account_sessions.local_processes().items()}
+    agents = {harness: len(pids) for harness, pids in TABLE.read().items()}
     presence.hive(
         local_id,
         str(shown.get("name") or local_id),
@@ -950,9 +955,8 @@ def _pane_ids(herdr: "HerdrRuntime") -> list[str] | None:
 
 
 def execution_report(redis: "StoreClient", local_id: str, herdr: "HerdrRuntime") -> dict:
-    from dataclasses import asdict
-
-    from scripts.swarm import live_binding, master_start
+    from scripts import terminate_agent
+    from scripts.swarm import agent_reads, master_start
     from scripts.swarm.store import RedisStore
 
     store = RedisStore(redis)
@@ -962,7 +966,17 @@ def execution_report(redis: "StoreClient", local_id: str, herdr: "HerdrRuntime")
         if master_start.complete(store, slug, listed[slug], herdr, local_id):
             listed[slug] = store.agents(slug)
     records = [(slug, agent) for slug in slugs for agent in listed[slug] if agent.execution_id]
+    with terminate_agent.one_scan(), agent_reads.one_listing():
+        return _reported(redis, local_id, herdr, records)
+
+
+def _reported(
+    redis: "StoreClient", local_id: str, herdr: "HerdrRuntime", records: "list[tuple[str, AgentRecord]]"
+) -> dict[str, Any]:
+    from dataclasses import asdict
+
     from scripts.hive import pod_owner
+    from scripts.swarm import live_binding
     from scripts.swarm_v2.runtime.process import local_namespace, started_ms
 
     report = {"names": sorted(herdr.live_names(others=False)), "panes": {}, "executions": {}}

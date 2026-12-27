@@ -1,8 +1,11 @@
+import contextlib
 import json
 import logging
 import os
 import time
-from collections.abc import Mapping
+from collections.abc import Collection, Generator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, cast
@@ -12,6 +15,7 @@ from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC
 from hooks.context.account_sessions import INTERACTIVE_PREFIX, UNROUTED, environment_account
 
 FABLE_RETRY_S = 900
+CLEAR_S = 7 * 86_400
 LOGIN_STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 _TITLE = "ATTENTION TO QOUTA USAGE"
 
@@ -93,17 +97,51 @@ def record_rate_limits(
     os.replace(temporary, path)
 
 
-def _snapshots(account: str) -> list[tuple[float, dict]]:
-    found = []
+_Filed = list[tuple[Path, dict[str, Any]]]
+_FILED: ContextVar[list[_Filed] | None] = ContextVar("quota_readings_filed", default=None)
+
+
+@contextmanager
+def one_reading() -> Generator[None]:
+    """Open each saved reading once for all accounts until the block ends."""
+    token = _FILED.set([])
+    try:
+        yield
+    finally:
+        _FILED.reset(token)
+
+
+def _filed() -> _Filed:
+    """Every saved reading that tells its time and its limits, with its file."""
+    kept = _FILED.get()
+    if kept:
+        return kept[0]
+    found: _Filed = []
     for path in (AGENTIHOOKS_HOME / "quota_usage").glob("*.json"):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))
-            updated = float(data["updated_at"])
-            if data.get("account") == account and isinstance(data.get("rate_limits"), dict):
-                found.append((updated, data["rate_limits"]))
-        except (OSError, ValueError, TypeError, KeyError):
-            continue
+        data = _stored(path)
+        with contextlib.suppress(ValueError, TypeError, KeyError):
+            if isinstance(data["rate_limits"], dict):
+                found.append((path, {**data, "updated_at": float(data["updated_at"])}))
+    if kept is not None:
+        kept.append(found)
     return found
+
+
+def _snapshots(account: str) -> list[tuple[float, dict]]:
+    return [(data["updated_at"], data["rate_limits"]) for _, data in _filed() if data.get("account") == account]
+
+
+def clear_ended(now: float, registered: Collection[str]) -> None:
+    """Remove the readings older than CLEAR_S, longer than any window they describe, but never that of a registered
+    session, whose next repaint would pass for a new reading, nor the newest of an account."""
+    kept = {_snapshot_path(session) for session in registered}
+    for account in {data.get("account") for _, data in _filed()} - {None}:
+        mine = [(data["updated_at"], path) for path, data in _filed() if data.get("account") == account]
+        kept.add(max(mine)[1])
+    for path, data in _filed():
+        aged = now - data["updated_at"] > CLEAR_S
+        if aged and path not in kept and _stored(path).get("updated_at") == data["updated_at"]:
+            path.unlink(missing_ok=True)
 
 
 def account_snapshot(account: str, now: float) -> tuple[float, dict] | None:

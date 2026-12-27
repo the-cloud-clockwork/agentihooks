@@ -4,6 +4,9 @@ import os
 import signal
 import sys
 import time
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -78,9 +81,31 @@ def _main_thread(target: str, session_id: str, info: dict, records: dict[str, di
     return main_id, main_cwd
 
 
+_SCAN: ContextVar[list[list[Session]] | None] = ContextVar("session_scan", default=None)
+
+
+@contextmanager
+def one_scan() -> Generator[None]:
+    """Scan the open sessions of this machine once until the block ends, for a report that only shows them."""
+    token = _SCAN.set([])
+    try:
+        yield
+    finally:
+        _SCAN.reset(token)
+
+
 def sessions(
     proc: Path = Path("/proc"), registry: dict[str, dict] | None = None, namespace: str | None = None
 ) -> list[Session]:
+    kept = _SCAN.get()
+    if kept is None or (proc, registry, namespace) != (Path("/proc"), None, None):
+        return _scanned(proc, registry, namespace)
+    if not kept:
+        kept.append(_scanned(proc, registry, namespace))
+    return list(kept[0])
+
+
+def _scanned(proc: Path, registry: dict[str, dict] | None, namespace: str | None) -> list[Session]:
     from hooks.context.broadcast import foreign_session
     from scripts.swarm_v2.runtime.process import local_namespace
 

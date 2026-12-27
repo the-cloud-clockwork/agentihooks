@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from hooks.context import account_sessions
 from scripts.hive import parts, pod_identity, registry
+from scripts.hive.process_table import TABLE
 from scripts.swarm import host_budget
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ def measure(now_ms: int, proc: Path = Path("/proc"), previous: dict[str, Any] | 
         return None
     cpus = os.cpu_count() or 1
     usage = _usage(proc, cpus, previous)
-    processes = account_sessions.local_processes()
+    processes = TABLE.read()
     return {
         "cpus": cpus,
         "load1": load1,

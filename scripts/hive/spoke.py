@@ -13,6 +13,7 @@ from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
 from scripts.hive import account_slots, admission, execution_events, headroom, launch_steps, pod_identity, presence
 from scripts.hive.lane_places import Places
+from scripts.hive.process_table import TABLE
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
 
@@ -179,6 +180,8 @@ class Spoke:
         self._others: dict[str, int] = {}
         self._root_only = False
         self._left_to: frozenset[str] | None = None
+        self._screened = False
+        self._offer_room = True
         self.measure = measure or self._measure
         self.clock = clock or presence.now_ms
         source = readiness.Source()
@@ -258,6 +261,7 @@ class Spoke:
         heartbeat.check()
         if self._room(take=True).room < 1:
             return recovered or "held"
+        self._screened, self._offer_room = TABLE.serving, True
         fit = offer_quota.Fit(self.config.swarm, self.config.lane, self._fits, self.config.accounts)
         if not fit.free():
             return recovered or "held"
@@ -486,6 +490,20 @@ class Spoke:
         queue.release(delivery, readiness.UNFIT_NAK_MS)
 
     def _fits(self, event: Envelope) -> bool:
+        return self._allowed(event) and self._room_anew() and self._allowed(event)
+
+    def _room_anew(self) -> bool:
+        """The room for the first offer at hand of a poll that found it on readings the lanes share, judged again on
+        readings made anew, so an offer is taken on none older than the poll."""
+        if self._screened:
+            self._screened = False
+            if self.committed and self.committed.count:
+                self.committed.count.renew()
+            with TABLE.anew():
+                self._offer_room = self._room(take=True).room > 0
+        return self._offer_room
+
+    def _allowed(self, event: Envelope) -> bool:
         if self._root_only and not readiness.root_only(event.data):
             return False
         if self._left_to is not None and event.key not in self._left_to:
@@ -584,7 +602,9 @@ class Spoke:
         if request is None:
             claims.update(key, json.dumps({"state": "withdrawn"}).encode(), revision)
             return None
-        if self.config.room_at_launch and (refused := admission.refusal(self._room(False, request.name))):
+        with TABLE.anew():
+            refused = admission.refusal(self._room(False, request.name)) if self.config.room_at_launch else ""
+        if refused:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise SpawnUnavailable(f"spawn refused: {refused}", "")
         launch_steps.mark("room")

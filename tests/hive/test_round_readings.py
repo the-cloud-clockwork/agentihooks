@@ -170,7 +170,14 @@ def test_an_offer_at_hand_is_judged_on_a_table_walked_anew(
         walks.append(found)
         return {"claude": found, "codex": {}}
 
+    def roomy(now_ms: int, previous: dict[str, Any] | None = None) -> dict[str, Any]:
+        from scripts.hive.process_table import TABLE
+
+        agents = {harness: len(pids) for harness, pids in TABLE.read().items()}
+        return {"cpus": 64, "load5": 0.0, "available_mb": 10**6, "total_mb": 10**6, "agents": agents}
+
     monkeypatch.setattr(account_sessions, "local_processes", walk)
+    monkeypatch.setattr(headroom, "measure", roomy)
     found: list[str] = []
     serve(lambda: found.append(lane("eng", left, tasks, bus).poll()))
     bus.close()
