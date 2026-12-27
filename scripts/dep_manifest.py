@@ -591,13 +591,22 @@ def _reader_modules(tests: dict[str, Any], path: str, moved: bool) -> set[str]:
 
 
 def _outside_readers(manifest: dict[str, Any], path: str) -> set[str]:
-    """Return the test modules recorded to import or open a Python file outside the trees, none when the record names no
-    imports and so cannot tell."""
-    imports: dict[str, list[str] | None] | None = manifest.get("imports")
-    if imports is None:
-        return set()
-    importers = {module for module, files in imports.items() if path in (files or ())}
-    return importers | _reader_modules(manifest["tests"], path, False)
+    """Return the test modules recorded to import or open a Python file outside the trees with those whose imports no
+    whole report tells, or none when no module is recorded to read it."""
+    imports: dict[str, list[str] | None] = manifest["imports"]
+    readers = {module for module, files in imports.items() if path in (files or ())}
+    readers |= _reader_modules(manifest["tests"], path, False)
+    untold = {module for module in map(_module, manifest["tests"]) if imports.get(module) is None}
+    return readers | untold if readers else set()
+
+
+def _outside_edits(manifest: dict[str, Any], changed: list[Change]) -> dict[str, set[str]]:
+    """Return the test modules to rerun for each edited Python file outside the trees that the record names readers of,
+    nothing for a record that names no imports."""
+    if "imports" not in manifest:
+        return {}
+    edits = {path: _outside_readers(manifest, path) for path, old, new in changed if _edited_outside(path, old, new)}
+    return {path: readers for path, readers in edits.items() if readers}
 
 
 def _entries(repo: Path, revision: str) -> dict[str, set[str]]:
@@ -644,11 +653,9 @@ def _rerun_modules(loaded: dict[str, list[str] | None], modules: set[str], path:
 def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[str], str | None]:
     tests = manifest["tests"]
     executed = changed.executed if isinstance(changed, Changes) else None
-    outside = set[str]()
+    outside = _outside_edits(manifest, changed)
     for path, old, new in changed:
-        if _edited_outside(path, old, new) and (readers := _outside_readers(manifest, path)):
-            outside |= readers
-        elif global_input(path, old, new, manifest.get("version"), executed):
+        if path not in outside and global_input(path, old, new, manifest.get("version"), executed):
             return set(tests), path
     units = affected_units(manifest["units"], changed)
     paths = {path for path, _, _ in changed}
@@ -659,9 +666,8 @@ def invalidated(manifest: dict[str, Any], changed: list[Change]) -> tuple[set[st
     appeared = {path for path, old, _ in changed if old is None}
     absent: dict[str, list[str]] = manifest.get("absent", {})
     rerun |= {module for module, files in absent.items() if not appeared.isdisjoint(files)}
+    rerun.update(*outside.values())
     source_changed = bool(outside)
-    if outside:
-        rerun |= outside | {module for module in modules if manifest["imports"].get(module) is None}
     for path, old, new in changed:
         if path.startswith(MEASURED):
             source_changed = True
