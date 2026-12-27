@@ -525,7 +525,8 @@ def ledger_life_leftovers() -> bool:
 
 
 def quota_pass_recovery() -> bool:
-    from contextlib import nullcontext
+    """Whether the quota step stores its decision from one reading of its inputs, made without the placement lock."""
+    from threading import Lock
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
 
@@ -535,15 +536,17 @@ def quota_pass_recovery() -> bool:
 
     reset = 1798329599
     readings: list[int] = []
+    lock, held = Lock(), list[bool]()
 
     def moving(*args: Any) -> dict[str, Any]:
+        held.append(lock.locked())
         readings.append(reset + len(readings) * 7 * 24 * 3600)
         return {"prepared": {}, "numeric": {"week_resets_at": readings[-1]}, "details": {}}
 
     runtime = SimpleNamespace(quota_snapshot=None, quota_accept=Mock(return_value={}))
     reply = SimpleNamespace(value={}, pid=0, cpu_s=0.0)
     with (
-        patch.object(tick, "PLACING", nullcontext()),
+        patch.object(tick, "PLACING", lock),
         patch.object(tick.panic, "state", Mock(return_value=None)),
         patch.object(quota_path, "gather", moving),
         patch.object(cpu_worker.WORKER, "run", Mock(return_value=reply)),
@@ -552,7 +555,7 @@ def quota_pass_recovery() -> bool:
     ):
         store = SimpleNamespace(config=Mock(return_value=None), agents=Mock(return_value=[]))
         stored = quota_path.refresh("probe", None, store, None, runtime, 0, Deadline.after(60))
-    return stored == ["stored"] and readings == [reset]
+    return stored == ["stored"] and readings == [reset] and held == [False]
 
 
 def slave_reply_route() -> bool:
