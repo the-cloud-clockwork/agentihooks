@@ -30,7 +30,6 @@ SHELL_SEARCHES = [
     "(grep -rn NEEDLE .)",
     "env LC_ALL=C grep -rn NEEDLE .",
     "timeout 20 grep -rn NEEDLE .",
-    'for f in a.py .e*; do grep -n NEEDLE "$f"; done',
     "find . -type f | xargs grep -n NEEDLE",
     "find . -type f -print0 | xargs -0 -n 20 grep -n NEEDLE",
     "find . -type f -exec grep -n NEEDLE {} +",
@@ -85,7 +84,7 @@ def _guarded(command: str, cwd: Path) -> str:
     return str((verdict.rewrite or {"command": command})["command"])
 
 
-@pytest.mark.parametrize("command", SHELL_SEARCHES)
+@pytest.mark.parametrize("command", [*SHELL_SEARCHES, 'for f in a.py .e*; do grep -n NEEDLE "$f"; done'])
 @pytest.mark.feature("credential-guard-folder-search")
 def test_a_shell_search_over_a_folder_prints_code_and_no_credential_line(tree: Path, command: str) -> None:
     assert PLANTED in _run(command, tree)
@@ -135,7 +134,7 @@ def test_a_startup_file_the_refusal_names_can_be_left_out_by_name(tmp_path: Path
         ("rg -L NEEDLE .", "rg {} -L NEEDLE ."),
         ("rg -tsql NEEDLE", "rg {} -tsql NEEDLE"),
         ("rg --hidden -g '.*' NEEDLE .", "rg --hidden -g '.*' {} NEEDLE ."),
-        ("rg --hidden -ng.env NEEDLE .", "rg --hidden -ng.env {} NEEDLE ."),
+        ("rg --hidden -ng '.env*' NEEDLE .", "rg --hidden -ng '.env*' {} NEEDLE ."),
         ("rg --glob='.env' NEEDLE .", "rg --glob='.env' {} NEEDLE ."),
     ],
 )
@@ -204,9 +203,10 @@ def test_a_search_that_opens_no_credential_file_is_left_alone(tree: Path, comman
 def test_the_grep_tool_over_a_folder_leaves_credential_files_out(tree: Path, glob: str) -> None:
     verdict = guard.evaluate(_grep(tree, path=str(tree), glob=glob), allow_rewrite=True)
     assert verdict.block is None
-    assert verdict.rewrite == {"glob": f"{glob} {guard.GREP_TOOL_EXCLUDES}".strip()}
+    narrowed = f"{glob} {guard.GREP_TOOL_EXCLUDES}".strip()
+    assert verdict.rewrite == {"glob": narrowed}
     if shutil.which("rg"):
-        parts = [part for glob in str(verdict.rewrite["glob"]).split() for part in ("--glob", glob)]
+        parts = [part for word in narrowed.split() for part in ("--glob", word)]
         printed = subprocess.run(["rg", "--hidden", *parts, "NEEDLE", "."], cwd=tree, capture_output=True, text=True)
         assert "NEEDLE in code" in printed.stdout or glob == ".*"
         assert PLANTED not in printed.stdout

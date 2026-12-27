@@ -65,7 +65,8 @@ A narrowed search also leaves out templates named `.env.<suffix>`, such as
 `.env.example`; search or read those by path. Searches that print only file
 names or counts run unchanged, and so does the Glob tool.
 
-Two cases stay open. A narrowed shell search does not leave out shell startup
+Three cases stay open. Where the call can not be changed, a search of a file held
+in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed shell search does not leave out shell startup
 and history files or `.aws/credentials`, because Claude Code reads an exclude
 that names one as a file operand. A search inside a container or over `ssh` runs
 unchanged unless it names a credential file or a home directory.
