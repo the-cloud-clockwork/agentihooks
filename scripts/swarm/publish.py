@@ -210,6 +210,7 @@ def named_repositories(task: dict[str, Any], repo: str) -> list[Path]:
     by its recorded branch, its pull request or its issue. A checkout of another owner than the swarm repository's never
     counts."""
     areas = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0] for entry in task.get("territory") or []]
+    areas = [name for name in areas if not (Path(repo) / name).is_dir()]
     links = [re.split(r"/(?:pull|issues)/", task.get(key) or "")[0] for key in ("branch_repo", "pr_url", "issue_url")]
     for names in (areas, *([link] for link in links)):
         matches = [checkouts_named(repository_name(name), repo) for name in dict.fromkeys(names) if name]
