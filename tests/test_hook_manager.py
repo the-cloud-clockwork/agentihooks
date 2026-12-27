@@ -462,13 +462,10 @@ def test_brain_reader_pretool_dispatch(enabled, count, claim, monkeypatch):
     hook_manager.on_pre_tool_use({"session_id": "session", "tool_name": "Unknown", "tool_input": {}})
 
     if enabled and count:
-        refresh.assert_called_once_with("session", count, claim_delivery=claim)
+        refresh.assert_called_once_with(count)
     else:
         refresh.assert_not_called()
-    if enabled and count and claim:
-        buffer.assert_called_once_with("brain refresh")
-    else:
-        buffer.assert_not_called()
+    buffer.assert_not_called()
 
 
 @pytest.mark.parametrize("enabled", [True, False])

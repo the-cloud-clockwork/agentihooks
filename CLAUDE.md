@@ -134,7 +134,7 @@ File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/de
 
 ### Brain adapter
 
-`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it for the project memory pack; no session gets the feed itself, agents read it with the `brain_feed` tool. SessionStart reads it and offers the pack; PreToolUse does so again every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20). Source failures leave the kept feed as it is.
+`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it on disk, where the fleet panel reads its age; no session gets the feed or its project's memory, agents read both with the brain's tools. SessionStart reads it and gives a swarm task its recall; PreToolUse reads it again every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20). Source failures leave the kept feed as it is.
 
 ### Claude account load balancing
 

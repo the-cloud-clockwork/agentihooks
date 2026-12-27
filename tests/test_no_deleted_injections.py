@@ -32,6 +32,9 @@ DELETED_MODULES = (
     "hooks.context.thinking_policy",
     "hooks.context.compact_advisor",
     "hooks.context.ledger_decision",
+    "hooks.context.task_context",
+    "hooks.context.project_memory",
+    "hooks.context.project_render",
 )
 CALLS = [
     ("ExitPlanMode", {"plan": "# Ship it", "planFilePath": "/plans/ship.md"}, {"plan": "# Ship it"}),

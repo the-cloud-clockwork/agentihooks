@@ -332,7 +332,6 @@ def test_session_start_remembers_the_route_before_any_brain_gate(home, monkeypat
     monkeypatch.setattr(brain_adapter, "force_refresh", lambda: order.append(("refresh",)) or True)
     monkeypatch.setattr("hooks.context.project_identity.resolve_project", Mock(return_value=None))
     monkeypatch.setattr("hooks.context.project_sessions.record_session", Mock())
-    monkeypatch.setattr("hooks.context.project_cache.project_context", Mock(return_value=None))
     assert brain_adapter.inject_on_session_start("s1", "") is enabled
     assert order[0] == ("remember", brain_adapter.os.environ, "s1")
     assert order[1:] == ([("refresh",)] if enabled else [])

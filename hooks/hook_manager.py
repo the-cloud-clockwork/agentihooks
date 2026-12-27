@@ -1887,13 +1887,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         try:
             from hooks.context.brain_adapter import maybe_refresh_on_tool_call
 
-            _brain_ctx = maybe_refresh_on_tool_call(
-                session_id,
-                _tool_call_count,
-                claim_delivery=_can_inject_pretool,
-            )
-            if _brain_ctx:
-                _pretool_blocks.append(("brain", _brain_ctx))
+            maybe_refresh_on_tool_call(_tool_call_count)
         except Exception as e:
             log("brain_adapter tool-call refresh failed", {"error": str(e)})
 
@@ -2489,7 +2483,7 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     """Handle SubagentStart event — wire the brain through to subagents.
 
     Mirrors on_session_start brain logic so dispatched subagents get:
-      - project memory pack and task recall injected via brain_adapter
+      - task recall injected via brain_adapter
       - broadcasts delivered via broadcast.check_and_inject_broadcasts
       - brain.delivery spans visible in ClickHouse/Langfuse
 

@@ -197,71 +197,20 @@ class TestBrainAdapter:
         changed = BrainEntry(id="a", title="A", content="hello", priority=5, severity="critical")
         assert _compute_hash([base]) != _compute_hash([changed])
 
-    @pytest.mark.parametrize("claim", [True, False])
-    def test_tool_call_refresh_uses_twenty_call_default(self, claim):
+    def test_tool_call_refresh_uses_twenty_call_default(self):
         from hooks.context import brain_adapter
 
         with (
             patch("hooks.context.brain_adapter._refresh") as refresh,
-            patch("hooks.context.project_cache.project_context", return_value="pack"),
-            patch("hooks.context.task_context.offer", return_value="offered") as offer,
             patch.dict(
                 "hooks.config.__dict__",
                 {"BRAIN_ENABLED": True, "BRAIN_REFRESH_TOOL_CALLS": 20},
             ),
         ):
-            assert brain_adapter.maybe_refresh_on_tool_call("session", 19, claim_delivery=claim) is None
-            assert brain_adapter.maybe_refresh_on_tool_call("session", 20, claim_delivery=claim) == "offered"
-        refresh.assert_called_once_with()
-        offer.assert_called_once_with("session", "PreToolUse", "pack", claim, "refresh")
-
-    @pytest.mark.parametrize(
-        "enabled, session, project, refreshed",
-        [
-            (True, "session", "project context", True),
-            (True, "session", None, False),
-            (True, "", "context", True),
-            (False, "session", "context", True),
-        ],
-    )
-    def test_session_start_refreshes_and_records_the_project(
-        self, enabled, session, project, refreshed, monkeypatch, tmp_path
-    ):
-        from unittest.mock import Mock
-
-        from hooks import config
-        from hooks.context import brain_adapter
-
-        monkeypatch.setattr(config, "BRAIN_ENABLED", enabled)
-        refresh = Mock(return_value=refreshed)
-        resolve = Mock(return_value=object())
-        record = Mock()
-        context = Mock(return_value=project)
-        inject = Mock()
-        monkeypatch.setattr(brain_adapter, "force_refresh", refresh)
-        monkeypatch.setattr("hooks.context.project_identity.resolve_project", resolve)
-        monkeypatch.setattr("hooks.context.project_sessions.record_session", record)
-        monkeypatch.setattr("hooks.context.project_cache.project_context", context)
-        monkeypatch.setattr("hooks.common.inject_context", inject)
-        cwd = str(tmp_path)
-
-        assert brain_adapter.inject_on_session_start(session, cwd) is (refreshed if enabled else False)
-
-        if enabled:
-            refresh.assert_called_once_with()
-        else:
+            brain_adapter.maybe_refresh_on_tool_call(19)
             refresh.assert_not_called()
-        if enabled and session:
-            resolve.assert_called_once_with(cwd)
-            record.assert_called_once_with(session, resolve.return_value)
-            context.assert_called_once_with(session, cwd)
-        else:
-            for callback in (resolve, record, context):
-                callback.assert_not_called()
-        if enabled and session and project:
-            inject.assert_called_once_with(project, skip_compression=True, kind="brain")
-        else:
-            inject.assert_not_called()
+            brain_adapter.maybe_refresh_on_tool_call(20)
+        refresh.assert_called_once_with()
 
     def test_source_failure_keeps_the_stored_feed(self):
         from hooks.context import brain_adapter

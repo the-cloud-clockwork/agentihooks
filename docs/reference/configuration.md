@@ -556,7 +556,7 @@ duplicating them into its own environment file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter, which reads the brain feed for the project memory pack. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
+| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter, which reads the brain feed and gives a swarm task its recall at start. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
 | `AGENTIBRAIN_HOME` | `~/.agentibrain` | The brain's own config directory. Its `.env` is the source for every `BRAIN_*`, `AMYGDALA_*`, and brain credential setting consumed by AgentiHooks. Database and provider credentials are not adopted into the hook process. |
 | `BRAIN_URL` | discovered from `$AGENTIBRAIN_HOME/.env` | Base URL of brain-api. Setting it moves the adapter off the filesystem onto HTTP and turns the reader and writer on by default. |
 | `BRAIN_HTTP_TOKEN` | falls back to `KB_ROUTER_TOKEN` | Bearer token for brain-api. Without it every read and every marker POST answers 401. |
@@ -565,9 +565,9 @@ duplicating them into its own environment file.
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
 | `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs in the project memory pack. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the project memory pack and of the task recall. |
-| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Read the brain feed again and offer the project memory pack every N tool calls. |
+| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum rows a session is shown of a hot arcs table in a broadcast. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall and of a broadcast as a session is shown it. |
+| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Read the brain feed again every N tool calls, for the feed age on the fleet panel. |
 
 ---
 

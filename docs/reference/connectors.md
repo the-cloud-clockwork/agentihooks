@@ -129,7 +129,7 @@ is missing or does not load, the adapter goes on. `brain_status` and `brain_refr
 for `connector_status` and `connector_refresh` with the name `brain`.
 [`agentihooks brain`](cli-commands.md#agentihooks-brain) asks the same source from a shell.
 
-What the connector tells a swarm task's session is counted in the consultation record as the adapter's text is: one
+What the connector tells a swarm task's session is counted in the consultation record: one
 record for each start and each refresh, without the text. It is `delivered` when the connector said something,
 `deduplicated` when it had nothing new for a session it already told, and `missing` when it failed or said nothing to a
 session that was told nothing. The fleet's feed age reads the file in which the connector keeps the feed it last read
@@ -174,7 +174,7 @@ login, and its profile names no connector. The adapter can go when all of these 
 - Copilot homes are certified with the connector;
 - the brain's own instructions call `connector_status` and `connector_refresh` in place of `brain_status` and
   `brain_refresh`;
-- the Stop hook that writes to the brain, the project memory and the project cache no longer import from the adapter's
+- the Stop hook that writes to the brain and the project cache no longer import from the adapter's
   file.
 
 ## The examples

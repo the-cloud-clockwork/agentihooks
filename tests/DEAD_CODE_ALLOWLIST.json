@@ -12,7 +12,6 @@
  "hooks/context/plan_read_guard.py": 3,
  "hooks/context/preprocessor.py": 2,
  "hooks/context/project_identity.py": 1,
- "hooks/context/project_memory.py": 1,
  "hooks/context/project_sessions.py": 1,
  "hooks/context/rules_refresh.py": 1,
  "hooks/context/shell_commands.py": 3,

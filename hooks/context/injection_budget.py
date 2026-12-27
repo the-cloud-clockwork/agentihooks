@@ -20,7 +20,7 @@ _LABELS = {
     "refocus": "swarm refocus",
     "other": "notices",
     "connector": "connectors",
-    "brain": "brain feed and broadcasts",
+    "brain": "task recall and broadcasts",
 }
 _NOTICE_ROOM = 200
 _MIN_SHORTENED = 300
