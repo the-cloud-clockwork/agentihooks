@@ -134,7 +134,7 @@ def _old_record(machine: Any) -> bytes:
     [
         (("--query",), "engineer (global)\ncodex: engineer (global)\n"),
         (("--list-profiles",), "  engineer ("),
-        (("link-profile", "list"), "inked profiles"),
+        (("link-profile", "list"), "No linked profiles.\n"),
     ],
 )
 def test_a_command_that_only_reads_leaves_an_old_record_alone(
