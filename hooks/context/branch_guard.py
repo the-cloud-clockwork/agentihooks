@@ -15,6 +15,7 @@ import shlex
 import subprocess
 from itertools import takewhile
 from pathlib import Path
+from typing import Any
 
 from hooks import state_file
 from hooks.common import log
@@ -344,7 +345,7 @@ def _check_tag_config(commands: list[list[str]]) -> None:
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
-def check_branch_guard(payload: dict) -> None:
+def check_branch_guard(payload: dict[str, Any]) -> None:
     """Raise BlockAction if the Bash command targets main/master, or creates a
     branch without an active branch-creation signal (§14).
 
