@@ -23,7 +23,7 @@ def ledgers(tmp_path, monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     path = tmp_path / "ledgers"
     (path / ".sessions").mkdir(parents=True)
