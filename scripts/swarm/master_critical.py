@@ -192,7 +192,7 @@ def ended(store: Any, slug: str, at: int, code: int, output: str, now_ms: int) -
             return f"forced master up of swarm {slug} at {_clock(at)} ended after it was recorded {attempt['outcome']}"
         attempt["code"] = code
         if code:
-            line = _failed(slug, state, attempt, _reason(output, code), now_ms)
+            line = _failed(slug, attempt, _reason(output, code), now_ms)
         else:
             attempt.update(outcome=STARTED, ended_at=now_ms)
             line = f"forced master up of swarm {slug} at {_clock(at)} started a master"
@@ -244,7 +244,7 @@ def _critical(
     if (last and now_ms - last["at"] < _held_ms(last)) or _starting(store, slug, now_ms, live):
         return Change(lines, _still(slug, last) or seat)
     if last and last["outcome"] != FAILED:
-        lines.append(_failed(slug, state, last, NO_BIND if last["outcome"] == STARTED else NO_OUTCOME, now_ms))
+        lines.append(_failed(slug, last, NO_BIND if last["outcome"] == STARTED else NO_OUTCOME, now_ms))
     state["attempts"] = [*attempts, {"at": now_ms, "outcome": "", "reason": ""}][-KEPT:]
     _save(store, slug, state)
     lines.append(_start_runner(slug, state, now_ms, force))
@@ -267,7 +267,7 @@ def _start_runner(slug: str, state: dict[str, Any], now_ms: int, force: Callable
     try:
         return f"forced master up of swarm {slug}: runner {force(slug, now_ms)}"
     except OSError as error:
-        return _failed(slug, state, state["attempts"][-1], f"{type(error).__name__}: {error}", now_ms)
+        return _failed(slug, state["attempts"][-1], f"{type(error).__name__}: {error}", now_ms)
 
 
 def _seat(ledger: Any, slug: str, change: Change) -> list[str]:
@@ -334,7 +334,7 @@ def _deadline_ms(agent: Any, live: set[str]) -> int:
     return deadline
 
 
-def _failed(slug: str, state: dict[str, Any], attempt: dict[str, Any], reason: str, now_ms: int) -> str:
+def _failed(slug: str, attempt: dict[str, Any], reason: str, now_ms: int) -> str:
     attempt.update(outcome=FAILED, reason=reason, ended_at=now_ms)
     return f"forced master up of swarm {slug} at {_clock(attempt['at'])} failed: {reason}"
 
