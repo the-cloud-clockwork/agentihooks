@@ -236,7 +236,8 @@ def _beat_report(store: Any, hive: str, runtime: StandIn, stopping: threading.Ev
 
 def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
     """Serves the swarm's eng lane on ``hive`` through a real Spoke and LaneTasks against the real hub at ``url``,
-    until ended; never returns on its own."""
+    until ended; never returns on its own. Waits out a store or bus not open yet instead of exiting, as a real
+    hive's own daemon does."""
     from scripts.events.config import BusConfig
     from scripts.events.factory import open_bus
     from scripts.hive.lanes import LaneTasks
@@ -244,12 +245,26 @@ def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
     from scripts.swarm.store import connect
 
     journal = Journal(journal_path, hive)
-    bus = open_bus(BusConfig(backend="nats", url=url, provision=False))
-    store = connect()
+    bus: Any = None
+    while bus is None:
+        try:
+            bus = open_bus(BusConfig(backend="nats", url=url, provision=False))
+        except Exception as exc:
+            journal.write("waiting", error=f"{type(exc).__name__}: {exc}")
+            time.sleep(1.0)
+    store: Any = None
+    config: Any = None
+    while config is None:
+        try:
+            store = store or connect()
+            config = store.config(slug)
+        except Exception as exc:
+            journal.write("waiting", error=f"{type(exc).__name__}: {exc}")
+            time.sleep(1.0)
     runtime = StandIn(journal)
-    config = SpokeConfig(store.config(slug), LANE, hive, accounts=_accounts)
+    spoke_config = SpokeConfig(config, LANE, hive, accounts=_accounts)
     tasks = LaneTasks(bus, hive, store.config)
-    spoke = Spoke(config, bus, runtime, tasks)
+    spoke = Spoke(spoke_config, bus, runtime, tasks)
     stopping = threading.Event()
     beats = [
         threading.Thread(target=_beat_presence, args=(bus, slug, hive, stopping), daemon=True),
@@ -259,11 +274,14 @@ def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
         beat.start()
     journal.write("connected")
     try:
-        previous = None
+        previous, polls = None, 0
         while True:
             outcome = spoke.poll(POLL_MS)
+            polls += 1
             if outcome not in QUIET and (outcome != previous or outcome == "started"):
                 journal.write("poll", outcome=outcome)
+            elif polls % 40 == 0:
+                journal.write("poll", outcome=outcome, every=40)
             previous = outcome
             if outcome not in QUIET | {"started"}:
                 time.sleep(0.5)
