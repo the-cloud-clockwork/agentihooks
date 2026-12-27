@@ -5,6 +5,9 @@
   "behaviour": "The check that a worker still holds its claim asks the message servers for the stream of the claims and for the claim, and for no other stream, so slow answers about the event and dead letter streams no longer spend its half second.",
   "seam": "hooks.context.claim_fence.owned over a real nats-server with the scoped login of a hive worker",
   "tests": [
-    "tests/test_claim_fence_nats.py::test_the_claim_check_asks_the_server_for_no_stream_but_the_one_of_the_claims"
+    "tests/test_claim_fence_nats.py::test_the_claim_check_asks_the_server_for_no_stream_but_the_one_of_the_claims",
+    "tests/swarm/test_claim_fence_one_store_check.py::test_the_registered_check_passes_on_the_fence_as_it_is",
+    "tests/swarm/test_claim_fence_one_store_check.py::test_the_check_fails_once_the_fence_opens_the_view_of_its_swarm",
+    "tests/swarm/test_claim_fence_one_store_check.py::test_the_check_fails_once_the_message_servers_bus_cannot_open_one_store"
   ]
 }
