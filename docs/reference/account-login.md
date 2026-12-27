@@ -7,7 +7,7 @@ nav_order: 16
 # Developer account login
 
 Use the AgentiHooks login commands to register Claude and Codex subscription
-accounts for routing. Run interactive logins in your own terminal: Claude's
+accounts for routing. Run manual interactive logins in your own terminal: Claude's
 upstream setup screen displays its credential. Never capture that screen in an
 agent transcript or paste credentials into documentation.
 
@@ -122,40 +122,19 @@ Hive heartbeats advertise `master_login_enabled` separately from the stored
 empty inventory; the account remains unknown until the verified native or
 subscription launch reports it.
 
-When no valid session is available, preparation reserves an unused slot or
-renews the slot it already holds. Native `claude auth login` runs in that
-isolated home. The master seat receives an inbox directive with its authorization
-link and uses the operator browser connector's already signed in claude.ai
-session. It must never sign in, sign out or switch accounts. It replies to that
-request with exactly `success`, `captcha` or `failure`. Set
-`AGENTIHOOKS_MASTER_LOGIN_AUTHORIZER` to the exact browser owner's inbox address
-when authorization must stay with that master rather than the master pool.
-The reply must come from that same authorizer. Preparation waits for
-the matching reply; success also requires the native login process to finish
-and the renewed session to pass the live check. If the browser displays a manual
-authorization code, the master clicks that page's Copy button immediately before
-replying `success`. Only that matching reply permits private Windows clipboard
-capture and immediate clearing. The code must match the native request state
-before it reaches native stdin, once. Native output is drained in memory; only
-the authorization URL is retained. Codes never enter snapshots, messages or logs.
-A missing clipboard command or invalid callback ends the browser attempt.
+A master or slave start uses a stored login; it opens no browser sign in and
+waits for no browser authorization. A master tries the next stored login when
+one is refused, then refuses the start if none passes. A slave uses its master's
+slot or waits. Every start keeps its five minute launch deadline, including the
+inner launch reserve.
 
-CAPTCHA, browser failure or a timeout ends the native login attempt and releases
-only the launching process's slot claim. The master then does
-not start: the launch prints the reason with the browser outcome and exits 3.
-Held slots remain untouched. After a browser CAPTCHA or failure, or when no slot
-can take the browser login, the refusal sends the operator one email through the
-operator email module: SMTP when the relay answers, else the gateway
-`notifications-send_email` tool at `LANGFUSE_MCP_URL` with the session's
-`MCP_KEY_GATEWAY`; either one unset is a refusal. One master agent name is
-one login attempt: a repeated launch of the same master sends no second email,
-even after a later failure, and a respawned master with a new name gets its
-own email. The current session
-and browser success paths send no email. Browser outcomes are recorded in the
-slot's `login-notifications.jsonl` with transport `inbox`; the email is
-recorded in that master's `login-notifications.jsonl` with
-transport `email` and the agent name; a refused send is recorded there with
-transport `refused` and its `reason`. Neither holds credentials.
+The explicit login command creates a stored login. The
+[renewal command](#sign-in-again-while-sessions-run) and the
+[hourly login clock](#renewal-by-the-clock) sign an existing slot in again when
+its login is ending or refused. They run separately from a start and keep their
+own browser authorization times. In a terminal the person there authorizes the
+sign in; unattended renewal uses the browser of the account as
+[described below](#the-authorization-page-in-the-browser-of-the-account).
 
 At 98% of the week the quota policy hands the master's seat off, and the successor
 runs the same chain on the next slot with room. The five hour window never moves a
@@ -593,9 +572,6 @@ prefix, or one of these, and exits 3:
 - `every stored master claude ai login is held by a live master (...)`, listing
   each slot as `<account> by <holder>`, `<account> drained` or
   `<account> reserved at <n>% of the week left`
-
-After a failed browser sign in the reason ends with
-`; the browser login ended in <outcome>`.
 
 Every other launch follows the rules above.
 

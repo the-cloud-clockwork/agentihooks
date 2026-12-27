@@ -1170,16 +1170,10 @@ def _codex_named(environ: dict[str, str], name: str, since: float) -> Callable[[
     return named
 
 
-def _launch_seconds(args) -> float:
-    from scripts.master_login_chain import BUDGET
-
-    seconds = LAUNCH_DEADLINE_S
-    if args.agent in ("", "claude") and _flag_value(args.claude_args, ("--route",)) == "master-login":
-        args.route_timeout = max(args.route_timeout, BUDGET.route)
-        seconds = BUDGET.launch
+def _launch_seconds(args: argparse.Namespace) -> float:
     if args.launch_until is None:
-        return seconds
-    return max(0.0, min(seconds, args.launch_until / 1000 - time.time()))
+        return LAUNCH_DEADLINE_S
+    return max(0.0, min(LAUNCH_DEADLINE_S, args.launch_until / 1000 - time.time()))
 
 
 def _auth_request(args: argparse.Namespace, environ: dict[str, str]) -> None:

@@ -283,7 +283,7 @@ def test_launch_deadline_preserves_route_timeout_and_shared_end(
     monkeypatch: pytest.MonkeyPatch, agent: str, route: str, remaining: float | None
 ) -> None:
     monkeypatch.setattr(init_agent.time, "time", lambda: 1000.0)
-    args = SimpleNamespace(
+    args = argparse.Namespace(
         agent=agent,
         claude_args=["--route", route],
         route_timeout=10,
