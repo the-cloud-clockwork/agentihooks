@@ -44,8 +44,10 @@ has not taken the last writes ends the list early and counts nothing left. So
 the keeper takes the last record the stream counts before it lists, and when a
 list ends below it asks the stream itself, whose leader answers, for the next
 record above the end of the list. A record the stream had already counted means
-the list is short: it is read again after a pause, `LIST_TRIES` times in all. No
-record, or one written after the count, means the list is whole. A list that
+the list is short: it is read again once no copy of the stream that is in sight
+is behind its leader, or after `LEVEL_S` seconds, since the next reader may be
+put on a copy still behind; `LIST_TRIES` times in all. No record, or one
+written after the count, means the list is whole. A list that
 stays short is an error, never a shorter list, and the write back tries it
 again with the line `mending again`.
 

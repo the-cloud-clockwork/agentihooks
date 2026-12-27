@@ -35,7 +35,7 @@ START = (
     (0x3BD39E10CB0EF593, 0xC0ACF169B5F18A8C, 0xBE5466CF34E90C6C, 0x452821E638D01377),
 )
 LISTENS_S, QUIET_S = 30.0, 5.0
-LIST_TRIES, LIST_AGAIN_S = 4, 1.0
+LIST_TRIES, LIST_AGAIN_S, LEVEL_S = 4, 1.0, 60.0
 MOST_WAITING = 8 << 20
 
 
@@ -225,8 +225,20 @@ async def whole(js: JetStreamContext, stream: str, policy: DeliverPolicy, last: 
             return found
         del found
         if tries_left:
-            await asyncio.sleep(LIST_AGAIN_S)
+            await level(js, stream)
     raise Short(f"the list of {stream} ends at record {reached} and the stream holds record {above}")
+
+
+async def level(js: JetStreamContext, stream: str) -> None:
+    """Wait until no copy of the stream that is in sight is behind its leader, LEVEL_S at most: the servers may put
+    the next reader on a copy still behind, and its list would end short again."""
+    until = time.monotonic() + LEVEL_S
+    while True:
+        await asyncio.sleep(LIST_AGAIN_S)
+        group = (await js.stream_info(stream)).cluster
+        copies = (group.replicas if group else None) or []
+        if all(one.current or one.offline for one in copies) or time.monotonic() >= until:
+            return
 
 
 async def beyond(js: JetStreamContext, stream: str, reached: int) -> int:
