@@ -490,6 +490,32 @@ def test_an_interrupted_takeover_of_the_facts_keeps_the_new_file_and_ends_at_the
     assert not (root / FIRST_POD).exists()
 
 
+@pytest.mark.feature("lab-scheduler-interrupted-deletion")
+@pytest.mark.parametrize("pod", [FIRST_POD, SECOND_POD], ids=["earlier", "own-invalid"])
+def test_a_generation_whose_deletion_was_killed_is_removed_at_the_next_start(
+    policy: dict[str, str], monkeypatch: pytest.MonkeyPatch, pod: str
+) -> None:
+    second = policy | {cache.POD_UID: SECOND_POD}
+    cache.run(lambda _found: 0, policy | {cache.POD_UID: pod})
+    generation = Path(policy[cache.ROOT]) / pod
+    (generation / "store/left").write_text("left")
+    if pod == SECOND_POD:
+        (generation / ".invalid").write_text("damaged")
+
+    def killed(path: Path) -> None:
+        (path / ".owner").unlink(missing_ok=True)
+        raise InterruptedError("killed")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(cache.shutil, "rmtree", killed)
+        with pytest.raises(cache.PolicyError):
+            cache.run(lambda _found: 0, second)
+    assert (generation / "store/left").exists()
+    assert cache.run(lambda _found: 0, second) == 0
+    assert not (generation / "store/left").exists()
+    assert {path.name for path in Path(policy[cache.ROOT]).iterdir()} == {".owner", ".lock", SECOND_POD}
+
+
 @pytest.mark.feature("lab-scheduler-mirror-adoption")
 def test_a_replacement_pod_drops_a_mirror_whose_pack_was_cut_short_and_fetches_it_again(
     policy: dict[str, str], origin: tuple[Path, str, str], monkeypatch: pytest.MonkeyPatch
