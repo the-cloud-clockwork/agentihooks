@@ -2,7 +2,7 @@
 
 from collections import Counter
 from collections.abc import Callable
-from typing import cast
+from typing import Any, cast
 
 import pytest
 
@@ -11,6 +11,7 @@ from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hub import lease, registry, runner
+from scripts.hub.free_hub import FreeHub
 
 pytestmark = pytest.mark.unit
 
@@ -102,3 +103,49 @@ def test_a_held_back_loop_keeps_its_lease_and_handles_its_events(bus: Bus, now: 
 @pytest.mark.feature("lone-hub-holds-back-polls")
 def test_a_hub_that_no_other_can_relieve_polls_every_loop_at_once(bus: Bus, now: list[int]) -> None:
     assert Hub(bus, lambda: now[0], None).polled() == ALL
+
+
+@pytest.mark.feature("lone-hub-holds-back-polls")
+def test_a_running_hub_learns_from_the_claims_lease_when_another_hub_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.hub.test_free_hub import Silent
+    from tests.hub.test_runner import HeldInterval, Stop
+
+    opened = open_bus(BusConfig())
+    polls: list[str] = []
+    seen: list[list[str]] = []
+    reactors = [
+        registry.Reactor(name, f"swarm.*.{name}.requested", lambda _: None, singleton=True, poll=poll)
+        for name, poll in ((name, lambda _, name=name: polls.append(name)) for name in WAITING)
+    ]
+    run_once = runner.HubRunner.run_once
+
+    def settle() -> None:
+        for each in HeldInterval.built:
+            if each.every == 5.0:
+                each.callback()
+
+    def two_rounds(hub: runner.HubRunner) -> None:
+        for joins in (False, True):
+            if joins:
+                FreeHub(opened, "hub-1", runner.LEASE_TTL_MS).settle(False)
+                settle()
+            run_once(hub, timeout_ms=0)
+            seen.append([*polls])
+        raise Stop
+
+    HeldInterval.built = []
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.setenv("AGENTIHOOKS_DEPLOYMENT", "local")
+    monkeypatch.setenv("HOSTNAME", "hub-0")
+    monkeypatch.delenv("LEDGER_URL", raising=False)
+    monkeypatch.setattr(runner, "open_bus", lambda config: opened)
+    monkeypatch.setattr(runner, "Admission", lambda source: cast(Any, Silent()))
+    monkeypatch.setattr(runner.readiness, "Source", object)
+    monkeypatch.setattr(runner.registry, "configured", lambda bus, source=None: registry.Registry(reactors))
+    monkeypatch.setattr(runner.lab_records, "provision", lambda bus, replicas: None)
+    monkeypatch.setattr(runner, "Interval", HeldInterval)
+    monkeypatch.setattr(runner.HubRunner, "run_once", two_rounds)
+    with pytest.raises(Stop):
+        runner.main(["run"])
+
+    assert seen == [[], [*WAITING]]
