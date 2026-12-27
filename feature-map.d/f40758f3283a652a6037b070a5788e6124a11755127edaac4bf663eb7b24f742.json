@@ -1,0 +1,10 @@
+{
+  "id": "hive-pods-take-fixed-host-entries",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-fixed-server-address",
+  "behaviour": "The swarm chart takes an optional workers.hostAliases list and writes it as the hostAliases of every hive pod, so a name in it resolves from the pod's hosts file and its lookup sends no packet. A workers.hives entry inherits the list or replaces it with its own. Left empty, the default, it renders nothing, so every hive stays as it was, and the storage and rollout Jobs never take it.",
+  "seam": "workers.hostAliases to the pod spec of the worker hive Deployment and StatefulSet in the swarm chart worker hive template",
+  "tests": [
+    "tests/test_swarm_chart_hive_host_aliases.py::test_only_the_hive_pod_spec_renders_the_optional_workers_host_aliases"
+  ]
+}
