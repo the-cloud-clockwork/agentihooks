@@ -12813,6 +12813,19 @@
       ]
     },
     {
+      "id": "read-only-roles-refuse-archive-extraction-through-outside-links",
+      "origin": "regression",
+      "ordered_at": "2026-12-27",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2899",
+      "behaviour": "Before allowing tar or unzip extraction into a read only seat's scratchpad or own task folder, the guard checks the destination tree and refuses existing links resolving outside the allowed root containing that destination, including nested and dangling outside links and outside links reached through internal directory links. Clean and missing destinations, contained links and contained directory cycles remain allowed. Archive reads, extraction to stdout and archive creation keep their existing behavior.",
+      "seam": "hooks.context.read_only_shell.write_reason through profiles.package.roles._guards.no_code_edits.deny_reason for Bash payloads in qa and reviewer sessions",
+      "tests": [
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_refuses_archive_extraction_through_an_outside_link",
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_extraction_inside_its_root",
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_reads_and_creation_with_outside_links"
+      ]
+    },
+    {
       "id": "reviewer-role-renders-read-only-for-claude-and-codex",
       "origin": "regression",
       "ordered_at": "2026-11-21",
