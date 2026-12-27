@@ -21,12 +21,15 @@ def in_the_class_that_needs_it() -> bool:
     from scripts.ci_lab.units import Priority, Unit
     from scripts.swarm import fresh_proof
 
+    def reachable(repo: str, head: str) -> bool:
+        return True
+
     proof, checks = cast(Any, fresh_proof), MagicMock()
     checks.return_value.post.return_value = 1
     inbox = SimpleNamespace(heads=list, confirm=lambda: None)
     client, dev, backfill = proof._lab_client(proof._LabRecords()), int(Priority.PROMOTION), int(Priority.BACKFILL)
     with TemporaryDirectory() as folder:
-        expander = SimpleNamespace(reachable=lambda repo, head: True)
+        expander = SimpleNamespace(reachable=reachable)
         ports = scheduler.Ports(cast(Any, inbox), cast(Any, expander), checks, frozenset)
         engine = scheduler.Scheduler(client, LocalObjects(Path(folder)), ports, scheduler.Settings(frozenset()))
         jobs = engine.queue
