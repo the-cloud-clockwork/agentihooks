@@ -17,6 +17,7 @@
     "tests/events/test_inbox_wake_store.py::test_wake_forgetting_preserves_a_concurrent_newer_revision",
     "tests/events/test_inbox_wake_store.py::test_legacy_wake_scan_is_bounded_and_eventually_reaches_every_subject",
     "tests/hub/test_inbox_wake_records.py::test_legacy_record_without_close_note_is_swept_and_open_one_stays",
-    "tests/swarm/test_fresh_proof.py::test_wake_record_check_refuses_retained_closed_records"
+    "tests/swarm/test_fresh_proof.py::test_wake_record_check_refuses_retained_closed_records",
+    "tests/hub/test_inbox_wake_records.py::test_type_diagnostics"
   ]
 }
