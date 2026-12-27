@@ -80,8 +80,14 @@ def test_the_wait_for_a_child_process_is_no_pause_of_the_command(naps: list[floa
 
 
 @pytest.fixture
-def mail(landed: Any) -> Any:  # noqa: F811
+def mail(landed: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     """The inbox, an open item a peer sent the agent, and the notice of an ended wait on the agent's task."""
+
+    def commit(path: str) -> dict[str, Any]:
+        assert path == f"repos/o/r/commits/{'a' * 40}?per_page=100&page=1"
+        return {"files": [{"filename": "scripts/swarm/cli.py"}]}
+
+    monkeypatch.setattr(fresh_proof, "_read", commit)
     store, rows, _ = landed
     peer = seat_agent(store, rows, SLUG, "t2").name
     [agent] = [found for found in store.agents(SLUG) if found.name == AGENT]
