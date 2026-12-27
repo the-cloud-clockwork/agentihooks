@@ -11,7 +11,6 @@ from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from scripts.hive import placement
 from scripts.hive.join_report import host
 from scripts.inbox.record_step import step
 from scripts.inbox.seats import is_seat, seat_address
@@ -19,6 +18,7 @@ from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore, 
 from scripts.swarm_v2 import lease_file, masters
 
 if TYPE_CHECKING:
+    from scripts.hive.placement import Home
     from scripts.inbox.record_store import Commands
     from scripts.inbox.store import Item
 
@@ -96,8 +96,10 @@ def acts(redis: Any, slug: str, seat: str) -> bool:
     return (seat or seat_address(slug, MASTER)) == acting_seat(redis, slug)
 
 
-def front_home(redis: Any, slug: str) -> placement.Home | None:
+def front_home(redis: Any, slug: str) -> "Home | None":
     """What placement needs to hold the front door on its home hive while a stand in acts, None while none does."""
+    from scripts.hive import placement
+
     record = current(redis, slug)
     return placement.Home(record.home, record.seat) if record.state else None
 
@@ -108,7 +110,7 @@ def refusal(store: RedisStore, slug: str, now_ms: int, host: str = "") -> str:
     home = front_home(store.redis, slug)
     if home is None:
         return ""
-    from scripts.hive import registry
+    from scripts.hive import placement, registry
 
     record = registry.show(store.redis, home.hive)
     return placement.master_home_refusal([record] if record else [], [], host or home.hive, now_ms, True, home)
