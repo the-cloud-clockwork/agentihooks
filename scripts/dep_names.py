@@ -32,6 +32,12 @@ TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
 IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import\s+([^\n;]*))")
 COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
+LOADED = re.compile(r"\b(?:import_module|__import__|run_module)\(\s*[\"'](\w[\w.]*)[\"']\s*[,)]")
+WRITTEN = re.compile(rf"\bfrom\s+importlib\s+import\s+import_module\b|{LOADED.pattern}")
+MADE_HERE = re.compile(
+    r"\s*(?:@|(?:async\s+)?def\b|class\b|\w+(?:\s*:[^=\n]+)?\s*=\s*(?:[A-Z]\w*\(|[\"'\d]|\[\]|\{\}|\(\)))"
+)
+SPELLED = re.compile(r"\w+(?:[./]\w+)+")
 DERIVED = re.compile(r"^\s*class\s+\w+\(([^)]*)\)", re.MULTILINE)
 REPLACED = re.compile(r"sys\.modules\[__name__\](?:\.__class__)?\s*=(?!=)")
 PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
@@ -543,21 +549,23 @@ def changed_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     return changed
 
 
-def spoken(text: str) -> set[str]:
-    """Return the words by which a statement can name a module: its names and attributes, a text of one word, and a word
-    of a longer text that stands beside a folder. Other words of a text are prose."""
+def spoken(text: str, own: set[str]) -> tuple[set[str], set[str]]:
+    """Return the words by which a statement can name a module, its names but the file's own, its attributes and a text
+    of one word, and the dotted names its longer texts spell. Other words of a text are prose."""
     found: set[str] = set()
+    spelled: set[str] = set()
     for node in ast.walk(ast.parse(text)):
         if isinstance(node, ast.Name):
-            found.add(node.id)
+            found |= {node.id} - own
         elif isinstance(node, ast.Attribute):
             found.add(node.attr)
         elif isinstance(node, ast.alias):
             found |= words(node.name)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             held = words(node.value)
-            found |= held if len(held) == 1 else {part for pair in PAIR.findall(node.value) for part in pair}
-    return found
+            found |= held if len(held) == 1 else NO_NAME
+            spelled |= {name.replace("/", ".").removesuffix(".py") for name in SPELLED.findall(node.value)}
+    return found, spelled
 
 
 def sources(repo: Path, revision: str) -> dict[str, str]:
@@ -612,7 +620,7 @@ class Names:
         self.landed: dict[tuple[str, Flow], list[tuple[str, str]]] = {}
         self.seen: dict[str, set[str]] = {}
         self.paired: dict[str, set[tuple[str, str]]] = {}
-        self.computing = {path for path, text in tree.items() if COMPUTED.search(text)}
+        self.computing = {path for path, text in tree.items() if COMPUTED.search(WRITTEN.sub("", text))}
         self.bodies: dict[tuple[str, str], Body] = {}
         self.tests: set[str] = set()
         self.methods: set[str] = set()
@@ -637,12 +645,21 @@ class Names:
             return
         module = read(self.tree[path])
         self.follow(path, self.mentioned(module, statement.words))
-        for word in spoken(statement.text):
+        held = [found for found in module.statements if not found.imports and not MADE_HERE.match(found.text)]
+        own = set[str]().union(*(found.binds for found in module.statements))
+        said, spelled = spoken(
+            statement.text, own - module.imported.keys() - set[str]().union(*(s.binds for s in held))
+        )
+        homes: set[str] = set()
+        for word in said:
             target = self.full(module.imported.get(word, ANYWHERE), path)
-            homes = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())} - {path}
-            for home in homes:
-                if self.same(target, home) if target else self.imports(path, home):
-                    self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
+            near = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())}
+            homes |= {home for home in near if (self.same(target, home) if target else self.imports(path, home))}
+        for name in spelled:
+            near = {home for part in name.split(".") for home in self.homes.get(part, ())}
+            homes |= {home for home in near if self.same(name, home) or f".{_dotted(home)}".endswith(f".{name}")}
+        for home in homes - {path}:
+            self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
 
     @staticmethod
     def mentioned(module: Module, given: frozenset[str]) -> set[str]:
@@ -711,7 +728,10 @@ class Names:
         return known
 
     def computes(self, path: str, origin: str) -> bool:
-        return path in self.computing and path in self.named[_called(origin)]
+        """Whether a call in a file can load another one's module: one by a written name loads that module alone."""
+        if path not in self.named[_called(origin)]:
+            return False
+        return path in self.computing or any(self.same(name, origin) for name in LOADED.findall(self.tree[path]))
 
     def naming(self, name: str) -> set[str]:
         return self.named[name.removeprefix(".")]

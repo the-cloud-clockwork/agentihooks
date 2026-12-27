@@ -105,6 +105,30 @@ def test_a_bare_call_touches_a_module_its_code_names_and_not_a_word_of_its_prose
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("lines", "used"),
+    [
+        ("from importlib import import_module\nfar = import_module('scripts.derived')\nkeep('table', LIMIT)", False),
+        ("from importlib import import_module\nfar = import_module('scripts.table')\nkeep(far, 'table', LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep(far, 'table', LIMIT)", True),
+        ("import importlib\nload = importlib.import_module\nkeep(load, 'table', LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module('.table', 'scripts')\nkeep('table', LIMIT)", True),
+        ("table = 1\nkeep(table, LIMIT, 'scripts.derived')", False),
+        ("from scripts import far\ntable = far.table\nkeep(table, LIMIT)\nimport scripts.table", True),
+        ("from importlib import import_module\ntable = import_module(NAME)\nkeep(table, LIMIT)", True),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep('other.table', LIMIT)", False),
+        ("from importlib import import_module\nfar = import_module(NAME)\nkeep('scripts.table', LIMIT)", True),
+    ],
+    ids=["other", "written", "built", "handed", "relative", "own", "own-held", "own-built", "other-folder", "folder"],
+)
+def test_a_module_loaded_by_a_written_name_stands_for_that_module_alone(lines: str, used: bool) -> None:
+    fills = f"from scripts.limits import LIMIT\nfrom scripts.keeper import keep\n{lines}\n"
+    tree = {**TREE, "scripts/keeper.py": "def keep(*given):\n    return given\n", "scripts/fills.py": fills}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_method_body_or_base_counts_as_before() -> None:
     old, reader = BOX.replace("Box:", "Box(Base):"), TREE["tests/test_direct.py"].replace("limits", "box")
     tree = {"scripts/box.py": BOX, "tests/test_direct.py": reader}
@@ -397,6 +421,9 @@ BOTH = "from scripts import limits, reader\n\n"
 ONE = "from scripts import limits\n\n"
 
 
+WRITTEN = "from importlib import import_module\n\nfrom scripts import reader\n\n"
+
+
 def _shown(hands: str, reader: str, old: str = "run = 4\n") -> bool:
     """Whether the test that ran show, whose file never imports the changed module, reruns once a file hands it."""
     tree = {"scripts/limits.py": old, "scripts/reader.py": reader, "tests/hands.py": hands}
@@ -440,10 +467,14 @@ def _shown(hands: str, reader: str, old: str = "run = 4\n") -> bool:
             "reader.show(importlib.import_module('scripts.' + 'limits'))\n",
             SHOW,
         ),
+        (f"{WRITTEN}reader.show(import_module('scripts.limits'))\n", SHOW),
+        (f"{WRITTEN}held: object = import_module('scripts.limits')\nreader.show(held)\n", SHOW),
+        (f"{WRITTEN}\ndef go(port):\n    port.held = import_module('scripts.limits')\n", SHOW_HELD),
     ],
     ids=[
         *("argument", "keyword", "starred", "renamed", "loop", "default", "through-two", "partial", "method"),
         *("object", "attribute", "field", "constructor", "key", "fixture", "computed-import"),
+        *("written-import", "written-import-renamed", "written-import-attribute"),
     ],
 )
 def test_a_function_that_is_handed_the_module_is_a_user_though_its_file_never_imports_it(
