@@ -182,12 +182,16 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 if args.summaries is None:
                     raise Unmeasured("head summaries were not provided")
-                args.base, args.base_baseline = saved["base"], args.out / "baseline.json"
-                args.head_summaries = args.summaries
+                grading = argparse.Namespace(
+                    base=saved["base"],
+                    base_baseline=args.out / "baseline.json",
+                    head_summaries=args.summaries,
+                    head=args.head,
+                )
                 files = measurements(args.summaries, saved["head"], SHARDS)
                 if git("rev-parse", "HEAD", cwd=args.head).strip() != saved["head"]:
                     raise Unmeasured("the report checkout differs from the measured head")
-                text = judge(args, files, paths)
+                text = judge(grading, files, paths)
         except (Unmeasured, OSError, ValueError, KeyError) as error:
             text = not_judged(set(saved.get("paths", [])), str(error))
         warning(text, args.out)

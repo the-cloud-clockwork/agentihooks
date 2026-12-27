@@ -32,7 +32,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         LANDING: ${{ fromJSON(inputs.context).landing }}
         BEFORE: ${{ fromJSON(inputs.context).before }}
-      run: python -m scripts.ci_coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
+      run: python -m tests.coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
     - name: Keep the exact base and scope for the report
       if: fromJSON(inputs.context).mode == 'plan'
       uses: actions/upload-artifact@v4
@@ -57,7 +57,7 @@ runs:
     - name: Name proven losses and every unjudged file
       if: fromJSON(inputs.context).mode == 'report'
       shell: bash -e {0}
-      run: python -m scripts.ci_coverage_loss report --out coverage-loss --summaries coverage-loss-head
+      run: python -m tests.coverage_loss report --out coverage-loss --summaries coverage-loss-head
     - name: Keep the warning report
       if: always() && fromJSON(inputs.context).mode == 'report'
       uses: actions/upload-artifact@v4

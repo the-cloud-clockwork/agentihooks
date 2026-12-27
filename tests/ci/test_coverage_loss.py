@@ -22,7 +22,7 @@ CASES = json.loads((ROOT / "tests/fixtures/coverage_loss/measured.json").read_te
 
 
 def module() -> ModuleType:
-    return importlib.import_module("scripts.ci_coverage_loss")
+    return importlib.import_module("tests.coverage_loss")
 
 
 def source(commit: str, path: str) -> str:

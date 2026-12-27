@@ -406,11 +406,12 @@ def test_a_focused_proof_is_red_unless_every_test_path_is_on_one_line_under_test
 def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     step = next(s for s in _workflow()["jobs"]["tests-docker"]["steps"] if s.get("name") == "Run selected tests")
     lines = [line.strip() for line in step["run"].splitlines() if "workers" in line]
-    assert lines == [
-        "workers=$(python -m scripts.ci_cpu_quota)",
-        'python -m pytest "${paths[@]}" -v -n "$workers" '
-        '--dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?',
-    ]
+    assert len(lines) == 2
+    assert lines[0] == "workers=$(python -m scripts.ci_cpu_quota)"
+    assert lines[1].startswith("python -c ")
+    assert lines[1].endswith(
+        '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?'
+    )
 
 
 @pytest.mark.parametrize(
@@ -439,7 +440,7 @@ def test_a_focused_proof_is_red_unless_a_test_completed_without_an_internal_erro
     stub = bin_dir / "python"
     stub.write_text(
         "#!/usr/bin/env bash\n"
-        f'[[ "$1 $2" != "-m pytest" ]] || {{ cat "{tmp_path / "pytest.log"}"; exit {exit_code}; }}\n'
+        f'[[ "$1" != -c ]] || {{ cat "{tmp_path / "pytest.log"}"; exit {exit_code}; }}\n'
         '[[ "$1 $2" != "-m scripts.ci_cpu_quota" ]] || { echo 2; exit 0; }\n'
         f'exec "{sys.executable}" "$@"\n'
     )
@@ -480,7 +481,7 @@ def test_a_leg_whose_every_case_skipped_stays_green_and_records_its_cases(log: s
     stub = bin_dir / "python"
     stub.write_text(
         "#!/usr/bin/env bash\n"
-        f'[[ "$1 $2" != "-m pytest" ]] || {{ cat "{tmp_path / "pytest.log"}"; exit 0; }}\n'
+        f'[[ "$1" != -c ]] || {{ cat "{tmp_path / "pytest.log"}"; exit 0; }}\n'
         '[[ "$1 $2" != "-m scripts.ci_cpu_quota" ]] || { echo 2; exit 0; }\n'
         f'exec "{sys.executable}" "$@"\n'
     )

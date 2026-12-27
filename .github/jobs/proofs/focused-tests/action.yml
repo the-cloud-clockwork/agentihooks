@@ -177,7 +177,7 @@ runs:
       run: |
         mkdir -p coverage-loss
         python -m tests.coverage_summary --out coverage-loss/executed-lines.json .coverage
-        python -m scripts.ci_coverage_loss stamp --shard "$COVERAGE_SHARD" --out coverage-loss
+        python -m tests.coverage_loss stamp --shard "$COVERAGE_SHARD" --out coverage-loss
     - name: Retain the optional proof's head measurement
       if: always() && github.event.inputs.proof == 'coverage-loss'
       uses: actions/upload-artifact@v4
