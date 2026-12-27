@@ -1,0 +1,4 @@
+version = 3
+
+[plugins.'io.containerd.snapshotter.v1.overlayfs']
+  mount_options = ["volatile"]

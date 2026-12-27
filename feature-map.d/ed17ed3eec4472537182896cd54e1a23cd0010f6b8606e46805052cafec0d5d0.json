@@ -1,0 +1,18 @@
+{
+  "id": "ci-box-settings-reach-named-boxes-only",
+  "origin": "inventory",
+  "behaviour": "The CI box settings chart renders one settings pod for each machine its values name, with that machine's values, and fails to render a refused machine, a setting that could not be taken back or a kept folder listed as throwaway.",
+  "seam": "The rendered agentihooks-ci-box-settings chart",
+  "tests": [
+    "tests/ci_box_settings/test_render.py::test_the_example_renders_exactly_the_boxes_it_names",
+    "tests/ci_box_settings/test_render.py::test_no_box_renders_nothing",
+    "tests/ci_box_settings/test_render.py::test_one_box_gets_one_daemonset_and_its_values",
+    "tests/ci_box_settings/test_render.py::test_a_second_box_leaves_the_first_as_it_was",
+    "tests/ci_box_settings/test_render.py::test_a_value_can_be_tried_on_one_box_alone",
+    "tests/ci_box_settings/test_render.py::test_a_kernel_value_taken_out_goes_back_to_its_default",
+    "tests/ci_box_settings/test_render.py::test_a_value_the_box_could_not_take_back_fails_the_render",
+    "tests/ci_box_settings/test_render.py::test_a_node_that_is_not_a_ci_box_fails_the_render",
+    "tests/ci_box_settings/test_render.py::test_a_box_without_a_clear_yes_or_no_fails_the_render",
+    "tests/ci_box_settings/test_render.py::test_a_kept_folder_cannot_be_listed_as_throwaway"
+  ]
+}
