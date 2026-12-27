@@ -12,7 +12,8 @@ of a deleted one while the program runs; a line of `settle` names the path too a
 holds that inode; and `cut` leaves a journal of exactly the files that are left.
 
 A seccomp filter stops the program only at those calls, so everything else runs at full speed. A signal sent to the
-tracer reaches the program; a program that is killed takes the tracer with it, and the other way round.
+tracer reaches the program; a program that is killed takes the tracer with it, and the other way round. With
+DISK_SYNC_S set, every sync holds its thread that many seconds, one sync at a time, as a drive that takes so long.
 """
 
 import ctypes
@@ -23,6 +24,7 @@ import signal
 import stat
 import struct
 import sys
+import time
 from pathlib import Path
 
 TRACEME, CONT, SYSCALL, SETOPTIONS, GET_SYSCALL_INFO = 0, 7, 24, 0x4200, 0x420E
@@ -35,6 +37,7 @@ ALLOW, TRACE = 0x7FFF0000, 0x7FF00000
 LOAD, EQUAL, ANY_BIT, RETURN = 0x20, 0x15, 0x45, 0x06
 SYNCHRONOUS = 0o10000
 WHOLE = -1
+SYNC_TAKES = "DISK_SYNC_S"
 PASSED_ON = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP, signal.SIGUSR1, signal.SIGUSR2)
 CALLS = {
     "x86_64": (0xC000003E, {"fsync": 74, "fdatasync": 75, "openat": 257, "open": 2}),
@@ -94,8 +97,9 @@ def call(tid: int) -> tuple[int, int, int]:
 class Watch:
     """Follows the threads of one program and writes its syncs to the journal."""
 
-    def __init__(self, journal: int, syncs: set[int]) -> None:
+    def __init__(self, journal: int, syncs: set[int], takes_s: float = 0.0) -> None:
         self.journal, self.syncs, self.seen, self.kept = journal, syncs, set[int](), dict[str, int]()
+        self.takes_s = takes_s
 
     def note(self, tid: int, descriptor: int, whole: bool) -> None:
         opened = f"/proc/{tid}/fd/{descriptor}"
@@ -109,6 +113,8 @@ class Watch:
         except OSError:
             return
         os.write(self.journal, f"{name} {WHOLE if whole else held.st_size}\n".encode())
+        if self.takes_s:
+            time.sleep(self.takes_s)
 
     def stopped(self, tid: int, status: int) -> tuple[int, int]:
         """The request that lets the thread go on, and the signal it is handed."""
@@ -147,7 +153,7 @@ def run(journal: Path, argv: list[str]) -> int:
     libc.ptrace(SETOPTIONS, child, None, OPTIONS)
     libc.ptrace(CONT, child, None, None)
     calls = CALLS[platform.machine()][1]
-    watch, ended = Watch(out, {calls["fsync"], calls["fdatasync"]}), 1
+    watch, ended = Watch(out, {calls["fsync"], calls["fdatasync"]}, float(os.environ.get(SYNC_TAKES) or 0)), 1
     watch.seen.add(child)
     while True:
         try:

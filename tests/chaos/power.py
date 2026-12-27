@@ -19,7 +19,7 @@ import time
 import urllib.request
 from collections.abc import Mapping
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
@@ -46,13 +46,17 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 @dataclass(frozen=True)
 class Scene:
     """Where the four servers stand and how they keep their records. `reached_s` says for each machine how old a
-    write had to be for its kernel to have written it to the disk when the power went."""
+    write had to be for its kernel to have written it to the disk when the power went, `sync_on` gives a machine its
+    own sync interval, and `lead` names the server that leads both record streams."""
 
     name: str
     machines: tuple[str, ...]
     copies: tuple[int, ...]
     sync: str
     reached_s: Mapping[str, float]
+    sync_takes_s: Mapping[str, float] = field(default_factory=dict)
+    sync_on: Mapping[str, str] = field(default_factory=dict)
+    lead: int | None = None
 
 
 NIGHT = Scene(
@@ -62,7 +66,33 @@ NIGHT = Scene(
     "",
     {"k8s-worker-2": 4.0, "worker-001": 4.0, "k8s-worker-1": 2.0},
 )
-SCENES = {"night": NIGHT}
+DRIVES = {"k8s-worker-1": 0.017, "k8s-worker-2": 0.034, "worker-001": 0.0012}
+KEPT = Scene(
+    "every write synced, the copies on three machines",
+    NIGHT.machines,
+    (0, 1, 3),
+    "always",
+    NIGHT.reached_s,
+)
+FAST = replace(
+    KEPT,
+    name="every write synced on the fast drive that leads, every second on the others, the copies on three machines",
+    sync="1s",
+    sync_on={"worker-001": "always"},
+    lead=3,
+)
+SCENES = {
+    "night": NIGHT,
+    "kept": KEPT,
+    "second": replace(KEPT, name="synced every second, the copies on three machines", sync="1s"),
+    "second-drives": replace(
+        KEPT, name="synced every second, the copies on three machines", sync="1s", sync_takes_s=DRIVES
+    ),
+    "fast": FAST,
+    "fast-drives": replace(FAST, sync_takes_s=DRIVES),
+    "night-drives": replace(NIGHT, sync_takes_s=DRIVES),
+    "kept-drives": replace(KEPT, sync_takes_s=DRIVES),
+}
 
 
 def stream(bucket: str) -> str:
@@ -74,6 +104,7 @@ class Server:
 
     def __init__(self, folder: Path, name: str, machine: str, binary: str) -> None:
         self.folder, self.name, self.machine, self.binary = folder, name, machine, binary
+        self.sync_takes_s = 0.0
         self.client, self.route, self.monitor = free_port(), free_port(), free_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.process: subprocess.Popen[bytes] | None = None
@@ -98,7 +129,7 @@ class Server:
                 [*watch, self.binary, "-c", str(self.folder / "server.conf")],
                 stdout=out,
                 stderr=subprocess.STDOUT,
-                env={**os.environ, "GOMEMLIMIT": MEMORY_GOAL},
+                env={**os.environ, "GOMEMLIMIT": MEMORY_GOAL, disk.SYNC_TAKES: str(self.sync_takes_s)},
             )
         wait_listening(self.client, self.process, 30, self.log)
 
@@ -152,8 +183,10 @@ class Cluster:
         ]
         routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
         for one in self.servers:
+            one.sync_takes_s = scene.sync_takes_s.get(one.machine, 0.0)
             one.folder.mkdir(parents=True)
-            (one.folder / "server.conf").write_text(json.dumps(one.settings(routes, scene.sync)))
+            sync = scene.sync_on.get(one.machine, scene.sync)
+            (one.folder / "server.conf").write_text(json.dumps(one.settings(routes, sync)))
 
     @property
     def urls(self) -> list[str]:
@@ -241,6 +274,18 @@ async def provision(client: Client, scene: Scene) -> None:
             await asyncio.sleep(0.3)
         await led(client, stream(bucket), 30, whole=True)
         await ask(client, f"STREAM.UPDATE.{stream(bucket)}", config)
+        if scene.lead is not None:
+            await hand(client, stream(bucket), SERVERS[scene.lead])
+
+
+async def hand(client: Client, name: str, server: str) -> None:
+    """Give the lead of the stream to the server, asking again until it holds it."""
+    stop = time.monotonic() + 30
+    while await led(client, name, 5, whole=True) != server:
+        if time.monotonic() > stop:
+            raise RuntimeError(f"{server} does not lead {name}")
+        await ask(client, f"STREAM.LEADER.STEPDOWN.{name}", {"placement": {"preferred": server}})
+        await asyncio.sleep(0.5)
 
 
 async def led(client: Client, name: str, within_s: float, whole: bool = False) -> str:
@@ -320,6 +365,73 @@ async def came_back(client: Client, cluster: Cluster, written: dict[str, Written
     return found
 
 
+async def paced(js: JetStreamContext, rate: float, seconds: float) -> dict[str, Any]:
+    """Offer `rate` writes a second to the record stream for the time, each on its own, and say how long the
+    acknowledgements took."""
+    took, refused, began = list[float](), 0, time.monotonic()
+
+    async def one(number: int) -> None:
+        nonlocal refused
+        sent = time.monotonic()
+        try:
+            await js.publish(f"$KV.{BUCKET}.paced.{number % KEYS}", b"paced".ljust(FILL, b"."), timeout=30)
+        except (NatsError, OSError):
+            refused += 1
+        else:
+            took.append(time.monotonic() - sent)
+
+    offered = [
+        asyncio.create_task(one(number))
+        for number in range(int(rate * seconds))
+        if not await pause(began, number, rate)
+    ]
+    await asyncio.gather(*offered)
+    took.sort()
+    at = (
+        {f"p{part}": round(took[min(len(took) - 1, len(took) * part // 100)] * 1000, 1) for part in (50, 95, 99)}
+        if took
+        else {}
+    )
+    return {
+        "offered_a_second": rate,
+        "acknowledged_a_second": round(len(took) / (time.monotonic() - began), 1),
+        "refused": refused,
+        "ms": at | ({"most": round(took[-1] * 1000, 1)} if took else {}),
+    }
+
+
+async def pause(began: float, number: int, rate: float) -> bool:
+    """Sleep until write `number` is due; never true, so a comprehension can wait in its condition."""
+    await asyncio.sleep(max(0.0, began + number / rate - time.monotonic()))
+    return False
+
+
+async def cost(
+    folder: Path, scene: Scene, rates: tuple[float, ...], seconds: float, binary: str | None = None
+) -> dict[str, Any]:
+    """What a write costs on the scene's servers at each offered rate; no cut is played."""
+    found = shutil.which("nats-server") if binary is None else binary
+    if found is None:
+        raise RuntimeError("nats-server is not on PATH")
+    cluster = Cluster(folder, scene, found)
+    cluster.start()
+    try:
+        client = await connect(cluster.urls)
+        await provision(client, scene)
+        js = client.jetstream()
+        report = {
+            "scene": scene.name,
+            "sync": scene.sync or "the server's default",
+            "a_sync_takes_s": dict(scene.sync_takes_s),
+        }
+        report["rates"] = [await paced(js, rate, seconds) for rate in rates]
+        await client.close()
+    finally:
+        cluster.end()
+    (folder / "cost.json").write_text(json.dumps(report, indent=2))
+    return report
+
+
 async def play(folder: Path, scene: Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
     """One power cut on one scene; the report says for every record stream whether it came back."""
     found = shutil.which("nats-server") if binary is None else binary
@@ -385,7 +497,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--folder", type=Path, required=True)
     parser.add_argument("--scene", choices=sorted(SCENES), default="night")
     parser.add_argument("--within", type=float, default=60.0, help="seconds a record stream may take to lead again")
+    parser.add_argument("--cost", type=float, nargs="+", help="measure what a write costs at these writes a second")
     asked = parser.parse_args(argv)
+    if asked.cost:
+        print(
+            json.dumps(
+                asyncio.run(cost(asked.folder / asked.scene, SCENES[asked.scene], tuple(asked.cost), 15.0)), indent=2
+            )
+        )
+        return 0
     report = asyncio.run(play(asked.folder / asked.scene, SCENES[asked.scene], asked.within))
     print(told(report), flush=True)
     return 0 if report["back"] else 1
