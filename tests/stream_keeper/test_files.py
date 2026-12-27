@@ -66,6 +66,22 @@ def test_a_copy_that_was_cut_off_or_whose_files_changed_while_they_were_read_is_
         files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "changed")
 
 
+def test_a_file_of_a_copy_that_would_land_outside_its_folder_is_refused_and_not_written(tmp_path: Path) -> None:
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as out:
+        outside = tarfile.TarInfo("../outside.blk")
+        outside.size = 4
+        out.addfile(outside, io.BytesIO(b"lost"))
+        out.addfile(tarfile.TarInfo(files.WHOLE))
+    packed.seek(0)
+    (tmp_path / "copy").mkdir()
+
+    with tarfile.open(fileobj=packed, mode="r|") as held, pytest.raises(tarfile.OutsideDestinationError):
+        files.unpack(held, tmp_path / "copy")
+
+    assert [path.name for path in tmp_path.iterdir()] == ["copy"]
+
+
 def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_size(tmp_path: Path) -> None:
     (tmp_path / "stream" / "msgs").mkdir(parents=True)
     (tmp_path / "stream" / "msgs" / "1.blk").write_bytes(b"12345")
