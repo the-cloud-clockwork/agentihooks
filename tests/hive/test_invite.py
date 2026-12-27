@@ -344,6 +344,18 @@ def test_explicit_addresses_win_over_the_lan_settings_and_need_none() -> None:
 
 @pytest.mark.feature("hive-invite-lan-endpoints")
 @pytest.mark.parametrize(
+    ("url", "swarm_url", "expected"), [(URL, None, (URL, LAN_LEDGER)), (None, SWARM, (LAN_URL, SWARM))]
+)
+def test_one_explicit_address_leaves_the_other_to_its_lan_setting(
+    url: str | None, swarm_url: str | None, expected: tuple[str, str]
+) -> None:
+    request = invite.on_lan(invite.Request("hive-ab23", RECORD, like=LIKE, url=url, swarm_url=swarm_url), LAN_SETTINGS)
+
+    assert (request.url, request.swarm_url) == expected
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+@pytest.mark.parametrize(
     ("missing", "flag"), [("AGENTIHOOKS_HIVE_LAN_URL", "--url"), ("AGENTIHOOKS_HIVE_LAN_LEDGER_URL", "--swarm-url")]
 )
 def test_a_lan_invite_without_a_lan_endpoint_is_refused_and_names_the_setting(missing: str, flag: str) -> None:
