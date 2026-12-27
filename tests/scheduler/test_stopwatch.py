@@ -13,11 +13,10 @@ def test_stopwatch_elapsed_and_limit_survive_restart():
 
     redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
-    watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100)
-    watch.limit_reached.connect(InboxSlot("session-proof"))
-    watch.start(now=100)
+    slot = InboxSlot("session-proof")
+    watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100, slot=slot)
     assert watch.elapsed(now=104) == 4
-    assert watch.limit_reached.name == "limit_reached"
+    assert watch.record["signal"] == "limit_reached"
     assert scheduler.run_due(now=109) == 0
     restarted = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
     assert restarted.get(watch.id).elapsed(now=109) == 9
@@ -35,9 +34,8 @@ def test_stopped_stopwatch_records_elapsed_without_firing():
 
     redis = StoreDouble()
     scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
-    watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100)
-    watch.limit_reached.connect(InboxSlot("session-proof"))
-    watch.start(now=100)
+    slot = InboxSlot("session-proof")
+    watch = scheduler.stopwatch(owner="operator", limit=10, payload="limit crossed", now=100, slot=slot)
     watch.stop(now=103)
     assert watch.elapsed(now=120) == 3
     assert watch.state == "stopped"

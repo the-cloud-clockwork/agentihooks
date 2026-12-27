@@ -50,10 +50,11 @@ def test_default_clock_and_machine_namespace(monkeypatch: pytest.MonkeyPatch) ->
 
 def test_named_signals_only_call_their_own_connected_slots(scheduler):
     from scripts.inbox.store import InboxStore
+    from scripts.scheduler.core import Signal
     from scripts.scheduler.slots import InboxSlot
 
     timer = scheduler.timer(owner="operator", payload="timeout", delay=1, now=100)
-    timer.limit_reached.connect(InboxSlot("wrong-signal"))
+    Signal(scheduler, timer.id, "limit_reached").connect(InboxSlot("wrong-signal"))
     timer.timeout.connect(InboxSlot("right-signal"))
     timer.start(now=100)
     assert scheduler.run_due(now=101) == 1
@@ -274,9 +275,7 @@ def test_zero_limit_stopwatch_fires_once(scheduler):
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.slots import InboxSlot
 
-    watch = scheduler.stopwatch(owner="operator", payload="zero", limit=0, now=100)
-    watch.limit_reached.connect(InboxSlot("proof-session"))
-    watch.start(now=100)
+    watch = scheduler.stopwatch(owner="operator", payload="zero", limit=0, now=100, slot=InboxSlot("proof-session"))
     assert scheduler.run_due(now=100) == 1
     assert scheduler.run_due(now=100) == 0
     assert watch.elapsed(now=100) == 0

@@ -68,14 +68,11 @@ def test_cancel_or_stop_discards_a_claimed_but_undelivered_signal(monkeypatch, s
     from scripts.inbox.store import InboxStore
     from scripts.scheduler.slots import InboxSlot
 
+    slot = InboxSlot("proof-session")
     if kind == "timer":
-        entry = scheduler.timer(owner="operator", payload="cancelled", delay=1, now=100)
-        entry.timeout.connect(InboxSlot("proof-session"))
-        entry.start(now=100)
+        entry = scheduler.timer(owner="operator", payload="cancelled", delay=1, now=100, slot=slot)
     else:
-        entry = scheduler.stopwatch(owner="operator", payload="cancelled", limit=1, now=100)
-        entry.limit_reached.connect(InboxSlot("proof-session"))
-        entry.start(now=100)
+        entry = scheduler.stopwatch(owner="operator", payload="cancelled", limit=1, now=100, slot=slot)
 
     def crash(*args):
         raise RuntimeError("crash before transport")
