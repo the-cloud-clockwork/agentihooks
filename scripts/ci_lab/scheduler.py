@@ -26,6 +26,7 @@ import tempfile
 import time
 from collections import Counter, defaultdict
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from dataclasses import asdict, dataclass, field, replace
 from functools import partial
@@ -242,6 +243,7 @@ UNANSWERED_FETCHES = 10
 UNMERGED_TRIES = 4
 CUT_SHORT_STARTS = 5
 POST_HOLD_MS = 60_000
+OLD_GRADE_CLOSES = 4
 INTERVAL_S = 2.0
 LEASE_TTL_MS = 120_000
 LEASE_POLL_MS = 500
@@ -1983,6 +1985,8 @@ class Scheduler:
             return [f"left {check} {status} on {state.head} to the relay" for check, status, _ in moved]
         if now_ms < max(state.hold, self.held[state.repo]):
             return []
+        if state.superseded:
+            return self._post_old(state, now_ms, moved)
         poster = self.ports.checks(_slug(state.repo))
         actions: list[str] = []
         for check, status, conclusion in moved:
@@ -2003,6 +2007,33 @@ class Scheduler:
                 break
             state.posted[check] = [status, conclusion]
             actions.append(f"posted {check} {status} on {state.head}")
+        return actions
+
+    def _post_old(self, state: State, now_ms: int, moved: list[tuple[str, str, str | None]]) -> list[str]:
+        started = time.monotonic()
+        poster = self.ports.checks(_slug(state.repo))
+        actions: list[str] = []
+        with ThreadPoolExecutor(max_workers=OLD_GRADE_CLOSES) as pool:
+            posts = []
+            for check, status, conclusion in moved:
+                shadow = check not in state.authoritative
+                gate = GATE_REQUIRED if check == REQUIRED and state.posts_gate else check
+                if check in state.runs:
+                    poster.seed(state.head, gate, state.run, state.runs[check], str(state.posted[check][0]), shadow)
+                else:
+                    poster.forget(state.head, gate, state.run, shadow)
+                output = self._output(state, check, status)
+                posts.append(pool.submit(poster.post, state.head, gate, status, conclusion, output, shadow))
+            for (check, status, conclusion), posted in zip(moved, posts, strict=True):
+                try:
+                    state.runs[check] = posted.result()
+                except (GitAuthRefused, PostRefused, OSError) as error:
+                    move, until = (check, status, conclusion), now_ms + POST_HOLD_MS
+                    actions += refused_posts.take(state, move, error, self.held, until)
+                    continue
+                state.posted[check] = [status, conclusion]
+                actions.append(f"posted {check} {status} on {state.head}")
+        actions.append(f"attempted {len(moved)} check closes of {state.run} in {time.monotonic() - started:.3f} s")
         return actions
 
     def _output(self, state: State, check: str, status: str) -> Output:
