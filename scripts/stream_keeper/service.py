@@ -63,8 +63,10 @@ class Settings:
     """`stores` names for every server the folder that holds its `jetstream`, or the url of the file server beside it,
     which then wants the token of `token_file`; `lead_on` the server that should lead the streams `streams` names,
     none when empty. What the keeper keeps is every stream with more than one copy, whatever `streams` names. A
-    keeper with `look_only` writes down what it would repair and changes nothing. `alert_url` is the topic address
-    that takes the line of its start and its alert lines, none when empty."""
+    keeper with `look_only` writes down what it would repair and changes nothing. A keeper with `mends_history`
+    writes back every record a stream with a history lacks, not only the newest of each subject; without it such a
+    stream is refused. `alert_url` is the topic address that takes the line of its start and its alert lines, none
+    when empty."""
 
     url: str
     monitors: Mapping[str, str]
@@ -79,6 +81,7 @@ class Settings:
     lead_on: str = ""
     token_file: str = ""
     look_only: bool = False
+    mends_history: bool = False
     machine: str = ""
     alert_url: str = ""
     befores: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -114,6 +117,7 @@ class Outcome:
     kept: bool = False
     copies: dict[str, dict[str, int]] = field(default_factory=dict)
     floor: int = 0
+    above_floor: int = 0
     written: int = 0
     raced: int = 0
     filled: int = 0
@@ -391,6 +395,7 @@ class Keeper:
                             "first": helds[server].first,
                             "last": helds[server].last,
                             "subjects": len(helds[server].subjects),
+                            "messages": helds[server].messages,
                         }
                     wanted = mend.newest(helds)
                     top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
@@ -408,10 +413,23 @@ class Keeper:
                         held_at = await self.hold(client)
                         void = 0 if led.kept else held_at
                     outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-                    done = await self.written_back(
-                        client, readers, stream.name, wanted, mend.Floor(outcome.floor, void)
-                    )
-                    outcome.written, outcome.raced = len(done.written), len(done.raced)
+                    floor = mend.Floor(outcome.floor, void)
+                    if stream.history:
+                        newest = min(helds, key=lambda one: (-helds[one].last, one))
+                        start = helds[newest].first if not led.kept else outcome.floor + 1
+                        above = await mend.tail(readers[newest], stream.name, start)
+                        live = await alone.held(client, stream.name)
+                        raced = {subject for subject, seq in live.subjects.items() if floor.newer(seq)}
+                        done_h = await self.written_back_history(client, stream.name, above, live.subjects, raced)
+                        outcome.above_floor, outcome.written, outcome.raced = (
+                            len(above),
+                            len(done_h.written),
+                            len(raced),
+                        )
+                        outcome.notes = [f"newest copy {newest}"]
+                    else:
+                        done = await self.written_back(client, readers, stream.name, wanted, floor)
+                        outcome.written, outcome.raced = len(done.written), len(done.raced)
                     if stream.name == settings.gate_stream and settings.gate_subject in wanted:
                         sequence, server = wanted[settings.gate_subject]
                         gate = await mend.at(readers[server], stream.name, sequence)
@@ -458,6 +476,22 @@ class Keeper:
             return done
         raise CannotFinish("the records were not written back")
 
+    async def written_back_history(
+        self,
+        client: Client,
+        name: str,
+        records: list[tuple[mend.Record, int]],
+        held: Mapping[str, int],
+        raced: set[str],
+    ) -> mend.HistoryMended:
+        """Write back every record a stream with a history lacks above its floor, in order, and read every one of
+        them back; a record that does not read the same, or is missing without a lifetime, stops the repair."""
+        done = await mend.write_history(client, name, records, held, raced, MEND_TRIES, MEND_PAUSE_S)
+        lost = await mend.missing_history(client, name, done)
+        if lost:
+            raise CannotFinish(f"{len(lost)} records written back do not read back the same, the first {lost[:5]}")
+        return done
+
     def prune(self, name: str) -> None:
         """Keep the secured copies of the last runs of a stream; older ones go once a later repair ended well."""
         runs = sorted(one for one in (self.settings.rescue / name).iterdir() if one.is_dir())
@@ -491,11 +525,13 @@ class Keeper:
 
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
-        it stops the stream. A stream that keeps a history is refused: the steps would drop its older records."""
+        it stops the stream. A stream that keeps a history is refused unless the settings ask to mend it: the steps
+        would otherwise drop its older records."""
         if stream.history:
-            if self.told_once(stream.name, "refused"):
-                self.note(stream.name, "refused", {"why": HISTORY, "alert": True})
-            return None
+            if not self.settings.mends_history:
+                if self.told_once(stream.name, "refused"):
+                    self.note(stream.name, "refused", {"why": HISTORY, "alert": True})
+                return None
         self.changed = False
         try:
             outcome = await self.repair(client, stream)
@@ -562,16 +598,17 @@ class Keeper:
         down, due = self.due(view, now)
         if settings.look_only:
             for stream in due:
-                step = "would refuse" if stream.history else "would repair"
+                refuses = stream.history and not settings.mends_history
+                step = "would refuse" if refuses else "would repair"
                 if self.told_once(stream.name, step):
                     seen: dict[str, Any] = {"copies": [asdict(one) for one in stream.copies], "alert": True}
-                    self.note(stream.name, step, seen | ({"why": HISTORY} if stream.history else {}))
+                    self.note(stream.name, step, seen | ({"why": HISTORY} if refuses else {}))
             return []
         if down:
             self.settled_at.clear()
         outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
         stopped = self.halted()
-        mine = [one for one in down if not one.history]
+        mine = [one for one in down if settings.mends_history or not one.history]
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(mine) and not stopped:
             if await self.open(client):
                 self.note(settings.gate_stream, "opened")

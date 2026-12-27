@@ -16,7 +16,7 @@
 {{- if and $served (not $keeper.tokenSecret.name) }}
 {{- fail "streamKeeper.tokenSecret.name is required: the file server beside a message server answers only to its token" }}
 {{- end }}
-{{- $settings := dict "monitors" $monitors "stores" $stores "streams" $keeper.streams "rescue" "/rescue" "binary" "/server/nats-server" "token_file" "/var/run/keeper/token" "leaderless_s" $keeper.leaderlessSeconds "lead_on" $keeper.leadOn "look_only" (not $keeper.acts) "alert_url" $keeper.alertUrl | toJson }}
+{{- $settings := dict "monitors" $monitors "stores" $stores "streams" $keeper.streams "rescue" "/rescue" "binary" "/server/nats-server" "token_file" "/var/run/keeper/token" "leaderless_s" $keeper.leaderlessSeconds "lead_on" $keeper.leadOn "look_only" (not $keeper.acts) "mends_history" $keeper.mendsHistory "alert_url" $keeper.alertUrl | toJson }}
 {{- $name := printf "%s-stream-keeper" (include "swarm.fullname" .) }}
 apiVersion: v1
 kind: ConfigMap

@@ -561,6 +561,7 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
         "leaderless_s": KEEPER_WAITS_S,
         "tick_s": KEEPER_LOOKS_S,
         "lead_on": SERVERS[cluster.scene.lead] if cluster.scene.lead is not None else "",
+        "mends_history": True,
     }
     (folder / "keeper.json").write_text(json.dumps(settings))
     with (folder / "keeper.log").open("w") as out:
