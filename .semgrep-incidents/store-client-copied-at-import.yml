@@ -3,10 +3,11 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A module that imports redis_client from scripts.swarm.store at its top keeps whatever stood under that name at
-      its first import. Tests stand in the store by replacing that name, so the fresh proof of the operator setup
-      check left its stand in store in the terminal's publications module, and a later test of the same worker read
-      nothing from the private store it had switched on. Import redis_client inside the function that calls it.
+      A module that imports redis_client from scripts.swarm.store at its top, or keeps it there under a name of its
+      own, holds whatever stood under that name at its first import. Tests stand in the store by replacing that name,
+      so the fresh proof of the operator setup check left its stand in store in the terminal's publications module,
+      and a later test of the same worker read nothing from the private store it had switched on. Import redis_client
+      inside the function that calls it.
     paths:
       include:
         - /scripts/
@@ -16,6 +17,10 @@ rules:
       - pattern-either:
           - pattern: from scripts.swarm.store import redis_client
           - pattern: from scripts.swarm.store import redis_client as $ALIAS
+          - pattern: from .store import redis_client
+          - pattern: from ..store import redis_client
+          - pattern: $NAME = scripts.swarm.store.redis_client
+          - pattern: "$NAME: $TYPE = scripts.swarm.store.redis_client"
       - pattern-not-inside: |
           def $FUNC(...):
               ...

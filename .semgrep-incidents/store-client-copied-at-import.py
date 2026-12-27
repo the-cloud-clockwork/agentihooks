@@ -22,6 +22,21 @@ from scripts.swarm.store import RedisStore, store_errors
 # ok: store-client-copied-at-import
 from scripts.swarm import store
 
+# ruleid: store-client-copied-at-import
+from .store import redis_client
+
+# ruleid: store-client-copied-at-import
+from ..store import redis_client
+
+# ruleid: store-client-copied-at-import
+CLIENT = store.redis_client
+
+# ruleid: store-client-copied-at-import
+OPENED: Any = store.redis_client
+
+# ok: store-client-copied-at-import
+ERRORS = store.store_errors
+
 
 def connect(environ: dict[str, str]) -> Any:
     # ok: store-client-copied-at-import

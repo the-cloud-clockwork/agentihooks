@@ -1,5 +1,3 @@
-"""A module reaches the store client the store names when it is called, whatever stood there at its first import."""
-
 import importlib.util
 from typing import Any
 
@@ -13,7 +11,6 @@ pytestmark = pytest.mark.unit
 
 
 def first_imported_while(monkeypatch: pytest.MonkeyPatch, name: str, stood: Any) -> Any:
-    """A private copy of the module, run as its first import runs while a test stands in the store client."""
     monkeypatch.setattr(swarm_store, "redis_client", lambda environ=None: stood)
     spec = importlib.util.find_spec(name)
     assert spec is not None and spec.loader is not None
@@ -24,7 +21,6 @@ def first_imported_while(monkeypatch: pytest.MonkeyPatch, name: str, stood: Any)
 
 @pytest.fixture
 def stores() -> tuple[Any, Any]:
-    """The store that stood in at the first import, and the one the store names now."""
     return StoreDouble(), StoreDouble()
 
 
