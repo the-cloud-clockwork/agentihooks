@@ -18,6 +18,8 @@
     "tests/scheduler/test_history_reap.py::test_a_pass_removes_a_hundred_and_a_drained_store_is_listed_hourly",
     "tests/scheduler/test_history_reap.py::test_the_scheduler_of_a_swarms_document_removes_nothing",
     "tests/scheduler/test_history_reap.py::test_a_pass_with_due_work_removes_history_too",
-    "tests/scheduler/test_history_reap.py::test_a_document_that_does_not_read_ends_no_pass_and_keeps_the_history"
+    "tests/scheduler/test_history_reap.py::test_a_document_that_does_not_read_ends_no_pass_and_keeps_the_history",
+    "tests/scheduler/test_dead_history_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/scheduler/test_dead_history_check.py::test_the_check_fails_once_a_pass_keeps_or_removes_too_much"
   ]
 }
