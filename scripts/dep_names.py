@@ -31,17 +31,20 @@ from scripts import dep_ahead, dep_manifest
 
 TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
-BLANKS = {code: " " for code in range(128) if not WORD.fullmatch(chr(code))}
+BLANKS = {code: " " for code in range(128) if not (chr(code).isalnum() or chr(code) == "_")}
 IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import\s+([^\n;]*))")
 COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
 LOADED = re.compile(r"\b(?:import_module|__import__|run_module)\(\s*[\"'](\w[\w.]*)[\"']\s*[,)]")
 WRITTEN = re.compile(rf"\bfrom\s+importlib\s+import\s+import_module\b|{LOADED.pattern}")
 BEHIND_DOT = re.compile(r"\.(\w+)")
 SPELLED = re.compile(r"[\w./]+")
-DERIVED = re.compile(r"\bclass \w+\(([^)]*)\)")
+DERIVED = re.compile(r"class(?<!\wclass) \w+\(([^)]*)\)")
 REPLACED = re.compile(r"sys\.modules\[__name__\](?:\.__class__)?\s*=(?!=)")
-PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
-DEFINED = re.compile(r"\b(?:def|class)\s+(\w+)")
+DEFINED = tuple(re.compile(rf"{word}(?<!\w{word})\s+(\w+)") for word in ("def", "class"))
+LOADERS = ("import_module", "__import__", "run_path", "run_module", "spec_from_file_location", "pytest_plugins")
+WALKERS = ("dir(", "vars(", "getmembers", "create_autospec", "spec=", "spec_set=", "__dict__")
+BUILDERS = ("getattr", "hasattr", "attrgetter", "methodcaller")
+MANY = 64
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
 BY_TEXT = frozenset({"setattr", "getattr", "hasattr", "delattr", "object"})
 BY_KEYWORD = frozenset({"multiple", "configure_mock"})
@@ -556,7 +559,7 @@ def read_each(texts: list[str]) -> list[Module | None]:
 def body(found: Function, imported: dict[str, str]) -> Body:
     """Read a function from its text, which is done only once a word of it is looked for."""
     trees = [ast.parse(f"if True:\n{text}" if text[:1].isspace() else text) for text in found.texts]
-    return scan((node for tree in trees for node in ast.walk(tree)), imported)
+    return scan((node for tree in trees for node in _walked(tree)), imported)
 
 
 def changed_statements(old: str | None, new: str | None) -> list[Statement]:
@@ -719,6 +722,32 @@ def _above(name: str) -> frozenset[str]:
     return frozenset(".".join(parts[:end]) for end in range(1, len(parts) + 1))
 
 
+def _says(text: str, parts: tuple[str, ...]) -> bool:
+    """Whether a text holds one of the parts a pattern needs, which is told many times faster than the pattern."""
+    return any(part in text for part in parts)
+
+
+def _spells(text: str, folder: str, name: str) -> bool:
+    """Whether a text says a folder and a name in it as whole words, with a dot or a slash between."""
+    for part in (f"{folder}.{name}", f"{folder}/{name}") if folder else ():
+        start = text.find(part)
+        while start >= 0:
+            beside = text[max(start - 1, 0) : start], text[start + len(part) : start + len(part) + 1]
+            if not any(letter.isalnum() or letter == "_" for letter in beside):
+                return True
+            start = text.find(part, start + 1)
+    return False
+
+
+def _walked(tree: ast.AST) -> list[ast.AST]:
+    """Return the nodes of a tree but its contexts and operators, every parent before its children."""
+    found = [tree]
+    for part in found:
+        if not isinstance(part, LEAVES):
+            found += [child for child in ast.iter_child_nodes(part) if not isinstance(child, MARKS)]
+    return found
+
+
 class Names:
     """The changed names each file of a tree can see, and the functions and test files that use one."""
 
@@ -738,14 +767,17 @@ class Names:
         self.spotted: dict[str, defaultdict[str, set[str]]] = {}
         self.landed: dict[tuple[str, Flow], list[tuple[str, str]]] = {}
         self.seen: dict[str, set[str]] = {}
-        self.paired: dict[str, set[tuple[str, str]]] = {}
-        self.computing = {path for path, text in tree.items() if COMPUTED.search(WRITTEN.sub("", text))}
+        loaders = {path: text for path, text in tree.items() if _says(text, LOADERS)}
+        self.computing = {path for path, text in loaders.items() if COMPUTED.search(WRITTEN.sub("", text))}
+        self.loads = {path: LOADED.findall(text) for path, text in loaders.items()}
         self.bodies: dict[tuple[str, str], Body] = {}
         self.modules: dict[str, Module] = {}
         self.taken: dict[str, tuple[str, ...]] = {}
         self.imported: dict[str, tuple[set[str], set[str], set[str]]] = {}
         self.handing: dict[str, tuple[defaultdict[str, list[Flow]], defaultdict[str, list[Flow]]]] = {}
-        self.pool = dep_ahead.Pool(read_each)
+        self.reading = dep_ahead.Ahead(read_each)
+        self.alone = 0
+        self.began = False
         self.tests: set[str] = set()
         self.methods: set[str] = set()
         self.derived = [words(bases) for text in tree.values() for bases in DERIVED.findall(text) if "," in bases]
@@ -753,7 +785,7 @@ class Names:
             self.homes[_called(path)].add(path)
             for word in words(text):
                 self.named[word].add(path)
-            for name in DEFINED.findall(text):
+            for name in (name for kind in DEFINED for name in kind.findall(text)):
                 self.defined[name].add(path)
 
     def follow(self, path: str, names: set[str] | frozenset[str]) -> None:
@@ -868,8 +900,7 @@ class Names:
         """Whether a file names another one's module itself: by an import, by its path or by a computed import."""
         if (known := self.direct.get((path, origin))) is None:
             called, dotted = _called(origin), _dotted(origin)
-            if path not in self.paired:
-                self.paired[path] = set(PAIR.findall(self.tree[path]))
+            if path not in self.imported:
                 targets = set(self.targets(path))
                 inside = {name for name in targets if name.split(".", 1)[0] in TREES}
                 outside = {name.split(".", 1)[0] for name in targets - inside}
@@ -879,7 +910,7 @@ class Names:
                 called in outside
                 or dotted in above
                 or not whole.isdisjoint(_above(dotted))
-                or (_folder(origin), called) in self.paired[path]
+                or _spells(self.tree[path], _folder(origin), called)
                 or self.computes(path, origin)
             )
         return known
@@ -895,7 +926,7 @@ class Names:
         """Whether a call in a file can load another one's module: one by a written name loads that module alone."""
         if path not in self.named[_called(origin)]:
             return False
-        return path in self.computing or any(self.same(name, origin) for name in LOADED.findall(self.tree[path]))
+        return path in self.computing or any(self.same(name, origin) for name in self.loads.get(path, ()))
 
     def naming(self, name: str) -> set[str]:
         return self.named[name.removeprefix(".")]
@@ -1168,7 +1199,11 @@ class Names:
     def reached(self, methods: set[str]) -> None:
         """Follow the code that names one of the methods, puts its name together or walks the members of an object."""
         named = set[str]().union(*(self.named[method] for method in methods))
-        looking = {path for path, text in self.tree.items() if WALKS.search(text) or BUILT.search(text)}
+        looking = {
+            path
+            for path, text in self.tree.items()
+            if _says(text, WALKERS) and WALKS.search(text) or _says(text, BUILDERS) and BUILT.search(text)
+        }
         near = [path for path in self.tree if path in named or path in looking]
         self.ahead(near)
         for path in near:
@@ -1217,14 +1252,23 @@ class Names:
 
     def module(self, path: str) -> Module:
         if (known := self.modules.get(path)) is None:
-            known = self.modules[path] = read(self.tree[path])
+            done = self.reading.take(path)
+            self.modules.update({name: found for name, found in done.items() if found is not None})
+            if (known := self.modules.get(path)) is None:
+                known = self.modules[path] = read(self.tree[path])
+                self.alone += 1
+                self.ahead(())
         return known
 
     def ahead(self, paths: Iterable[str]) -> None:
-        """Read the files a step is about to ask for on every processor. One that does not parse is left to its use."""
-        fresh = [path for path in paths if path in self.tree and path not in self.modules]
-        found = self.pool.read([self.tree[path] for path in fresh])
-        self.modules.update({path: module for path, module in zip(fresh, found) if module is not None})
+        """Begin to read the whole tree in the background, the paths first, once a step is about to ask for MANY files
+        or that many were read here: a change that needs so many goes on to need most of them."""
+        first = [] if self.began else [path for path in paths if path in self.tree and path not in self.modules]
+        if self.began or max(len(first), self.alone) < MANY:
+            return
+        self.began = True
+        rest = self.tree.keys() - self.modules.keys()
+        self.reading.start({path: self.tree[path] for path in (*first, *sorted(rest.difference(first)))})
 
 
 def readers(
@@ -1243,7 +1287,7 @@ def readers(
     except SyntaxError:
         return set(tests)
     finally:
-        names.pool.close()
+        names.reading.close()
     used = {index for index, unit in enumerate(units) if unit in names.units}
     folders = tuple(path.removesuffix("conftest.py") for path in names.tests if path.endswith("/conftest.py"))
     return {
