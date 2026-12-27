@@ -131,6 +131,23 @@ def take(
     replace_live: bool = False,
     admit: Callable[[str], Any] = lambda name: None,
 ) -> tuple[AgentRecord, dict[str, Any] | None]:
+    from scripts.swarm import master_lock
+
+    with master_lock.held(store, slug, "take master") as refused:
+        if refused:
+            raise SwarmError(refused)
+        return _take(store, slug, name, runtime, now_ms, replace_live, admit)
+
+
+def _take(
+    store: RedisStore,
+    slug: str,
+    name: str,
+    runtime: Any,
+    now_ms: int,
+    replace_live: bool = False,
+    admit: Callable[[str], Any] = lambda name: None,
+) -> tuple[AgentRecord, dict[str, Any] | None]:
     from scripts.swarm.commands import hive_id
 
     if refused := stand_in.refusal(store, slug, now_ms, hive_id()):

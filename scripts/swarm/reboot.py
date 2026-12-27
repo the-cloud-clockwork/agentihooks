@@ -135,6 +135,20 @@ def start_server():
 def boot_pass(
     slug: str, store: RedisStore, ledger: Any, runtime: Any, now_ms: int, current: str | None = None
 ) -> list[str]:
+    from scripts.swarm import master_lock
+
+    current = boot_id() if current is None else current
+    if store.redis.get(store.key(slug, "boot", commands.hive_id())) == current:
+        return []
+    with master_lock.held(store, slug, "reboot resume") as refused:
+        if refused:
+            return [refused]
+        return _boot_pass(slug, store, ledger, runtime, now_ms, current)
+
+
+def _boot_pass(
+    slug: str, store: RedisStore, ledger: Any, runtime: Any, now_ms: int, current: str | None = None
+) -> list[str]:
     """On the first tick of a new boot, reopen each recorded local agent that lost its process.
 
     The boot counts as handled once the herdr server answered, so a failed start retries on the next tick."""
