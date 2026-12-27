@@ -886,3 +886,19 @@ def test_the_command_requires_an_output_folder(
         drill.main()
     assert refused.value.code == 2
     assert stages == []
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_command_starts_with_the_standard_library_alone(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[2]
+    result = subprocess.run(
+        [drill.sys.executable, "-S", "-m", "scripts.packaging.failover_drill", "--help"],
+        cwd=root.parent if root.name == "mutants" else root,
+        env={"PATH": os.environ["PATH"], "HOME": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert (result.returncode, result.stderr) == (0, "")
+    assert "--output" in result.stdout
