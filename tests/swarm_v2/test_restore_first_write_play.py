@@ -12,7 +12,7 @@ from nats.js.errors import NoStreamResponseError
 from tests.events import nats_server
 
 pytestmark = pytest.mark.unit
-ROUNDS_S = 40.0
+ROUNDS_S = 25.0
 
 
 async def _played(url: str, again: bool, most: int) -> tuple[Counter[str], list[str]]:
