@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import state
 from .bus import StateConflict, StateEntry, StateStore
-from .config import BusConfig
+from .config import BusConfig, store_config
 
 if TYPE_CHECKING:
     from scripts.scheduler.lease import Lease
@@ -52,7 +52,7 @@ def open_scheduler_state(bucket: str) -> StateStore:
     """The scheduler state store; a scoped bus with no swarm setting opens the unscoped state its supervisor reads."""
     if backend() == "bus":
         with _lock:
-            config = BusConfig.from_environ()
+            config = store_config()
             swarm = os.environ.get("AGENTIHOOKS_SWARM")
             if config.scoped and swarm:
                 return _bus(config).for_swarm(swarm).state(bucket)

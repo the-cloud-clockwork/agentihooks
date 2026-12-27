@@ -12,7 +12,7 @@ from functools import lru_cache
 from typing import TYPE_CHECKING, Any, cast
 
 from .bus import StateConflict, StateRefused, StateStore
-from .config import BusConfig
+from .config import BusConfig, store_config
 from .tls_first import opened
 
 if TYPE_CHECKING:
@@ -79,7 +79,7 @@ after_fork(forget)
 
 
 def _listed(bucket: str, env: Mapping[str, str]) -> StateStore:
-    config = BusConfig.from_environ(env)
+    config = store_config(env)
     bus = _root(replace(config, scoped=False))
     if config.backend != "nats":
         return bus.state(bucket)
@@ -93,7 +93,7 @@ def open_state(bucket: str, environ: Mapping[str, str] | None = None) -> StateSt
     if backend(env) == "bus":
         from .factory import open_bus
 
-        return opened(BusConfig.from_environ(env), open_bus).state(bucket)
+        return opened(store_config(env), open_bus).state(bucket)
     from scripts.swarm.store import redis_client
 
     from .redis_state import RedisStateStore

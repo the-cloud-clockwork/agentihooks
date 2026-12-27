@@ -163,6 +163,17 @@ def store_environ(environ: Mapping[str, str] = os.environ) -> Mapping[str, str]:
     return {**environ, **{name: value for name, _, value in (line.partition("=") for line in lines) if value}}
 
 
+def store_config(environ: Mapping[str, str] = os.environ) -> BusConfig:
+    if environ.get(BACKEND_ENV):
+        return BusConfig.from_environ(environ)
+    saved = store_environ(environ)
+    if saved.get(BACKEND_ENV) != "nats":
+        from scripts.storage.errors import NoSettings
+
+        raise NoSettings("shared store has no bus settings; configure the bus or save the root hive settings")
+    return BusConfig.from_environ(saved)
+
+
 def credentials_from(environ: Mapping[str, str]) -> str | None:
     reference = environ.get(CREDENTIALS_ENV)
     if not reference:
