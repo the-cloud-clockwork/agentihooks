@@ -168,7 +168,7 @@ def test_green_run_without_execution_of_changed_tests_stays_refused(
     "run",
     [
         {"head_branch": "feature"},
-        {"event": "workflow_dispatch"},
+        {"event": "pull_request"},
         {"conclusion": "failure"},
         {"status": "in_progress"},
         {"run_attempt": 3},
