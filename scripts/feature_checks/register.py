@@ -21,11 +21,12 @@ class Register(MutableMapping[str, Any]):
 
     def __contains__(self, name: object) -> bool:
         """Whether a file is registered under name or a check was set for it, and it was not removed."""
+        if not isinstance(name, str):
+            return False
         if name in self._changed:
             return self._changed[name] is not None
-        if not isinstance(name, str) or "_" in name or not (stem := name.replace("-", "_")).isidentifier():
-            return False
-        return Path(registered.__path__[0], f"{stem}.py").is_file()
+        stem = name.replace("-", "_")
+        return "_" not in name and stem.isidentifier() and Path(registered.__path__[0], f"{stem}.py").is_file()
 
     def __getitem__(self, name: str) -> Callable[[], bool]:
         """Return the function registered under name, or the one set for it, and raise KeyError for an unknown name."""
