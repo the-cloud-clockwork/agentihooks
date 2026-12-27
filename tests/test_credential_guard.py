@@ -5,12 +5,14 @@ The guard now runs on every target, so they run in CI instead of by hand.
 """
 
 import json
+import shlex
 from pathlib import Path
 
 import pytest
 
 from hooks.context.credential_guard import (
     ENV_NAMES_SAFE,
+    GIT_EXCLUDES,
     GREP_EXCLUDES,
     KIND_DOTENV,
     KIND_ENVIRONMENT,
@@ -19,6 +21,7 @@ from hooks.context.credential_guard import (
     MAX_KEYS,
     MAX_SUBSTITUTION_DEPTH,
     RG_EXCLUDES,
+    SHELL_RC,
     block,
     decide,
     dotenv_keys,
@@ -1539,14 +1542,11 @@ class TestRecursiveRewrite:
         v = evaluate(_bash("LC_ALL=C /usr/bin/grep -R X src"), allow_rewrite=True)
         assert v.rewrite == {"command": "LC_ALL=C /usr/bin/grep " + GREP_EXCLUDES + " -R X src"}
 
-    def test_excludes_never_name_a_denied_home_path(self):
-        # An option value is a file operand to the harness: --exclude=.bashrc
-        # matches Read(~/.bashrc) and prompts. Keep those basenames out.
-        from hooks.context.credential_guard import SHELL_RC
-
-        for rc in SHELL_RC:
-            assert rc not in GREP_EXCLUDES, rc
-            assert rc not in RG_EXCLUDES, rc
+    def test_excludes_name_every_shell_startup_and_history_file(self) -> None:
+        for rc in sorted(SHELL_RC):
+            assert f"--exclude={rc}" in shlex.split(GREP_EXCLUDES), rc
+            assert f"!{rc}" in shlex.split(RG_EXCLUDES), rc
+            assert f":(top,exclude,glob)**/{rc}" in shlex.split(GIT_EXCLUDES), rc
 
     def test_the_grant_file_the_worker_home_writes_is_a_credential(self, tmp_path):
         from hooks.context.credential_guard import KIND_CREDENTIAL, sensitive_kind
