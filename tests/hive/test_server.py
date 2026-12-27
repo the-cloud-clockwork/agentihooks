@@ -101,3 +101,16 @@ def test_a_stalled_credential_lookup_stays_a_503(admin, port, kind, monkeypatch)
     monkeypatch.setattr(admin, "hget", _raises(getattr(errors, kind)("Timeout reading from socket")))
 
     assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (503, {"error": server.STORE_STALLED})
+
+
+@pytest.mark.feature("starters-wait-for-the-record-gate")
+@pytest.mark.parametrize("kind", ["LoginRefused", "NoSettings"])
+@pytest.mark.parametrize("wrap", [False, True])
+def test_a_store_that_refuses_the_endpoint_itself_is_a_refusal_no_join_waits_on(port, kind, wrap, monkeypatch, capsys):
+    from scripts.storage import errors
+
+    error = getattr(errors, kind)("the store takes no login of this endpoint")
+    monkeypatch.setattr(auth, "refresh", _raises(_wrapped(error) if wrap else error))
+
+    assert _post(port, server.REFRESH_PATH, {"ledger_credential": "any"}) == (403, {"error": server.STORE_SHUT})
+    assert "the store takes no login of this endpoint" in capsys.readouterr().err
