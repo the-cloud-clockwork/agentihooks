@@ -135,6 +135,17 @@ def test_a_git_search_of_files_no_folder_holds_any_more_is_refused(tree: Path, c
     assert guard.evaluate(_bash("git grep -n NEEDLE HEAD -- '*.py'", tree)) == guard.ALLOW
 
 
+@pytest.mark.feature("credential-guard-folder-search")
+def test_an_untracked_credential_file_refuses_only_the_git_searches_that_read_it(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", "."], cwd=tmp_path, check=True)
+    (tmp_path / "a.py").write_text("NEEDLE in code\n")
+    subprocess.run(["git", "add", "a.py"], cwd=tmp_path, check=True)
+    (tmp_path / ".env").write_text(PLANTED + "\n")
+    assert guard.evaluate(_bash("git grep -n NEEDLE", tmp_path)) == guard.ALLOW
+    assert PLANTED not in _run("git grep -n NEEDLE", tmp_path)
+    assert guard.evaluate(_bash("git grep -n --untracked NEEDLE", tmp_path)).block
+
+
 @pytest.mark.parametrize(
     "command", ["grep -rn NEEDLE .>/dev/stdout", "grep -rn NEEDLE conf&>/dev/stdout", "rg NEEDLE .&"]
 )

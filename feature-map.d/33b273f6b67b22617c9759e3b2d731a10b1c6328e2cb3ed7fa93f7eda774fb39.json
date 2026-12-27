@@ -9,6 +9,7 @@
     "tests/test_credential_guard_folder_search.py::test_without_a_rewrite_the_search_is_refused_and_no_value_is_named",
     "tests/test_credential_guard_folder_search.py::test_the_way_the_refusal_names_passes_without_a_rewrite",
     "tests/test_credential_guard_folder_search.py::test_a_git_search_of_files_no_folder_holds_any_more_is_refused",
+    "tests/test_credential_guard_folder_search.py::test_an_untracked_credential_file_refuses_only_the_git_searches_that_read_it",
     "tests/test_credential_guard_folder_search.py::test_an_operator_glued_to_the_folder_does_not_hide_it",
     "tests/test_credential_guard_folder_search.py::test_a_build_folder_is_scanned_too",
     "tests/test_credential_guard_folder_search.py::test_a_startup_file_the_refusal_names_can_be_left_out_by_name",
