@@ -139,6 +139,7 @@ from scripts.swarm import ledger_client as ledger_client
 from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
+from scripts.swarm.after_save import block_agent
 from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.health import activity, focus_check, report
 from scripts.swarm.health import findings as health
@@ -2348,8 +2349,9 @@ def _workflow_proof(store, slug, agent, ledger, row):
     notes = workflow_task.exhausted_notes(workspace)
     if notes is None:
         return workflow_task.proof(workspace)
-    block_agent(store, slug, agent, notes, ledger)
-    print(json.dumps({"task": agent.task, "state": "blocked", "next": "stop now; the swarm closes this session"}))
+    left = block_agent(store, slug, agent, notes, ledger)
+    ended = {"task": agent.task, "state": "blocked", **left}
+    print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
     return None
 
 
@@ -2386,9 +2388,9 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
-    with prerequisite_wait.behind(store, args.slug, agent, "" if args.dev_red else args.note, ledger, row):
-        block_agent(store, args.slug, agent, args.note, ledger, red_run)
-    cause: dict[str, Any] = {"dev_red_run": red_run} if red_run is not None else {}
+    named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
+    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, named=named)
+    cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
         cause["held_patch"] = held
@@ -2415,17 +2417,6 @@ def _dev_red_run(store, slug):
     return red_run
 
 
-def block_agent(store, slug, agent, note, ledger, red_run=None):
-    dev_red.hold(store.redis, slug, agent.task, red_run)
-    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)
-    ledger.comment(slug, agent.task, note, by=agent.name)
-    prerequisite_wait.hold(store, slug, agent, note)
-    waits.settle_notices(InboxStore(store.redis), agent, "a block")
-    if red_run is not None:
-        store.refund_held_claim(slug, agent.task, agent.name, store.claim_generation(slug, agent.task))
-    _retire(store, slug, agent, "blocked its task and exited")
-
-
 def cmd_trace_plan(store, args):
     agent = _worker(store, args)
     ledger = LedgerClient()
@@ -2439,12 +2430,11 @@ def cmd_trace_plan(store, args):
         record, block = trace_plan.run(folder, state, ledger, who, mode)
     except ValueError as exc:
         raise SwarmError(str(exc)) from exc
-    if block:
-        block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger)
+    left = block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger) if block else {}
     checked = None
     if record["verdict"] != trace_plan.FAIL:
         checked = intent.plan_check(args.slug, doc, agent.task, record, intent.mode_of(config), now_ms())
-    print(json.dumps({**trace_plan.report(agent.task, record, block), "intent": checked}))
+    print(json.dumps({**trace_plan.report(agent.task, record, block), **left, "intent": checked}))
 
 
 def cmd_wait_inbox(store, args, agent):

@@ -2357,8 +2357,7 @@ def blocked_task_reopens() -> bool:
         ledger.task.return_value = {"id": "first", "title": "The parser", "state": "open"}
         ledger.update_task.return_value = {"state": "open"}
         task: dict[str, Any] = {"state": "blocked", "claimed_by": agent.name, "depends_on": ["first"]}
-        with prerequisite_wait.behind(store, "probe", agent, note, ledger, task):
-            pass
+        prerequisite_wait.hold(store, "probe", agent, note, prerequisite_wait.named("probe", note, ledger, task))
         rows: dict[str, dict[str, Any]] = {"probe": task, "first": {"state": state}}
         with patch.object(hash_pages, "fields", return_value=kept):
             return bool(prerequisite_wait.reopen_pass("probe", store, ledger, rows))

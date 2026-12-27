@@ -1278,6 +1278,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "automated-note-sent-once": automated_note.sent_once,
     "backend-master-attach": backend_master_attach.attached,
     "better-offer-first": better_offer_first.taken_first,
+    "block-survives-silent-store": close_silent_store.block_survives,
     "blocked-task-reopens": fresh_checks.blocked_task_reopens,
     "brain-command-asks-connector": brain_command.asks_connector,
     "brain-connector-counted": brain_connector_counted.counted,
