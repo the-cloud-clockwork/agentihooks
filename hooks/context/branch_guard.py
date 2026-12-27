@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import subprocess
+from collections.abc import Iterator, Sequence
 from itertools import takewhile
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
+from hooks.context.shell_commands import _GLOBAL_VALUES, _options
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -206,6 +208,8 @@ _INLINE_WHITESPACE = " \t\r"
 _WHITESPACE = re.compile(r"\s")
 _SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
+_TEXT_COMMANDS = frozenset({"agentihooks", "echo", "grep", "printf", "rg"})
+_GIT_PRINTS = frozenset({"-h", "--help", "-v", "--version", "--exec-path", "--html-path", "--man-path", "--info-path"})
 
 
 def _command_lines(command: str, *, commands: list[list[str]] | None = None) -> str:
@@ -338,6 +342,28 @@ def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     return False
 
 
+def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
+    """Git's own options and the words from the subcommand on, for each git call that carries such options.
+
+    A text that did not parse has no commands and is split at its separators."""
+    for words in commands or [part.split() for part in re.split(r"[;&|()\n]", check_text)]:
+        if _TEXT_COMMANDS.intersection(Path(word).name for word in words[:1]):
+            continue
+        for index, word in enumerate(words, 1):
+            if Path(word).name != "git":
+                continue
+            call = _options(words[index:], set(_GLOBAL_VALUES["git"]))
+            options = words[index : len(words) - len(call)]
+            if options and not _GIT_PRINTS.intersection(options):
+                yield options, call
+
+
+def _without_git_options(check_text: str, commands: list[list[str]]) -> list[str]:
+    """One line per git call that carries git's own options, without them."""
+    calls = (call for _, call in _git_calls(check_text, commands))
+    return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
+
+
 def _check_tag_config(commands: list[list[str]]) -> None:
     for words in commands:
         for index, word in enumerate(words):
@@ -366,6 +392,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     commands: list[list[str]] = []
     check_text = _command_lines(strip_non_command_content(command), commands=commands)
     _check_tag_config(commands)
+    check_texts = [check_text, *_without_git_options(check_text, commands)]
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
@@ -375,7 +402,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
         _bypass_active = False
 
     for pattern, message in _BLOCKED_PATTERNS:
-        if pattern.search(check_text):
+        if any(map(pattern.search, check_texts)):
             if _bypass_active and ("Force push" in message or "Rebasing onto" in message or "Direct merge" in message):
                 continue
             log(
@@ -393,7 +420,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     check_prepush(payload)
 
     session_id = payload.get("session_id", "")
-    if _creates_branch(check_text) and not _has_branch_signal(session_id):
+    if any(map(_creates_branch, check_texts)) and not _has_branch_signal(session_id):
         log(
             "branch_guard: branch creation blocked",
             {"command": command[:200], "session_id": session_id},
@@ -427,11 +454,21 @@ def _resolve_cwd(command: str, payload_cwd: str) -> str:
     return os.getcwd()
 
 
-def _current_branch(cwd: str) -> str:
-    """Return the current git branch name, or empty string on failure."""
+def _commit_options(command: str) -> list[list[str]]:
+    """Git's own options of each git commit in the command that carries some."""
+    from hooks.context._strip import strip_non_command_content
+
+    commands: list[list[str]] = []
+    check_text = _command_lines(strip_non_command_content(command), commands=commands)
+    return [options for options, call in _git_calls(check_text, commands) if call[:1] == ["commit"]]
+
+
+def _current_branch(cwd: str, options: Sequence[str] = ()) -> str:
+    """Return the current branch of the repository git's own options select, or empty string on failure."""
+    selected = [os.path.expanduser(os.path.expandvars(option)) for option in options]
     try:
         result = subprocess.run(
-            ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", *selected, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -452,13 +489,16 @@ def check_commit_on_main(payload: dict) -> None:
     """
     tool_input = payload.get("tool_input", {})
     command = tool_input.get("command", "")
-    if not command or not _COMMIT_PATTERN.search(command):
+    if not command:
         return
+    commits: list[list[str]] = [[]] if _COMMIT_PATTERN.search(command) else []
+    commits += _commit_options(command)
 
     payload_cwd = payload.get("cwd") or payload.get("tool_input", {}).get("cwd") or ""
     cwd = _resolve_cwd(command, payload_cwd)
-    branch = _current_branch(cwd)
-    if branch in ("main", "master"):
+    branches = (_current_branch(cwd, options) for options in commits)
+    branch = next((name for name in branches if name in ("main", "master")), "")
+    if branch:
         log(
             "branch_guard: commit on main blocked",
             {

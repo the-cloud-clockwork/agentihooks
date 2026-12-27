@@ -172,6 +172,7 @@ def test_the_branch_signal_opens_a_new_branch_behind_an_option(monkeypatch: pyte
         ("bash -c 'git -C {home}/on-main commit -m x'", "on-dev", "main"),
         ("git -C {home}/on-dev commit -m x && git -C {home}/on-main commit -m x", "on-dev", "main"),
         ("git commit -m x && git -C {home}/on-main commit -m x", "on-dev", "main"),
+        ("git -C {home}/on-main commit -m x # don't", "on-dev", "main"),
     ],
 )
 def test_a_commit_is_refused_on_a_protected_branch_of_the_named_folder(
