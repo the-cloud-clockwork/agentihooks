@@ -1,10 +1,14 @@
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from urllib.parse import urlsplit
 
 import nats
 import pytest
+from nats.aio.client import Client
+from nats.errors import TimeoutError as NatsTimeout
 
 from scripts.stream_keeper import alone
 from tests.events.nats_server import binary, cluster, running
@@ -82,3 +86,33 @@ def test_a_damaged_copy_is_refused_and_left_as_it_is(tmp_path: Path) -> None:
     assert meta.read_bytes() == before
     with pytest.raises(alone.NotACopy, match="no stream under"):
         alone.stand_alone(tmp_path / "nothing")
+
+
+def test_a_list_of_a_copy_that_ends_early_is_an_error_and_never_a_shorter_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Reader:
+        sent = 0
+
+        async def next_msg(self, timeout: float) -> SimpleNamespace:
+            if self.sent:
+                raise NatsTimeout
+            self.sent += 1
+            place = SimpleNamespace(sequence=SimpleNamespace(stream=1), num_pending=4)
+            return SimpleNamespace(subject="$KV.kept.a", metadata=place)
+
+        async def unsubscribe(self) -> None:
+            self.sent = -1
+
+    class Context:
+        def __init__(self, client: object, timeout: float) -> None:
+            self.reader = Reader()
+
+        async def stream_info(self, stream: str) -> SimpleNamespace:
+            return SimpleNamespace(state=SimpleNamespace(messages=5, first_seq=1, last_seq=5))
+
+        async def subscribe(self, subject: str, **options: object) -> Reader:
+            return self.reader
+
+    monkeypatch.setattr(alone, "JetStreamContext", Context)
+
+    with pytest.raises(NatsTimeout):
+        asyncio.run(alone.held(cast(Client, None), STREAM))
