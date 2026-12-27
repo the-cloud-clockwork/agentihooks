@@ -24,6 +24,7 @@ __all__ = [
     "GATE",
     "LAG",
     "LEAD",
+    "PROMOTION",
     "PULL_REQUEST",
     "QUEUE",
     "RANKS",
@@ -36,6 +37,7 @@ __all__ = [
     "enqueue",
     "extend",
     "finish",
+    "place",
     "prune",
     "reap",
     "retire",
@@ -84,7 +86,7 @@ def score(counter: int, rank: int) -> int:
     return counter - (RANKS - rank) * BAND
 
 
-def _place(rank: int, lag: int) -> tuple[int, bool]:
+def place(rank: int, lag: int) -> tuple[int, bool]:
     """Where the jobs of a class lease, the first lowest: a pull request class job behind every dev push job, unless a
     release gate waits for it."""
     behind = rank == PULL_REQUEST and lag > -GATE
@@ -116,7 +118,7 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         if ended not in UNSTORED or (ended == UNSERVED and held.get("retired") == "1"):
             placed, before = redis.zscore(pending, job), int(held.get("rank", RANKS))
             had = int(held.get("lag", 0))
-            sooner = _place(rank, lag) < _place(before, had) or (rank == before and lag < min(had, 0))
+            sooner = place(rank, lag) < place(before, had) or (rank == before and lag < min(had, 0))
             if placed is not None and sooner:
                 redis.hset(key, "rank", rank)
                 counter = int(placed) - had

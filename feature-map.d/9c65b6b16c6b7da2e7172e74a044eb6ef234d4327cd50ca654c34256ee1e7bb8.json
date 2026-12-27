@@ -10,6 +10,7 @@
     "tests/ci_lab/test_lease_order.py::test_a_pull_request_that_comes_after_a_run_of_dev_checks_gets_the_next_place",
     "tests/ci_lab/test_lease_order.py::test_a_pull_request_check_too_large_for_the_worker_leaves_its_place_to_dev_and_keeps_its_turn",
     "tests/ci_lab/test_lease_order.py::test_a_reaped_unit_and_a_type_check_stay_in_the_part_of_their_class",
-    "tests/ci_lab/test_lease_order.py::test_a_waiting_unit_two_grades_need_leases_with_the_one_that_goes_first"
+    "tests/ci_lab/test_lease_order.py::test_a_waiting_unit_two_grades_need_leases_with_the_one_that_goes_first",
+    "tests/ci_lab/test_lease_order.py::test_a_granted_place_counts_whatever_the_queue_kept_of_the_job"
   ]
 }

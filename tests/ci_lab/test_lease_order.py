@@ -100,7 +100,17 @@ def test_a_reaped_unit_and_a_type_check_stay_in_the_part_of_their_class(jobs: qu
     assert pulls == ["pull-b", f"pull:static:{types.key}", "pull-a"]
     ahead = ["main-b", "main-a", "group-b", "group-a", "merged-a", "dev-b", "dev-a"]
     assert [job for job in order if not job.startswith("pull")] == [*ahead, "sweep-b", "sweep-a"]
-    assert [place for place, job in enumerate(order) if job in pulls] == [3, 7, 9]
+    assert [place for place, job in enumerate(order) if job in pulls] == [0, 4, 8]
+
+
+@pytest.mark.feature("lab-lease-dev-first")
+def test_a_granted_place_counts_whatever_the_queue_kept_of_the_job(jobs: queue.Queue) -> None:
+    add(jobs, "dev", "abcd", DEV)
+    add(jobs, "pull", "a", PULL)
+    for key in "abc":
+        assert jobs.claim(found(jobs, f"dev:test:{key}"), "w1", "t", 100, 0)
+
+    assert [job for job, _ in jobs.waiting()] == ["pull:test:a", "dev:test:d"]
 
 
 @pytest.mark.feature("lab-lease-dev-first")

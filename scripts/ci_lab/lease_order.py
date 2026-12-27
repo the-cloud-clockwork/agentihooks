@@ -2,11 +2,12 @@
 
 from bisect import bisect_left
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import chain
 from operator import itemgetter
+from threading import Lock
 
-from scripts.ci_lab.queue_steps import BACKFILL, BAND, PULL_REQUEST, score
+from scripts.ci_lab.queue_steps import BACKFILL, BAND, PROMOTION, PULL_REQUEST, place, score
 
 __all__ = ["SHARE", "Turns"]
 
@@ -25,6 +26,7 @@ class Turns:
     the one that is the pull requests' turn. A restart starts at none."""
 
     passed: int = 0
+    lock: Lock = field(default_factory=Lock)
 
     def ordered(self, order: Sequence[Placed]) -> Iterator[Placed]:
         """Yield jobs sorted by score as workers lease them: hotfix jobs, then those of a release gate, a merge group
@@ -45,9 +47,11 @@ class Turns:
             yield job
             turn += 1
 
-    def took(self, placed: float) -> None:
-        """Count a granted job by the score it waited at; a hotfix or backfill job takes no turn."""
-        if PULLS <= placed < DEV:
-            self.passed = 0
-        elif GATED <= placed < LATER:
-            self.passed = min(self.passed + 1, SHARE - 1)
+    def took(self, rank: int, lag: int) -> None:
+        """Count a granted job by its class and lead; a hotfix or backfill job takes no turn."""
+        at, behind = place(rank, lag)
+        with self.lock:
+            if behind:
+                self.passed = 0
+            elif PULL_REQUEST <= at <= PROMOTION:
+                self.passed = min(self.passed + 1, SHARE - 1)

@@ -82,6 +82,7 @@ class Job:
     graded_commit: str = ""
     lease_history: tuple[dict[str, int | str], ...] = ()
     crash: str = ""
+    lag: int = 0
 
     def reaped(self, state: str) -> list[str]:
         """Return the lines that name this job's reap and, when its worker recorded one, its crash reason."""
@@ -152,6 +153,7 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
         graded_commit=record.get("graded_commit", ""),
         lease_history=tuple(json.loads(record.get("lease_history", "[]"))),
         crash=record.get("crash", ""),
+        lag=int(record.get("lag", 0)),
     )
 
 
@@ -468,12 +470,10 @@ class Queue:
             max(resources.MEMORY.values()),
         ]
         self._claiming.add(job.id)
-        kept = self._read[1].get(job.id)
         try:
             won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
-            if won and kept:
-                self.turns.took(kept[0])
             if won:
+                self.turns.took(job.rank, job.lag)
                 now = time.monotonic()
                 self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}
         finally:
