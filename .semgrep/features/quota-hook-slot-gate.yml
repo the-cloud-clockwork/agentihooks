@@ -50,5 +50,5 @@ rules:
       - pattern-not: |
           def main(...):
               ...
-              $ROWS = with_slot_gate_missing(...)
+              $ROWS = with_slot_gate(...)
               ...
