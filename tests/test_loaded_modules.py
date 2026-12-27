@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.feature_checks import loaded_modules
+from scripts.feature_checks import lent_class_dropped, loaded_modules
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -99,6 +99,7 @@ def test_a_class_a_package_kept_from_a_module_loaded_before_stays(package: str) 
 @pytest.mark.feature("fresh-checks-own-files")
 def test_the_registered_check_fails_once_the_cleanup_leaves_a_class_behind(monkeypatch: pytest.MonkeyPatch) -> None:
     check = fresh_proof.CHECKS["lent-class-dropped"]
+    assert check is lent_class_dropped.dropped
     assert check()
 
     def modules_only(stand_ins: Mapping[str, Any]) -> Any:
