@@ -578,6 +578,16 @@ def _binding_conflict(previous: dict[str, Any], current: dict[str, Any]) -> bool
     return bool(reasons)
 
 
+def _same_host_process(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    """Whether both targets name a process of one host, which a resume there replaces with its own: only a write with a
+    later launch moves the recorded process, and an older copy never brings the ended one back."""
+    process = {"process_namespace", "pid", "pid_start"}
+    if not process <= set(previous) or not process <= set(current):
+        return False
+    place = [{key: value for key, value in target.items() if key not in process} for target in (previous, current)]
+    return place[0] == place[1]
+
+
 def _resolve(
     current: AgentRecord, agent: AgentRecord, *, revive: bool = False, taken_back: bool = False
 ) -> tuple[AgentRecord, bool]:
@@ -600,6 +610,9 @@ def _resolve(
             written, **{field: getattr(current, field) for field in LAUNCH_DECISION if not getattr(written, field)}
         )
     written = with_launch(current, agent, written)
+    if agent.launched_at != current.launched_at and _same_host_process(current.runtime_target, written.runtime_target):
+        older = agent.launched_at < current.launched_at
+        return (replace(written, runtime_target=current.runtime_target) if older else written), False
     conflict = _binding_conflict(
         cast(dict[str, Any], current.runtime_target), cast(dict[str, Any], written.runtime_target)
     )

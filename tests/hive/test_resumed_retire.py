@@ -210,3 +210,21 @@ def test_only_a_later_launch_on_the_same_host_moves_the_recorded_process(hives: 
         with pytest.raises(SwarmError, match="immutable after binding"):
             hives.store.put_agent("sw", replace(agent, runtime_target=target, launched_at=later))
     assert hives.agent.runtime_target == agent.runtime_target
+
+
+@pytest.mark.parametrize("fault", ["", "old number kept", "older copy wins", "done unseen"])
+def test_the_registered_check_fails_once_a_retire_order_misses_the_resumed_process(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks import resumed_retire
+    from scripts.hive import orders
+    from scripts.swarm import execution, fresh_proof
+
+    if fault == "old number kept":
+        monkeypatch.setattr(Consumer, "_resumed_target", lambda _self, held, _placed: held.runtime_target)
+    elif fault == "older copy wins":
+        monkeypatch.setattr(execution, "_same_host_process", lambda *_given: False)
+    elif fault:
+        monkeypatch.setattr(Consumer, "_retire", lambda *_given: orders.Ack(DONE, {}))
+    assert fresh_proof.CHECKS["hive-retire-ends-resumed-process"] is resumed_retire.ends_resumed_process
+    assert fresh_proof._observe("hive-retire-ends-resumed-process") is not bool(fault)
