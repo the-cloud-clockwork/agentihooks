@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts import master_claude_login as login
-from scripts.feature_checks import login_expired_screen
+from scripts.feature_checks import login_expired_screen, login_moved_sessions
 from scripts.hive import login_screens, master_login_recovery
 from scripts.inbox import store as inbox_store
 from scripts.swarm.store import AgentRecord
@@ -290,5 +290,13 @@ def test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens(monkeypat
     monkeypatch.setattr(login_screens, "RedisStore", lambda redis: SimpleNamespace(put_agent="put"))
     monkeypatch.setattr(login_screens, "moves", lambda hosted, put: order.append(f"moves {len(hosted)} {put}"))
     monkeypatch.setattr(login_screens, "step", lambda hosted, herdr, now: order.append(f"step {len(hosted)}"))
-    login_screens.beat(object(), object(), NOW)
+    login_screens.beat(Mock(), Mock(), NOW)
     assert order == ["moves 2 put", "step 2"]
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_the_play_of_moved_sessions_on_a_throwaway_folder_holds(capsys: pytest.CaptureFixture[str]) -> None:
+    assert login_moved_sessions.main() == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-1] == login_moved_sessions.OK
+    assert [line.partition(":")[0] for line in printed[:-1]] == ["stays", "taken", "aside", "records", "silent"]

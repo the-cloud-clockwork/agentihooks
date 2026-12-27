@@ -86,7 +86,10 @@ def _deliver(slug: str, item: str, ref: str, text: str, what: str, sender: str =
     seat = front_door.seat(slug)
     try:
         inbox = store.connect(os.environ)
-        inbox.send(sender or SWARM, seat, text, ref=ref, item_id=item, **({"fyi": True} if fyi else {}))
+        if fyi:
+            inbox.send(sender or SWARM, seat, text, ref=ref, fyi=True, item_id=item)
+        else:
+            inbox.send(sender or SWARM, seat, text, ref=ref, item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
