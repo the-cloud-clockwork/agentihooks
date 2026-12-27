@@ -90,6 +90,29 @@ async def again(call: Any) -> Any:
             await asyncio.sleep(0.2)
 
 
+async def led(client: Any) -> None:
+    """Until the group has a leader nobody answers, and a longer request would wait its whole time for nothing."""
+    await again(client.jetstream(timeout=0.5).account_info)
+
+
+async def decides(client: Any) -> None:
+    """The group agrees on one more thing; without that it shows a stopped member as current for ten seconds more."""
+    await led(client)
+    stream = STREAMS[0]
+    await again(lambda: client.jetstream(timeout=5).pull_subscribe(f"{stream}.>", "later", stream=stream))
+
+
+async def more_written(acked: dict[str, dict[int, str]]) -> bool:
+    """Whether every writer gets a write in that it sent from now on; the one it already sent does not count."""
+    enough = {name: len(taken) + 2 for name, taken in acked.items()}
+    until = asyncio.get_running_loop().time() + 9
+    while any(len(acked[name]) < enough[name] for name in acked):
+        if asyncio.get_running_loop().time() > until:
+            return False
+        await asyncio.sleep(0.05)
+    return True
+
+
 async def removal(four: Cluster, confirm: str = "") -> str:
     """What the command says: what it printed first, then its result or its refusal."""
     said: list[str] = []
@@ -131,11 +154,13 @@ async def leaves(four: Cluster) -> None:
     writer = await client(four)
     js = writer.jetstream(timeout=5)
     there = Placement(tags=[GONE])
+    await led(writer)
     await again(lambda: js.add_stream(name="only-there", subjects=["only.>"], placement=there))
     said = await until_said(four, f"the group does not show {GONE} as stopped", f"{GONE} leads the group")
     assert f"{GONE} answers" in said
 
     four.stop(GONE)
+    await led(writer)
     for name in STREAMS:
         await again(lambda: js.add_stream(name=name, subjects=[f"{name}.>"], num_replicas=3))
         await again(lambda: js.pull_subscribe(f"{name}.>", "reader", stream=name))
@@ -160,6 +185,7 @@ async def leaves(four: Cluster) -> None:
         writer = await client(four)
         js = writer.jetstream(timeout=5)
         writers = [asyncio.create_task(write(js, name, acked[name], stop)) for name in STREAMS]
+        await led(writer)
 
         alone = f"nothing was changed:\n  the group knows {GONE} by its number {server_removal.member_id(GONE)} alone"
         await until_said(four, alone)
@@ -167,6 +193,7 @@ async def leaves(four: Cluster) -> None:
         four.start(GONE)
         await until_said(four, f"  {GONE}: current")
         four.stop(GONE)
+        await decides(writer)
 
         free = f"nothing speaks against it: --confirm {GONE} would remove it and leave {', '.join(STAY)}"
         said = await until_said(four, free)
@@ -189,10 +216,7 @@ async def leaves(four: Cluster) -> None:
         assert "stays, nothing was changed" in await removal(four, GONE)
 
         four.stop(STAY[1])
-        await asyncio.sleep(3)
-        count = {name: len(acked[name]) for name in STREAMS}
-        await asyncio.sleep(6)
-        assert all(len(acked[name]) > count[name] for name in STREAMS), "two of three do not take writes"
+        assert await more_written(acked), "two of three do not take writes"
         four.start(STAY[1])
     finally:
         stop.set()
