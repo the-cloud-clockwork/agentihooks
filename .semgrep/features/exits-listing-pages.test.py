@@ -1,5 +1,7 @@
 from typing import Any
 
+SETTLED_EXITS = "exits-settled"
+
 # ok: feature-exits-listing-pages
 EXITS_PAGE = 2000
 
@@ -23,3 +25,8 @@ def regressed(worlds: Any, slug: str, store: Any) -> Any:
     names = store.seats.agent_names(slug)
     # ruleid: feature-exits-listing-pages
     return seats, names, [world.settled_exits() for world in worlds]
+
+
+def regressed_again(world: Any) -> Any:
+    # ruleid: feature-exits-listing-pages
+    return world.redis.smembers(world.key(SETTLED_EXITS))

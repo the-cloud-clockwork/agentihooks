@@ -520,12 +520,8 @@ class InboxStore:
             if not opened and (total == 0 or _index_current(indexed, size, total))
         }
 
-    def settled_exits(self) -> set[str]:
-        """Gone agents whose exit this world settled, with no mail opened at any of them since."""
-        return set(self.redis.smembers(self.key(SETTLED_EXITS)))
-
     def settled_among(self, names: list[str]) -> set[str]:
-        """Those of names whose exit this world holds as settled, asked by name."""
+        """Those of names whose exit this world settled, with no mail opened at any of them since, asked by name."""
         held = self.redis.smismember(self.key(SETTLED_EXITS), names) if names else []
         return {name for name, found in zip(names, held) if found}
 

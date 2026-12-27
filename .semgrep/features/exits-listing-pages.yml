@@ -16,6 +16,7 @@ rules:
       - pattern: $STORE.seats.agent_seats(...)
       - pattern: $STORE.seats.agent_names(...)
       - pattern: $WORLD.settled_exits(...)
+      - pattern: $REDIS.smembers($WORLD.key(SETTLED_EXITS))
       - patterns:
           - pattern: EXITS_PAGE = $SIZE
           - metavariable-comparison:

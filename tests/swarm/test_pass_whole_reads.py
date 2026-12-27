@@ -154,7 +154,6 @@ def test_a_later_sweep_lists_only_the_names_still_unsettled(store: RedisStore, m
         exits.sweep(inbox, "sw", store, dict)
     assert store.seats.unsettled_seats("sw") == []
     monkeypatch.setattr(store.seats, "agent_seats", lambda slug: pytest.fail("every seated name"))
-    monkeypatch.setattr(InboxStore, "settled_exits", lambda self: pytest.fail("every settled name"))
     store.seats.occupy("eng-2@sw", "sw-eng-2", 2)
     left = inbox.send("sender", "sw-eng-2", "contract")
     late = inbox.send("sender", "sw-eng-1", "late contract")

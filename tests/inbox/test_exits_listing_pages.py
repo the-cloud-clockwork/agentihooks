@@ -6,7 +6,7 @@ import pytest
 
 from scripts.events.bus import CallRanOut
 from scripts.inbox import exits, seats
-from scripts.inbox.store import InboxStore
+from scripts.inbox.store import SETTLED_EXITS, InboxStore
 from scripts.storage.errors import StoreGone, StoreSilent
 from scripts.swarm import naming
 from scripts.swarm.name_state import NameState
@@ -51,13 +51,18 @@ def pointers_of_a_sweep(count: int, monkeypatch: pytest.MonkeyPatch) -> int:
     store.names.mint_code("sw", "sw", ".")
     lost(store, count)
     redis: Any = store.redis
-    read, mget = [0], redis.mget
+    read, mget, smembers = [0], redis.mget, redis.smembers
 
     def counted(keys: Any, *more: Any) -> list[str | None]:
         read[0] += sum(key.startswith(POINTER) and not key.endswith(":exit") for key in [*keys, *more])
         return mget(keys, *more)
 
+    def members(key: str) -> set[str]:
+        assert not key.endswith(SETTLED_EXITS), "every settled name"
+        return smembers(key)
+
     monkeypatch.setattr(redis, "mget", counted)
+    monkeypatch.setattr(redis, "smembers", members)
     exits.sweep(InboxStore(redis), "sw", store, dict)
     return read[0]
 
@@ -67,7 +72,6 @@ def test_a_sweep_without_the_marker_reads_the_same_seat_pointers_whatever_the_co
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(naming.NameRegistry, "names", lambda self, slug: pytest.fail("every name row"))
-    monkeypatch.setattr(InboxStore, "settled_exits", lambda self: pytest.fail("every settled name"))
     few, many = pointers_of_a_sweep(2 * PAGE, monkeypatch), pointers_of_a_sweep(6 * PAGE, monkeypatch)
     assert PAGE <= few == many
 
