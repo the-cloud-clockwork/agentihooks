@@ -868,12 +868,13 @@ def test_a_pane_still_finds_what_only_the_server_gives_it(
 
 
 @pytest.mark.feature("terminal-server-carries-no-agent")
-@pytest.mark.parametrize(("mode", "kept"), [("token", True), ("app", False), ("", False)])
+@pytest.mark.parametrize(("mode", "kept"), [("token", True), ("app", False), ("", True)])
 def test_a_github_token_reaches_panes_only_where_nothing_renews_it(
     monkeypatch: pytest.MonkeyPatch, mode: str, kept: bool
 ) -> None:
-    environ = {"HOME": "/home/op", "HIVE_GITHUB_AUTH_MODE": mode, "GITHUB_TOKEN": "made up"}
-    assert ("GITHUB_TOKEN" in _started_with(monkeypatch, environ)) is kept
+    tokens = {"GITHUB_TOKEN": "made up", "GH_TOKEN": "made up"}
+    started = _started_with(monkeypatch, {"HOME": "/home/op", "HIVE_GITHUB_AUTH_MODE": mode, **tokens})
+    assert {name for name in tokens if name in started} == (set(tokens) if kept else set())
 
 
 @pytest.mark.feature("terminal-server-carries-no-agent")

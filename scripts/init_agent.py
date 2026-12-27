@@ -275,7 +275,6 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
 
 
 def _own_claim(claim: str, name: str) -> dict[str, str]:
-    """The claim variable of a launch that was given a claim, with the agent it belongs to."""
     return {CLAIM_FENCE: json.dumps({**json.loads(claim), "name": name})} if claim else {}
 
 
