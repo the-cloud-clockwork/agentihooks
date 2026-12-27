@@ -88,7 +88,7 @@ def test_the_place_of_one_repository_never_answers_another(tmp_path: Path) -> No
 def test_a_newer_record_only_github_holds_is_taken_once_the_window_ends(tmp_path: Path) -> None:
     clock = Clock()
     search = Mock(return_value=None)
-    places = manifest_cache.Places(clock=clock)
+    places = manifest_cache.RecordPlaces(clock=clock)
     stored = scheduler.StoredManifests(_objects(tmp_path, "older"), unfetched, search=search, places=places)
     assert stored.packed(REPO, CHAIN) == (b"older", [])
     search.return_value = ("newer", b"newer")

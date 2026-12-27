@@ -62,6 +62,7 @@ from scripts.ci_lab import (
     lab_inputs,
     lease_api,
     loads,
+    manifest_cache,
     memory_sink,
     merged_retirement,
     merges,
@@ -2119,6 +2120,7 @@ class StoredManifests:
     fetch: Nearest = field(default_factory=lambda: Background(Fetcher().nearest))
     bases: Bases = field(default_factory=Bases)
     search: Nearest = field(default_factory=lambda: Search(Fetcher().nearest))
+    places: manifest_cache.RecordPlaces = field(default_factory=manifest_cache.RecordPlaces)
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
@@ -2127,7 +2129,7 @@ class StoredManifests:
         records with the kept manifest, so callers only read it."""
         slug = _slug(repo)
         folder = manifest_folder(slug)
-        found = located(self.objects, self.fetch, slug, commits, holds=True)
+        found = located(self.objects, self.fetch, slug, commits, self.places, holds=True)
         if found is None:
             return None
         commit, file = found
@@ -2138,7 +2140,7 @@ class StoredManifests:
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
-        return packed(self.objects, self.search, _slug(repo), commits)
+        return packed(self.objects, self.search, _slug(repo), commits, self.places)
 
     def _unpacked(self, path: str, packed: bytes | None = None) -> dict[str, Any]:
         """Return a fetched manifest unpacked, or the one stored at the path, its repeated values shared. The stored
