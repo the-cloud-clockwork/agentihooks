@@ -693,13 +693,26 @@ def _mirror(number: int, stored: Mapping[str, str]) -> None:
         _write(root(number) / MARK, {"login": found})
 
 
-def _expire(number: int, found: str, now: float) -> None:
-    """Drop each former login kept aside beside slot ``number`` once the slot holds the login of its record and the
-    sign in of the kept login ended by its own date, when its renewal key is dead. One saved without that date
-    stays until the slot is removed."""
+def _anew(bao: openbao_kv.OpenBao, kept: Mapping[str, object]) -> bool:
+    """Whether the account of a login kept aside signed in anew: the record of some slot holds a newer login of
+    that account whose key the service did not refuse."""
+    grant, email = cast("dict[str, object]", kept.get("grant") or {}), _email(kept.get("account"))
+    for number in numbers():
+        record = openbao_kv.read(bao, creds(number))[0]
+        same = bool(email) and _email(json.loads(record.get("account") or "{}")) == email
+        if same and not marked(record) and after(stored_grant(record), grant):
+            return True
+    return False
+
+
+def _expire(bao: openbao_kv.OpenBao, number: int, found: str, now: float) -> None:
+    """Drop each former login kept aside beside slot ``number`` once the slot holds the login of its record, the
+    sign in of the kept login ended by its own date, when its renewal key is dead, and its account signed in anew.
+    One saved without that date, or whose account holds no newer login, stays until the slot is removed."""
     for aside in root(number).glob(FORMER.format(at="*")) if found == CURRENT else ():
-        ends = order(cast("dict[str, object]", _read(aside).get("grant") or {}))[0]
-        if 0 < ends <= now * 1000:
+        kept = cast("dict[str, object]", _read(aside))
+        ends = order(cast("dict[str, object]", kept.get("grant") or {}))[0]
+        if 0 < ends <= now * 1000 and _anew(bao, kept):
             aside.unlink(missing_ok=True)
 
 
@@ -719,7 +732,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
         return found
     record = stored(bao, number)
     _mirror(number, record)
-    _expire(number, found, clock())
+    _expire(bao, number, found, clock())
     full = stored_grant(record)
     ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
     idle = not renews() or not full or marked(record) or _grant(target) != _wanted(record)

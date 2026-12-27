@@ -193,10 +193,12 @@ another account that is older by its own dates than the stored one is replaced
 by the stored login, way `take`, also by the keeper of a cluster pod, which holds
 it without the renewal key. Each former login is first kept aside, whole, in a
 private file of its own beside the slot, `former-login-<time>.json`; the keeper
-drops such a file once the slot holds the login of its record and the sign in of
-the kept login ended by its own date, when its renewal key is dead. One saved
-without that date stays, and `agentihooks claude login --remove N` removes them
-with the slot. While a session of this machine reads the slot, or a live holder
+drops such a file once the slot holds the login of its record, the sign in of
+the kept login ended by its own date, when its renewal key is dead, and its
+account signed in anew: the record of some slot holds a newer login of that
+account that the service did not refuse. One saved without that date, or whose
+account did not sign in anew, stays, and `agentihooks claude login --remove N`
+removes them with the slot. While a session of this machine reads the slot, or a live holder
 claimed it, the login here stays, whatever its state, so no running session
 changes its account.
 Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
