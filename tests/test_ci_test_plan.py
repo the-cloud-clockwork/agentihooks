@@ -742,7 +742,7 @@ def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whol
             listed.set()
 
     def downloaded(*args: Any) -> bytes:
-        listed.wait(10)
+        assert listed.wait(10)
         return download(*args)
 
     monkeypatch.setattr(ci_test_plan.Steps, "ended", told)

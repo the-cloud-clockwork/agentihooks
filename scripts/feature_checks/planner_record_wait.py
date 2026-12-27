@@ -13,7 +13,6 @@ STEPS = ["read the jobs of a run", "wait for the download of its record"]
 
 
 def _searched() -> tuple[list[str], bool]:
-    """The steps the search told of up to a damaged record, and whether it refused that record."""
     told: list[str] = []
     run: dict[str, Any] = {
         "id": RUN,
