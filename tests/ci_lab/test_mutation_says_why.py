@@ -18,6 +18,7 @@ from tests.ci_lab import test_scheduler as fixtures
 from tests.ci_lab.test_manifest_cache import _expander, _stored
 from tests.ci_lab.test_manifests import COMMIT, GATE_RUNS_PATH, OTHER, FakeGitHub, archive, packed, zipped
 from tests.ci_lab.test_mutation_build import _settled
+from tests.ci_lab.test_mutation_build import untimed as untimed
 from tests.ci_lab.test_scheduler import staticless as staticless
 from tests.ci_lab.test_scheduler_pull_mutation import COVERED, TRACED
 
@@ -59,7 +60,9 @@ class Actions:
 
 
 @pytest.fixture
-def beside(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[[Actions], scheduler.MirrorExpander]:
+def beside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, untimed: None
+) -> Callable[[Actions], scheduler.MirrorExpander]:
     """Return a maker of the service's expander over an empty store and a given Actions API."""
 
     def made(actions: Actions) -> scheduler.MirrorExpander:
@@ -151,7 +154,7 @@ def test_a_head_whose_mutation_units_fail_to_build_in_the_pass_is_logged_with_th
 
 
 @pytest.mark.feature("lab-mutation-names-cause")
-@pytest.mark.usefixtures("staticless")
+@pytest.mark.usefixtures("staticless", "untimed")
 def test_a_head_whose_mutation_units_fail_to_build_beside_the_pass_is_logged_with_the_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
