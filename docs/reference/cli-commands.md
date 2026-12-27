@@ -1805,7 +1805,8 @@ keys differently:
 | VS Code, `mcp.json` | `servers` in place of `mcpServers` |
 | Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
 
-The entry needs no token, because the server listens on loopback only. It names no session, so a tool that depends on
+The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
+`MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
 the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
 its rendered home in the header `x-agentihooks-claude-config-dir`, or `x-agentihooks-codex-home` for a Codex home.
 [Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.

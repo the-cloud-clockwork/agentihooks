@@ -1,5 +1,3 @@
-"""The registration `agentihooks mcp export` prints for other clients: it reaches the shared server by itself."""
-
 import json
 import os
 import subprocess
@@ -18,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def _env(home: Path) -> dict[str, str]:
-    """A shell with no server setting of its own that carries a swarm seat's identity."""
     dropped = ("ALLOWED_TOOLS", "AGENTIHOOKS_MCP_TRANSPORT")
     kept = {name: value for name, value in os.environ.items() if name not in dropped and not name.startswith("MCP_")}
     return kept | {
