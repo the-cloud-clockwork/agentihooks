@@ -750,7 +750,7 @@ def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset
             for argument in node.args:
                 if isinstance(argument, ast.Constant) and isinstance(argument.value, str):
                     asks.update(BEHIND_DOT.findall(argument.value))
-        handles |= called in {"raises", "suppress"}
+        handles |= called in {"raises", "suppress", "assertRaises", "assertRaisesRegex", "assert_raises"}
         shape |= called in {"signature", "getfullargspec", "getargspec"}
         if _walks_internal(node, called, imported):
             asks.add("*")
@@ -1563,8 +1563,9 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
             found = module.functions.get(name)
             texts = found.texts if found else ()
         reached = f"{path}::{name}"
-        caught = any(
-            re.search(r"\b(?:except|raises|suppress|with)\b", text) and method_facts(text, names.tree[path])[2]
+        caught = name.rsplit(".", 1)[-1] in {"__exit__", "__aexit__"} or any(
+            re.search(r"\b(?:except|raises|suppress|with|assertRaises|assertRaisesRegex|assert_raises)\b", text)
+            and method_facts(text, names.tree[path])[2]
             for text in texts
         )
         return reached in names.lookups, reached in names.inspections, caught
