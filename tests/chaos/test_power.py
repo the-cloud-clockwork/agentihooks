@@ -29,17 +29,25 @@ def test_the_power_cut_of_26_december_leaves_both_record_streams_without_a_leade
     assert {name: one["leader"] for name, one in report["streams"].items()} == {
         "KV_swarm-records": "",
         "KV_swarm-login-records": "",
+        "KV_beside-the-records": "",
     }, power.told(report)
+    assert report["leaderless"] == sorted(report["streams"]), power.told(report)
     assert report["servers"][power.SERVERS[3]]["log"] == {}
 
 
 @pytest.mark.timeout(500)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_opens_the_gate_last(
     tmp_path: Path,
 ) -> None:
     report = gate.played(tmp_path, power.SCENES["night-keeper"], gate.WITHIN_S, binary())
 
     assert gate.misses(report) == [], power.told(report)
+    beside = power.stream(power.BESIDE)
+    named = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())["streams"]
+    assert beside not in named and named == [power.stream(bucket) for bucket in power.BUCKETS]
+    assert report["streams"][beside]["way"].startswith(gate.BY_THE_KEEPER), power.told(report)
+    assert report["leaderless"] == [], power.told(report)
 
 
 @pytest.mark.timeout(500)
