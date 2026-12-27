@@ -40,8 +40,8 @@ class Counted:
     bus: Any
     records: Any
 
-    def __init__(self, port: int) -> None:
-        self.port, self.came = port, 0
+    def __init__(self, port: int, first_late_s: float = 0.0) -> None:
+        self.port, self.came, self.first_late_s = port, 0, first_late_s
         self.door = socket.create_server(("127.0.0.1", 0))
         self.url = f"nats://127.0.0.1:{self.door.getsockname()[1]}"
         threading.Thread(target=self._let_in, daemon=True).start()
@@ -54,11 +54,13 @@ class Counted:
                 return
             self.came += 1
             far = socket.create_connection(("127.0.0.1", self.port))
-            for one, other in ((near, far), (far, near)):
-                threading.Thread(target=self._carry, args=(one, other), daemon=True).start()
+            late_s = self.first_late_s if self.came == 1 else 0.0
+            for one, other, wait_s in ((near, far, late_s), (far, near, 0.0)):
+                threading.Thread(target=self._carry, args=(one, other, wait_s), daemon=True).start()
 
     @staticmethod
-    def _carry(one: socket.socket, other: socket.socket) -> None:
+    def _carry(one: socket.socket, other: socket.socket, wait_s: float) -> None:
+        time.sleep(wait_s)
         try:
             while data := one.recv(65536):
                 other.sendall(data)
@@ -215,12 +217,14 @@ def test_every_way_to_the_store_shares_the_one_connection_of_a_hook(
 
 @pytest.fixture
 def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Iterator[str]:
-    """A server with TLS that greets only once the handshake is done, or a stock one that greets first."""
+    """A server with TLS that greets only once the handshake is done, one that waits 0.3 s for it as the message servers
+    do, or a stock one that greets first."""
     cert, key, config = (tmp_path / name for name in ("cert.pem", "key.pem", "tls.conf"))
     name = ("-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost")
     made = ("openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", *name)
     subprocess.run([*made, "-keyout", key, "-out", cert], check=True, capture_output=True)
-    first = "" if request.param == "greets first" else ", handshake_first: true"
+    held = {"handshake first": ", handshake_first: true", "greets late": ', handshake_first: "300ms"'}
+    first = held.get(request.param, "")
     config.write_text(
         f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\njetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
         f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
@@ -320,6 +324,28 @@ def test_the_claim_check_starts_tls_at_once_and_goes_the_usual_way_where_the_ser
     hub.close()
     assert answers == [True, False]
     assert tried == ([True, False, False] if stock else [True, True])
+
+
+@pytest.mark.feature("late-client-keeps-fast-opening")
+@pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
+def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    config = BusConfig(backend="nats", url=late.url.replace("nats://127.0.0.1", "tls://localhost"), provision=False)
+    tried: list[bool] = []
+
+    def noted(config: BusConfig) -> Any:
+        tried.append(config.tls_first)
+        return nats.open_bus(config)
+
+    for _ in range(2):
+        tls_first.opened(config, noted).close()
+    assert tried[:3] == [True, False, True]
 
 
 @pytest.mark.feature("hooks-follow-the-records")
