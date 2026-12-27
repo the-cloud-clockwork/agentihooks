@@ -714,6 +714,38 @@ def test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders() 
             assert set(command[command.index("--deployment") + 1].split(",")) == named
 
 
+def test_only_hive_pods_take_the_fixed_host_entries() -> None:
+    def entry(key: str, address: str) -> tuple[str, str]:
+        return f"{key}.hostAliases[0].ip={address}", f"{key}.hostAliases[0].hostnames[0]=messages.example.test"
+
+    def expected(address: str) -> list[dict]:
+        return [{"ip": address, "hostnames": ["messages.example.test"]}]
+
+    hives = tuple(
+        f"workers.hives[{index}].{setting}"
+        for index, name in enumerate(("inherits", "own"))
+        for setting in (f"name={name}", f"credentialSecret.name={name}", "credentialSecret.key=credential")
+    )
+    for members in ("1", "2"):
+        settings = (*NODE, *hives, f"workers.members={members}")
+        plain = render(*settings)
+        assert "hostAliases" not in json.dumps(plain)
+        objects = render(*settings, *entry("workers", "192.0.2.7"), *entry("workers.hives[1]", "192.0.2.8"))
+        taken = {
+            item["metadata"]["name"].removeprefix("proof-agentihooks-swarm-"): item["spec"]["template"]["spec"].pop(
+                "hostAliases"
+            )
+            for item in objects
+            if item["kind"] in ("Deployment", "StatefulSet") and "-worker-hive" in item["metadata"]["name"]
+        }
+        assert taken == {
+            "worker-hive": expected("192.0.2.7"),
+            "worker-hive-inherits": expected("192.0.2.7"),
+            "worker-hive-own": expected("192.0.2.8"),
+        }
+        assert objects == plain
+
+
 if __name__ == "__main__":
     test_every_roll_acquires_before_sync_and_releases_after_serving()
     test_hives_in_one_release_have_distinct_sync_waves()
@@ -743,4 +775,5 @@ if __name__ == "__main__":
     test_the_rollout_hooks_may_read_only_the_workers_the_release_renders()
     test_the_move_to_two_members_keeps_the_deployment_untouched_until_pod_one_serves()
     test_the_hooks_watch_exactly_the_workers_a_release_of_mixed_hives_renders()
+    test_only_hive_pods_take_the_fixed_host_entries()
     print("Shared rollout hooks, sequential hive waves, readiness and bounded drain: passed")
