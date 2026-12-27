@@ -2,7 +2,7 @@
 reaches the operator, and his line goes to it when the page refuses another master's late answer, over a store in
 memory. It reads and writes nothing of a real swarm and sends nothing."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any, cast
@@ -18,7 +18,7 @@ LINES_WANTED = [(SECOND, "pending"), (FRONT, "pending")]
 
 
 @contextmanager
-def played() -> Iterator[Any]:
+def played() -> Generator[Any]:
     """The store of the made up swarm with both masters seated."""
     from scripts.events import state
     from scripts.gates import log
@@ -92,8 +92,8 @@ def answers() -> list[tuple[list[str], list[str]]]:
 
 def lines() -> list[tuple[str, str]]:
     """Where one line of the operator is, and its state, after the page refused the front door's answer because the
-    stand in began, and after it refused the stand in's answer because the duties went back."""
-    from scripts.inbox.store import InboxStore
+    stand in began, and after it refused the stand in's answer because the duties went back. A refused reply ends it."""
+    from scripts.inbox.store import InboxError, InboxStore
     from scripts.swarm import delivery
 
     seen: list[tuple[str, str]] = []
@@ -101,7 +101,10 @@ def lines() -> list[tuple[str, str]]:
         inbox = InboxStore(store.redis)
         asked = inbox.send(OPERATOR, FRONT, "a question").id
         for seat, turned in ((FRONT, starts), (SECOND, ends)):
-            answer = inbox.reply(asked, MASTERS[seat], "an answer")
+            try:
+                answer = inbox.reply(asked, MASTERS[seat], "an answer")
+            except InboxError as error:
+                return [*seen, (seat, str(error))]
             turned(store)
             delivery.post(inbox, answer, lambda: False)
             line = inbox.get(asked)
