@@ -12,6 +12,7 @@
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_missing_or_regressing_scheduler_data_is_unknown_not_inferred",
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_output_failure_never_changes_commit_or_callback",
     "tests/swarm_ledger/test_ledger_lock_timing.py::test_concurrent_holders_keep_their_phase_counters_and_identity_apart",
-    "tests/swarm_ledger/test_ledger_lock_timing.py::test_a_slow_holder_emits_exactly_one_json_line"
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_a_slow_holder_emits_exactly_one_json_line",
+    "tests/swarm_ledger/test_ledger_lock_timing.py::test_scheduler_counter_reads_this_threads_runqueue_and_tolerates_its_absence"
   ]
 }
