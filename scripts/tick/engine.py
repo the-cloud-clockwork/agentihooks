@@ -15,8 +15,8 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
-from scripts.inbox.tenure import Tenure, into
 from scripts.swarm import tick_report, timing
+from scripts.swarm.tenure import Tenure, into
 from scripts.tick import pool, registry
 from scripts.tick.adapters.inbox import notify_pass_budget
 from scripts.tick.deadline import Deadline

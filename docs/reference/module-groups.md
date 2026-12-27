@@ -187,7 +187,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Tick engine
 
-- `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
+- `scripts/swarm`: `elapsed`, `hash_pages`, `redis_budget`, `refresh_job`, `tenure`, `tick`, `tick_activity`, `tick_heartbeat`, `tick_report`, `tick_stop`
 - `scripts/tick`: `catalogue`, `cpu_worker`, `deadline`, `engine`, `hook_reads`, `metrics`, `new_step`, `pool`, `registry`, `sites`, `step`, `view`
 - `scripts/tick/adapters`: `calls`, `coordination`, `database_ledger`, `fakes`, `github`, `host`, `inbox`, `ledger`, `llm`, `metrics`, `processes`, `records_redis`, `runtime`, `writer_client`
 - `scripts/tick/ports`: `__init__`, `contracts`, `records`, `source_control`, `tools`
@@ -373,7 +373,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 - `scripts/events`: `record_names`
 - `scripts/hub`: `record_sweep`
-- `scripts/inbox`: `hook_records`, `old_volume`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`, `tenure`
+- `scripts/inbox`: `hook_records`, `old_volume`, `record_bell`, `record_buckets`, `record_client`, `record_commands`, `record_layout`, `record_step`, `record_store`, `record_sweep`, `records`, `store_calls`
 
 ### Events bus
 

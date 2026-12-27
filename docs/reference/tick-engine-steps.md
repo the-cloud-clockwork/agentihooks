@@ -243,17 +243,18 @@ Two steps still never place at once:
 - A write already on its way ends first, and only then is the lock free. One
   store write waits at most five seconds for its answer.
 - `seat_spawn.place_seat` counts as one write. A placement begun ends whole and
-  keeps the lock until then, because half of it leaves a running agent with no
-  finished record.
+  keeps the lock until then, however long the launch takes, because half of it
+  leaves a running agent with no finished record.
 - A step that was still waiting for the lock when it was given up frees it as
   soon as it gets it, and ends.
 
 What the run had taken is given back: the writes made on the way out after a
-refusal go through, and so does the release of a store lock. A step given up
+refusal go through, and so do the release of a store lock and the renewal of the
+controller lease. A step given up
 without the placement lock is not refused; its late writes land as before. A
 launch started as a detached process goes on, since its stored reservation is
 the placement. `GivenUp` is a tick stop, not an error, so it counts toward no
-failure of the step. The gate is `scripts.inbox.tenure`; a new way to write that
+failure of the step. The gate is `scripts.swarm.tenure`; a new way to write that
 goes past the record store, the ledger client and the fenced runtime needs
 `tenure.write()` round it.
 
