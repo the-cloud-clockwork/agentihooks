@@ -23,6 +23,7 @@ from scripts.stream_keeper.alone import Held
 API_S = 10.0
 EXPECTED = "Nats-Expected-Last-Subject-Sequence"
 TTL = "Nats-TTL"
+STEERS = "Nats-Expected-"
 WRONG_SEQUENCE = 10071
 NOT_FOUND = 10037
 AT_ONCE = 64
@@ -54,8 +55,9 @@ class Record:
 
     @property
     def digest(self) -> str:
-        said = json.dumps(sorted((key, value) for key, value in self.headers.items() if key != TTL)).encode()
-        return hashlib.sha256(said + b"\0" + self.data).hexdigest()
+        """What tells two records apart: every header but the ones that steer a write, and the body."""
+        kept = sorted((key, value) for key, value in self.headers.items() if key != TTL and not key.startswith(STEERS))
+        return hashlib.sha256(json.dumps(kept).encode() + b"\0" + self.data).hexdigest()
 
 
 def record(message: Mapping[str, Any]) -> Record:
@@ -84,7 +86,7 @@ async def last(client: Client, stream: str, subject: str) -> Record | None:
 async def put(client: Client, one: Record, expected: int) -> int:
     """Write the record if its subject still shows the sequence `expected`, 0 for none; the new sequence, or 0 when
     another write came first."""
-    headers = {key: value for key, value in one.headers.items() if not key.startswith("Nats-Expected-")}
+    headers = {key: value for key, value in one.headers.items() if not key.startswith(STEERS)}
     try:
         answer = await client.request(one.subject, one.data, timeout=API_S, headers=headers | {EXPECTED: str(expected)})
     except (NatsError, OSError) as error:
@@ -135,9 +137,10 @@ def lacking(
 
 @dataclass
 class Mended:
-    """What a mending did: records written back with their digests, and records another write came before."""
+    """What a mending did: records written back with their digest and new sequence, and records another write came
+    before."""
 
-    written: dict[str, str] = field(default_factory=dict)
+    written: dict[str, tuple[str, int]] = field(default_factory=dict)
     raced: list[str] = field(default_factory=list)
 
 
@@ -149,8 +152,8 @@ async def write_back(
 
     async def one(subject: str, sequence: int, server: str, shown: int) -> None:
         held = await at(readers[server], stream, sequence)
-        if await put(live, held, shown):
-            done.written[subject] = held.digest
+        if now := await put(live, held, shown):
+            done.written[subject] = (held.digest, now)
         else:
             done.raced.append(subject)
 
@@ -160,17 +163,26 @@ async def write_back(
 
 
 async def missing(
-    live: Client, stream: str, wanted: Mapping[str, tuple[int, str]], now: Held, floor: Floor, done: Mended
+    live: Client,
+    stream: str,
+    wanted: Mapping[str, tuple[int, str]],
+    now: Held,
+    floor: Floor,
+    done: Mended,
+    left: frozenset[str],
 ) -> list[str]:
     """Read back: the subjects of the copies that the live stream does not hold as a copy held them. A subject is
     held when it shows the copy's sequence, when the record written back is read with the same headers and body, or
-    when a write after the stream came back replaced it."""
+    when a write after the stream came back replaced it. Subjects in `left` are not asked for."""
     lost = []
     for subject, (sequence, _) in sorted(wanted.items()):
         shown = now.subjects.get(subject, 0)
+        if subject in left:
+            continue
         if subject in done.written:
-            read = await last(live, stream, subject)
-            if read is None or (read.digest != done.written[subject] and not floor.newer(shown)):
+            digest, put_at = done.written[subject]
+            read = await last(live, stream, subject) if shown == put_at else None
+            if shown < put_at or (read is not None and read.digest != digest):
                 lost.append(subject)
         elif shown != sequence and not floor.newer(shown):
             lost.append(subject)

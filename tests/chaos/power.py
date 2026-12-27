@@ -37,7 +37,10 @@ SERVERS = tuple(f"{CLUSTER}-{number}" for number in range(4))
 STORE_ROOM = 8 << 30
 MEMORY_GOAL = "2GiB"
 BUCKETS = (BUCKET, LOGIN_BUCKET)
-KEYS, FILL, WRITERS = 400, 2000, 4
+KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
+GATE = f"$KV.{BUCKET}._gate"
+OPEN = b"records"
+KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -47,7 +50,9 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 class Scene:
     """Where the four servers stand and how they keep their records. `reached_s` says for each machine how old a
     write had to be for its kernel to have written it to the disk when the power went, `sync_on` gives a machine its
-    own sync interval, and `lead` names the server that leads both record streams."""
+    own sync interval, `lead` names the server that leads both record streams, and `keeper` runs the stream keeper
+    after the cut. `loss_s` is how long before the cut an acknowledged write of a key that is still being rewritten
+    may be lost, None when no such write has to be held; a key written once long before the cut is always held."""
 
     name: str
     machines: tuple[str, ...]
@@ -57,6 +62,8 @@ class Scene:
     sync_takes_s: Mapping[str, float] = field(default_factory=dict)
     sync_on: Mapping[str, str] = field(default_factory=dict)
     lead: int | None = None
+    keeper: bool = False
+    loss_s: float | None = 0.0
 
 
 NIGHT = Scene(
@@ -65,6 +72,7 @@ NIGHT = Scene(
     (0, 1, 2),
     "",
     {"k8s-worker-2": 4.0, "worker-001": 4.0, "k8s-worker-1": 2.0},
+    loss_s=None,
 )
 DRIVES = {"k8s-worker-1": 0.017, "k8s-worker-2": 0.034, "worker-001": 0.0012}
 KEPT = Scene(
@@ -80,11 +88,13 @@ FAST = replace(
     sync="1s",
     sync_on={"worker-001": "always"},
     lead=3,
+    loss_s=1.5,
 )
 SCENES = {
     "night": NIGHT,
+    "night-keeper": replace(NIGHT, name=f"{NIGHT.name}, with the stream keeper", keeper=True),
     "kept": KEPT,
-    "second": replace(KEPT, name="synced every second, the copies on three machines", sync="1s"),
+    "second": replace(KEPT, name="synced every second, the copies on three machines", sync="1s", loss_s=None),
     "second-drives": replace(
         KEPT, name="synced every second, the copies on three machines", sync="1s", sync_takes_s=DRIVES
     ),
@@ -215,11 +225,29 @@ class Cluster:
 
 @dataclass
 class Written:
-    """What the servers acknowledged: how many writes, and for every key the number of its last acknowledged one."""
+    """What the servers acknowledged: how many writes, and for every key the numbers of its last acknowledged writes
+    with their times."""
 
-    acked: dict[str, int] = field(default_factory=dict)
+    acked: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     writes: int = 0
     refused: int = 0
+
+    def note(self, key: str, count: int) -> None:
+        self.acked[key] = [*self.acked.get(key, [])[-REMEMBERED:], (time.monotonic(), count)]
+        self.writes += 1
+
+    def owed(self, cut_at: float, loss_s: float | None) -> dict[str, int]:
+        """The write of every key the stream must still hold after a cut at `cut_at`."""
+        found = dict[str, int]()
+        for key, writes in self.acked.items():
+            safe = [
+                count
+                for at, count in writes
+                if key.startswith("cold.") or (loss_s is not None and at <= cut_at - loss_s)
+            ]
+            if safe:
+                found[key] = safe[-1]
+        return found
 
 
 async def unheard(_: Exception) -> None:
@@ -248,10 +276,11 @@ async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) 
     return json.loads(answer.data)
 
 
-async def provision(client: Client, scene: Scene) -> None:
+async def provision(client: Client, scene: Scene) -> dict[str, Written]:
     """Both record streams as the swarm makes them, three copies on the scene's servers, then free of a placement as
-    the live ones are."""
+    the live ones are; the gate that says the records are open; and in each stream the keys that are written once."""
     away = [f"!{name}" for number, name in enumerate(SERVERS) if number not in scene.copies]
+    written = {bucket: Written() for bucket in BUCKETS}
     for bucket in BUCKETS:
         config = {
             "name": stream(bucket),
@@ -276,6 +305,11 @@ async def provision(client: Client, scene: Scene) -> None:
         await ask(client, f"STREAM.UPDATE.{stream(bucket)}", config)
         if scene.lead is not None:
             await hand(client, stream(bucket), SERVERS[scene.lead])
+        for number in range(COLD):
+            await client.request(f"$KV.{bucket}.cold.{number}", b"1:".ljust(FILL, b"."), timeout=5)
+            written[bucket].note(f"cold.{number}", 1)
+    await client.request(GATE, OPEN, timeout=5)
+    return written
 
 
 async def hand(client: Client, name: str, server: str) -> None:
@@ -313,8 +347,7 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
             written.refused += 1
             await asyncio.sleep(0.05)
         else:
-            written.acked[key] = count
-            written.writes += 1
+            written.note(key, count)
 
 
 async def last_seconds(cluster: Cluster) -> None:
@@ -339,10 +372,10 @@ async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Writte
     await last_seconds(cluster)
 
 
-async def missing(client: Client, bucket: str, written: Written) -> list[str]:
-    """The keys whose acknowledged write the stream no longer holds."""
+async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[str]:
+    """The keys whose owed write the stream no longer holds."""
     js, lost = client.jetstream(timeout=5), []
-    for key, count in sorted(written.acked.items()):
+    for key, count in sorted(owed.items()):
         try:
             held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
         except (NatsError, OSError) as error:
@@ -354,15 +387,60 @@ async def missing(client: Client, bucket: str, written: Written) -> list[str]:
     return lost
 
 
-async def came_back(client: Client, cluster: Cluster, written: dict[str, Written], within_s: float) -> dict[str, Any]:
-    """Whether each record stream leads again within the time, and which acknowledged records it lost."""
+async def gate(client: Client) -> str:
+    """What the gate says, an empty text when it can not be read."""
+    try:
+        held = await client.jetstream(timeout=5).get_last_msg(stream(BUCKET), GATE)
+    except (NatsError, OSError):
+        return ""
+    return (held.data or b"").decode()
+
+
+async def came_back(
+    client: Client, scene: Scene, written: dict[str, Written], cut_at: float, within_s: float
+) -> dict[str, Any]:
+    """Whether each record stream leads again within the time with the gate open, and which owed records it lost."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in BUCKETS:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
-        found[stream(bucket)] = {"leader": leader, "after_s": round(time.monotonic() - began, 1)}
-        if leader:
-            found[stream(bucket)]["lost"] = await missing(client, bucket, written[bucket])
+        found[stream(bucket)] = {"leader": leader}
+    while (said := await gate(client)).split()[:1] != [OPEN.decode()] and time.monotonic() - began < within_s:
+        await asyncio.sleep(0.25)
+    for bucket in BUCKETS:
+        one = found[stream(bucket)]
+        one["after_s"] = round(time.monotonic() - began, 1)
+        if one["leader"]:
+            one["lost"] = await missing(client, bucket, written[bucket].owed(cut_at, scene.loss_s))
+    found["gate"] = said
     return found
+
+
+def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
+    """Start the stream keeper on the played servers, each server's folder as its store."""
+    settings = {
+        "url": cluster.urls[-1],
+        "monitors": {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers},
+        "stores": {one.name: str(one.data) for one in cluster.servers},
+        "streams": [stream(bucket) for bucket in BUCKETS],
+        "rescue": str(folder / "rescue"),
+        "binary": cluster.servers[0].binary,
+        "leaderless_s": KEEPER_WAITS_S,
+        "tick_s": KEEPER_LOOKS_S,
+        "lead_on": SERVERS[cluster.scene.lead] if cluster.scene.lead is not None else "",
+    }
+    (folder / "keeper.json").write_text(json.dumps(settings))
+    with (folder / "keeper.log").open("w") as out:
+        return subprocess.Popen(
+            [sys.executable, "-m", "scripts.stream_keeper", str(folder / "keeper.json")],
+            stdout=out,
+            stderr=subprocess.STDOUT,
+        )
+
+
+def journal(folder: Path) -> list[dict[str, Any]]:
+    found = folder / "rescue" / "journal.jsonl"
+    lines = [json.loads(line) for line in found.read_text().splitlines()] if found.exists() else []
+    return [{key: value for key, value in line.items() if key != "copies"} for line in lines]
 
 
 async def paced(js: JetStreamContext, rate: float, seconds: float) -> dict[str, Any]:
@@ -439,11 +517,10 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         raise RuntimeError("nats-server is not on PATH")
     cluster = Cluster(folder, scene, found)
     cluster.start()
-    written = {bucket: Written() for bucket in BUCKETS}
-    writers = list[asyncio.Task[None]]()
+    writers, keeping = list[asyncio.Task[None]](), None
     try:
         client = await connect(cluster.urls)
-        await provision(client, scene)
+        written = await provision(client, scene)
         js = client.jetstream()
         writers += [
             asyncio.create_task(write(js, bucket, number, written[bucket]))
@@ -452,11 +529,13 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         ]
         await fill(js, cluster, written)
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
-        lost = cluster.cut()
+        cut_at, lost = time.monotonic(), cluster.cut()
         for writer in writers:
             writer.cancel()
         cluster.start()
-        streams = await came_back(client, cluster, written, within_s)
+        keeping = keeper(cluster, folder) if scene.keeper else None
+        streams = await came_back(client, scene, written, cut_at, within_s)
+        said = streams.pop("gate")
         await client.close()
         report = {
             "scene": scene.name,
@@ -464,12 +543,19 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
             "bytes_not_synced": lost,
             "streams": streams,
+            "gate": said,
+            "keeper": journal(folder),
             "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
         }
-        report["back"] = all(one["leader"] and not one.get("lost") for one in streams.values())
+        report["back"] = said.split()[:1] == [OPEN.decode()] and all(
+            one["leader"] and not one.get("lost") for one in streams.values()
+        )
     finally:
         for writer in writers:
             writer.cancel()
+        if keeping is not None:
+            keeping.terminate()
+            keeping.wait(30)
         cluster.end()
     (folder / "report.json").write_text(json.dumps(report, indent=2))
     return report
@@ -477,6 +563,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
 
 def told(report: dict[str, Any]) -> str:
     lines = [f"{report['scene']}, sync {report['sync']}: {'BACK' if report['back'] else 'NOT BACK'}"]
+    lines.append(f"  the gate says {report['gate']!r}; the keeper: {[line['step'] for line in report['keeper']]}")
     for name, one in report["streams"].items():
         state = (
             f"led by {one['leader']} after {one['after_s']} s"
