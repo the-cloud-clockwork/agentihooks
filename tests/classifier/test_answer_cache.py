@@ -18,6 +18,7 @@ def _key(**changes) -> str:
         "reason": "names a task id",
         "context": "waiting on task flt1",
         "models": MODELS,
+        "path": "/repo/page.py",
     }
     fields.update(changes)
     return answer_cache.key(**fields)
@@ -27,8 +28,8 @@ def test_the_cache_sits_next_to_the_decision_log():
     assert answer_cache.cache_path() == config.AGENTIHOOKS_HOME / "classifier" / "answers.json"
 
 
-def test_the_key_is_a_hash_of_intent_question_finding_reason_context_and_models():
-    assert _key() == "9210d518bc4f8cf61fcb9fd2a9ffdb40a86b92d726d5a150c0f0a3728450d958"
+def test_the_key_is_a_hash_of_intent_question_finding_reason_context_models_and_path() -> None:
+    assert _key() == "5d709b78b8597306817c3d2258f0ca0514997f670874cb091245958a044df6ce"
 
 
 @pytest.mark.parametrize(
@@ -41,6 +42,8 @@ def test_the_key_is_a_hash_of_intent_question_finding_reason_context_and_models(
         {"context": "# waiting on task flt1"},
         {"models": ("liquid-d1",)},
         {"models": ("jev-1.13", "liquid-d1")},
+        {"path": "/repo/log.py"},
+        {"path": ""},
     ],
 )
 def test_each_part_of_the_key_changes_it(change):
