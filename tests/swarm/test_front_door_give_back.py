@@ -323,3 +323,12 @@ def test_with_no_record_ever_open_the_step_does_nothing(store: RedisStore) -> No
     runtime = SimpleNamespace(live_names=lambda: pytest.fail("the live sessions were read"))
     assert stand_in.give_back("sw", store.config("sw"), store, runtime, NOW) == []
     assert stand_in.current(store.redis, "sw") == stand_in.StandIn()
+
+
+@pytest.mark.feature("front-door-give-back")
+def test_the_live_check_plays_the_return_and_fails_once_one_beat_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import front_door_give_back
+
+    assert front_door_give_back.main() == 0
+    monkeypatch.setattr(stand_in, "_home_beats", lambda *_: True)
+    assert front_door_give_back.main() == 1

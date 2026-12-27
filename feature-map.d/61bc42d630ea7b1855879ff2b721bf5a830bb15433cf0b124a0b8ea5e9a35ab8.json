@@ -4,6 +4,11 @@
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-give-back-front-door",
   "behaviour": "While another master stands in for the front door, the tick step front door give back closes the record once the home hive beats, its front door beat came at least twice since the record opened, and an unfinished front door master there is live and its own hooks have reported since its launch. It marks the duties as returning, brings the mail back, closes the record in one write, brings back what was sent meanwhile and sends the front door and the former stand in one note each, never the operator. A session that was only cut off keeps its record and is never fenced. One that died with its machine ends with the recovery handoff, and the normal launch starts the next one on the home hive while the stand in acts on. The return waits while the operator talks to the acting master and while a progress email is in flight. A pass cut after any step is finished by the next, with each note sent once. A home hive that beats once and goes silent, or goes silent during the return, leaves the stand in acting with its mail. With no record open the step changes nothing.",
   "seam": "scripts.swarm_v2.stand_in.give_back, scripts.swarm_v2.stand_in.renew_lease, scripts.swarm.master_move.start_again, scripts.tick.steps.observe.step_front_door_give_back",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.front_door_give_back"
+  ],
   "tests": [
     "tests/hive/test_front_beat.py::test_the_home_hive_marks_its_first_and_last_beat_of_an_open_record_only",
     "tests/swarm/test_front_door_give_back.py::test_a_session_that_was_only_cut_off_gets_its_duties_back_as_it_is",
@@ -20,6 +25,7 @@
     "tests/swarm/test_front_door_give_back.py::test_a_progress_email_in_flight_holds_the_close",
     "tests/swarm/test_front_door_give_back.py::test_a_record_the_operator_ended_sends_no_note",
     "tests/swarm/test_front_door_give_back.py::test_with_no_record_ever_open_the_step_does_nothing",
-    "tests/tick/steps/test_front_door_give_back.py::test_front_door_give_back"
+    "tests/tick/steps/test_front_door_give_back.py::test_front_door_give_back",
+    "tests/swarm/test_front_door_give_back.py::test_the_live_check_plays_the_return_and_fails_once_one_beat_is_enough"
   ]
 }
