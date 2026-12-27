@@ -8,9 +8,7 @@ from typing import Any
 
 import pytest
 
-from tests.gates.test_claim_stop_executor import (
-    test_a_lifted_stop_never_blocks_the_claim_and_clear_restarts_the_streak as lifted_stop,
-)
+from tests.gates.test_claim_stop_executor import lift_stops
 
 pytest_plugins = ["tests.gates.test_claim_stop_executor"]
 
@@ -65,5 +63,9 @@ def supervisor_starts_during_readiness_probe(monkeypatch: pytest.MonkeyPatch) ->
 
 
 @pytest.mark.parametrize("scope", ["session", "agent", "task"])
-def test_lifted_stop_passes_when_supervisor_starts_during_the_readiness_probe(rig, scope):
-    lifted_stop(rig, scope)
+def test_lifted_stop_passes_when_supervisor_starts_during_the_readiness_probe(rig: Any, scope: str) -> None:
+    assert [rig.stop().returncode for _ in range(2)] == [2, 2]
+    lift_stops(rig, scope)
+    stopped = rig.stop()
+    assert stopped.returncode == 0, stopped.stderr
+    assert rig.ledger_task()["state"] == "claimed"
