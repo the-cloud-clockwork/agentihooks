@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
+import shlex
 import subprocess
+import sys
 from argparse import Namespace
 from pathlib import Path
 from types import ModuleType
@@ -110,3 +113,22 @@ def test_the_proof_uses_the_canonical_gate_base_and_grader() -> None:
 
     assert proof._grade is _grade
     assert proof.gate_base is gate_base
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_coverage_options_do_not_reach_a_nested_proof_runner(tmp_path: Path) -> None:
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    step = next(step for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
+    line = next(line for line in step["run"].splitlines() if ' "${paths[@]}"' in line)
+    invocation = shlex.split(line.partition(' "${paths[@]}"')[0])
+    invocation[0] = sys.executable
+    fixture = tmp_path / "test_environment.py"
+    fixture.write_text("import os\ndef test_nested_environment():\n    assert not os.getenv('PYTEST_ADDOPTS')\n")
+    result = subprocess.run(
+        [*invocation, str(fixture)],
+        cwd=tmp_path,
+        env={**os.environ, "PYTEST_ADDOPTS": "-q"},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
