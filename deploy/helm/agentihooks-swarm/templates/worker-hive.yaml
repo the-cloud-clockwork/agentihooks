@@ -198,6 +198,10 @@ spec:
       {{- with $workers.priorityClassName }}
       priorityClassName: {{ . | quote }}
       {{- end }}
+      {{- with $workers.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       terminationGracePeriodSeconds: {{ add $drain 30 }}
       containers:
         - name: worker-hive
