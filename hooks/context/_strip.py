@@ -12,16 +12,17 @@ from pathlib import Path
 import tree_sitter_bash
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
-from hooks.context.credential_guard import BODY_SUBSTITUTION_OPEN, SCRIPT_RUNNERS, substitutions
+from hooks.context.credential_guard import BODY_SUBSTITUTION_OPEN, SCRIPT_RUNNERS, SHELLS, substitutions
+from hooks.context.shell_commands import unwrap
 
 _BASH = Language(tree_sitter_bash.language())
 _HEREDOCS = Query(_BASH, "(heredoc_redirect (heredoc_start) @start (heredoc_body) @body (heredoc_end) @end) @redirect")
 
 
-_TEXT_RUNNERS = (SCRIPT_RUNNERS - {"."}) | {"ssh", "tmux", "screen", "herdr", "watch", "trap"}
+_TEXT_RUNNERS = SCRIPT_RUNNERS | {"ssh", "tmux", "screen", "herdr", "watch", "trap"}
 _QUOTED_TEXT = frozenset({"string", "raw_string", "ansi_c_string", "heredoc_body"})
 _SUBSTITUTIONS = frozenset({"command_substitution", "process_substitution"})
-_FEEDS = frozenset({"pipeline", "redirected_statement"})
+_FEEDS = frozenset({"command", "pipeline", "redirected_statement"})
 _NOT_WORDS = frozenset({"variable_assignment", "file_redirect", "herestring_redirect", "heredoc_redirect"})
 _SETS = {"variable_assignment": "name", "for_statement": "variable"}
 _LOOP_WORD = re.compile(rb"\b(for|while|until|done|do)\b")
@@ -81,7 +82,8 @@ def _marked(node: Node, run: str, *, text: bool, runs: bool) -> bytes:
     elif node.type in _QUOTED_TEXT:
         text = True
     runs = runs or _fed_to_shell(node) or _named_in(node, run)
-    source, pieces, end = node.text or b"", [], 0
+    source, end = node.text or b"", 0
+    pieces: list[bytes] = []
     if node.type == "heredoc_body" and not runs:
         return _words_marked(source, True) + _live_lines(node)
     for child in node.children:
@@ -115,9 +117,7 @@ def _run_text(node: Node) -> list[str]:
 
 def _fed_to_shell(node: Node) -> bool:
     """Whether a command runs the text it is given, or a pipeline or redirected statement hands its text to one."""
-    if node.type == "command":
-        return _runs_text(node)
-    return node.type in _FEEDS and any(map(_holds_runner, _fed_parts(node)))
+    return node.type in _FEEDS and _holds_runner(node)
 
 
 def _holds_runner(node: Node) -> bool:
@@ -130,9 +130,12 @@ def _fed_parts(node: Node) -> list[Node]:
 
 
 def _runs_text(command: Node) -> bool:
-    words = [_source(child).strip("'\"") for child in command.named_children if child.type not in _NOT_WORDS]
-    named = any(Path(word).name in _TEXT_RUNNERS for word in words if not re.search(r"\s", word))
-    return named or words[:1] == ["."] or "".join(words[:1]).startswith("$")
+    """Whether a command runs the text it is given: its program does, or it starts a shell, as docker exec can."""
+    sources = [_source(child) for child in command.named_children if child.type not in _NOT_WORDS]
+    words, _ = unwrap([re.sub(r"^(['\"])(.*)\1$", r"\2", source, flags=re.S) for source in sources])
+    program = "".join(words[:1])
+    started = any(Path(word).name in SHELLS | {"ssh"} for word in words if not re.search(r"\s", word))
+    return started or program.startswith("$") or Path(program).name in _TEXT_RUNNERS or program == "."
 
 
 def _named_in(node: Node, run: str) -> bool:

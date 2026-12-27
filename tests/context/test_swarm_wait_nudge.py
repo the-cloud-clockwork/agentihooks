@@ -423,6 +423,7 @@ POLLS = ["while true; do gh pr checks 7; sleep 30; done", "for i in 1 2 3; do gh
     "command",
     [
         "agentihooks msg reply 5 'POLL'",
+        "agentihooks msg send master@s 'POLL' --channel watch",
         'agentihooks msg reply 5 "POLL was refused" 2>&1 | tail -1',
         "agentihooks msg reply 5 \"$(cat <<'E'\nPOLL\nE\n)\"",
         "TEXT='POLL'; agentihooks msg reply 5 \"$TEXT\"",
@@ -449,6 +450,9 @@ def test_a_worker_keeps_a_command_that_only_quotes_a_loop(worker: object, comman
         'timeout 900 /bin/bash -lc "POLL"',
         "sh -c 'POLL'",
         "$SHELL -c 'POLL'",
+        "docker exec box sh -c 'POLL'",
+        "nohup watch 'POLL'",
+        "trap 'POLL' EXIT",
         "eval 'POLL'",
         'ssh host "POLL"',
         "bash <<< 'POLL'",
