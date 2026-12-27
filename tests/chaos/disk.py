@@ -172,12 +172,15 @@ def run(journal: Path, argv: list[str]) -> int:
 
 def synced(journal: Path) -> tuple[int, dict[str, tuple[int, str]]]:
     """The process id of the last program the journal followed, and for every file by device and inode the bytes that
-    are safe, WHOLE for a file written synchronously, with the path when `settle` wrote the line."""
+    are safe, WHOLE for a file written synchronously, with the path when `settle` wrote the line. A file written
+    synchronously stays whole though `settle` saw it half written."""
     pid, sizes = 0, dict[str, tuple[int, str]]()
     for line in journal.read_text().splitlines():
         name, size, *path = line.split(" ", 2)
         if name == "pid":
             pid = int(size)
+        elif path and sizes.get(name, (0, ""))[0] == WHOLE:
+            sizes[name] = (WHOLE, path[0])
         elif sizes.get(name, (0, ""))[0] != WHOLE or path:
             sizes[name] = (int(size), path[0] if path else "")
     return pid, sizes
@@ -209,7 +212,7 @@ def cut(folder: Path, journal: Path) -> dict[str, int]:
     lost = dict[str, int]()
     for path, name, size in files(folder):
         safe, settled = sizes.get(name, (0, ""))
-        if settled and settled != str(path):
+        if settled and settled != str(path) and safe != WHOLE:
             safe = 0
         if safe != WHOLE and size > safe:
             os.truncate(path, safe)

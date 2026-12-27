@@ -136,3 +136,21 @@ def test_a_file_its_program_deleted_while_the_folder_was_read_is_left_out(
     monkeypatch.setattr(Path, "rglob", lambda self, pattern: iter(listed))
 
     assert [(path.name, size) for path, _, size in disk.files(tmp_path)] == [("kept.blk", 5)]
+
+
+def test_a_file_written_synchronously_stays_whole_though_it_was_half_written_or_renamed_since(tmp_path: Path) -> None:
+    folder, journal = tmp_path / "disk", tmp_path / "journal"
+    folder.mkdir()
+    for name in ("snap.1.9", "index.db", "loose.blk"):
+        (folder / name).write_bytes(b"s" * 100)
+    names = {path.name: name for path, name, _ in disk.files(folder)}
+    journal.write_text(
+        f"pid 1\n{names['snap.1.9']} {disk.WHOLE}\n{names['snap.1.9']} 40 {folder / 'snap.1.9'}\n"
+        f"{names['index.db']} {disk.WHOLE}\n{names['index.db']} 100 {folder / 'index.db.tmp'}\n"
+        f"{names['loose.blk']} 40 {folder / 'loose.blk'}\n"
+    )
+
+    lost = disk.cut(folder, journal)
+
+    assert lost == {"loose.blk": 60}
+    assert [(folder / name).stat().st_size for name in ("snap.1.9", "index.db", "loose.blk")] == [100, 100, 40]
