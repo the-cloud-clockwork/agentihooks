@@ -12,7 +12,6 @@ from scripts.swarm_ledger import ledger_alerts
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
-FEATURE = "critical-notice-through-inbox"
 SESSION = "critical-notice-session"
 RECEIVER = "critical-notice-canary"
 
@@ -65,7 +64,7 @@ def test_scratch_empty_master_notice_arrives_in_a_registered_sessions_inbox(
     messages = inbox.inbox(RECEIVER)
     assert len(messages) == 1
     assert messages[0].state == "delivered"
-    assert broadcast.session_name(SESSION) == RECEIVER
+    assert broadcast.get_active_sessions()[SESSION]["name"] == RECEIVER
 
 
 @pytest.mark.feature("critical-notice-through-inbox")
