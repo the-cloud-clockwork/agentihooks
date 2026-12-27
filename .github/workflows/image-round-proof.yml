@@ -1,0 +1,17 @@
+name: Image round queue proof
+run-name: Image round queue proof one
+
+on:
+  push:
+    branches: [ci-323133-17372]
+
+permissions:
+  contents: read
+
+jobs:
+  round:
+    concurrency:
+      group: proof-dev-image-round-ci-323133-17372
+      queue: single
+      cancel-in-progress: false
+    uses: ./.github/workflows/image-round-proof-jobs.yml

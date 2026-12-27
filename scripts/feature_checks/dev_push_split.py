@@ -7,7 +7,7 @@ import yaml
 
 WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
 SHORT = {"base", "lint", "tick-pattern-tree", "type-gate-tree", "docs", "private-words", "select", "tests"}
-AFTER_SHORT = {"short-set", "gate", "swarm-image", "worker-image", "hive-worker-image", "hive-worker-contracts"}
+AFTER_SHORT = {"short-set", "gate", "dev-images"}
 PROVEN = {
     "hierarchy-cpu",
     "power-cut",

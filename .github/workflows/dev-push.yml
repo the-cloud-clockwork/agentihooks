@@ -143,71 +143,18 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: python -m scripts.ci_gate_dispatch start --head "$GITHUB_SHA"
 
-  swarm-image:
+  dev-images:
     needs: short-set
     if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     concurrency:
-      group: dev-image-swarm
+      group: dev-image-round
       queue: single
       cancel-in-progress: false
     permissions:
       contents: read
       packages: write
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "swarm-image/publish", "minutes": 15}'
+    uses: ./.github/workflows/dev-image-round.yml
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
 
-  worker-image:
-    needs: short-set
-    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
-    concurrency:
-      group: dev-image-worker
-      queue: single
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: write
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "swarm-node-image/image", "minutes": 60, "publish": null}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  hive-worker-image:
-    needs: [short-set, hive-worker-contracts]
-    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.hive-worker-contracts.result == 'success' && needs.short-set.outputs.publish == 'true' }}
-    concurrency:
-      group: dev-image-hive-worker
-      queue: single
-      cancel-in-progress: false
-    permissions:
-      contents: read
-      packages: write
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: standard
-      recipe: job
-      command: '{"job": "hive-worker/kind", "minutes": 15}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
-
-  hive-worker-contracts:
-    needs: short-set
-    if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
-    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
-    with:
-      pool: light
-      recipe: job
-      command: '{"job": "hive-worker/contracts", "minutes": 5}'
-    secrets:
-      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
-      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

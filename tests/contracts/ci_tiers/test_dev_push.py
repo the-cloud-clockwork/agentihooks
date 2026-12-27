@@ -72,7 +72,7 @@ def test_a_push_to_dev_starts_the_short_set_and_not_the_full_suite() -> None:
     assert set(_workflow("dev-short.yml")["jobs"]) == SHORT
     assert _needs(jobs["short-set"]) == {"short"}
     assert jobs["short-set"]["if"] == "${{ always() && needs.short.result != 'cancelled' }}"
-    assert set(jobs) == {"short", "short-set", "reserve", "gate", "hive-worker-contracts", *IMAGES}
+    assert set(jobs) == {"short", "short-set", "reserve", "gate", "dev-images"}
 
 
 @pytest.mark.feature("dev-push-runs-the-short-set")
@@ -235,7 +235,7 @@ def test_a_push_that_selects_no_test_still_publishes_and_starts_the_gate() -> No
     after = {"short"}
     while found := {name for name, job in jobs.items() if name not in after and _needs(job) & after}:
         after |= found
-    assert after - {"short"} == {"short-set", "gate", "hive-worker-contracts", *IMAGES}
+    assert after - {"short"} == {"short-set", "gate", "dev-images"}
     for name in after - {"short"}:
         assert jobs[name]["if"].startswith(("${{ always() && ", "${{ !cancelled() && ")), name
 

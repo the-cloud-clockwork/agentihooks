@@ -1919,7 +1919,8 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `ci-templates.yml` | push to a task branch that changes the templates, dispatch | own events | keep: checks the packaged CI templates | [51249722309](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51249722309) |
 | `codex-cache.yml` | push to `main`, every six hours, dispatch | own events | keep: seeds the caches the unit jobs restore | [51525946539](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51525946539) |
 | `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
-| `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `dev-push.yml` | push to `dev` | own events | keep: short set, one shared waiting line for each complete dev image round and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
+| `dev-image-round.yml` | call | `dev-push.yml` | keep: builds all dev images in parallel within the shared round, with hive contracts before its image | none yet, new with the shared image queue |
 | `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
 | `events-smoke.yml` | push to a proof branch, call, dispatch | `writer-lock.yml` | keep: launch smoke of a pull request into `dev` | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
 | `executor-recipes-proof.yml` | call | `proofs.yml` | keep: proof of the protected executor recipes | none in December |

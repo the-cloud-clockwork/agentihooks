@@ -1,0 +1,63 @@
+name: Dev image round
+
+on:
+  workflow_call:
+    secrets:
+      TCC_CI_CLIENT_ID:
+        required: true
+      TCC_CI_APP_PRIVATE_KEY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  swarm-image:
+    permissions:
+      contents: read
+      packages: write
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "swarm-image/publish", "minutes": 15}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  worker-image:
+    permissions:
+      contents: read
+      packages: write
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "swarm-node-image/image", "minutes": 60, "publish": null}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  hive-worker-image:
+    needs: hive-worker-contracts
+    permissions:
+      contents: read
+      packages: write
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "hive-worker/kind", "minutes": 15}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  hive-worker-contracts:
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "hive-worker/contracts", "minutes": 5}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
