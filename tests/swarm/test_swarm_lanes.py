@@ -2,8 +2,9 @@ from typing import Any
 
 import pytest
 
-from scripts.feature_checks import swarm_lane_shares
+from scripts.feature_checks import swarm_lane_shares, swarm_lane_walks
 from scripts.swarm import fresh_proof, swarm_lanes
+from scripts.swarm_ledger import ledger_swarm_lane
 
 WEIGHTS = [60, 20, 20]
 
@@ -156,3 +157,56 @@ def test_the_registered_check_passes_and_fails_once_an_answer_breaks(
     if broken:
         monkeypatch.setattr(swarm_lanes, broken, stand_in)
     assert swarm_lane_shares.answers() is (broken == "")
+
+
+@pytest.mark.feature("swarm-lane-shares")
+def test_the_work_lanes_are_the_lanes_each_task_reads_alone() -> None:
+    doc = ledger(
+        {"id": "own", "swarm_lane": 3, "phase": "second"},
+        {"id": "plain", "phase": "second"},
+        {"id": "gone", "swarm_lane": 2, "state": "done"},
+        {"id": "gone", "swarm_lane": 3, "state": "done"},
+        {"id": "review", "kind": "review", "description": "Review the change. Author task plain."},
+        {"id": "review-gone", "kind": "review", "description": "Review the change. Author task gone."},
+        {"id": "review-own", "kind": "review", "swarm_lane": 3, "description": "Review it. Author task plain."},
+        {"id": "review-unknown", "kind": "review", "description": "Review it. Author task nobody.", "phase": "second"},
+        {"id": "same", "phase": "same"},
+        {"id": "unlaned", "phase": "first"},
+        {"id": "unknown", "phase": "missing"},
+        {"id": "no-phase", "phase": None},
+        phases=(
+            {"id": "first"},
+            {"id": "second", "swarm_lane": 2},
+            {"id": "same", "swarm_lane": 3},
+            {"id": "same", "swarm_lane": 2},
+        ),
+    )
+    found = swarm_lanes.work_lanes(doc)
+    assert found == {
+        "own": 3,
+        "plain": 2,
+        "review": 2,
+        "review-gone": 2,
+        "review-own": 3,
+        "review-unknown": 2,
+        "same": 3,
+        "unlaned": 1,
+        "unknown": 1,
+        "no-phase": 1,
+    }
+    assert found == {task["id"]: ledger_swarm_lane.effective(task, doc) for task in doc["tasks"] if task["id"] in found}
+    assert swarm_lanes.work_lanes({"tasks": [{"id": "bare", "phase": "p1"}]}) == {"bare": 1}
+
+
+@pytest.mark.feature("swarm-lane-shares")
+@pytest.mark.parametrize("broken", [False, True])
+def test_a_ledger_of_live_size_is_walked_a_few_times_and_the_check_fails_on_a_walk_per_task(
+    monkeypatch: pytest.MonkeyPatch, broken: bool
+) -> None:
+    def one_by_one(doc: dict[str, Any]) -> dict[str, int]:
+        return {task["id"]: ledger_swarm_lane.effective(task, doc) for task in doc["tasks"] if task["state"] != "done"}
+
+    assert fresh_proof.CHECKS["swarm-lane-walks"] is swarm_lane_walks.few
+    if broken:
+        monkeypatch.setattr(swarm_lanes, "work_lanes", one_by_one)
+    assert swarm_lane_walks.few() is not broken
