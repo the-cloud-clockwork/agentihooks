@@ -24,6 +24,7 @@ from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateR
 from scripts.events.config import BusConfig
 from scripts.hub import registry, runner
 from tests.ci_lab import test_scheduler as fixtures
+from tests.ci_lab.left_clients import none_left as none_left
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_scheduler import staticless as staticless

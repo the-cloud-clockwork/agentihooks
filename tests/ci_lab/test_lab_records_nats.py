@@ -22,6 +22,7 @@ from scripts.hive import nats_grant
 from scripts.hub import registry, runner
 from scripts.inbox import record_store
 from scripts.inbox.record_client import GATE, ON_RECORDS
+from tests.ci_lab.left_clients import none_left as none_left
 from tests.ci_lab.test_queue import unit
 from tests.events.nats_server import running
 
