@@ -447,6 +447,9 @@ def _his_outside(env: Mapping[str, str], name: str, session: str = "", prompt: s
 def heard_prompt(
     prompt: str, environ: Mapping[str, str] | None = None, now: float | None = None, session: str = ""
 ) -> bool:
+    """Whether he typed the prompt; it is decided before his words are saved, so a failed save changes nothing."""
+    from scripts.events.bus import StateConflict
+
     env = os.environ if environ is None else environ
     name, slug, seated = _speaker(env, session)
     if not name or not is_operator_prompt(prompt, slug):
@@ -456,7 +459,19 @@ def heard_prompt(
     launched = slug and _launch_opening(name, session, prompt)
     if opening or launched:
         return False
-    return record(name, prompt, now, slug, share=not slug and _his_outside(env, name, session, prompt))
+    share = not slug and _his_outside(env, name, session, prompt)
+    try:
+        record(name, prompt, now, slug, share=share)
+    except (sqlite3.Error, StateConflict, OSError, RuntimeError, ValueError, LookupError) as error:
+        log("operator words not recorded", {"error": str(error)})
+    return True
+
+
+def cleared(session: str) -> None:
+    """Count the launch prompt as seen in a session a clear started: its agent was launched before it."""
+    name, slug, _ = _speaker(os.environ, session)
+    if name and slug:
+        _opening(name, session)
 
 
 def _answer_words(payload):
@@ -496,8 +511,8 @@ def _his(payload: dict[str, Any], env: Any, now: float | None) -> bool:
 def typed(payload: dict[str, Any], environ: Any = None, now: float | None = None) -> bool:
     """True when the payload holds the operator's own words: a named session records them, an unnamed one has no launch prompt.
 
-    A prompt equal to one of the last KEPT the session scheduled with a cron or wakeup tool never counts. The time of his
-    words is kept for the whole machine.
+    A prompt of his stays his when saving it fails. A prompt equal to one of the last KEPT the session scheduled with a
+    cron or wakeup tool never counts. The time of his words is kept for the whole machine.
     """
     if not _his(payload, os.environ if environ is None else environ, now):
         return False
