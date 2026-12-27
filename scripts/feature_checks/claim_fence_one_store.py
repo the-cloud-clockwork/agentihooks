@@ -13,11 +13,15 @@ class ClaimsOnly:
     """A bus that opens the claims of one swarm and never answers about its other streams."""
 
     def __init__(self, revision: int) -> None:
-        self.claims = {(SLUG, "spoke-work"): json.dumps({"state": "started", "claim_revision": revision})}
+        self.value = json.dumps({"state": "started", "claim_revision": revision})
 
-    def swarm_state(self, swarm: str, bucket: str) -> SimpleNamespace:
-        value = self.claims[swarm, bucket]
-        return SimpleNamespace(get=lambda key: SimpleNamespace(value=value, revision=9))
+    def swarm_state(self, swarm: str, bucket: str) -> "ClaimsOnly":
+        if (swarm, bucket) != (SLUG, "spoke-work"):
+            raise TimeoutError(f"the server did not name {bucket} of {swarm} in time")
+        return self
+
+    def get(self, key: str) -> SimpleNamespace:
+        return SimpleNamespace(value=self.value, revision=9)
 
     def for_swarm(self, swarm: str) -> None:
         raise TimeoutError("the server did not name the event stream in time")
