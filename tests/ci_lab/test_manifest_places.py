@@ -109,6 +109,20 @@ def test_a_newer_record_the_pass_stores_is_taken_at_once(tmp_path: Path) -> None
 
 
 @pytest.mark.feature("lab-manifest-place-kept")
+def test_a_newer_record_the_pass_stores_while_a_preparation_searches_is_taken_by_the_next_one(tmp_path: Path) -> None:
+    newer = packed_file(SUITE_MANIFEST, "newer")
+
+    def search(_slug: str, _commits: Sequence[str]) -> tuple[str, bytes] | None:
+        assert stored(REPO, CHAIN) == {**SUITE_MANIFEST, "commit": "newer"}
+        return None
+
+    stored = scheduler.StoredManifests(_objects(tmp_path, "older"), Mock(return_value=("newer", newer)), search=search)
+    assert stored.packed(REPO, CHAIN) == (b"older", [])
+    assert stored.packed(REPO, CHAIN[1:]) == (newer, [])
+    assert stored.packed(REPO, CHAIN) == (newer, [])
+
+
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_record_a_preparation_finds_is_read_from_the_store_by_the_next_one(tmp_path: Path) -> None:
     search = Mock(return_value=("newer", b"newer"))
     stored = scheduler.StoredManifests(_objects(tmp_path, "older"), unfetched, search=search)
