@@ -17,6 +17,11 @@ def _record(rig: SimpleNamespace, item_id: str) -> Any:
     return rig.reactor.state.get(rig.reactor._key("sw", item_id))
 
 
+@pytest.fixture(autouse=True)
+def route_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.swarm.naming.NameRegistry.slug_of", lambda self, address: "sw")
+
+
 @pytest.mark.parametrize("finish", ["done", "cancel", "withdraw"])
 @pytest.mark.feature("inbox-wake-record-ends")
 def test_closed_message_leaves_no_wake_record(rig: SimpleNamespace, finish: str) -> None:
