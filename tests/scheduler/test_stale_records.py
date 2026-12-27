@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from scripts.events.state import RedisStateStore
+from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
 from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import InboxSlot
