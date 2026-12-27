@@ -1,5 +1,5 @@
 name: Image round queue proof
-run-name: Image round queue proof one
+run-name: Image round queue proof two
 
 on:
   push:
