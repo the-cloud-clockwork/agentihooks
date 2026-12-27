@@ -11,14 +11,14 @@ from scripts.swarm_ledger import request_metrics
 from . import mutation, outbox, refresh
 from .entry import thawed
 from .events import append_events, read_events, trim_events  # pyright: ignore[reportUnknownVariableType]
-from .rows import (  # pyright: ignore[reportUnknownVariableType]
+from .rows import (
     FIELDS,
     RESOURCES,
     TABLES,
-    assemble,
-    diff,
+    assemble,  # pyright: ignore[reportUnknownVariableType]
+    diff,  # pyright: ignore[reportUnknownVariableType]
     encode,
-    write_rows,
+    write_rows,  # pyright: ignore[reportUnknownVariableType]
 )
 from .sqlite import (
     CHANGES_KEPT,
@@ -154,14 +154,14 @@ def placed(connection: Any, slug: str, rows: Rows, after: Rows, partial: set[str
     return found
 
 
-def read(connection: Any, slug: str, parts: Parts) -> Rows:
-    rows: Rows = partial_rows(connection, slug, parts)  # pyright: ignore[reportUnknownVariableType]
+def read(connection: Any, slug: str, parts: Parts, tables: tuple[str, ...] = TABLES) -> Rows:
+    rows: Rows = partial_rows(connection, slug, parts, tables)  # pyright: ignore[reportUnknownVariableType]
     return rows
 
 
 def beside(connection: Any, slug: str, rows: Rows, parts: Parts) -> Doc:
     """The items at parts without their comment threads, their stored rows added to rows."""
-    found: Rows = partial_rows(connection, slug, parts, UNTHREADED)  # pyright: ignore[reportUnknownVariableType]
+    found = read(connection, slug, parts, UNTHREADED)
     rows.update(found)
     state: Doc = assemble(found)  # pyright: ignore[reportAssignmentType]
     return state
@@ -209,7 +209,7 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     named = tuple(task_parts(name) for name in dependencies)
     if named:
         parts = (*parts, *named)
-        rows.update(partial_rows(connection, slug, named, UNTHREADED))
+        rows.update(read(connection, slug, named, UNTHREADED))
     if parts is not own:
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     state["_meta"]["events"] = read_events(connection, slug)
