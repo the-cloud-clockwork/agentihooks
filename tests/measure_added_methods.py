@@ -59,15 +59,17 @@ def _explanations(
                 ran.add(f"{source}::{function}")
         normal = sorted(ran & names.units)
         inspected = sorted(ran & names.inspections)
+        metadata = sorted(ran & names.metadata)
         looked = sorted(ran & names.lookups)
         handled = sorted(unit for unit in ran if handler(unit))
         followed = path in names.tests or any(test.startswith(folder) for folder in folders)
         local = any(handler(unit) for unit in [*looked, *common_lookups])
-        only_bound = not (normal or inspected or common_inspections or followed or local)
+        only_bound = not (normal or inspected or common_inspections or followed or local or metadata)
         bound += only_bound
         explanations[test] = {
             "name_units": normal,
             "inspection_units": inspected,
+            "metadata_units": metadata,
             "lookup_units": looked,
             "handlers": handled,
             "test_file_followed": followed,
@@ -81,7 +83,7 @@ def _explanations(
             or inspected
             or common_inspections
             or followed
-            or ((looked or common_lookups) and (handled or common_handlers))
+            or ((looked or common_lookups) and (handled or common_handlers or metadata))
         ), test
     return explanations, bound
 

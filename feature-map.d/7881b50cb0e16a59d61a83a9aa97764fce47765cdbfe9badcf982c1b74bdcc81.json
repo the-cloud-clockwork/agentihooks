@@ -61,6 +61,8 @@
     "tests/test_dep_names_added.py::test_a_loading_inspector_does_not_stand_for_every_test",
     "tests/test_dep_names_added.py::test_error_assertion_helpers_keep_the_method_lookup",
     "tests/test_dep_names_added.py::test_a_recorded_context_manager_exit_keeps_the_method_lookup",
-    "tests/test_dep_names_added.py::test_a_commented_fixture_header_is_not_a_wildcard_method_lookup"
+    "tests/test_dep_names_added.py::test_a_commented_fixture_header_is_not_a_wildcard_method_lookup",
+    "tests/test_dep_names_added.py::test_method_metadata_in_another_executed_function_keeps_the_lookup",
+    "tests/test_dep_names_added.py::test_method_kind_changes_keep_the_general_method_rule"
   ]
 }
