@@ -20,7 +20,7 @@ import shutil
 import tarfile
 import time
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -445,7 +445,7 @@ class Keeper:
         return outcome
 
     @asynccontextmanager
-    async def reading(self, stream: watch.Stream, copy: Path) -> AsyncIterator[Client]:
+    async def reading(self, stream: watch.Stream, copy: Path) -> AsyncGenerator[Client]:
         """A connection to a lone server on one secured copy. Both end with the block, so one copy is open at a
         time: every lone server holds the whole list of its stream in memory."""
         with alone.opened(copy, self.settings.binary, stream.account) as url:
