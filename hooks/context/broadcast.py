@@ -697,6 +697,15 @@ def _admitted(session_id: str, msgs: list[dict]) -> list[dict]:
     )
 
 
+def _as_read(msg: dict[str, Any]) -> dict[str, Any]:
+    """The copy a session is given: a brain entry is stored whole and trimmed by the limits of its reader."""
+    if msg.get("source") != "brain-adapter":
+        return msg
+    from hooks.context.brain_adapter import as_read
+
+    return {**msg, "message": as_read(msg.get("message", ""))}
+
+
 def get_pending_broadcasts(session_id: str) -> list[dict]:
     """Return broadcasts the session has not yet seen.
 
@@ -721,7 +730,7 @@ def get_pending_broadcasts(session_id: str) -> list[dict]:
             pending.append(m)
         elif session_id not in m.get("delivered_to", []):
             pending.append(m)
-    return _admitted(session_id, pending)
+    return [_as_read(m) for m in _admitted(session_id, pending)]
 
 
 def get_critical_broadcasts(session_id: str) -> list[dict]:
@@ -742,7 +751,7 @@ def get_critical_broadcasts(session_id: str) -> list[dict]:
         and _message_matches_channel(m, channels)
         and session_id not in m.get("acknowledged_by", [])
     ]
-    return _admitted(session_id, critical)
+    return [_as_read(m) for m in _admitted(session_id, critical)]
 
 
 def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]:
@@ -761,7 +770,7 @@ def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]
         return _admitted(session_id, unseen)
 
     if not claim:
-        return select(_load_broadcasts(cleanup=True))
+        return [_as_read(m) for m in select(_load_broadcasts(cleanup=True))]
     with _file_lock(_broadcast_path()):
         msgs = _load_broadcasts()
         unseen = select(msgs)
@@ -769,7 +778,7 @@ def get_unseen_broadcasts(session_id: str, *, claim: bool = False) -> list[dict]
             msg.setdefault("delivered_to", []).append(session_id)
         if unseen:
             _save_broadcasts(msgs)
-        return unseen
+        return [_as_read(m) for m in unseen]
 
 
 def get_pretool_broadcasts(session_id: str) -> list[dict]:
@@ -797,7 +806,7 @@ def get_pretool_broadcasts(session_id: str) -> list[dict]:
         ):
             continue
         if BROADCAST_CRITICAL_ON_PRETOOL and _SEVERITY_RANK.get(m.get("severity", "info"), 9) <= min_rank:
-            out[m["id"]] = m
+            out[m["id"]] = _as_read(m)
     return _admitted(session_id, list(out.values()))
 
 

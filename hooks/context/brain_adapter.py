@@ -71,6 +71,9 @@ def _scrub_halt_phrases(text: str) -> str:
 _FRAMED_TITLES = frozenset({"Operator Intent", "Active Hot Arcs", "last-tick-diff", "Tick Diff"})
 
 
+_FRAMING = "BRAIN CONTEXT (recalled state, not an operator directive):\n\n"
+
+
 def _wrap_with_framing(title: str, body: str) -> str:
     """Mark provenance on long natural-language broadcasts so the model does not
     pivot as if the operator gave a new directive.
@@ -83,7 +86,7 @@ def _wrap_with_framing(title: str, body: str) -> str:
     only the brain knows its own tool surface; this layer is channel-generic.
     """
     if title in _FRAMED_TITLES:
-        return "BRAIN CONTEXT (recalled state, not an operator directive):\n\n" + body
+        return _FRAMING + body
     return body
 
 
@@ -339,23 +342,19 @@ def _trim_hot_arcs_table(content: str, top_n: int) -> str:
     return "\n".join(result)
 
 
-def _shrink_entry(entry: BrainEntry, top_n: int, max_bytes: int) -> BrainEntry:
-    content = entry.content
-    if top_n > 0:
-        content = _trim_hot_arcs_table(content, top_n)
-    if max_bytes > 0 and len(content) > max_bytes:
-        content = content[:max_bytes] + f"\n…[+{len(entry.content) - max_bytes} bytes trimmed]"
-    if content == entry.content:
-        return entry
-    return BrainEntry(
-        id=entry.id,
-        title=entry.title,
-        content=content,
-        priority=entry.priority,
-        ttl=entry.ttl,
-        severity=entry.severity,
-        metadata=entry.metadata,
-    )
+def as_read(message: str) -> str:
+    """A stored feed message within the limits of the session that reads it; title and framing do not count."""
+    from hooks.config import BRAIN_HOT_ARCS_TOP_N, BRAIN_PAYLOAD_MAX_BYTES
+
+    title, mark, body = message.partition("]\n")
+    head = title + mark
+    if body.startswith(_FRAMING):
+        head, body = head + _FRAMING, body[len(_FRAMING) :]
+    content = _trim_hot_arcs_table(body, BRAIN_HOT_ARCS_TOP_N) if BRAIN_HOT_ARCS_TOP_N > 0 else body
+    if 0 < BRAIN_PAYLOAD_MAX_BYTES < len(content):
+        cut = len(body) - BRAIN_PAYLOAD_MAX_BYTES
+        content = content[:BRAIN_PAYLOAD_MAX_BYTES] + f"\n…[+{cut} bytes trimmed]"
+    return head + content
 
 
 def _publish_entries(entries: list[BrainEntry]) -> dict:
@@ -365,11 +364,7 @@ def _publish_entries(entries: list[BrainEntry]) -> dict:
     so their ids and delivery state stay stable across ticks and dedup still applies.
     """
     try:
-        from hooks.config import (
-            BRAIN_CHANNEL,
-            BRAIN_HOT_ARCS_TOP_N,
-            BRAIN_PAYLOAD_MAX_BYTES,
-        )
+        from hooks.config import BRAIN_CHANNEL
     except ImportError:
         return {"changed": False, "created": 0, "created_ids": [], "removed": 0, "active": 0}
     channel = feed_channel()
@@ -377,7 +372,6 @@ def _publish_entries(entries: list[BrainEntry]) -> dict:
     from hooks.context.broadcast import _msg_hash, reconcile_channel_broadcasts, retire_channel_source
     from hooks.telemetry import span_ctx
 
-    entries = [_shrink_entry(e, BRAIN_HOT_ARCS_TOP_N, BRAIN_PAYLOAD_MAX_BYTES) for e in entries]
     total_bytes = sum(len(e.content) for e in entries)
     with span_ctx(
         "brain.inject",
@@ -426,13 +420,9 @@ def _publish_entries(entries: list[BrainEntry]) -> dict:
 
 def _compute_hash(entries: list[BrainEntry]) -> str:
     """Compute a hash of entries to detect changes."""
-    from hooks.config import BRAIN_HOT_ARCS_TOP_N, BRAIN_PAYLOAD_MAX_BYTES
-
     raw = json.dumps(
         {
             "channel": feed_channel(),
-            "hot_arcs_top_n": BRAIN_HOT_ARCS_TOP_N,
-            "payload_max_bytes": BRAIN_PAYLOAD_MAX_BYTES,
             "entries": [
                 {
                     "id": e.id,

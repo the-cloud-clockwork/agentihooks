@@ -549,8 +549,8 @@ duplicating them into its own environment file.
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
 | `BRAIN_CHANNEL` | `brain` | Broadcast channel the brain adapter publishes to (producer side). Sessions only receive brain content if this channel name is in their `AGENTIHOOKS_BASE_CHANNELS` env. The default profile ships `"brain,amygdala"`, so the default `brain` value works out of the box; if you rename this, update subscriptions to match. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs included in the injected hot-arcs table. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters injected from each brain feed entry. |
+| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs a session with this setting reads from the hot-arcs table; the channel stores the whole table. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters a session with this setting reads of each brain feed entry; the channel stores the whole entry. |
 | `BRAIN_REFRESH_TOOL_CALLS` | `20` | Reconcile brain content every N tool calls (counter-gated). |
 
 ---

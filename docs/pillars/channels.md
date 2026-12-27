@@ -228,10 +228,12 @@ BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
 BRAIN_CHANNEL=brain                     # which broadcast channel to publish to
-BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs included in the injected table
-BRAIN_PAYLOAD_MAX_BYTES=1536            # character cap per feed entry
+BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs this session reads from the table
+BRAIN_PAYLOAD_MAX_BYTES=1536            # characters this session reads of each feed entry
 BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 ```
+
+> **Limits belong to the reader.** The channel stores each feed entry whole. `BRAIN_HOT_ARCS_TOP_N` and `BRAIN_PAYLOAD_MAX_BYTES` trim it when a session reads it, by the settings of that session, so sessions with other limits do not send it again.
 
 > **Producer ↔ subscriber pairing.** `BRAIN_CHANNEL` controls where the adapter *publishes* (the producer side). For sessions to *receive* what it publishes, that same channel name must appear in their `AGENTIHOOKS_BASE_CHANNELS` env var (the subscriber side, [Subscribing](#subscribing) above). The default `brain` works out of the box because the default profile ships `"brain,amygdala"` as the subscription floor — if you rename `BRAIN_CHANNEL`, also update the subscription list everywhere it matters.
 
