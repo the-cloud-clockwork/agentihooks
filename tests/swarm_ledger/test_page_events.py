@@ -46,7 +46,7 @@ def streamed(url: str) -> bool:
     return urlsplit(url).path.endswith("/events")
 
 
-def stub_page(browser, answers):
+def stub_page(browser: Any, answers: list[Any], tab: str = "") -> tuple[Any, Any, list[dict[str, Any]]]:
     """Open the page with events answered from a list: a status code, or a (ledger, swarm) open frame."""
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     html = shell_html()
@@ -73,7 +73,7 @@ def stub_page(browser, answers):
     context.route("**/*", route)
     serve_modules(context)
     page = context.new_page()
-    page.goto(URL)
+    page.goto(URL + tab)
     return context, page, seen
 
 

@@ -8,7 +8,16 @@ import pytest
 
 from scripts.swarm.execution import PROJECTION_OMITTED
 from scripts.swarm.store import AgentRecord
-from tests.swarm_ledger.ledger_page import PAGE_URL, ledger_state, serve_modules, served_ledger, shell_html, summary_of
+from tests.swarm_ledger.ledger_page import (
+    PAGE_URL,
+    ledger_state,
+    load_module,
+    loaded,
+    serve_modules,
+    served_ledger,
+    shell_html,
+    summary_of,
+)
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 
 browser = chromium_browser
@@ -75,11 +84,7 @@ VISIBLE = {
     "followups": "Followup readable",
     "priorities": "Priority readable",
 }
-SWARM_SETTLED = """async () => {
-  const main = document.querySelector('script[type="module"]').src;
-  const reads = await import(new URL("read_state.js", main));
-  return reads.readNames("swarm/").every((name) => !reads.readPending(name));
-}"""
+SWARM_SETTLED = "() => read_state.readNames('swarm/').every((name) => !read_state.readPending(name))"
 
 
 @pytest.fixture
@@ -195,6 +200,7 @@ def test_a_settled_swarm_page_load_never_requests_history(section_page: tuple[An
     page.wait_for_function(
         "() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')", timeout=15000
     )
+    load_module(page, "read_state")
     page.wait_for_function(SWARM_SETTLED, timeout=15000)
     assert state["calls"]["swarm/history"] == 0
     assert {name: state["calls"][name] for name in SWARM_READS} == dict.fromkeys(SWARM_READS, 1)
@@ -422,6 +428,7 @@ def test_a_page_opened_on_the_ledger_tab_never_asks_the_hives(section_page: tupl
     page, state = section_page
     page.goto(PAGE_URL)
     readable_siblings(page)
+    load_module(page, "read_state")
     page.wait_for_function(SWARM_SETTLED, timeout=15000)
     assert state["calls"]["api/v1/hives"] == 0
 
@@ -471,15 +478,8 @@ def test_a_change_during_boot_reconciles_before_an_older_read_can_overwrite_it(
     ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": {"notes": {"v": [newer]}}}, "rows": {}})
     page.wait_for_function("() => document.querySelector('#notes').textContent.includes('Newer note')", timeout=15000)
     page.evaluate("window.releaseOld()")
-    page.wait_for_function(
-        """async () => {
-      const main = document.querySelector("script[type=module]").src;
-      const sync = await import(new URL("sync.js", main));
-      await sync.loaded;
-      return document.querySelector("#notes").textContent.includes("Newer note");
-    }""",
-        timeout=15000,
-    )
+    loaded(page)
+    page.wait_for_function("() => document.querySelector('#notes').textContent.includes('Newer note')", timeout=15000)
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
@@ -494,15 +494,8 @@ def test_metadata_recovery_finishes_the_complete_open_sections(
     page.goto(PAGE_URL)
     page.wait_for_selector('[data-read-error="meta"]', state="attached", timeout=15000)
     state["failed"].clear()
-    page.wait_for_function(
-        """async name => {
-      const main = document.querySelector("script[type=module]").src;
-      const sync = await import(new URL("sync.js", main));
-      return sync.doc[name].length === 120;
-    }""",
-        arg=name,
-        timeout=15000,
-    )
+    load_module(page, "sync")
+    page.wait_for_function("name => sync.doc[name]?.length === 120", arg=name, timeout=15000)
 
 
 @pytest.mark.feature("ledger-page-bounded-section-loads")
@@ -540,14 +533,8 @@ def test_metadata_observation_does_not_acknowledge_unread_section_changes(
     if pending:
         parts["notes"] = {"v": state["view"]["notes"]}
     ledger_change(page, {"rev": 2, "from": 1, "patch": {"o": parts}, "rows": {}})
-    page.wait_for_function(
-        """async () => {
-      const main = document.querySelector("script[type=module]").src;
-      const sync = await import(new URL("sync.js", main));
-      return sync.meta.rev === 3;
-    }""",
-        timeout=15000,
-    )
+    load_module(page, "sync")
+    page.wait_for_function("() => sync.meta.rev === 3", timeout=15000)
     if pending:
         page.wait_for_function("() => typeof window.releaseOld === 'function'", timeout=15000)
     newer = {**state["view"]["notes"][0], "text": "Late section update"}
