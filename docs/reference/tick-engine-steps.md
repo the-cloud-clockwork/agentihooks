@@ -236,7 +236,7 @@ When the engine gives up a step that holds the host placement lock, it frees the
 lock, so the placing steps behind it run in the same pass. From then on that
 run may write nothing: its next write to the record store or the ledger, and its
 next change of an agent (spawn, retire, close, resume), raises `GivenUp` and ends
-the run. The next pass runs the step again.
+the run. A pass that starts after that runs the step again.
 
 Two steps still never place at once:
 
