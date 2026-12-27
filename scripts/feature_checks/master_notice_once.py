@@ -17,6 +17,7 @@ def _episode(seated: bool, visible: bool = True) -> bool:
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 
     lab = cast(Any, fresh_proof)
+    master_tick = cast(Any, tick_master)
     store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
     sent: list[tuple[str, str]] = []
 
@@ -57,7 +58,7 @@ def _episode(seated: bool, visible: bool = True) -> bool:
         if seated:
             bind()
         for at in (NOW, NOW + 1, NOW + 2):
-            tick_master.run(SLUG, store, ledger, runtime, at, lambda: [], {})
+            master_tick.run(SLUG, store, ledger, runtime, at, lambda: [], {})
             master_start.failed(store, SLUG, "front door launch refused", at)
             master_alarm.run(SLUG, store, runtime, "", {}, at)
         if seated:
@@ -67,7 +68,7 @@ def _episode(seated: bool, visible: bool = True) -> bool:
             return False
         bind()
         for at in (NOW + 3, NOW + 4, NOW + 5):
-            tick_master.run(SLUG, store, ledger, runtime, at, lambda: [], {})
+            master_tick.run(SLUG, store, ledger, runtime, at, lambda: [], {})
             master_alarm.run(SLUG, store, runtime, "", {}, at)
         return sent == [(worker, down), (worker, master_alarm.BACK.format(slug=SLUG))]
 
