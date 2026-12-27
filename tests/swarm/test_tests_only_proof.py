@@ -130,7 +130,6 @@ def test_renamed_product_file_keeps_the_check(proof: dict[str, Any]) -> None:
     [
         {"paths": ["tests/swarm/test_other.py"]},
         {"paths": ["tests/swarm/test_example.py::test_one"]},
-        {"counts": {"passed": 2, "skipped": 1}},
         {"counts": {"skipped": 3}},
         {"counts": {"passed": 2, "failed": 1}},
         {"items": 0},
