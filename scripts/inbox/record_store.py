@@ -499,7 +499,8 @@ class RecordStore:
         """The keys below a pattern that ends in :*, listed without a read of any record, so one that ended a moment ago
         may still be named. Any other * stands for one whole segment."""
         above = ".".join("*" if part == "*" else key_of(part) for part in pattern.removesuffix(":*").split(":"))
-        return [":".join(parts_of(name)[1:]) for name in self.records.matching(f"{HEADS}.{above}.>")]
+        found = cast(Records, self.records).matching(f"{HEADS}.{above}.>")
+        return [":".join(parts_of(name)[1:]) for name in found]
 
 
 def _lives(notes: Mapping[str, str], now: int) -> bool:
