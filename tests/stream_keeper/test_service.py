@@ -8,6 +8,7 @@ from typing import cast
 import pytest
 from nats.aio.client import Client
 
+from scripts.events import nkey
 from scripts.stream_keeper import alone, lead, mend, service, watch
 from scripts.stream_keeper.service import STOPPED, Keeper, Settings
 
@@ -60,6 +61,7 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     looks, waits, asked, closed = list[float](), list[float](), list[str](), list[bool]()
+    told = list[dict[str, object]]()
 
     class Connection:
         async def connect(self, url: str, **options: object) -> None:
@@ -89,9 +91,10 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     monkeypatch.setattr(service, "scheduled_wait", wait)
 
     with pytest.raises(Ended):
-        asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01), lambda _: None))
+        asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01), told.append))
 
     assert asked == ["nats://127.0.0.1:1"] * 2 and waits == [0.01] * 3 and len(looks) == 3 and closed == [True]
+    assert told[0] == {"step": "started", "look_only": False, "streams": ["KV_kept"]}
     assert journal(tmp_path) == [("", "look failed")]
 
 
@@ -378,3 +381,50 @@ def test_a_stream_made_anew_that_can_not_start_above_the_lost_sequences_stops_th
 
     with pytest.raises(mend.Refused, match="STREAM.PURGE.KV_kept: {'seq': 15}"):
         asyncio.run(Keeper(settings(tmp_path)).anew(cast(Client, Answers()), "KV_kept", 14))
+
+
+def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks_no_server_for_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    acting, asked = by_url(tmp_path, monkeypatch, {})
+    keeper = Keeper(replace(acting.settings, look_only=True, lead_on="nats-1"))
+    client, done = Answers(), list[str]()
+
+    async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> service.Outcome:
+        done.append(f"{stream.name} repaired")
+        return service.Outcome(stream.name, "20261227T030000Z")
+
+    async def hand(client: Answers, monitors: object, name: str, server: str) -> bool:
+        done.append(f"{name} handed to {server}")
+        return True
+
+    copies = down().streams["KV_kept"].copies
+    led = watch.View({"KV_kept": watch.Stream("KV_kept", "$G", 3, copies, "nats-0")}, "nats-0")
+    monkeypatch.setattr(Keeper, "repair", repair)
+    monkeypatch.setattr(lead, "hand", hand)
+    looks(monkeypatch, down(), down(), down(), led, down(), down())
+
+    for now in (0.0, 3.0, 4.0, 5.0, 6.0, 9.0):
+        asyncio.run(keeper.tick(cast(Client, client), now))
+
+    assert (done, client.written, asked) == ([], [], [])
+    assert journal(tmp_path) == [("KV_kept", "would repair"), ("KV_kept", "would repair")]
+    first = json.loads((tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()[0])
+    assert [one["server"] for one in first["copies"]] == ["nats-0", "nats-1", "nats-2"]
+
+
+def test_settings_that_name_no_address_take_the_address_and_the_login_of_the_swarm_from_the_environment(
+    tmp_path: Path,
+) -> None:
+    login = nkey.creds("a.b.c", nkey.create(nkey.USER).seed)
+    environ = {"AGENTIHOOKS_BUS_URL": "tls://bus.example:4222", "AGENTIHOOKS_BUS_CREDENTIALS": login}
+    named = settings(tmp_path)
+    held = json.loads((tmp_path / "settings.json").read_text())
+    (tmp_path / "bare.json").write_text(json.dumps({key: value for key, value in held.items() if key != "url"}))
+
+    signed = Settings.load(tmp_path / "bare.json", environ)
+
+    assert signed.url == "tls://bus.example:4222" and signed.connect["user_jwt_cb"]() == b"a.b.c"
+    assert Settings.load(tmp_path / "settings.json", environ) == named and named.connect == {}
+    with pytest.raises(ValueError, match="AGENTIHOOKS_BUS_URL"):
+        Settings.load(tmp_path / "bare.json", {})

@@ -28,6 +28,7 @@ python3 tests/chart_examples.py "$chart"
 python3 tests/chart_github_auth.py "$chart"
 python3 tests/chart_hive_home.py "$chart"
 python3 tests/chart_hive_rollout.py
+python3 tests/chart_keeper.py "$chart"
 python3 tests/chart_hive_only.py "$chart"
 python3 tests/chart_hub.py "$chart"
 python3 tests/chart_ledger_rollout.py "$chart"
