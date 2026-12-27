@@ -32,7 +32,7 @@ def test_the_sub_agent_check_passes_on_the_installed_code() -> None:
     assert fresh_proof.CHECKS[SUB_AGENT_CHECK]() is True
 
 
-@pytest.mark.parametrize("name", ["end_sub_agent", "_bring_back"])
+@pytest.mark.parametrize("name", ["end_sub_agent", "_bring_back", "_reopen_sub_agent"])
 @pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
 def test_the_sub_agent_check_fails_when_a_step_is_missing(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setattr(broadcast, name, _nothing)

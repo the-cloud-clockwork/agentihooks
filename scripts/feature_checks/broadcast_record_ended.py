@@ -3,7 +3,7 @@ agent that finished, and gives it back to one that goes on, asked of the install
 
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -14,7 +14,7 @@ ENDED, RUNNING, GONE = "probe-ended", "probe-running", "probe-gone"
 
 
 @contextmanager
-def _own_record() -> Iterator[Callable[[str], None]]:
+def _own_record() -> Generator[Callable[[str], None]]:
     """A registry and a record in a folder of their own; yields what registers a session there."""
     from hooks.context import broadcast
 
@@ -58,17 +58,20 @@ def forgets() -> bool:
 
 
 def forgets_sub_agent() -> bool:
-    """Whether the stop of a sub agent takes its record out of the file a tool call reads while its session runs, and a
-    continued one has it back."""
+    """Whether the stop of a sub agent takes its record out of the file a tool call reads while its session runs, and one
+    that starts again or goes on after a held stop has it back."""
     from hooks.context import broadcast
 
     told = {"brain/probe": {"hash": "probe", "ts": time.time()}}
+    both = {RUNNING: told, ENDED: told}
+    seen: list[bool] = []
     with _own_record() as start:
         start(RUNNING)
         start(ENDED)
-        broadcast._save_delivery_state({RUNNING: told, ENDED: told})  # pyright: ignore[reportPrivateUsage]
-        broadcast.end_sub_agent({"session_id": RUNNING, "agent_id": ENDED})
-        ended = _holders() == {RUNNING: told}
-        start(ENDED)
-        continued = _holders() == {RUNNING: told, ENDED: told}
-    return ended and continued
+        broadcast._save_delivery_state(both)  # pyright: ignore[reportPrivateUsage]
+        for go_on in (start, broadcast._reopen_sub_agent):  # pyright: ignore[reportPrivateUsage]
+            broadcast.end_sub_agent({"session_id": RUNNING, "agent_id": ENDED})
+            seen.append(_holders() == {RUNNING: told})
+            go_on(ENDED)
+            seen.append(_holders() == both)
+    return all(seen)
