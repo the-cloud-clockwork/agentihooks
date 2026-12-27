@@ -49,6 +49,11 @@
     "tests/ci_lab/test_expand_tests.py::test_a_folder_a_test_listed_rekeys_it_only_when_it_holds_other_names",
     "tests/test_dep_ahead.py::test_the_words_of_a_text_are_its_runs_of_word_characters",
     "tests/test_dep_names.py::test_a_wide_change_names_the_same_tests_under_every_hash_seed",
-    "tests/test_dep_names.py::test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first"
+    "tests/test_dep_names.py::test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first",
+    "tests/test_dep_names_added.py::test_a_method_lookup_without_a_caught_error_keeps_passed_tests",
+    "tests/test_dep_names_added.py::test_a_catch_in_any_executed_function_keeps_the_method_reader",
+    "tests/test_dep_names_added.py::test_an_unrelated_error_handler_does_not_make_a_method_lookup_reachable",
+    "tests/test_dep_names_added.py::test_a_plain_local_or_keyword_named_key_does_not_lookup_a_method",
+    "tests/test_dep_names_added.py::test_class_inspection_keeps_the_tests_that_executed_it"
   ]
 }
