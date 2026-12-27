@@ -1,0 +1,13 @@
+{
+  "id": "test-server-close-waits-for-requests",
+  "origin": "regression",
+  "behaviour": "A threaded web server of a test whose close does not wait for its request threads is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch: one made from the standard class or by a product function that returns it, a test class on top of it, and a server told to leave its threads. A server of tests/joined_server.py, one set to wait on the next line, the joining server of the ledger and a server without threads stay allowed.",
+  "seam": "the rule test-server-close-leaves-request-threads, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rule-test-server-waits",
+  "rules": [
+    "test-server-close-leaves-request-threads"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_joined_server_rule_reaches_every_test_file_and_names_functions_that_make_such_a_server"
+  ]
+}
