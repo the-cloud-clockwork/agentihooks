@@ -70,7 +70,7 @@ def test_a_large_head_goes_in_transactions_of_400_jobs_and_a_second_call_ends_on
         assert second == added[398:]
         assert jobs.pending()[len(left) :] == added
     else:
-        assert len(left) == (500 if call == "retire" else 499)
+        assert len(left) == (502 if call == "retire" else 501)
         assert set(second) == left
         assert jobs.pending() == []
     assert found(jobs, leased).state == "leased"

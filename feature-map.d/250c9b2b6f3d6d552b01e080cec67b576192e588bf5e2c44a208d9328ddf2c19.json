@@ -1,0 +1,11 @@
+{
+  "id": "lab-removal-reads-parts-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3257",
+  "behaviour": "On NATS records the CI lab scheduler takes several hundred units out of the waiting queue with a few questions to the store. The parts of the waiting order and of the head's waiting set that the units belong to are read together before the first unit is taken out. The units of other heads keep their order, and a unit another scheduler leases between the read and the write keeps its lease.",
+  "seam": "scripts.ci_lab.queue.Queue.drop, supersede and retire over a real nats-server, counting the requests of the record store",
+  "tests": [
+    "tests/ci_lab/test_queue_reads_nats.py::test_a_unit_another_scheduler_leases_before_the_write_keeps_its_lease",
+    "tests/ci_lab/test_queue_reads_nats.py::test_taking_many_units_out_asks_the_store_a_few_times_and_keeps_the_order_of_the_rest"
+  ]
+}

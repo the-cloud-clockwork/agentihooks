@@ -9,6 +9,7 @@ import pytest
 
 from scripts.ci_lab import queue
 from scripts.inbox import store_calls
+from scripts.inbox.records import Records, Step
 from tests.ci_lab.test_queue import found, unit
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
@@ -93,6 +94,53 @@ def test_letting_many_units_in_asks_the_store_a_few_times_and_keeps_their_order(
     assert jobs.pending() == earlier + added
     assert jobs.members("head", "pending") == {*earlier, *added}
     assert asked.calls <= 12
+
+
+def _left(jobs: queue.Queue, call: str) -> list[str]:
+    """Take the units of the head out through call and return those it names."""
+    return jobs.retire(sorted(jobs.members("head", "pending"))) if call == "retire" else getattr(jobs, call)("head")
+
+
+@pytest.mark.feature("lab-removal-reads-parts-together")
+@pytest.mark.parametrize("call", ["drop", "supersede", "retire"])
+def test_taking_many_units_out_asks_the_store_a_few_times_and_keeps_the_order_of_the_rest(
+    client: Any, call: str
+) -> None:
+    jobs, asked = queue.Queue(client), store_calls.Count()
+    stay = jobs.enqueue([unit(f"u{number:04}") for number in range(WAITING)], "other", {})
+    leave = jobs.enqueue([unit(f"v{number:04}") for number in range(350)], "head", {})
+    with store_calls.into(asked):
+        gone = _left(jobs, call)
+    assert sorted(gone) == leave
+    assert jobs.pending() == stay
+    assert jobs.members("head", "pending") == set()
+    assert jobs.members("other", "pending") == {*stay}
+    assert not any(jobs.held({name: name for name in leave}))
+    assert asked.calls <= 12
+
+
+@pytest.mark.feature("lab-removal-reads-parts-together")
+@pytest.mark.parametrize("call", ["drop", "supersede", "retire"])
+def test_a_unit_another_scheduler_leases_before_the_write_keeps_its_lease(
+    client: Any, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    jobs, second = queue.Queue(client), queue.Queue(client)
+    names = jobs.enqueue([unit(f"u{number:04}") for number in range(WAITING)], "head", {})
+    raced, commit, tries = found(jobs, names[7]), Records.commit, list[bool]()
+
+    def late(records: Records, step: Step) -> None:
+        tries.append(True)
+        if len(tries) == 1:
+            assert second.claim(raced, "w", "tok", 100, 50)
+        commit(records, step)
+
+    monkeypatch.setattr(Records, "commit", late)
+    gone = _left(jobs, call)
+    assert len(tries) > 2
+    assert sorted(gone) == [name for name in names if name != raced.id]
+    assert jobs.pending() == []
+    assert jobs.leased() == [raced.id]
+    assert found(jobs, raced.id).state == "leased" and jobs.token(raced.id) == "tok"
 
 
 @pytest.mark.feature("lab-queue-reads-changes")
