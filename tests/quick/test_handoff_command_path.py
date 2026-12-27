@@ -8,9 +8,10 @@ import pytest
 from hooks.lifecycle import handoff_close
 from scripts.quick import member, registry
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("quick-swarm")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("quick-swarm")
 @pytest.mark.parametrize("seat_name", ["master", "eng-1"])
 @pytest.mark.parametrize("competing_install", [False, True])
 def test_a_successor_uses_its_hook_install_when_the_shell_lost_its_path(
