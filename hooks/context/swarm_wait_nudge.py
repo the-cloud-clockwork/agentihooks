@@ -136,12 +136,13 @@ def _check_loop(command: str) -> bool:
 
 
 def _reads_once(command: str) -> bool:
-    """Whether the loops of the command are one pass over different items: nothing sleeps, a gh command names the item
+    """Whether the loops of the command are one pass over different items: no loop sleeps, a gh command names the item
     of each loop around a check read, each read names an item and no loop holds the same read twice."""
-    if re.search(r"\bsleep\b", command):
+    loops = _loops(command)
+    if any(re.search(r"\bsleep\b", loop) for _, _, loop in loops):
         return False
     around: list[tuple[list[str], list[list[str]], list[list[str]]]] = []
-    for _, names, loop in _loops(command):
+    for _, names, loop in loops:
         plain = _loop_commands(loop)
         found = plain + _quoted_commands(loop)
         if any(map(_check_read, found)):
