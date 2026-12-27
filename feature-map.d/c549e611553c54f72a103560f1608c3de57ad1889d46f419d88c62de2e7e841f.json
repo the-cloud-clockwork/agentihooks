@@ -33,6 +33,11 @@
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_registered_check_holds_on_the_rule_as_it_is",
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_hive_images_stay_another_time",
     "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_pinned_image_goes",
-    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_run_deletes_more_than_its_limit"
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_run_deletes_more_than_its_limit",
+    "tests/test_ci_image_cleanup.py::test_build_listing_keeps_live_tag_and_hive_grace",
+    "tests/test_ci_image_cleanup.py::test_repository_inventory_keeps_main_and_open_change_pins",
+    "tests/test_ci_image_cleanup.py::test_repository_inventory_refuses_truncated_tree",
+    "tests/test_ci_image_cleanup.py::test_live_inventory_refuses_stale_or_partial_sources",
+    "tests/test_ci_image_cleanup.py::test_live_inventory_preserves_full_image_references"
   ]
 }

@@ -493,3 +493,101 @@ def test_the_workflow_deletes_weekly_and_by_hand_only_when_asked() -> None:
     step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
     assert step["env"]["APPLY"] == "${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}"
     assert step["run"].endswith(" ${APPLY:+--apply}")
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_build_listing_keeps_live_tag_and_hive_grace(github: GitHub, monkeypatch: pytest.MonkeyPatch) -> None:
+    hive = "agentihooks-hive-worker"
+    github.add(1, "dev-1234567", parts=(2,), days=60, package=hive)
+    github.add(2, days=60, package=hive)
+    github.add(3, "dev-7654321", days=46, package=hive)
+    github.add(4, "sha-" + "a" * 40, days=40, package=hive)
+    reports = cleanup.inspect(
+        cleanup.Packages("reader", "writer"),
+        hive,
+        set(),
+        NOW,
+        include_build_tags=True,
+        protected_tags={"dev-1234567"},
+    )
+    assert [version.id for version in reports.delete] == [3]
+    assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_repository_inventory_keeps_main_and_open_change_pins(monkeypatch: pytest.MonkeyPatch) -> None:
+    def source(path: str) -> bytes:
+        if path.endswith("/git/ref/heads/main"):
+            return b'{"object": {"sha": "main-head"}}'
+        if "/pulls?" in path:
+            page = int(parse_qs(urlparse(path).query)["page"][0])
+            rows = (
+                [{"number": number, "head": {"sha": f"change-{number}"}} for number in range(100)] if page == 1 else []
+            )
+            return json.dumps(rows).encode()
+        if "/git/trees/" in path:
+            name = path.split("/git/trees/")[1].split("?")[0]
+            blob = "main-blob" if name == "main-head" else "change-blob"
+            return json.dumps({"truncated": False, "tree": [{"type": "blob", "sha": blob, "mode": "100644"}]}).encode()
+        if "/git/blobs/" in path:
+            text = (
+                f"image: ghcr.io/the-cloud-clockwork/example@{digest(1)}\ntag: dev-1234567"
+                if path.endswith("main-blob")
+                else f"pin: {digest(2)}\ntag: sha-" + "a" * 40
+            )
+            return json.dumps({"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}).encode()
+        raise AssertionError(path)
+
+    monkeypatch.setattr(cleanup, "gh", source)
+    pins, tags, snapshots = cleanup.repository_pins()
+    assert pins == {digest(1), digest(2)}
+    assert tags == {"dev-1234567", "sha-" + "a" * 40}
+    assert snapshots["main"] == "main-head"
+    assert len(snapshots) == 101
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_repository_inventory_refuses_truncated_tree(monkeypatch: pytest.MonkeyPatch) -> None:
+    def source(path: str) -> bytes:
+        if path.endswith("/git/ref/heads/main"):
+            return b'{"object": {"sha": "main-head"}}'
+        if "/pulls?" in path:
+            return b"[]"
+        return b'{"truncated": true, "tree": []}'
+
+    monkeypatch.setattr(cleanup, "gh", source)
+    with pytest.raises(RuntimeError, match="truncated"):
+        cleanup.repository_pins()
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("age,sources", [(2, ["pods", "workloads", "runner_sets"]), (0, ["pods"])])
+def test_live_inventory_refuses_stale_or_partial_sources(tmp_path: Path, age: int, sources: list[str]) -> None:
+    path = tmp_path / "references.json"
+    path.write_text(
+        json.dumps(
+            {
+                "observed_at": (NOW - timedelta(hours=age)).isoformat(),
+                "sources": sources,
+                "images": ["ghcr.io/the-cloud-clockwork/example:dev-1234567"],
+            }
+        )
+    )
+    with pytest.raises(RuntimeError):
+        cleanup.live_references(path, NOW)
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_live_inventory_preserves_full_image_references(tmp_path: Path) -> None:
+    path = tmp_path / "references.json"
+    refs = ["ghcr.io/the-cloud-clockwork/example:dev-1234567", f"ghcr.io/the-cloud-clockwork/example@{digest(1)}"]
+    path.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": refs,
+            }
+        )
+    )
+    assert cleanup.live_references(path, NOW) == set(refs)
