@@ -960,7 +960,7 @@ def test_failed_metadata_keeps_attribution_and_the_original_exception(tmp_path: 
         recorder.metadata(perform, resource)
     assert caught.value is error
     perform.assert_called_once_with(resource)
-    assert recorder.current[0] == {str(resource)}
+    assert recorder.current[0] == {str(resource), f"{tmp_path}/"}
 
 
 @pytest.mark.feature("mutation-stats-resource-reads")
