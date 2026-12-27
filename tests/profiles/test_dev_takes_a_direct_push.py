@@ -122,7 +122,7 @@ def test_the_idle_nudge_names_the_commit_link_for_code() -> None:
     assert tick.NUDGE.format(slug="sw") == (
         "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
         "with agentihooks swarm sw wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm sw done "
-        "and the proof your task\'s kind needs (--pr <url> of its merged pull request), or agentihooks swarm sw block with the reason. "
+        "and the proof your task's kind needs (--pr <url> of its merged pull request), or agentihooks swarm sw block with the reason. "
         "Work landed on dev also gives --commit <full GitHub link of the commit on dev>, "
         "whose message names the task or its issue. "
         "Answer with those commands or agentihooks msg reply, never as text in this terminal."
