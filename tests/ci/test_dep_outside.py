@@ -136,7 +136,7 @@ def _rows(root: Path, files: dict[str, str]) -> dict[str, dict[str, Any]]:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_text(text)
     (root / "suite").mkdir()
-    for name in ("dep_inputs", "dep_child", "dep_git"):
+    for name in ("dep_inputs", "dep_child", "dep_git", "dep_strace"):
         text = (ROOT / "tests" / f"{name}.py").read_text().replace("from tests.dep_", "from suite.dep_")
         (root / "suite" / f"{name}.py").write_text(text)
     modules = [name for name in files if Path(name).name.startswith("test_")]

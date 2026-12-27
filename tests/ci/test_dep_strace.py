@@ -71,6 +71,7 @@ def test_a_changed_file_that_only_the_started_shell_reads_makes_the_test_run_aga
     manifest = {"version": 2, "units": [], "tests": tests}
     assert dep_manifest.invalidated(manifest, [("planted.txt", None, None)]) == ({"test_one"}, None)
     assert dep_manifest.invalidated(manifest, [("scripts/other.py", "A = 1\n", "A = 2\n")]) == (set(), None)
+    assert "tests/dep_strace.py" in dep_manifest.RECORDERS
 
 
 @pytest.mark.feature("dep-traced-program-reads")

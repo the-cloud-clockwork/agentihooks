@@ -25,7 +25,7 @@ import yaml
 MODULE = "<module>"
 MISSED = "read.failed:"
 MEASURED = ("hooks/", "scripts/")
-RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py"}
+RECORDERS = {"tests/dep_inputs.py", "tests/dep_child.py", "tests/dep_git.py", "tests/dep_strace.py"}
 GLOBAL_FILES = {
     "pyproject.toml",
     ".github/test-requirements.lock",

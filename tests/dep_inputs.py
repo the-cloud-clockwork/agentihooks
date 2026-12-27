@@ -16,7 +16,7 @@ import tempfile
 import uuid
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from functools import cache
+from functools import cache, partial
 from itertools import islice
 from pathlib import Path
 from types import FrameType
@@ -39,6 +39,7 @@ from tests.dep_child import (
     unfollowed,
 )
 from tests.dep_git import untraced
+from tests.dep_strace import SUFFIX, Trace, finished, target, tracer, wrapped
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 SKIPPED = (
@@ -383,6 +384,7 @@ class DepInputs:
         from functools import wraps
         from typing import Any
 
+        tracer()
         initialize = subprocess.Popen.__init__
         signature = inspect.signature(initialize)
 
@@ -401,7 +403,12 @@ class DepInputs:
             if os.fsdecode(environment.get(trace, TRACED)).endswith(TRACED):
                 environment[trace] = os.fsencode(f"{log}{TRACED}") if binary else f"{log}{TRACED}"
             bound.arguments["env"] = environment
+            given = bound.arguments["args"]
+            if self.current is not self.shared or self.collecting:
+                out = f"{log}.{uuid.uuid4().hex}{SUFFIX}"
+                bound.arguments.update(wrapped(bound.arguments, environment, out))
             initialize(*bound.args, **bound.kwargs)
+            process.args = given
 
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
 
@@ -427,6 +434,7 @@ class DepInputs:
                 if (
                     frame is not None
                     and frame.f_globals is not globals()
+                    and frame.f_globals is not wrapped.__globals__
                     and not frame.f_globals.get("__name__", "").startswith(("_pytest.", "coverage.", "pytest_cov."))
                 ):
                     if options.get("dir_fd") is not None:
@@ -467,13 +475,31 @@ class DepInputs:
         if not any(path.name.isdigit() for path in self.children.iterdir()):
             self.site_file().unlink(missing_ok=True)
 
+    def fold(self, log: str) -> None:
+        """Move what each ended trace of a log tells into the log. One that ended without its last lines is lost."""
+        starts = self.starts.get(log, [])
+        for at, (kind, *told) in enumerate(starts):
+            if kind != "trace":
+                continue
+            out, folder = told
+            trace = finished(out, partial(Trace, folder, self.roots, self.machine, self.own), 1.0)
+            if trace.whole:
+                with open(log, "a", errors="surrogateescape") as lines:
+                    lines.writelines(f"{line}\n" for line in trace.lines())
+                starts[at] = "within", sorted(trace.pids)
+                Path(out).unlink()
+            elif not trace.runs:
+                starts[at] = "lost", "strace"
+
     def child_reads(self, log: Path) -> set[str]:
+        self.fold(str(log))
         lines = log.read_text().splitlines() if log.is_file() else []
         return {line for line in lines if not line.startswith("(")}
 
     def unfollowed(self, log: str) -> tuple[str, ...]:
         """What keeps the processes a test started from being followed whole, each missing file they looked for by its
         name, asked again once the log, git's trace or the starts grew."""
+        self.fold(log)
         starts, trace = self.starts.get(log, []), log + TRACED
         size = *(self.stat(path).st_size if self.exists(path) else 0 for path in (log, trace)), len(starts)
         known = self.trees.get(log)
@@ -637,7 +663,9 @@ class DepInputs:
                 self.fixture_reads[fixture][2].add(log)
             if event == "subprocess.Popen" and args:
                 try:
-                    start = started(args, frame, self.roots)
+                    out = target(args[1])
+                    folder = os.path.join(os.getcwd(), os.fsdecode(args[2] or ""))
+                    start = ("trace", out, folder) if out else started(args, frame, self.roots)
                 except (OSError, TypeError, ValueError):
                     start = ("lost", event)
                 self.starts.setdefault(str(log), []).append(start)
@@ -887,11 +915,13 @@ class DepInputs:
     def line(self, test: str, shared: set[str], checked: dict[str, bool] | None = None) -> str:
         opened, reasons = self.tests[test]
         fixtures = self.fixture_inputs.get(test, ())
-        opened = opened.union(
-            *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures)
-        )
         reasons = self.settled(reasons.union(self.shared[1], *(fixture[1] for fixture in fixtures))).union(
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
+        )
+        logs = [self.logs[test]] if test in self.logs else []
+        opened = opened.union(
+            *(self.child_reads(log) for log in logs),
+            *(fixture[0].union(*(self.child_reads(log) for log in fixture[2])) for fixture in fixtures),
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
         module = test.split("::", 1)[0]
@@ -904,6 +934,7 @@ class DepInputs:
 
     def shared_relative(self) -> set[str]:
         log = self.children / f"{os.getpid()}-shared"
+        self.fold(str(log))
         try:
             size = log.stat().st_size
         except FileNotFoundError:
@@ -930,8 +961,9 @@ class DepInputs:
             self.tests[test][0].update(self.child_reads(log))
         lines = [self.line(test, shared, checked) for test in self.tests]
         (self.folder / f"{uuid.uuid4().hex}.jsonl").write_text("".join(line + "\n" for line in lines))
-        for log in self.starts:
-            Path(log + TRACED).unlink(missing_ok=True)
+        for log, starts in self.starts.items():
+            for left in (log + TRACED, *(told[0] for kind, *told in starts if kind == "trace")):
+                Path(left).unlink(missing_ok=True)
 
 
 def pytest_configure(config: pytest.Config) -> None:

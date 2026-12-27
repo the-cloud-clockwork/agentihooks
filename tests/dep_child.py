@@ -26,7 +26,7 @@ PATHS = (*HELPERS, "genericpath.py", "posixpath.py", "<frozen genericpath>", "<f
 LOADERS = ("<frozen importlib", f"{os.sep}importlib{os.sep}", "linecache.py", "<frozen runpy>", f"{os.sep}runpy.py")
 DIGEST = f"{os.sep}scripts{os.sep}swarm_ledger{os.sep}server_code.py"
 PKGUTIL = f"{os.sep}pkgutil.py"
-RECORDERS = {"dep_child", "tests.dep_child", "tests.dep_inputs"}
+RECORDERS = {"dep_child", "tests.dep_child", "tests.dep_inputs", "tests.dep_strace"}
 WRAPPERS = {"opening", "metadata"}
 HARNESS = ("_pytest.", "coverage.", "pytest_cov.")
 ESCAPES = {"os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
@@ -228,17 +228,21 @@ def entries(lines: Iterable[str]) -> list[Entry]:
 
 
 def unfollowed(found: list[Entry]) -> str:
-    """What keeps the processes of these entries from being followed whole, or an empty text."""
+    """What keeps the processes of these entries from being followed whole, or an empty text. A trace that is whole
+    speaks for each process it names, whatever that process reported of its own."""
     lost = next((entry[1] for entry in found if entry[0] == "lost"), None)
     if lost is not None:
         return str(lost)
+    traced = {pid for entry in found if entry[0] == "within" for pid in entry[1]}
     born: dict[int, list[Entry]] = {}
     for entry in found:
-        if entry[0] == "born":
+        if entry[0] == "born" and entry[1] not in traced:
             born.setdefault(entry[2], []).append(entry)
     pids = [entry[1] for children in born.values() for entry in children]
+    if any(entry[0] == "trace" for entry in found):
+        return RUNNING
     for start in found:
-        if start[0] == "start":
+        if start[0] == "start" and start[1] not in traced:
             children = born.get(start[1], [])
             child = next((child for child in children if became(start, child)), None)
             if child is None:
