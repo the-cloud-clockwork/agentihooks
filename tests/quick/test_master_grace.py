@@ -368,9 +368,7 @@ def test_a_new_unanswered_message_is_named_once_and_keeps_its_grace(
 
 
 @pytest.mark.feature("quick-master-operator-grace")
-def test_a_hold_past_fifteen_minutes_explains_its_reason_once(
-    seat: Seat, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_hold_past_fifteen_minutes_explains_its_reason_once(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts import herdr_host
     from scripts.quick import grace
 
