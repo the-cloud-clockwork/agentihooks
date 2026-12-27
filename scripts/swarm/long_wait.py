@@ -99,14 +99,15 @@ def why(held: dict[str, Any], start: int, now_ms: int) -> str:
 
 def run(work: Pass) -> list[str]:
     """Close the waiting tasks whose wait ended, then log or hand over each long wait of a worker by the gate mode."""
-    actions = _close(work)
+    closed = _close(work)
+    actions = [*closed.values()]
     mode = str(modes.configured(GATE, work.store.config(work.slug).gates))  # pyright: ignore[reportUnknownMemberType]
     if mode == "off":
         return actions
     agents: list[AgentRecord] = [
         agent
         for agent in work.store.agents(work.slug)
-        if quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
+        if agent.task not in closed and quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
     ]
     held = idle.waits(work.store.redis, work.slug, [agent.name for agent in agents])
     seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
@@ -222,21 +223,22 @@ def _waiting_task(row: dict[str, Any], waiting: str, reason: str, now_ms: int) -
     }
 
 
-def _close(work: Pass) -> list[str]:
-    """Close each open waiting task whose wait ended, and forget one that is already closed."""
-    actions: list[str] = []
+def _close(work: Pass) -> dict[str, str]:
+    """Close each open waiting task whose wait ended, forget one that is already closed, and return a line for each
+    under the task that hung on it."""
+    closed: dict[str, str] = {}
     for task, raw in hash_pages.fields(work.store.redis, work.key(OPEN)).items():
         record = json.loads(raw)
         try:
             ended = _ended(work, record)
             if ended and _finished(work, record["waiting"], ended):
                 work.store.redis.hdel(work.key(OPEN), task)
-                actions.append(f"closed the waiting task {record['waiting']}: {ended}")
+                closed[task] = f"closed the waiting task {record['waiting']}: {ended}"
             elif json.dumps(record) != raw:
                 _save(work, task, record)
         except Exception as exc:
             print(f"waiting task {record['waiting']} failed: {exc}", file=sys.stderr)
-    return actions
+    return closed
 
 
 def _finished(work: Pass, waiting: str, ended: str) -> bool:
