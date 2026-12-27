@@ -15,11 +15,12 @@ from typing import Any, Protocol, cast
 
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS
-from scripts.inbox import record_commands, tenure
+from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
 from scripts.storage.errors import Changed, NotPermitted, StoreGone, StoreRefused, StoreSilent
+from scripts.swarm import tenure
 
 TRIES = 64
 JOINED_TRIES = 2

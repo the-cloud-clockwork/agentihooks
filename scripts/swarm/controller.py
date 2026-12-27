@@ -20,7 +20,6 @@ from scripts.events.config import BACKEND_ENV, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.state import unavailable
 from scripts.gates import intent
-from scripts.inbox import tenure
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import (
     holder_pod,
@@ -30,6 +29,7 @@ from scripts.swarm import (
     redis_grace,
     replica,
     restore_parts,
+    tenure,
     tick_stop,
     timing,
 )

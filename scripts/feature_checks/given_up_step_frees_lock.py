@@ -7,19 +7,22 @@ from threading import Event
 from typing import Any, cast
 from unittest.mock import patch
 
-SLOW_S, NEXT_S, WAIT_S = 0.5, 10.0, 30.0
+SLOW_S, NEXT_S, WAIT_S = 2.0, 10.0, 30.0
 
 
 def freed() -> bool:
     from scripts.inbox.record_store import Answering
     from scripts.inbox.records import Records, Step, Write
     from scripts.swarm import tick
+    from scripts.swarm.tick_stop import Stopped
     from scripts.tick import engine, pool
     from scripts.tick.deadline import Deadline
     from scripts.tick.step import Context
     from scripts.tick.steps import CallStep
 
     answered, ended = Event(), Event()
+    held: list[bool] = []
+    refused: list[str] = []
     stored: list[str] = []
     records = Answering.__new__(Answering)
 
@@ -27,9 +30,13 @@ def freed() -> bool:
         stored.extend(step.writes)
 
     def slow(_tick: Any, _get: Any) -> list[str]:
+        held.append(lock.locked())
+        answered.wait(WAIT_S)
         try:
-            answered.wait(WAIT_S)
             records.commit(Step(records, writes={"late": Write(b"")}))
+        except Stopped:
+            refused.append("late")
+            raise
         finally:
             ended.set()
         return []
@@ -50,4 +57,5 @@ def freed() -> bool:
             second = run("expert seats", following, NEXT_S)
             answered.set()
             ended.wait(WAIT_S)
-    return first.abandoned and second.outcome == engine.OK and stored == ["next"]
+    placed = first.abandoned and second.outcome == engine.OK and stored == ["next"]
+    return placed and held == [True] and refused == ["late"]

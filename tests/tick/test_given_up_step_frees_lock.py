@@ -2,6 +2,7 @@
 
 import time
 from collections.abc import Callable, Iterator
+from contextvars import copy_context
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Event, Thread
@@ -11,7 +12,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.swarm import controller, ledger_client, seat_spawn
+from scripts.swarm import controller, ledger_client, seat_spawn, tenure
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm.tick import Placed
 from scripts.tick import engine, pool
@@ -23,7 +24,7 @@ pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 GIVEN_UP = "given up"
-SHORT_S = 0.2
+SHORT_S = 1.0
 LONG_S = 5.0
 WAIT_S = 30.0
 
@@ -145,6 +146,33 @@ def test_a_write_on_its_way_ends_before_the_next_placing_step_starts(rig: Rig, m
 
 
 @pytest.mark.feature("given-up-step-frees-placement-lock")
+def test_a_write_of_a_thread_keeps_the_lock_after_the_given_up_step_left_it(rig: Rig) -> None:
+    writing, written, left = Event(), Event(), Event()
+
+    def write() -> None:
+        with tenure.write():
+            writing.set()
+            written.wait(WAIT_S)
+
+    def work() -> None:
+        with rig.lock:
+            thread.append(Thread(target=copy_context().run, args=(write,)))
+            thread[0].start()
+            rig.answer.wait(WAIT_S)
+        left.set()
+
+    thread: list[Thread] = []
+    assert run(GIVEN_UP, work, SHORT_S).abandoned
+    assert writing.is_set()
+    rig.finish()
+    assert left.is_set()
+    assert rig.lock.locked()
+    written.set()
+    thread[0].join(WAIT_S)
+    assert not rig.lock.locked()
+
+
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_step_given_up_while_it_waits_for_the_lock_places_nothing_once_it_has_it(rig: Rig) -> None:
     with rig.lock:
         assert rig.placing(GIVEN_UP, lambda: rig.store.set("seat", "late"), SHORT_S).abandoned
@@ -240,7 +268,7 @@ def test_a_placement_begun_ends_whole_and_holds_the_lock_until_then(rig: Rig) ->
         started.set()
         spawned.append(store.spawns(SLUG))
 
-    assert rig.placing(GIVEN_UP, place, 2.0).abandoned
+    assert rig.placing(GIVEN_UP, place, 3 * SHORT_S).abandoned
     assert spawning.is_set()
     follower = Thread(target=rig.placing, args=("next", second))
     follower.start()

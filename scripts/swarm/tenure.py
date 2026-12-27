@@ -37,9 +37,13 @@ class Tenure:
         raise GivenUp(REFUSED)
 
     def left(self, free: Callable[[], None]) -> None:
+        """Free a lock the run is done with, unless that happened when it was given up; one of a run given up stays
+        taken until the last write on its way ends."""
         with self._guard:
-            if free in self._held:
-                self._held.remove(free)
+            if free not in self._held or (self._over and self._on_way):
+                return
+            self._held.remove(free)
+        free()
 
     def give_up(self) -> None:
         with self._guard:
@@ -99,7 +103,7 @@ def write(gives_back: bool = False) -> Generator[None, None, None]:
 
 
 @contextmanager
-def into(tenure: Tenure) -> Generator[None, None, None]:
+def into(tenure: Tenure | None) -> Generator[None, None, None]:
     token = CURRENT.set(tenure)
     try:
         yield
