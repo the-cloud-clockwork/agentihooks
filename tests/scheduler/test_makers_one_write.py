@@ -102,6 +102,7 @@ def cut_after(state: Outage, writes: int, run: Callable[[], None]) -> None:
     state.left = writes
     with suppress(StoreGone):
         run()
+    assert state.left < max(writes, 1)
     state.left = None
 
 
@@ -119,7 +120,25 @@ def test_a_store_lost_while_a_maker_writes_leaves_no_timer_that_calls_nobody(
 
 
 @pytest.mark.feature("standing-timer-one-write")
-@pytest.mark.parametrize("writes", [1, 2])
+@pytest.mark.parametrize("home", ["guard", "terminal"])
+def test_making_the_timers_of_one_home_again_leaves_those_of_another(
+    scheduler: Scheduler, make: Callable[[str], None], tmp_path: Path, home: str
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    if home == "guard":
+        sync.install(other, enable=True)
+    else:
+        operator_setup.schedule(other, scheduler)
+    kept = {row["id"] for row in scheduler.records()}
+    make(home)
+    make(home)
+    assert targets(scheduler) == sorted([*DUE[home], *DUE[home]])
+    assert kept <= {row["id"] for row in scheduler.records() if row["state"] == "active"}
+
+
+@pytest.mark.feature("standing-timer-one-write")
+@pytest.mark.parametrize("writes", [0, 1, 2])
 @pytest.mark.parametrize("maker", DUE)
 def test_a_store_lost_while_a_maker_replaces_its_timer_leaves_one_running_timer_of_each(
     state: Outage, scheduler: Scheduler, make: Callable[[str], None], maker: str, writes: int

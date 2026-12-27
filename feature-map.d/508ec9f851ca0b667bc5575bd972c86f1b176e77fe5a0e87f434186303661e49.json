@@ -5,6 +5,7 @@
   "seam": "scripts.scheduler.core.Scheduler.interval and Scheduler.cron through scripts.host_guard.sync.install, scripts.routing.login_schedule.reconcile, scripts.swarm.scheduled_tick.ensure and scripts.swarm_v2.herdr.operator_setup.schedule",
   "tests": [
     "tests/scheduler/test_makers_one_write.py::test_a_store_lost_while_a_maker_writes_leaves_no_timer_that_calls_nobody",
+    "tests/scheduler/test_makers_one_write.py::test_making_the_timers_of_one_home_again_leaves_those_of_another",
     "tests/scheduler/test_makers_one_write.py::test_a_store_lost_while_a_maker_replaces_its_timer_leaves_one_running_timer_of_each",
     "tests/scheduler/test_makers_one_write.py::test_each_timer_made_again_is_due_at_its_usual_time_and_calls_its_target_once",
     "tests/scheduler/test_timer_makers_check.py::test_the_registered_check_passes_on_this_build",

@@ -370,7 +370,7 @@ def scheduled(root: Path, scheduler: Scheduler) -> bool:
     return record.get("payload") == _payload(root) and all(_live(scheduler, record.get(name)) for name, _, _ in JOBS)
 
 
-def _older(root: Path, slot: Callable[..., None]) -> Callable[[dict[str, Any]], bool]:
+def _same_job(root: Path, slot: Callable[..., None]) -> Callable[[dict[str, Any]], bool]:
     """Picks the home's timers that call this slot, and those a lost store left with no target."""
     reference = CallableSlot.from_callback(slot).reference
     return lambda row: _home(row) == root and all(old.get("reference") == reference for old in row["slots"])
@@ -382,7 +382,7 @@ def schedule(root: Path, scheduler: Scheduler) -> None:
     placement, payload = Placement(root / FOLDER), _payload(root)
     record = {"payload": payload}
     for name, slot, seconds in JOBS:
-        older = _older(root, slot)
+        older = _same_job(root, slot)
         record[name] = scheduler.interval(owner=OWNER, payload=payload, every=seconds, slot=slot, replace=older).id
     _stage(placement.schedule, json.dumps(record).encode()).replace(placement.schedule)
 
