@@ -237,8 +237,8 @@ spec:
           {{- include "swarm.containerSecurity" . | nindent 10 }}
           command:
             - python
-            - -c
-            - from scripts.swarm import gate_wait; gate_wait.controller_ready()
+            - -m
+            - scripts.swarm.gate_wait
           env:
             {{- include "swarm.env" (dict "root" . "opens" true) | nindent 12 }}
             {{- with $oldVolume }}

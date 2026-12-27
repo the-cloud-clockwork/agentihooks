@@ -21,7 +21,7 @@ def test_the_pods_of_the_chart_wait_for_the_swarms_records_without_a_restart() -
     join = (TEMPLATES / "hive-join.yaml").read_text()
     start = (ROOT / "deploy" / "worker" / "start.sh").read_text()
 
-    assert "from scripts.swarm import gate_wait; gate_wait.controller_ready()" in controller
+    assert "            - python\n            - -m\n            - scripts.swarm.gate_wait\n" in controller
     assert "isinstance(error, OSError)" not in controller
     assert "range(120)" not in controller
     assert "never came up" not in controller
