@@ -14,6 +14,8 @@ holds that inode; and `cut` leaves a journal of exactly the files that are left.
 A seccomp filter stops the program only at those calls, so everything else runs at full speed. A signal sent to the
 tracer reaches the program; a program that is killed takes the tracer with it, and the other way round. With
 DISK_SYNC_S set, every sync holds its thread that many seconds, one sync at a time, as a drive that takes so long.
+No sync and no synchronous write reaches the drive the program's files are on: the journal alone says what a cut
+keeps, so a play takes as long on a slow drive as on a fast one.
 """
 
 import ctypes
@@ -43,6 +45,9 @@ CALLS = {
     "x86_64": (0xC000003E, {"fsync": 74, "fdatasync": 75, "openat": 257, "open": 2}),
     "aarch64": (0xC00000B7, {"fsync": 82, "fdatasync": 83, "openat": 56}),
 }
+PEEK, POKE = 3, 6
+SYNCHRONOUS_FLAGS = 0o4010000
+SPARED = {"x86_64": (120, 39, {257: 96, 2: 104})}
 
 libc = ctypes.CDLL(None, use_errno=True)
 libc.ptrace.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_void_p, ctypes.c_void_p]
@@ -100,6 +105,20 @@ class Watch:
     def __init__(self, journal: int, syncs: set[int], takes_s: float = 0.0) -> None:
         self.journal, self.syncs, self.seen, self.kept = journal, syncs, set[int](), dict[str, int]()
         self.takes_s = takes_s
+        self.spare = SPARED.get(platform.machine())
+
+    def spared(self, tid: int, number: int) -> None:
+        """Keep the stopped call from the drive the play runs on, whose speed is not the played drive's: a sync
+        becomes a call that does nothing and an open loses its synchronous flags. `SPARED` names for a machine where
+        a stopped thread keeps its call's number, the number of a call that does nothing, and where each open keeps
+        its flags; on a machine it does not name the call goes on as it is."""
+        if self.spare is None:
+            return
+        at, nothing, flags = self.spare
+        if number in self.syncs:
+            libc.ptrace(POKE, tid, at, nothing)
+        elif number in flags:
+            libc.ptrace(POKE, tid, flags[number], libc.ptrace(PEEK, tid, flags[number], None) & ~SYNCHRONOUS_FLAGS)
 
     def note(self, tid: int, descriptor: int, whole: bool) -> None:
         opened = f"/proc/{tid}/fd/{descriptor}"
@@ -122,6 +141,7 @@ class Watch:
         self.seen.add(tid)
         if event == SECCOMP_EVENT:
             _, number, descriptor = call(tid)
+            self.spared(tid, number)
             if number not in self.syncs:
                 return SYSCALL, 0
             self.note(tid, descriptor, False)
