@@ -28,3 +28,28 @@ WORKER = {
 def test_executed_waits_keep_the_reminder(redis: Any, command: str) -> None:
     payload = {"tool_name": "Bash", "tool_input": {"command": command}}
     assert "=== SWARM WAIT ===" in reminder.nudge(payload, environ=WORKER)
+
+
+@pytest.mark.feature("swarm-wait-reminder-real-commands")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentihooks msg send engineer 'Example: while true; do sleep 30; done'",
+        "git commit -m 'Describe the loop; sleep 30; done'",
+        "printf '%s\\n' 'while true; do sleep 30; done'",
+        "cat <<'TEXT'\nwhile true; do sleep 30; done\nTEXT",
+        "cat <<TEXT\nwhile true; do sleep 30; done\nTEXT",
+        'echo "A reminder example; sleep 30"',
+        'await tools.exec_command({cmd:"echo \\"An example; sleep 30\\""});',
+    ],
+)
+def test_quoted_wait_text_keeps_the_reminder_quiet(redis: Any, command: str) -> None:
+    payload = {"tool_name": "Bash", "tool_input": {"command": command}}
+    assert reminder.nudge(payload, environ=WORKER) == ""
+
+
+@pytest.mark.feature("swarm-wait-reminder-real-commands")
+def test_fresh_check_observes_quoted_and_executed_waits() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["wait-reminder-real-commands"]()
