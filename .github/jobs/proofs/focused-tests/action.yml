@@ -160,6 +160,23 @@ runs:
         path: ${{ runner.temp }}/proof-reports
         if-no-files-found: ignore
         retention-days: 7
+    - name: Require the only leg to run every requested path and every case it collected
+      if: "!cancelled() && fromJSON(inputs.context).requested && steps.tests.outcome != 'skipped'"
+      shell: bash -e {0}
+      env:
+        PLAN_RESULT: success
+        LEGS_RESULT: ${{ steps.tests.outcome }}
+        MATRIX: ${{ format('{{"include":[{{"leg":{0},"paths":{1}}}]}}', fromJSON(inputs.context).leg, toJSON(fromJSON(inputs.context).paths)) }}
+        REQUESTED: ${{ fromJSON(inputs.context).requested }}
+      run: python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"
+    - name: Publish the reports of the only leg as the reports of the proof
+      if: always() && fromJSON(inputs.context).requested
+      uses: ./.github/actions/retry-upload
+      with:
+        name: proof-reports
+        path: ${{ runner.temp }}/proof-reports
+        if-no-files-found: ignore
+        retention-days: 7
     - name: Retain focused browser screenshots
       if: always() && fromJSON(inputs.context).browser
       uses: ./.github/actions/retry-upload

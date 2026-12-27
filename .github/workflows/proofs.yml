@@ -525,7 +525,7 @@ jobs:
     with:
       pool: batch
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": 1, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "requested": ${{ toJSON(inputs.tests) }}, "leg": 1, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -559,11 +559,12 @@ jobs:
           persist-credentials: false
       - uses: ./.github/jobs/proofs/focused-tests
         with:
-          context: '{"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+          context: '{"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "requested": ${{ toJSON(!contains(needs.tests-plan.outputs.matrix, ''"leg": 2'') && needs.tests-plan.outputs.paths || '''') }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
 
   tests:
-    if: ${{ !cancelled() && inputs.proof == 'tests' && (needs.tests-one.outputs.authoritative == 'true' || needs.tests-plan.outputs.authoritative == 'true') }}
-    needs: [tests-one, tests-plan, tests-leg]
+    if: >-
+      ${{ !cancelled() && inputs.proof == 'tests' && needs.tests-plan.outputs.authoritative == 'true' && contains(needs.tests-plan.outputs.matrix, '"leg": 2') }}
+    needs: [tests-plan, tests-leg]
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:
@@ -583,10 +584,10 @@ jobs:
           path: ${{ runner.temp }}/proof-reports
       - name: Require every leg to run its planned paths and every case it collected
         env:
-          PLAN_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-plan.result || 'success' }}
-          LEGS_RESULT: ${{ needs.tests-one.result == 'skipped' && needs.tests-leg.result || needs.tests-one.result }}
-          MATRIX: ${{ needs.tests-plan.outputs.matrix || format('{{"include":[{{"leg":1,"paths":{0}}}]}}', toJSON(inputs.tests)) }}
-          REQUESTED: ${{ needs.tests-plan.outputs.paths || inputs.tests }}
+          PLAN_RESULT: ${{ needs.tests-plan.result }}
+          LEGS_RESULT: ${{ needs.tests-leg.result }}
+          MATRIX: ${{ needs.tests-plan.outputs.matrix }}
+          REQUESTED: ${{ needs.tests-plan.outputs.paths }}
         run: python -m scripts.ci_proof_legs verdict "$RUNNER_TEMP/proof-reports"
       - name: Retain nested proof reports
         if: always()
@@ -603,7 +604,7 @@ jobs:
     with:
       pool: standard
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": ${{ toJSON(inputs.tests) }}, "requested": "", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": ${{ toJSON(inputs.full_history) }}, "browser": ${{ toJSON(inputs.browser) }}, "replay": false}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -614,7 +615,7 @@ jobs:
     with:
       pool: batch
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "tests/coverage_carry_replay.py", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": true, "browser": ${{ toJSON(inputs.browser) }}, "replay": true}'
+      command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "tests/coverage_carry_replay.py", "requested": "", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": true, "browser": ${{ toJSON(inputs.browser) }}, "replay": true}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -641,7 +642,7 @@ jobs:
     with:
       pool: batch
       recipe: job
-      command: '{"job": "proofs/focused-tests", "minutes": 20, "paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
+      command: '{"job": "proofs/focused-tests", "minutes": 20, "paths": "tests/", "requested": "", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
