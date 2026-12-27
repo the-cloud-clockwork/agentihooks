@@ -9,11 +9,12 @@ from scripts.ci_prepush import fresh_checks_proof
 from scripts.feature_checks import checks_own_files, register
 from scripts.swarm import fresh_proof
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("fresh-checks-own-files")]
+pytestmark = pytest.mark.unit
 
 NAME, FILE = "fresh-receipt-rule", "scripts.feature_checks.registered.fresh_receipt_rule"
 
 
+@pytest.mark.feature("fresh-checks-own-files")
 def test_naming_the_checks_imports_none_and_a_look_up_imports_its_own(monkeypatch: pytest.MonkeyPatch) -> None:
     asked: list[str] = []
 
@@ -33,6 +34,7 @@ def test_naming_the_checks_imports_none_and_a_look_up_imports_its_own(monkeypatc
     assert asked == [FILE]
 
 
+@pytest.mark.feature("fresh-checks-own-files")
 def test_a_check_set_for_a_name_is_the_one_found() -> None:
     checks = register.Register()
     checks[NAME] = bool
@@ -42,10 +44,12 @@ def test_a_check_set_for_a_name_is_the_one_found() -> None:
     assert NAME not in checks
 
 
+@pytest.mark.feature("fresh-checks-own-files")
 def test_a_changed_registration_asks_for_the_test_of_all_checks() -> None:
     assert fresh_checks_proof.touches([f"{checks_own_files.FOLDER}/fresh_receipt_rule.py"])
 
 
+@pytest.mark.feature("fresh-checks-own-files")
 def test_the_registered_check_passes_and_fails_once_a_file_is_missing_or_the_list_imports_a_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
