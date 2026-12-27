@@ -121,14 +121,12 @@ async def put(client: Client, one: Record, expected: int) -> int:
     return int(found["seq"])
 
 
-def newest(copies: Mapping[str, Held]) -> dict[str, tuple[int, str]]:
-    """For every subject its highest sequence in any copy, and the server whose copy holds it."""
-    found = dict[str, tuple[int, str]]()
-    for server in sorted(copies):
-        for subject, sequence in copies[server].subjects.items():
-            if sequence > found.get(subject, (0, ""))[0]:
-                found[subject] = (sequence, server)
-    return found
+def take(found: dict[str, tuple[int, str]], server: str, subjects: Mapping[str, int]) -> None:
+    """Take what one more copy holds into `found`, which keeps for every subject its highest sequence in any copy
+    read so far and the server whose copy holds it; of two copies with the same sequence the first one read stays."""
+    for subject, sequence in subjects.items():
+        if sequence > found.get(subject, (0, ""))[0]:
+            found[subject] = (sequence, server)
 
 
 @dataclass(frozen=True)
@@ -166,6 +164,13 @@ class Mended:
     raced: list[str] = field(default_factory=list)
     lapsing: set[str] = field(default_factory=set)
     ended: set[str] = field(default_factory=set)
+
+    def add(self, more: "Mended") -> None:
+        """Take in what the mending from one more copy did."""
+        self.written |= more.written
+        self.raced += more.raced
+        self.lapsing |= more.lapsing
+        self.ended |= more.ended
 
 
 async def write_back(

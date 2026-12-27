@@ -20,8 +20,8 @@ import shutil
 import tarfile
 import time
 from collections import deque
-from collections.abc import Callable, Mapping
-from contextlib import ExitStack
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -46,6 +46,9 @@ FOR_GOOD = ("HTTP Error 400", "HTTP Error 413")
 KNOWN = "kept.json"
 UNSEEN = "copies out of sight"
 SHORT = "short of the newest copy"
+TOO_LARGE = "too large to repair"
+CGROUP = Path("/sys/fs/cgroup/memory.max")
+ROOM_BASE, ROOM_PER_KEY = 256 << 20, 1400
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -67,7 +70,8 @@ class Settings:
     keeper with `look_only` writes down what it would repair and changes nothing. A keeper with `mends_history`
     writes back every record a stream with a history lacks, not only the newest of each subject; without it such a
     stream is refused. `alert_url` is the topic address that takes the line of its start and its alert lines, none
-    when empty."""
+    when empty. `memory` is the bytes the keeper may hold, read from its control group when the settings name none
+    and 0 when nothing says so: a stream of one record a key whose repair needs more is told as too large."""
 
     url: str
     monitors: Mapping[str, str]
@@ -83,6 +87,7 @@ class Settings:
     token_file: str = ""
     look_only: bool = False
     mends_history: bool = False
+    memory: int = 0
     machine: str = ""
     alert_url: str = ""
     befores: Mapping[str, str] = field(default_factory=dict[str, str])
@@ -92,6 +97,7 @@ class Settings:
     def load(cls, path: Path, environ: Mapping[str, str] = os.environ) -> "Settings":
         held: dict[str, Any] = json.loads(path.read_text())
         held.setdefault("machine", environ.get(MACHINE_ENV, ""))
+        held.setdefault("memory", room())
         if "url" not in held:
             bus = BusConfig.from_environ(environ)
             if not bus.url:
@@ -136,14 +142,29 @@ async def to_copy(url: str) -> Client:
     return client
 
 
-def floor_of(led: lead.Led, helds: Mapping[str, alone.Held]) -> int:
+def floor_of(led: lead.Led, lasts: Mapping[str, int]) -> int:
     """The last sequence the copy that leads held when it was secured, 0 for a stream the servers made anew. A leader
     whose copy was not secured has no floor, and the repair can not go on."""
     if not led.kept:
         return 0
-    if led.leader not in helds:
+    if led.leader not in lasts:
         raise CannotFinish(f"{led.leader} leads and no copy of it was secured")
-    return helds[led.leader].last
+    return lasts[led.leader]
+
+
+def room(said: Path = CGROUP) -> int:
+    """The bytes this process may hold by its control group, 0 when nothing says so."""
+    try:
+        held = said.read_text().strip()
+    except OSError:
+        return 0
+    return int(held) if held.isdigit() else 0
+
+
+def needs(stream: watch.Stream) -> tuple[int, int]:
+    """The keys the largest copy of a stream of one record a key holds, and the bytes a repair of it needs."""
+    keys = max((one.messages for one in stream.copies), default=0)
+    return keys, ROOM_BASE + keys * ROOM_PER_KEY
 
 
 class Keeper:
@@ -383,53 +404,35 @@ class Keeper:
                 await self.hold(client)
             copies = await asyncio.to_thread(self.secure, stream, folder)
             self.note(stream.name, "secured", {"folder": str(folder), "servers": sorted(copies)})
-            with ExitStack() as running:
-                readers = dict[str, Client]()
-                helds = dict[str, alone.Held]()
-                try:
-                    for server, copy in copies.items():
-                        url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
-                        readers[server] = await to_copy(url)
-                        helds[server] = await alone.held(readers[server], stream.name)
-                        outcome.copies[server] = {
-                            "first": helds[server].first,
-                            "last": helds[server].last,
-                            "subjects": len(helds[server].subjects),
-                            "messages": helds[server].messages,
-                        }
-                    wanted = mend.newest(helds)
-                    top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
-                    self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
-                    self.note(stream.name, "begun")
-                    self.changed = True
-                    led = await lead.lead(client, settings.monitors, stream)
-                    outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
-                    self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
-                    outcome.floor = floor_of(led, helds)
-                    void = 0
-                    if not led.kept:
-                        await self.anew(client, stream.name, top)
-                    if stream.name == settings.gate_stream:
-                        held_at = await self.hold(client)
-                        void = 0 if led.kept else held_at
-                    outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-                    floor = mend.Floor(outcome.floor, void)
-                    if stream.history:
-                        newest = min(helds, key=lambda one: (-helds[one].last, one))
-                        mended = await self.written_back_history(client, readers[newest], stream.name, floor, led.kept)
-                        outcome.written, outcome.raced = mended.written, len(mended.raced)
-                        outcome.notes = [f"newest copy {newest}", f"owed {mended.owed}"]
-                    else:
-                        done = await self.written_back(client, readers, stream.name, wanted, floor)
-                        outcome.written, outcome.raced = len(done.written), len(done.raced)
-                    if stream.name == settings.gate_stream and settings.gate_subject in wanted:
-                        sequence, server = wanted[settings.gate_subject]
-                        gate = await mend.at(readers[server], stream.name, sequence)
-                        if not gate.data.startswith(HELD):
-                            self.remember(gate)
-                finally:
-                    for reader in readers.values():
-                        await reader.close()
+            wanted, gate = await self.read(stream, copies, outcome)
+            lasts = {server: held["last"] for server, held in outcome.copies.items()}
+            top = max([*lasts.values(), *(one.last for one in stream.copies)])
+            self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
+            self.note(stream.name, "begun")
+            self.changed = True
+            led = await lead.lead(client, settings.monitors, stream)
+            outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
+            self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
+            outcome.floor = floor_of(led, lasts)
+            void = 0
+            if not led.kept:
+                await self.anew(client, stream.name, top)
+            if stream.name == settings.gate_stream:
+                held_at = await self.hold(client)
+                void = 0 if led.kept else held_at
+            outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
+            floor = mend.Floor(outcome.floor, void)
+            if stream.history:
+                newest = min(lasts, key=lambda one: (-lasts[one], one))
+                async with self.reading(stream, copies[newest]) as reader:
+                    mended = await self.written_back_history(client, reader, stream.name, floor, led.kept)
+                outcome.written, outcome.raced = mended.written, len(mended.raced)
+                outcome.notes = [f"newest copy {newest}", f"owed {mended.owed}"]
+            else:
+                done = await self.written_back(client, stream, copies, wanted, floor)
+                outcome.written, outcome.raced = len(done.written), len(done.raced)
+            if gate is not None and not gate.data.startswith(HELD):
+                self.remember(gate)
         finally:
             if not self.changed:
                 shutil.rmtree(folder, ignore_errors=True)
@@ -441,21 +444,55 @@ class Keeper:
         )
         return outcome
 
+    @asynccontextmanager
+    async def reading(self, stream: watch.Stream, copy: Path) -> AsyncIterator[Client]:
+        """A connection to a lone server on one secured copy. Both end with the block, so one copy is open at a
+        time: every lone server holds the whole list of its stream in memory."""
+        with alone.opened(copy, self.settings.binary, stream.account) as url:
+            reader = await to_copy(url)
+            try:
+                yield reader
+            finally:
+                await reader.close()
+
+    async def read(
+        self, stream: watch.Stream, copies: Mapping[str, Path], outcome: Outcome
+    ) -> tuple[dict[str, tuple[int, str]], mend.Record | None]:
+        """List every secured copy, one after the other, and keep of them the newest record of every subject with
+        the server whose copy holds it, and the gate as the newest copy of it holds it, none for a stream that is not
+        the gate's. What each copy holds is written into the outcome."""
+        settings, wanted = self.settings, dict[str, tuple[int, str]]()
+        gate, gate_at = None, 0
+        for server in sorted(copies):
+            async with self.reading(stream, copies[server]) as reader:
+                held = await alone.held(reader, stream.name)
+                outcome.copies[server] = {
+                    "first": held.first,
+                    "last": held.last,
+                    "subjects": len(held.subjects),
+                    "messages": held.messages,
+                }
+                at = held.subjects.get(settings.gate_subject, 0) if stream.name == settings.gate_stream else 0
+                if at > gate_at:
+                    gate, gate_at = await mend.at(reader, stream.name, at), at
+                mend.take(wanted, server, held.subjects)
+        return wanted, gate
+
     async def written_back(
         self,
         client: Client,
-        readers: Mapping[str, Client],
-        name: str,
+        stream: watch.Stream,
+        copies: Mapping[str, Path],
         wanted: Mapping[str, tuple[int, str]],
         floor: mend.Floor,
     ) -> mend.Mended:
         """Write back what the stream lacks and read every subject of the copies back; servers that refuse or do
         not answer are asked again after a pause, a record that stays missing stops the repair."""
-        left = frozenset({self.settings.gate_subject})
+        name, left = stream.name, frozenset({self.settings.gate_subject})
         for tries_left in range(MEND_TRIES - 1, -1, -1):
             try:
                 lack = mend.lacking(wanted, await alone.held(client, name), floor, left)
-                done = await mend.write_back(client, readers, name, lack)
+                done = await self.from_copies(client, stream, copies, lack)
                 lost = await mend.missing(client, name, wanted, await alone.held(client, name), floor, done, left)
             except (mend.Refused, NatsError, OSError) as error:
                 if not tries_left:
@@ -467,6 +504,22 @@ class Keeper:
                 raise CannotFinish(f"{len(lost)} records of the copies are not in the stream, the first {lost[:5]}")
             return done
         raise CannotFinish("the records were not written back")
+
+    async def from_copies(
+        self,
+        client: Client,
+        stream: watch.Stream,
+        copies: Mapping[str, Path],
+        lack: Mapping[str, tuple[int, str, int]],
+    ) -> mend.Mended:
+        """Write every lacking record from the copy that holds it, with one copy open at a time and only the copies
+        that hold a lacking record, in the order of their servers."""
+        done = mend.Mended()
+        for server in sorted({found[1] for found in lack.values()}):
+            mine = {subject: found for subject, found in lack.items() if found[1] == server}
+            async with self.reading(stream, copies[server]) as reader:
+                done.add(await mend.write_back(client, {server: reader}, stream.name, mine))
+        return done
 
     async def written_back_history(
         self, client: Client, copy: Client, name: str, floor: mend.Floor, kept: bool
@@ -572,12 +625,23 @@ class Keeper:
             if name not in view.streams
         }
         found |= {("same name in two accounts", name): {} for name in view.twice}
+        found |= self.too_large(view)
         self.amiss = {key: self.amiss.get(key, now) for key in found}
         self.named &= set(found)
         for (step, name), since in self.amiss.items():
             if (step, name) not in self.named and now - since >= self.settings.leaderless_s:
                 self.named.add((step, name))
                 self.note("" if step == "silent" else name, step, found[(step, name)] | {"alert": True})
+
+    def too_large(self, view: watch.View) -> dict[tuple[str, str], dict[str, Any]]:
+        """The kept streams of one record a key whose repair needs more memory than the keeper may hold, each with
+        its keys, the bytes it needs and the room there is; none when nothing says how much the keeper may hold."""
+        room, found = self.settings.memory, dict[tuple[str, str], dict[str, Any]]()
+        for one in kept(view) if room else []:
+            keys, wants = needs(one)
+            if not one.history and wants > room:
+                found[(TOO_LARGE, one.name)] = {"keys": keys, "needs": wants, "room": room}
+        return found
 
     async def home(self, client: Client, view: watch.View) -> None:
         settings = self.settings

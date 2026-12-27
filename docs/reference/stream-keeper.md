@@ -69,6 +69,21 @@ copy at the end and writes the alert line `short of the newest copy` when the
 stream holds fewer; it then goes on, since stopping would not bring that record
 back.
 
+## The keeper's memory
+
+A lone server on a secured copy holds the whole list of its stream in memory,
+and so does the keeper for every list it reads. A repair therefore holds one
+copy open at a time: it reads the copies one after the other, merges each list
+into the newest record of every subject as it reads it, and writes back from
+one open copy at a time, only from the copies that hold what the stream lacks.
+
+A repair needs a base and a number of bytes for every key, `ROOM_BASE` and
+`ROOM_PER_KEY` of the keeper's service module, measured in CI on real servers
+for two sizes of a stream. The keeper reads the memory it may hold from its
+control group, or from `memory` in its settings, and writes the alert line
+`too large to repair` once for a stream of one record a key whose largest copy
+needs more. `streamKeeper.resources.limits.memory` of the chart is that room.
+
 ## Look only
 
 A keeper whose settings carry `look_only` changes nothing. It holds no gate,
@@ -116,6 +131,7 @@ step.
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert` |
 | `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert` |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |
+| `too large to repair` | A kept stream of one record a key holds more keys than a repair can take in the keeper's memory: `keys` of its largest copy, the bytes it `needs` and the `room` there is; once for as long as it lasts, with `alert` |
 | `short of the newest copy` | A stream with a history was mended and holds fewer records of a subject than its newest copy did: `records` and `subjects` count them, `first` names up to five subjects; the repair goes on; carries `alert` |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |

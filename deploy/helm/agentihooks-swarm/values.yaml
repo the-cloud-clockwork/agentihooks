@@ -377,7 +377,7 @@ streamKeeper:
       memory: 128Mi
       ephemeral-storage: 32Mi
     limits:
-      memory: 1Gi
+      memory: 3Gi
       ephemeral-storage: 128Mi
 
 # Set enabled false and hub.bus.url to use an external NATS. The bundled one holds the swarm's keys, so its memory limit
