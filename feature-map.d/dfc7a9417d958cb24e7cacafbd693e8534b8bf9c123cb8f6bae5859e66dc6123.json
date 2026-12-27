@@ -1,0 +1,11 @@
+{
+  "id": "process-walk-reads-each-process-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-run-idle-cpu",
+  "behaviour": "One walk over the process table opens the command line and the name of a process that is no agent once for Claude and once for Codex, through plain system reads that return a long command line whole. The hive run process repeats this walk for every lane, heartbeat and headroom reading, and three readings per harness through the path library held a quarter of a core.",
+  "seam": "hooks.proc.read, and hooks.context.account_sessions.local_processes that reads through it",
+  "tests": [
+    "tests/context/test_account_sessions.py::test_a_walk_reads_a_process_that_is_no_agent_once_for_each_harness",
+    "tests/test_proc.py::test_a_command_line_longer_than_one_read_comes_back_whole"
+  ]
+}

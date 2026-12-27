@@ -1,7 +1,12 @@
 """Tests for hooks.context.account_sessions — live sessions per account from /proc."""
 
 import hashlib
+import io
+import os
+from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 import pytest
@@ -469,6 +474,35 @@ def test_a_managed_execution_is_judged_from_one_command_line_read(
     reads = _exits_after_first_read(monkeypatch, 801)
     assert acc._managed_execution(801, root) == "0123456789abcdef"
     assert reads == [801]
+
+
+def _opened_below(monkeypatch: pytest.MonkeyPatch, root: Path) -> Counter[str]:
+    opened: Counter[str] = Counter()
+
+    def counting(real: Callable[..., Any]) -> Callable[..., Any]:
+        def call(file: Any, *args: Any, **kwargs: Any) -> Any:
+            if str(file).startswith(f"{root}/"):
+                opened[str(Path(file).relative_to(root))] += 1
+            return real(file, *args, **kwargs)
+
+        return call
+
+    monkeypatch.setattr(io, "open", counting(io.open))
+    monkeypatch.setattr(os, "open", counting(os.open))
+    return opened
+
+
+@pytest.mark.feature("process-walk-reads-each-process-once")
+def test_a_walk_reads_a_process_that_is_no_agent_once_for_each_harness(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "proc"
+    _proc(root, 910, "bash", 1, ["bash", "-c", "sleep 9"], {"HOME": "/home/u"})
+    _proc(root, 911, "python3", 910, ["python3", "-m", "hooks"], {"HOME": "/home/u"})
+    monkeypatch.setattr(acc, "handed_off_pids", set)
+    opened = _opened_below(monkeypatch, root)
+    assert acc.local_processes(root) == {"claude": {}, "codex": {}}
+    assert opened == {f"{pid}/{name}": 2 for pid in (910, 911) for name in ("cmdline", "comm")}
 
 
 def test_an_execution_key_names_the_execution_of_its_endpoint():
