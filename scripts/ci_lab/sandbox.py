@@ -98,6 +98,12 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
         members |= found
     read = {pid: _held(proc / str(pid)) for pid in members}
+    for pid in members:
+        parent = rows[pid][0]
+        if parent in read and read[pid][1].private and read[pid][1] != read[parent][1]:
+            for member in (pid, parent):
+                held, named = _held(proc / str(member))
+                read[member] = max(read[member][0], held), named
     memory = {pid: named for pid, (_, named) in read.items()}
     borrowed = {pid for pid in members if memory[pid].private and memory[pid] == memory.get(rows[pid][0])}
     return sum(held for pid, (held, _) in read.items() if pid not in borrowed)
