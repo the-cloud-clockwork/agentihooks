@@ -192,8 +192,7 @@ def _wake_world(
             statuses[agent.name] = _pane_state(inbox.redis, slug, herdr, agent, now_ms, quiet)
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
-        if step in (TO_MASTER, TO_OPERATOR) and _departed(inbox, receiver, held, names):
-            continue
+        step = None if step in (TO_MASTER, TO_OPERATOR) and _departed(inbox, receiver, held, names) else step
         if step == WOKEN and _still_held(inbox, held):
             actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, tried), now_ms)
         elif (
