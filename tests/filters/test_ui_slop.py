@@ -149,6 +149,30 @@ def test_project_filter_covers_ledger_producers(shipped_filters, stub, path):
     assert len(fake.calls) == 1
 
 
+@pytest.mark.feature("filter-answer-per-file")
+@pytest.mark.parametrize("exempt_first", [True, False])
+def test_the_same_text_in_a_page_module_never_takes_the_answer_of_another_module(
+    shipped_filters: None, monkeypatch: pytest.MonkeyPatch, exempt_first: bool
+) -> None:
+    exempt = str(ROOT / "scripts/swarm_ledger/lock_timing.py")
+    page = str(ROOT / "scripts/swarm_ledger/page.py")
+    asked: list[str] = []
+
+    def judge(state: dict[str, Any], questions: dict[str, Any], **kwargs: Any) -> classifier.DecisionResult:
+        asked.append(state["path"])
+        noul = 0.95 if state["path"] == page else 0.1
+        answers = {name: classifier.Answer(type="noul", noul=noul) for name in questions}
+        return classifier.DecisionResult(answers=answers, source="stub")
+
+    monkeypatch.setattr("hooks.classifier.decide", judge)
+    order = (exempt, page) if exempt_first else (page, exempt)
+    for path in order * 2:
+        effect = conditions.pre_effect(_edit(TAIL, path, "Write"))
+        assert effect is not None
+        assert bool(effect.block) == (path == page)
+    assert asked == list(order)
+
+
 @pytest.mark.feature("filter-web-single-token-literals")
 def test_saved_orders_panel_passes_the_ledger_filter_when_its_identifiers_score_above_the_threshold(
     shipped_filters: None, monkeypatch: pytest.MonkeyPatch

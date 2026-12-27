@@ -198,7 +198,9 @@ def _night_watch_step(tick: Any, get: Get) -> Any:
 
 def _master_alarm(tick: Any, get: Get) -> Any:
     promoted = SEAT.tick_master.promoted(get("store"), get("slug"))
-    return tick.skip_refused(SEAT.master_alarm.run, get("slug"), get("store"), get("runtime"), promoted)
+    return tick.skip_refused(
+        SEAT.master_alarm.run, get("slug"), get("store"), get("runtime"), promoted, get("doc"), get("now_ms")
+    )
 
 
 def _woken(slug: Any, config: Any, store: Any, ledger: Any) -> Any:
@@ -377,7 +379,15 @@ STEPS = (
         effects=frozenset({"coordination", "ledger", "runtime", "processes", "source_control"}),
         feature="night-watch-worker-freshness",
     ),
-    CallStep("master alarm", WATCH, _held(_master_alarm), lane=SLOW),
+    CallStep(
+        "master alarm",
+        WATCH,
+        _held(_master_alarm),
+        LISTED,
+        pass_domains("doc"),
+        lane=SLOW,
+        feature="master-outage-notices",
+    ),
 )
 
 

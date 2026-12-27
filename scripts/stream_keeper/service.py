@@ -45,6 +45,7 @@ LEFT_OUT = "alert lines left out"
 FOR_GOOD = ("HTTP Error 400", "HTTP Error 413")
 KNOWN = "kept.json"
 UNSEEN = "copies out of sight"
+SHORT = "short of the newest copy"
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -362,7 +363,7 @@ class Keeper:
                 client.request(subject, b"", timeout=mend.API_S, headers={mend.TTL: "1s"})
                 for _ in range(min(mend.AT_ONCE, gap - start))
             ]
-            await asyncio.gather(*sends)
+            await mend.together(sends)
         return gap
 
     async def anew(self, client: Client, name: str, above: int) -> None:
@@ -416,7 +417,7 @@ class Keeper:
                     if stream.history:
                         newest = min(helds, key=lambda one: (-helds[one].last, one))
                         mended = await self.written_back_history(client, readers[newest], stream.name, floor, led.kept)
-                        outcome.written, outcome.raced = len(mended.written), len(mended.raced)
+                        outcome.written, outcome.raced = mended.written, len(mended.raced)
                         outcome.notes = [f"newest copy {newest}", f"owed {mended.owed}"]
                     else:
                         done = await self.written_back(client, readers, stream.name, wanted, floor)
@@ -471,16 +472,26 @@ class Keeper:
         self, client: Client, copy: Client, name: str, floor: mend.Floor, kept: bool
     ) -> mend.HistoryMended:
         """Write back from the newest copy every record a stream with a history lacks, in order and never its gate,
-        and read every one of them back; a record that does not read the same, or is missing without a lifetime,
-        stops the repair."""
+        and read every wave back before the next one is written; a record that does not read the same, or is missing
+        without a lifetime, stops the repair. Where the stream then holds fewer records of a subject than the newest
+        copy, since the leading copy lost one below a newer one that can not take its place again, an alert line
+        says so and the repair goes on."""
         rows = await alone.rows(copy, name)
         shown = (await alone.held(client, name)).subjects
+        left = frozenset({self.settings.gate_subject})
         raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
-        owed = mend.owed(rows, shown, raced, kept, frozenset({self.settings.gate_subject}))
-        done = await mend.write_history(client, copy, name, owed, shown, raced, (MEND_TRIES, MEND_PAUSE_S))
-        lost = await mend.missing_history(client, name, done)
-        if lost:
-            raise CannotFinish(f"{len(lost)} records written back do not read back the same, the first {lost[:5]}")
+        owed = mend.owed(rows, shown, raced, kept, left)
+        done, last = mend.HistoryMended(len(owed), 0, raced), dict(shown)
+        for wave in mend.waves(owed):
+            written = await mend.write_wave(client, copy, name, wave, last, raced, (MEND_TRIES, MEND_PAUSE_S))
+            lost = await mend.missing_history(client, name, written)
+            if lost:
+                raise CannotFinish(f"{len(lost)} records written back do not read back the same, the first {lost[:5]}")
+            done.written += len(written)
+        done.short = mend.short(rows, await mend.counts(client, name), left | raced)
+        if done.short:
+            told = {"records": sum(done.short.values()), "subjects": len(done.short), "first": sorted(done.short)[:5]}
+            self.note(name, SHORT, told | {"alert": True})
         return done
 
     def prune(self, name: str) -> None:

@@ -1,0 +1,14 @@
+{
+  "id": "launch-text-of-agents-not-his",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-text-check",
+  "behaviour": "The registered fresh session check asks the installed hook to exclude the profile binding launch prompt on first launch and relaunch of the same conversation, then file exactly one whole operator message. It rejects either launch being filed, missing or partial operator text, fails before the accepted correction and passes after.",
+  "seam": "launch-text-of-agents-not-his registered check through hook_manager._operator_words with native process arguments and an isolated words store",
+  "tests": [
+    "tests/feature_checks/test_launch_text_left_out.py::test_the_registered_check_holds_on_the_installed_hooks",
+    "tests/feature_checks/test_launch_text_left_out.py::test_the_check_refuses_either_launch_being_filed",
+    "tests/feature_checks/test_launch_text_left_out.py::test_the_check_refuses_partial_operator_text",
+    "tests/feature_checks/test_launch_text_left_out.py::test_the_check_refuses_missing_operator_text",
+    "tests/feature_checks/test_launch_text_left_out.py::test_the_identical_check_is_red_before_the_correction_and_green_after"
+  ]
+}

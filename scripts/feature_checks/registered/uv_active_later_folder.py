@@ -1,0 +1,3 @@
+from scripts.feature_checks import uv_active_later_folder
+
+check = uv_active_later_folder.follows_later_folders

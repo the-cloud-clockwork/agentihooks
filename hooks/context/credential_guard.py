@@ -2064,21 +2064,31 @@ def nested_scripts(run: Started, remote: bool) -> tuple[list[tuple[str, bool]], 
     return [(text, True)], not text or runs_input_script(text)
 
 
+def remote_read_verdict(stage: str, ctx: Context) -> Verdict:
+    """The verdict on a stage another machine runs: that of the command itself, then that of its bare form over ssh."""
+    v = stage_verdict(stage, ctx)
+    return v if v.block else stage_verdict(f"ssh host {stage}", ctx)
+
+
 def remote_search_verdict(command: str, remote: bool = False) -> Verdict:
-    """Refuse a recursive search another machine runs, whose files no scan here sees, unless the command itself keeps
-    credential files out."""
+    """Refuse a read of a credential file another machine runs, and a recursive search there, whose files no scan here
+    sees, unless the command itself keeps credential files out."""
     masked, heredocs = mask_heredocs(command.replace("\\\n", " "))
     plain, bodies = lifted_substitutions(masked)
     scripts = [(body, remote) for body in bodies]
     for segment in split_outside_quotes(REMOTE_DELIM, plain)[::2]:
         listing: tuple[str, ...] | None = None
         fed_script = False
+        ctx = Context()
         for stage in split_outside_quotes(STAGE_DELIM, segment)[::2]:
             run = started_command(stage)
+            if remote and run and opens_credentials(run, listing):
+                return Verdict(block=block("searching files on another machine that no scan here can see", KIND_REMOTE))
+            read = remote_read_verdict(stage, ctx) if remote else ALLOW
+            if read.block:
+                return read
             if run is None:
                 continue
-            if remote and opens_credentials(run, listing):
-                return Verdict(block=block("searching files on another machine that no scan here can see", KIND_REMOTE))
             if run.name == "find":
                 listing = run.words
             found, reads_input = nested_scripts(run, remote)

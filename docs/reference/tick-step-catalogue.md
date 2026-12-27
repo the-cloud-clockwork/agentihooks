@@ -38,7 +38,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | seat alarm | master seats | tick | 2 | 60 | ledger state | none | kept-placing-steps-first-on-the-placement-worker |
 | slave-seats | master seats | tick | 2 | 60 | drained resume | coordination, inbox, ledger, processes, runtime, source_control | slave-seat-launch-detached |
 | tick master | master seats | tick | 2 | 60 | drained resume | none | tick-master-launch-detached |
-| master alarm | master watch | slow | 2 | 60 | none | none | none |
+| master alarm | master watch | slow | 2 | 60 | ledger state | none | master-outage-notices |
 | night watch | master watch | slow | 22 | 120 | ledger state, sleeping | coordination, ledger, processes, runtime, source_control | night-watch-worker-freshness |
 | master drain order | masters | tick | 2 | 60 | drained resume | coordination, inbox | master-drain-order |
 | master stall | masters | slow | 2 | 60 | drained resume | none | none |
