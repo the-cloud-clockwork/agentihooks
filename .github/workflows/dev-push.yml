@@ -147,7 +147,7 @@ jobs:
     needs: short-set
     if: ${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}
     concurrency:
-      group: dev-image-round
+      group: dev-image-round-${{ github.ref }}
       queue: single
       cancel-in-progress: false
     permissions:

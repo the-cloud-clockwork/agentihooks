@@ -201,7 +201,7 @@ def test_only_a_green_short_set_publishes_the_dev_images() -> None:
     )
     assert round_job["uses"] == "./.github/workflows/dev-image-round.yml"
     assert round_job["concurrency"] == {
-        "group": "dev-image-round",
+        "group": "dev-image-round-${{ github.ref }}",
         "queue": "single",
         "cancel-in-progress": False,
     }
