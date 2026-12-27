@@ -26,6 +26,7 @@ def remembered(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     found: list[str] = []
     monkeypatch.setattr(hook_records, "_remember", found.append)
     monkeypatch.setattr(hook_records, "_settings", lambda: CONFIG)
+    monkeypatch.setattr(hook_records, "_unanswered", set(), raising=False)
     hook_records._opened.cache_clear()
     yield found
     hook_records._opened.cache_clear()
@@ -82,7 +83,7 @@ def test_a_hook_reads_both_buckets_over_the_one_bus_it_opened(
 @pytest.mark.parametrize(
     ("error", "kept", "told"),
     [
-        (OSError("no route"), "url", "nats is unreachable: no route"),
+        (OSError("no route"), "url gave one hook no answer", "nats is unreachable: no route"),
         (ssl.SSLError("bad certificate"), "login", "nats is unreachable: ('bad certificate',)"),
         (RuntimeError("closed"), "login", "nats is unreachable: closed"),
         (ValueError("bad seed"), "login", "this session's NATS login is malformed: ValueError"),

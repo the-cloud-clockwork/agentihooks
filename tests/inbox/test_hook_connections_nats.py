@@ -122,6 +122,13 @@ def run_hook(url: str, home: Path, event: str, **environ: str) -> float:
     return time.monotonic() - begun
 
 
+def next_hook(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Go on as the next hook process of the same host: what the last one kept in memory is gone, its files are not."""
+    monkeypatch.setattr(hook_records, "_unanswered", set(), raising=False)
+    monkeypatch.setattr(hook_redis, "_clients", {})
+    hook_records._opened.cache_clear()
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("event", ["UserPromptSubmit", "PreToolUse", "PostToolUse", "Stop"])
 def test_a_hook_of_a_worker_opens_one_connection(door: Counted, tmp_path: Path, event: str) -> None:
@@ -184,13 +191,13 @@ def test_a_real_hook_goes_on_without_a_package_nats_needs(
             ask()
 
 
-@pytest.mark.feature("hooks-follow-the-records")
 def test_a_real_hook_goes_on_beside_a_silent_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / ".agentihooks"))
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
-        assert run_hook(url, tmp_path, "PreToolUse") < 15
-    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / ".agentihooks"))
-    assert hook_records._recently(url)
+        for held in (False, True):
+            assert run_hook(url, tmp_path, "PreToolUse") < 15
+            assert hook_records._recently(url) is held
 
 
 @pytest.mark.feature("hooks-follow-the-records")
@@ -376,23 +383,63 @@ def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
     assert tried[:3] == [True, False, True]
 
 
-@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.feature("one-silent-hook-holds-no-host")
+@pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
+def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import BUCKET, GATE, ON_RECORDS, StoreClient
+    from scripts.inbox.record_store import Answering
+    from scripts.storage.errors import StoreError
+
+    bus = nats.open_bus(BusConfig(backend="nats", url=tls_url, tls_first=True))
+    records = Answering(bus, BUCKET)
+    records.provision()
+    records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+    StoreClient(lambda: records).set("probe", "seen")
+    late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    url = late.url.replace("nats://127.0.0.1", "tls://localhost")
+    for name, value in settings(url, tmp_path).items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(hook_redis, "client", hook_client)
+    opened, tried = nats.open_bus, list[bool]()
+    monkeypatch.setattr(nats, "open_bus", lambda config: tried.append(config.tls_first) or opened(config))
+    next_hook(monkeypatch)
+    with pytest.raises(StoreError, match="nats is unreachable"):
+        hook_redis.client()
+    assert tried == [True, False]
+    next_hook(monkeypatch)
+    monkeypatch.setattr(hook_records, "CONNECT_S", 5.0)
+    assert hook_redis.client().get("probe") == "seen"
+    assert tried == [True, False, True]
+    hook_records._opened.cache_clear()
+    bus.close()
+
+
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from scripts.storage.errors import StoreError
 
+    skipped = "did not answer a hook less than 15 s ago"
     with socket.create_server(("127.0.0.1", 0)) as silent:
         url = f"nats://127.0.0.1:{silent.getsockname()[1]}"
         for name, value in settings(url, tmp_path).items():
             monkeypatch.setenv(name, value)
-        hook_records._opened.cache_clear()
-        with pytest.raises(StoreError, match="nats is unreachable|nats did not answer"):
+        for held in (False, True):
+            next_hook(monkeypatch)
+            with pytest.raises(StoreError, match="nats is unreachable|nats did not answer: "):
+                hook_records.follow().ping()
+            begun = time.monotonic()
+            with pytest.raises(StoreError, match=skipped):
+                hook_records.follow().ping()
+            assert time.monotonic() - begun < 0.1
+            assert hook_records._recently(url) is held
+        next_hook(monkeypatch)
+        with pytest.raises(StoreError, match=skipped):
             hook_records.follow().ping()
-        begun = time.monotonic()
-        with pytest.raises(StoreError, match="did not answer a hook less than 15 s ago"):
-            hook_records.follow().ping()
-        assert time.monotonic() - begun < 0.1
         mark = tls_first.mark(url)
         os.utime(mark, (time.time() - 16, time.time() - 16))
         assert not hook_records._recently(url)
@@ -427,7 +474,8 @@ def test_only_a_gate_that_gets_no_answer_counts_as_a_silent_nats(
     monkeypatch.setattr(hook_records, "ANSWER_S", 0.01)
     monkeypatch.setattr(hook_records.Answering, "_last_all", never)
     brief = hook_records.Brief(Stuck(), "nats://stuck:4222", "a login")
-    for key, silent in (("a large item", False), (GATE, True)):
+    for key, silent in (("a large item", False), ("a large item", False), (GATE, False), (GATE, True)):
+        next_hook(monkeypatch)
         with pytest.raises(StoreError):
             brief.get(key)
         assert hook_records._recently("nats://stuck:4222") is silent
