@@ -23,6 +23,10 @@
   "tests/test_locked_test_retirements.py::test_the_calls_of_a_successor_never_stand_in_for_a_dropped_call",
   "tests/test_locked_test_retirements.py::test_a_test_retired_whole_leaves_its_cases_and_calls_to_the_successor",
   "tests/test_locked_test_retirements.py::test_a_successor_the_manifest_does_not_record_is_refused",
-  "tests/test_locked_test_retirements.py::test_writing_the_manifest_keeps_its_entries"
+  "tests/test_locked_test_retirements.py::test_writing_the_manifest_keeps_its_entries",
+  "tests/feature_checks/test_locked_retirement.py::test_the_registered_check_holds_and_prints_nothing",
+  "tests/feature_checks/test_locked_retirement.py::test_the_check_fails_once_an_entry_excuses_nothing",
+  "tests/feature_checks/test_locked_retirement.py::test_the_check_fails_once_an_entry_needs_no_reason",
+  "tests/feature_checks/test_locked_retirement.py::test_the_check_fails_once_a_silent_change_passes"
  ]
 }
