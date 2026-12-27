@@ -2380,3 +2380,22 @@ def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_
     assert check() is False
     state.clear()
     assert check() is False
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_the_bound_thread_check_passes_for_the_installed_pump() -> None:
+    assert fresh_proof.CHECKS["codex-pump-bound-thread"]()
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_the_bound_thread_check_fails_when_the_listener_filter_is_removed() -> None:
+    from scripts.inbox.codex import Pump
+
+    start = Pump.start
+
+    def unfiltered(pump: Pump) -> None:
+        start(pump)
+        pump.binding.connection.listener = pump.state.observe
+
+    with patch.object(Pump, "start", unfiltered):
+        assert not fresh_proof.CHECKS["codex-pump-bound-thread"]()
