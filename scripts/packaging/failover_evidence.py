@@ -14,7 +14,7 @@ SERVICES = ("ledger", "inbox", "bus", "brain", "herdr", "serena")
 LIVE = {"master:master", "master:master-2", "login", "remote-control", "merge", "service:brain", "service:serena"}
 SCENARIOS = ("silence", "drain", "scheduler-death", "fallback", "stale-return")
 STAND_IN = "stand-in"
-READING = ("at", "seat", "epoch", "hive", "front_sessions", "may_act", "masters")
+READING = ("at", "seat", "epoch", "hive", "front_sessions", "acting_sessions", "may_act", "masters")
 LATE_MS = progress_email.LOCK_S * 1000
 WORKSTATION = re.compile(r"/workstation(?![\w-])")
 
@@ -168,6 +168,8 @@ def validate_reading(value: object, phase: str) -> dict[str, Any]:
         raise EvidenceError(f"{phase}: more than one acting seat: {', '.join(value['may_act'])}")
     if len(value["front_sessions"]) > 1:
         raise EvidenceError(f"{phase}: more than one front door session")
+    if len(value["acting_sessions"]) > 1:
+        raise EvidenceError(f"{phase}: more than one session in the acting seat {value['seat']}")
     return value
 
 
@@ -181,8 +183,9 @@ def works_at_home(reading: dict[str, Any], front: str, home: str) -> bool:
 
 
 def validate_outage(record: dict[str, Any], front: str) -> Outage:
-    """The outage the readings span. An epoch of the before reading or older belongs to an earlier one, and a close
-    with no returning step before it, which raises the epoch by one and writes no line, is a failover."""
+    """The outage the readings span. An epoch of the before reading or older belongs to an earlier one. A return marks
+    the record as returning, which raises the epoch and writes no line, and then closes it, so its closing line is two
+    epochs past the last acting one; a close one epoch past it is a failover."""
     before, after = record["before"], record["after"]
     history = record.get("history")
     if not listing(history):
@@ -223,6 +226,8 @@ def validate_cron(name: str, record: dict[str, Any], outage: Outage) -> int:
         raise EvidenceError(f"cron {name}: missing reading")
     receipts = cast("list[dict[str, Any]]", held["receipts"])
     fired = [receipt["slot"] for receipt in receipts]
+    if None in fired:
+        raise EvidenceError(f"cron {name}: fired with no slot due")
     if len(set(fired)) != len(fired):
         raise EvidenceError(f"cron {name}: fired twice in one slot")
     reached = 0
@@ -270,11 +275,11 @@ def taken_at(take: dict[str, Any]) -> float:
 
 
 def validate_phone(record: dict[str, Any], outage: Outage) -> str:
-    """The acting master that answered a line the operator typed to it under Remote Control."""
-    for phone in (reading["phone"] for reading in record["during"] if reading["phone"]):
-        asked, answered = phone["asked_at"], phone["answered_at"]
-        if outage.holds(asked) and outage.holds(answered) and asked <= answered:
-            if not outage.silent(asked, phone["seat"], phone["hive"]):
+    """The acting master whose answer the drill saw on his phone while the store said that he talks to it."""
+    for reading in record["during"]:
+        phone = reading["phone"]
+        if phone and phone["receipt"] and phone["talks"] is True and outage.holds(reading["at"]):
+            if not outage.silent(reading["at"], phone["seat"], phone["hive"]):
                 return phone["seat"]
     raise EvidenceError("phone: missing answer of the acting master")
 
@@ -313,7 +318,10 @@ def grade_stand_in(record: dict[str, Any], *, live: bool) -> dict[str, Any]:
 
 def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
     if record.get("scenario") == STAND_IN:
-        return grade_stand_in(record, live=live)
+        try:
+            return grade_stand_in(record, live=live)
+        except (AttributeError, KeyError, TypeError) as exc:
+            raise EvidenceError(f"malformed stand in record: {exc!r}") from exc
     if record.get("scenario") not in SCENARIOS:
         raise EvidenceError("unknown scenario")
     budget = number(record.get("lease_seconds"), "lease budget") + number(record.get("launch_seconds"), "launch budget")
@@ -338,7 +346,7 @@ def grade(record: dict[str, Any], *, live: bool = False) -> dict[str, Any]:
     return {"accepted": not unproven, "unproven": unproven, "rows": len(rows), "budget": budget}
 
 
-def collect(path: Path, phase: str, slug: str) -> dict[str, Any]:
+def collect(path: Path, phase: str, slug: str, phone: str = "") -> dict[str, Any]:
     """Add one reading of a live swarm to the stand in record of the file, which the first reading makes."""
     from scripts.packaging import stand_in_evidence
     from scripts.swarm import store
@@ -348,7 +356,7 @@ def collect(path: Path, phase: str, slug: str) -> dict[str, Any]:
         raise EvidenceError(f"{path} holds no stand in record of swarm {slug}")
     if phase != "before" and not record.get("before"):
         raise EvidenceError(f"the before reading comes before the {phase} reading")
-    found = stand_in_evidence.add(record, phase, store.connect())  # pyright: ignore[reportUnknownMemberType]
+    found = stand_in_evidence.add(record, phase, store.connect(), phone)  # pyright: ignore[reportUnknownMemberType]
     path.write_text(json.dumps(record, indent=2, sort_keys=True))
     return found
 
@@ -359,11 +367,12 @@ def main() -> None:
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--read", choices=("before", "during", "after"), help="add a stand in reading, grade nothing")
     parser.add_argument("--swarm", default="", help="the swarm that --read reads")
+    parser.add_argument("--phone", default="", help="with --read during, the answer seen on the operator's phone")
     args = parser.parse_args()
     if args.read and not args.swarm:
         parser.error("--read needs --swarm")
     if args.read:
-        print(json.dumps(collect(args.evidence, args.read, args.swarm), sort_keys=True))
+        print(json.dumps(collect(args.evidence, args.read, args.swarm, args.phone), sort_keys=True))
         return
     print(json.dumps(grade(json.loads(args.evidence.read_text()), live=args.live), sort_keys=True))
 
