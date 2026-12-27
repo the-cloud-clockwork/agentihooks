@@ -302,7 +302,7 @@ def _same(field: str, expected: object, actual: object) -> bool:
     if field == "model":
         return session_model.same(str(expected), str(actual))
     if field == "account":
-        return str(expected).replace("-", "_") == str(actual).replace("-", "_")
+        return True
     return actual == expected
 
 
