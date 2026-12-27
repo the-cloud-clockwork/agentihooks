@@ -406,6 +406,25 @@ def test_a_task_without_repositories_works_in_the_checkout_it_names(
 
 
 @pytest.mark.feature("prepare-worktree-of-the-task")
+def test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout(
+    repositories: SimpleNamespace,
+) -> None:
+    p = repositories
+    left = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    p.task["territory"] = ["agentihooks-bundle netboot stack"]
+    named = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    git(named, "push", "-q", "-u", "origin", "HEAD")
+
+    assert publish.pushed_branches(str(p.swarm), p.task, p.agent)["branch_repo"] == git(
+        p.bundle, "remote", "get-url", "origin"
+    )
+
+    git(left, "commit", "-q", "--allow-empty", "-m", "left behind")
+    with pytest.raises(stack.Unpushed, match=left):
+        publish.pushed_branches(str(p.swarm), p.task, p.agent)
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
 def test_a_checkout_of_another_owner_is_never_taken(repositories: SimpleNamespace, tmp_path: Path) -> None:
     p = repositories
     git(p.bundle, "remote", "set-url", "origin", str(tmp_path / "stranger" / "agentihooks-bundle.git"))

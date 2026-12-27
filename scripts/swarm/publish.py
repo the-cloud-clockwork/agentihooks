@@ -303,14 +303,17 @@ def publishing_root(repo: str, task: dict[str, Any], agent: AgentRecord) -> tupl
 
 
 def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
-    """Yield each task repository found here with its scoped task and the worktree that holds the task's work."""
-    resolved: list[Path] = [] if task.get("repositories") else named_repositories(task, repo)
-    for value in task.get("repositories") or [repo]:
+    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
+    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
+    resolved: list[Path] = []
+    for value in task.get("repositories") or []:
         try:
             resolved.append(local_repository(value, repo))
         except SwarmError:
             continue
-    candidates = resolved or ([repository_root(Path(repo))] if Path(repo).is_dir() else [])
+    default = [repository_root(Path(repo))] if Path(repo).is_dir() else []
+    named = [] if task.get("repositories") else named_repositories(task, repo)
+    candidates = resolved or [path for path in default if path not in named] + named
     for repository in dict.fromkeys(candidates):
         scoped = repository_task(repository, task)
         root = existing(repository, scoped, agent)
@@ -407,10 +410,9 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
 def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
-    default = [] if task.get("repositories") else [local_repository(repo, repo)]
-    chosen = [local_repository(value, repo) for value in task.get("repositories") or []]
-    repositories = dict.fromkeys(chosen or named_repositories(task, repo) or default)
-    for repository in repositories:
+    declared = task.get("repositories")
+    named = [] if declared else named_repositories(task, repo)
+    for repository in dict.fromkeys(named or [local_repository(value, repo) for value in declared or [repo]]):
         scoped = task
         try:
             scoped = repository_task(repository, task)
@@ -449,7 +451,7 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
     update["repository_branches"].update({entry["repository"]: entry["branch"] for entry in fields})
     ledger.update_task(slug, agent.task, {**cleared, **update}, by=agent.name)
     result = fields[0] if len(fields) == 1 else {"worktrees": fields}
-    return {**result, "repository_source": "swarm default" if list(repositories) == default else "task"}
+    return {**result, "repository_source": "task" if declared or named else "swarm default"}
 
 
 def staged_changes(root: Path) -> set[str]:

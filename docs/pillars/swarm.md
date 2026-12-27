@@ -2374,7 +2374,9 @@ task declares several repositories.
 
 Without a `repositories` list, `prepare`, `publish` and `block` take the first
 of these that names a checkout on this host whose origin has the same owner as
-the swarm repository's:
+the swarm repository's. Territory entries that name several checkouts work like
+a list of several repositories. `block` looks at the swarm repository as well,
+so work left there is not missed:
 
 1. The first word of each territory entry, up to a space, slash or colon:
    `agentihooks-bundle profiles` names agentihooks-bundle.

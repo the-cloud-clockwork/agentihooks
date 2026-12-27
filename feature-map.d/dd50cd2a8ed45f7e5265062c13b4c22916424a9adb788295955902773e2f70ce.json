@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_publish_repositories.py::test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_holds",
     "tests/swarm/test_publish_repositories.py::test_a_task_without_repositories_works_in_the_checkout_it_names",
+    "tests/swarm/test_publish_repositories.py::test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout",
     "tests/swarm/test_publish_repositories.py::test_a_checkout_of_another_owner_is_never_taken"
   ]
 }
