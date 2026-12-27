@@ -1,13 +1,8 @@
-"""The old grades a restarted scheduler finds live, looked at once in small parts after the work of its passes, and the
-rounds that then look at its live pull request grades every `ROUND_MS`.
+"""The old grades a restarted scheduler finds live, looked at once in small parts after the work of its passes.
 
 `Sweep.begin` names the grades live before the first pass. `Sweep.part` runs at the end of every pass until it is
 through: it retires the promotion work of pushes that named no branch, then the pull request grades whose head nothing
 wants. A part looks at `PER_PASS` grades, or at the share that ends the sweep in `PASSES` passes when that is more.
-
-A push of an agent is a head with no branch, so a newer push of its branch supersedes nothing: the rounds retire it. A
-round lists the wanted heads beside the pass and retires `ROUND_PER_PASS` dead grades a pass, or the share that ends it
-in `ROUND_PASSES` passes when that is more.
 """
 
 from __future__ import annotations
@@ -16,7 +11,6 @@ import json
 import math
 from collections import defaultdict
 from collections.abc import Callable, Mapping
-from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -28,13 +22,8 @@ if TYPE_CHECKING:
 
 PER_PASS = 8
 PASSES = 10
-ROUND_MS = 180_000
-ROUND_PER_PASS = 2
-ROUND_PASSES = 3
 
 Origins = Mapping[str, Mapping[str, Any]]
-Listing = tuple[dict[str, frozenset[str]], list[str]]
-Wanted = Callable[[str, frozenset[str]], frozenset[str]]
 
 
 @dataclass(frozen=True)
@@ -50,7 +39,7 @@ class Ports:
 
 
 class Sweep:
-    """The one time sweep of a scheduler's old grades and the rounds over its live ones that follow."""
+    """The one time sweep of a scheduler's old grades."""
 
     def __init__(self, ports: Ports) -> None:
         self.ports = ports
@@ -58,12 +47,6 @@ class Sweep:
         self.pushes: list[str] = []
         self.pulls: list[tuple[str, str, str]] | None = None
         self.passes_left = PASSES
-        self.pool = ThreadPoolExecutor(1)
-        self.due_ms: int | None = None
-        self.looked: dict[str, Mapping[str, Any]] = {}
-        self.heads: Mapping[str, frozenset[str]] = {}
-        self.listing: Future[Listing] | None = None
-        self.share = 0
 
     @pass_times.step("sweep")
     def begin(self, live: Callable[[], set[str]]) -> None:
@@ -72,17 +55,17 @@ class Sweep:
             self.old = frozenset(live())
 
     @pass_times.step("sweep")
-    def part(self, now_ms: int = 0) -> list[str]:
+    def part(self) -> list[str]:
         """Look at the next old grades, pushes that named no branch first and the grades of one head together. The first
         part also drops the waiting heads of such pushes. A store error leaves the part to the next pass, where a grade
-        already forgotten is passed over. Once the old grades are through, the rounds over the live ones follow."""
+        already forgotten is passed over."""
         waiting = 0
         if self.pulls is None:
             waiting = self._drop_waiting()
             self._name_grades()
         pulls = self.pulls or []
         if not (waiting or self.pushes or pulls):
-            return self._round(now_ms)
+            return []
         size = max(PER_PASS, math.ceil((len(self.pushes) + len(pulls)) / self.passes_left))
         pushes = self.pushes[:size]
         end = size - len(pushes)
@@ -136,35 +119,26 @@ class Sweep:
         return [stale_heads.unbranched(waiting, len(gone), dropped), *refused] if waiting or gone else []
 
     def _retire_heads(self, runs: list[str]) -> list[str]:
-        """List the wanted heads of the live pull request grades among the runs and retire the others in one pass."""
+        """Close each of the live pull request grades whose head is neither an open pull request head nor a branch
+        head, asking for the wanted heads of each of their repositories once, for all heads together: the run is
+        forgotten, its open checks end as cancelled and the pending jobs of its head are dropped unless another live
+        grade of any repository grades that head. A listing that fails retires nothing of that repository and is named
+        in the actions, and each listed repository gets one line counting the heads listed, its grades looked at, the
+        grades retired and the pending units dropped."""
         wanted = self.ports.engine.ports.wanted
         if wanted is None or not runs:
             return []
         origins = self.ports.origins()
         looked = {run: origins[run] for run in runs if run in origins}
-        heads, failed = self._list(wanted, looked)
-        return [*failed, *self._end(origins, looked, heads)]
-
-    def _list(self, wanted: Wanted, looked: Origins) -> Listing:
-        """Return the wanted heads of each repository of the grades, asked once for all its heads together, and one line
-        for each listing that failed. It reads nothing of the scheduler, so it may run beside a pass."""
+        actions: list[str] = []
         heads: dict[str, frozenset[str]] = {}
-        failed: list[str] = []
         for repo in stale_heads.repositories(looked):
             try:
                 heads[repo] = wanted(repo, stale_heads.looked_at(looked, repo))
             except OSError as error:
-                failed.append(f"cannot list the wanted heads of {repo}: {error}")
-        return heads, failed
-
-    def _end(self, origins: Origins, looked: Origins, heads: Mapping[str, frozenset[str]]) -> list[str]:
-        """Close each of the grades looked at whose head is neither an open pull request head nor a branch head: the run
-        is forgotten, its open checks end as cancelled and the pending jobs of its head are dropped unless another live
-        grade of any repository grades that head. A repository with no listing keeps its grades, and each listed one gets
-        one line counting the heads listed, its grades looked at, the grades retired and the pending units dropped."""
+                actions.append(f"cannot list the wanted heads of {repo}: {error}")
         gone = stale_heads.stale(looked, heads)
         units: defaultdict[str, int] = defaultdict(int)
-        actions: list[str] = []
 
         def unwanted(repo: str, head: str) -> str:
             return f"{head} is no branch head or open pull request head of {repo}"
@@ -173,43 +147,7 @@ class Sweep:
             repo, head = gone[run]
             units[repo] += dropped
             actions += [f"retired {run}: {unwanted(repo, head)}, dropped {dropped} pending units", *refused]
-        listed = [repo for repo in stale_heads.repositories(looked) if repo in heads]
-        return [*actions, *(stale_heads.listed(repo, len(heads[repo]), looked, gone, units[repo]) for repo in listed)]
-
-    def _round(self, now_ms: int) -> list[str]:
-        """Begin the next round when it is due, a listing beside the pass of the wanted heads of the grades live now, or
-        go on with the one under way: once its listing ended, retire its dead grades in parts until the next round is
-        due. Only the grades named before the listing are judged by it, so a head that came later stays.
-        A store error leaves the part to the next pass."""
-        if self.due_ms is None:
-            self.due_ms = now_ms + ROUND_MS
-        if self.listing is not None:
-            if not self.listing.done():
-                return []
-            listing, asked = self.listing, self.looked
-            self.listing, self.looked, self.share = None, {}, 0
-            self.heads, failed = listing.result()
-            self.looked = asked
-            return [*failed, *self._round_part()]
-        if now_ms < self.due_ms:
-            return self._round_part() if self.looked else []
-        wanted = self.ports.engine.ports.wanted
-        if wanted is not None:
-            self.due_ms = now_ms + ROUND_MS
-            self.looked = {run: origin for run, origin in self.ports.origins().items() if stale_heads.plain(origin)}
-            self.listing = self.pool.submit(self._list, wanted, self.looked) if self.looked else None
-        return []
-
-    def _round_part(self) -> list[str]:
-        """Look at the grades of the round still live, all but the dead ones past the share of a pass, which wait."""
-        origins = self.ports.origins()
-        looked = {run: origin for run, origin in self.looked.items() if run in origins}
-        dead = sorted(stale_heads.stale(looked, self.heads))
-        self.share = self.share or max(ROUND_PER_PASS, math.ceil(len(dead) / ROUND_PASSES))
-        later = set(dead[self.share :])
-        actions = self._end(origins, {run: looked[run] for run in looked if run not in later}, self.heads)
-        self.looked = {run: looked[run] for run in later}
-        return actions
+        return [*actions, *(stale_heads.listed(repo, len(heads[repo]), looked, gone, units[repo]) for repo in heads)]
 
     def _retire(
         self, origins: Origins, gone: Mapping[str, tuple[str, str]], reason: Callable[[str, str], str]
