@@ -1,0 +1,25 @@
+{
+  "reviewed_by": ["standards-reader"],
+  "added": [
+    {
+      "selector": "#stats [data-stat=\"lane-1\"]",
+      "order": "Operator, 26 December 2026: i need to start to plan a feature for the swarm to put on the ledger and prioritise. The plan of issue 17005 puts three lane rows in the metrics column.",
+      "matches": 1
+    },
+    {
+      "selector": "#stats [data-stat=\"lane-2\"]",
+      "order": "The plan of issue 17005 puts three lane rows in the metrics column.",
+      "matches": 1
+    },
+    {
+      "selector": "#stats [data-stat=\"lane-3\"]",
+      "order": "The plan of issue 17005 puts three lane rows in the metrics column.",
+      "matches": 1
+    },
+    {
+      "request": "GET /api/v1/ledgers/replay/swarm/swarm_lanes",
+      "order": "The lane rows of issue 17005 read the lane counts of the swarm as one part of its status.",
+      "matches": 2
+    }
+  ]
+}
