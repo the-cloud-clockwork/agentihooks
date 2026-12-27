@@ -60,8 +60,8 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
         return done.stdout
 
     run("refresh")
-    rows = json.loads(broadcasts.read_text()) if broadcasts.is_file() else []
-    return [row["source"] for row in rows], run("status").splitlines()
+    stored = broadcasts.read_text() if broadcasts.is_file() else "[]"
+    return [row["source"] for row in json.loads(stored)], run("status").splitlines()
 
 
 def asks_connector() -> bool:
