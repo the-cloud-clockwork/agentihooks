@@ -10,6 +10,8 @@
     "tests/tick/steps/test_told_before_marked.py::test_a_notice_the_ledger_did_not_take_ends_no_step_and_is_told_on_the_next_pass",
     "tests/tick/steps/test_told_before_marked.py::test_a_wake_the_inbox_refuses_keeps_the_down_episode",
     "tests/tick/steps/test_told_before_marked.py::test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass",
-    "tests/tick/steps/test_told_before_marked.py::test_an_owed_post_names_the_count_and_the_owners_of_now"
+    "tests/tick/steps/test_told_before_marked.py::test_an_owed_post_names_the_count_and_the_owners_of_now",
+    "tests/test_told_before_marked_check.py::test_the_registered_check_passes_and_prints_nothing",
+    "tests/test_told_before_marked_check.py::test_the_check_fails_once_a_step_marks_first_or_never"
   ]
 }

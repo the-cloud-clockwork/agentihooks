@@ -731,6 +731,12 @@ promotion, prompt and hand back is a tick journal line and an event on the seat 
 engineer's seat. `swarm status` prints a `promoted` line, `status --json` carries `promotion` and a `promoted` flag
 per agent, and the ledger page marks the agent row promoted.
 
+The steps that manage masters and slaves tell first and mark as told after. A pass stopped between the two tells again
+on the next pass: the word that no master answers, the notices and the hand back of a promotion, the word that a master
+is back, the post of a new master count and the wake item of a slave. A notice the ledger did not take is sent again
+on the next pass, and the step goes on. A revive that was asked for is dropped only once it was served; while the
+respawn budget of its seat is spent it waits, at most 30 minutes.
+
 #### Critical mode after thirty minutes with no master
 
 The master fallback service (`agentihooks-master-fallback.service`, `python -m scripts.swarm.master_fallback`) runs a

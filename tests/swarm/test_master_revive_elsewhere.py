@@ -198,7 +198,7 @@ def test_a_retiring_seat_is_not_handed_over_and_a_request_that_waited_is_not_ser
     answer = f"master seat {retiring} is retiring as the swarm shrinks, so it is not revived"
     assert answer in leader_pass(swarm, Runtime("sw-slave-1"), START_MS + 1)
     assert ask(swarm, caller="operator", seat="master-2") == [answer]
-    assert revive_requests.take(swarm, SLUG, START_MS + 2) == []
+    assert revive_requests.waiting(swarm, SLUG, START_MS + 2) == {}
     assert respawns == [] and night_watch.read(swarm, SLUG) == {}
 
 
@@ -209,7 +209,7 @@ def test_a_revive_on_the_leading_host_respawns_at_once(
     led_here(swarm, monkeypatch)
     assert ask(swarm) == ["spawned master sw-master-1"]
     assert respawns == ["master"]
-    assert revive_requests.take(swarm, SLUG, START_MS) == []
+    assert revive_requests.waiting(swarm, SLUG, START_MS) == {}
 
 
 def led_here(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> lease.Lease:
@@ -268,7 +268,7 @@ def test_a_waiting_revive_and_the_two_minute_fallback_give_one_master(
     running_pass()
     leader_pass(swarm, runtime, START_MS + slave_seats.REVIVE_GRACE_MS)
     assert respawns == ["master"]
-    assert revive_requests.take(swarm, SLUG, START_MS + slave_seats.REVIVE_GRACE_MS) == []
+    assert revive_requests.waiting(swarm, SLUG, START_MS + slave_seats.REVIVE_GRACE_MS) == {}
 
 
 @pytest.mark.feature("woken-slave-revive-lock")
@@ -282,7 +282,7 @@ def test_a_refused_revive_with_a_spent_budget_or_a_stopping_swarm_leaves_nothing
     client.delete(swarm.key(SLUG, night_watch.KEY))
     swarm.update(SLUG, state="stopping")
     assert ask(swarm) == [f"master seat {FRONT} was not revived: the swarm is stopping"]
-    assert revive_requests.take(swarm, SLUG, START_MS) == []
+    assert revive_requests.waiting(swarm, SLUG, START_MS) == {}
 
 
 @pytest.fixture
@@ -377,7 +377,7 @@ def test_a_request_older_than_the_revive_window_is_dropped(swarm: RedisStore, re
     assert revive_requests.KEPT_MS == slave_seats.REVIVE_WINDOW_MS
     leader_pass(swarm, Runtime(), START_MS + revive_requests.KEPT_MS)
     assert respawns == []
-    assert revive_requests.take(swarm, SLUG, START_MS) == []
+    assert revive_requests.waiting(swarm, SLUG, START_MS) == {}
 
 
 @pytest.mark.feature("master-revive-handed-to-controller")
@@ -413,7 +413,7 @@ def test_only_the_waiting_requests_are_remembered(swarm: RedisStore) -> None:
     seen: set[tuple[str, str, str]] = set()
     ask(swarm)
     assert revive_requests.fresh(swarm, [SLUG], seen) and not revive_requests.fresh(swarm, [SLUG], seen)
-    revive_requests.take(swarm, SLUG, START_MS)
+    revive_requests.served(swarm, SLUG, FRONT, str(START_MS))
     assert not revive_requests.fresh(swarm, [SLUG], seen) and seen == set()
 
 
@@ -422,9 +422,6 @@ def test_only_the_waiting_requests_are_remembered(swarm: RedisStore) -> None:
 def test_the_registered_check_fails_once_a_part_of_the_hand_over_is_gone(
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    def keep(store: Any, slug: str, now_ms: int) -> list[str]:
-        return sorted(store.redis.hgetall(store.key(slug, revive_requests.KEY)))
-
     def nothing(*_given: Any) -> Any:
         return []
 
@@ -435,7 +432,7 @@ def test_the_registered_check_fails_once_a_part_of_the_hand_over_is_gone(
     elif fault == "unserved":
         monkeypatch.setattr(slave_seats, "_serve_requests", nothing)
     elif fault == "kept":
-        monkeypatch.setattr(revive_requests, "take", keep)
+        monkeypatch.setattr(revive_requests, "served", nothing)
     elif fault:
         monkeypatch.setattr(night_watch, "take_respawn", lambda *_given: 0)
 

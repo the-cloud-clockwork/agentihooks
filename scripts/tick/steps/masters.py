@@ -25,7 +25,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import LedgerOffline
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmError
 from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm, stand_in
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
@@ -232,9 +232,12 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
     if not told:
         return []
     text = master_refusals.notice(store, slug, tick.MASTER_DOWN, now_ms)
+    try:
+        ledger.notify(slug, text)
+    except (SwarmError, OSError) as error:
+        return [f"master down, the ledger did not take the notice, sending it again on the next pass: {error}"]
     for item in told:
         inbox.note(item.id, tick.DOWN_TOLD, "swarm", text, now_ms)
-    ledger.notify(slug, text)
     return [f"master down, told the operator about {len(told)} waiting lines"]
 
 

@@ -38,18 +38,17 @@ def failed(store, slug, text, at) -> None:
 
 
 def clear(store, slug) -> list[str]:
-    state = drop(store, slug)
+    state = read(store, slug)
     told = [*state.get("told", []), *([seat_address(state["doctor"], MASTER)] if state.get("doctor") else [])]
     inbox = InboxStore(store.redis)
     for address in told:
         inbox.send(SENDER, address, BACK.format(slug=slug), fyi=True)
+    drop(store, slug)
     return [f"told {address} the master is back" for address in told]
 
 
-def drop(store, slug) -> dict:
-    state = read(store, slug)
+def drop(store, slug) -> None:
     store.redis.delete(store.key(slug, KEY))
-    return state
 
 
 def run(slug, store, runtime, promoted) -> list[str]:

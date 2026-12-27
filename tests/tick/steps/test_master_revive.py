@@ -703,7 +703,7 @@ def test_the_revive_command_names_the_next_pass_when_the_tick_lock_is_held(
     monkeypatch.setattr(master_steps, "_master_tools", lambda *args: SimpleNamespace(coordination=None))
     [answer] = slave_seats.revive_command(swarm, SLUG, "sw-slave-1", None, START_MS, Runtime(set()))
     assert FRONT in answer and "next pass" in answer
-    assert revive_requests.take(swarm, SLUG, START_MS) == [FRONT]
+    assert list(revive_requests.waiting(swarm, SLUG, START_MS)) == [FRONT]
 
 
 @pytest.mark.feature("slave-revives-master")

@@ -25,6 +25,7 @@ BELOW = "below"
 BELOW_WANT = "below-want"
 RETIRING = "retiring"
 RETIRE_SECONDS = "retire-seconds"
+POST_OWED = "post-owed"
 TABLE = metrics_outbox.Table("master_scaling", (("metric", "String"), ("value", "Int64"), ("seat", "String")))
 SENDER = SWARM
 HOLD_MS = 10 * 60_000
@@ -85,7 +86,9 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
     acting = stand_in.current(store.redis, slug).seat
     want = next((index for index in range(want + 1, seats.count(slug) + 1) if _address(slug, index) == acting), want)
     actions = _resize(slug, store, doc, agents, seats.count(slug), want, now_ms)
-    return actions + master_fill.run(slug, config, store, runtime, doc, now_ms, min(seats.count(slug), want))
+    count = seats.count(slug)
+    actions += _post_owed(slug, store, doc, agents, count, now_ms)
+    return actions + master_fill.run(slug, config, store, runtime, doc, now_ms, min(count, want))
 
 
 def _resize(slug, store, doc, agents, count, want, now_ms):
@@ -218,12 +221,30 @@ def measurements(redis, slug: str) -> dict:
 
 
 def _recount(slug, store, doc, agents, before, after, now_ms):
-    seats = masters.MasterSeats(store.redis)
+    seats, size = masters.MasterSeats(store.redis), len(working(agents))
+    store.redis.hset(seats.key(slug), POST_OWED, after)
     seats.set_count(slug, after)
     _measure(slug, "master_seat_count", after, "", now_ms)
-    owners, size = seats.owners(slug, doc), len(working(agents))
-    MastersChannel(store.redis).announce(slug, announcement(slug, after, size, owners), now_ms / 1000)
+    _post_count(slug, store, doc, size, after, now_ms)
     return [f"master seats {before} to {after} for {size} working agents"]
+
+
+def _post_count(slug: str, store: RedisStore, doc: dict[str, Any], size: int, count: int, now_ms: int) -> None:
+    """Post the count and the phase owners, then strike the owed post, so a stop in between posts it again."""
+    seats = masters.MasterSeats(store.redis)
+    text = announcement(slug, count, size, seats.owners(slug, doc))
+    MastersChannel(store.redis).announce(slug, text, now_ms / 1000)
+    store.redis.hdel(seats.key(slug), POST_OWED)
+
+
+def _post_owed(
+    slug: str, store: RedisStore, doc: dict[str, Any], agents: list[AgentRecord], count: int, now_ms: int
+) -> list[str]:
+    """Post the count change a stopped pass stored and never posted."""
+    if not store.redis.hexists(masters.MasterSeats(store.redis).key(slug), POST_OWED):
+        return []
+    _post_count(slug, store, doc, len(working(agents)), count, now_ms)
+    return [f"posted the owed notice of {count} master seats"]
 
 
 def announcement(slug: str, count: int, size: int, owners: dict[str, str]) -> str:
