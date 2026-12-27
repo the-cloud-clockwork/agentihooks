@@ -16,7 +16,7 @@ from tests.swarm.test_master_resume_lock import HELD, NOW, Swarm, once
 
 swarm = shared.swarm
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-other-starts-take-lock")]
+pytestmark = pytest.mark.unit
 PATHS = ("restore", "reboot", "take")
 
 
@@ -50,8 +50,8 @@ def starts(swarm: Swarm, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dic
     }
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_each_start_refuses_beside_a_manual_start(
+@pytest.mark.feature("master-other-starts-take-lock")
+\1each_start_refuses_beside_a_manual_start(
     swarm: Swarm, starts: dict[str, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     answers = once(monkeypatch, swarm.runtime, "resume", starts[path])
@@ -61,8 +61,8 @@ def test_each_start_refuses_beside_a_manual_start(
     assert len(swarm.store.agents("sw")) == 1
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_a_manual_start_refuses_beside_each_other_start(
+@pytest.mark.feature("master-other-starts-take-lock")
+\1a_manual_start_refuses_beside_each_other_start(
     swarm: Swarm, starts: dict[str, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     owner, method = (take_master, "name_session") if path == "take" else (swarm.runtime, "resume")
@@ -72,8 +72,8 @@ def test_a_manual_start_refuses_beside_each_other_start(
     assert len(swarm.sessions()) == (0 if path == "take" else 1)
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_a_held_lock_refuses_before_changing_handoff_or_seat(
+@pytest.mark.feature("master-other-starts-take-lock")
+\1a_held_lock_refuses_before_changing_handoff_or_seat(
     swarm: Swarm, starts: dict[str, Callable[[], Any]], path: str
 ) -> None:
     store = swarm.store
@@ -95,7 +95,8 @@ def test_a_held_lock_refuses_before_changing_handoff_or_seat(
     assert not swarm.sessions()
 
 
-def test_snapshot_replacement_keeps_the_current_lease_and_discards_a_saved_one(
+@pytest.mark.feature("master-other-starts-take-lock")
+\1_keeps_the_current_lease_and_discards_a_saved_one(
     swarm: Swarm, starts: dict[str, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     store = swarm.store
@@ -112,8 +113,8 @@ def test_snapshot_replacement_keeps_the_current_lease_and_discards_a_saved_one(
         assert store.redis.get(key) is None
 
 
-@pytest.mark.parametrize("path", PATHS)
-def test_a_dead_holder_blocks_only_until_the_existing_lease_ends(
+@pytest.mark.feature("master-other-starts-take-lock")
+\1a_dead_holder_blocks_only_until_the_existing_lease_ends(
     swarm: Swarm, starts: dict[str, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch, path: str
 ) -> None:
     import tests.store_double_client as clock
