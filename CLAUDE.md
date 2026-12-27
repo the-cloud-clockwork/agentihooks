@@ -64,7 +64,7 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 |--------|-----------|-------------|
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
 | **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
-| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, brain injection, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
+| **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, project memory, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
 | **Fleet Command** | `hooks/context/broadcast.py`, `hooks/mcp/channels.py`, broadcast sections in `hook_manager.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | Real-time messaging with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
@@ -134,7 +134,7 @@ File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/de
 
 ### Brain adapter
 
-`hooks/context/brain_adapter.py` bridges brain-api `/feed` or the legacy file source to the broadcast channel system. SessionStart always reconciles the feed; PreToolUse refreshes it every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20) and injects new or restored entries into that tool call. Hot arcs default to 10 and each entry remains capped by `BRAIN_PAYLOAD_MAX_BYTES` (default 1536). Source failures preserve the last-known-good channel.
+`hooks/context/brain_adapter.py` reads brain-api `/feed` or the legacy file source and keeps it for the project memory pack; no session gets the feed itself, agents read it with the `brain_feed` tool. SessionStart reads it and offers the pack; PreToolUse does so again every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20). Source failures leave the kept feed as it is.
 
 ### Claude account load balancing
 

@@ -556,7 +556,7 @@ duplicating them into its own environment file.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter for knowledge injection via broadcast channels. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
+| `BRAIN_ENABLED` | `true` when `BRAIN_URL` is set, else `false` | Enable the brain adapter, which reads the brain feed for the project memory pack. The legacy default also flips to `true` when `~/.agentihooks/brain-feed/` holds `.md` files. An explicit value always wins. |
 | `AGENTIBRAIN_HOME` | `~/.agentibrain` | The brain's own config directory. Its `.env` is the source for every `BRAIN_*`, `AMYGDALA_*`, and brain credential setting consumed by AgentiHooks. Database and provider credentials are not adopted into the hook process. |
 | `BRAIN_URL` | discovered from `$AGENTIBRAIN_HOME/.env` | Base URL of brain-api. Setting it moves the adapter off the filesystem onto HTTP and turns the reader and writer on by default. |
 | `BRAIN_HTTP_TOKEN` | falls back to `KB_ROUTER_TOKEN` | Bearer token for brain-api. Without it every read and every marker POST answers 401. |
@@ -564,10 +564,10 @@ duplicating them into its own environment file.
 | `BRAIN_WRITER_OUTBOX` | `~/.agentihooks/brain-outbox` | Local buffer for markers that could not be POSTed. Drains on the next session Stop after brain-api is reachable. |
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
-| `BRAIN_CHANNEL` | `brain` | Broadcast channel the brain adapter publishes to (producer side). Sessions only receive brain content if this channel name is in their `AGENTIHOOKS_BASE_CHANNELS` env. The default profile ships `"brain,amygdala"`, so the default `brain` value works out of the box; if you rename this, update subscriptions to match. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs a session with this setting reads from the hot-arcs table; the channel stores the whole table. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Maximum characters a session with this setting reads of each brain feed entry; the channel stores the whole entry. |
-| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Reconcile brain content every N tool calls (counter-gated). |
+| `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
+| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum hot arcs in the project memory pack. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the project memory pack and of the task recall. |
+| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Read the brain feed again and offer the project memory pack every N tool calls. |
 
 ---
 

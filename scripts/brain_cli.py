@@ -45,6 +45,6 @@ def run(args: argparse.Namespace) -> None:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
     if published:
-        print(f"{OK} Brain content refreshed and published.")
+        print(f"{OK} Brain content refreshed.")
     else:
         print("No changes (content unchanged or source empty).")

@@ -91,28 +91,23 @@ def test_a_broadcast_names_its_message_id(broadcast_file):
     assert _locators() == {message_id: {"id": message_id}}
 
 
-def test_a_brain_entry_names_its_entry_id_and_file(broadcast_file, tmp_path):
-    from hooks.context import brain_adapter
-    from hooks.context.broadcast import get_broadcast_context
+def test_a_brain_entry_names_its_entry_id_and_file(broadcast_file):
+    from hooks.context.broadcast import get_broadcast_context, reconcile_channel_broadcasts
 
-    brain_dir = tmp_path / "feed"
-    brain_dir.mkdir()
-    marker = brain_dir / "hot-arcs.md"
-    marker.write_text("---\nid: arc-42\ntitle: Hot Arcs\n---\nArc forty two is hot.\n")
-    brain_adapter._publish_entries(brain_adapter.FileBrainSource(brain_dir).fetch())
-    message_id = json.loads(broadcast_file.read_text())[0]["id"]
+    origin = {"id": "arc-42", "file": "/feed/hot-arcs.md"}
+    entry = {"message": "Arc forty two is hot.", "source": "brain-adapter", "origin": origin}
+    [message_id] = reconcile_channel_broadcasts("brain", [entry])["created_ids"]
     assert get_broadcast_context(SID, [message_id])
 
-    assert _locators() == {message_id: {"id": "arc-42", "file": str(marker)}}
+    assert _locators() == {message_id: origin}
 
 
-def test_a_republished_brain_entry_keeps_the_new_file(broadcast_file, tmp_path):
-    from hooks.context import brain_adapter
+def test_a_republished_brain_entry_keeps_the_new_file(broadcast_file):
+    from hooks.context.broadcast import reconcile_channel_broadcasts
 
-    entry = brain_adapter.BrainEntry(id="arc-1", title="T", content="body", file="/old/arc.md")
-    brain_adapter._publish_entries([entry])
-    moved = brain_adapter.BrainEntry(id="arc-1", title="T", content="body", file="/new/arc.md")
-    brain_adapter._publish_entries([moved])
+    for file in ("/old/arc.md", "/new/arc.md"):
+        origin = {"id": "arc-1", "file": file}
+        reconcile_channel_broadcasts("brain", [{"message": "body", "source": "brain-adapter", "origin": origin}])
 
     assert [m["origin"] for m in json.loads(broadcast_file.read_text())] == [{"id": "arc-1", "file": "/new/arc.md"}]
 

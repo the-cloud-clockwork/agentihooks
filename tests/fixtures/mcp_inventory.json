@@ -67,7 +67,7 @@
    "brain_refresh": {
     "properties": {},
     "required": [],
-    "summary": "Force the brain adapter to re-read its source and republish to the brain channel."
+    "summary": "Force the brain adapter to re-read its source."
    },
    "brain_status": {
     "properties": {},

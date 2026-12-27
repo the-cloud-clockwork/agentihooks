@@ -2494,9 +2494,9 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
     """Handle SubagentStart event — wire the brain through to subagents.
 
     Mirrors on_session_start brain logic so dispatched subagents get:
-      - brain context injected via brain_adapter
+      - project memory pack and task recall injected via brain_adapter
       - broadcasts delivered via broadcast.check_and_inject_broadcasts
-      - brain.inject + brain.delivery spans visible in ClickHouse/Langfuse
+      - brain.delivery spans visible in ClickHouse/Langfuse
 
     This is the fix for the "subagents have no brain" gap (BRAIN-MVP item #21).
 

@@ -197,45 +197,23 @@ class TestBrainAdapter:
         changed = BrainEntry(id="a", title="A", content="hello", priority=5, severity="critical")
         assert _compute_hash([base]) != _compute_hash([changed])
 
-    def test_tool_call_refresh_uses_twenty_call_default(self):
+    @pytest.mark.parametrize("claim", [True, False])
+    def test_tool_call_refresh_uses_twenty_call_default(self, claim):
         from hooks.context import brain_adapter
 
         with (
-            patch(
-                "hooks.context.brain_adapter._refresh",
-                return_value={"created_ids": ["new-brain"]},
-            ) as refresh,
-            patch(
-                "hooks.context.broadcast.get_broadcast_context",
-                return_value="brain context",
-            ) as context,
+            patch("hooks.context.brain_adapter._refresh") as refresh,
+            patch("hooks.context.project_cache.project_context", return_value="pack"),
+            patch("hooks.context.task_context.offer", return_value="offered") as offer,
             patch.dict(
                 "hooks.config.__dict__",
                 {"BRAIN_ENABLED": True, "BRAIN_REFRESH_TOOL_CALLS": 20},
             ),
         ):
-            assert brain_adapter.maybe_refresh_on_tool_call("session", 19) is None
-            assert brain_adapter.maybe_refresh_on_tool_call("session", 20) == "brain context"
+            assert brain_adapter.maybe_refresh_on_tool_call("session", 19, claim_delivery=claim) is None
+            assert brain_adapter.maybe_refresh_on_tool_call("session", 20, claim_delivery=claim) == "offered"
         refresh.assert_called_once_with()
-        context.assert_called_once_with("session", ["new-brain"])
-
-    def test_tool_call_refresh_does_not_claim_when_event_cannot_inject(self):
-        from hooks.context import brain_adapter
-
-        with (
-            patch(
-                "hooks.context.brain_adapter._refresh",
-                return_value={"created_ids": ["new-brain"]},
-            ) as refresh,
-            patch("hooks.context.broadcast.get_broadcast_context") as context,
-            patch.dict(
-                "hooks.config.__dict__",
-                {"BRAIN_ENABLED": True, "BRAIN_REFRESH_TOOL_CALLS": 20},
-            ),
-        ):
-            assert brain_adapter.maybe_refresh_on_tool_call("session", 20, claim_delivery=False) is None
-        refresh.assert_called_once_with()
-        context.assert_not_called()
+        offer.assert_called_once_with("session", "PreToolUse", "pack", claim, "refresh")
 
     @pytest.mark.parametrize(
         "enabled, session, project, refreshed",
@@ -285,7 +263,7 @@ class TestBrainAdapter:
         else:
             inject.assert_not_called()
 
-    def test_source_failure_preserves_existing_broadcasts(self):
+    def test_source_failure_keeps_the_stored_feed(self):
         from hooks.context import brain_adapter
 
         class FailedSource:
@@ -294,38 +272,11 @@ class TestBrainAdapter:
 
         with (
             patch("hooks.context.brain_adapter._get_source", return_value=FailedSource()),
-            patch("hooks.context.brain_adapter._publish_entries") as publish,
+            patch("hooks.context.project_cache.store_feed") as store,
             patch("hooks.config.reload_brain_env"),
         ):
             assert brain_adapter.force_refresh() is False
-        publish.assert_not_called()
-
-    def test_unchanged_feed_still_reconciles_expired_broadcasts(self):
-        from hooks.context import brain_adapter
-
-        entries = [brain_adapter.BrainEntry(id="a", title="A", content="body")]
-
-        class Source:
-            def fetch(self):
-                return entries
-
-        brain_adapter._content_hash = brain_adapter._compute_hash(entries)
-        with (
-            patch("hooks.context.brain_adapter._get_source", return_value=Source()),
-            patch(
-                "hooks.context.brain_adapter._publish_entries",
-                return_value={
-                    "changed": True,
-                    "created": 1,
-                    "created_ids": ["replacement"],
-                    "removed": 0,
-                    "active": 1,
-                },
-            ) as publish,
-            patch("hooks.config.reload_brain_env"),
-        ):
-            assert brain_adapter.force_refresh() is True
-        publish.assert_called_once_with(entries)
+        store.assert_not_called()
 
     def test_get_status(self):
         with (

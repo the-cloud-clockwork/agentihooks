@@ -1,4 +1,4 @@
-"""Personal and swarm sessions on one host: each sees only its own brain's feed and drains only its own markers."""
+"""Personal and swarm sessions on one host: each sees only its own brain's alert and drains only its own markers."""
 
 from __future__ import annotations
 
@@ -12,7 +12,6 @@ import pytest
 import hooks._brain_http as brain_http
 from hooks.context import amygdala_hook, brain_adapter, broadcast
 from hooks.context import brain_writer_hook as writer
-from hooks.context.brain_adapter import BrainEntry
 from scripts.swarm import brain_binding
 
 PERSONAL = "https://brain.personal.example"
@@ -25,7 +24,6 @@ class Brains:
     def __init__(self):
         self.received: dict[str, list[tuple[str, str]]] = {PERSONAL: [], SWARM: []}
         self.down: set[str] = set()
-        self.feeds: dict[str, list[BrainEntry]] = {}
 
     def post(self, path, body=None, idempotency_key=None, **kw):
         from hooks.config import BRAIN_URL
@@ -35,11 +33,6 @@ class Brains:
         self.received[BRAIN_URL].append((body["content"], idempotency_key))
         return {"ok": True}
 
-    def fetch(self):
-        from hooks.config import BRAIN_URL
-
-        return [BrainEntry(e.id, e.title, e.content) for e in self.feeds[BRAIN_URL]]
-
 
 @pytest.fixture
 def brains(monkeypatch, tmp_path):
@@ -47,7 +40,6 @@ def brains(monkeypatch, tmp_path):
     monkeypatch.setattr(brain_http, "post", found.post)
     monkeypatch.setattr("hooks.config.reload_brain_env", lambda force=False: {})
     monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("brain", "amygdala"))
-    monkeypatch.setattr(brain_adapter, "_get_source", lambda: type("Source", (), {"fetch": lambda s: found.fetch()})())
     found.outbox = tmp_path / "brain-outbox"
     return found
 
@@ -69,84 +61,6 @@ def client(monkeypatch, url, *, swarm=False, reference="SWARM_BRAIN_API_TOKEN", 
         monkeypatch.delenv(brain_binding.VARIABLE, raising=False)
 
 
-def feed_seen(session: str) -> list[str]:
-    return [
-        m["channel"] + "|" + m["message"]
-        for m in broadcast.get_pending_broadcasts(session)
-        if m.get("source") == "brain-adapter"
-    ]
-
-
-def publish(brains, monkeypatch, url, *, swarm=False):
-    client(monkeypatch, url, swarm=swarm)
-    brain_adapter.force_refresh()
-
-
-def two_feeds(brains):
-    brains.feeds[PERSONAL] = [BrainEntry("lessons", "Lessons", LESSON), BrainEntry("mine", "Mine", "personal only")]
-    brains.feeds[SWARM] = [BrainEntry("lessons", "Lessons", LESSON), BrainEntry("ours", "Ours", "swarm only")]
-
-
-def test_each_client_receives_only_its_own_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    client(monkeypatch, PERSONAL)
-    personal = feed_seen("personal-session")
-    client(monkeypatch, SWARM, swarm=True)
-    swarm = feed_seen("swarm-session")
-
-    assert len(personal) == len(swarm) == 2
-    assert any("personal only" in m for m in personal) and not any("swarm only" in m for m in personal)
-    assert any("swarm only" in m for m in swarm) and not any("personal only" in m for m in swarm)
-    assert {m.split("|")[0] for m in personal}.isdisjoint({m.split("|")[0] for m in swarm})
-
-
-def test_a_source_change_reconciles_only_its_own_brain(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    client(monkeypatch, SWARM, swarm=True)
-    before = feed_seen("swarm-session")
-
-    brains.feeds[PERSONAL] = [BrainEntry("mine", "Mine", "personal changed")]
-    publish(brains, monkeypatch, PERSONAL)
-
-    client(monkeypatch, SWARM, swarm=True)
-    assert feed_seen("swarm-session") == before
-    client(monkeypatch, PERSONAL)
-    assert [m for m in feed_seen("personal-session") if "personal changed" in m]
-    assert not [m for m in feed_seen("personal-session") if LESSON in m]
-
-
-def test_a_route_change_never_republishes_the_old_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    publish(brains, monkeypatch, SWARM)
-
-    client(monkeypatch, SWARM, swarm=True)
-    assert not any("personal only" in m for m in feed_seen("swarm-session"))
-    client(monkeypatch, PERSONAL)
-    assert any("personal only" in m for m in feed_seen("personal-session"))
-
-
-def test_a_publish_retires_unscoped_feed_entries_left_by_an_older_install(brains, monkeypatch):
-    two_feeds(brains)
-    broadcast.reconcile_channel_broadcasts(
-        "brain", [{"message": "[Mine]\nlegacy personal", "source": "brain-adapter", "persistent": True}]
-    )
-    broadcast.create_broadcast("coordination", channel="brain")
-
-    publish(brains, monkeypatch, SWARM, swarm=True)
-
-    assert not any("legacy personal" in m for m in feed_seen("swarm-session"))
-    assert [m["message"] for m in broadcast._load_broadcasts() if m.get("channel") == "brain"] == ["coordination"]
-    assert broadcast.retire_channel_source("brain", "brain-adapter") == 0
-
-
 def test_retiring_unscoped_entries_locks_the_shared_broadcast_file(brains, monkeypatch):
     import contextlib
 
@@ -164,21 +78,7 @@ def test_retiring_unscoped_entries_locks_the_shared_broadcast_file(brains, monke
     assert locked == [broadcast._broadcast_path()]
 
 
-def test_a_wildcard_subscriber_never_reads_another_brain_feed(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("*",))
-
-    client(monkeypatch, SWARM, swarm=True)
-
-    assert not any("personal only" in m for m in feed_seen("swarm-session"))
-    assert any("swarm only" in m for m in feed_seen("swarm-session"))
-
-
 def test_fleet_emergency_channels_reach_every_brain_audience(brains, monkeypatch):
-    two_feeds(brains)
-    publish(brains, monkeypatch, PERSONAL)
     broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
     broadcast.create_broadcast("fleet notice", severity="info")
 
@@ -391,23 +291,6 @@ def test_the_publish_hash_survives_a_missing_state_folder(brains, monkeypatch, t
     client(monkeypatch, SWARM, swarm=True)
     brain_adapter._save_persisted_hash("swarm-hash")
     assert brain_adapter._load_persisted_hash() == "swarm-hash"
-
-
-def test_the_publish_span_names_the_scoped_feed_channel(brains, monkeypatch):
-    import contextlib
-
-    seen = []
-
-    @contextlib.contextmanager
-    def span_ctx(name, attrs):
-        seen.append((name, attrs.get("channel")))
-        yield type("Span", (), {"set_attrs": lambda self, attrs: None})()
-
-    monkeypatch.setattr("hooks.telemetry.span_ctx", span_ctx)
-    two_feeds(brains)
-    publish(brains, monkeypatch, SWARM, swarm=True)
-    assert [entry for entry in seen if entry[0] == "brain.inject"] == [("brain.inject", brain_adapter.feed_channel())]
-    assert brain_adapter.feed_channel() == f"brain@{brain_adapter.brain_id()}"
 
 
 ALERT: dict[str, object] = {

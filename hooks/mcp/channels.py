@@ -160,12 +160,12 @@ def register(mcp: Any) -> None:
 
     @tool(mcp)
     def brain_refresh() -> str:
-        """Force the brain adapter to re-read its source and republish to the brain channel.
+        """Force the brain adapter to re-read its source.
 
         An older name for connector_refresh with the name brain.
 
         Returns:
-            JSON with success status and whether new content was published.
+            JSON with success status and whether the content changed.
         """
         try:
             from hooks.connectors import brain

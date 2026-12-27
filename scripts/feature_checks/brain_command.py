@@ -60,7 +60,8 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
         return done.stdout
 
     run("refresh")
-    return [row["source"] for row in json.loads(broadcasts.read_text())], run("status").splitlines()
+    rows = json.loads(broadcasts.read_text()) if broadcasts.is_file() else []
+    return [row["source"] for row in rows], run("status").splitlines()
 
 
 def asks_connector() -> bool:
@@ -71,6 +72,7 @@ def asks_connector() -> bool:
     return (
         by_connector == ["connector:brain"]
         and "  answers:    connector" in reported
-        and by_adapter == ["brain-adapter"]
+        and by_adapter == []
+        and "  entries:    1" in told
         and f"  refresh:    every {EVERY} tool calls" in told
     )

@@ -123,15 +123,15 @@ ARCS = "| Arc ID | Heat |\n|---|---|\n" + "\n".join(f"| arc-{n} | {n} |" for n i
 
 @pytest.fixture
 def arcs(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    monkeypatch.setattr(brain_adapter, "feed_channel", lambda: "arcs-feed")
     monkeypatch.setattr(broadcast, "_get_session_channels", lambda session_id: ["arcs-feed"])
 
     def limits(rows: int, size: int = 0, write: bool = False) -> None:
         monkeypatch.setattr(config, "BRAIN_HOT_ARCS_TOP_N", rows)
         monkeypatch.setattr(config, "BRAIN_PAYLOAD_MAX_BYTES", size)
         if write:
-            entry = brain_adapter.BrainEntry(id="hot-arcs", title="Active Hot Arcs", content=ARCS)
-            brain_adapter._publish_entries([entry])
+            text = f"[Active Hot Arcs]\n{brain_adapter._FRAMING}{ARCS}"
+            entry = {"message": text, "persistent": True, "source": "brain-adapter", "origin": {"id": "hot-arcs"}}
+            broadcast.reconcile_channel_broadcasts("arcs-feed", [entry])
 
     return limits
 

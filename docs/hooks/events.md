@@ -84,11 +84,10 @@ AgentiHooks registers shared lifecycle handlers for Claude Code and Codex. The e
 
 1. Scans the prompt for secrets and credentials using regex patterns
 2. If secrets are detected: injects a warning into the context (does **not** block -- warnings only at this stage)
-3. If `BRAIN_ENABLED=true`: counter-gated refresh of brain content (hot arcs, signals, operator intent) into the recent window, deduped by content hash
-4. If `BROADCAST_ENABLED=true`: checks for undelivered [broadcasts](broadcast.md) and injects them as banners. Delivery is channel-filtered against the session's `AGENTIHOOKS_BASE_CHANNELS` env list — global broadcasts (no `channel` field) reach everyone; channel-tagged broadcasts only reach subscribed sessions. Critical+persistent broadcasts are injected on every turn; info broadcasts are delivered once per session.
-5. Injects any enforcement ID this running session has not seen, then marks it seen so the next tool call cannot duplicate the first delivery
+3. If `BROADCAST_ENABLED=true`: checks for undelivered [broadcasts](broadcast.md) and injects them as banners. Delivery is channel-filtered against the session's `AGENTIHOOKS_BASE_CHANNELS` env list — global broadcasts (no `channel` field) reach everyone; channel-tagged broadcasts only reach subscribed sessions. Critical+persistent broadcasts are injected on every turn; info broadcasts are delivered once per session.
+4. Injects any enforcement ID this running session has not seen, then marks it seen so the next tool call cannot duplicate the first delivery
 
-> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the brain drumbeat (above) and the [enforcements](../pillars/guardrails.md), told once at start and once after each compaction; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
+> **Removed 2026-07-20:** periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns. Claude Code already loads both at position 0 for the whole session, so re-emitting them verbatim was duplicate token spend. Live re-emphasis now comes from the [enforcements](../pillars/guardrails.md), told once at start and once after each compaction; the one-shot `agentihooks refresh-rules` path still pushes edited rules to running sessions on demand.
 
 ---
 

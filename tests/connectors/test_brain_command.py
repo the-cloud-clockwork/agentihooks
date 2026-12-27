@@ -33,7 +33,7 @@ ADAPTER_LINES = [
     "  hash:       (none)",
     "  refresh:    every 20 tool calls",
 ]
-PUBLISHED = f"{brain_cli.OK} Brain content refreshed and published."
+PUBLISHED = f"{brain_cli.OK} Brain content refreshed."
 UNCHANGED = "No changes (content unchanged or source empty)."
 
 
@@ -69,7 +69,7 @@ def test_a_home_without_a_brain_connector_reads_as_before(
     said = capsys.readouterr()
     assert said.out.splitlines() == [*ADAPTER_LINES, PUBLISHED, UNCHANGED]
     assert said.err == ""
-    assert _sources() == ["brain-adapter"]
+    assert _sources() == []
 
 
 @pytest.mark.feature("connector-brain-command")

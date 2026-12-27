@@ -119,17 +119,15 @@ def test_b_codex_pre_tool_retrieval_is_not_counted_as_delivery(home, monkeypatch
     assert task_context.receipt(session) == before
 
 
-def test_b_a_disabled_target_gets_no_pack_and_keeps_its_fleet_feed(home, monkeypatch):
+def test_b_a_disabled_target_gets_no_pack(home, monkeypatch):
     _target(monkeypatch, "codex")
     monkeypatch.setenv("AGENTIHOOKS_TASK_CONTEXT_OFF", "claude, codex")
     session = INPUTS["hooks"]["codex"]["SessionStart"]["session_id"]
     with (
-        patch("hooks.context.brain_adapter._refresh", return_value={"created_ids": ["fleet"]}),
+        patch("hooks.context.brain_adapter._refresh"),
         patch("hooks.context.project_cache.project_context", return_value=PACKS["first"]),
-        patch("hooks.context.broadcast.get_broadcast_context", return_value="fleet feed") as fleet,
     ):
-        assert brain_adapter.maybe_refresh_on_tool_call(session, 1) == "fleet feed"
-    fleet.assert_called_once_with(session, ["fleet"])
+        assert brain_adapter.maybe_refresh_on_tool_call(session, 1) is None
     assert task_context.deliver_pending(session, "PostToolUse") is None
     assert task_context.receipt(session) == {}
     assert task_context.outcomes() == {"codex": {"disabled": 1}}

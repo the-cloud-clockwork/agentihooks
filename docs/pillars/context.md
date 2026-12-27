@@ -35,7 +35,7 @@ This is the **number-one reliability killer for long agent sessions**:
 - Tool calling patterns revert to defaults
 - Security rules erode silently
 
-Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (brain arcs on a refresh cadence, enforcement one-liners told once at start and after each compaction) rather than a verbatim re-dump of files the harness already loaded at position zero.
+Context Intelligence is agentihooks' answer: a multi-layer system that keeps the highest-signal context live in the model's recent window — the compact, curated context (the project memory pack when it changed, enforcement one-liners told once at start and after each compaction) rather than a verbatim re-dump of files the harness already loaded at position zero.
 
 ---
 
@@ -82,10 +82,10 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 
 What covers live re-emphasis now, at a fraction of the token cost:
 
-- **Brain drumbeat** — `brain_adapter` re-publishes hot arcs, active signals, and
-  operator intent into the recent window on a counter-gated cadence
-  (`BRAIN_REFRESH_TOOL_CALLS`, default 20 tool calls), reconciled by content hash so an
-  unchanged brain re-publishes nothing.
+- **Project memory pack** — `brain_adapter` reads the brain feed again every
+  `BRAIN_REFRESH_TOOL_CALLS` tool calls (default 20) and offers the pack of the
+  project when it changed. The feed itself reaches no session; agents read it with
+  the `brain_feed` tool.
 - **Enforcements** — operator-curated messages told once at SessionStart and
   once after each compaction (see [Guardrails](guardrails.md)); nothing repeats
   on a tool call count. The `cadence` field is kept for compatibility and
@@ -239,12 +239,11 @@ A 200-turn session with a 10-file rule profile might look like this:
 | Turn | Context Intelligence activity |
 |------|-------------------------------|
 | 1 | Session start: rules + CLAUDE.md loaded at position zero by the harness; every enforcement told once |
-| 30 | Brain drumbeat: hot arcs + signals re-published (hash-deduped — silent if unchanged) |
+| 20, 40… | Project memory pack offered again (silent if unchanged) |
 | any | Rule file edited → `agentihooks refresh-rules` pushes the new content once to running sessions |
-| 60, 90… | Brain drumbeat re-fires on its counter-gated cadence |
 | 200 | Stop: context audit report emitted (78% fill), top consumers named |
 
-The compact drumbeat lands in the model's **recent** context window — not at position zero. Attention weights are high, and the tokens spent are curated reminders, not a verbatim re-dump of files the harness already holds.
+The compact pack lands in the model's **recent** context window — not at position zero. Attention weights are high, and the tokens spent are curated reminders, not a verbatim re-dump of files the harness already holds.
 
 That's Context Intelligence.
 

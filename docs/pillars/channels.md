@@ -9,7 +9,7 @@ nav_order: 6
 
 Channels target Claude Code and Codex sessions that share the broadcast store. Claude settings examples below use its native `env` hierarchy; configure Codex using its [native settings](../reference/CODEX-COMPAT.md).
 
-> The broadcast system talks to every session. Channels let you whisper to the right ones. The brain adapter pumps knowledge — hot arcs, active context, operational memory — into your agents automatically. Together, they turn a fleet of isolated sessions into a coordinated nervous system.
+> The broadcast system talks to every session. Channels let you whisper to the right ones. Together, they turn a fleet of isolated sessions into a coordinated nervous system.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -25,9 +25,8 @@ The broadcast system is a megaphone — every session hears every message. That'
 
 - Your infrastructure agent doesn't need hot arcs about frontend design patterns.
 - Your coding agent doesn't need amygdala alarms about database replication lag.
-- Your brain-keeper daemon needs to inject knowledge into agents that opted in, not spam the entire fleet.
 
-Channels solve this. And the brain adapter uses channels to inject knowledge from an external brain (Obsidian vault, API, whatever) into the agents that are listening.
+Channels solve this.
 
 ---
 
@@ -138,25 +137,7 @@ Global broadcasts (no `channel` field) bypass the filter entirely — they reach
 
 ## Brain adapter
 
-The brain adapter bridges an external knowledge source to the channel system. It reads content, formats it, and publishes to a broadcast channel. The broadcast system handles delivery. The adapter doesn't inject directly — it's a **source → channel** pump.
-
-### Architecture
-
-```
-Source (vault / NFS / API)
-    ↓
-brain_adapter.py
-    reads → diffs → publishes to channel "brain"
-    ↓
-broadcast.json  (channel: "brain", persistent: true)
-    ↓
-UserPromptSubmit hook
-    filters by subscription → inject_context()
-    ↓
-Agent sees brain content in context
-```
-
-> **Receiving brain content requires subscription.** The brain channel is not implicit — a session only sees brain entries if `brain` is in its `AGENTIHOOKS_BASE_CHANNELS` env var (see [Subscribing](#subscribing) above). The default profile ships `"brain,amygdala"` so brain content lands by default; remove `brain` from the env list (per-repo or per-container) to opt out.
+The brain adapter reads the brain feed and keeps it on disk for the project memory pack. It publishes nothing: no session is given the feed. Agents read it with the `brain_feed` tool of the brain.
 
 ### Source interface
 
@@ -202,20 +183,13 @@ severity: info
 |-------|----------|---------|---------|
 | `id` | No | filename stem | Dedup key |
 | `title` | No | filename stem | Display name in injection |
-| `priority` | No | 5 | Sort order (higher = injected first) |
+| `priority` | No | 5 | Sort order (higher = first) |
 | `ttl` | No | 3600 | Seconds until the message expires |
-| `severity` | No | info | Broadcast severity tier |
+| `severity` | No | info | Severity tier |
 
 ### Refresh mechanism
 
-Brain content changes slowly. The adapter uses the persistent per-session tool-call counter:
-
-1. Counter increments on every `PreToolUse`
-2. Every `BRAIN_REFRESH_TOOL_CALLS` tool calls (default: 20), the adapter re-reads the source
-3. The complete desired brain channel is reconciled atomically; live message IDs are preserved and new, missing, or expired entries are restored and injected into that tool call
-4. An unavailable source preserves the last-known-good channel; an authoritative empty feed clears it
-
-On `SessionStart`, the adapter does an immediate one-shot publish so fresh sessions get brain content on their first turn.
+The adapter reads the source again at each `SessionStart` and on every `BRAIN_REFRESH_TOOL_CALLS`th tool call (default: 20), and offers the project memory pack when it changed. Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
 
 ### Configuration
 
@@ -227,39 +201,30 @@ BRAIN_ENABLED=true                       # master switch (default: true with BRA
 BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
-BRAIN_CHANNEL=brain                     # which broadcast channel to publish to
-BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs this session reads from the table
-BRAIN_PAYLOAD_MAX_BYTES=1536            # characters this session reads of each feed entry
+BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs in the project memory pack
+BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the project memory pack and of the task recall
 BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 ```
-
-> **Limits belong to the reader.** The channel stores each feed entry whole. `BRAIN_HOT_ARCS_TOP_N` and `BRAIN_PAYLOAD_MAX_BYTES` trim it when a session reads it, by the settings of that session, so a write by a session with other limits is not news to it.
-
-> **Producer ↔ subscriber pairing.** `BRAIN_CHANNEL` controls where the adapter *publishes* (the producer side). For sessions to *receive* what it publishes, that same channel name must appear in their `AGENTIHOOKS_BASE_CHANNELS` env var (the subscriber side, [Subscribing](#subscribing) above). The default `brain` works out of the box because the default profile ships `"brain,amygdala"` as the subscription floor — if you rename `BRAIN_CHANNEL`, also update the subscription list everywhere it matters.
 
 ### MCP tools
 
 | Tool | Purpose |
 |------|---------|
-| `brain_refresh()` | Force re-read source and republish now. An older name for `connector_refresh("brain")` |
-| `brain_status()` | Return source type, entry and broadcast counts, content hash, refresh cadence, and warnings. An older name for `connector_status("brain")` |
+| `brain_refresh()` | Read the source again now. An older name for `connector_refresh("brain")` |
+| `brain_status()` | Return source type, entry count, content hash, refresh cadence, and warnings. An older name for `connector_status("brain")` |
 
 ---
 
 ## Putting it together: the nervous system
 
-The channel system and brain adapter are the plumbing layer for the Anton Brain MVP. Here's how the full system flows:
-
 ```
 brain-api /feed
     ↓ HttpBrainSource (preferred)
 brain_adapter.py
-    ↓ atomically reconciles channel "brain"
-broadcast.json
-    ↓ SessionStart/UserPromptSubmit delivery filters by subscription
-Sessions subscribed through AGENTIHOOKS_BASE_CHANNELS
+    ↓ keeps the feed on disk
+project memory pack
     ↓ inject_context()
-Agent sees hot arcs, active context, operational memory
+Agent sees the memory of its project, and asks the brain tools for the rest
 ```
 
 The brain-keeper daemon maintains the vault and feed. `FileBrainSource` remains an offline fallback when `BRAIN_URL` is unset.

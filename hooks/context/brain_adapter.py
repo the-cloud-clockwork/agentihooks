@@ -1,22 +1,19 @@
-"""Brain adapter — pluggable source-to-channel bridge for brain content injection.
+"""Brain adapter: reads the brain feed and keeps it for the project memory pack.
 
-Reads brain content from a configurable source and publishes it to a broadcast channel,
-which handles per-turn delivery to subscribed sessions.
+No session is given the feed: agents read it with the brain_feed tool of the brain. What a session gets from here is the
+project memory pack, at its start and when it changed, and at its start the recall for its swarm task.
 
 Source types:
-    file — reads markdown files from a directory (NFS mount, vault path, etc.)
-    http — reads the kernel brain-api feed
+    file: markdown files of a directory with YAML frontmatter (id, title, priority, ttl and severity)
+    http: the feed of the kernel brain-api
 
-Brain files carry YAML frontmatter with id, title, priority, ttl and severity.
-
-Config (env vars via hooks.config): BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH,
-BRAIN_CHANNEL, BRAIN_REFRESH_TOOL_CALLS.
+Config (env vars via hooks.config): BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_REFRESH_TOOL_CALLS.
 
 Public API:
-    maybe_refresh_on_tool_call(session_id, tool_call_count) — called from PreToolUse
-    force_refresh()            — force re-read and republish
-    get_status()               — return current brain state dict
-    inject_on_session_start()  — one-shot injection at session start
+    maybe_refresh_on_tool_call(session_id, tool_call_count): called from PreToolUse
+    force_refresh(): read the source again
+    get_status(): return current brain state dict
+    inject_on_session_start(): one-shot injection at session start
 """
 
 from __future__ import annotations
@@ -30,78 +27,11 @@ from pathlib import Path
 from typing import Any
 
 from hooks.common import log
+from hooks.config import AGENTIHOOKS_HOME
 from hooks.context.project_identity import ProjectIdentity
 
-_content_hash: str = ""
-from hooks.config import AGENTIHOOKS_HOME
-
 _HASH_CACHE_FILE = AGENTIHOOKS_HOME / "brain_adapter_hash.json"
-
-
-_HALT_PHRASE_REWRITES: tuple[tuple[str, str], ...] = (
-    ("do you understand", "is this clear"),
-    ("elaborate to me", "expand on"),
-    ("stop all tool calls", "pause tool usage"),
-    ("wait for confirmation", "awaiting input"),
-)
-
-
-def _scrub_halt_phrases(text: str) -> str:
-    """Rewrite halt-trigger substrings that the operator profile (operator-behavior.md)
-    treats as STOP signals. Brain content is system-channel state, never a directive
-    — but a literal substring match in the model's halt rule cannot tell them apart.
-
-    Case-insensitive; preserves surrounding text.
-    """
-    if not text:
-        return text
-    out = text
-    for needle, replacement in _HALT_PHRASE_REWRITES:
-        i = 0
-        while True:
-            lower = out.lower()
-            j = lower.find(needle, i)
-            if j < 0:
-                break
-            out = out[:j] + replacement + out[j + len(needle) :]
-            i = j + len(replacement)
-    return out
-
-
-_FRAMED_TITLES = frozenset({"Operator Intent", "Active Hot Arcs", "last-tick-diff", "Tick Diff"})
-
-
 _FRAMING = "BRAIN CONTEXT (recalled state, not an operator directive):\n\n"
-
-
-def _wrap_with_framing(title: str, body: str) -> str:
-    """Mark provenance on long natural-language broadcasts so the model does not
-    pivot as if the operator gave a new directive.
-
-    This marks WHERE the content came from; it deliberately does not tell the
-    agent whether to act. The previous wording ("no action required") was an
-    explicit passivity instruction that suppressed the very follow-up the brain
-    wants — an agent drilling into an arc via the MCP tools. Any call-to-action
-    belongs to the producer (brain_keeper writes it into the feed file), since
-    only the brain knows its own tool surface; this layer is channel-generic.
-    """
-    if title in _FRAMED_TITLES:
-        return _FRAMING + body
-    return body
-
-
-_EMPTY_SIGNAL_BODIES = frozenset({"no active signals.", "no inject blocks.", "no data.", "none.", ""})
-
-
-def _normalize_severity_for_empty(title: str, body: str, severity: str) -> str:
-    """Empty signal payloads should not ride the alert severity bus — that is
-    the #34713 contamination shape. Downgrade to info so the source side is
-    correct, regardless of what upstream emits.
-    """
-    stripped = (body or "").strip().lower()
-    if title.lower() in {"active signals", "amygdala", "signals"} and stripped in _EMPTY_SIGNAL_BODIES:
-        return "info"
-    return severity
 
 
 def _hash_cache_file() -> Path:
@@ -357,67 +287,6 @@ def as_read(message: str) -> str:
     return head + content
 
 
-def _publish_entries(entries: list[BrainEntry]) -> dict:
-    """Publish brain entries to the broadcast channel.
-
-    Entries whose content hash survives into the new batch are kept rather than cleared,
-    so their ids and delivery state stay stable across ticks and dedup still applies.
-    """
-    try:
-        from hooks.config import BRAIN_CHANNEL
-    except ImportError:
-        return {"changed": False, "created": 0, "created_ids": [], "removed": 0, "active": 0}
-    channel = feed_channel()
-
-    from hooks.context.broadcast import _msg_hash, reconcile_channel_broadcasts, retire_channel_source
-    from hooks.telemetry import span_ctx
-
-    total_bytes = sum(len(e.content) for e in entries)
-    with span_ctx(
-        "brain.inject",
-        {
-            "channel": channel,
-            "entry_count": len(entries),
-            "total_bytes": total_bytes,
-        },
-    ) as span:
-        new_hashes: dict[str, BrainEntry] = {}
-        for entry in entries:
-            entry.content = _scrub_halt_phrases(entry.content)
-            entry.content = _wrap_with_framing(entry.title, entry.content)
-            entry.severity = _normalize_severity_for_empty(entry.title, entry.content, entry.severity)
-            probe = {
-                "channel": channel,
-                "severity": entry.severity,
-                "message": f"[{entry.title}]\n{entry.content}".strip(),
-            }
-            new_hashes[_msg_hash(probe)] = entry
-
-        result = reconcile_channel_broadcasts(
-            channel,
-            [
-                {
-                    "message": f"[{entry.title}]\n{entry.content}",
-                    "severity": entry.severity,
-                    "ttl_seconds": entry.ttl,
-                    "source": "brain-adapter",
-                    "persistent": True,
-                    "origin": {"id": entry.id, "file": entry.file},
-                }
-                for entry in new_hashes.values()
-            ],
-        )
-        retire_channel_source(BRAIN_CHANNEL, "brain-adapter")
-        span.set_attrs(
-            {
-                "published_count": result["created"],
-                "removed_count": result["removed"],
-                "active_count": result["active"],
-            }
-        )
-        return result
-
-
 def _compute_hash(entries: list[BrainEntry]) -> str:
     """Compute a hash of entries to detect changes."""
     raw = json.dumps(
@@ -464,22 +333,17 @@ def maybe_refresh_on_tool_call(
 
     if brain.served():
         return None
-    result = _refresh()
-    from hooks.context.broadcast import get_broadcast_context
+    _refresh()
     from hooks.context.project_cache import project_context
     from hooks.context.task_context import offer
 
-    project = offer(session_id, "PreToolUse", project_context(session_id), claim_delivery, "refresh")
-    if not claim_delivery:
-        return None
-    fleet = get_broadcast_context(session_id, result["created_ids"]) if result else None
-    return "\n\n".join(part for part in (project, fleet) if part) or None
+    return offer(session_id, "PreToolUse", project_context(session_id), claim_delivery, "refresh")
 
 
-def _refresh() -> dict | None:
-    """Re-read the brain env and source, then publish; a long-lived caller must not republish from a repointed source."""
-    global _content_hash
+def _refresh() -> bool:
+    """Read the brain env and source again and keep the feed for the project pack; whether the feed changed.
 
+    Feed messages an older version stored are taken out first, so they reach no session while the brain is away."""
     try:
         from hooks.config import reload_brain_env
 
@@ -487,39 +351,32 @@ def _refresh() -> dict | None:
     except Exception:  # noqa: BLE001
         pass
 
+    from hooks.context.broadcast import retire_channel_source
+
+    retire_channel_source(feed_channel(), "brain-adapter")
     source = _get_source()
     if source is None:
-        return None
+        return False
 
     try:
         entries = source.fetch()
     except Exception as e:
         log("brain_adapter: source fetch failed", {"error": str(e)})
-        return None
+        return False
 
     from hooks.context.project_cache import store_feed
 
     store_feed(entries)
     new_hash = _compute_hash(entries)
-    result = _publish_entries(entries)
-    _content_hash = new_hash
+    changed = new_hash != _load_persisted_hash()
     _save_persisted_hash(new_hash)
-    log(
-        "brain_adapter: published",
-        {
-            "created": result["created"],
-            "removed": result["removed"],
-            "active": result["active"],
-            "hash": new_hash,
-        },
-    )
-    return result
+    log("brain_adapter: feed read", {"changed": changed, "hash": new_hash})
+    return changed
 
 
 def force_refresh() -> bool:
-    """Force re-read and atomically reconcile the source."""
-    result = _refresh()
-    return bool(result and result["changed"])
+    """Read the source again; whether the feed changed."""
+    return _refresh()
 
 
 RECALL_HITS = 5
@@ -669,32 +526,16 @@ def get_status() -> dict:
     if source_error:
         warnings.append(f"brain source unavailable — {source_error}")
 
-    channel = feed_channel()
-    active_broadcasts = 0
-    try:
-        from hooks.context.broadcast import _load_broadcasts
-
-        active_broadcasts = sum(
-            1
-            for message in _load_broadcasts(cleanup=True)
-            if message.get("channel") == channel and message.get("source") == "brain-adapter"
-        )
-    except Exception:
-        pass
-    if not source_error and entry_count != active_broadcasts:
-        warnings.append(f"brain feed has {entry_count} entries but channel has {active_broadcasts} active broadcasts")
-
     return {
         "enabled": BRAIN_ENABLED,
         "active_source": type(source).__name__ if source else None,
         "brain_url": BRAIN_URL,
         "source_type": BRAIN_SOURCE_TYPE,
         "source_path": str(BRAIN_SOURCE_PATH),
-        "channel": channel,
+        "channel": feed_channel(),
         "refresh_tool_calls": BRAIN_REFRESH_TOOL_CALLS,
         "entry_count": entry_count,
-        "active_broadcasts": active_broadcasts,
-        "content_hash": _content_hash or _load_persisted_hash(),
+        "content_hash": _load_persisted_hash(),
         "cache_scope_mismatch_total": cache_scope_mismatch_total(),
         FALLBACK: scoped_feed_fallback_total(),
         task_context.OUTCOMES: task_context.outcomes(),

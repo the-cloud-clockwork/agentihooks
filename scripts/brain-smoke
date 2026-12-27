@@ -4,7 +4,7 @@
 Replays synthetic hook payloads (SessionStart, UserPromptSubmit, Stop) through
 `python -m hooks` and asserts the expected side effects:
 
-  1. SessionStart    → broadcast.json has brain-adapter entries (READ path)
+  1. SessionStart    → broadcast.json holds no brain-adapter entry: the feed is not injected
   2. UserPromptSubmit → brain.delivery spans emitted per message (delivery path)
   3. Stop            → outbox has marker files (WRITE path)
   4. --otel-check    → ClickHouse has brain.* spans from this run
@@ -80,7 +80,7 @@ def _count_outbox_files() -> int:
 
 
 def test_inject(session_id: str) -> tuple[bool, str]:
-    """SessionStart payload → broadcast.json should have brain entries."""
+    """SessionStart payload → broadcast.json should hold no brain feed entry."""
     baseline = len(_load_broadcasts())
     payload = {
         "session_id": session_id,
@@ -93,8 +93,8 @@ def test_inject(session_id: str) -> tuple[bool, str]:
         return False, f"hook exit {proc.returncode}: {proc.stderr[:200]}"
     after = _load_broadcasts()
     brain_entries = [b for b in after if b.get("source") == "brain-adapter"]
-    if not brain_entries:
-        return False, f"no brain-adapter broadcasts (total={len(after)} baseline={baseline})"
+    if brain_entries:
+        return False, f"{len(brain_entries)} brain-adapter broadcasts (total={len(after)} baseline={baseline})"
     return True, f"broadcasts_total={len(after)} brain_entries={len(brain_entries)}"
 
 
@@ -211,7 +211,7 @@ def test_otel_spans(session_id: str) -> tuple[bool, str]:
 
 
 TESTS = [
-    ("inject", "SessionStart → broadcast.json brain entries", test_inject),
+    ("inject", "SessionStart → no brain feed in broadcast.json", test_inject),
     ("delivery", "UserPromptSubmit → hook log growth", test_delivery),
     ("marker_write", "Stop + lesson marker → outbox file", test_marker_write),
     ("error_path", "Stop with empty transcript_path → graceful", test_error_path),

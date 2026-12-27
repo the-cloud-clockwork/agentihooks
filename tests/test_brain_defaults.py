@@ -198,7 +198,6 @@ def _adapter_with_stub_source(monkeypatch):
 
     importlib.reload(adapter)
     monkeypatch.setattr(adapter, "_get_source", lambda: _StubSource())
-    monkeypatch.setattr("hooks.context.broadcast._load_broadcasts", lambda cleanup=False: [])
     return adapter
 
 
@@ -214,37 +213,6 @@ def test_status_warns_when_a_source_resolved_but_the_adapter_is_off(brain_env, m
 
     assert status["enabled"] is False
     assert any("BRAIN_ENABLED is false" in w for w in status["warnings"])
-
-
-def test_status_ignores_coordination_messages_on_the_brain_channel(brain_env, monkeypatch):
-    _, load = brain_env
-    load()
-    import hooks.context.brain_adapter as adapter
-
-    monkeypatch.setattr(
-        adapter,
-        "_get_source",
-        lambda: type(
-            "Source",
-            (),
-            {"fetch": lambda self: [adapter.BrainEntry("id", "title", "body"), adapter.BrainEntry("id2", "t", "b")]},
-        )(),
-    )
-    monkeypatch.setattr(
-        "hooks.context.broadcast._load_broadcasts",
-        lambda cleanup=False: [
-            {"channel": f"brain@{adapter.brain_id()}", "source": "brain-adapter"},
-            {"channel": f"brain@{adapter.brain_id()}", "source": "brain-adapter"},
-            {"channel": f"brain@{adapter.brain_id()}", "source": "mcp-channel"},
-            {"channel": "brain@url-other", "source": "brain-adapter"},
-        ],
-    )
-
-    status = adapter.get_status()
-
-    assert status["active_broadcasts"] == 2
-    assert status["channel"] == f"brain@{adapter.brain_id()}"
-    assert not any("feed has" in warning for warning in status["warnings"])
 
 
 def test_status_warns_when_a_url_carries_no_token(brain_env, monkeypatch):
