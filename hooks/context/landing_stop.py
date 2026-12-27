@@ -5,6 +5,7 @@ never held, and a store that fails lets the landing through."""
 import re
 import subprocess
 from collections.abc import Iterator
+from importlib import import_module
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -20,8 +21,8 @@ EVERY_BRANCH = frozenset({"--all", "--branches", "--mirror"})
 def _pushed(command: str, cwd: str) -> Iterator[str]:
     """The repository of each push that writes dev on GitHub; a push the lab relays writes the one of origin."""
     from scripts.ci_lab.remote import checkout
-    from scripts.gates import one_push
 
+    one_push: Any = import_module("scripts.gates.one_push")
     for kind, here, args in one_push.actions(command, cwd):
         if kind != "push" or not (EVERY_BRANCH.intersection(args) or "dev" in one_push.written(here, args)):
             continue
@@ -32,10 +33,9 @@ def _pushed(command: str, cwd: str) -> Iterator[str]:
 
 def _merged(command: str) -> Iterator[str]:
     """The repository of each raw merge call, empty for a mutation, which names only the pull request's id."""
-    from scripts.gates.identity import program_index, simple_commands
-
-    for words in simple_commands(command):
-        index = program_index(words)
+    identity: Any = import_module("scripts.gates.identity")
+    for words in identity.simple_commands(command):
+        index = identity.program_index(words)
         if index is None or PurePosixPath(words[index]).name != "gh" or words[index + 1 : index + 2] != ["api"]:
             continue
         rest = words[index + 2 :]
@@ -49,11 +49,11 @@ def _merged(command: str) -> Iterator[str]:
 def _held(repositories: list[str]) -> str:
     """The refusal of the running stop for one of the repositories; a silent store raises, any other failure of it holds
     nobody."""
-    from scripts.gates.base import Who
     from scripts.storage.errors import StoreError, StoreSilent
     from scripts.swarm import landing_stop, store
 
-    who = Who.from_env()
+    base: Any = import_module("scripts.gates.base")
+    who = base.Who.from_env()
     if not (repositories and who.name):
         return ""
     try:
@@ -69,7 +69,8 @@ def _held(repositories: list[str]) -> str:
 
 def checked(payload: dict[str, Any]) -> str:
     """Why the typed push or raw merge call waits, or nothing; raises StoreSilent when the store does not answer."""
-    command = str((payload.get("tool_input") or {}).get("command") or "")
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
+    command = str(tool_input.get("command") or "")
     if payload.get("tool_name") != "Bash" or not LANDS.search(command):
         return ""
     try:
