@@ -20,7 +20,10 @@ from scripts.storage.errors import LoginRefused, NoSettings, StoreGone, StoreSil
 PAUSE_S, PAUSE_CAP_S = 1.0, 5.0
 STAYS = (LoginRefused, OldKeys, NoSettings)
 SERVER_FAILED = 500
+NO_ENDPOINT = (ssl.SSLCertVerificationError, http.client.InvalidURL)
+PLAIN_PORT = "WRONG_VERSION_NUMBER"
 LEDGER_ANSWER_S = 2
+NO_LEDGER = "LEDGER_URL is not set, so the controller's first step has no ledger to ask"
 
 
 def away(error: BaseException) -> bool:
@@ -31,12 +34,10 @@ def away(error: BaseException) -> bool:
 
 
 def unanswered(error: BaseException) -> bool:
-    """Whether an HTTP endpoint did not answer or answered that it failed itself. An answer below 500, a certificate
-    that does not check and an address that names no endpoint stay as they are however long a process waits."""
     if isinstance(error, urllib.error.HTTPError):
         return error.code >= SERVER_FAILED
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
-    if isinstance(reason, ssl.SSLCertVerificationError):
+    if isinstance(reason, NO_ENDPOINT) or getattr(reason, "reason", None) == PLAIN_PORT:
         return False
     return isinstance(reason, (OSError, http.client.HTTPException))
 
@@ -67,16 +68,16 @@ def reached[T](
 
 
 def controller_ready(environ: Mapping[str, str] = os.environ) -> None:
-    """The first step of the controller's pod: wait for the swarm's records, then for the ledger's health answer, and
-    end with one line on whatever waiting does not change."""
     from scripts.swarm.store import connect
 
+    ledger = environ.get("LEDGER_URL")
+    if not ledger:
+        raise SystemExit(NO_LEDGER)
     try:
         reached(connect, "controller start")
         trust = ssl.create_default_context(cadata=environ.get("LEDGER_CA_PEM") or None)
-        health = f"{environ['LEDGER_URL']}/healthz"
         reached(
-            lambda: urllib.request.urlopen(health, timeout=LEDGER_ANSWER_S, context=trust).read(),
+            lambda: urllib.request.urlopen(f"{ledger}/healthz", timeout=LEDGER_ANSWER_S, context=trust).read(),
             "controller start",
             away=unanswered,
         )

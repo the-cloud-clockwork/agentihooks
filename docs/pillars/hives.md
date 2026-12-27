@@ -562,7 +562,10 @@ answer after 5 seconds, so a stalled store frees the handler: it answers 503 and
 | 503 | `the hive store did not answer; try again` | A store call timed out, the connection to NATS was refused or dropped, or the gate of the swarm's records is held. |
 
 `agentihooks hive join --wait` asks again only on a 503, on any answer of 500 and above, and on an endpoint that does
-not answer. Every other answer, a certificate that does not check and a ledger CA it cannot read end it at once.
+not answer. Every other answer, a certificate that does not check, a ledger CA it cannot read, an address whose port is
+no number and TLS spoken to a port that answers plain HTTP end it at once. The controller's first step in the chart,
+`python -m scripts.swarm.gate_wait`, ends on the same answers of the ledger, and before it asks anything when
+`LEDGER_URL` is not set.
 
 The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
 the client's reply is the only record.
