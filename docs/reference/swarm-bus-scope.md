@@ -190,7 +190,9 @@ value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`.
 patterns. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
 Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
-buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it.
+buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it, and the script
+of the [Kubernetes guide](../getting-started/kubernetes-quick-start.md#bring-old-keys-into-a-store-that-is-already-in-use),
+which runs on that command's code.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint

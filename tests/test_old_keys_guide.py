@@ -104,6 +104,7 @@ def _bring(monkeypatch: pytest.MonkeyPatch, store: Store, old: Keys, *flags: str
     exec(compile(textwrap.dedent(found[1]), "bring-old-keys.py", "exec"), {"__name__": "__main__"})
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_the_guide_names_the_refusal_of_the_move_command_and_how_to_see_the_state() -> None:
     part, page = _section(), GUIDE.read_text()
     assert f"```text\n{REFUSAL}\n```" in part
@@ -114,6 +115,7 @@ def test_the_guide_names_the_refusal_of_the_move_command_and_how_to_see_the_stat
     assert rows and all(link in row for row in rows)
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_old_keys_are_added_and_nothing_written_since_is_lost(monkeypatch: pytest.MonkeyPatch) -> None:
     old = {
         "a:index": Kept("set", ["old", "shared"]),
@@ -153,6 +155,7 @@ def test_old_keys_are_added_and_nothing_written_since_is_lost(monkeypatch: pytes
     assert store.notes == {"_gate": OPEN, "_rights": b"{}"}
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_the_names_of_the_keys_that_stay_as_they_were_are_printed(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -161,12 +164,14 @@ def test_the_names_of_the_keys_that_stay_as_they_were_are_printed(
     assert '"kept as they were since": ["a:mode"]' in capsys.readouterr().out
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_a_count_writes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
     store = Store({})
     _bring(monkeypatch, store, {"a:only-old": Kept("string", "old")})
     assert (store.keys, store.notes) == ({}, {"_gate": OPEN})
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 @pytest.mark.parametrize("notes", [{"_gate": OPEN, "_rights": b"{}"}, {"_gate": b"held redis other"}, {}])
 def test_a_store_that_was_moved_or_is_not_open_is_left_alone(
     monkeypatch: pytest.MonkeyPatch, notes: dict[str, bytes]
@@ -177,6 +182,7 @@ def test_a_store_that_was_moved_or_is_not_open_is_left_alone(
     assert (store.keys, store.notes) == ({}, notes)
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_a_key_that_reads_back_wrong_opens_the_store_again_and_the_next_run_ends_the_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -189,6 +195,7 @@ def test_a_key_that_reads_back_wrong_opens_the_store_again_and_the_next_run_ends
     assert store.keys == old
 
 
+@pytest.mark.feature("old-keys-join-an-open-store")
 def test_a_run_that_was_killed_is_taken_up_by_the_next_one(monkeypatch: pytest.MonkeyPatch) -> None:
     store, old = Store({}, {"_gate": HELD}), {"a:one": Kept("string", "1")}
     _bring(monkeypatch, store, old, "--apply")
