@@ -19367,6 +19367,11 @@
       "id": "selected-bundle-review-regressions",
       "reason": "The planner and the coverage carry that read the bundles of earlier pull request runs left with those runs.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
+    },
+    {
+      "id": "brain-alert-scope",
+      "reason": "The hook that gave a session the emergency signal of its brain is gone, so no alert belongs to one brain any more; hook-modules-marked holds that no session is told such a signal, one an older install stored included.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-amygdala-out"
     }
   ]
 }

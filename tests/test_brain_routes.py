@@ -371,8 +371,6 @@ def hook_env(home, monkeypatch):
         "BRAIN_HTTP_TOKEN",
         "BRAIN_HTTP_TIMEOUT",
         "BRAIN_WRITER_ENABLED",
-        "AMYGDALA_ENABLED",
-        "AMYGDALA_SIGNAL_PATH",
         "_ENV_FINGERPRINT",
     ):
         monkeypatch.setattr(config, name, getattr(config, name))

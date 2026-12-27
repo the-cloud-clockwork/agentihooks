@@ -388,9 +388,6 @@ def _load_sessions() -> dict[str, dict[str, Any]]:
         return {}
 
 
-ALERT_CHANNEL = "amygdala"
-
-
 def _get_session_channels(session_id: str) -> list[str]:
     """Resolve channel subscriptions for a session.
 
@@ -400,14 +397,11 @@ def _get_session_channels(session_id: str) -> list[str]:
     container launch env.
     """
     from hooks.config import BRAIN_CHANNEL
-    from hooks.context.amygdala_hook import alert_channel
     from hooks.context.brain_adapter import feed_channel
 
     channels = list(BASE_CHANNELS)
     if BRAIN_CHANNEL in channels or "*" in channels:
         channels.append(feed_channel())
-    if ALERT_CHANNEL in channels or "*" in channels:
-        channels.append(alert_channel())
     return channels
 
 
@@ -416,16 +410,17 @@ def _message_matches_channel(msg: dict, session_channels: list[str]) -> bool:
 
     A ``target_session`` message is a leftover from the retired directed-delivery
     feature — nothing creates one anymore, but one already persisted (and not yet
-    past its TTL) must not fall through to "no channel → deliver to everyone".
+    past its TTL) must not fall through to "no channel → deliver to everyone". An emergency signal of the brain,
+    source ``amygdala-hook``, is such a leftover too.
     """
-    if msg.get("target_session"):
+    if msg.get("target_session") or msg.get("source") == "amygdala-hook":
         return False
     msg_channel = msg.get("channel")
     if not msg_channel:
         return True
     from hooks.config import BRAIN_CHANNEL
 
-    if msg_channel.startswith((f"{BRAIN_CHANNEL}@", f"{ALERT_CHANNEL}@")):
+    if msg_channel.startswith(f"{BRAIN_CHANNEL}@"):
         return msg_channel in session_channels
     if "*" in session_channels:
         return True

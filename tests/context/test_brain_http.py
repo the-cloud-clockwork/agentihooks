@@ -3,7 +3,6 @@
 Covers:
 - hooks._brain_http.brain_http_enabled / get / post
 - hooks.context.brain_adapter.HttpBrainSource
-- hooks.context.amygdala_hook._check_via_http
 - hooks.context.brain_writer_hook._publish_to_http
 
 All tests mock the network layer (urllib.request.urlopen) — no real sockets.
@@ -18,8 +17,6 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
-
-from scripts.swarm_v2.keyspace import brain_identity
 
 
 @pytest.fixture(autouse=True)
@@ -216,86 +213,6 @@ def test_brain_adapter_falls_back_to_file(monkeypatch):
     importlib.reload(ba)
     source = ba._get_source()
     assert isinstance(source, ba.FileBrainSource)
-
-
-# ── amygdala_hook._check_via_http ─────────────────────────────────────
-
-
-def test_amygdala_http_publishes_broadcast_on_active_signal(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-
-    payload = {
-        "active": True,
-        "severity": "critical",
-        "title": "Prod broke",
-        "content": "publisher-0 OOMKilled",
-        "hash": "h1",
-        "last_updated": "2026-04-22T00:00:00Z",
-    }
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-
-    channel, desired = reconcile.call_args.args
-    assert channel == f"amygdala@{brain_identity(url='http://kb:8080')}"
-    assert desired[0]["severity"] == "critical"
-    assert "Prod broke" in desired[0]["message"]
-
-
-def test_amygdala_http_clears_when_signal_absent(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    payload = {"active": False, "severity": None, "title": None, "content": None, "hash": None}
-
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-
-    reconcile.assert_called_once_with(f"amygdala@{brain_identity(url='http://kb:8080')}", [])
-
-
-def test_amygdala_http_reconciles_same_signal_across_processes(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    payload = {"active": True, "severity": "warning", "title": "t", "content": "b", "hash": "h1"}
-    with (
-        patch("hooks._brain_http.urlopen", return_value=_fake_http_response(payload)),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        ah._check_via_http()
-    assert reconcile.call_count == 1
-
-
-def test_amygdala_http_failure_preserves_existing_alert(monkeypatch):
-    _reload_config_with_env(monkeypatch, BRAIN_URL="http://kb:8080", KB_ROUTER_TOKEN="t")
-    import hooks._brain_http as bh
-    import hooks.context.amygdala_hook as ah
-
-    importlib.reload(bh)
-    importlib.reload(ah)
-    with (
-        patch("hooks._brain_http.urlopen", side_effect=OSError("boom")),
-        patch("hooks.context.amygdala_hook.reconcile_channel_broadcasts") as reconcile,
-    ):
-        assert ah._check_via_http() is True
-    reconcile.assert_not_called()
 
 
 # ── brain_writer_hook._publish_to_http ────────────────────────────────

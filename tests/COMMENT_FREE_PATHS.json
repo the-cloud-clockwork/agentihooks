@@ -5,7 +5,6 @@
   "hooks/context/__init__.py",
   "hooks/context/_strip.py",
   "hooks/context/account_sessions.py",
-  "hooks/context/amygdala_hook.py",
   "hooks/context/auto_dev_switch.py",
   "hooks/context/bash_output_filter.py",
   "hooks/context/brain_adapter.py",

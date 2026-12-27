@@ -426,7 +426,6 @@ def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.Mon
         ("signals", hm._prompt_signals, (payload, "s", typed)),
         *([("gate_lifts", hm._arm_gate_lifts, (payload,))] if typed else []),
         *([("front_lease", swarm_gates.tell, (payload,))] if typed else []),
-        ("amygdala", hm._prompt_amygdala, ("s",)),
         ("confirm_inbox", hm._confirm_inbox, ("s",)),
         ("swarm_heartbeat", hm._swarm_heartbeat, ("working", "p", None, "s", typed)),
         ("swarm_ledger", hm._swarm_ledger, (payload,)),

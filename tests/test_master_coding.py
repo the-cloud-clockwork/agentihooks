@@ -251,7 +251,6 @@ def test_a_failing_window_update_is_logged_with_its_error(master, monkeypatch):
 
 
 def test_every_typed_prompt_reaches_the_window(monkeypatch):
-    monkeypatch.setattr(config, "AMYGDALA_ENABLED", False)
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in (
         "QUOTA_POLICY_ENABLED",

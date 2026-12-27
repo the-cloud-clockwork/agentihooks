@@ -662,7 +662,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("signals", _prompt_signals, payload, session_id, typed)
     for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
         run(name, step, payload)
-    run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
     run("swarm_ledger", _swarm_ledger, payload)
@@ -778,18 +777,6 @@ def _prompt_rules_refresh(session_id: str) -> None:
         rules_refresh_inject(session_id)
     except Exception as e:
         log("rules_refresh inject failed", {"error": str(e)})
-
-
-def _prompt_amygdala(session_id: str) -> None:
-    try:
-        from hooks.config import AMYGDALA_ENABLED
-
-        if AMYGDALA_ENABLED:
-            from hooks.context.amygdala_hook import check_amygdala
-
-            check_amygdala(session_id)
-    except Exception as e:
-        log("amygdala_hook failed", {"error": str(e)})
 
 
 def _opening_words(payload: dict[str, Any], typed: bool) -> str:

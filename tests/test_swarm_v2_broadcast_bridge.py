@@ -106,7 +106,6 @@ def test_the_grant_command_refuses_an_empty_grant(tmp_path, capsys, monkeypatch)
 def quiet(monkeypatch):
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in (
-        "AMYGDALA_ENABLED",
         "QUOTA_POLICY_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
         "CI_MANIFESTO_ENABLED",

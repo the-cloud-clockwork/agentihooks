@@ -24,7 +24,6 @@
   "hooks/common.py": 29,
   "hooks/config.py": 58,
   "hooks/context/account_sessions.py": 11,
-  "hooks/context/amygdala_hook.py": 11,
   "hooks/context/auto_dev_switch.py": 1,
   "hooks/context/bash_output_filter.py": 6,
   "hooks/context/brain_adapter.py": 76,

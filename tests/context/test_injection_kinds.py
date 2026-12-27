@@ -51,7 +51,6 @@ def test_prompt_submit_tags_policy_secret_warning_and_enforcements(monkeypatch):
         "VOICE_ENABLED",
         "CONTROLS_BYPASS_ENABLED",
         "BROADCAST_ENABLED",
-        "AMYGDALA_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     for name in (

@@ -180,8 +180,6 @@ _BRAIN_KEYS_FROM_KERNEL = (
     "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_SOURCE_PATH",
     "BRAIN_SOURCE_TYPE",
-    "AMYGDALA_ENABLED",
-    "AMYGDALA_SIGNAL_PATH",
     "BRAIN_WRITER_ENABLED",
     "BRAIN_WRITER_MAX_MARKERS",
     "BRAIN_WRITER_OUTBOX",
@@ -378,7 +376,7 @@ gh_config.persist(os.environ)
 
 
 def reload_brain_env(force: bool = False) -> dict:
-    """Re-read the .env files and re-bind the brain/amygdala module globals.
+    """Re-read the .env files and re-bind the brain module globals.
 
     Hooks are short-lived processes and always see current config. The
     agentihooks MCP server is not — it imports this module once and then
@@ -399,7 +397,7 @@ def reload_brain_env(force: bool = False) -> dict:
     global BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_CHANNEL
     global BRAIN_REFRESH_TOOL_CALLS, BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
     global BRAIN_WRITER_ENABLED
-    global AMYGDALA_ENABLED, AMYGDALA_SIGNAL_PATH, _ENV_FINGERPRINT
+    global _ENV_FINGERPRINT
 
     current = _env_files_fingerprint()
     if not force and current == _ENV_FINGERPRINT:
@@ -408,8 +406,6 @@ def reload_brain_env(force: bool = False) -> dict:
             "brain_url": BRAIN_URL,
             "brain_source_type": BRAIN_SOURCE_TYPE,
             "brain_source_path": BRAIN_SOURCE_PATH,
-            "amygdala_enabled": AMYGDALA_ENABLED,
-            "amygdala_signal_path": AMYGDALA_SIGNAL_PATH,
             "reloaded": False,
         }
     _ENV_FINGERPRINT = current
@@ -429,8 +425,6 @@ def reload_brain_env(force: bool = False) -> dict:
     BRAIN_HTTP_TOKEN = os.getenv("BRAIN_HTTP_TOKEN", "") or os.getenv("KB_ROUTER_TOKEN", "")
     BRAIN_HTTP_TIMEOUT = float(os.getenv("BRAIN_HTTP_TIMEOUT", "3"))
     BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
-    AMYGDALA_ENABLED = _env_bool("AMYGDALA_ENABLED", "false")
-    AMYGDALA_SIGNAL_PATH = os.getenv("AMYGDALA_SIGNAL_PATH", "")
 
     return {
         "brain_enabled": BRAIN_ENABLED,
@@ -438,8 +432,6 @@ def reload_brain_env(force: bool = False) -> dict:
         "brain_source_type": BRAIN_SOURCE_TYPE,
         "brain_source_path": BRAIN_SOURCE_PATH,
         "brain_writer_enabled": BRAIN_WRITER_ENABLED,
-        "amygdala_enabled": AMYGDALA_ENABLED,
-        "amygdala_signal_path": AMYGDALA_SIGNAL_PATH,
         "reloaded": True,
     }
 
@@ -531,9 +523,6 @@ def _parse_channel_list(raw: str) -> tuple[str, ...]:
 
 
 BASE_CHANNELS: tuple[str, ...] = _parse_channel_list(os.getenv("AGENTIHOOKS_BASE_CHANNELS", ""))
-
-AMYGDALA_ENABLED = _env_bool("AMYGDALA_ENABLED", "false")
-AMYGDALA_SIGNAL_PATH = os.getenv("AMYGDALA_SIGNAL_PATH", "")
 
 BRAIN_WRITER_ENABLED = _env_bool("BRAIN_WRITER_ENABLED", "true" if _brain_http_configured() else "false")
 BRAIN_WRITER_OUTBOX = os.getenv("BRAIN_WRITER_OUTBOX", str(Path(AGENTIHOOKS_HOME) / "brain-outbox"))

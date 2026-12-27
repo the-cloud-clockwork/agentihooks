@@ -45,7 +45,6 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 |---|---|---|---|
 | `hooks/context/_strip.py` | Support of `branch_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/account_sessions.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
-| `hooks/context/amygdala_hook.py` | Injects only: the emergency signal | Seen in 1 session, on 7 December. Kept by the front door master's ruling of 24 December: the emergency signal belongs to the brain, which stays with his order | works |
 | `hooks/context/approval_guard.py` | Refuses a pull request approval by an agent | Played on 26 December: refused `gh pr review --approve`, and let a review comment through | works |
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | Played on 26 December: with the switch on it moved a clean checkout from main to dev, and with it off the checkout stayed on main | works |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | Seen on 26 December, 01:22 UTC: a session received the last 50 of 124 lines; 82 such outputs on that hive | works |
