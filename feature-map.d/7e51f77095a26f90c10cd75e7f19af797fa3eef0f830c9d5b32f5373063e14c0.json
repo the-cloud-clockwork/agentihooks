@@ -1,0 +1,18 @@
+{
+  "id": "starters-wait-for-the-record-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A process that starts on the swarm's records while they do not answer or their gate is held waits inside for as long as it takes, at a pause of at most five seconds, and goes on with the open gate: the hub, the hive endpoint, the controller, the controller's credential step and a join told to wait. None of them ends when the grace window of a running outage is over, so none is started again after a growing pause. A refused login, an empty store beside its old volume and missing settings still end the start at once, and a Semgrep rule refuses a start deadline taken from the grace window.",
+  "seam": "scripts.swarm.gate_wait.reached, used by scripts.hub.runner.main, scripts.hive.cli._reached_redis, _issued_controller and the join command, and scripts.swarm.controller._reached",
+  "semgrep_rule": "starters-wait-for-the-record-gate",
+  "tests": [
+    "tests/swarm/test_gate_wait.py::test_a_starter_waits_through_silent_and_held_records_and_goes_on_with_the_open_gate",
+    "tests/swarm/test_gate_wait.py::test_a_starter_outwaits_the_grace_window_at_a_pause_that_stays_short",
+    "tests/swarm/test_gate_wait.py::test_what_waiting_cannot_change_ends_the_start_at_once",
+    "tests/hive/test_serve_redis_grace.py::test_hive_serve_waits_for_as_long_as_the_records_stay_away",
+    "tests/test_swarm_redis_grace.py::test_startup_waits_for_as_long_as_the_store_stays_away",
+    "tests/swarm_ledger/test_controller_credential.py::test_the_hive_controller_command_waits_for_as_long_as_the_store_stays_away",
+    "tests/hub/test_start_waits.py::test_the_hub_waits_at_its_start_for_as_long_as_the_records_stay_away",
+    "tests/hive/test_join_waits.py::test_a_join_told_to_wait_asks_again_while_the_hive_endpoint_is_away"
+  ]
+}
