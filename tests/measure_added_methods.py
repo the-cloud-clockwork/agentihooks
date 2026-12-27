@@ -29,8 +29,16 @@ def _explanations(
         while name not in module.functions and "." in name:
             name = name.rsplit(".", 1)[0]
         found = module.functions.get(name)
-        texts = found.texts if found else tuple(part.text for part in module.statements if not part.imports)
-        return any(dep_names.method_facts(text, tree[path])[2] for text in texts)
+        texts = (
+            found.texts
+            if found
+            else tuple(part.text for part in module.statements if not part.imports)
+            if name == dep_manifest.MODULE
+            else ()
+        )
+        return name.rsplit(".", 1)[-1] in {"__exit__", "__aexit__"} or any(
+            dep_names.method_facts(text, tree[path])[2] for text in texts
+        )
 
     units = manifest["units"]
     common: set[str] = set()
@@ -44,6 +52,11 @@ def _explanations(
         ran = {units[index] for index in manifest["tests"][test]["units"]}
         path, _, name = test.split("|", 1)[0].partition("::")
         ran.add(f"{path}::{name.split('[', 1)[0].replace('::', '.')}")
+        for unit in list(ran):
+            source, _, function = unit.partition("::")
+            while "." in function:
+                function = function.rsplit(".", 1)[0]
+                ran.add(f"{source}::{function}")
         normal = sorted(ran & names.units)
         inspected = sorted(ran & names.inspections)
         looked = sorted(ran & names.lookups)
