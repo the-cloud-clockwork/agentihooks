@@ -13,7 +13,6 @@ from tests.quick import live_swarm
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "quick-low-account-in-seat"
 NEW_TERMINAL = "init-agent"
 
 
@@ -44,7 +43,7 @@ def _sit(monkeypatch: pytest.MonkeyPatch, folder: Path, seat: str) -> None:
     monkeypatch.setenv(member.SEAT_ENV, seat)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 @pytest.mark.parametrize("harness", ["claude", "codex"])
 @pytest.mark.parametrize("seat", ["master", "eng-1"])
 def test_a_quick_seat_on_a_low_account_hands_off_in_its_own_pane_and_name(
@@ -62,14 +61,14 @@ def test_a_quick_seat_on_a_low_account_hands_off_in_its_own_pane_and_name(
     assert NEW_TERMINAL not in text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 def test_a_session_in_no_quick_seat_still_moves_to_a_new_terminal(crew: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p9")
     text = quota_policy.render(_low(), "proof-session", "/repo")
     assert "2. Run: agentihooks init-agent --handoff" in text and "quick handoff" not in text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 def test_a_quick_master_that_holds_a_ledger_seat_keeps_the_ledger_handoff(
     crew: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -79,7 +78,7 @@ def test_a_quick_master_that_holds_a_ledger_seat_keeps_the_ledger_handoff(
     assert "agentihooks swarm demo handoff DOC --reason quota" in text and "quick handoff" not in text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 def test_a_quick_seat_with_no_account_left_still_gets_the_stop(crew: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     stop = quota_policy.Decision("stop", "week", "alpha", 98.5, None, None, ())
     plain = quota_policy.render(stop, "proof-session", "/repo")
@@ -88,7 +87,7 @@ def test_a_quick_seat_with_no_account_left_still_gets_the_stop(crew: Path, monke
     assert plain.startswith("QUOTA STOP")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 @pytest.mark.parametrize(
     ("seat", "ending"),
     [
@@ -108,11 +107,11 @@ def test_the_early_warning_promises_a_quick_codex_seat_no_resumed_conversation(
     assert text is not None and text.endswith(f"at 98% used the quota policy {ending}")
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("quick-low-account-in-seat")
 def test_the_fresh_check_fails_once_a_quick_seat_is_sent_away_or_another_session_is_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    check = fresh_proof.CHECKS[FEATURE]
+    check = fresh_proof.CHECKS["quick-low-account-in-seat"]
     assert check is quick_low_account.told and check()
     with monkeypatch.context() as patched:
         patched.setattr(member, "find", lambda environ: None)
