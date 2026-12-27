@@ -12,7 +12,7 @@ from typing import Any
 from .api.errors import APIError
 
 SETTING = "LEDGER_HEAP_TRACE"
-MAX_FRAMES = 10
+FRAMES = {str(frames): frames for frames in range(1, 11)}
 PLACES = 25
 ROOT = f"{Path(__file__).resolve().parents[2]}/"
 STATM = Path("/proc/self/statm")
@@ -21,12 +21,10 @@ READING = threading.Lock()
 
 def start(environ: Mapping[str, str] = os.environ) -> None:
     """Trace allocations from here on when the setting names 1 to 10 frames; any other value leaves tracing off."""
-    asked = environ.get(SETTING, "")
-    if asked not in map(str, range(1, MAX_FRAMES + 1)):
-        return
-    import tracemalloc
+    if frames := FRAMES.get(environ.get(SETTING, "")):
+        import tracemalloc
 
-    tracemalloc.start(int(asked))
+        tracemalloc.start(frames)
 
 
 def resident_bytes() -> int | None:

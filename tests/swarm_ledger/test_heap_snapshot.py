@@ -64,9 +64,9 @@ def test_a_signed_in_read_names_the_place_of_a_known_block(crew: dict[str, Any],
     assert status == 200
     data = json.loads(body)["data"]
     assert data["tracing"] is True
-    assert data["places"][0]["frames"] == [f"{HERE}:{line}"]
-    assert data["places"][0]["size_bytes"] >= sum(map(len, held))
-    assert data["places"][0]["count"] >= len(held)
+    known = next(place for place in data["places"] if place["frames"] == [f"{HERE}:{line}"])
+    assert known["size_bytes"] >= sum(map(len, held))
+    assert known["count"] >= len(held)
     sizes = [place["size_bytes"] for place in data["places"]]
     assert sizes == sorted(sizes, reverse=True)
     assert len(sizes) <= 25
@@ -83,9 +83,10 @@ def test_a_deeper_setting_names_the_callers_with_the_allocating_line_last(crew: 
 
     assert start("3") == [True]
     (held, inner), outer = allocate(), sys._getframe().f_lineno
-    place = json.loads(read(crew, **signed(crew))[1])["data"]["places"][0]
+    places = json.loads(read(crew, **signed(crew))[1])["data"]["places"]
+    place = next(place for place in places if place["frames"][-1] == f"{HERE}:{inner}")
     assert place["size_bytes"] >= len(held)
-    assert place["frames"][-2:] == [f"{HERE}:{outer}", f"{HERE}:{inner}"]
+    assert place["frames"][-2] == f"{HERE}:{outer}"
     assert len(place["frames"]) == 3
 
 

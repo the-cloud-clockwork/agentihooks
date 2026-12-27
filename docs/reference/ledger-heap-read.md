@@ -81,9 +81,10 @@ curl -sS https://swarm.example.com/api/v1/ledgers/my-ledger/heap \
 
 ## What it costs
 
-Measured with two million small blocks in one Python process: resident memory
-was 152 MB untraced and 336 MB traced, and it peaked near 690 MB while a read
-ran. Allocating took about ten times as long. A read copies the record of every
-live block, so on a server already near its memory limit the read itself can
-reach the limit. Raise the limit of the ledger pod while tracing is on, and take
-the read while memory climbs, not at its peak.
+Measured once on 27 December 2026 with Python 3.12, holding 500,000 small
+dictionaries (two million blocks) in a process of its own: resident memory was
+152 MB untraced and 336 MB traced, and it peaked near 690 MB while a read ran.
+Allocating took about ten times as long. A read copies the record of every live
+block, so on a server already near its memory limit the read itself can reach
+the limit. Raise the limit of the ledger pod while tracing is on, and take the
+read while memory climbs, not at its peak.
