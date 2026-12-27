@@ -135,3 +135,74 @@ def test_tag_enabling_config_blocked_under_bypass(command: str, monkeypatch: pyt
     monkeypatch.setattr("hooks.context.controls_toggle.is_controls_disabled", lambda session_id=None: True)
     with pytest.raises(BlockAction, match="Pushing tags is blocked"):
         check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize(
+    "value", ["1", "-1", "+1", "010", "0x1", "0X1F", "-0x1", "1k", "1K", "2m", "1g", "0x1k", "' 1'"]
+)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git config push.followTags {}",
+        "git config remote.origin.mirror {}",
+        "git -c push.followTags={} push origin HEAD",
+        "git -c remote.origin.mirror={} push origin HEAD",
+    ],
+)
+def test_nonzero_number_values_blocked(command: str, value: str) -> None:
+    with pytest.raises(BlockAction, match="Pushing tags is blocked"):
+        check_branch_guard({"tool_input": {"command": command.format(value)}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize("value", ["0", "-0", "00", "0x0", "0k", "0x0m"])
+@pytest.mark.parametrize(
+    "command", ["git config push.followTags {}", "git -c remote.origin.mirror={} push origin HEAD"]
+)
+def test_zero_number_values_allowed(command: str, value: str) -> None:
+    check_branch_guard({"tool_input": {"command": command.format(value)}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "printf '%s\\n' git config push.followTags true",
+        "echo git config push.followTags true",
+        "echo git -c push.followTags=true push origin HEAD",
+        "/bin/echo git config remote.origin.mirror true",
+        "grep -r git config push.followTags true",
+        "rg git config push.followTags true",
+        "sudo -u root echo git config push.followTags true",
+        "LANG=C timeout 5 echo git config push.followTags true",
+        "bash -c 'echo git config push.followTags true'",
+    ],
+)
+def test_literal_git_arguments_allowed(command: str) -> None:
+    check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "/usr/bin/git config push.followTags true",
+        "sudo -u root git config push.followTags true",
+        "env LANG=C git config push.followTags true",
+        "LANG=C git config push.followTags true",
+        "timeout 5 git config push.followTags true",
+        "xargs git config push.followTags true",
+        "eval git config push.followTags true",
+        "find . -maxdepth 0 -exec git config push.followTags true ';'",
+        "git submodule foreach git config push.followTags true",
+        "agentihooks run-in-terminal -- git config push.followTags true",
+        "echo ready && git config push.followTags true",
+        "echo $(git config push.followTags true)",
+        "echo git config push.followTags true | sh",
+        "echo git config push.followTags true | sudo bash -s",
+    ],
+)
+def test_executed_git_commands_stay_blocked(command: str) -> None:
+    with pytest.raises(BlockAction, match="Pushing tags is blocked"):
+        check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
