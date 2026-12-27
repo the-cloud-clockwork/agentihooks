@@ -328,7 +328,7 @@ def test_a_backend_master_prevents_three_front_door_refusals_from_announcing_an_
     for at in (1, 2, 3):
         tick_master.run("sw", store, ledger, runtime, at, lambda: [], {})
         master_start.failed(store, "sw", BROKEN, at)
-        assert master_alarm.error(store, "sw") == BROKEN
+        assert master_alarm.error(store, "sw", 0) == BROKEN
         master_alarm.run("sw", store, runtime, "")
     tick_master.run("sw", store, ledger, runtime, 4, lambda: [], {})
     assert notices(store, ENGINEER) == []
