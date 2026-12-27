@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,13 +16,11 @@ SLUG = "probe"
 CONTENT = {"title": "Probe", "phases": [{"title": "Proof", "description": "d"}, {"title": "Quiet", "description": "d"}]}
 
 
-class Refusing:
-    """A gate that changes the ledger and then refuses the write, as a late revision conflict does."""
-
-    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply_op: Any) -> bool:
-        apply_op(doc, op, ctx)
-        doc["phases"][0]["title"] = "refused"
-        raise ValueError("revision conflict")
+def refusing(doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply_op: Any) -> bool:
+    """Change the ledger and then refuse the write, as a late revision conflict does."""
+    apply_op(doc, op, ctx)
+    doc["phases"][0]["title"] = "refused"
+    raise ValueError("revision conflict")
 
 
 def said(name: str) -> list[dict[str, str]]:
@@ -39,7 +38,7 @@ def given_back() -> bool:
         repository.apply_ops(SLUG, ops=said("first"))
         quiet = repository.current(SLUG).writer["phases"][1]
         try:
-            repository.apply_ops(SLUG, ops=said("refused"), gate=Refusing())
+            repository.apply_ops(SLUG, ops=said("refused"), gate=SimpleNamespace(apply=refusing))
         except ValueError:
             entry = repository.current(SLUG)
             kept = entry.writer == entry.state and entry.writer["phases"][1] is quiet
