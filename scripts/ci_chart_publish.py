@@ -1,4 +1,4 @@
-"""Publish the CI platform charts, every deploy/helm/agentihooks-ci-* folder, under one version.
+"""Publish the CI platform charts, every folder of deploy/helm that starts with PREFIX, under one version.
 
 A push to dev that changes them publishes 0.1.0-dev.TIME from the newest dev commit that holds the push and has a green
 short set. The push's own short set is no measure, since the next push often cuts it off, and a repair may come later.
@@ -16,7 +16,7 @@ from pathlib import Path
 from scripts.ci_gate_dispatch import contains, graded, short_runs
 
 SOURCE = "deploy/helm"
-CHARTS = "agentihooks-ci-*"
+PREFIX = "agentihooks-ci-"
 REGISTRY = "oci://ghcr.io/the-cloud-clockwork/charts"
 CLOCK = "%Y%m%d%H%M%S"
 PAUSE = timedelta(minutes=2)
@@ -64,7 +64,7 @@ def publish(commit: str, version: str, app_version: str) -> list[str]:
         root = Path(folder)
         _run("git", "archive", "--output", str(root / "charts.tar"), commit, SOURCE)
         _run("tar", "-xf", str(root / "charts.tar"), "-C", folder)
-        charts = sorted((root / SOURCE).glob(CHARTS))
+        charts = sorted((root / SOURCE).glob(f"{PREFIX}*"))
         archives = [package(chart, commit, version, app_version, root / chart.name) for chart in charts]
         for archive in archives:
             _run("helm", "push", str(archive), REGISTRY)

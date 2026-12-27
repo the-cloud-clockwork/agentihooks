@@ -136,7 +136,7 @@ def test_the_workflow_starts_on_a_chart_change_on_dev_and_on_a_release_only() ->
     triggers = workflow[True]
     assert set(triggers) == {"push", "release"}
     assert triggers["push"]["branches"] == ["dev"]
-    assert f"{charts.SOURCE}/{charts.CHARTS}/**" in triggers["push"]["paths"]
+    assert f"{charts.SOURCE}/{charts.PREFIX}*/**" in triggers["push"]["paths"]
     assert triggers["release"] == {"types": ["published"]}
     [job] = workflow["jobs"].values()
     assert job["permissions"]["packages"] == "write"
@@ -148,7 +148,7 @@ def test_the_workflow_starts_on_a_chart_change_on_dev_and_on_a_release_only() ->
 
 @pytest.mark.feature("ci-charts-published-from-green-dev-and-releases")
 def test_every_ci_chart_ships_a_readme_and_an_example_to_render() -> None:
-    folders = sorted((ROOT / charts.SOURCE).glob(charts.CHARTS))
+    folders = sorted((ROOT / charts.SOURCE).glob(f"{charts.PREFIX}*"))
     assert folders
     for folder in folders:
         assert (folder / "README.md").is_file()
