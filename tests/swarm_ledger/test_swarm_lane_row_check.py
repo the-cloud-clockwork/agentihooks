@@ -1,6 +1,9 @@
 """The fresh session check of the lane pick answers no on a page whose task row loses the pick or its behaviour."""
 
+import os
+import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -52,3 +55,18 @@ def test_a_machine_that_cannot_run_the_page_says_so(monkeypatch: pytest.MonkeyPa
     monkeypatch.setenv("PATH", "")
     with pytest.raises(lab_start_check.CannotTell, match="no node"):
         swarm_lane_row_pick.picked()
+
+
+@pytest.mark.feature("swarm-lane-row-pick")
+def test_a_node_behind_a_shim_gets_the_path_and_home_it_starts_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    node = shutil.which("node")
+    assert node is not None
+    path = f"{tmp_path}{os.pathsep}{os.environ['PATH']}"
+    shim = tmp_path / "node"
+    shim.write_text(f'#!/bin/sh\n[ "$HOME" = "{tmp_path}" ] && [ "$PATH" = "{path}" ] || exit 3\nexec "{node}" "$@"\n')
+    shim.chmod(0o755)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PATH", path)
+    assert swarm_lane_row_pick.picked() is True

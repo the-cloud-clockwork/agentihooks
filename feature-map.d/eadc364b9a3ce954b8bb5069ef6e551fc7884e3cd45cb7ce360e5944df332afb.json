@@ -14,6 +14,7 @@
     "tests/swarm_ledger/test_swarm_lane_pick.py::test_a_lane_set_is_pending_until_the_server_answers_and_no_lane_is_made_up",
     "tests/swarm_ledger/test_swarm_lane_row_check.py::test_the_registered_check_passes_on_the_installed_page",
     "tests/swarm_ledger/test_swarm_lane_row_check.py::test_the_check_fails_once_the_pick_breaks",
-    "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_machine_that_cannot_run_the_page_says_so"
+    "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_machine_that_cannot_run_the_page_says_so",
+    "tests/swarm_ledger/test_swarm_lane_row_check.py::test_a_node_behind_a_shim_gets_the_path_and_home_it_starts_with"
   ]
 }
