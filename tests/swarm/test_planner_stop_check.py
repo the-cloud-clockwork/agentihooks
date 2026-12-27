@@ -1,4 +1,5 @@
-"""The live check that the installed test planner follows no name for the last few tests left."""
+"""The live check of the test planner's stop answers no once names are followed below one percent of the recorded tests
+or no longer followed at one percent."""
 
 from collections.abc import Callable
 from typing import Any

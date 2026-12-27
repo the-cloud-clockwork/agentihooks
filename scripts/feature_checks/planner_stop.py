@@ -1,5 +1,5 @@
 """Live check that the installed test planner runs the last tests under one percent without following a changed name,
-and still follows names while one percent is left."""
+and still follows names while at least one percent is left."""
 
 from typing import Any
 
@@ -10,8 +10,6 @@ OPENED = "notes/shared.json"
 
 
 def _planned(left: int) -> tuple[list[str], int]:
-    """The tests left out when a changed file reruns all recorded tests but the given number, and how often the plan
-    asked for the readers of changed names, which name the first test."""
     names = [f"tests/test_made.py::test_{number}" for number in range(RECORDED)]
     tests = {
         name: {"units": [], "files": [] if number < left else [OPENED], "escapes": False}
