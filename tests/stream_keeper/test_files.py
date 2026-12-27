@@ -65,11 +65,11 @@ def test_a_copy_that_was_cut_off_or_whose_files_changed_while_they_were_read_is_
 
 
 def test_the_listing_of_a_stream_names_every_file_but_the_state_file_with_its_size(tmp_path: Path) -> None:
-    (tmp_path / "msgs").mkdir()
-    (tmp_path / "msgs" / "1.blk").write_bytes(b"12345")
-    (tmp_path / "msgs" / files.STATE_FILE).write_bytes(b"state")
+    (tmp_path / "stream" / "msgs").mkdir(parents=True)
+    (tmp_path / "stream" / "msgs" / "1.blk").write_bytes(b"12345")
+    (tmp_path / "stream" / "msgs" / files.STATE_FILE).write_bytes(b"state")
 
-    assert [(name, size) for name, size, _ in files.listing(tmp_path)] == [("msgs/1.blk", 5)]
+    assert [(name, size) for name, size, _ in files.listing(tmp_path / "stream")] == [("msgs/1.blk", 5)]
 
 
 @pytest.mark.parametrize(
