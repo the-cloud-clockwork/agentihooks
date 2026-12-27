@@ -3980,9 +3980,10 @@ ninety percent while room was above zero. The `reason` column and the tick's
 `room`, `room_known` and `room_reason` carry the room and reason of the status
 line `host room N: reason`, as the tick last granted it; an unknown room is
 `room` -1 with `room_known` 0. A deployed controller (`AGENTIHOOKS_DEPLOYMENT`
-other than `local`) never samples its own node: memory, load, swap and
-`live_agents` read 0 there, so leave out rows with `available_mb` 0 when you
-chart a machine and read `room` instead.
+other than `local`) never samples its own node: memory, load, swap, `agent_mb`
+and `live_agents` read 0 there, as they do when a local node cannot be read.
+Leave out rows with `available_mb` 0 when you chart a machine and read `room`
+instead.
 
 The tick row is written every pass. The ledger and swarm collectors, host
 samples included, run at most once per `AGENTIHOOKS_METRICS_EVERY_MINUTES`

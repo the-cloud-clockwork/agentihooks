@@ -505,7 +505,6 @@ def metrics_spool(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def _metrics_host_row(store: RedisStore) -> dict[str, Any]:
-    """The one host row a whole metrics pass writes to the outbox."""
     sink = {"AGENTIHOOKS_METRICS_URL": "http://ch:8123", "AGENTIHOOKS_METRICS_USER": "writer"}
     swarm = metrics_swarm.TickInput(store, {"tasks": []}, [], lambda url: None, None)
     assert metrics.record_pass("sw", 1_800_000_000_000, 0, {**os.environ, **sink}, swarm) == []
@@ -521,8 +520,6 @@ def _metrics_store() -> RedisStore:
 
 
 def _decide(store: RedisStore, monkeypatch: pytest.MonkeyPatch, host: Callable[[], object]) -> dict[str, Any]:
-    """Store the capacity decision of a tick whose runtime reads host, and return the decision's host."""
-
     def no_accounts(environ: object, now: float, refresh: bool = True) -> list[capacity.Account]:
         return []
 
@@ -569,6 +566,19 @@ def test_the_deployed_metrics_host_row_names_the_off_reason_before_any_decision(
 
 
 @pytest.mark.feature("metrics-host-row-deployed-room")
+@pytest.mark.parametrize("sample", [host_budget.HostSample(load1=4.0, cpus=8, available_mb=7_000, agents=0), None])
+def test_the_local_metrics_host_row_sizes_its_own_reading_before_any_decision(
+    metrics_spool: None, monkeypatch: pytest.MonkeyPatch, sample: host_budget.HostSample | None
+) -> None:
+    monkeypatch.setattr(host_budget, "read_host", lambda: sample)
+    store = _metrics_store()
+    expected = host_budget.spawn_room(store.config("sw"), sample, None)
+    row = _metrics_host_row(store)
+    assert row["room_reason"] == expected.reason
+    assert (row["room"], row["room_known"]) == ((-1, 0) if expected.room is None else (expected.room, 1))
+
+
+@pytest.mark.feature("metrics-host-row-deployed-room")
 def test_the_local_metrics_host_row_samples_its_node_and_carries_the_granted_room(
     metrics_spool: None, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -587,5 +597,4 @@ def test_an_unreadable_local_node_still_writes_the_metrics_host_row(
 ) -> None:
     monkeypatch.setattr(host_budget, "read_host", lambda: None)
     row = _metrics_host_row(_metrics_store())
-    assert (row["available_mb"], row["load_per_cpu"]) == (0, 0.0)
-    assert (row["room"], row["room_known"], row["room_reason"]) == (-1, 0, "")
+    assert (row["available_mb"], row["load_per_cpu"], row["room_known"]) == (0, 0.0, 0)
