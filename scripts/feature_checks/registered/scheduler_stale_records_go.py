@@ -1,4 +1,5 @@
-from typing import Any
+from collections.abc import Callable
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts.events.config import BusConfig
@@ -6,11 +7,13 @@ from scripts.events.memory import MemoryBus
 from scripts.scheduler.core import Scheduler
 
 
-def check() -> bool:
+def preserved() -> bool:
     scheduler = Scheduler(MemoryBus(BusConfig(backend="memory"), lambda: 0).state("probe"), namespace="probe")
     cancelled = scheduler.timer(owner="operator", payload="cancelled", delay=1, now=0)
     cancelled.start(now=0)
-    document = scheduler.document
+    document = cast(Callable[[], dict[str, Any]], scheduler.document)
+    records = cast(Callable[[], list[dict[str, Any]]], scheduler.records)
+    update = cast(Callable[[str, Callable[[dict[str, Any]], None]], None], scheduler.update)
     raced = False
 
     def cancel_after_snapshot() -> dict[str, Any]:
@@ -26,13 +29,16 @@ def check() -> bool:
     if not raced or cancelled.state != "cancelled":
         return False
     stale = scheduler.timer(owner="operator", payload="stale history", at=100, now=0)
-    scheduler.update(stale.id, lambda row: row.update(state="stale"))
+    update(stale.id, lambda row: row.update(state="stale"))
     live = scheduler.timer(owner="operator", payload="still due", at=4000, now=0)
     live.start(now=0)
     scheduler.run_due(now=3699)
-    before = {row["id"]: row for row in scheduler.records()}
+    before = {row["id"]: row for row in records()}
     if stale.id not in before or live.id not in before:
         return False
     scheduler.run_due(now=3700)
-    after = {row["id"]: row for row in scheduler.records()}
+    after = {row["id"]: row for row in records()}
     return stale.id not in after and live.id in after and after[live.id]["state"] == "active"
+
+
+check = preserved
