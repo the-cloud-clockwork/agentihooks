@@ -13,9 +13,10 @@ from typing import Any
 from scripts.ci_lab import queue_steps
 from scripts.ci_lab import requirements as resources
 from scripts.ci_lab.joined_writes import Joined
+from scripts.ci_lab.lease_order import Turns
 from scripts.ci_lab.outcomes import LOST
 from scripts.ci_lab.pass_times import part, step
-from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, RANKS, Change
+from scripts.ci_lab.queue_steps import BAND, FRONT, GATE, LAG, LEAD, PULL_REQUEST, RANKS, Change
 from scripts.ci_lab.turn_times import Holds
 from scripts.ci_lab.units import Unit
 
@@ -96,9 +97,6 @@ class Places:
     gone: frozenset[str]
 
 
-PULL_REQUEST = 1
-
-
 def _lag(unit: Unit, rank: int, gate: bool) -> int:
     """How far behind its enqueue number a unit leases inside its class, below zero for ahead: only the pull request
     class moves units, the ones of a release gate ahead of all, a type check LEAD places ahead, so it passes no unit
@@ -172,6 +170,7 @@ class Queue:
         self._claiming: set[str] = set()
         self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
         self._checked = ""
+        self.turns = Turns()
         self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.joined)
         self._drop = Change(client, queue_steps.drop, self.turn, self.joined)
         self._retire = Change(client, queue_steps.retire, self.turn, self.joined)
@@ -199,7 +198,7 @@ class Queue:
         """Add each unit of the head as a pending job, with the base and grader revision its grade reads, unless that
         job is already known. The pending order is the rank first, the most urgent class lowest, then the order of
         enqueue; a job with no rank sorts after every ranked one, as every job enqueued before ranks existed does. A
-        known job still pending under a less urgent rank moves to this one and keeps its place by enqueue order. A
+        known job still pending in a class that leases later moves to this one and keeps its place by enqueue order. A
         known job that ended without a verdict, lost, crashed, unable to run or missing its manifest, is replaced in the same step by a
         fresh pending job that has used none of its attempts and holds no expiry, so a grade that needs the unit runs
         it again. A queue class job that Queue.demote marked sorts after every unmarked one of its class. In the pull
@@ -331,20 +330,20 @@ class Queue:
         return list(self.client.zrange(_key("pending"), 0, -1))
 
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
-        """Yield the pending jobs in lease order, each with the call that reads its record. The order is taken once and
-        the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job claimed since
-        is left out."""
+        """Yield the pending jobs in lease order (Turns), each with the call that reads its record. The order is taken
+        once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
+        claimed since is left out."""
         began = time.monotonic()
         order, read = self._order()
-        for page in batched(order, PAGE):
+        for page in batched(self.turns.ordered(order), PAGE):
             self._keep(page, read)
             for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
                     yield job, partial(_same, read[job][1] if job in read else None)
 
     def pending_slots(self) -> dict[str, int]:
-        """The slots of each pending job whose record still exists, in lease order. They come from the kept jobs, and
-        only a job with a new score is read."""
+        """The slots of each pending job whose record still exists, in the order of their scores. They come from the
+        kept jobs, and only a job with a new score is read."""
         order, read = self._order()
         self._keep(order, read)
         return {job: read[job][1].requirement.slots for job, _ in order if job in read}
@@ -469,8 +468,11 @@ class Queue:
             max(resources.MEMORY.values()),
         ]
         self._claiming.add(job.id)
+        kept = self._read[1].get(job.id)
         try:
             won = bool(self._claim(keys=keys, args=args, ahead=self._held()))
+            if won and kept:
+                self.turns.took(kept[0])
             if won:
                 now = time.monotonic()
                 self._taken = {name: at for name, at in self._taken.items() if at > now - TAKEN_S} | {job.id: now}

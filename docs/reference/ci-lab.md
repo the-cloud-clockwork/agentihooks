@@ -2837,9 +2837,14 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    solo units of a grade, the type gate unit a worker runs one of at a time, are admitted and
    enqueued ahead of its other units, each group in plan order, so the first lease a worker takes of
    the grade holds one; the grade itself keeps its units in plan order. Each
-   unit is enqueued under the class of its grade, and workers lease the most urgent class first, in
-   the order of `delivery.CLASSES` (hotfix, pull request, queue, promotion, backfill), and first in
-   first out inside a class, except that the queue class jobs of a merge group head the dev branch
+   unit is enqueued under the class of its grade. Workers lease hotfix units first, then those of the
+   queue class and of the promotion class, which a dev push grades in, then pull request units, a
+   pushed work branch's included, and backfill last. While queue or promotion units wait, every
+   fourth of these places (`lease_order.SHARE`) goes to a pull request unit, and once none waits they
+   take every place. `lease_order.Turns` puts the scores of one read into this order and counts the
+   granted places in the scheduler's memory, so a lease asks the store nothing more, and a pull
+   request unit that no free memory holds leaves its place to the next unit and keeps its turn. A
+   class leases first in first out, except that the queue class jobs of a merge group head the dev branch
    already reaches lease after every other queue class job, first in first out among themselves:
    `Queue.demote` marks them with `queue.LAG`, half a class band, and moves the pending ones that
    far back, which keeps them ahead of promotion work while the sequence number stays below
@@ -2848,14 +2853,14 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    its sequence number, so it leases before the Semgrep and other units earlier branches still wait
    for, and passes no unit enqueued longer ago than that. Every unit of a release gate head and
    of the promotion pull request into `main`, which grades in this class too, is placed
-   `queue.GATE`, three eighths of a class band, ahead, so it leases before every branch unit, a
-   reaped one included, also when a branch already waits for the same unit. Units with the same lead keep their
+   `queue.GATE`, three eighths of a class band, ahead, so it leases right after the hotfix units and
+   takes no share of the branches, also when a branch or a dev push already waits for the same unit. Units with the same lead keep their
    order. The mutation units of a hotfix or pull request grade enter the backfill class, so they
    lease behind every check of a branch, a merge group and a dev push, and a dev push grade that
    asks for one takes it into its own class. The first pass of a scheduler moves those that still
    wait in the hotfix or pull request class there (`Queue.defer`), a leased one for its next try.
    One that a live merge group or dev push grade needs too goes into the class of that grade.
-   A unit that a more urgent grade enqueues
+   A unit that a grade of a class leasing sooner enqueues
    again while it is still pending moves to that class and keeps its place there by its sequence
    number, dropping any demote mark unless it is a mutation job entering the pull request class;
    that job takes the mutation lag atomically. A leased job is left alone,
@@ -3096,9 +3101,8 @@ if the lane still names that run. Journal replay runs before admission after int
 restart, so obsolete held work cannot return. Its open check runs end as `cancelled`. Retirement posts no verdict, passing tree or
 graded count, and preserves useful cached results.
 
-Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. Promotion
-units lease after every unit of a pull request grade, mutation units included, so on a busy lab the mutation units of
-one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
+Right after intake `merged_retirement.overtake` ends the mutation units a newer push to `dev` waits behind. On a busy
+lab the mutation units of one `dev` grade could hold the lane for hours. When a promotion head waits on the `dev` lane and the lane names a live
 grade of another head with no grade ref, the pending `stats` and `mutant` jobs of that grade are dropped and their
 units end `dropped`, so their checks conclude neutral. Its static and test units stay until that grade is 30 minutes
 old (`merged_retirement.LANE_HELD_MS`), then they end `dropped` too, and the kept flake rows of a dropped test unit go

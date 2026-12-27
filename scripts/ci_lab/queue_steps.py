@@ -24,6 +24,7 @@ __all__ = [
     "GATE",
     "LAG",
     "LEAD",
+    "PULL_REQUEST",
     "QUEUE",
     "RANKS",
     "Change",
@@ -39,6 +40,7 @@ __all__ = [
     "reap",
     "retire",
     "retry",
+    "score",
     "tally",
 ]
 
@@ -48,7 +50,9 @@ LAG = BAND // 2
 FRONT = BAND // 4
 GATE = 3 * BAND // 8
 LEAD = 2**13
+PULL_REQUEST = CLASSES.index("pull_request")
 QUEUE = CLASSES.index("queue")
+PROMOTION = CLASSES.index("promotion")
 BACKFILL = CLASSES.index("backfill")
 
 
@@ -76,8 +80,15 @@ class Change:
         return self.joined.store(self.turn, self.client, getattr(self.body, "__name__", "write"), body, together)
 
 
-def _score(counter: int, rank: int) -> int:
+def score(counter: int, rank: int) -> int:
     return counter - (RANKS - rank) * BAND
+
+
+def _place(rank: int, lag: int) -> tuple[int, bool]:
+    """Where the jobs of a class lease, the first lowest: a pull request class job behind every dev push job, unless a
+    release gate waits for it."""
+    behind = rank == PULL_REQUEST and lag > -GATE
+    return (PROMOTION if behind else rank), behind
 
 
 def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
@@ -87,7 +98,7 @@ def _moved(redis: "Commands", source: str, target: str, job: str) -> None:
 
 def _again(redis: "Commands", key: str, pending: str, seq: str, job: str, ahead: int = 0) -> None:
     rank, lag = redis.hmget(key, ["rank", "lag"])
-    placed = _score(redis.incr(seq), RANKS if rank is None else int(rank))
+    placed = score(redis.incr(seq), RANKS if rank is None else int(rank))
     redis.zadd(pending, {job: placed + int(lag or 0) - ahead})
 
 
@@ -105,10 +116,11 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         if ended not in UNSTORED or (ended == UNSERVED and held.get("retired") == "1"):
             placed, before = redis.zscore(pending, job), int(held.get("rank", RANKS))
             had = int(held.get("lag", 0))
-            if placed is not None and (rank < before or (rank == before and lag < min(had, 0))):
+            sooner = _place(rank, lag) < _place(before, had) or (rank == before and lag < min(had, 0))
+            if placed is not None and sooner:
                 redis.hset(key, "rank", rank)
                 counter = int(placed) - had
-                redis.zadd(pending, {job: _score(counter, rank) - _score(0, before) + lag})
+                redis.zadd(pending, {job: score(counter, rank) - score(0, before) + lag})
                 if lag:
                     redis.hset(key, "lag", lag)
                 else:
@@ -117,7 +129,7 @@ def enqueue(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
         redis.delete(key)
         redis.srem(done, job)
     redis.hset(key, mapping={"head": head, **dict(zip(fields[::2], fields[1::2]))})
-    redis.zadd(pending, {job: _score(redis.incr(seq), rank) + lag})
+    redis.zadd(pending, {job: score(redis.incr(seq), rank) + lag})
     redis.sadd(waiting, job)
     return 1
 
@@ -260,8 +272,8 @@ def defer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     redis.hset(key, "rank", later)
     redis.hdel(key, "lag")
     if (placed := redis.zscore(pending, job)) is not None:
-        counter = int(placed) - int(lag or 0) - _score(0, int(rank))
-        redis.zadd(pending, {job: _score(counter, later)})
+        counter = int(placed) - int(lag or 0) - score(0, int(rank))
+        redis.zadd(pending, {job: score(counter, later)})
     return 1
 
 
