@@ -1,0 +1,15 @@
+{
+  "id": "ci-box-drops-its-ci-state-after-an-unclean-stop",
+  "origin": "inventory",
+  "behaviour": "At the first boot after an unclean stop a CI machine sets its throwaway CI folders aside before the k3s agent starts and deletes them later, while a clean stop keeps the images and kept folders and mount points are never touched.",
+  "seam": "files/ci-box-boot.sh of the agentihooks-ci-box-settings chart run against a made up root folder",
+  "tests": [
+    "tests/ci_box_settings/test_boot_script.py::test_a_power_cut_sets_the_ci_state_aside_and_keeps_the_rest",
+    "tests/ci_box_settings/test_boot_script.py::test_the_sweep_removes_only_what_was_set_aside",
+    "tests/ci_box_settings/test_boot_script.py::test_a_clean_shutdown_keeps_the_images_for_one_boot",
+    "tests/ci_box_settings/test_boot_script.py::test_a_stop_by_hand_is_no_clean_shutdown",
+    "tests/ci_box_settings/test_boot_script.py::test_the_first_install_on_a_live_box_moves_nothing",
+    "tests/ci_box_settings/test_boot_script.py::test_an_empty_list_of_folders_is_an_error_not_a_clean_start",
+    "tests/ci_box_settings/test_boot_script.py::test_a_folder_with_a_mount_point_is_left_alone"
+  ]
+}

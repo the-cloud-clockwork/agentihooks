@@ -1,0 +1,8 @@
+[Unit]
+Description=Remove CI state set aside at boot
+
+[Service]
+Type=oneshot
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/local/sbin/ci-box-boot sweep
