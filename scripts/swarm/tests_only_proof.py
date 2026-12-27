@@ -137,7 +137,8 @@ def _executed(repo: str, run: dict[str, Any], tests: set[str], read: Callable[[s
         if not selected:
             continue
         for job in jobs:
-            if job["conclusion"] != "success" or not job["name"].endswith(f"tests leg {leg}"):
+            matching = job["name"].endswith(f"tests leg {leg}") or leg == 1 and job["name"].startswith("tests-one /")
+            if job["conclusion"] != "success" or not matching:
                 continue
             outcomes = OUTCOME.findall(ANSI.sub("", _log(repo, job["id"])))
             passed = {path for outcome, path in outcomes if outcome == "PASSED"}
@@ -159,23 +160,24 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
         tests = _changed(task, repo, sha, read)
         if tests is None:
             return None
-        runs = read(
-            f"repos/{repo}/actions/workflows/dev-push.yml/runs?branch=dev&event=push&status=success&per_page=20"
-        )
-        for run in runs["workflow_runs"]:
-            if (run["head_branch"], run["event"], run["status"], run["conclusion"]) != (
-                "dev",
-                "push",
-                "completed",
-                "success",
-            ):
-                continue
-            head = run["head_sha"]
-            if head != sha and read(f"repos/{repo}/compare/{sha}...{head}")["status"] not in ("ahead", "identical"):
-                continue
-            affected = _affected(repo, tests, run)
-            if affected is not None and (not affected or _executed(repo, run, affected, read)):
-                return ""
+        for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
+            runs = read(
+                f"repos/{repo}/actions/workflows/{workflow}/runs?branch=dev&event={event}&status=success&per_page=20"
+            )
+            for run in runs["workflow_runs"]:
+                if (run["head_branch"], run["event"], run["status"], run["conclusion"]) != (
+                    "dev",
+                    event,
+                    "completed",
+                    "success",
+                ):
+                    continue
+                head = run["head_sha"]
+                if head != sha and read(f"repos/{repo}/compare/{sha}...{head}")["status"] not in ("ahead", "identical"):
+                    continue
+                affected = _affected(repo, tests, run)
+                if affected is not None and (not affected or _executed(repo, run, affected, read)):
+                    return ""
     except (SwarmError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
         return None
     return f"tasks/{task['id']} needs a green dev run that executed its changed tests before it closes"

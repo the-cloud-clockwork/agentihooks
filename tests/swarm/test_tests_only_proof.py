@@ -20,6 +20,7 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         "files": [{"filename": "tests/swarm/test_example.py"}],
         "earlier": [],
         "history_pages": {},
+        "job_name": "short / tests leg 1",
         "manifest": None,
         "run": {
             "id": 7,
@@ -93,7 +94,7 @@ def _read(state: dict[str, Any], path: str) -> Any:
     if "/actions/workflows/" in path:
         return {"workflow_runs": [state["run"]]}
     if "/jobs?" in path:
-        return {"jobs": [{"id": 8, "name": "short / tests leg 1", "conclusion": "success"}], "total_count": 1}
+        return {"jobs": [{"id": 8, "name": state["job_name"], "conclusion": "success"}], "total_count": 1}
     if "/artifacts?" in path:
         return {
             "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-2", "expired": state["expired"]}],
@@ -271,3 +272,22 @@ def test_registered_passed_receipt_keeps_its_existing_closure(
     }
     assert fresh_proof.require(None, "sw", task) == ""
     assert proof["reads"] == []
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("job_name", ["tests leg 1", "tests-one / execute"])
+def test_focused_proofs_on_dev_can_prove_the_changed_tests(proof: dict[str, Any], job_name: str) -> None:
+    proof["run"]["event"] = "workflow_dispatch"
+    proof["run"]["head_sha"] = LATER
+    proof["job_name"] = job_name
+    assert close() == ""
+    assert any("/actions/workflows/proofs.yml/runs?" in path for path in proof["reads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("outcome", ["", "SKIPPED tests/swarm/test_example.py::test_one\n"])
+def test_focused_proofs_on_dev_must_execute_the_changed_tests(proof: dict[str, Any], outcome: str) -> None:
+    proof["run"]["event"] = "workflow_dispatch"
+    proof["job_name"] = "tests-one / execute"
+    proof["log"] = outcome
+    assert close() != ""
