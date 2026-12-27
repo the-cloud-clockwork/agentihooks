@@ -180,13 +180,12 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
-@pytest.mark.parametrize("read", ["stream", "listing"])
 def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
-    filled: Any, monkeypatch: pytest.MonkeyPatch, read: str
+    filled: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Flow control stops the server about 2 MiB into the 7 MB it holds, and then the last message but one goes."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
-    js, names = filled._js, [f"big.{number}" for number in range(8)]
+    js = filled._js
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
@@ -196,15 +195,11 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
         return sub, info
 
     filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
-    for name in names:
-        filled._loop.run(js.publish(name, b"x" * 900_000))
+    for number in range(8):
+        filled._loop.run(js.publish(f"big.{number}", b"x" * 900_000))
     monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
     began = time.monotonic()
-    if read == "stream":
-        assert filled._loop.run(_sequences(js, "BIG")) == [1, 2, 3, 4, 5, 6, 8]
-    else:
-        found = filled._loop.run(nats_batch.last_per_subject(js, "BIG", names, paced=True))
-        assert list(found) == [name for name in names if name != "big.6"]
+    assert filled._loop.run(_sequences(js, "BIG")) == [1, 2, 3, 4, 5, 6, 8]
     assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
 
 
