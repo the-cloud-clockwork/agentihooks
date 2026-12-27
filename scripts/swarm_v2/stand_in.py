@@ -266,7 +266,7 @@ def front_empty(store: RedisStore, config: SwarmConfig, live: set[str], now_ms: 
         store.redis.delete(key)
         return False
     raw, epoch = store.redis.get(key), current(store.redis, slug).epoch
-    marked = json.loads(raw) if raw else {}
+    marked: dict[str, int] = json.loads(raw) if raw else {}
     if marked.get("epoch") != epoch:
         marked = {"since": now_ms, "deadline": 0, "epoch": epoch}
     deadlines = [
