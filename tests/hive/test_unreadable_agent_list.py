@@ -12,7 +12,7 @@ from scripts.hive import lanes, launch, placement, registry
 from scripts.routing import aggregate
 from scripts.routing.reservation import LaunchSlots, SlotReading
 from scripts.storage.errors import LoginMalformed, StoreGone, StoreSilent
-from scripts.swarm import commands, lease, local_slots, readiness
+from scripts.swarm import agent_lists, commands, lease, local_slots, readiness
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
@@ -63,6 +63,11 @@ def reports_processes(store: Any, hive: str, executions: list[str]) -> None:
 
 def on_hive(store: Any, hive: str) -> dict[str, Any]:
     return next(each for each in launch.loaded_hives(store) if each["id"] == hive)
+
+
+@pytest.fixture(autouse=True)
+def nothing_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(agent_lists, "_SAID", {})
 
 
 @pytest.fixture
