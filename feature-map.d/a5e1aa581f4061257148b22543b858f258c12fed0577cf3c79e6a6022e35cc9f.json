@@ -10,6 +10,7 @@
     "tests/inbox/test_departed_wake.py::test_a_seat_rebound_before_the_raise_waits_for_its_successor",
     "tests/inbox/test_departed_wake.py::test_held_actionable_mail_reaches_its_successor_or_returns_to_its_sender",
     "tests/inbox/test_departed_wake.py::test_departed_readers_information_ends_without_another_message",
-    "tests/inbox/test_departed_wake.py::test_live_and_external_readers_keep_the_existing_escalation"
+    "tests/inbox/test_departed_wake.py::test_live_and_external_readers_keep_the_existing_escalation",
+    "tests/swarm/test_departed_mail_check.py::test_the_registered_check_detects_departed_escalation_and_information_replies"
   ]
 }

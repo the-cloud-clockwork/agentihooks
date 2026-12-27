@@ -192,6 +192,8 @@ def _wake_world(
             statuses[agent.name] = _pane_state(inbox.redis, slug, herdr, agent, now_ms, quiet)
         since = reads.clocks[item.address]
         step = decide(item, statuses.get(receiver), reads.histories[item.id], now_ms, window, slug, since)
+        if step in (TO_MASTER, TO_OPERATOR) and _departed(inbox, receiver, held, names):
+            continue
         if step == WOKEN and _still_held(inbox, held):
             actions += _woken(inbox, item, (receiver, held), _wake(inbox.redis, slug, herdr, agent, tried), now_ms)
         elif (
@@ -352,6 +354,19 @@ def _receiver(inbox, address):
 
 def _still_held(inbox, held):
     return held is None or inbox.seats.occupant(held[0]).generation == held[1]
+
+
+def _departed(inbox: InboxStore, receiver: str, held: tuple[str, int] | None, names: set[str]) -> bool:
+    if not _still_held(inbox, held):
+        return True
+    seat = inbox.seats.known_seat(receiver)
+    if seat:
+        return (
+            receiver not in names
+            or inbox.seats.occupant(seat).occupant != receiver
+            or inbox.seats.left(receiver, seat)
+        )
+    return bool(inbox.seats.exit_of(receiver))
 
 
 def _seat_clock(inbox, receiver, held, names, config):

@@ -235,6 +235,8 @@ def _life_notice_end(item: "Item", name: str, exit_text: str) -> str:
     from scripts.hive import handoff_order
     from scripts.swarm import quota_notice
 
+    if item.fyi:
+        return f"{name} {exit_text}; its information ended with it"
     if handoff_order.is_order(item):
         return f"{name} {exit_text}; its hive hand off order ended with it"
     if push_stop.is_notice(item):
