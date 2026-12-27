@@ -273,40 +273,92 @@ def test_live_fails_at_once_on_a_swarm_error_other_than_redis(home, monkeypatch,
     assert not (home / "controller" / "redis-outage").exists()
 
 
+def unreachable() -> Unreachable:
+    """What connect raises while the store does not answer."""
+    from scripts.storage.errors import StoreGone
+
+    refused = Unreachable("Redis is unreachable (connection refused)")
+    refused.__cause__ = StoreGone("connection refused")
+    return refused
+
+
 def test_startup_retries_a_refused_connect_inside_the_window(monkeypatch, capsys):
     attempts = []
 
     def connect():
         attempts.append(1)
         if len(attempts) < 3:
-            raise Unreachable("Redis is unreachable (connection refused)")
+            raise unreachable()
         return "store"
 
     monkeypatch.setattr(controller, "connect", connect)
     monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: None)
-    outage = redis_grace.Outage(30, Clock())
 
-    assert controller._reached(outage) == "store"
+    assert controller._reached({}) == "store"
     assert len(attempts) == 3
-    assert outage.since is None
-    assert capsys.readouterr() == (
-        "",
-        "controller: Redis is unreachable (connection refused); retrying after one tick inside the Redis grace window\n"
-        * 2,
-    )
+    said = capsys.readouterr().err.splitlines()
+    assert [line.startswith("controller: ") and "connection refused" in line for line in said[:2]] == [True, True]
 
 
-def test_startup_gives_up_once_the_refusal_outlasts_the_window(monkeypatch):
-    clock = Clock()
+@pytest.mark.feature("starters-wait-for-the-record-gate")
+def test_startup_waits_for_as_long_as_the_store_stays_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import gate_wait
 
-    def connect():
-        raise Unreachable("Redis is unreachable (connection refused)")
+    attempts: list[int] = []
+    waited: list[float] = []
+
+    def connect() -> str:
+        attempts.append(1)
+        if len(attempts) <= 200:
+            raise unreachable()
+        return "store"
 
     monkeypatch.setattr(controller, "connect", connect)
-    monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: setattr(clock, "now", clock.now + 31))
+    monkeypatch.setattr(controller, "scheduled_wait", waited.append)
 
-    with pytest.raises(Unreachable):
-        controller._reached(redis_grace.Outage(30, clock))
+    assert controller._reached({}) == "store"
+    assert max(waited) == gate_wait.PAUSE_CAP_S
+    assert sum(waited) > 5 * redis_grace.DEFAULT_GRACE_S
+
+
+def test_startup_answers_the_live_probe_for_as_long_as_it_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    from contextlib import contextmanager
+
+    from scripts.swarm_v2 import control_service
+
+    seen: list[str] = []
+
+    @contextmanager
+    def starting(environ: dict[str, str]):
+        seen.append(f"answering {environ}")
+        try:
+            yield []
+        finally:
+            seen.append("closed")
+
+    def connect() -> str:
+        seen.append("asked")
+        if seen.count("asked") < 3:
+            raise unreachable()
+        return "store"
+
+    monkeypatch.setattr(control_service, "starting", starting)
+    monkeypatch.setattr(controller, "connect", connect)
+    monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: None)
+
+    assert controller._reached({"PORT": "8"}) == "store"
+    assert seen == ["answering {'PORT': '8'}", "asked", "asked", "asked", "closed"]
+
+
+def test_startup_ends_at_once_on_a_swarm_error_other_than_a_store_that_is_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    def connect() -> str:
+        raise Unreachable("swarm fixture is not configured")
+
+    monkeypatch.setattr(controller, "connect", connect)
+    monkeypatch.setattr(controller, "scheduled_wait", lambda seconds: pytest.fail("waited on what cannot change"))
+
+    with pytest.raises(Unreachable, match="not configured"):
+        controller._reached({})
 
 
 def refusing_wait(seconds: float) -> None:
@@ -348,20 +400,22 @@ def test_the_pass_loop_rides_out_redis_refusing_its_waits_between_passes(
 def test_startup_rides_out_redis_refusing_its_retry_wait(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    from scripts.swarm import gate_wait
+
     attempts: list[int] = []
     slept: list[float] = []
 
     def connect() -> str:
         attempts.append(1)
         if len(attempts) < 2:
-            raise Unreachable("Redis is unreachable (connection refused)")
+            raise unreachable()
         return "store"
 
     monkeypatch.setattr(controller, "connect", connect)
     monkeypatch.setattr(controller, "scheduled_wait", refusing_wait)
     monkeypatch.setattr(controller, "sleep", slept.append)
 
-    assert controller._reached(redis_grace.Outage(30, Clock())) == "store"
+    assert controller._reached({}) == "store"
     assert len(attempts) == 2
-    assert slept == [lease.tick_ms() / 1000]
+    assert slept == [gate_wait.PAUSE_S]
     assert "waiting on the local clock" in capsys.readouterr().err
