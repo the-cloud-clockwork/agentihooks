@@ -38,6 +38,7 @@ from .bus import (
     SERVE_WAITED_MS,
     Bus,
     BusClosed,
+    CallRanOut,
     Delivery,
     EventLog,
     NoStream,
@@ -231,17 +232,21 @@ class _Loop:
 
     def run(self, coro: Coroutine[Any, Any, Any]) -> Any:
         self._refuse_dead(coro)
-        left = CALLS_UNTIL.get() - time.monotonic()
+        name, began = getattr(coro, "__qualname__", type(coro).__name__), time.monotonic()
+        left = CALLS_UNTIL.get() - began
         if left <= 0:
             coro.close()
-            raise TimeoutError("the deadline the calls share passed before this one")
+            raise CallRanOut(f"the deadline the calls share passed before {name}")
         request_counts.called()
         future = asyncio.run_coroutine_threadsafe(coro, self._loop)
         try:
             return future.result(timeout=min(LOOP_RUN_S, left))
-        except TimeoutError:
+        except TimeoutError as error:
+            raised = future.done()
             future.cancel()
-            raise
+            if raised:
+                raise
+            raise CallRanOut(f"{name} had no end after {time.monotonic() - began:.1f} s") from error
 
     def submit(self, coro: Coroutine[Any, Any, Any]) -> None:
         """Runs ``coro`` on the bus loop without waiting for it, logging the error it ends with."""
@@ -708,7 +713,7 @@ class NatsWorkQueue:
         if config.provision:
             loop.run(provision_queue(js, names, config, swarm is not None))
         elif swarm is not None:
-            found = loop.run(js.stream_info(self._stream))
+            found = loop.run(nats_replicas.found(js, self._stream))
             require_migrated(loop.run(nats_replicas.heard(js, found)))
         subscription, _ = loop.run(
             _pull(js, self._stream, names.durable, self._filter, policy, config.provision, legacy_durable)

@@ -12,8 +12,9 @@ from typing import TYPE_CHECKING, Any, Callable, TypeVar
 from hooks._redis import redis_key
 from scripts.events.bus import StateConflict
 from scripts.events.state import WRITE_DEADLINE
+from scripts.scheduler.history_reap import HistoryReaper
 from scripts.scheduler.lease import Holder, Lease, check, dispatch_lock, verify_lease
-from scripts.scheduler.model import Schedule, next_due
+from scripts.scheduler.model import FINISHED, Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, delivering, restore
 from scripts.scheduler.wake_reap import WakeReaper
 
@@ -31,7 +32,6 @@ ABANDONED_S = 3600
 LEFT_S = 60
 OPEN = ("ready", "active", "pending")
 STANDING = ("cron", "interval")
-FINISHED = ("fired", "cancelled", "stopped", "stale")
 ABANDONED = ("ready", *FINISHED)
 T = TypeVar("T")
 Replace = bool | Callable[[dict[str, Any]], bool]
@@ -165,6 +165,7 @@ class Scheduler:
         self.namespace = namespace
         self.seat = seat
         self._wake_reaper: WakeReaper | None = None
+        self._history_reaper: HistoryReaper | None = None
 
     @property
     def holder(self) -> Holder:
@@ -502,6 +503,17 @@ class Scheduler:
             self._wake_reaper = WakeReaper(self.state, self.name("entries"), self.key("wake:"), self.holder)
         self._wake_reaper.run(now, lease)
 
+    def _reap_history(self, now: float) -> None:
+        from scripts.events.redis_state import RedisStateStore
+
+        if self.namespace or not isinstance(self.state, RedisStateStore):
+            return
+        if self._history_reaper is None:
+            own = self.name("entries")
+            siblings = own.removesuffix(f"{self.machine}.entries") if bucket() != BUCKET else ""
+            self._history_reaper = HistoryReaper(self.state, own, siblings)
+        self._history_reaper.run(now)
+
     @staticmethod
     def _has_work(document: dict[str, Any], now: float) -> bool:
         """True when an entry is due, pending or left ready, or a retired entry waits to be reaped."""
@@ -521,6 +533,7 @@ class Scheduler:
         document = self._read()[0]
         if not self._has_work(document, now):
             self._reap_wakes(now)
+            self._reap_history(now)
             return 0
         with dispatch_lock(self.state, self.name("entries"), self.holder) as lease:
             found, fired = self.change(
@@ -532,7 +545,8 @@ class Scheduler:
                 if entry["state"] == "pending":
                     self._deliver(entry_id, now, lease)
             self._reap(lease, now)
-            return fired
+        self._reap_history(now)
+        return fired
 
     def collect_runs(self) -> int:
         """Collect the finished hive runs among the run orders this scheduler sent; return how many it collected."""

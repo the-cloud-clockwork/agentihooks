@@ -113,7 +113,7 @@ class QuickSlot:
         seat = swarm.seat(self.seat) if swarm else None
         if seat is None or not first_delivery(state, event["owner"], delivery_id):
             return
-        room.post(folder, event["owner"], self.seat, event["payload"], int(event["fired_at"]))
+        room.post(folder, event["owner"], self.seat, event["payload"], int(event["fired_at"]), fired=True)
         environ = {**os.environ, "HERDR_SOCKET_PATH": self.socket} if self.socket else dict(os.environ)
         if tick.tell(folder, seat, tick.LiveHerdr(environ)) == "skipped-unknown":
             _log.warning("herdr does not answer for %s of %s: its line waits in the room", self.seat, self.folder)

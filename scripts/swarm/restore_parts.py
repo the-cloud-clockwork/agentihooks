@@ -149,6 +149,7 @@ def run(store: Any, slug: str, state: dict[str, Any], source: str) -> None:
     redis, config = store.redis, store.key(slug, "config")
     if config not in state["keys"] or any(entry["type"] not in EXPORTED_TYPES for entry in state["keys"].values()):
         raise SwarmError(f"the snapshot of swarm {slug} holds no config or a key of an unknown type")
+    state = _learned_index_kept(store, slug, state)
     with _alone(store, slug) as lease:
         hold = lease.stage
         _wait_for_the_tick(store, slug)
@@ -168,6 +169,16 @@ def run(store: Any, slug: str, state: dict[str, Any], source: str) -> None:
         store.ensure_code(slug)
 
 
+def _learned_index_kept(store: Any, slug: str, state: dict[str, Any]) -> dict[str, Any]:
+    """The snapshot with the seats of its learned lists, indexed there or not, as additions to the live learned index:
+    a restore keeps the lists of seats newer than the snapshot, and a read finds only indexed ones."""
+    index = store.memory.learned_index(slug)
+    keys = {key: entry for key, entry in state["keys"].items() if key != index}
+    seats = store.memory.learned_seats(slug, keys) | set(state["keys"].get(index, {"value": []})["value"])
+    added = {index: sorted(seats)} if seats else {}
+    return {**state, "keys": keys, "members": {**state["members"], **added}}
+
+
 def _wait_for_the_tick(store: Any, slug: str) -> None:
     """A tick that began before the lease was taken ends first; one that begins after it leaves the swarm alone."""
     from scripts.swarm import controller
@@ -184,7 +195,7 @@ def _old_keys(store: Any, slug: str) -> set[str]:
     from scripts.swarm import master_lock
 
     found = {*store.redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE)}
-    found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.memory.learned_listed(slug)}
+    found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.seats.exits_cursor(slug)}
     return found - marks(store, slug) - {master_lock.key(store, slug)}
 
 

@@ -33,7 +33,7 @@ def add(record: dict[str, Any], phase: str, store: RedisStore, phone: str = "") 
         start = int(record["before"]["at"]) if record.get("before") else now_ms
         executions = store.execution_registry.records(slug)
         record["history"] = stand_in.history(store.redis, slug)
-        record["launches"] = launches(executions, slug, start, now_ms)
+        record["launches"] = launches(store, executions, slug, start, now_ms)
         record["crons"], record["unnamed_crons"] = crons(store, slug, executions, start, now_ms)
     return found
 
@@ -91,12 +91,21 @@ def _phone(store: RedisStore, slug: str, acting: list[AgentRecord], receipt: str
     return {"seat": agent.seat, "hive": host(agent), "receipt": receipt, "talks": talks}
 
 
-def launches(executions: list[AgentRecord], slug: str, start: int, end: int) -> list[dict[str, Any]]:
-    return [
-        {"seat": agent.seat or seat_address(slug, MASTER), "name": agent.name, "hive": host(agent), "at": at}
-        for agent in executions
-        if agent.lane == MASTER and start <= (at := agent.launched_at or agent.started_at) <= end
-    ]
+def launches(store: RedisStore, executions: list[AgentRecord], slug: str, start: int, end: int) -> list[dict[str, Any]]:
+    """Each master launched from start to end, with the time its session took the seat."""
+    front, found, seated = seat_address(slug, MASTER), list[dict[str, Any]](), dict[str, dict[str, int]]()
+    for agent in executions:
+        at = agent.launched_at or agent.started_at
+        if agent.lane != MASTER or not start <= at <= end:
+            continue
+        seat = agent.seat or front
+        if seat not in seated:
+            seated[seat] = {}
+            for entry in cast(Entries, cast(Any, store.seats).history(seat)):
+                seated[seat].setdefault(entry.get("occupant", ""), entry["at"])
+        taken = seated[seat].get(agent.name, at)
+        found.append({"seat": seat, "name": agent.name, "hive": host(agent), "at": at, "seated_at": taken})
+    return found
 
 
 def slots(expression: str, start: int, end: int) -> list[int]:

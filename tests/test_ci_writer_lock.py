@@ -18,21 +18,8 @@ def test_writer_lock_keys_inputs_before_starting_the_postgres_scenario() -> None
     jobs = workflow["jobs"]
     key = jobs["inputs"]
     assert "services" not in key
-    expected = {
-        "hit": "${{ steps.key.outputs.hit }}",
-        "key": "${{ steps.key.outputs.key }}",
-    }
-    if "hive-join" in jobs:
-        expected["hive_join"] = "${{ steps.hive-join.outputs.due }}"
-    if "tick" in jobs:
-        expected["tick"] = "${{ steps.tick.outputs.due }}"
-    if "events" in jobs:
-        expected["events"] = "${{ steps.events.outputs.due }}"
-    if "features" in jobs:
-        expected["features"] = "${{ steps.features.outputs.due }}"
-    if "lab-sandbox" in jobs:
-        expected["lab_sandbox"] = "${{ steps.lab-sandbox.outputs.due }}"
-    assert key["outputs"] == expected
+    assert set(jobs) == {"inputs", "lab-sandbox", "scenario"}
+    assert key["outputs"] == {"hit": "${{ steps.key.outputs.hit }}", "key": "${{ steps.key.outputs.key }}"}
     [lookup] = [step for step in key["steps"] if step.get("uses") == "./.github/actions/input-key"]
     assert lookup["id"] == "key"
     assert lookup["with"]["job"] == "writer-lock"

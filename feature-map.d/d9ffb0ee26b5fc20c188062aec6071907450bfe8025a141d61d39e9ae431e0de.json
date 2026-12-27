@@ -13,6 +13,7 @@
     "tests/swarm/test_park_landed.py::test_park_accepts_a_recorded_dev_landing_after_the_worktree_and_branch_are_removed",
     "tests/swarm/test_park_landed.py::test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_elsewhere",
     "tests/swarm/test_park_landed.py::test_a_missing_worktree_requires_a_verified_landing_on_dev",
-    "tests/swarm/test_park_landed.py::test_a_detached_task_worktree_never_counts_as_absent"
+    "tests/swarm/test_park_landed.py::test_a_detached_task_worktree_never_counts_as_absent",
+    "tests/swarm/test_stack.py::test_the_fresh_check_detects_an_incorrect_dev_only_publication_guard"
   ]
 }

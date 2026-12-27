@@ -8,8 +8,9 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -45,6 +46,7 @@ class Stream:
     copies: tuple[Copy, ...]
     leader: str = ""
     late: tuple[str, ...] = ()
+    history: bool = False
 
     @property
     def holders(self) -> tuple[str, ...]:
@@ -53,12 +55,13 @@ class Stream:
 
 @dataclass(frozen=True)
 class View:
-    """One reading of every server: the streams by name, the server that leads the metadata, and the servers whose
-    page did not answer."""
+    """One reading of every server: the streams by name, the server that leads the metadata, the servers whose
+    page did not answer, and the names that two accounts hold, which are no stream of the view."""
 
     streams: Mapping[str, Stream] = field(default_factory=dict[str, Stream])
     meta_leader: str = ""
     silent: tuple[str, ...] = ()
+    twice: tuple[str, ...] = ()
 
 
 def page(monitor: str, path: str) -> Said:
@@ -117,6 +120,7 @@ def stream_of(account: str, name: str, holders: list[Copy], said: Mapping[str, S
         tuple(sorted(holders, key=lambda one: one.server)),
         leader,
         tuple(sorted(str(one["name"]) for one in others if not one.get("current") or one.get("offline"))),
+        config.get("max_msgs_per_subject") != 1,
     )
 
 
@@ -127,11 +131,15 @@ def joined(readings: Mapping[str, Reading]) -> View:
         for key, held in streams.items():
             copies.setdefault(key, []).append(copy_of(server, held, groups))
             said.setdefault(key, {})[server] = held
+    accounts = Counter(name for _, name in copies)
     found = {
-        name: stream_of(account, name, holders, said[(account, name)]) for (account, name), holders in copies.items()
+        name: stream_of(account, name, holders, said[(account, name)])
+        for (account, name), holders in copies.items()
+        if accounts[name] == 1
     }
     leaders = {leader for leader, _, _ in readings.values() if leader}
-    return View(found, leaders.pop() if len(leaders) == 1 else "")
+    twice = tuple(sorted(name for name, held in accounts.items() if held > 1))
+    return View(found, leaders.pop() if len(leaders) == 1 else "", twice=twice)
 
 
 def read(monitors: Mapping[str, str]) -> View:
@@ -142,5 +150,4 @@ def read(monitors: Mapping[str, str]) -> View:
             readings[server] = of_server(monitor)
         except (OSError, ValueError, KeyError, urllib.error.URLError):
             silent.append(server)
-    view = joined(readings)
-    return View(view.streams, view.meta_leader, tuple(silent))
+    return replace(joined(readings), silent=tuple(silent))

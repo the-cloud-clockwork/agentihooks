@@ -90,7 +90,6 @@ MOVED = {
     ("ledger-load.yml", "compare"): STANDARD,
     ("ledger-load.yml", "compare-grade"): LIGHT,
     ("ledger-load.yml", "load"): STANDARD,
-    ("proofs.yml", "coverage-carry"): BATCH,
     ("proofs.yml", "coverage-loss-plan"): LIGHT,
     ("proofs.yml", "coverage-loss-head"): BATCH,
     ("proofs.yml", "coverage-loss-report"): STANDARD,
@@ -184,8 +183,6 @@ MOVED[("runner-reachability.yml", "standard")] = STANDARD
 MOVED[("runner-reachability.yml", "light")] = LIGHT
 MOVED[("runner-reachability.yml", "batch")] = BATCH
 
-if (WORKFLOWS / "hive-join.yml").exists():
-    MOVED[("hive-join.yml", "smoke")] = STANDARD
 if (WORKFLOWS / "events-smoke.yml").exists():
     MOVED[("events-smoke.yml", "smoke")] = STANDARD
 

@@ -65,11 +65,34 @@ A narrowed search also leaves out templates named `.env.<suffix>`, such as
 `.env.example`; search or read those by path. Searches that print only file
 names or counts run unchanged, and so does the Glob tool.
 
-Three cases stay open. Where the call can not be changed, a search of a file held
+Two cases stay open. Where the call can not be changed, a search of a file held
 in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed shell search does not leave out shell startup
 and history files or `.aws/credentials`, because Claude Code reads an exclude
-that names one as a file operand. A search inside a container or over `ssh` runs
-unchanged unless it names a credential file or a home directory.
+that names one as a file operand.
+
+### Searches on another machine
+
+The guard cannot scan a container, a pod or a host behind `ssh`. A recursive
+search there passes only when the command itself keeps every credential file out;
+otherwise it is refused. This covers `docker`, `podman`, `nerdctl` and
+`docker compose` with `exec` or `run`, `kubectl exec`, `oc exec` and `ssh`, also
+when the search sits in a quoted command, a `sh -c` script, a heredoc, `find
+-exec` or `xargs`.
+
+The small `grep` of many containers knows no exclude option, so name the kind of
+file with `find`:
+
+```bash
+docker exec web find /app -type f -name '*.py' -exec grep -n timeout {} +
+kubectl exec pod -- grep -rn --include='*.py' timeout /app
+```
+
+The second form needs a full `grep`. Searches of files you name, searches that
+print only names or counts, `kubectl logs`, and a remote read piped into a local
+`grep` run unchanged.
+
+The names it asks for are the dotenv and credential store names. Shell startup and
+history files on the other machine are not among them.
 
 ## What is refused
 

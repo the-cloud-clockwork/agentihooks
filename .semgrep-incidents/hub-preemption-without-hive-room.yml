@@ -1,0 +1,15 @@
+rules:
+  - id: hub-preemption-without-hive-room
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The hub's preemption placement must name the hives that are out of admission room. Without crowded, an urgent
+      task of a lane below its cap asks nobody to hand off while every hive that admits it is full.
+    paths:
+      include:
+        - /scripts/hub/preemption.py
+        - hub-preemption-without-hive-room.py
+    patterns:
+      - pattern: preempt.Placement(...)
+      - pattern-not: preempt.Placement($PROBE, $ELIGIBLE, $PUSHED, $CROWDED)
+      - pattern-not: preempt.Placement(..., crowded=$CROWDED, ...)

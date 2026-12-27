@@ -106,6 +106,26 @@ def test_claim_hold_uses_the_focus_queue_handed_in(monkeypatch: pytest.MonkeyPat
 
 
 @pytest.mark.feature("quota-notice-per-pass-work")
+def test_the_rank_pass_agrees_with_ready_for_every_task() -> None:
+    found = ledger(5)
+    view = snapshot(found)
+    reference = {row["id"] for row in found["tasks"] if readiness.ready(row, view.rows, found, view.graph, "")}
+    claimable = dispatcher._claimable(view.rows, found, view.graph, "", set(), "sw")  # pyright: ignore[reportPrivateUsage]
+    assert claimable == reference == {"f"}
+
+
+@pytest.mark.feature("quota-notice-per-pass-work")
+def test_the_rank_pass_computes_the_focus_queue_once_whatever_the_open_task_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    found = ledger(30)
+    view = snapshot(found)
+    calls = counted_admitted(monkeypatch)
+    assert dispatcher._claimable(view.rows, found, view.graph, "", set(), "sw") == {"f"}  # pyright: ignore[reportPrivateUsage]
+    assert len(calls) == 1
+
+
+@pytest.mark.feature("quota-notice-per-pass-work")
 def test_quota_requirements_keep_each_profile_answer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     counted_profiles(monkeypatch)
     runtime = runtime_module.HerdrRuntime(home=tmp_path)

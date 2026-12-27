@@ -46,6 +46,15 @@ def _norm(text):
     return " ".join(str(text).lower().split())
 
 
+def _unmark_lost(connection: sqlite3.Connection) -> None:
+    """Once per file: a session with no bus settings marked its rows as sent though the shared store never got them."""
+    if connection.execute("PRAGMA user_version").fetchone()[0]:
+        return
+    with connection:
+        connection.execute("DELETE FROM stored WHERE entry IN (SELECT entry FROM outside)")
+        connection.execute("PRAGMA user_version = 1")
+
+
 @contextmanager
 def _store(migrate: bool = True) -> Iterator[sqlite3.Connection]:
     path = _dir() / "words.sqlite3"
@@ -68,6 +77,7 @@ def _store(migrate: bool = True) -> Iterator[sqlite3.Connection]:
             "CREATE TABLE IF NOT EXISTS outside ("
             "entry INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE);"
         )
+        _unmark_lost(connection)
         if migrate:
             _migrate(connection)
         with connection:
@@ -99,14 +109,33 @@ def _refused(error: Exception) -> None:
         logging.getLogger(__name__).warning("the bus refused the shared operator words store: %s", error)
 
 
-def _shared():
+def _settings() -> Mapping[str, str] | None:
+    """What the shared store is opened with. A session outside a swarm has no bus settings and takes the saved ones of
+    the root hive; None without any, since a bus with no settings lives in this process's memory and loses his words."""
+    from scripts.events import state
+    from scripts.events.config import BACKEND_ENV, store_environ
+    from scripts.storage.errors import StoreError
+
+    if state.backend(bucket=BUCKET) != "bus" or os.environ.get(BACKEND_ENV):
+        return os.environ
+    try:
+        saved = store_environ()
+    except StoreError:
+        return None
+    return saved if saved.get(BACKEND_ENV) == "nats" else None
+
+
+def _shared() -> Any:
     from scripts.events import state
     from scripts.events.bus import StateRefused
 
     if not _SHARED:
         errors = state.unavailable()
+        settings = _settings()
+        if settings is None:
+            return None
         try:
-            _SHARED.append(state.open_state(BUCKET))
+            _SHARED.append(state.open_state(BUCKET, settings))
         except StateRefused as refused:
             _refused(refused)
             return None
@@ -140,7 +169,7 @@ def _writes_shared() -> bool:
     from scripts.events.config import BusConfig
     from scripts.events.nats import publishes
 
-    return publishes(BusConfig.from_environ().credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
+    return publishes(BusConfig.from_environ(_settings() or os.environ).credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
 
 
 def _rows_key(name):
@@ -447,6 +476,9 @@ def _his_outside(env: Mapping[str, str], name: str, session: str = "", prompt: s
 def heard_prompt(
     prompt: str, environ: Mapping[str, str] | None = None, now: float | None = None, session: str = ""
 ) -> bool:
+    """Whether he typed the prompt; it is decided before his words are saved, so a failed save changes nothing."""
+    from scripts.events.bus import StateConflict
+
     env = os.environ if environ is None else environ
     name, slug, seated = _speaker(env, session)
     if not name or not is_operator_prompt(prompt, slug):
@@ -456,7 +488,19 @@ def heard_prompt(
     launched = slug and _launch_opening(name, session, prompt)
     if opening or launched:
         return False
-    return record(name, prompt, now, slug, share=not slug and _his_outside(env, name, session, prompt))
+    share = not slug and _his_outside(env, name, session, prompt)
+    try:
+        record(name, prompt, now, slug, share=share)
+    except (sqlite3.Error, StateConflict, OSError, RuntimeError, ValueError, LookupError) as error:
+        log("operator words not recorded", {"error": str(error)})
+    return True
+
+
+def cleared(session: str) -> None:
+    """Count the launch prompt as seen in a session a clear started: its agent was launched before it."""
+    name, slug, _ = _speaker(os.environ, session)
+    if name and slug:
+        _opening(name, session)
 
 
 def _answer_words(payload):
@@ -496,8 +540,8 @@ def _his(payload: dict[str, Any], env: Any, now: float | None) -> bool:
 def typed(payload: dict[str, Any], environ: Any = None, now: float | None = None) -> bool:
     """True when the payload holds the operator's own words: a named session records them, an unnamed one has no launch prompt.
 
-    A prompt equal to one of the last KEPT the session scheduled with a cron or wakeup tool never counts. The time of his
-    words is kept for the whole machine.
+    A prompt of his stays his when saving it fails. A prompt equal to one of the last KEPT the session scheduled with a
+    cron or wakeup tool never counts. The time of his words is kept for the whole machine.
     """
     if not _his(payload, os.environ if environ is None else environ, now):
         return False

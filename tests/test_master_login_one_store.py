@@ -41,6 +41,8 @@ RENEWED: dict[str, object] = {
 }
 FAR: dict[str, object] = {**NEW, "expiresAt": 4_000_000_000_000}
 FARTHER: dict[str, object] = {**FAR, "accessToken": "farther-access", "expiresAt": 4_200_000_000_000}
+ANEW: dict[str, object] = {**NEW, "accessToken": "anew-access", "refreshTokenExpiresAt": 950_000}
+UNDATED: dict[str, object] = {key: value for key, value in OLD.items() if key != "refreshTokenExpiresAt"}
 EARLIER: dict[str, object] = {
     "accessToken": "earlier-access",
     "refreshToken": "earlier-renewal",
@@ -934,7 +936,7 @@ def test_under_a_live_session_of_the_machine_the_login_of_another_account_stays_
     _stored_of_another_account(monkeypatch)
     target = _slot(here)
     _used(monkeypatch, not claimed)
-    monkeypatch.setattr(login, "holders", lambda folder: {"master@rig-1": 1} if claimed else {})
+    monkeypatch.setattr(login, "holders", lambda folder: {"engineer@rig-1": 1} if claimed else {})
     assert login.sync({}, 1) == "another account, left alone"
     assert _held(target) == here
     assert _kept_aside() == []
@@ -965,14 +967,32 @@ def test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_a
 
 @pytest.mark.feature("master-login-former-login-kept-aside")
 @pytest.mark.parametrize(
-    ("former", "stays"),
-    [(OLD, False), ({key: value for key, value in OLD.items() if key != "refreshTokenExpiresAt"}, True)],
-    ids=["its sign in ended", "saved without that date"],
+    ("former", "elsewhere", "stays"),
+    [
+        (OLD, _record(ANEW), False),
+        (OLD, {}, True),
+        (OLD, {**_record(ANEW), "refused": login.digest(ANEW)}, True),
+        (OLD, _record(OLD), True),
+        (UNDATED, _record(ANEW), True),
+    ],
+    ids=[
+        "its account signed in anew",
+        "no record holds its account",
+        "the new sign in of its account was refused",
+        "the record of its account holds no newer login",
+        "saved without the end of its sign in",
+    ],
 )
-def test_the_keeper_drops_a_login_kept_aside_once_the_slot_holds_its_record_and_the_sign_in_of_that_login_ended(
-    monkeypatch: pytest.MonkeyPatch, former: dict[str, object], stays: bool
+def test_the_keeper_drops_a_login_kept_aside_only_once_its_sign_in_ended_and_its_account_signed_in_anew(
+    monkeypatch: pytest.MonkeyPatch, former: dict[str, object], elsewhere: dict[str, str], stays: bool
 ) -> None:
     store = _stored_of_another_account(monkeypatch)
+
+    def read(bao: object, path: str) -> tuple[dict[str, str], int]:
+        found = store.record if path == RECORD else elsewhere if path == f"{RECORD}-3" else {}
+        return dict(found), 1
+
+    monkeypatch.setattr(openbao_kv, "read", read)
     _slot(former)
     _used(monkeypatch, False)
     assert login.tend({}, 1, now=DUE) == "take"
@@ -994,6 +1014,61 @@ def test_removing_a_slot_removes_the_login_kept_aside_beside_it(monkeypatch: pyt
     assert len(_kept_aside()) == 1
     assert login.remove(1, None) == "otheratexample_com"
     assert _kept_aside() == []
+
+
+SEATS = {"master@rig-1": 1, "slave@rig-1": 2}
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+@pytest.mark.parametrize(
+    ("here", "held", "used", "reading", "moves"),
+    [
+        (_without_renewal(OLD), SEATS, 1, 2, True),
+        (_without_renewal(EARLIER), SEATS, 1, 2, False),
+        (OLD, SEATS, 1, 2, False),
+        (EARLIER, SEATS, 1, 2, False),
+        (_without_renewal(OLD), {**SEATS, "engineer@rig-1": 3}, 1, 3, False),
+        (_without_renewal(OLD), SEATS, 2, 2, False),
+        (_without_renewal(OLD), SEATS, None, 2, False),
+        (_without_renewal(OLD), SEATS, 1, 3, False),
+        ({"accessToken": "undated-access", "refreshTokenExpiresAt": 900_000}, SEATS, 1, 2, False),
+    ],
+    ids=[
+        "ended with no renewal key",
+        "a session that still works",
+        "ended with its renewal key",
+        "working with its renewal key",
+        "a worker holds the slot too",
+        "not the slot the masters use now",
+        "the slot the masters use now is not mirrored yet",
+        "another session reads the slot unclaimed",
+        "saved without the end of its access",
+    ],
+)
+def test_masters_and_slaves_whose_login_ended_for_good_take_the_stored_login_of_another_account_and_are_noted(
+    monkeypatch: pytest.MonkeyPatch,
+    here: dict[str, object],
+    held: dict[str, int],
+    used: int | None,
+    reading: int,
+    moves: bool,
+) -> None:
+    _stored_of_another_account(monkeypatch)
+    target = _slot(here)
+    _used(monkeypatch, True)
+    monkeypatch.setattr(login, "holders", lambda folder: held)
+    monkeypatch.setattr(login, "readers", lambda: {1: reading})
+    if used:
+        login.keep_current({"slot": used, "account": "otheratexample_com"})
+    assert login.sync({}, 1) == ("take" if moves else "another account, left alone")
+    assert _held(target) == (_without_renewal(FAR) if moves else here)
+    assert len(_kept_aside()) == int(moves)
+    assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
+    login.unnote(1)
+    assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
+    monkeypatch.setattr(login, "holders", lambda folder: {})
+    login.unnote(1)
+    assert login.moved() == {}
 
 
 @pytest.mark.feature("master-login-one-store")

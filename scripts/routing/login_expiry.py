@@ -79,14 +79,17 @@ def _told(path: Path, key: str) -> list[str]:
     return [str(slug) for slug in cast("list[object]", told)] if record.get("key") == key and told else []
 
 
-def _deliver(slug: str, item: str, ref: str, text: str, what: str, sender: str = "") -> bool:
+def _deliver(slug: str, item: str, ref: str, text: str, what: str, sender: str = "", fyi: bool = False) -> bool:
     from scripts.swarm_v2 import front_door
     from scripts.swarm_v2.masters_channel import SWARM
 
     seat = front_door.seat(slug)
     try:
         inbox = store.connect(os.environ)
-        inbox.send(sender or SWARM, seat, text, ref=ref, item_id=item)
+        if fyi:
+            inbox.send(sender or SWARM, seat, text, ref=ref, fyi=True, item_id=item)
+        else:
+            inbox.send(sender or SWARM, seat, text, ref=ref, item_id=item)
     except store.DuplicateItem:
         return True
     except (OSError, StoreError, store.InboxError) as exc:
@@ -119,6 +122,14 @@ def shown(slug: str, name: str, since: float, text: str) -> bool:
     ``since``, under the session's own name, which the inbox relay takes from the machine that runs it."""
     ref = f"inbox-escalation:login-screen:{name}"
     return _deliver(slug, screen_item(slug, name, since), ref, text, "screen", name)
+
+
+def moved(slug: str, name: str, number: int, account: str, text: str) -> bool:
+    """Leave ``text`` as one information line at the front door seat of ``slug`` for the session ``name`` whose login
+    on slot ``number`` was replaced under it by one of ``account``, under the session's own name. Its id is fixed by
+    session, slot and account, so a record written again tells nobody twice."""
+    item = "login-moved-" + hashlib.sha256(repr((slug, name, number, account)).encode()).hexdigest()
+    return _deliver(slug, item, f"inbox-escalation:login-moved:{name}", text, "move", name, fyi=True)
 
 
 def date(expires: int | None) -> str:

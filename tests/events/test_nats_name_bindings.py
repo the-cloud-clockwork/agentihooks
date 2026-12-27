@@ -96,6 +96,20 @@ def test_queue_binding_preserves_identity_credentials_and_lookup_capabilities(mo
     assert (queue._stream, queue._subject, queue._filter) == (legacy, names.subject, names.filter)
 
 
+@pytest.mark.feature("hub-readiness-names-the-missing-stream")
+def test_a_missing_lane_queue_stream_is_named_when_the_queue_opens() -> None:
+    missing = NotFoundError(code=404, err_code=10059, description="stream not found")
+    js: Any = SimpleNamespace(stream_info=AsyncMock(side_effect=missing))
+    config = BusConfig(provision=False, scoped=True, credentials="member-creds")
+    name = "swarm.rig.ready.eng"
+    stream = nats.queue_names(name, "rig").stream
+    owned_loop: Any = loop()
+    with pytest.raises(NotFoundError) as caught:
+        nats.NatsWorkQueue(owned_loop, js, name, QueuePolicy(), config, "rig")
+    assert (caught.value.code, caught.value.err_code, caught.value.stream) == (404, 10059, stream)
+    assert f"stream {stream} not found" in str(caught.value)
+
+
 def test_scoped_logs_receive_the_root_credential_context(monkeypatch):
     config, js, owned_loop = BusConfig(provision=False, scoped=True, credentials="member-creds"), object(), loop()
     root = SimpleNamespace(_config=config, _js=js, _loop=owned_loop, lab_heads=object())

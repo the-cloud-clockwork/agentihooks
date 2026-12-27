@@ -1,0 +1,11 @@
+{
+  "id": "readiness-listing-skips-a-malformed-swarm",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readiness-one-swarm-boundary",
+  "behaviour": "A swarm whose stored config cannot be parsed is left out of the readiness listing with one line naming it and the error, and every other swarm stays listed; a store that does not answer still raises instead of looking like an empty list.",
+  "seam": "scripts.swarm.readiness.Source.slugs",
+  "tests": [
+    "tests/hub/test_readiness.py::test_the_source_leaves_out_a_swarm_with_a_malformed_config",
+    "tests/hub/test_readiness.py::test_the_source_still_raises_when_the_store_is_out"
+  ]
+}

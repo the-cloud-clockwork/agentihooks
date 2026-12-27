@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from scripts.gates import Call, Gate, Who, entry, reruns
+from scripts.gates import Call, Gate, Who, denied, entry
 from scripts.gates.budget import Budget
 from scripts.gates.log import swarm_home
 from scripts.gates.reruns import RerunBudget, Target, exempt, gh_jobs, refusal, targets
@@ -152,7 +152,7 @@ def test_released_gives_back_the_rerun_its_call_counted(tmp_path: Path, monkeypa
     gate = gate_over({"1": FAILED, "2": FAILED})
     for run, call in (("1", "toolu_1"), ("2", "toolu_2")):
         assert gate.decide(Call.from_payload(payload(f"gh run rerun {run}", call)), ME, state(tmp_path)).allowed
-    reruns.released(payload("gh run rerun 1", "toolu_1"), tmp_path)
+    denied.released(payload("gh run rerun 1", "toolu_1"), tmp_path)
     assert Budget("demo", "reruns", tmp_path).spent(HEAD, "reruns") == 1
 
 
@@ -165,7 +165,7 @@ def test_a_command_the_gate_refuses_at_the_cap_gives_back_its_earlier_rerun(
     assert gate.decide(Call.from_payload(payload("gh run rerun 1", "toolu_1")), ME, state(tmp_path)).allowed
     both = payload("gh run rerun 2 && gh run rerun 3", "toolu_2")
     assert not gate.decide(Call.from_payload(both), ME, state(tmp_path)).allowed
-    reruns.released(both, tmp_path)
+    denied.released(both, tmp_path)
     assert Budget("demo", "reruns", tmp_path).spent(HEAD, "reruns") == 1
 
 
@@ -175,7 +175,7 @@ def test_released_gives_back_only_the_reruns_of_its_own_call(tmp_path: Path, mon
     counted = payload("gh run rerun 1", "toolu_1")
     assert gate_over({"1": FAILED}).decide(Call.from_payload(counted), ME, state(tmp_path)).allowed
     for other in (payload("ls", "toolu_1"), payload("gh run rerun 1", "toolu_9"), payload("gh run rerun 1", "")):
-        reruns.released(other, tmp_path)
+        denied.released(other, tmp_path)
     assert Budget("demo", "reruns", tmp_path).spent(HEAD, "reruns") == 1
 
 

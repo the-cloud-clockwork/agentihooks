@@ -1,0 +1,14 @@
+{
+  "id": "metrics-host-row-deployed-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t907",
+  "behaviour": "On a deployed controller the swarm metrics host row reports the same room and reason as the host room line and never samples the controller's own node; its machine figures read 0. A local controller still samples its node, and the row carries the room the tick granted, or the room of its own reading before any decision. An unreadable local node writes a row with 0 machine figures.",
+  "seam": "scripts.swarm.metrics.record_pass, read back from the host_samples rows of the metrics outbox beside scripts.swarm.quota_view.host_line",
+  "tests": [
+    "tests/swarm/test_deployed_host.py::test_the_deployed_metrics_host_row_reports_the_room_of_the_host_room_line",
+    "tests/swarm/test_deployed_host.py::test_the_deployed_metrics_host_row_names_the_off_reason_before_any_decision",
+    "tests/swarm/test_deployed_host.py::test_the_local_metrics_host_row_sizes_its_own_reading_before_any_decision",
+    "tests/swarm/test_deployed_host.py::test_the_local_metrics_host_row_samples_its_node_and_carries_the_granted_room",
+    "tests/swarm/test_deployed_host.py::test_an_unreadable_local_node_still_writes_the_metrics_host_row"
+  ]
+}

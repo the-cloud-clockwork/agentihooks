@@ -6,6 +6,7 @@ from threading import Event, Lock
 import pytest
 
 from scripts.ci_lab import queue, turn_times
+from scripts.inbox import store_calls
 from scripts.storage.errors import StoreSilent
 from tests.ci_lab.test_leases import unit
 from tests.store_double import StoreDouble
@@ -66,6 +67,29 @@ def test_a_store_read_that_fails_ends_no_write_and_is_named(
     with holds.taken(Lock(), "claim"):
         seconds.now += turn_times.EVERY_S
     assert printed(capsys).endswith("a store read StoreSilent\n")
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_the_line_names_what_the_writes_waited_for_while_they_held_the_turn(
+    capsys: pytest.CaptureFixture[str], seconds: Seconds
+) -> None:
+    holds = turn_times.Holds(read=lambda: None)
+    around = store_calls.Count()
+    with store_calls.into(around), holds.taken(Lock(), "claim"):
+        asked = store_calls.CURRENT.get()
+        assert asked is not None and asked is not around
+        asked.add(3.0)
+        asked.add(9.0)
+        asked.named("first answer", 2.0)
+        asked.named("commit", 6.0)
+        asked.named("last sequence", 1.0)
+        seconds.now += turn_times.EVERY_S
+    assert (
+        "claim 60.0 s in 1; it waited 12.0 s for all 2 requests, 6.0 s for 1 of commit, 2.0 s for 1 of first answer, "
+        "1.0 s for 1 of last sequence; a hand over between threads"
+    ) in printed(capsys)
+    assert (around.calls, around.seconds) == (2, 12.0)
+    assert store_calls.CURRENT.get() is None
 
 
 @pytest.mark.feature("lab-queue-turn-line")

@@ -8,6 +8,7 @@ from pathlib import Path
 GRACE_ENV = "AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S"
 DEFAULT_GRACE_S = 120.0
 MARKER = Path("controller") / "redis-outage"
+START = Path("controller") / "start-waits"
 
 
 def grace_seconds(environ: Mapping[str, str]) -> float:
@@ -15,10 +16,10 @@ def grace_seconds(environ: Mapping[str, str]) -> float:
     return float(environ.get(GRACE_ENV) or DEFAULT_GRACE_S)
 
 
-def marker(environ: Mapping[str, str]) -> Path:
+def marker(environ: Mapping[str, str], kept: Path = MARKER) -> Path:
     """File that keeps the wall clock time of the first failed probe of the current outage."""
     home = environ.get("AGENTIHOOKS_HOME") or str(Path.home() / ".agentihooks")
-    return Path(home) / MARKER
+    return Path(home) / kept
 
 
 def down_for(path: Path, now: float) -> float:

@@ -7,6 +7,7 @@ import urllib.request
 import zipfile
 from datetime import UTC, datetime, timedelta, tzinfo
 from email.message import Message
+from http.client import IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -167,6 +168,20 @@ def test_an_image_younger_than_fourteen_days_keeps_its_older_parts(github: GitHu
     github.add(3, days=15)
     assert run(tmp_path) == 0
     assert github.deleted == [3]
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_a_hive_image_stays_forty_five_days_with_its_parts(
+    github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hive = "agentihooks-hive-worker"
+    monkeypatch.setattr(cleanup, "PACKAGES", (APP, hive))
+    github.add(1, days=44)
+    github.add(2, days=60, package=hive)
+    github.add(3, parts=(2,), days=44, package=hive)
+    github.add(4, days=46, package=hive)
+    assert run(tmp_path) == 0
+    assert github.deleted == [1, 4]
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
@@ -346,7 +361,49 @@ def test_a_read_waits_as_long_as_github_asks(
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None:
+@pytest.mark.parametrize("fault", [RemoteDisconnected("no response"), IncompleteRead(b"half"), ConnectionResetError()])
+@pytest.mark.parametrize(("method", "calls"), [("GET", 2), ("DELETE", 1)])
+def test_a_read_whose_connection_ends_is_asked_again_and_a_delete_is_not(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception, method: str, calls: int
+) -> None:
+    seen: list[str] = []
+
+    def drop_once(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        seen.append(request.full_url)
+        if len(seen) > 1:
+            return io.BytesIO(b"done")
+        raise fault
+
+    monkeypatch.setattr(urllib.request, "urlopen", drop_once)
+    monkeypatch.setattr(cleanup.time, "sleep", lambda seconds: None)
+    if calls == 1:
+        with pytest.raises(type(fault)):
+            cleanup.fetch("https://api.github.com/x", {}, method)
+    else:
+        assert cleanup.fetch("https://api.github.com/x", {}, method) == b"done"
+    assert len(seen) == calls
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_an_answer_cut_short_stops_its_package_and_not_the_run(
+    github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def cut(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
+        if url.endswith(f"/{APP}/manifests/{digest(2)}"):
+            raise IncompleteRead(b"half")
+        return github.fetch(url, headers, method)
+
+    monkeypatch.setattr(cleanup, "PACKAGES", (APP, "agentihooks-swarm"))
+    monkeypatch.setattr(cleanup, "fetch", cut)
+    github.add(1)
+    github.add(2, "dev")
+    github.add(3, package="agentihooks-swarm")
+    assert run(tmp_path) == 1
+    assert github.deleted == [3]
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_the_workflow_deletes_weekly_and_by_hand_only_when_asked() -> None:
     path = Path(__file__).parents[1] / ".github/workflows/image-cleanup.yml"
     workflow = yaml.safe_load(path.read_text())
     assert workflow[True]["schedule"] == [{"cron": "20 5 * * 0"}]
@@ -359,5 +416,5 @@ def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None
         "permission-packages": "read",
     }
     step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
-    assert step["env"]["APPLY"] == "${{ inputs.delete && 'yes' || '' }}"
+    assert step["env"]["APPLY"] == "${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}"
     assert step["run"].endswith(" ${APPLY:+--apply}")

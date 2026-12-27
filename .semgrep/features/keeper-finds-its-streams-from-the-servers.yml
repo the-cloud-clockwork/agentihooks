@@ -1,0 +1,23 @@
+rules:
+  - id: keeper-finds-its-streams-from-the-servers
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The stream keeper keeps every stream that has more than one copy, found from the servers on each look. A list
+      of names in its settings goes stale with each change of the copies: on 27 December 2026 eighteen more stores
+      got three copies while the live keeper's settings still named two, and none of the eighteen had a watch. Take
+      the streams from the view with scripts.stream_keeper.service.kept. The streams of the settings say only whose
+      lead belongs on lead_on, and Keeper.home alone reads them.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-finds-its-streams-from-the-servers.test.py
+    patterns:
+      - pattern-either:
+          - pattern: $KEEPER.settings.streams
+          - pattern: settings.streams
+      - pattern-not-inside: |
+          class Keeper:
+              ...
+              async def home(...):
+                  ...

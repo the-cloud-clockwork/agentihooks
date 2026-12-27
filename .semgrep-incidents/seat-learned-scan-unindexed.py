@@ -18,7 +18,7 @@ def once(redis: Any, slug: str) -> set[Any]:
     index = f"{PREFIX}-learned:{slug}"
     if not redis.exists(f"{index}:listed"):
         pattern = f"{PREFIX}:*@{slug}:learned"
-        # ok: seat-learned-scan-unindexed
+        # ruleid: seat-learned-scan-unindexed
         found = list(redis.scan_iter(match=pattern, count=1000))
         redis.sadd(index, *found)
         redis.set(f"{index}:listed", 1)

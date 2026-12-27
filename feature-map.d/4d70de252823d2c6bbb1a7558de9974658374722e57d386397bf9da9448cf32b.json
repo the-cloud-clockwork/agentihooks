@@ -2,7 +2,7 @@
   "id": "stand-in-takeover",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-takeover",
-  "behaviour": "When the home hive of the front door is silent past the master move grace and the store's front door lease has run out, the failover opens the stand in record for the lowest live master on another hive. It writes no fence, no recovery handoff and no pending move, launches nobody and keeps the records of the front door and its slave past the hour after which the tick drops an agent of a silent hive, so a session that was only cut off goes on. It waits while the operator talks to a front door whose hooks report and while a numbered master is still starting. The acting master gets the open mail of both home seats and one item that names its duties. When the hive of the acting master goes silent past the grace too, the record passes to the next live master with its mail; with none left it closes, the mail goes back, the front door is fenced and the failover of before runs. With no other live master, or for a front door lost away from its home hive, that failover runs at once. A drain or a stop of the whole home hive orders the front door nowhere while a candidate exists, a stop still writes its recovery handoff, and master scaling never retires the acting seat. A pass cut after any write is finished by the next. With no record open and no silent hive nothing changes.",
+  "behaviour": "When the home hive of the front door is silent past the master move grace and the store's front door lease has run out, the failover opens the stand in record for the lowest live master on another hive. It writes no fence, no recovery handoff and no pending move, launches nobody and keeps the records of the front door and its slave past the hour after which the tick drops an agent of a silent hive, so a session that was only cut off goes on. It waits while the operator talks to a front door whose hooks report and while a numbered master is still starting. The acting master gets the open mail of both home seats and one item that names its duties. When the hive of the acting master goes silent past the grace too, the record passes to the next live master with its mail; with none left it closes, the mail goes back, the front door is fenced and the failover of before runs. When the acting master leaves its seat on a hive that beats and no successor works there past the same grace, the record passes to the next live master too and the next master in the empty seat gets one note that the duties went on. A successor that comes up inside the grace, or one still starting that began inside it, a leaving master the operator still talks to and a front door that is back at home keep the record where it is, and with no other live master it stays. With no other live master, or for a front door lost away from its home hive, that failover runs at once. A drain or a stop of the whole home hive orders the front door nowhere while a candidate exists, a stop still writes its recovery handoff, and master scaling never retires the acting seat. A pass cut after any write is finished by the next. With no record open and no silent hive nothing changes.",
   "seam": "scripts.swarm_v2.takeover.settle, scripts.swarm.master_move.fail_over, scripts.swarm.master_move.drain_orders, scripts.hive.remove.settle, scripts.swarm_v2.stand_in.take_mail, scripts.swarm_v2.stand_in.keeps_record, scripts.swarm_v2.master_scale.run",
   "live_check": [
     "python",
@@ -25,10 +25,19 @@
     "tests/swarm/test_stand_in_round.py::test_a_takeover_cut_after_any_write_is_finished_by_the_next_pass",
     "tests/swarm/test_stand_in_round.py::test_a_close_cut_after_any_write_is_finished_by_the_next_pass",
     "tests/swarm/test_stand_in_round.py::test_a_stand_in_that_recycles_on_a_live_hive_keeps_the_duties",
+    "tests/swarm/test_stand_in_round.py::test_the_duties_pass_on_once_the_seat_of_the_stand_in_stood_empty_past_the_grace",
+    "tests/swarm/test_stand_in_round.py::test_a_successor_inside_the_grace_keeps_the_duties_and_its_own_leave_counts_anew",
+    "tests/swarm/test_stand_in_round.py::test_a_front_door_back_at_the_same_moment_gets_the_duties_and_nobody_else",
+    "tests/swarm/test_stand_in_round.py::test_successors_that_die_at_launch_do_not_hold_the_duties_for_ever",
+    "tests/swarm/test_stand_in_round.py::test_a_successor_with_silent_hooks_holds_the_duties_past_its_deadline_only_when_it_works",
+    "tests/swarm/test_stand_in_round.py::test_a_stand_in_the_operator_still_talks_to_after_its_handoff_keeps_the_duties",
+    "tests/swarm/test_stand_in_round.py::test_an_empty_stand_in_seat_with_no_other_master_stays_open_for_its_successor",
+    "tests/swarm/test_stand_in_round.py::test_a_pass_on_from_an_empty_seat_cut_after_any_write_is_finished_by_the_next_pass",
     "tests/swarm/test_stand_in_round.py::test_a_stopped_return_tells_the_acting_master_nothing_again",
     "tests/swarm/test_stand_in_round.py::test_a_draining_home_hive_orders_the_front_door_nowhere_while_master_two_can_take_over",
     "tests/swarm/test_stand_in_round.py::test_a_stop_of_the_home_hive_leaves_the_front_door_with_a_recovery_handoff_and_no_order",
     "tests/swarm/test_stand_in_round.py::test_a_smaller_swarm_never_retires_the_acting_seat",
-    "tests/swarm/test_stand_in_round.py::test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over"
+    "tests/swarm/test_stand_in_round.py::test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over",
+    "tests/swarm/test_stand_in_round.py::test_a_front_door_whose_hive_is_back_before_the_next_one_is_seated_stays_refused_and_fenced"
   ]
 }

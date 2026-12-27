@@ -205,7 +205,7 @@ def test_the_split_waits_for_the_step_after_every_artifact_the_selection_hands_i
     wait = split[_named(split, WAIT)]
     assert wait["env"]["TIMES_JOB"] == "select"
     marked = _named(select, wait["env"]["TIMES_STEP"])
-    handed = {"dev-durations", "requeue-3.12"}
+    handed = {"dev-durations"}
     uploads = {step["with"]["name"]: at for at, step in enumerate(select) if "retry-upload" in step.get("uses", "")}
     assert handed <= uploads.keys()
     assert all(uploads[name] < marked for name in handed)
@@ -294,7 +294,7 @@ def test_the_split_fetches_one_commit_and_every_file_its_steps_read() -> None:
     patterns = checkout["sparse-checkout"].split()
     assert all(listed.startswith("/") for listed in patterns)
     modules = {module for step in steps for module in re.findall(r"\bpython3? -m ([\w.]+)", step.get("run", ""))}
-    assert {"tests.dev_durations", "tests.queue_shards", "scripts.ci_requeue_reuse"} <= modules
+    assert "tests.dev_durations" in modules
     loaded = (
         "import importlib, json, sys\nfor name in sys.argv[1:]: importlib.import_module(name)\n"
         "print(json.dumps([str(m.__file__) for m in list(sys.modules.values()) if getattr(m, '__file__', None)]))"

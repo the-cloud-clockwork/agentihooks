@@ -6,6 +6,7 @@ from dotenv import dotenv_values
 
 from scripts import openbao_kv
 from scripts.hive import auth, cli
+from scripts.swarm_ledger import ledger_link
 
 
 @pytest.fixture
@@ -67,6 +68,25 @@ def test_one_invite_joins_a_machine_and_saves_the_refreshed_nats_grant(invitatio
     assert output.err == ""
     assert "fixture-invite" not in output.out + output.err
     assert "fixture nats credentials" not in output.out + output.err
+
+
+@pytest.mark.feature("hive-invite-ledger-address")
+@pytest.mark.parametrize("after_refresh", [False, True])
+def test_an_invite_address_reaches_the_ledger_client(
+    invitation: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch, after_refresh: bool
+) -> None:
+    invite, home = invitation
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_URL")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", raising=False)
+    monkeypatch.setattr(cli, "_post", lambda *args: {"id": "fixture-member"})
+
+    assert cli.main(["join", str(invite)]) == 0
+    if after_refresh:
+        assert cli.main(["refresh"]) == 0
+
+    saved = dotenv_values(home / auth.ENV_FILE)
+    assert saved["SWARM_URL"] == "https://ledger.example.test"
+    assert ledger_link.base(saved) == "https://ledger.example.test"
 
 
 def _unscoped(*args):

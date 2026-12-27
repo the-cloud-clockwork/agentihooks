@@ -1,6 +1,8 @@
 """The last command of each herdr pane: the journal its pane shell writes, the command a restore runs again and the
 ``agentihooks pane`` command."""
 
+import contextlib
+import functools
 import json
 import os
 import re
@@ -9,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, MutableMapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, cast
@@ -31,6 +33,11 @@ DROPPED = {
 ONE_SHOT = {"claude": frozenset({"-p", "--print"}), "codex": frozenset[str]()}
 SELECTORS = frozenset({"resume", "fork"})
 ROUTE = "--route"
+SLOT = "--slot"
+VALUED = frozenset({ROUTE, SLOT, "--agentihooks-exclude", "--agentihooks-report"})
+CARRIED = "AGENTIHOOKS_PANE_RESUME"
+AGE = "AGENTIHOOKS_PANE_AGE"
+SAVED_AFTER_S = 5
 RESTORED = "restored"
 RERUN = frozenset({"typed", RESTORED})
 HELP_TIMEOUT_S = 10.0
@@ -38,6 +45,9 @@ OPTION = re.compile(r"^ {2,8}(?:(-\w), )?(--[\w-]+)(?:[ =](<[^>]+>|\[[^\]]+\]))?
 COMMAND = re.compile(r"^ {2,4}([a-z][\w|-]*)(?: .*)?$")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 WORD = re.compile(r"""(?:[^\s'"\\;&|()<>`$]|\\.|'[^']*'|"(?:[^"\\$`]|\\.)*")+""")
+SEPARATOR = re.compile(r"(?:&&|;)\s*")
+OPTION_NAME = re.compile(r"--?[A-Za-z][\w-]{0,40}")
+PLAIN_WORD = re.compile(r"[a-z]{1,20}(?:-[a-z]{1,20}){0,3}")
 NO_RECORD = "agentihooks: pane {pane} has no recorded command"
 UNREAD = "the typed line cannot be read safely and the session stored no command for it"
 UNRECORDED = {
@@ -46,6 +56,7 @@ UNRECORDED = {
 }
 NO_COMMAND = "no command was recorded"
 NO_SESSION = "a route moves an agent session, and the last command of this pane started none"
+NOT_CARRIED = "conversation {conversation} cannot be handed to this line, so it starts a new session"
 AGAIN = "run it again with: agentihooks pane restore"
 NOT_SAVED = "herdr's saved session does not show this pane from before the restart"
 HERDR_DIGITS = "123456789ABCDEFGHJKMNPQRSTVWXYZ0"
@@ -57,7 +68,9 @@ Launcher = Callable[[str, str, Mapping[str, str]], int]
 
 @dataclass(frozen=True)
 class Run:
-    """One command of a pane, from its start line to its end line, with the agent session it started."""
+    """One command of a pane, from its start line to its end line, with the agent session it started. ``launcher`` is
+    the harness the agentihooks launcher started for it, ``launched`` the outline of the arguments that launcher got
+    and ``resumed`` whether a launch of this run already took the conversation a restore carried."""
 
     command: str = ""
     cwd: str = ""
@@ -70,6 +83,9 @@ class Run:
     conversation: str = ""
     transcript: str = ""
     resume: tuple[str, ...] = ()
+    launcher: str = ""
+    launched: tuple[str, ...] = ()
+    resumed: bool = False
 
 
 @dataclass(frozen=True)
@@ -95,12 +111,14 @@ class Word:
 
 @dataclass(frozen=True)
 class Typed:
-    """A typed line that starts a harness: its assignments, the words naming the harness and the words after them."""
+    """A line that starts a harness: its assignments, the words naming the harness and the words after them. ``real``
+    says the words are the arguments of a launch, not a typed line."""
 
     prefix: tuple[str, ...]
     head: tuple[str, ...]
     agent: str
     rest: tuple[Word, ...]
+    real: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,10 +140,12 @@ class Changes:
 
 @dataclass(frozen=True)
 class Plan:
-    """The command line a restore runs, or the reason it runs none."""
+    """The command line a restore runs, or the reason it runs none. ``carried`` is what the launcher inside that line
+    reads from the environment: the conversation, the route and the arguments to go on with."""
 
     line: str = ""
     reason: str = ""
+    carried: str = ""
 
 
 @dataclass(frozen=True)
@@ -182,15 +202,19 @@ def _text(event: Mapping[str, Any], key: str) -> str:
     return value if isinstance(value, str) else ""
 
 
-def _named(run: Run, event: Mapping[str, Any]) -> Run:
-    listed = event.get("resume")
+def _listed(event: Mapping[str, Any], key: str) -> tuple[str, ...]:
+    listed = event.get(key)
     words = cast("list[object]", listed) if isinstance(listed, list) else []
+    return tuple(word for word in words if isinstance(word, str))
+
+
+def _named(run: Run, event: Mapping[str, Any]) -> Run:
     return replace(
         run,
         agent=_text(event, "agent"),
         conversation=_text(event, "conversation"),
         transcript=_text(event, "transcript"),
-        resume=tuple(word for word in words if isinstance(word, str)),
+        resume=_listed(event, "resume"),
     )
 
 
@@ -210,6 +234,9 @@ def read(path: Path) -> Run | None:
             )
         elif run is not None and kind == "agent":
             run = _named(run, event)
+        elif run is not None and kind == "launch":
+            took = run.resumed or event.get("carried") is True
+            run = replace(run, launcher=_text(event, "agent"), launched=_listed(event, "args"), resumed=took)
         elif run is not None and kind == "end":
             status = event.get("status")
             run = replace(run, running=False, status=status if isinstance(status, int) else None)
@@ -246,6 +273,22 @@ def shell_pid(environ: Mapping[str, str]) -> int:
     return int(pid) if pid.isdigit() else 0
 
 
+def _add(environ: Mapping[str, str], event: Mapping[str, object], hidden: str = "") -> bool:
+    """Add a line to the run that is open in the pane shell this process descends from. ``hidden`` names the entry
+    left out of a run whose command was kept out of the shell history."""
+    life = _life(environ)
+    if not enabled(environ) or not life:
+        return False
+    path = journal(environ)
+    run = read(path)
+    if run is None or run.life != life or not run.running:
+        return False
+    kept = {name: value for name, value in event.items() if name != hidden or run.kind != "private"}
+    with path.open("a", encoding="utf-8") as out:
+        out.write(_line(kept))
+    return True
+
+
 def note_agent(
     payload: Mapping[str, object], environ: Mapping[str, str], agent: str, resume: Sequence[str] | None
 ) -> bool:
@@ -253,12 +296,7 @@ def note_agent(
     The transcript path is kept with its links resolved: a session's home can be a folder of links that is removed
     with its process, while the transcript stays where the links pointed."""
     conversation = payload.get("session_id")
-    life = _life(environ)
-    if not enabled(environ) or not life or not isinstance(conversation, str) or not conversation:
-        return False
-    path = journal(environ)
-    run = read(path)
-    if run is None or run.life != life or not run.running:
+    if not isinstance(conversation, str) or not conversation:
         return False
     transcript = payload.get("transcript_path")
     event = {
@@ -269,9 +307,37 @@ def note_agent(
         "transcript": os.path.realpath(transcript) if isinstance(transcript, str) and transcript else "",
         "resume": [] if not resume or resume[0] == "echo" else list(resume),
     }
-    with path.open("a", encoding="utf-8") as out:
-        out.write(_line(event))
-    return True
+    return _add(environ, event)
+
+
+def one_shot(agent: str, words: Sequence[str]) -> bool:
+    """Whether the command line of a harness asks for one answer, so it is no session to bring back."""
+    return not ONE_SHOT[agent].isdisjoint(words)
+
+
+def _outline(args: Sequence[str]) -> list[str]:
+    """What the journal keeps of the arguments of a launch: the names of the options and the plain words outside an
+    option, enough to tell a session from a one shot run or a subcommand. Every value is left empty, because a
+    function can put a secret there that the typed line never showed."""
+    kept: list[str] = []
+    for one in args:
+        name, equals, _ = one.partition("=")
+        behind = bool(kept) and kept[-1].startswith("-") and not kept[-1].endswith("=")
+        if OPTION_NAME.fullmatch(name):
+            kept.append(name + equals)
+        else:
+            kept.append(one if PLAIN_WORD.fullmatch(one) and not behind else "")
+    return kept
+
+
+def _note_launch(agent: str, args: Sequence[str], environ: Mapping[str, str], carried: bool) -> None:
+    """Leave in the journal of this pane that its last command started a harness through the agentihooks launcher."""
+    from hooks.context.account_sessions import started_by
+
+    shell = shell_pid(environ)
+    if shell and typed_pane(environ) and started_by(shell, os.getpid()):
+        event = {"event": "launch", "at": int(time.time()), "agent": agent, "args": _outline(args), "carried": carried}
+        _add(environ, event, hidden="args")
 
 
 def _shape(argument: str | None) -> str:
@@ -319,6 +385,15 @@ def _split(line: str) -> list[Word] | None:
         words.append(Word(raw, value, raw != value))
         at = found.end()
     return words
+
+
+def _cut(line: str) -> tuple[str, str]:
+    """A line of several commands cut before its last one; the whole line as the last when that one cannot be read.
+    A separator inside quotes leaves half a quote behind it, so the cut moves on to the one before."""
+    for found in reversed(list(SEPARATOR.finditer(line))):
+        if _split(line[found.end() :]):
+            return line[: found.end()], line[found.end() :]
+    return "", line
 
 
 def _body(words: Sequence[Word]) -> int:
@@ -383,7 +458,8 @@ def _positional(word: Word, typed: Typed, known: Shapes) -> str:
 
 def _sort(typed: Typed, known: Shapes, rerouted: bool) -> Sorted:
     """Walk the words after the harness: keep its options, leave out the prompt, the session selectors and a route
-    that is being replaced."""
+    that is being replaced, with its slot. An option the help text does not name keeps the word after it in the
+    arguments of a launch; in a typed line it makes the line unsure."""
     kept: list[str] = []
     rest = typed.rest
     at = 0
@@ -398,16 +474,63 @@ def _sort(typed: Typed, known: Shapes, rerouted: bool) -> Sorted:
                 break
             at += 1
             continue
-        shape = "value" if name == ROUTE else "flag" if name.startswith("--agentihooks-") else known.options.get(name)
+        shape = "value" if name in VALUED else "flag" if name.startswith("--agentihooks-") else known.options.get(name)
         taken = _taken(shape, word, rest[at + 1 :])
         if name in ONE_SHOT[typed.agent]:
             return Sorted(refusal=f"{name} runs one answer and leaves no session to bring back")
         if shape is None and rest[at + 1 : at + 2] and not rest[at + 1].option:
-            return Sorted(unsure=True)
-        if name not in DROPPED[typed.agent] and not (name == ROUTE and rerouted):
-            kept.extend(one.raw for one in rest[at : at + 1 + taken] if one.raw)
+            if not typed.real:
+                return Sorted(unsure=True)
+            taken = 0 if "=" in word.value or " " in rest[at + 1].value else 1
+        if name not in DROPPED[typed.agent] and not (rerouted and name in (ROUTE, SLOT)):
+            kept.extend(one.raw for one in rest[at : at + 1 + taken] if one.raw or typed.real)
         at += 1 + taken
     return Sorted(kept=tuple(kept))
+
+
+def _launched(agent: str, args: Sequence[str], known: Shapes, rerouted: bool = False) -> Sorted:
+    """The arguments the agentihooks launcher got, sorted as a typed launch is."""
+    return _sort(Typed((), (), agent, tuple(Word(one, one) for one in args), real=True), known, rerouted)
+
+
+def _carry(conversation: str, changes: Changes) -> str:
+    return json.dumps({"conversation": conversation, "route": changes.route, "extra": list(changes.extra)})
+
+
+def _uncarried(text: str) -> tuple[str, Changes] | None:
+    try:
+        event = json.loads(text)
+    except ValueError:
+        return None
+    if not isinstance(event, dict):
+        return None
+    asked = cast("dict[str, Any]", event)
+    return _text(asked, "conversation"), Changes(_text(asked, "route"), _listed(asked, "extra"))
+
+
+def launching(
+    agent: str, args: list[str], environ: MutableMapping[str, str], run: Runner = subprocess.run
+) -> list[str]:
+    """The arguments the agentihooks launcher of a harness goes on with. It first tells the journal of its pane that
+    the last command started this harness, whatever that command was. When a restore runs the command again, the
+    conversation it carries in the environment takes the place of the prompt and of an earlier session selector,
+    once: a later launch of the same line starts as written. The carried value is taken out of the environment, so
+    no session below this one reads it."""
+    asked = _uncarried(environ.pop(CARRIED, ""))
+    with contextlib.suppress(OSError):
+        before = read(journal(environ)) if asked else None
+        if before is not None and before.resumed and before.life == _life(environ):
+            asked = None
+        _note_launch(agent, args, environ, asked is not None)
+    if asked is None:
+        return args
+    conversation, changes = asked
+    found = _launched(agent, args, _known(agent, run), bool(changes.route))
+    if found.refusal:
+        return args
+    route = [ROUTE, changes.route] if changes.route else []
+    resume = [*RESUME[agent], conversation] if conversation else []
+    return [*found.kept, *route, *changes.extra, *resume]
 
 
 def _joined(words: Sequence[str], agent: str, conversation: str, changes: Changes) -> str:
@@ -431,11 +554,47 @@ def _stored(run: Run, conversation: str, changes: Changes, typed: Typed | None) 
     return Plan(line=_joined([*typed.prefix, *typed.head], run.agent, conversation, changes))
 
 
+def _wrapped(run: Run, conversation: str, known: Shapes, changes: Changes) -> Plan:
+    """The line of a command that starts a harness on its own, such as a function or a script: as typed, without an
+    earlier session selector, with the conversation behind it. In a line of several commands the last one gets the
+    conversation when it is the harness; no other line can take one, so it runs as typed and starts a new session."""
+    words = _split(run.command)
+    if words is None:
+        before, command = _cut(run.command)
+        last = replace(run, command=command, alias="")
+        typed = _typed(last)
+        if typed is not None and typed.agent == run.agent:
+            plan = compose(last, conversation, known, changes)
+            return replace(plan, line=f"{before}{plan.line}") if plan.line else plan
+        return Plan(line=run.command, reason=NOT_CARRIED.format(conversation=conversation) if conversation else "")
+    kept: list[str] = []
+    at = 0
+    while at < len(words):
+        word = words[at]
+        name = word.value.partition("=")[0]
+        if at and not word.quoted and run.agent == "codex" and word.value in SELECTORS:
+            break
+        if word.option and name in DROPPED[run.agent]:
+            at += _taken(known.options.get(name), word, words[at + 1 :])
+        else:
+            kept.append(word.raw)
+        at += 1
+    return Plan(line=_joined(kept, run.agent, conversation, changes))
+
+
 def compose(run: Run, conversation: str, known: Shapes, changes: Changes = Changes()) -> Plan:
-    """The command line that brings a run back. An agent launch is its typed line without a prompt or an earlier
-    session selector, on the conversation given. When a word of the line cannot be told, the command the session
-    hook stored takes its place, and without one the harness comes back as typed with none of its options. A command
-    that started no agent comes back as typed, and one that was never recorded gives the reason."""
+    """The command line that brings a run back. A command that started its agent through the agentihooks launcher
+    runs exactly as typed, whatever it is, and the launcher reads the conversation from the environment. Any other
+    agent launch is its typed line without a prompt or an earlier session selector, on the conversation given. When
+    a word of the line cannot be told, the command the session hook stored takes its place, and without one the
+    harness comes back as typed with none of its options. A command that started no agent comes back as typed, and
+    one that was never recorded gives the reason."""
+    if run.launcher in RESUME and run.command:
+        refusal = _launched(run.launcher, run.launched, known).refusal
+        if refusal:
+            return Plan(reason=refusal)
+        asked = run.agent in RESUME or changes != Changes()
+        return Plan(line=run.command, carried=_carry(conversation, changes) if asked else "")
     if run.agent not in RESUME:
         if not run.command:
             return Plan(reason=UNRECORDED.get(run.kind, NO_COMMAND))
@@ -443,6 +602,8 @@ def compose(run: Run, conversation: str, known: Shapes, changes: Changes = Chang
     typed = _typed(run)
     if typed is not None and typed.agent != run.agent:
         typed = None
+    if typed is None and run.command and not run.resume:
+        return _wrapped(run, conversation, known, changes)
     if typed is not None:
         found = _sort(typed, known, bool(changes.route))
         if found.refusal:
@@ -462,6 +623,7 @@ def _approved(run: Run, environ: Mapping[str, str]) -> bool:
     return any(entry == ["*"] or (bool(entry) and names[: len(entry)] == entry) for entry in listed)
 
 
+@functools.cache
 def _known(agent: str, run: Runner) -> Shapes:
     """What the help text of a harness says about its options and subcommands; nothing when it cannot be asked."""
     try:
@@ -474,17 +636,18 @@ def _known(agent: str, run: Runner) -> Shapes:
 def _plan(picked: Run, changes: Changes, run: Runner) -> Plan:
     """The plan for a picked run. A conversation whose transcript file is gone cannot be resumed: its launch starts a
     new session, and that is said."""
-    if picked.agent not in RESUME:
+    harness = picked.agent or picked.launcher
+    if harness not in RESUME:
         return compose(picked, "", Shapes({}, frozenset()), changes)
     gone = bool(picked.transcript) and not Path(picked.transcript).is_file()
     if gone:
         print(NO_TRANSCRIPT.format(conversation=picked.conversation), file=sys.stderr)
-    return compose(picked, "" if gone else picked.conversation, _known(picked.agent, run), changes)
+    return compose(picked, "" if gone else picked.conversation, _known(harness, run), changes)
 
 
 def _begin(picked: Run, line: str, environ: Mapping[str, str]) -> None:
     """Open a new run in the journal of this pane for the command line a restore is about to start, keeping the
-    last run that carried an agent beside it."""
+    last run that carried an agent beside it. The alias stays only while the line starts with the word it is for."""
     if not environ.get("HERDR_PANE_ID"):
         return
     path = journal(environ)
@@ -495,11 +658,14 @@ def _begin(picked: Run, line: str, environ: Mapping[str, str]) -> None:
         old = ""
     if '"event":"agent"' in old:
         _write(path.with_suffix(".agent"), old)
+    alias = picked.alias if line.split()[:1] == picked.command.split()[:1] else ""
     start: dict[str, object] = {"event": "start", "at": now, "shell": _life(environ), "hist": 0, "dup": False}
-    start |= {"kind": RESTORED, "alias": picked.alias, "cwd": picked.cwd or os.getcwd(), "command": line}
+    start |= {"kind": RESTORED, "alias": alias, "cwd": picked.cwd or os.getcwd(), "command": line}
+    launch: dict[str, object] = {"event": "launch", "at": now, "agent": picked.launcher, "args": list(picked.launched)}
     agent: dict[str, object] = {"event": "agent", "at": now, "agent": picked.agent}
     agent |= {"conversation": picked.conversation, "transcript": picked.transcript, "resume": list(picked.resume)}
-    _write(path, _line(start) + (_line(agent) if picked.agent else ""))
+    events = [start, *([launch] if picked.launcher else []), *([agent] if picked.agent else [])]
+    _write(path, "".join(map(_line, events)))
 
 
 def execute(line: str, cwd: str, environ: Mapping[str, str]) -> int:
@@ -563,13 +729,18 @@ def _public_number(digits: str) -> int:
 def _brought_back(environ: Mapping[str, str]) -> bool:
     """Whether herdr brought this pane back from its saved session, so the journal under its address is its own.
     herdr numbers panes from one again when it starts without that file, and it writes a pane it just created to
-    the file seconds later. So the session file next to the server's socket must be older than this pane's shell
-    and already name the pane; a pane that only shares an address with an earlier one fails both."""
+    the file SAVED_AFTER_S seconds later at the earliest. So the file must already name the pane at a moment when
+    herdr cannot have written it for a new pane: the copy the pane shell takes while it starts, or any file older
+    than that shell."""
     workspace, _, digits = environ.get("HERDR_PANE_ID", "").partition(":p")
-    saved = Path(environ.get("HERDR_SOCKET_PATH", "")).parent / "session.json"
+    copy = journal(environ).with_suffix(".saved")
+    age = environ.get(AGE, "")
+    seconds = int(age) if age.isdecimal() else 0
+    copied = copy.is_file()
+    saved = copy if copied else Path(environ.get("HERDR_SOCKET_PATH", "")).parent / "session.json"
     try:
-        started = int(_life(environ).partition(".")[2]) / 1_000_000
-        if saved.stat().st_mtime >= started:
+        started = int(_life(environ).partition(".")[2]) / 1_000_000 - seconds
+        if saved.stat().st_mtime >= started and not (copied and seconds < SAVED_AFTER_S):
             return False
         session: object = json.loads(saved.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -582,9 +753,20 @@ def _brought_back(environ: Mapping[str, str]) -> bool:
     return False
 
 
-def _held(picked: Run, environ: Mapping[str, str], run: Runner) -> str:
-    """Why a command that was still running does not come back by itself after a restart; empty when it does."""
-    if picked.agent not in RESUME and not _approved(picked, environ) and not _starts_session(picked, run):
+def _was_agent(picked: Run, run: Runner) -> bool:
+    """Whether a run started an agent session: the agentihooks launcher or a session hook said so, or its typed line
+    does while it was running. A one shot run and a subcommand of a harness are none."""
+    if picked.launcher in RESUME:
+        return not _launched(picked.launcher, picked.launched, _known(picked.launcher, run)).refusal
+    if picked.agent in RESUME:
+        typed = _typed(picked)
+        return typed is None or not _sort(typed, _known(typed.agent, run), False).refusal
+    return picked.running and _starts_session(picked, run)
+
+
+def _held(picked: Run, environ: Mapping[str, str], agent: bool) -> str:
+    """Why the last command does not come back by itself after a restart; empty when it does."""
+    if not agent and not _approved(picked, environ):
         return AGAIN
     return "" if _brought_back(environ) else f"{NOT_SAVED}; {AGAIN}"
 
@@ -608,23 +790,36 @@ def _typed_by_herdr(picked: Run | None, ask: Ask) -> Run:
     return Run(kind=RESTORED, agent=ask.agent, conversation=ask.conversation, resume=stored)
 
 
-def _go(picked: Run, line: str, environ: Mapping[str, str], launch: Launcher) -> int:
-    _begin(picked, line, environ)
-    return launch(line, picked.cwd, environ)
+def _say(plan: Plan) -> None:
+    """Tell what the command line of a plan does not show: the conversation and the route it goes on with."""
+    asked = _uncarried(plan.carried)
+    if plan.reason:
+        print(f"agentihooks: {plan.reason}", file=sys.stderr)
+    elif asked and asked[0]:
+        route = f" on route {asked[1].route}" if asked[1].route else ""
+        print(f"agentihooks: going on with conversation {asked[0]}{route}", file=sys.stderr)
+
+
+def _go(picked: Run, plan: Plan, environ: Mapping[str, str], launch: Launcher) -> int:
+    _say(plan)
+    _begin(picked, plan.line, environ)
+    return launch(plan.line, picked.cwd, {**environ, CARRIED: plan.carried} if plan.carried else environ)
 
 
 def _auto(picked: Run | None, ask: Ask, environ: Mapping[str, str], run: Runner, launch: Launcher) -> int:
-    """After a restart: bring back an agent launch or an approved command that was still running, name any other."""
-    if picked is None or not enabled(environ) or not picked.running or picked.kind not in RERUN:
+    """After a restart: run the last command again when it started an agent, also one that had ended, or when it was
+    still running and is on the approved list. Any other command that was still running is named."""
+    if picked is None or not enabled(environ) or picked.kind not in RERUN or picked.life == _life(environ):
         return 0
-    if picked.life == _life(environ):
+    agent = _was_agent(picked, run)
+    if not agent and not picked.running:
         return 0
-    held = _held(picked, environ, run)
+    held = _held(picked, environ, agent)
     plan = Plan(reason=held) if held else _plan(picked, ask.changes, run)
     if not plan.line:
-        print(f"agentihooks: this pane was running: {picked.command}\nagentihooks: {plan.reason}", file=sys.stderr)
+        print(f"agentihooks: the last command here: {picked.command}\nagentihooks: {plan.reason}", file=sys.stderr)
         return 0
-    return _go(picked, plan.line, environ, launch)
+    return _go(picked, plan, environ, launch)
 
 
 def _restore(ask: Ask, environ: Mapping[str, str], run: Runner, launch: Launcher) -> int:
@@ -636,14 +831,16 @@ def _restore(ask: Ask, environ: Mapping[str, str], run: Runner, launch: Launcher
     if picked is None:
         print(NO_RECORD.format(pane=ask.pane or environ.get("HERDR_PANE_ID", "")), file=sys.stderr)
         return 1
-    plan = Plan(reason=NO_SESSION) if ask.changes.route and not picked.agent else _plan(picked, ask.changes, run)
+    refused = ask.changes.route and not picked.agent and not picked.launcher
+    plan = Plan(reason=NO_SESSION) if refused else _plan(picked, ask.changes, run)
     if not plan.line:
         print(f"agentihooks: {plan.reason}", file=sys.stderr)
         return 1
     if ask.dry_run:
+        _say(plan)
         print(plan.line)
         return 0
-    return _go(picked, plan.line, environ, launch)
+    return _go(picked, plan, environ, launch)
 
 
 def _last(ask: Ask, environ: Mapping[str, str], run: Runner) -> int:

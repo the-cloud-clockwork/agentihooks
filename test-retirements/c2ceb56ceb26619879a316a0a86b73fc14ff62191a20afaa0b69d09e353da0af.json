@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_branch_reuse_workflow.py::test_a_pull_request_plans_from_its_earlier_runs_after_the_dev_plan[0-False]": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

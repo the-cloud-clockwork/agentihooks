@@ -111,6 +111,10 @@ def _owed_key(slug: str) -> str:
     return f"{PREFIX}:{slug}:stand-in-owed"
 
 
+def _empty_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:stand-in-empty"
+
+
 def _parsed(raw: str | None) -> StandIn:
     return StandIn(**json.loads(raw)) if raw else StandIn()
 
@@ -233,6 +237,22 @@ def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
 
 def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
+
+
+def empty_since(redis: Any, slug: str, record: StandIn, now_ms: int) -> int:
+    """When a pass first saw the acting seat with no working master, marked now when none did since the seat took the
+    duties. The mark is no field of the record, which a hive of an older release could then not read."""
+    key = _empty_key(slug)
+    marked = int(redis.get(key) or 0)
+    if marked and marked >= record.since:
+        return marked
+    redis.set(key, now_ms)
+    return now_ms
+
+
+def seat_works(redis: Any, slug: str) -> None:
+    """The acting seat has its master, so its next leave counts anew."""
+    redis.delete(_empty_key(slug))
 
 
 def checked_grace(seconds: int) -> int:
@@ -415,16 +435,16 @@ def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
     return [said, *_tell(store, slug, current(store.redis, slug))]
 
 
-def _home_beats(store: RedisStore, slug: str, record: StandIn, now_ms: int) -> bool:
+def _home_beats(store: RedisStore, slug: str, record: StandIn, now_ms: int, once: bool = False) -> bool:
     """Whether the home hive beats now and its front door beat came at least twice since the record opened, because one
-    beat of a hive that goes silent again proves nothing."""
+    beat of a hive that goes silent again proves nothing. With ``once`` a single one will do."""
     from scripts.hive import registry
 
     hive, kept = registry.show(store.redis, record.home), store.redis.get(_home_key(slug))
     if hive is None or not registry.live(hive, now_ms) or not kept:
         return False
     beaten = HomeBeats(**json.loads(kept))
-    return beaten.opened_at == record.opened_at and beaten.last > beaten.first
+    return beaten.opened_at == record.opened_at and (once or beaten.last > beaten.first)
 
 
 def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord | None:
@@ -436,6 +456,13 @@ def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord
         if here and not seat_fence.replaced(store.redis, slug, agent.name):
             return agent
     return None
+
+
+def front_is_back(store: RedisStore, slug: str, record: StandIn, runtime: Any, now_ms: int) -> bool:
+    """Whether the front door works on its home hive again, from the first beat of that hive on; ``give_back`` returns
+    the duties at the second."""
+    front = _front_at_home(store, slug, record) if _home_beats(store, slug, record, now_ms, once=True) else None
+    return front is not None and _works(store, slug, front, runtime.live_names(), now_ms)
 
 
 def _died(store: RedisStore, front: AgentRecord, live: set[str]) -> bool:
@@ -536,9 +563,9 @@ def home(store: RedisStore, config: SwarmConfig) -> str:
     return host(last) if last else ""
 
 
-def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate | None:
-    """The lowest numbered live master seat on another beating hive than home. None when no home is known, and when that
-    seat is the front door's own, which then works elsewhere and needs nobody to stand in."""
+def candidate(store: RedisStore, config: SwarmConfig, now_ms: int, left: str = "") -> Candidate | None:
+    """The lowest numbered live master seat but ``left`` on another beating hive than home. None when no home is known,
+    and when that seat is the front door's own, which then works elsewhere and needs nobody to stand in."""
     slug, away = config.slug, home(store, config)
     if not away:
         return None
@@ -547,12 +574,12 @@ def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate 
     held = masters.held(store.redis, slug, agents)  # pyright: ignore[reportUnknownMemberType]
     for seat, name in held.items():
         agent = named.get(name)
-        if agent and is_seat(seat) and host(agent) != away and _live(store, agent, now_ms):
+        if agent and is_seat(seat) and seat != left and host(agent) != away and runs(store, agent, now_ms):
             return None if seat == seat_address(slug, MASTER) else Candidate(seat, host(agent))
     return None
 
 
-def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
+def runs(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
     """A working master with no login prompt open, on a hive that beats and whose newer reports still name it."""
     from scripts.hive import registry, reports
     from scripts.swarm import master_start

@@ -1,0 +1,3 @@
+from scripts.feature_checks import shell_text_git_commands
+
+check = shell_text_git_commands.judged_as_a_command

@@ -36,6 +36,14 @@ class BusClosed(RuntimeError):
     """The bus was closed, so it takes no more calls."""
 
 
+class CallRanOut(TimeoutError):
+    """A call had no end within its limit, or was not sent because the deadline its calls share had passed. It goes by
+    the name of the timeout it is: lines, reports and counts name a failure by its class."""
+
+
+CallRanOut.__name__ = TimeoutError.__name__
+
+
 class PayloadTooLarge(ValueError):
     """The bus refused a message larger than its server limit; sending it again can never succeed."""
 

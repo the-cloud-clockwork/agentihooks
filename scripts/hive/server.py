@@ -25,6 +25,7 @@ REQUEST_TIMEOUT_S = 10
 MAX_HANDLERS = 32
 REQUEST_DEADLINE_S = 30
 STORE_STALLED = "the hive store did not answer; try again"
+STORE_SHUT = "the hive endpoint is refused by its own store; trying again changes nothing"
 REFRESH_PATH = "/hive/refresh"
 BAD_REFRESH_BODY = "the body must be a JSON object with a string ledger_credential"
 
@@ -109,17 +110,22 @@ def _handler(
             if not isinstance(credential, str):
                 return self._answer(400, {"error": BAD_REFRESH_BODY})
             from scripts.storage.errors import StoreGone, StoreSilent
+            from scripts.swarm import gate_wait
 
             try:
                 current = signer() if callable(signer) else signer
                 grant = _grant(redis, credential, current)
                 return self._answer(200, {**grant, "ledger_ca": ledger_ca} if ledger_ca else grant)
             except auth.HiveError as exc:
-                if not isinstance(exc.__cause__, (StoreSilent, StoreGone)):
+                shut = exc.__cause__
+                if not isinstance(shut, (StoreSilent, StoreGone)):
                     return self._answer(403, {"error": _reply(exc)})
-            except (StoreSilent, StoreGone):
-                pass
-            return self._answer(503, {"error": STORE_STALLED})
+            except (StoreSilent, StoreGone) as exc:
+                shut = exc
+            if gate_wait.away(shut):
+                return self._answer(503, {"error": STORE_STALLED})
+            print(f"hive endpoint: its own store refuses it: {shut}", file=sys.stderr)
+            return self._answer(403, {"error": STORE_SHUT})
 
         def _body(self) -> dict[str, Any]:
             try:

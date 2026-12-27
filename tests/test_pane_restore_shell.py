@@ -18,6 +18,8 @@ RELAY = "import pty, sys; pty.spawn(sys.argv[1:])"
 STAND_IN = """#!/usr/bin/env bash
 echo "$*" >> "$PANE_CALLS"
 if [[ "$*" == "pane restore --auto" ]]; then
+  echo "$AGENTIHOOKS_PANE_AGE" > "$PANE_CALLS.age"
+  cat "$AGENTIHOOKS_HOME"/herdr/pane-commands/*.saved > "$PANE_CALLS.saved" 2> /dev/null
   for run in "$AGENTIHOOKS_HOME"/herdr/pane-commands/*.run; do
     printf '{"event":"start","at":1,"shell":"%s","hist":0,"dup":false,"kind":"restored","cwd":"/","command":"sleep 0"}\\n' \\
       "${AGENTIHOOKS_PANE_SHELL##*|}" > "$run"
@@ -31,7 +33,14 @@ class Shell:
     """An interactive bash on a pseudo terminal, as a herdr pane runs one, with the hook file sourced from its rc."""
 
     def __init__(
-        self, folder: Path, before: str = "", switch: str = "", pane: str = PANE, typed_ahead: str = ""
+        self,
+        folder: Path,
+        before: str = "",
+        switch: str = "",
+        pane: str = PANE,
+        typed_ahead: str = "",
+        socket: str = SOCKET,
+        after: str = "",
     ) -> None:
         self.folder = folder
         self.calls = folder / "calls"
@@ -44,14 +53,14 @@ class Shell:
         stand_in.chmod(0o755)
         self.rc.write_text(
             f"PS1='{PROMPT}'\nHISTFILE={folder}/history\nHISTCONTROL=ignoreboth\n"
-            f"alias agenti='agentihooks claude'\n{before}\nsource {pane_restore.HOOK}\n"
+            f"alias agenti='agentihooks claude'\n{before}\nsource {pane_restore.HOOK}\n{after}\n"
         )
         self.environ = {
             "PATH": f"{bin_dir}:{os.environ['PATH']}",
             "HOME": str(folder),
             "TERM": "dumb",
             "HERDR_ENV": "1",
-            "HERDR_SOCKET_PATH": SOCKET,
+            "HERDR_SOCKET_PATH": socket,
             "AGENTIHOOKS_HOME": str(folder / "home"),
             "PANE_CALLS": str(self.calls),
         }
@@ -126,9 +135,9 @@ def shell(tmp_path: Path):
             continue
 
 
-def _seed(folder: Path, *events: dict[str, object]) -> Path:
+def _seed(folder: Path, *events: dict[str, object], socket: str = SOCKET) -> Path:
     path = pane_restore.journal(
-        {"HERDR_SOCKET_PATH": SOCKET, "HERDR_PANE_ID": PANE, "AGENTIHOOKS_HOME": str(folder / "home")}
+        {"HERDR_SOCKET_PATH": socket, "HERDR_PANE_ID": PANE, "AGENTIHOOKS_HOME": str(folder / "home")}
     )
     path.parent.mkdir(parents=True)
     path.write_text("".join(json.dumps(event, separators=(",", ":")) + "\n" for event in events))
@@ -277,6 +286,29 @@ def test_the_first_prompt_asks_for_nothing_when_no_command_was_running(
     pane = shell()
     pane.type("true")
     assert pane.asked() == []
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize("event", ["agent", "launch"])
+def test_the_first_prompt_asks_for_a_restore_when_the_last_command_had_started_an_agent(
+    shell, tmp_path: Path, event: str
+) -> None:
+    _seed(tmp_path, RUNNING, {"event": event, "at": 1, "agent": "claude"}, {"event": "end", "at": 2, "status": 143})
+    assert shell().asked() == ["pane restore --auto"]
+
+
+@pytest.mark.feature("pane-restore")
+def test_a_starting_shell_hands_the_restore_a_copy_of_the_session_herdr_had_saved(shell, tmp_path: Path) -> None:
+    session = tmp_path / "herdr" / "session.json"
+    session.parent.mkdir()
+    session.write_text('{"workspaces":[]}')
+    socket = str(session.with_name("herdr.sock"))
+    path = _seed(tmp_path, RUNNING, socket=socket)
+    pane = shell(socket=socket, after=f"echo rewritten > {session}")
+    assert pane.asked() == ["pane restore --auto"]
+    assert (tmp_path / "calls.saved").read_text() == '{"workspaces":[]}'
+    assert (tmp_path / "calls.age").read_text().strip().isdecimal()
+    assert not path.with_suffix(".saved").exists()
 
 
 @pytest.mark.feature("pane-restore")

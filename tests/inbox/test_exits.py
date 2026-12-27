@@ -565,8 +565,9 @@ def test_the_sweep_reads_the_swarms_seats_once(redis, monkeypatch):
     store, inbox = RedisStore(redis), InboxStore(redis)
     store.create(SwarmConfig("sw", "/repo", 0, 0))
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
-    reads, seated = [], store.seats.agent_seats
-    monkeypatch.setattr(store.seats, "agent_seats", lambda slug: reads.append(slug) or seated(slug))
+    reads, page = [], store.seats.exits_page
+    monkeypatch.setattr(store.seats, "exits_page", lambda slug: reads.append(slug) or page(slug))
+    monkeypatch.setattr(store.seats, "agent_seats", lambda slug: pytest.fail("every seated name"))
     exits.sweep(inbox, "sw", store, dict)
     assert reads == ["sw"]
 
@@ -1128,7 +1129,7 @@ def test_a_later_sweep_runs_no_quiet_check_or_exit_read_for_an_agent_found_settl
     monkeypatch.setattr(inbox, "quiet", lambda names: reads.append(sorted(names)) or quiet(names))
     monkeypatch.setattr(store.seats, "exits", lambda names: exited.append(sorted(names)) or read_exits(names))
     exits.sweep(inbox, "sw", store, dict)
-    assert inbox.settled_exits() == {"sw-eng-1", "sw-eng-2", "sw-eng-3"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-1", "sw-eng-2", "sw-eng-3"}
     assert exited == [[]]
     assert reads == [["eng-1@sw", "eng-2@sw", "eng-3@sw"]]
 
@@ -1138,37 +1139,37 @@ def test_an_agent_the_sweep_had_to_settle_stays_unmarked_until_a_sweep_finds_it_
     store.create(SwarmConfig("sw", "/repo", 1, 0))
     store.seats.occupy("eng-1@sw", "sw-eng-1", 1)
     exits.sweep(inbox, "sw", store, dict)
-    assert inbox.settled_exits() == set()
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == set()
     exits.sweep(inbox, "sw", store, dict)
-    assert inbox.settled_exits() == {"sw-eng-1"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-1"}
 
 
 def test_marking_keeps_only_the_quiet_names_settled(redis: Any) -> None:
     inbox = InboxStore(redis)
     inbox.send("sender", "sw-eng-2", "open")
     inbox.mark_exits_settled(["sw-eng-1", "sw-eng-2"])
-    assert inbox.settled_exits() == {"sw-eng-1"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-1"}
 
 
 def test_marking_drops_a_name_mail_reached_before_its_recheck(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     inbox = InboxStore(redis)
     monkeypatch.setattr(inbox, "quiet", lambda names: set())
     inbox.mark_exits_settled(["sw-eng-1", "sw-eng-2"])
-    assert inbox.settled_exits() == set()
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == set()
 
 
 def test_marking_no_names_reads_nothing(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     inbox, reads = InboxStore(redis), []
     monkeypatch.setattr(inbox, "quiet", lambda names: reads.append(names) or set())
     inbox.mark_exits_settled([])
-    assert (reads, inbox.settled_exits()) == ([], set())
+    assert (reads, inbox.redis.smembers(inbox.key(SETTLED_EXITS))) == ([], set())
 
 
 def test_mail_sent_to_a_settled_agent_clears_its_mark(redis: Any) -> None:
     inbox = InboxStore(redis)
     inbox.redis.sadd(inbox.key(SETTLED_EXITS), "sw-eng-1", "sw-eng-2")
     inbox.send("sender", "sw-eng-1", "late")
-    assert inbox.settled_exits() == {"sw-eng-2"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-2"}
 
 
 def test_mail_redirected_to_a_settled_agent_clears_its_mark(redis: Any) -> None:
@@ -1176,7 +1177,7 @@ def test_mail_redirected_to_a_settled_agent_clears_its_mark(redis: Any) -> None:
     item = inbox.send("sender", "sw-eng-2", "contract")
     inbox.redis.sadd(inbox.key(SETTLED_EXITS), "sw-eng-1", "sw-eng-3")
     inbox.redirect(item.id, "swarm", "sw-eng-1", "moved")
-    assert inbox.settled_exits() == {"sw-eng-3"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-3"}
 
 
 def test_mail_reopened_at_a_settled_agent_clears_its_mark(redis: Any) -> None:
@@ -1185,7 +1186,7 @@ def test_mail_reopened_at_a_settled_agent_clears_its_mark(redis: Any) -> None:
     answer = inbox.reply(item.id, "sw-eng-1", "answer")
     inbox.redis.sadd(inbox.key(SETTLED_EXITS), "sw-eng-1", "sw-eng-3")
     inbox.reopen(answer, "swarm", "reopened")
-    assert inbox.settled_exits() == {"sw-eng-3"}
+    assert inbox.redis.smembers(inbox.key(SETTLED_EXITS)) == {"sw-eng-3"}
 
 
 SLAVE_SEAT = "slave@sw"

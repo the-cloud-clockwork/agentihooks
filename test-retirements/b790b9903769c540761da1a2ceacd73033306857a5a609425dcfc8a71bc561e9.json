@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_requeue_reuse.py::test_the_leg_currency_step_runs_the_leg_order_entrypoint": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the unit steps only a queue run could start, and this case held one of them."
+  }
+}

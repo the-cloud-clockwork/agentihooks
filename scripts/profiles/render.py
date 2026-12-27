@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tomllib
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -632,7 +633,7 @@ def _drop_login_links(key: str) -> None:
     for home in found:
         link = home / "claude" / LOGIN_CREDENTIALS
         if link.is_symlink():
-            link.unlink()
+            link.unlink(missing_ok=True)
 
 
 def _home_stamp(out: Path, stamp: dict[str, Any]) -> dict[str, Any]:
@@ -700,8 +701,9 @@ def render_claude(name: str, force: bool = False, overlays: Sequence[str] = (), 
     bundle, dirs = _bundle(), _chain(name, overlays)
     out = root / "claude"
     out.mkdir()
-    if prior is not None and (prior / "claude" / ".claude.json").is_file():
-        shutil.copy2(prior / "claude" / ".claude.json", out / ".claude.json")
+    if prior is not None:
+        with suppress(FileNotFoundError):
+            shutil.copy2(prior / "claude" / ".claude.json", out / ".claude.json")
     servers, deny, mounts = connectors.claude(declared, str(out / ".claude.json"))
     connectors.write(connectors.path(root.name, "claude", root.parent), mounts, name, "claude")
     settings = _claude_settings(bundle, dirs, kept)

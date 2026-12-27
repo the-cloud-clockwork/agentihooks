@@ -173,7 +173,7 @@ jobs:
 
       - name: Outage rules for tests hold on every test file
         env:
-          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml
+          RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml
         run: |
           args=()
           for rule in $RULES; do
@@ -443,6 +443,9 @@ jobs:
           python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/api_rollout.py
           python tests/chart_api.py deploy/helm/agentihooks-swarm
           python tests/ci_charts/api_checker_mutation.py
+
+      - name: CI box settings reach the named machines only
+        run: python -m pytest -q --confcutdir=tests/ci_charts tests/ci_charts/box_settings.py
 
       - name: Hive rollout hooks render their window, budget and refusals
         run: python tests/chart_hive_rollout.py

@@ -1,6 +1,7 @@
 """The collector of the failover grader fills a stand in record from the store alone, over a full round, and only reads."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +14,7 @@ from scripts.scheduler import commands
 from scripts.scheduler.slots import InboxSlot
 from scripts.swarm import idle, progress_email, seat_crons
 from scripts.swarm import store as swarm_store
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord
 from tests.swarm.test_master_recovery import patient_steps as patient_steps
 from tests.swarm.test_stand_in_round import FRONT, HOME_SLAVE, MINUTE, SECOND, SECOND_MS, SECOND_SLAVE, Round
 from tests.swarm.test_stand_in_round import play as play
@@ -87,6 +89,79 @@ def test_a_full_round_read_from_the_store_is_accepted(play: Round, evidence: Pat
     assert set(result["crons"]) == {cron.name for cron in seat_crons.CRONS}
 
 
+def next_front_door(play: Round, on: str) -> None:
+    """The front door seat and its slave's get a new session on the hive, as the tick launches them."""
+    play.on[on] = []
+    for seat, lane in ((FRONT, MASTER), (HOME_SLAVE, SLAVE)):
+        name, now = play.store.next_name("sw", lane), play.now.ms
+        record = AgentRecord(name, lane, lane, seat=seat, hive=on, started_at=now, launched_at=now)
+        last = play.store.execution_occupants("sw")[seat].execution_id
+        placed = replace(record, runtime_target={"host_id": on})
+        play.on[on].append(play.store.start_execution("sw", placed, last))
+        play.store.seats.occupy(seat, name, now)
+
+
+def lone_outage(play: Round, evidence: Path) -> dict[str, Any]:
+    """The workstation goes while the front door is the only master; the next front door starts on hive spare, works for
+    three quarters of an hour, hands off, and the one after it starts on the workstation."""
+    settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
+    progress_email.change(play.store, "repo", Path.home(), lambda kept: progress_email.settings(kept, settings, 0))
+    install(play)
+    for agent in (play.second, play.second_slave):
+        play.store.put_agent("sw", replace(agent, state="finished"))
+    play.on["spare"] = []
+    play.beat()
+    collect(evidence, "before", "sw", state="failover")
+    play.lose("root")
+    play.after(250 * SECOND_MS)
+    collect(evidence, "during", "sw")
+    play.after(51 * SECOND_MS)
+    assert play.fail_over() == [f"moved master {play.front.name} off lost hive root"]
+    next_front_door(play, "spare")
+    front, slave = play.on["spare"]
+    for minute in range(45):
+        play.after(MINUTE)
+        seat_crons.fire(play.store, "sw", play.now.ms / 1000)
+        inbox = InboxStore(play.store.redis)
+        for seat, agent in ((FRONT, front), (HOME_SLAVE, slave)):
+            for item in inbox.open_items(seat):
+                inbox.deliver(item.id, agent.name)
+        if minute == 30:
+            report: dict[str, Any] = {"left": 1, "commits": []}
+            at = play.now.ms / 1000
+            progress_email.change(
+                play.store,
+                "repo",
+                Path.home(),
+                lambda kept: progress_email.sent(kept, report, at, (HOME_SLAVE, slave.name)),
+            )
+    collect(evidence, "during", "sw")
+    for agent in (front, slave):
+        play.store.put_agent("sw", replace(agent, state="finished"))
+    play.on["spare"], play.on["root"] = [], []
+    play.beating.add("root")
+    play.after(SECOND_MS)
+    collect(evidence, "during", "sw")
+    play.after(SECOND_MS)
+    next_front_door(play, "root")
+    play.after(SECOND_MS)
+    collect(evidence, "after", "sw")
+    return json.loads(evidence.read_text())
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_lone_front_door_replaced_on_another_hive_is_read_from_the_store_and_graded(
+    play: Round, evidence: Path
+) -> None:
+    record = lone_outage(play, evidence)
+    assert [(launch["seat"], launch["hive"]) for launch in record["launches"]] == [(FRONT, "spare"), (FRONT, "root")]
+    assert all(launch["seated_at"] == launch["at"] for launch in record["launches"])
+    result = grade(record, live=True)
+    assert (result["accepted"], result["not_due"], result["not_seen"]) == (False, [], ["phone"])
+    assert (result["acted"], result["mail"]) == ([FRONT], HOME_SLAVE)
+    assert all(result["crons"].values())
+
+
 @pytest.mark.feature("status-mail-keeps-sender")
 def test_the_reading_names_the_seat_session_and_hive_that_sent_the_mail(play: Round, evidence: Path) -> None:
     record = outage(play, evidence)
@@ -156,8 +231,22 @@ def test_the_command_reads_a_swarm_into_the_file_and_refuses_another(
     monkeypatch.setattr("sys.argv", ["failover_evidence", str(evidence), "--read", "before", "--swarm", "sw"])
     main()
     assert json.loads(capsys.readouterr().out)["seat"] == FRONT
-    with pytest.raises(EvidenceError, match="holds no stand in record of swarm other"):
+    with pytest.raises(EvidenceError, match="holds no outage record of swarm other"):
         collect(evidence, "during", "other")
     monkeypatch.setattr("sys.argv", ["failover_evidence", str(evidence), "--read", "before"])
     with pytest.raises(SystemExit):
         main()
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_the_command_names_the_state_and_marks_a_drill(
+    play: Round, evidence: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    read = ["failover_evidence", str(evidence), "--read", "before", "--swarm", "sw"]
+    monkeypatch.setattr("sys.argv", [*read, "--state", "failover", "--drill"])
+    main()
+    assert json.loads(capsys.readouterr().out)["seat"] == FRONT
+    record = json.loads(evidence.read_text())
+    assert (record["scenario"], record["source"]) == ("failover", "drill")
+    collect(evidence, "during", "sw")
+    assert json.loads(evidence.read_text())["scenario"] == "failover"

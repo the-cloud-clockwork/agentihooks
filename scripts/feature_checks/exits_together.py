@@ -32,6 +32,7 @@ def _swept(gone: int) -> tuple[int, list[str]]:
     store: Any = MagicMock()
     store.agents.return_value = []
     store.seats.unsettled_seats.return_value = list(seats.items())
+    store.seats.exits_page.return_value = None
     store.seats.exits.return_value = {name: {} for name in seats}
     store.seats.swept_seats.return_value = set[str]()
     with patch.object(naming, "NameRegistry") as names:

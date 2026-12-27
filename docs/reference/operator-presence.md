@@ -11,7 +11,9 @@ Every swarm agent starts with the operator marked absent from its pane:
 **operator off**. This covers agents on a hive and on the workstation,
 engineers, CI agents and masters alike. While off, the question tool is
 refused and permission prompts do not open; reply length is not limited.
-The operator lifts this only by typing `operator on` in that agent's own pane.
+The operator lifts this by typing `operator on` in that agent's own pane. In a
+master's pane any prompt he types lifts it until that turn ends (see
+[His turn in a master pane](#his-turn-in-a-master-pane)).
 A session outside a swarm keeps its question tool; its permission prompts open
 only in a mode that asks (see [Which sessions are gated](#which-sessions-are-gated)).
 
@@ -108,32 +110,52 @@ decision.
 | Session start or restart | Off. A start after a context compaction keeps the current state |
 | The operator types `operator on` in the pane | On. The agent receives `Operator on: the operator is present in this pane until he types operator off or the session restarts.` |
 | The operator types `operator off` in the pane | Off. The agent receives `Operator off: the operator is not present in this pane.` followed by the away reminder |
-| Any other prompt the operator types while off | Stays off. A typed prompt is not a presence signal on its own |
+| Any other prompt the operator types while off | Stays off. In a master pane it opens his turn instead, without switching anything |
 
 The phrase matches as whole words, ignoring case and extra spaces, anywhere in
-the typed prompt; inside a pasted block only `operator off` counts. When a
-prompt holds both phrases, `operator off` wins.
+the typed prompt; inside a pasted block only `operator off` counts. A prompt
+that holds both phrases only mentions them and switches nothing, unless he typed
+`operator off` himself and the other phrase stands in the paste.
 
 Only the operator's own typed words switch the state. Inbox items, cross
 session messages, tick wake prompts and the launch prompt never do, even when
 their text contains `operator on`.
 
-### Master quiet window
+### His turn in a master pane
 
-A master seat has one extra presence rule. When the operator types any prompt
-in a master pane, the master counts as present for the inbox quiet window,
-`AGENTIHOOKS_INBOX_QUIET_S` seconds (default 180). During that window the
-master receives
-`Operator present in this pane during the quiet window. Answer his message.`
-The question tool stays refused in that window; only `operator on` opens it.
-Engineers and CI agents have no quiet window.
+A prompt the operator types in a master pane opens his turn. He counts as
+present until that turn ends, however long the master works on it, and the
+question tool and the plan prompt open without `operator on`. The master receives
+`Operator present in this pane until this turn ends. Answer his message.`
+
+| Event | His turn |
+|---|---|
+| He types another prompt | Runs on from the new prompt |
+| An inbox item, a peer message, a cron, a wake or any other automated prompt | Stays as it is: an open turn stays open, and none opens |
+| The master stops and no stop check refuses it | Ends |
+| A stop check refuses the stop, a sub agent stops, or he types again while the stop still runs | Stays open |
+| `operator off`, a session start or restart | Ends at once |
+| A clear | Ends. His first prompt after the clear opens a new one |
+
+Ten minutes after he last typed, the question tool shuts, also in an open turn
+and also with `operator on`, so a master never waits on a question he is not there
+to answer. An interrupted turn may end with no stop; he then counts as present
+until the next stop, and the ten minutes still shut the question tool.
+
+After his turn he still counts as present for the rest of the inbox quiet window,
+`AGENTIHOOKS_INBOX_QUIET_S` seconds (default 180) from the prompt he typed. The
+question tool is refused in that rest. Engineers and CI agents have neither the
+turn nor the quiet window.
+
+A failed save of his words is logged and changes nothing here: the prompt still
+counts as his.
 
 ## What operator off enforces
 
 ### The away reminder
 
 While off, the agent receives this reminder on a prompt once each time it turns
-away (session start, `operator off`, the end of a master's quiet window) and once
+away (session start, `operator off`, the end of a master's turn and quiet window) and once
 after each compaction, uncompressed and kept out of the hook log. Tool calls carry
 no reminder:
 
@@ -169,16 +191,16 @@ prompt does not count as told, so the next automated prompt carries it.
 | Agent | Question tool while off |
 |---|---|
 | Engineer or CI agent | Refused before it opens, with an instruction to send the question to `master@<slug>` by `agentihooks msg send` and keep working |
-| Master | Refused, with an instruction to hold the question until the operator writes. When he has not typed in the master pane for ten minutes, the questions move to his Priorities as ledger questions instead (see the swarm pillar's event routing table) |
+| Master | Refused, with an instruction to hold the question until the operator writes. When he has not typed in the master pane for ten minutes, the questions move to his Priorities as ledger questions instead (see the swarm pillar's event routing table). A ledger that takes no question from an agent leaves the plain refusal, and the gate log names its answer |
 
 Permission prompts for `AskUserQuestion` and `ExitPlanMode` are denied with
-`Denied <tool>: the operator is not present in this pane, and only his typed operator on opens this prompt. Keep working without it.`
+`Denied <tool>: the operator is not present in this pane. Only his typed operator on opens this prompt, or in a master pane a prompt he typed. Keep working without it.`
 
 ## Configuration
 
 | Setting | Default | Effect |
 |---|---|---|
-| `AGENTIHOOKS_INBOX_QUIET_S` | `180` | Seconds a master counts as present after the operator types in its pane |
+| `AGENTIHOOKS_INBOX_QUIET_S` | `180` | Seconds a master counts as present after the operator types in its pane, when his turn ended earlier |
 | `AGENTIHOOKS_SWARM` | unset | Gates the session when set |
 | `LEDGER_DIR` | `~/development-ledger` | Where ledger session bindings are read |
 

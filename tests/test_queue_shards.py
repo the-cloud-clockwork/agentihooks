@@ -94,14 +94,6 @@ def test_queue_durations_keep_the_median_recent_measurement_and_expire_old_runs(
     assert not list(tmp_path.glob(".test_durations-slowest*"))
 
 
-def test_queue_sizing_reads_the_median_durations_only():
-    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
-    step = next(
-        step for step in jobs["split"]["steps"] if step.get("name") == "Size queue shards from median durations"
-    )
-    assert "slowest" not in step["run"]
-
-
 def test_queue_sizing_splits_a_serial_group_until_it_has_half_timeout_margin(tmp_path):
     from tests.queue_shards import matrix
 
@@ -183,6 +175,7 @@ def test_the_unit_command_uses_the_computed_queue_partition(tmp_path: Path) -> N
             "QUEUE_SHARDS": "48",
             "PYTEST_ADDOPTS": "",
             "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
         },
         capture_output=True,
         text=True,
@@ -502,87 +495,9 @@ def test_queue_capacity_admission_precedes_the_unit_matrix() -> None:
     jobs = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())["jobs"]
     split = jobs["split"]
     assert split["strategy"]["matrix"]["python-version"] == ["3.12"]
-    step = next(step for step in split["steps"] if step.get("name") == "Size queue shards from median durations")
-    assert step["run"].index("combine --from-output") < step["run"].index('cat queue-plan.txt >> "$GITHUB_OUTPUT"')
     assert "queue-plan" not in jobs
     assert jobs["unit"]["needs"] == ["split", "select", "admission", "lab-authority", "queue-order"]
     assert "split" in jobs["gate-required"]["needs"]
-
-
-def test_queue_sizing_writes_the_queue_input_durations_and_hash_for_the_single_version(tmp_path: Path) -> None:
-    import hashlib
-    import os
-    import subprocess
-    import sys
-    from pathlib import Path
-
-    import yaml
-
-    root = Path(__file__).resolve().parents[1]
-    jobs = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]
-    step = next(
-        step for step in jobs["split"]["steps"] if step.get("name") == "Size queue shards from median durations"
-    )
-    case = {"tests/test_one.py::test_one": 1.0}
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "test_one.py").write_text("")
-    restored = tmp_path / "home/dev-durations"
-    restored.mkdir(parents=True)
-    (restored / ".test_durations").write_text(json.dumps(case))
-    (restored / ".test_durations-3.12").write_text(json.dumps(case))
-    (tmp_path / ".test_durations").write_text(json.dumps(case))
-    (tmp_path / "collected.json").write_text(json.dumps(list(case)))
-    binaries = tmp_path / "bin"
-    binaries.mkdir()
-    python = binaries / "python"
-    python.write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\n"
-        'if [[ "${1:-}" == -m && "${2:-}" == tests.dev_durations ]]; then\n'
-        '  exec "$REAL_PYTHON" -c \'import sys; from pathlib import Path; from tests import dev_durations as d; d._ROOT = Path.cwd(); d.main(sys.argv[1:])\' "${@:3}"\n'
-        "fi\n"
-        'exec "$REAL_PYTHON" "$@"\n'
-    )
-    python.chmod(0o755)
-    gh = binaries / "gh"
-    gh.write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\n"
-        'if [[ "${1:-}" == api ]]; then\n'
-        "  echo 1\n"
-        "else\n"
-        '  mkdir -p "${@: -1}"\n'
-        '  cp "$HOME/dev-durations/.test_durations" "${@: -1}/.test_durations"\n'
-        "fi\n"
-    )
-    gh.chmod(0o755)
-    output = tmp_path / "output"
-    result = subprocess.run(
-        ["bash", "-e", "-c", step["run"]],
-        cwd=tmp_path,
-        env={
-            **os.environ,
-            "HOME": str(tmp_path / "home"),
-            "PATH": f"{binaries}:{os.environ['PATH']}",
-            "PYTHONPATH": str(root),
-            "REAL_PYTHON": sys.executable,
-            "PYTHON_VERSION": "3.12",
-            "GITHUB_OUTPUT": str(output),
-            "GITHUB_REPOSITORY": "owner/repo",
-            "RUNNER_TEMP": str(tmp_path),
-        },
-        capture_output=True,
-        text=True,
-    )
-
-    assert result.returncode == 0, result.stdout + result.stderr
-    plans = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(plans) == {"queue_312"}
-    assert json.loads("[" + plans["queue_312"] + "]")
-    snapshot = tmp_path / "queue-input/3.12"
-    data = (snapshot / ".test_durations").read_bytes()
-    assert json.loads(data) == case
-    assert (snapshot / "durations.sha256").read_text().strip() == hashlib.sha256(data).hexdigest()
-    assert json.loads((tmp_path / ".test_durations").read_text()) == case
 
 
 def test_the_reused_tests_step_deselects_against_the_single_collection(tmp_path):
@@ -690,26 +605,10 @@ def test_queue_plan_excludes_reused_work_before_matching_the_unit_split(
     assert plan == matrix(tmp_path, {"3.12": {node: measured[node] for node in assigned}}, cpu_request=1.85)
 
 
-def test_queue_sizing_consumes_reuse_after_deselection():
-    from pathlib import Path
-
-    import yaml
-
-    steps = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())["jobs"][
-        "split"
-    ]["steps"]
-    names = [step.get("name") for step in steps]
-    assert names.index("Download the early collection") < names.index("Size queue shards from median durations")
-    assert names.index("Adopt the test plan") < names.index("Size queue shards from median durations")
-    count = [
-        step.get("name")
-        for step in yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/test.yml").read_text())[
-            "jobs"
-        ]["collect"]["steps"]
-    ]
+def test_the_collection_deselects_the_reused_tests_before_it_is_uploaded() -> None:
+    jobs = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
+    count = [step.get("name") for step in jobs["collect"]["steps"]]
     assert count.index("Deselect the reused tests") < count.index("Upload the early collection")
-    sizing = next(step for step in steps if step.get("name") == "Size queue shards from median durations")
-    assert "--reused" in sizing["run"]
 
 
 @pytest.mark.feature("queue-shards-balance-wall-seconds")
@@ -737,7 +636,7 @@ def test_every_module_the_queue_split_runs_imports_without_site_packages() -> No
     root = _ROOT.parent if _ROOT.name == "mutants" else _ROOT
     steps = yaml.safe_load((root / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
     modules = {module for step in steps for module in re.findall(r"\bpython3? -m ([\w.]+)", step.get("run", ""))}
-    assert {"tests.dev_durations", "tests.queue_shards"} <= modules
+    assert "tests.dev_durations" in modules
 
     failures: dict[str, str] = {}
     for module in sorted(modules):

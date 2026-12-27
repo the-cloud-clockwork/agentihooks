@@ -12,7 +12,7 @@ import pytest
 import yaml
 
 from scripts.ci_lab.expressions import holds, interpolate
-from tests.carried_jobs import carried, composite, context
+from tests.carried_jobs import carried, composite
 from tests.contracts.test_lab_check_installs import LOCAL, missing_installs
 from tests.mutation_sandbox_input_proof import REPORT_ARTIFACT, SPLIT_ALGORITHM, nested_report
 from tests.test_ci_anton_runners import TRUSTED_EVENTS, UNTRUSTED_EVENTS, event, resolve
@@ -270,10 +270,9 @@ def test_staged_compatibility_admits_only_a_successful_job_named_exactly_tests(
 
 
 @pytest.mark.feature("focused-tests-proof-keeps-one-verdict-job-named-tests")
-@pytest.mark.parametrize("proof", ["tests-docker", "coverage-carry"])
-def test_the_docker_and_coverage_carry_proofs_stay_single_jobs(proof: str) -> None:
-    job = _workflow()["jobs"][proof]
-    assert job["if"] == f"inputs.proof == '{proof}'"
+def test_the_docker_proof_stays_a_single_job() -> None:
+    job = _workflow()["jobs"]["tests-docker"]
+    assert job["if"] == "inputs.proof == 'tests-docker'"
     assert {"strategy", "needs", "continue-on-error"}.isdisjoint(job)
 
 
@@ -288,18 +287,13 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     job = jobs["tests-docker"]
     for given in (job["with"]["command"], jobs["tests-leg"]["steps"][-1]["with"]["context"]):
         assert '"history": ${{ toJSON(inputs.full_history) }}' in given
-        assert '"replay": false' in given
     checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
     names = [step.get("name") for step in job["steps"]]
     history = job["steps"][names.index("Require explicit test paths") + 1]
     assert history["name"] == "Fetch the history selected tests read"
     assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
-    carry = jobs["coverage-carry"]
-    assert (context(carry)["history"], context(carry)["replay"]) == (True, True)
-    replay = next(step for step in carry["steps"] if "GH_TOKEN" in step.get("env", {}))
-    assert (replay["if"], replay["env"]) == ("fromJSON(inputs.context).replay", {"GH_TOKEN": "${{ github.token }}"})
-    assert carry["steps"] == jobs["tests-docker"]["steps"]
+    assert not [step for step in job["steps"] if "GH_TOKEN" in step.get("env", {})]
     assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
     assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
 
@@ -307,7 +301,6 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
 @pytest.mark.feature("proofs-shallow-checkout-without-base")
 def test_history_proofs_keep_their_pinned_coverage_and_operations_base_trees() -> None:
     jobs = _workflow()["jobs"]
-    assert context(jobs["coverage-carry"])["paths"] == "tests/coverage_carry_replay.py"
     for proof in ("operations-receipts", "operations-cpu"):
         checkouts = [step for step in jobs[proof]["steps"] if step.get("uses") == "actions/checkout@v4"]
         assert len(checkouts) == 2
@@ -410,7 +403,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     assert lines[0] == "workers=$(python -m scripts.ci_cpu_quota)"
     assert lines[1].startswith("python -c ")
     assert lines[1].endswith(
-        '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?'
+        '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?'
     )
 
 

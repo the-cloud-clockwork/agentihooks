@@ -11,9 +11,11 @@ from scripts.quick import paths
 Line = dict[str, Any]
 
 
-def post(folder: Path, sender: str, to: str, text: str, now: int) -> Line:
-    """Append one line from ``sender`` to ``to`` under the room's lock."""
+def post(folder: Path, sender: str, to: str, text: str, now: int, *, fired: bool = False) -> Line:
+    """Append one line from ``sender`` to ``to`` under the room's lock, marked when a schedule ``fired`` it."""
     line: Line = {"at": now, "from": sender, "to": to, "text": text}
+    if fired:
+        line["fired"] = True
     target = paths.room(folder)
     target.parent.mkdir(parents=True, exist_ok=True)
     with target.open("a") as handle:
@@ -53,8 +55,17 @@ def waiting(folder: Path, seat: str) -> int:
 
 def places(folder: Path, seat: str) -> list[int]:
     """Where the lines sent to ``seat`` it has not read yet stand in the room, counted from one."""
+    return [place for place, _ in _waiting(folder, seat)]
+
+
+def fired(folder: Path, seat: str) -> list[tuple[int, Line]]:
+    """The place and line of every schedule aimed at ``seat`` that fired and that it has not read yet."""
+    return [(place, line) for place, line in _waiting(folder, seat) if line.get("fired")]
+
+
+def _waiting(folder: Path, seat: str) -> list[tuple[int, Line]]:
     read = _read_at(folder, seat)
-    return [place for place, line in enumerate(_lines(folder), 1) if place > read and line.get("to") == seat]
+    return [(place, line) for place, line in enumerate(_lines(folder), 1) if place > read and line.get("to") == seat]
 
 
 def unread(folder: Path, seat: str) -> list[Line]:

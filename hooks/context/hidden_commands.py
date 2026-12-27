@@ -23,6 +23,8 @@ from hooks.context.shell_commands import (
     unwrap,
 )
 
+__all__ = ["Located", "filled", "revealed", "_hidden", "_shell_text", "_written"]
+
 Located = list[tuple[list[str], list[str]]]
 
 _XARGS_VALUES = {
@@ -44,6 +46,7 @@ _ASSIGNMENT = (
 _REFERENCE = r"(?P<open>\")?(?<!\\)\$(?:\{(?P<braced>[A-Za-z_]\w*)\}|(?P<bare>[A-Za-z_]\w*))"
 _COMMENT = r"(?<![^\s;|&(])#[^\n'\"]*"
 _VARIABLE = re.compile(rf"(?P<text>\\.|{_COMMENT}|'[^']*'|\"(?:\\.|[^\"\\])*\")|{_ASSIGNMENT}|{_REFERENCE}", re.DOTALL)
+_QUOTED_SCRIPT = re.compile(r"'([^']*)'")
 _PIECE = re.compile(r"'([^']*)'|\"([^\"]*)\"")
 _PLAIN = re.compile(r"[\w./~:@%+=,${} \t-]*")
 _ONE_WORD = re.compile(r"(?:(?!\$\()[^'`\\])*")
@@ -87,6 +90,11 @@ def _resolved(command: str) -> str:
         return f"{match['name']}={value}"
 
     return _VARIABLE.sub(step, command)
+
+
+def filled(command: str) -> str:
+    """Return the command on joined lines with the variables it sets filled in, those a quoted script sets too."""
+    return _QUOTED_SCRIPT.sub(lambda script: f"'{_resolved(script[1])}'", _resolved(_joined(command)))
 
 
 def _printed(words: list[str]) -> str:

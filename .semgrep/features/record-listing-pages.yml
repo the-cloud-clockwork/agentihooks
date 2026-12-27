@@ -1,0 +1,19 @@
+rules:
+  - id: feature-record-listing-pages
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A read of everything below a name lists the names in one call of the bus loop and reads the records in pages of
+      at most four hundred names, each page a call with the loop's limit for itself. A listing that reads its names
+      and every record in one call has one limit of thirty seconds for all of it: on 27 December 2026 the headers of
+      41203 inbox items and the 8590 launch check reports of the tick ran out of it and two tick passes were lost.
+    paths:
+      include:
+        - /scripts/inbox/records.py
+    pattern-either:
+      - pattern: $SELF._by_name(await $SELF._subjects(...))
+      - patterns:
+          - pattern: LISTED = $SIZE
+          - metavariable-comparison:
+              metavariable: $SIZE
+              comparison: $SIZE > 400

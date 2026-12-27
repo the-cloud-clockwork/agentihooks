@@ -609,10 +609,6 @@ def test_queue_browser_setup_cannot_enter_the_downloading_action() -> None:
     steps = _workflow()["jobs"]["unit"]["steps"]
     install = next(step for step in steps if step.get("uses") == "./.github/actions/browser-cache")
     assert "github.event_name != 'merge_group'" in install["if"]
-    offline = next(step for step in steps if "use-image.sh" in step.get("run", ""))
-    assert offline["if"] == "matrix.python-version == '3.12' && github.event_name == 'merge_group'"
-    assert steps.index(offline) < steps.index(next(step for step in steps if step.get("name") == "Run tests"))
-    assert offline["env"]["PLAYWRIGHT_BROWSERS_PATH"] == "${{ github.workspace }}/.playwright"
 
 
 def test_only_a_dev_push_saves_the_test_environment_after_installing_it() -> None:
@@ -1591,10 +1587,7 @@ def test_unit_shards_upload_their_durations_for_the_refresh() -> None:
         for step in job["steps"][run_index + 1 : upload_index]
         if not step["name"].endswith((", wait before attempt 2", ", attempt 2"))
     ]
-    assert [step["name"] for step in between] == ["Cancel an obsolete queue run after the execution check"]
-    assert between[0]["if"] == (
-        "failure() && github.event_name == 'merge_group' && steps.tests.outputs.current == 'false'"
-    )
+    assert between == []
     assert upload["if"] == "${{ always() && hashFiles('durations.json', 'cpu.jsonl', 'leg-evidence/*') != '' }}"
     assert upload["uses"] == "./.github/actions/retry-upload" or upload["uses"].startswith("actions/upload-artifact@")
     assert upload["with"]["name"] == "durations-${{ matrix.python-version }}-${{ matrix.shard }}"
@@ -1635,11 +1628,17 @@ def test_unit_step_records_elapsed_time_and_preserves_pytest_status(tmp_path: Pa
     result = subprocess.run(
         ["bash", "-e", "-c", step["run"]],
         cwd=tmp_path,
-        env={**os.environ, "PYTEST_ADDOPTS": "", "GITHUB_EVENT_NAME": "pull_request"},
+        env={
+            **os.environ,
+            "PYTEST_ADDOPTS": "",
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_OUTPUT": str(tmp_path / "output"),
+        },
         capture_output=True,
         text=True,
     )
     assert result.returncode == status, result.stdout + result.stderr
+    assert (tmp_path / "output").read_text() == f"status={status}\n"
     assert (tmp_path / "durations.json").is_file()
     elapsed = json.loads((tmp_path / "elapsed.json").read_text())
     assert isinstance(elapsed["seconds"], (int, float))

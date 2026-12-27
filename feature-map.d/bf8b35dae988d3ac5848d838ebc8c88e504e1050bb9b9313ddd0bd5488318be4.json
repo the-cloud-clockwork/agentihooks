@@ -2,12 +2,21 @@
   "id": "branch-guard-push-config-tags",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-guard-push-config-tags",
-  "behaviour": "The branch guard refuses enabling tag sending Git configuration and per command push overrides while preserving safe configuration commands.",
+  "behaviour": "The branch guard refuses enabling tag sending Git configuration, in every number form Git reads as true, and per command push overrides while preserving safe configuration commands and literal Git words that a text command prints.",
   "seam": "check_branch_guard command classification",
   "tests": [
     "tests/context/test_branch_guard_push_config.py::test_safe_config_commands_allowed",
     "tests/context/test_branch_guard_push_config.py::test_tag_enabling_config_writes_blocked",
     "tests/context/test_branch_guard_push_config.py::test_tag_enabling_push_overrides_blocked",
-    "tests/context/test_branch_guard_push_config.py::test_tag_enabling_config_blocked_under_bypass"
+    "tests/context/test_branch_guard_push_config.py::test_tag_enabling_config_blocked_under_bypass",
+    "tests/context/test_branch_guard_push_config.py::test_nonzero_number_values_blocked",
+    "tests/context/test_branch_guard_push_config.py::test_zero_number_values_allowed",
+    "tests/context/test_branch_guard_push_config.py::test_literal_git_arguments_allowed",
+    "tests/context/test_branch_guard_push_config.py::test_executed_git_commands_stay_blocked",
+    "tests/context/test_branch_guard_push_config.py::test_the_registered_check_passes_on_the_guard",
+    "tests/context/test_branch_guard_push_config.py::test_the_check_fails_once_the_guard_misses_a_refusal",
+    "tests/context/test_branch_guard_push_config.py::test_the_check_fails_once_literal_words_are_refused",
+    "tests/context/test_branch_guard_push_config.py::test_printed_git_words_that_can_run_stay_blocked",
+    "tests/context/test_branch_guard_push_config.py::test_words_that_cannot_run_pass"
   ]
 }

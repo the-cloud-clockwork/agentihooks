@@ -2,7 +2,7 @@
   "id": "master-login-former-login-kept-aside",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
-  "behaviour": "A slot that holds the former login of its slot takes the login of its record: a login of another account that is older by its own dates than the stored one is replaced by the sync, in the keeper pass of the hive service too, because only a sign in puts another account into a record. A cluster pod takes it without the renewal key. Each former login is first kept aside, whole and private, in a file of its own beside the slot; the keeper drops it once the slot holds the login of its record and the sign in of the kept login ended by its own date, when its renewal key is dead, one saved without that date stays, and removing the slot removes them. While a live session of that machine reads the slot or a live holder claimed it, the login here stays, whatever its state. A login of another account that is no older than the stored one stays, and none is published unless the sign in command says so.",
+  "behaviour": "A slot that holds the former login of its slot takes the login of its record: a login of another account that is older by its own dates than the stored one is replaced by the sync, in the keeper pass of the hive service too, because only a sign in puts another account into a record. A cluster pod takes it without the renewal key. Each former login is first kept aside, whole and private, in a file of its own beside the slot; the keeper drops it once the slot holds the login of its record, the sign in of the kept login ended by its own date, when its renewal key is dead, and its account signed in anew, the record of some slot holding a newer login of that account that the service did not refuse; one saved without that date or whose account did not sign in anew stays, and removing the slot removes them. While a live session of that machine reads the slot or a live holder claimed it, the login here stays, whatever its state, except for masters and slaves that can only show Login expired, see master-login-dead-sessions-move. A login of another account that is no older than the stored one stays, and none is published unless the sign in command says so.",
   "seam": "scripts.master_claude_login.former, sync, restore, tend and remove; scripts.feature_checks.master_login_one_store.main",
   "semgrep_rule": "feature-master-login-former-login-kept-aside",
   "tests": [
@@ -10,7 +10,7 @@
     "tests/test_master_login_one_store.py::test_a_second_replacement_keeps_both_former_logins_aside",
     "tests/test_master_login_one_store.py::test_under_a_live_session_of_the_machine_the_login_of_another_account_stays_until_that_session_is_gone",
     "tests/test_master_login_one_store.py::test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_another_account_to_its_record",
-    "tests/test_master_login_one_store.py::test_the_keeper_drops_a_login_kept_aside_once_the_slot_holds_its_record_and_the_sign_in_of_that_login_ended",
+    "tests/test_master_login_one_store.py::test_the_keeper_drops_a_login_kept_aside_only_once_its_sign_in_ended_and_its_account_signed_in_anew",
     "tests/test_master_login_one_store.py::test_removing_a_slot_removes_the_login_kept_aside_beside_it"
   ]
 }

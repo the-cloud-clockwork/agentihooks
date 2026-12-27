@@ -1,6 +1,7 @@
 import json
 import os
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -8,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts import master_claude_login as login
-from scripts.feature_checks import login_expired_screen
+from scripts.feature_checks import login_expired_screen, login_moved_sessions
 from scripts.hive import login_screens, master_login_recovery
 from scripts.inbox import store as inbox_store
 from scripts.swarm.store import AgentRecord
@@ -240,3 +241,89 @@ def test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed(
     printed = capsys.readouterr().out.splitlines()
     assert printed[-1] == "ok: the screen was seen, told once, the keeper asked at once and the session told to go on"
     assert len(printed) == 5
+
+
+SLAVE = AgentRecord(name="slave@rig-2", lane="slave", task="", pane_id="p2", harness="claude")
+BEFORE = [
+    ("rig", replace(MASTER, account="formeratexample_com")),
+    ("rig", replace(SLAVE, account="formeratexample_com")),
+]
+AFTER = [("rig", replace(agent, account="masteratexample_com")) for _, agent in BEFORE]
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot_and_the_front_door_is_told_once(
+    item: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _slot(LIVE)
+    (login.root(1) / login.MOVED).write_text(json.dumps({"sessions": [MASTER.name, SLAVE.name]}))
+    written: list[tuple[str, str, str]] = []
+
+    def put(slug: str, agent: AgentRecord) -> None:
+        written.append((slug, agent.name, agent.account))
+
+    login_screens.moves(BEFORE, put)
+    assert written == [("rig", MASTER.name, "masteratexample_com"), ("rig", SLAVE.name, "masteratexample_com")]
+    assert [call.args[0] for call in item.call_args_list] == [MASTER.name, SLAVE.name]
+    assert all(call.kwargs["fyi"] is True for call in item.call_args_list)
+    told = [call.args[2] for call in item.call_args_list]
+    assert all(name in text and "master login slot 1" in text for name, text in zip((MASTER.name, SLAVE.name), told))
+    assert not any(word in text for text in told for word in ("example", "live-access", "ended-renewal"))
+    logged = capsys.readouterr().err.splitlines()
+    assert len(logged) == 2 and all("slot 1" in line and "example" not in line for line in logged)
+    login_screens.moves(AFTER, put)
+    assert (len(written), item.call_count, login.moved()) == (2, 2, {1: [MASTER.name, SLAVE.name]})
+    login_screens.moves(BEFORE[:1], put)
+    assert written[2:] == [("rig", MASTER.name, "masteratexample_com")]
+    assert item.call_args_list[2].kwargs["item_id"] == item.call_args_list[0].kwargs["item_id"]
+    login_screens.moves([], put)
+    assert login.moved() == {1: [MASTER.name, SLAVE.name]}
+    (login.root(1) / login.OWNER).write_text(json.dumps({"epoch": 1, "holders": {}}))
+    login_screens.moves([], put)
+    assert login.moved() == {}
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_a_line_that_was_not_delivered_and_a_record_that_was_not_written_are_tried_again_next_beat(
+    item: Mock, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _slot(LIVE)
+    (login.root(1) / login.MOVED).write_text(json.dumps({"sessions": [MASTER.name, SLAVE.name]}))
+    written: list[str] = []
+    delivered = iter([True, False, True, True])
+
+    def put(slug: str, agent: AgentRecord) -> None:
+        written.append(agent.name if written else "refused")
+        if written == ["refused"]:
+            raise OSError("fenced")
+
+    def tell(slug: str, name: str, number: int, account: str, text: str) -> bool:
+        return next(delivered)
+
+    login_screens.moves(BEFORE, put, tell)
+    assert written == ["refused"]
+    assert "fenced" in capsys.readouterr().err
+    login_screens.moves(BEFORE, put, tell)
+    assert written == ["refused", MASTER.name, SLAVE.name]
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens(monkeypatch: pytest.MonkeyPatch) -> None:
+    order: list[str] = []
+    monkeypatch.setattr(login_screens, "sessions", lambda redis, herdr: BEFORE)
+    monkeypatch.setattr(login_screens, "RedisStore", lambda redis: SimpleNamespace(put_agent="put"))
+    monkeypatch.setattr(login_screens, "moves", lambda hosted, put: order.append(f"moves {len(hosted)} {put}"))
+    monkeypatch.setattr(login_screens, "step", lambda hosted, herdr, now: order.append(f"step {len(hosted)}"))
+    login_screens.beat(Mock(), Mock(), NOW)
+    assert order == ["moves 2 put", "step 2"]
+    monkeypatch.setattr(login_screens, "moves", Mock(side_effect=OSError("store away")))
+    login_screens.beat(Mock(), Mock(), NOW)
+    assert order[2:] == ["step 2"]
+
+
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_the_play_of_moved_sessions_on_a_throwaway_folder_holds(capsys: pytest.CaptureFixture[str]) -> None:
+    assert login_moved_sessions.main() == 0
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[-1] == login_moved_sessions.OK
+    assert [line.partition(":")[0] for line in printed[:-1]] == ["stays", "taken", "aside", "records", "silent"]

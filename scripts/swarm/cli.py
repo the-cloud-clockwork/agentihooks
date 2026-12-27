@@ -44,7 +44,7 @@ from hooks.context import injection_trace, quarantine
 from scripts import review
 from scripts.doctor import priming
 from scripts.forge.remote import CHANGE_LINK
-from scripts.gates import Who, catalog, intent, lift, modes, quiet
+from scripts.gates import Who, catalog, intent, intent_judge, lift, modes, quiet
 from scripts.gates import log as gate_log
 from scripts.gates.identity import refusal
 from scripts.handoff import check as handoff_check
@@ -2435,6 +2435,7 @@ def cmd_trace_plan(store: RedisStore, args: argparse.Namespace) -> None:
     checked = None
     if record["verdict"] != trace_plan.FAIL:
         checked = intent.plan_check(args.slug, doc, agent.task, record, intent.mode_of(config), now_ms())
+        checked = intent_judge.settle(store, doc, who, checked, now_ms())
     print(json.dumps({**trace_plan.report(agent.task, record, block), **left, "intent": checked}))
 
 

@@ -1648,3 +1648,159 @@ def test_a_repeated_seat_cron_reaches_the_thread_as_one_line(rig: Rig) -> None:
     assert first.endswith(text)
     assert "Seat cron due now: Ledger work check." in second and "held spawns" not in second
     assert rig.store.get(items[1].id).text == text
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_a_scout_start_keeps_delivery_on_the_bound_turn(rig: Rig) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    reads = rig.server.methods().count("thread/read")
+    rig.server.frames.append(
+        {"method": codex.TURN_STARTED, "params": {"threadId": "scout-thread", "turn": {"id": "scout-turn"}}}
+    )
+    rig.pump.step()
+    assert rig.pump.state.active_turn == "turn-1"
+    item = rig.store.send("alice", ME, "for the planner")
+    rig.pump.step()
+    assert rig.store.get(item.id).state == "delivered"
+    assert turn_methods(rig) == ["turn/steer"]
+    assert rig.server.sent[-1]["params"]["expectedTurnId"] == "turn-1"
+    assert rig.server.methods().count("thread/read") == reads
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_a_scout_start_and_completion_keep_the_bound_turn_running(rig: Rig) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    for method in (codex.TURN_STARTED, codex.TURN_COMPLETED):
+        rig.server.frames.append(
+            {"method": method, "params": {"threadId": "scout-thread", "turn": {"id": "scout-turn"}}}
+        )
+        rig.pump.step()
+    assert rig.pump.state.active_turn == "turn-1"
+    assert rig.pump.state.ended == ""
+    rig.store.send("alice", ME, "still for the planner")
+    rig.pump.step()
+    assert turn_methods(rig) == ["turn/steer"]
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_a_scout_completion_before_a_late_steer_reply_keeps_the_bound_thread_idle(rig: Rig) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    steer = rig.server.turn_steer
+
+    def complete_before_reply(params: dict) -> dict:
+        result = steer(params)
+        assert isinstance(result, dict)
+        rig.server.finish(announce=False)
+        rig.server.early.extend(
+            [
+                {"method": codex.TURN_COMPLETED, "params": {"threadId": THREAD, "turn": {"id": "turn-1"}}},
+                {
+                    "method": codex.TURN_COMPLETED,
+                    "params": {"threadId": "scout-thread", "turn": {"id": "scout-turn"}},
+                },
+            ]
+        )
+        return result
+
+    rig.server.turn_steer = complete_before_reply
+    rig.store.send("alice", ME, "last words")
+    rig.pump.step()
+    assert rig.pump.state.active_turn == ""
+    assert rig.pump.state.ended == "turn-1"
+    rig.store.send("alice", ME, "after the end")
+    rig.pump.step()
+    assert turn_methods(rig) == ["turn/steer", "turn/start"]
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+@pytest.mark.parametrize("thread, outcome", [("scout-thread", codex.STOPPED), (THREAD, codex.REFUSED)])
+def test_an_account_refusal_ends_only_its_bound_pump(rig: Rig, thread: str, outcome: str) -> None:
+    rig.server.begin_elsewhere()
+    rig.server.frames.append(
+        {
+            "method": codex.TURN_COMPLETED,
+            "params": {"threadId": thread, "turn": {"id": "failed-turn", "status": "failed", "error": DEACTIVATED}},
+        }
+    )
+    assert rig.run(3) == outcome
+    record = rig.record()
+    assert record is not None
+    if outcome == codex.STOPPED:
+        assert rig.pump.state.refused == ""
+        assert record.state == CONNECTED
+    else:
+        assert record.last_error_class == "AccountRefused"
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_a_scout_approval_does_not_hold_the_bound_inbox(rig: Rig) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    rig.server.frames.append({"id": 90, "method": APPROVAL, "params": {"threadId": "scout-thread"}})
+    item = rig.store.send("alice", ME, "for the planner")
+    rig.pump.step()
+    assert rig.pump.state.requests == {}
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == ""
+    assert rig.store.get(item.id).state == "delivered"
+    assert turn_methods(rig) == ["turn/steer"]
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_a_scout_resolution_cannot_clear_a_bound_approval_with_the_same_id(rig: Rig) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    rig.server.frames.append({"id": 90, "method": APPROVAL, "params": {"threadId": THREAD}})
+    item = rig.store.send("alice", ME, "waiting for the planner")
+    rig.pump.step()
+    rig.server.frames.append({"method": codex.RESOLVED, "params": {"threadId": "scout-thread", "requestId": 90}})
+    rig.pump.step()
+    assert rig.pump.state.requests == {90: APPROVAL}
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == APPROVAL
+    assert rig.store.get(item.id).state != "delivered"
+    rig.server.frames.append({"method": codex.RESOLVED, "params": {"threadId": THREAD, "requestId": 90}})
+    rig.pump.step()
+    assert rig.store.get(item.id).state == "delivered"
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == ""
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+@pytest.mark.parametrize("method", [codex.TURN_STARTED, codex.TURN_COMPLETED, APPROVAL, codex.RESOLVED])
+def test_scout_events_are_ignored_after_reconnect(rig: Rig, method: str) -> None:
+    rig.server.begin_elsewhere()
+    rig.pump.start()
+    rig.pump.step()
+    old_connection = rig.pump.binding.connection
+    rig.pump._reconnect()
+    assert rig.pump.binding.connection is not old_connection
+    rig.pump.step()
+    rig.pump.state.requests[90] = APPROVAL
+    message = {
+        "method": method,
+        "params": {
+            "threadId": "scout-thread",
+            "turn": {"id": "scout-turn", "status": "failed", "error": DEACTIVATED},
+            "requestId": 90,
+        },
+    }
+    if method == APPROVAL:
+        message["id"] = 91
+    rig.server.frames.append(message)
+    rig.pump.step()
+    assert rig.pump.state.active_turn == "turn-1"
+    assert rig.pump.state.ended == ""
+    assert rig.pump.state.refused == ""
+    assert rig.pump.state.requests == {90: APPROVAL}

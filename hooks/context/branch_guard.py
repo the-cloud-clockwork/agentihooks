@@ -14,6 +14,7 @@ import re
 import shlex
 import subprocess
 from collections.abc import Iterator, Sequence
+from contextlib import suppress
 from itertools import takewhile
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,17 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.shell_commands import _GLOBAL_VALUES, _options
+from hooks.context.git_folders import (
+    after_cds,
+    git_call,
+    is_cut,
+    located_readings,
+    option_values,
+    place,
+    readings,
+)
+from hooks.context.hidden_commands import filled
+from hooks.context.shell_commands import _SHELLS
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -206,9 +217,11 @@ _BLOCKED_PATTERNS = [
 _COMMAND_SEPARATORS = ";&|()\n"
 _INLINE_WHITESPACE = " \t\r"
 _WHITESPACE = re.compile(r"\s")
-_SHELLS = frozenset({"bash", "sh", "zsh", "dash"})
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
-_TEXT_COMMANDS = frozenset({"agentihooks", "echo", "grep", "printf", "rg"})
+_SEARCHES = frozenset({"grep", "rg"})
+_PRINTERS = frozenset({"echo", "printf"})
+_OUTPUT_USED = re.compile(r"(?<!\|)\|(?!\|)|>|[$<]\(|`|\bprintf\s+-v")
+_REDEFINITION = re.compile(r"\(\s*\)|\b(?:alias|function)\b")
 _GIT_PRINTS = frozenset({"-h", "--help", "-v", "--version", "--exec-path", "--html-path", "--man-path", "--info-path"})
 
 
@@ -298,7 +311,8 @@ def _enables_tag_config(setting: str) -> bool:
     key, separator, value = setting.partition("=")
     if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key.lower()):
         return False
-    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value.lower()))
+    number = r"\s*[+-]?(?:0x0*[1-9a-f][0-9a-f]*|0*[1-9][0-9]*)[kmg]?"
+    return not separator or bool(re.fullmatch(rf"true|yes|on|{number}", value.lower()))
 
 
 def _writes_tag_config(arguments: list[str]) -> bool:
@@ -319,52 +333,62 @@ def _writes_tag_config(arguments: list[str]) -> bool:
 
 
 def _git_sends_tags_via_config(arguments: list[str]) -> bool:
-    settings: list[str] = []
-    index = 0
-    for _ in arguments:
-        if index >= len(arguments):
-            return False
-        token = arguments[index]
-        if token == "-c":
-            index += 1
-            if index >= len(arguments):
-                return False
-            settings.append(arguments[index])
-        elif token.startswith("-c"):
-            settings.append(token[2:])
-        elif re.fullmatch(r"-C|--(?:git-dir|work-tree|namespace|config-env|super-prefix)", token):
-            index += 1
-        elif not token.startswith("-"):
-            if token == "push":
-                return any(_enables_tag_config(setting) for setting in settings)
-            return token == "config" and _writes_tag_config(arguments[index + 1 :])
-        index += 1
-    return False
+    options, call = git_call(arguments)
+    if call[:1] != ["push"]:
+        return call[:1] == ["config"] and _writes_tag_config(call[1:])
+    settings = [value for name, value in option_values(options) if name == "-c"]
+    settings += [word[2:] for word in options if word.startswith("-c") and word != "-c"]
+    return any(map(_enables_tag_config, settings))
 
 
-def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
-    for words in commands or [part.split() for part in re.split(r"[;&|()\n]", check_text)]:
-        if _TEXT_COMMANDS.intersection(Path(word).name for word in words[:1]):
+def _prints_words(words: list[str], text: str) -> bool:
+    folder, _, name = "".join(words[:1]).rpartition("/")
+    if folder not in {"", "/bin", "/usr/bin"} or _REDEFINITION.search(text):
+        return False
+    return name in _SEARCHES or (name in _PRINTERS and not _OUTPUT_USED.search(text))
+
+
+def _git_calls(text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
+    for words in commands or [part.split() for part in re.split(r"[;&|()\n]", text)]:
+        if _prints_words(words, text) or Path("".join(words[:1])).name == "agentihooks":
             continue
         for index, word in enumerate(words, 1):
             if Path(word).name != "git":
                 continue
-            call = _options(words[index:], set(_GLOBAL_VALUES["git"]))
-            options = words[index : len(words) - len(call)]
+            options, call = git_call(words[index:])
             if options and not _GIT_PRINTS.intersection(options):
                 yield options, call
 
 
-def _without_git_options(check_text: str, commands: list[list[str]]) -> list[str]:
-    calls = (call for _, call in _git_calls(check_text, commands))
+def _read_calls(text: str) -> Iterator[tuple[list[str], list[str]]]:
+    for depth, reading in enumerate(readings(text)):
+        commands: list[list[str]] = []
+        _command_lines(reading, commands=commands)
+        yield from (found for found in _git_calls(reading, commands) if not depth or is_cut(found[0]))
+
+
+def _without_git_options(text: str) -> list[str]:
+    calls = (call for _, call in _read_calls(text))
     return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
 
 
-def _check_tag_config(commands: list[list[str]]) -> None:
+def _check_tag_config(text: str, commands: list[list[str]]) -> None:
     for words in commands:
+        if _prints_words(words, text):
+            continue
         for index, word in enumerate(words):
             if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
+
+
+def _line_readings(text: str) -> Iterator[tuple[str, str, list[list[str]]]]:
+    """A text as written and with the variables it sets filled in, unless nobody can read it: each reading with its
+    command lines and commands."""
+    for reading in dict.fromkeys((text, filled(text))):
+        commands: list[list[str]] = []
+        yield reading, _command_lines(reading, commands=commands), commands
+        if not commands:
+            return
 
 
 def check_branch_guard(payload: dict[str, Any]) -> None:
@@ -383,12 +407,14 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     if not command:
         return
 
-    from hooks.context._strip import strip_non_command_content
+    from hooks.context._strip import shell_texts, strip_non_command_content
 
-    commands: list[list[str]] = []
-    check_text = _command_lines(strip_non_command_content(command), commands=commands)
-    _check_tag_config(commands)
-    check_texts = [check_text, *_without_git_options(check_text, commands)]
+    check_texts: list[str] = []
+    for text in map(strip_non_command_content, (command, *shell_texts(command))):
+        for reading, lines, commands in _line_readings(text):
+            _check_tag_config(reading, commands)
+            check_texts.append(lines)
+        check_texts += _without_git_options(text)
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
@@ -434,7 +460,7 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
         _check_pr_creation(line, command, session_id)
 
 
-_COMMIT_PATTERN = re.compile(r"\bgit\s+commit\b")
+_COMMIT_PATTERN = re.compile(r"(?<!\.)\bgit\s+commit\b")
 _CD_PREFIX_PATTERN = re.compile(r"^\s*cd\s+(\S+)\s*(?:&&|;)")
 
 
@@ -453,17 +479,47 @@ def _resolve_cwd(command: str, payload_cwd: str) -> str:
 def _commit_options(command: str) -> list[list[str]]:
     from hooks.context._strip import strip_non_command_content
 
-    commands: list[list[str]] = []
-    check_text = _command_lines(strip_non_command_content(command), commands=commands)
-    return [options for options, call in _git_calls(check_text, commands) if call[:1] == ["commit"]]
+    return [options for options, call in _read_calls(strip_non_command_content(command)) if call[:1] == ["commit"]]
+
+
+def _located_commits(command: str, cwd: Path) -> list[tuple[str, list[str]]]:
+    """The folder and git's own options of each commit, every cd before it followed; none when nobody can read it."""
+    with suppress(ValueError):
+        return [
+            (str(after_cds(cwd, folders)), git_call(tokens[1:])[0])
+            for tokens, folders in located_readings(command)
+            if Path(tokens[0]).name == "git" and git_call(tokens[1:])[1][:1] == ["commit"]
+        ]
+    return []
+
+
+def _commits(command: str, cwd: str) -> Iterator[tuple[str, list[str]]]:
+    """Yield the folder and git's own options of each commit in the command and in the texts its shells run."""
+    from hooks.context._strip import shell_texts, strip_non_command_content
+
+    folder = _resolve_cwd(command, cwd)
+    if _COMMIT_PATTERN.search(command):
+        yield folder, []
+    yield from ((folder, options) for options in _commit_options(command))
+    yield from _located_commits(command, Path(_resolve_cwd("", cwd)))
+    for text in shell_texts(command):
+        entered = _resolve_cwd(text, folder)
+        if _COMMIT_PATTERN.search(_command_lines(strip_non_command_content(text))):
+            yield entered, []
+        yield from ((entered, options) for options in _commit_options(text))
+        yield from _located_commits(text, Path(folder))
+
+
+def _selected(cwd: str, options: Sequence[str]) -> list[str]:
+    folder, git_dir = place(Path(cwd), options, "commit")
+    return ["-C", str(folder), *(["--git-dir", str(git_dir)] if git_dir else [])]
 
 
 def _current_branch(cwd: str, options: Sequence[str] = ()) -> str:
     """Return the current branch of the repository git's own options select, or empty string on failure."""
-    selected = [os.path.expanduser(os.path.expandvars(option)) for option in options]
     try:
         result = subprocess.run(
-            ["git", *selected, "rev-parse", "--abbrev-ref", "HEAD"],
+            ["git", *options, "rev-parse", "--abbrev-ref", "HEAD"],
             cwd=cwd,
             capture_output=True,
             text=True,
@@ -486,14 +542,11 @@ def check_commit_on_main(payload: dict[str, Any]) -> None:
     command = tool_input.get("command", "")
     if not command:
         return
-    commits: list[list[str]] = [[]] if _COMMIT_PATTERN.search(command) else []
-    commits += _commit_options(command)
-
     payload_cwd = payload.get("cwd") or payload.get("tool_input", {}).get("cwd") or ""
-    cwd = _resolve_cwd(command, payload_cwd)
-    branches = (_current_branch(cwd, options) for options in commits)
-    branch = next((name for name in branches if name in ("main", "master")), "")
-    if branch:
+    for cwd, options in _commits(command, payload_cwd):
+        branch = _current_branch(cwd, _selected(cwd, options))
+        if branch not in ("main", "master"):
+            continue
         log(
             "branch_guard: commit on main blocked",
             {

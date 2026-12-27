@@ -1,0 +1,19 @@
+{
+  "id": "hive-worker-exact-profile",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-init-profile-retention",
+  "behaviour": "Worker init replaces previous linked chain members with the requested hive profile while ordinary init retains linked profiles and source registrations remain available.",
+  "seam": "Init CLI profile selection and persisted target records followed by the worker startup query verifier",
+  "semgrep_rule": "feature-hive-worker-exact-profile",
+  "tests": [
+    "tests/test_worker_init_profile.py::test_worker_init_changes_profile_then_passes_start_check",
+    "tests/test_worker_init_profile.py::test_exact_profile_keeps_sources_and_replaces_only_the_selected_target",
+    "tests/test_worker_init_profile.py::test_exact_profile_requires_an_explicit_profile_before_changing_state",
+    "tests/test_worker_init_profile.py::test_exact_profile_rejects_a_recalled_profile",
+    "tests/test_worker_init_profile.py::test_ordinary_init_still_recalls_linked_profiles",
+    "tests/test_worker_init_profile.py::test_available_link_without_a_previous_chain_is_not_installed",
+    "tests/test_worker_init_profile.py::test_legacy_init_call_keeps_linked_profiles",
+    "tests/test_worker_exact_profile_check.py::test_fresh_check_asks_the_installed_package",
+    "tests/test_worker_exact_profile_check.py::test_fresh_check_refuses_an_installed_policy_that_retains_the_previous_link"
+  ]
+}

@@ -29,17 +29,30 @@ def test_the_power_cut_of_26_december_leaves_both_record_streams_without_a_leade
     assert {name: one["leader"] for name, one in report["streams"].items()} == {
         "KV_swarm-records": "",
         "KV_swarm-login-records": "",
+        "KV_beside-the-records": "",
     }, power.told(report)
+    assert report["leaderless"] == sorted(report["streams"]), power.told(report)
     assert report["servers"][power.SERVERS[3]]["log"] == {}
 
 
 @pytest.mark.timeout(500)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_opens_the_gate_last(
     tmp_path: Path,
 ) -> None:
     report = gate.played(tmp_path, power.SCENES["night-keeper"], gate.WITHIN_S, binary())
 
     assert gate.misses(report) == [], power.told(report)
+    beside = power.stream(power.BESIDE)
+    named = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())["streams"]
+    assert beside not in named and named == [power.stream(bucket) for bucket in power.BUCKETS]
+    assert json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())["mends_history"] is True
+    assert report["streams"][beside]["way"].startswith(gate.BY_THE_KEEPER), power.told(report)
+    assert report["leaderless"] == [], power.told(report)
+    history = report["streams"][beside]["history"]
+    assert history["copy_messages"] > history["copy_subjects"] > 0, power.told(report)
+    assert history["live_messages"] > history["live_subjects"] > 0, power.told(report)
+    assert history["newest_copy"], power.told(report)
 
 
 @pytest.mark.timeout(500)
@@ -51,6 +64,18 @@ def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_
     assert len(secured) >= 6 and all("@" in name for name in secured), power.told(report)
     settings = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())
     assert all(store.startswith("http://") for store in settings["stores"].values()) and not settings["befores"]
+
+
+@pytest.mark.timeout(700)
+def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate(tmp_path: Path) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-whole"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    starters = report["starters"]
+    assert starters["exits"] == [] and starters["exits_before_the_cut"] == []
+    assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "worker"]
+    on_records = [after for name, after in starters["at_work_after_s"].items() if name != "hub"]
+    assert min(on_records) > power.KEEPER_HELD_S
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(

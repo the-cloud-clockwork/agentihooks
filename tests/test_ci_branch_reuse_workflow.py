@@ -12,8 +12,6 @@ from pathlib import Path
 import pytest
 import yaml
 
-from scripts.ci_branch_plan import LEG_JOB, TEST_STEPS
-
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = ROOT / ".github/workflows/test.yml"
@@ -51,13 +49,6 @@ def _evaluate(expression: str, values: dict) -> bool:
     return _truth(ast.parse(python.replace("&&", " and ").replace("||", " or "), mode="eval").body)
 
 
-def test_the_planner_names_the_jobs_and_steps_the_workflow_runs():
-    jobs = _jobs()
-    unit = jobs["unit"]["name"].replace("${{ matrix.python-version }}", "3.12").replace("${{ matrix.shard }}", "4")
-    assert LEG_JOB.fullmatch(unit)
-    assert _step("unit", "Run tests")["name"] in TEST_STEPS
-
-
 def test_every_leg_is_named_by_plain_digits():
     jobs = _jobs()
     assert jobs["unit"]["env"]["LEG"] == "${{ matrix.shard }}"
@@ -86,7 +77,7 @@ def test_no_unit_shard_uploads_a_branch_record() -> None:
     assert not [name for name in uploads if name.startswith(("branch-record", "branch-coverage"))]
 
 
-def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Path:
+def _planner_repo(tmp_path: Path, filter_copy: str) -> Path:
     workspace = tmp_path / "workspace"
     files = {
         ".github/scripts/pypi-retry.sh": "exit 0\n",
@@ -100,12 +91,6 @@ def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Pat
     }
     if filter_copy:
         files[filter_copy] = ""
-    if branch_planner:
-        files["scripts/ci_branch_plan.py"] = (
-            "import json, os, sys\n"
-            "open(os.environ['MARKS'] + '/branch.json', 'w').write(json.dumps(sys.argv[1:]))\n"
-            "open(os.environ['GITHUB_OUTPUT'], 'a').write('branch=2\\nbranch_runs=5\\n')\n"
-        )
     for name, text in files.items():
         (workspace / name).parent.mkdir(parents=True, exist_ok=True)
         (workspace / name).write_text(text)
@@ -118,16 +103,14 @@ def _planner_repo(tmp_path: Path, branch_planner: bool, filter_copy: str) -> Pat
 
 def _plan(
     tmp_path: Path,
-    event: str,
-    reused: str = "0",
-    branch_planner: bool = True,
+    event: str = "workflow_dispatch",
+    reused: str = "3",
     bash_env: str = "",
     filter_copy: str = "scripts/reused_coverage.py",
-) -> tuple[Path, str]:
-    workspace = _planner_repo(tmp_path, branch_planner, filter_copy)
-    runner, marks = tmp_path / "runner", tmp_path / "marks"
+) -> str:
+    workspace = _planner_repo(tmp_path, filter_copy)
+    runner = tmp_path / "runner"
     runner.mkdir()
-    marks.mkdir()
     env = {
         **os.environ,
         "RUNNER_TEMP": str(runner),
@@ -138,13 +121,8 @@ def _plan(
         "GITHUB_SHA": "c" * 40,
         "GRADER": "HEAD",
         "PYTHON_PATH": sys.executable,
-        "PULL": "12",
-        "HEAD_REF": "feature",
-        "HEAD_REPO": "o/r",
-        "ENVIRONMENT": "venv-key",
         "HOME": str(tmp_path),
         "FAKE_REUSED": reused,
-        "MARKS": str(marks),
     }
     if bash_env:
         (tmp_path / "bash_env").write_text(bash_env)
@@ -156,63 +134,33 @@ def _plan(
         time.sleep(0.05)
     log = (runner / "plan.log").read_text()
     assert (runner / "plan.status").read_text().strip() == "0", log
-    return marks / "branch.json", (runner / "plan-outputs.txt").read_text() + log
+    return (runner / "plan-outputs.txt").read_text() + log
 
 
+@pytest.mark.feature("test-run-reuses-dev-results-alone")
 @pytest.mark.parametrize("event", ["merge_group", "workflow_dispatch"])
-def test_the_branch_planner_never_runs_outside_a_pull_request(tmp_path, event):
-    called, outputs = _plan(tmp_path, event, reused="3")
-    assert not called.exists()
-    assert "branch=" not in outputs
-
-
-@pytest.mark.parametrize(("reused", "dev_plan"), [("0", False), ("3", True)])
-def test_a_pull_request_plans_from_its_earlier_runs_after_the_dev_plan(tmp_path, reused, dev_plan):
-    called, outputs = _plan(tmp_path, "pull_request", reused=reused)
-    argv = json.loads(called.read_text())
-    workspace, runner = tmp_path / "workspace", tmp_path / "runner"
-    flags = dict(zip(argv[::2], argv[1::2], strict=True))
-    assert flags == {
-        "--repository": "o/r",
-        "--pull": "12",
-        "--head-ref": "feature",
-        "--head-repo": "o/r",
-        "--run": "99",
-        "--created": "2026-10-27T00:00:00Z",
-        "--environment": "venv-key",
-        **({"--dev-plan": str(workspace / "reused-tests.json")} if dev_plan else {}),
-        "--root": str(workspace),
-        "--out": str(runner / "reused-branch.json"),
-    }
-    assert "branch=2" in outputs
-
-
-def test_a_grader_without_the_branch_planner_reuses_nothing_from_earlier_runs(tmp_path):
-    called, outputs = _plan(tmp_path, "pull_request", branch_planner=False)
-    assert not called.exists()
-    assert "The grader has no branch planner" in outputs
+def test_the_plan_reuses_the_results_of_dev_alone(tmp_path: Path, event: str) -> None:
+    assert _plan(tmp_path, event).splitlines()[0] == "reused=3"
+    step = _step("collect", "Plan the tests whose inputs did not change")
+    assert re.findall(r"-m (scripts\.ci_\w+_plan)\b", step["run"]) == ["scripts.ci_test_plan"]
+    assert "branch" not in _jobs()["split"]["outputs"]
 
 
 @pytest.mark.parametrize("filter_copy", ["scripts/reused_coverage.py", "tests/reused_coverage.py"])
-def test_a_pull_request_plans_with_the_reused_coverage_filter_in_either_package(
-    tmp_path: Path, filter_copy: str
-) -> None:
-    called, outputs = _plan(tmp_path, "pull_request", filter_copy=filter_copy)
-    assert called.exists()
-    assert "branch=2" in outputs
+def test_the_dev_plan_runs_with_the_reused_coverage_filter_in_either_package(tmp_path: Path, filter_copy: str) -> None:
+    assert "reused=3" in _plan(tmp_path, filter_copy=filter_copy)
 
 
 def test_a_grader_without_the_reused_coverage_filter_reuses_nothing(tmp_path: Path) -> None:
-    called, outputs = _plan(tmp_path, "pull_request", reused="3", filter_copy="")
-    assert not called.exists()
+    outputs = _plan(tmp_path, filter_copy="")
     assert "The grader cannot carry reused tests' coverage into Sonar; every test runs." in outputs
     assert "reused=0" in outputs
-    assert "branch=" not in outputs
+    assert "reused=3" not in outputs
 
 
 def test_a_reader_never_sees_the_plan_status_before_its_writer_finishes(tmp_path):
     slow_echo = 'echo() { [[ "${1:-}" =~ ^[0-9]+$ ]] && sleep 1; builtin echo "$@"; }\n'
-    _plan(tmp_path, "pull_request", bash_env=slow_echo)
+    _plan(tmp_path, bash_env=slow_echo)
 
 
 def test_the_planners_run_unbuffered_so_their_lines_reach_the_log_as_written():
@@ -245,56 +193,46 @@ def test_the_wait_prints_each_planner_line_while_the_planner_still_runs(tmp_path
     assert (tmp_path / "outputs").read_text() == "reused=0\n"
 
 
-@pytest.mark.parametrize(("reused", "branch", "deselects"), [("0", "0", False), ("3", "0", True), ("0", "2", True)])
-def test_the_deselect_and_its_upload_run_when_either_plan_reuses_a_test(reused, branch, deselects):
-    values = {"steps.plan.outputs.reused": reused, "steps.plan.outputs.branch": branch}
+@pytest.mark.parametrize(("reused", "deselects"), [("", False), ("0", False), ("3", True)])
+def test_the_deselect_and_its_upload_run_only_when_the_dev_plan_reuses_a_test(reused: str, deselects: bool) -> None:
     for name in ("Deselect the reused tests", "Upload the deselected tests"):
-        assert _evaluate(_step("collect", name)["if"], values) is deselects
+        assert _evaluate(_step("collect", name)["if"], {"steps.plan.outputs.reused": reused}) is deselects
+    download = _step("unit", "Download the tests this run reuses")
+    assert _evaluate(download["if"], {"needs.split.outputs.reused": reused}) is deselects
 
 
-def _deselect(tmp_path: Path, dev: bool) -> dict:
+@pytest.mark.feature("test-run-reuses-dev-results-alone")
+def test_the_deselect_leaves_out_the_tests_of_the_dev_plan(tmp_path: Path) -> None:
     collected = ["tests/test_a.py::one", "tests/test_a.py::two", "tests/test_b.py::one"]
-    runner, workspace = tmp_path / "runner", tmp_path / "workspace"
+    runner = tmp_path / "runner"
     (runner / "planner/scripts").mkdir(parents=True)
     (runner / "planner/scripts/__init__.py").write_text("")
     (runner / "planner/scripts/dep_manifest.py").write_text((ROOT / "scripts/dep_manifest.py").read_text())
-    workspace.mkdir()
-    (workspace / "reused-tests.json").write_text(json.dumps({"tests": collected[:2]}))
-    (runner / "reused-branch.json").write_text(json.dumps({"version": 1, "runs": [], "tests": collected[2:]}))
+    (tmp_path / "reused-tests.json").write_text(json.dumps({"tests": collected[:2]}))
     (runner / "collected.json").write_text(json.dumps(collected))
+    step = _step("collect", "Deselect the reused tests")
+    assert step["env"]["DEV_PLAN"] == "${{ github.workspace }}/reused-tests.json"
     env = {
         **os.environ,
         "RUNNER_TEMP": str(runner),
-        "GITHUB_WORKSPACE": str(workspace),
         "PYTHON_PATH": sys.executable,
-        "DEV_PLAN": str(workspace / "reused-tests.json") if dev else "",
-        "BRANCH_PLAN": str(runner / "reused-branch.json"),
+        "DEV_PLAN": str(tmp_path / "reused-tests.json"),
     }
-    run = _step("collect", "Deselect the reused tests")["run"]
-    subprocess.run(["bash", "-e", "-c", run], cwd=workspace, env=env, check=True, capture_output=True)
-    return json.loads((runner / "reused.json").read_text())
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=tmp_path, env=env, check=True, capture_output=True)
+    assert json.loads((runner / "reused.json").read_text()) == {"tests": collected[:2], "files": ["tests/test_a.py"]}
 
 
-def test_the_deselect_takes_both_plans_and_names_the_branch_only_tests(tmp_path):
-    chosen = _deselect(tmp_path, dev=True)
-    assert chosen["tests"] == ["tests/test_a.py::one", "tests/test_a.py::two", "tests/test_b.py::one"]
-    assert chosen["branch"] == ["tests/test_b.py::one"]
-
-
-def test_a_dev_plan_file_in_the_head_is_ignored_when_the_dev_planner_reused_nothing(tmp_path):
-    chosen = _deselect(tmp_path, dev=False)
-    assert chosen["tests"] == chosen["branch"] == ["tests/test_b.py::one"]
-
-
-def test_full_scope_shard_check_grades_and_summarizes_the_branch_plan():
+@pytest.mark.feature("test-run-reuses-dev-results-alone")
+def test_shard_check_grades_and_summarizes_the_dev_plan_alone() -> None:
     check = _step("shard-check", "Check every collected test ran in exactly one shard")
-    assert "--reused branch-plan/reused-branch.json" in check["env"]["REUSED"]
-    assert "--reused reused-plan/reused-tests.json" in check["env"]["REUSED"]
-    summary = _step("shard-check", "Summarize reused, ran and flaky tests")
-    assert summary["env"]["BRANCH_PLAN"] == (
-        "${{ hashFiles('branch-plan/reused-branch.json') != '' && '--branch-plan branch-plan/reused-branch.json' || '' }}"
+    assert check["env"]["REUSED"] == (
+        "${{ hashFiles('reused-plan/reused-tests.json') != '' && '--reused reused-plan/reused-tests.json' || '' }}"
     )
-    assert " $BRANCH_PLAN |" in summary["run"]
+    summary = _step("shard-check", "Summarize reused, ran and flaky tests")
+    assert summary["env"] == {
+        "PYTHON_VERSION": "${{ matrix.python-version }}",
+        "PLAN": "reused-plan/reused-tests.json",
+    }
 
 
 def test_combine_adds_every_carried_branch_database_that_holds_data(tmp_path):

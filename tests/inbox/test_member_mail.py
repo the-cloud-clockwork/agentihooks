@@ -766,7 +766,7 @@ def test_mail_redirected_to_a_settled_agent_on_its_hive_clears_its_mark_there(re
     item = controller.send("sender", "operator-desk", "contract")
     controller.redirect(item.id, "swarm", agent.name, "moved")
     assert member.get(item.id).address == agent.name
-    assert member.settled_exits() == {"sw-eng-9"}
+    assert member.redis.smembers(member.key(SETTLED_EXITS)) == {"sw-eng-9"}
 
 
 def test_mail_moved_to_a_settled_agent_in_another_world_clears_its_mark_there(
@@ -776,7 +776,7 @@ def test_mail_moved_to_a_settled_agent_in_another_world_clears_its_mark_there(
     target = InboxStore(store.redis, world="m2")
     target.redis.sadd(target.key(SETTLED_EXITS), agent.name, "sw-eng-9")
     member.move_world(item.id, target, exits.BY, "moved")
-    assert target.settled_exits() == {"sw-eng-9"}
+    assert target.redis.smembers(target.key(SETTLED_EXITS)) == {"sw-eng-9"}
 
 
 OTHER_SEAT = "ci-1@sw"

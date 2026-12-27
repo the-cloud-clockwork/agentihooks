@@ -1,0 +1,11 @@
+{
+  "id": "deselect-reads-only-the-dev-plan",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3220",
+  "behaviour": "The deselect step of the full test run leaves out exactly the collected tests dev already passed and writes no list of tests another run passed.",
+  "seam": "dep_manifest deselect on one plan and one collection, through the registered fresh session check",
+  "tests": [
+    "tests/swarm/test_reuse_only_from_dev_check.py::test_the_registered_check_sees_only_the_tests_dev_passed_left_out",
+    "tests/swarm/test_reuse_only_from_dev_check.py::test_the_registered_check_fails_on_a_missed_test_or_a_list_of_another_run"
+  ]
+}

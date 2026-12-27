@@ -1,0 +1,22 @@
+{
+  "id": "guards-read-set-variables",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3292",
+  "behaviour": "The venv, prepush, plan read and branch guards judge a command with the variables it sets to literal text filled in, so a folder, path or branch in such a variable counts as if it were written out. The branch guard also judges each commit in the folder a cd anywhere before it enters. A command the parser cannot read is judged as it is written.",
+  "seam": "hooks.context.git_folders.located_readings and hooks.context.hidden_commands.filled on a PreToolUse Bash payload",
+  "tests": [
+    "tests/context/test_branch_guard_set_variables.py::test_a_commit_is_refused_in_a_folder_on_main_the_command_enters",
+    "tests/context/test_branch_guard_set_variables.py::test_a_commit_passes_outside_main_or_in_a_command_nobody_can_read",
+    "tests/context/test_branch_guard_set_variables.py::test_a_command_is_refused_with_its_branch_or_option_in_a_variable",
+    "tests/context/test_branch_guard_set_variables.py::test_a_variable_that_names_no_refused_command_passes",
+    "tests/context/test_branch_guard_set_variables.py::test_the_registered_check_passes_also_under_a_signal",
+    "tests/context/test_branch_guard_set_variables.py::test_the_check_fails_once_a_guard_misses_a_refusal",
+    "tests/context/test_branch_guard_set_variables.py::test_the_check_fails_once_every_command_is_refused",
+    "tests/context/test_prepush_guard.py::test_a_push_of_an_ungraded_worktree_is_refused_in_each_form",
+    "tests/context/test_venv_guard.py::test_an_editable_install_after_a_cd_into_a_worktree_is_refused_in_each_form",
+    "tests/context/test_venv_guard.py::test_an_editable_install_that_leaves_the_hooks_alone_passes_in_each_form",
+    "tests/test_plan_read_guard.py::test_a_plan_folder_read_is_refused_in_each_form",
+    "tests/test_plan_read_guard.py::test_a_plan_name_the_command_puts_together_is_refused",
+    "tests/test_plan_read_guard.py::test_a_set_variable_that_reads_no_plan_passes"
+  ]
+}

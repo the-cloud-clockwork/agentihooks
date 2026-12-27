@@ -158,7 +158,7 @@ def doctor_server(monkeypatch, peer_freezes):
         get_document=document,
     )
     monkeypatch.setattr(ledger_server, "swarm_store", lambda: store)
-    monkeypatch.setattr(ledger_server, "repository", repository)
+    monkeypatch.setattr(ledger_server, "stored", repository)
     monkeypatch.setattr(ledger_server, "swarm_status", lambda slug, ledger: None)
     return doc
 

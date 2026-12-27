@@ -38,7 +38,7 @@ def hold(store: RedisStore, slug: str, agent: AgentRecord, reason: str, live: bo
     raw = store.redis.hget(_key(store, slug), agent.name)
     if raw is None:
         text = ASK.format(reason=reason, slug=slug, minutes=f"{minutes:g}")
-        inbox = InboxStore(store.redis)
+        inbox = InboxStore(store.redis, keep_seat=True)
         item = inbox.send(exits.BY, agent.name, text, ref=f"{REF}:{now_ms}")
         request = {"at": now_ms, "reason": reason, "item": item.id, "world": inbox.world or inbox.home(agent.name)}
         store.redis.hset(_key(store, slug), agent.name, json.dumps(request))

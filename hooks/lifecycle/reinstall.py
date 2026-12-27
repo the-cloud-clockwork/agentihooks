@@ -2,15 +2,19 @@
 
 A clone that is dirty, diverged from origin/dev, or not on dev is left
 untouched; the first sweep that finds a clone in a given bad state sends one
-notice and records that state so later sweeps in the same state stay quiet.
+notice and records that state so later sweeps in the same state stay quiet. The
+third failed fetch or fast-forward in a row sends one as well. A notice goes to
+the front door master seat of the swarm that works on the checkout.
 """
 
 import json
 import os
 import subprocess
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import Enum
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,6 +31,7 @@ ERROR_LIMIT = 300
 NOTIFY_ENV = "AGENTIHOOKS_REINSTALL_NOTIFY"
 TARGET_BRANCH = "dev"
 SWEEP_IDENTITY = "agentihooks-reinstall"
+STUCK_AFTER = 3
 INIT_KEY = "agentihooks init"
 INIT_FAILED = "Fleet reinstall sweep: agentihooks init failed after a fast-forward; the next sweep retries it."
 
@@ -111,7 +116,7 @@ def fetch_dev(cwd: Path) -> bool:
 def ahead_behind(cwd: Path) -> tuple[int, int] | None:
     """(commits only on HEAD, commits only on origin/dev); None when it cannot be computed."""
     result = _git(cwd, "rev-list", "--left-right", "--count", f"HEAD...origin/{TARGET_BRANCH}")
-    if result.returncode != 0 or len(result.stdout.split()) != 2:
+    if not _succeeded(f"{cwd}: git rev-list", result) or len(result.stdout.split()) != 2:
         return None
     ahead, behind = result.stdout.split()
     return int(ahead), int(behind)
@@ -180,20 +185,48 @@ def notice_text(repo: Path, decision: Decision) -> str:
     return f"Fleet reinstall sweep left {repo} untouched: it {REASON[decision]}."
 
 
-def send_notice(notify: str, text: str) -> None:
+def stuck_text(repo: Path) -> str:
+    said = next((error for error in reversed(_errors) if error.startswith(f"{repo}: ")), "git gave no reason")
+    return f"Fleet reinstall sweep could not bring {repo} to origin/dev {STUCK_AFTER} times in a row: {said}"
+
+
+def _given(address: str) -> str:
+    """An address the install was given; the operator, which an older install stored, counts as none."""
+    from scripts.inbox.store import OPERATOR
+
+    return "" if address == OPERATOR else address
+
+
+def master_seat(root: Path) -> str:
+    """The front door master seat of the running or paused swarm that works on the checkout; empty without one, or
+    while the store does not answer."""
+    from scripts.swarm import promotion_owner, store
+    from scripts.swarm_v2 import front_door
+
+    try:
+        slug = promotion_owner.owner(str(root), store.connect(), ("running", "paused"))
+    except (store.SwarmError, *store.store_errors()):
+        return ""
+    return front_door.seat(slug) if slug else ""
+
+
+def _tell(notify: str, root: Path, text: str) -> bool:
+    address = _given(notify) or master_seat(root)
+    return bool(address) and send_notice(address, text)
+
+
+def send_notice(notify: str, text: str) -> bool:
+    """Whether the inbox took the notice."""
     import sys
 
     env = {**os.environ, "AGENTIHOOKS_AGENT_NAME": SWEEP_IDENTITY}
+    argv = [sys.executable, "-m", "scripts.inbox.cli", "send", notify, text]
     try:
-        subprocess.run(
-            [sys.executable, "-m", "scripts.inbox.cli", "send", notify, text],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
+        result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
-        return
+        _errors.append(f"notice to {notify}: timed out")
+        return False
+    return _succeeded(f"notice to {notify}", result)
 
 
 def _log_path() -> Path:
@@ -221,18 +254,21 @@ def log_run(outcomes: list[Outcome], init: bool | None) -> None:
 
 def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[Outcome]:
     _errors.clear()
+    tell = partial(_tell, notify, root)
     notified = load_notified()
     outcomes: list[Outcome] = []
     for repo in repos:
         decision = decide(repo)
         if decision in NOTIFY_ON:
-            _notify_once(notified, notify, str(repo), decision.value, notice_text(repo, decision))
+            _notify_once(notified, tell, str(repo), decision.value, notice_text(repo, decision))
         elif decision is not Decision.FETCH_FAILED:
             notified.pop(str(repo), None)
-        outcomes.append(Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo)))
+        outcome = Outcome(repo, decision, decision is Decision.REINSTALL and fast_forward(repo))
+        _count_failures(notified, tell, outcome)
+        outcomes.append(outcome)
     init = reinstall_once(python, root, any(outcome.forwarded for outcome in outcomes))
     if init is False:
-        _notify_once(notified, notify, INIT_KEY, "failed", INIT_FAILED)
+        _notify_once(notified, tell, INIT_KEY, "failed", INIT_FAILED)
     elif init:
         notified.pop(INIT_KEY, None)
     save_notified(notified)
@@ -240,12 +276,25 @@ def run_sweep(python: str, root: Path, repos: list[Path], notify: str) -> list[O
     return outcomes
 
 
-def _notify_once(notified: dict[str, str], notify: str, key: str, state: str, text: str) -> None:
+def _notify_once(notified: dict[str, str], tell: Callable[[str], bool], key: str, state: str, text: str) -> None:
     if notified.get(key) == state:
         return
-    if notify:
-        send_notice(notify, text)
-    notified[key] = state
+    notified.pop(key, None)
+    if tell(text):
+        notified[key] = state
+
+
+def _count_failures(notified: dict[str, str], tell: Callable[[str], bool], outcome: Outcome) -> None:
+    """Tell once of a clone whose fetch or fast-forward failed STUCK_AFTER sweeps in a row, so a short outage of the
+    network stays quiet; a notice nobody took keeps the count where the next sweep tries it again."""
+    key = f"{outcome.repo} update"
+    wanted = outcome.decision in (Decision.FETCH_FAILED, Decision.REINSTALL)
+    if not wanted or outcome.forwarded:
+        notified.pop(key, None)
+        return
+    count = int(notified.get(key, "0")) + 1
+    if count != STUCK_AFTER or tell(stuck_text(outcome.repo)):
+        notified[key] = str(count)
 
 
 def _pending_path() -> Path:
@@ -289,9 +338,8 @@ def _schedule(python: str, root: str) -> str:
     from scripts.swarm.store import child_environ
 
     try:
-        notify = os.environ.get(NOTIFY_ENV) or (
-            f"master@{os.environ['AGENTIHOOKS_SWARM']}" if os.environ.get("AGENTIHOOKS_SWARM") else "operator"
-        )
+        swarm = os.environ.get("AGENTIHOOKS_SWARM")
+        notify = _given(os.environ.get(NOTIFY_ENV) or "") or (f"master@{swarm}" if swarm else "")
         from hooks.config import AGENTIHOOKS_HOME
 
         payload = json.dumps({"python": python, "root": root, "notify": notify, "home": str(AGENTIHOOKS_HOME)})

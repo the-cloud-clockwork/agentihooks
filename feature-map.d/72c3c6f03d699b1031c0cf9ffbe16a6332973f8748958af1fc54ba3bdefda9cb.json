@@ -1,0 +1,25 @@
+{
+  "id": "keeper-finds-its-streams-from-the-servers",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The stream keeper keeps every stream that has more than one copy, found from the message servers on each look, whatever its settings name: it writes down each one it would repair, repairs each one when it acts, names the leader of each at its first look, and covers a stream from the look at which it gains its second copy. A stopped stream that the settings do not name keeps the gate held, and a repair of such a stream that the keeper ended in is stopped at its start. A server whose page stays silent and a led stream with a copy out of sight are written down once with their alert, and so are a kept stream whose every copy is on silent servers, which the keeper remembers across its own start, and a name that two accounts hold, which is no stream of the view. A stream that waits for a copy out of sight keeps the gate held. The streams of the settings say only whose lead belongs on lead_on. The play of the power cut holds a store beside the two record stores at three copies that the keeper's settings do not name, and its gate counts every stream with more than one copy that has no leader after the way back as a miss by its name.",
+  "seam": "scripts.stream_keeper.service.kept, Keeper.due, Keeper.findings, Keeper.halted, Keeper.unfinished and Keeper.home; tests.chaos.power.STORES and leaderless, tests.chaos.gate.misses",
+  "semgrep_rule": "keeper-finds-its-streams-from-the-servers",
+  "tests": [
+    "tests/stream_keeper/test_kept_streams.py::test_the_keeper_repairs_every_stream_with_more_than_one_copy_whatever_its_settings_name",
+    "tests/stream_keeper/test_kept_streams.py::test_a_keeper_that_only_looks_names_every_such_stream_at_its_first_look_and_when_it_would_repair_it",
+    "tests/stream_keeper/test_kept_streams.py::test_a_stream_that_gains_its_second_copy_between_two_looks_is_kept_from_that_look_on",
+    "tests/stream_keeper/test_kept_streams.py::test_a_silent_server_and_a_led_stream_with_a_copy_out_of_sight_are_written_down_once_with_their_alert",
+    "tests/stream_keeper/test_kept_streams.py::test_a_stopped_stream_the_settings_do_not_name_keeps_the_gate_held",
+    "tests/stream_keeper/test_kept_streams.py::test_a_repair_of_a_stream_the_settings_do_not_name_that_the_keeper_ended_in_is_stopped_at_its_start",
+    "tests/chaos/test_copied_stores.py::test_the_play_holds_a_store_beside_the_record_stores_that_is_copied_and_kept_as_they_are",
+    "tests/chaos/test_copied_stores.py::test_a_stream_with_more_than_one_copy_and_no_leader_after_the_way_back_is_a_miss_by_its_name",
+    "tests/chaos/test_power.py::test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_opens_the_gate_last",
+    "tests/stream_keeper/test_kept_streams.py::test_the_lead_is_handed_only_for_the_streams_the_settings_name",
+    "tests/stream_keeper/test_kept_streams.py::test_settings_that_name_no_streams_are_read_and_name_none",
+    "tests/stream_keeper/test_out_of_sight.py::test_a_kept_stream_whose_every_copy_is_on_silent_servers_is_named_once_and_again_by_a_keeper_that_starts_then",
+    "tests/stream_keeper/test_out_of_sight.py::test_a_stream_that_is_gone_while_every_server_answers_is_forgotten",
+    "tests/stream_keeper/test_out_of_sight.py::test_a_name_two_accounts_hold_is_no_stream_of_the_view_and_is_written_down_once_with_its_alert",
+    "tests/stream_keeper/test_out_of_sight.py::test_a_stream_that_waits_for_a_copy_out_of_sight_keeps_the_gate_held"
+  ]
+}

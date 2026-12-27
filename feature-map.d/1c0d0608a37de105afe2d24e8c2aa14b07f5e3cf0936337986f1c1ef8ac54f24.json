@@ -1,0 +1,31 @@
+{
+  "id": "hub-preemption-hive-room",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-preempt-on-hive-room",
+  "behaviour": "An urgent claimable task that is not deferred, in a lane below its cap, asks the lowest ranked holder of any lane on a full hive to hand off once every live hive that admits the task is out of admission room, by its max agents or its measured cpu, memory or disk. Nobody is asked while such a hive has room, has no fresh reading or has an unreadable admission count. The seat stays reserved in the waiting task's lane, the message names the hive room, and the hives are read once per pass and only for such a task.",
+  "seam": "Preemption.poll handoff inbox delivery and log line with hive records and headroom readings, and preempt.run through Placement.crowded",
+  "rules": [
+    "hub-preemption-without-hive-room"
+  ],
+  "tests": [
+    "tests/hub/test_preemption_room.py::test_an_urgent_task_below_its_lane_cap_asks_the_lowest_holder_of_the_full_hive",
+    "tests/hub/test_preemption_room.py::test_a_hive_out_of_measured_room_counts_as_full",
+    "tests/hub/test_preemption_room.py::test_nobody_is_asked_while_another_hive_that_admits_the_task_is_not_known_to_be_full",
+    "tests/hub/test_preemption_room.py::test_a_holder_on_a_full_hive_that_excludes_the_waiting_lane_is_never_asked",
+    "tests/hub/test_preemption_room.py::test_nobody_is_asked_while_the_pending_admissions_of_a_hive_are_unreadable",
+    "tests/hub/test_preemption_room.py::test_the_hives_are_read_once_for_every_urgent_task_of_a_pass_and_not_without_one",
+    "tests/swarm/test_preempt.py::test_an_urgent_task_no_hive_has_room_for_asks_the_lowest_holder_on_a_crowded_hive",
+    "tests/swarm/test_preempt.py::test_a_holder_with_no_hive_on_record_sits_on_the_root_hive",
+    "tests/swarm/test_preempt.py::test_only_an_open_urgent_task_that_is_not_deferred_frees_hive_room",
+    "tests/swarm/test_preempt.py::test_a_lane_capped_at_zero_frees_no_hive_room",
+    "tests/swarm/test_preempt.py::test_a_task_some_hive_has_room_for_orders_nothing_and_asks_nobody",
+    "tests/swarm/test_preempt.py::test_a_full_lane_and_a_crowded_task_ask_two_holders_in_one_pass",
+    "tests/swarm/test_preempt.py::test_crowded_tasks_of_two_lanes_each_ask_a_holder_in_one_pass",
+    "tests/swarm/test_preempt.py::test_a_deferred_task_ahead_of_a_crowded_one_does_not_stop_its_ask",
+    "tests/swarm/test_preempt.py::test_a_recorded_wait_for_hive_room_does_not_hold_the_ask_back",
+    "tests/swarm/test_preempt.py::test_an_asked_holder_of_another_lane_is_not_asked_again",
+    "tests/feature_checks/test_preempt_hive_room.py::test_the_registered_check_proves_the_installed_hub_pass",
+    "tests/feature_checks/test_preempt_hive_room.py::test_the_check_holds_past_the_clock_of_the_store_in_memory",
+    "tests/feature_checks/test_preempt_hive_room.py::test_the_check_refuses_a_pass_that_misjudges_the_hive_room"
+  ]
+}

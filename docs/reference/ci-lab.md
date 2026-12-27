@@ -2375,8 +2375,17 @@ ends the reads of that reconciliation, prints `cannot read the push of <head> to
 request number, and its lane is the head, as for a delivered plant push. A failed listing prints
 `cannot list the plant branches of <repo>: <error>`.
 
+The same reconciliation lists the gate runs in progress on `dev` of each served repository, one request
+each, since the completed `lab-authority` check is the only event that names a gate head: one GitHub
+never sent, the receiver lost, or the scheduler ended because GitHub refused the read of its run would
+leave the gate without a grade. A run that started at least three minutes ago (`ASKED_MS`) and whose
+head the lab holds neither waiting nor graded in the lane `gate/<head>` is taken in with the commit and
+base its title names and the actor that started it. The grade of the same commit as a push to `dev`
+does not count, because every gate head has one. The scheduler prints `reconciled <head> of <repo>: no
+head event reached the lab`, or `cannot list the gate runs of <repo>: <error>` for a listing that fails.
+
 The lab reconciles a head once. Each head a reconciliation takes in is remembered at
-`agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
+`agentihooks-ci:reconciled:<repository>|<head>`, for a gate head `<repository>|gate/<head>`, a key that expires after a day (`FRESH_MS`), the
 longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
 once the pass has put every reconciled head through the intake, so a pass that stops inside the
 intake remembers none and its heads are taken in again. A plant head whose dev merge base cannot be
@@ -2731,7 +2740,8 @@ the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ..
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. The line ends with the seconds that stand in no
 step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the look at the
-old grades that ends each pass until it is through, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
+old grades that ends each pass until it is through, `cancel checks` the open checks of a retired grade ended,
+`drop units` the waiting units of a head dropped, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
@@ -2774,9 +2784,12 @@ slots, the deadline, room for a large unit, the end of the list, another image, 
 it raised.
 
 Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
-queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; a hand over between threads took 4 ms, a store
-read 210 ms`. A write that holds the turn does little more than wait for those two, so they tell a busy process from a
-slow store.
+queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited 50.2 s for all 190 requests, 31.0 s
+for 64 of commit, 9.8 s for 70 of last sequence; a hand over between threads took 4 ms, a store read 210 ms`. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
+store. `all requests` holds the parts named after it: a stored step waits for the
+answer to its `commit`, and only when it is sent again for the `first answer` to its batch too; what they leave are
+reads, most of which also wait for the `last sequence` of the leader. The
+line of a slow pass names its own wait for the turn `queue turn`, apart from `queue write`.
 
 Claims, renewals, finishes and the other single writes that wait for that turn at the same time are stored as one step
 (`scripts.ci_lab.joined_writes`), at most 32 of them, and the line above names such a step `5 together`. Each write sees
@@ -3090,7 +3103,9 @@ dropped, unless another live grade of any repository grades that head, since a j
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Before the document is deleted `retired_checks.cancel` completes each check run the grade opened and left open
 as `cancelled`, with the reason as its text. A completed check run keeps its verdict, and a check another live grade
-of the head feeds is not touched. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
+of the head feeds is not touched. The first check ends alone, and the others end together, `OLD_GRADE_CLOSES` at a
+time. After a refusal of the first, only an answer of invalid lets the others be tried. A refused post is tried
+once, printed as `cannot end <check> of <run> on <head>`,
 and the grade is retired all the same. No evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
 repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
@@ -4632,12 +4647,14 @@ named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_
 `success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
 `failure`. A check run that is absent, from another App or still
 running is polled every 60 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
-publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
+publishes `missing`, which passes no gate, and the step prints one error line that names the check:
+`::error::The verdict of lab/<gate> never came: ...`, for a check the lab never posted for this commit
+and base or had not finished. The step prints one `lab_<gate>=<result>` line per gate.
 
 `python -m scripts.ci_lab_verdict current <grader root> <repo> <head> <app>` reads those checks once
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
-graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
+graded against another base publishes `missing` with the same error line. `Gate — Required` runs it before its script, from
 the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
 `success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
 never replaces a red check. A read GitHub does not answer, for the rate limit, a timeout, a network
@@ -4652,7 +4669,8 @@ every other gate to read `skipped`:
 |---|---|---|
 | `success` | Passes | Red |
 | `skipped` | Red | Passes |
-| `failure`: a red, neutral or missing lab verdict | Red | Red |
+| `failure`: a red or neutral lab verdict | Red | Red |
+| `missing`: no completed lab check for this commit and base | Red | Red |
 | Empty or not published, as for a listed gate with no `lab_<gate>` output | The Actions job's own result decides | The Actions job's own result decides |
 
 The head requires `select`, `collect`, `test-count`, `lint`, `lint-actions`, `type-gate`, `docs`,
@@ -4699,7 +4717,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `lab-verdict` prints `lab_<gate>=failure` about 20 minutes in for a gate the head does not run, and `Gate — Required` is red | No completed `lab/<gate>` check run of the lab App reached the head: the lab has not graded it, or the check came from another App | The `gh api` read above shows each run's `app.slug` and `conclusion`; `GET /grades/<sha>` shows whether a grade of the head exists |
+| `lab-verdict` prints `lab_<gate>=missing` about 20 minutes in for a gate the head does not run, and `Gate — Required` is red | No completed `lab/<gate>` check run of the lab App reached the head: the lab has not graded it, or the check came from another App | The `gh api` read above shows each run's `app.slug` and `conclusion`; `GET /grades/<sha>` shows whether a grade of the head exists |
 | `Gate — Required` prints `Every gate required for this event must succeed and other gates must be skipped.` while `lab_<gate>=skipped` | The head requires the gate: see the required list above | The `select` job's `scope` output; take the gate out of `lab.authoritative` by pull request until the lab grades it on pull requests |
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
@@ -6746,11 +6764,9 @@ ls -A "$probe"
 
 The `bwrap` command prints `Read-only file system` and exits 1, and `ls` prints nothing.
 
-The pull request tier proves the sandbox under real bubblewrap in the writer lock workflow's
-`lab-sandbox` job. It runs on every pull request that changes `scripts/ci_lab/sandbox.py`,
-`scripts/ci_lab/run_static.py`, `scripts/ci_lab/run_tests.py`, one of their three test files or
-`.github/workflows/writer-lock.yml`, and fails when any of those tests fails or skips. See
-[Pull request job under real bubblewrap](#pull-request-job-under-real-bubblewrap).
+The `lab-sandbox` job of the writer lock workflow proves the sandbox under real bubblewrap. It runs
+when a person or agent dispatches that workflow, and fails when any of its tests fails or skips. See
+[The job under real bubblewrap](#the-job-under-real-bubblewrap).
 These tests prove the read only trees:
 
 | Test | Proves |
@@ -6767,7 +6783,7 @@ the `--ro-bind` arguments and the `CannotRun` refusal without `bwrap`. The three
 above carry no feature entry; the job that runs them unskipped is mapped as
 `lab-sandbox-bwrap-pull-request-tier`, below.
 
-### Pull request job under real bubblewrap
+### The job under real bubblewrap
 
 The six tests that need real bubblewrap skip in the unit shards of the Tests workflow, which run
 on self hosted runners where bubblewrap cannot isolate. Each one first probes
@@ -6791,39 +6807,18 @@ bubblewrap run there too.
 
 | Run | `lab-sandbox` |
 |---|---|
-| A pull request whose diff names a path in `LAB_SANDBOX_INPUTS` | Runs, called from the Tests workflow's `writer-lock` job |
-| A pull request that changes none of those paths | Skipped |
 | A direct dispatch of the `Writer lock` workflow, on any branch | Runs, whatever the branch changed |
-| The Tests workflow on the gate's dispatched run on `dev`, or on its own manual dispatch elsewhere | Skipped |
-| A merge group | Not reached: the Tests `writer-lock` job runs only on `pull_request` and `workflow_dispatch` |
+| The Tests workflow, on the gate's dispatched run on `dev` or on a manual dispatch elsewhere | Skipped |
 
 The job's condition:
 
 ```yaml
-if: (github.event_name == 'pull_request' && needs.inputs.outputs.lab_sandbox == 'true') || github.workflow == 'Writer lock'
+if: github.workflow == 'Writer lock'
 ```
 
 GitHub gives a called workflow its caller's `github` context, so under the Tests workflow
-`github.workflow` is `Tests` and the second clause holds only when the `Writer lock` workflow
-itself is dispatched. A Tests run on a pull request that changes no input shows
-`writer-lock / lab-sandbox` as skipped.
-
-The `inputs` job's `Select lab sandbox inputs` step (id `lab-sandbox`) runs only on
-`pull_request`. It diffs the merge base of `origin/<base branch>` and the pull request head with
-`git diff --no-renames --name-only -z`, compares each changed path with every entry of
-`LAB_SANDBOX_INPUTS` for exact equality, and writes `due=true` or `due=false` to the job's
-`lab_sandbox` output:
-
-```yaml
-LAB_SANDBOX_INPUTS: >-
-  scripts/ci_lab/sandbox.py scripts/ci_lab/run_static.py scripts/ci_lab/run_tests.py
-  tests/ci_lab/test_sandbox.py tests/ci_lab/test_run_static.py tests/ci_lab/test_run_tests.py
-  .github/workflows/writer-lock.yml
-```
-
-Paths match whole. A change to `scripts/ci_lab/worker.py`, or to any other module under
-`scripts/ci_lab`, does not select the job. With renames off, a file moved away from an input path
-shows as deleted under its old name, and that selects it.
+`github.workflow` is `Tests` and the condition holds only when the `Writer lock` workflow itself is
+dispatched. A gate run shows `writer-lock / lab-sandbox` as skipped.
 
 #### Daily run
 
@@ -6873,12 +6868,11 @@ step with:
 ::error::A lab sandbox test skipped, so bubblewrap did not isolate it on this runner.
 ```
 
-#### How it gates a pull request
+#### What the gate reads
 
 The Tests workflow's `writer-lock` job calls `writer-lock.yml`, and `Gate — Required` needs
-`writer-lock`. A failed `lab-sandbox` job fails `writer-lock`, so `Gate — Required` is red and the
-pull request cannot enter the merge queue. The check shows on the pull request as
-`writer-lock / lab-sandbox`. A skipped `lab-sandbox` job leaves `writer-lock` green.
+`writer-lock`. In a gate run the `lab-sandbox` job is skipped, which leaves `writer-lock` green, so
+the gate grades the `scenario` job alone.
 
 The Tests workflow skips its `writer-lock` job when `lab.authoritative` in `delivery.yaml` names
 `writer-lock`, and `Gate — Required` then reads the `lab/writer-lock` check run in its place
@@ -6900,7 +6894,7 @@ A `lab-sandbox` job routed to a self hosted runner label prints
 
 #### The workflow is frozen
 
-The job runs from the pull request head, like every `Writer lock` and Tests job, so a head could
+The job runs from the graded head, like every `Writer lock` and Tests job, so a head could
 otherwise edit or drop it on itself. `tests/registry/FROZEN_GATES.json` holds
 `.github/workflows/writer-lock.yml` with the blobs the base accepts (pull request
 [#11870](https://github.com/the-cloud-clockwork/agentihooks/pull/11870), feature
@@ -6917,21 +6911,18 @@ listed blob is. To roll the file back, announce the earlier bytes again with
 
 #### Change the job
 
-Adding an input path or a test file, or changing a step, takes two pull requests:
+Adding a test file or changing a step takes two landings on `dev` with a release between them:
 
-1. Edit `.github/workflows/writer-lock.yml` on a branch, commit it and read its blob with
-   `git rev-parse HEAD:.github/workflows/writer-lock.yml`.
-2. Open a first pull request that only adds that blob to the `.github/workflows/writer-lock.yml`
-   list in `tests/registry/FROZEN_GATES.json`, and merge it. A head that changes the registry and
-   the workflow together is refused with
+1. Write the new workflow to a file and announce its exact bytes with
+   `python -m scripts.ci_frozen announce .github/workflows/writer-lock.yml <file>`. It adds the blob to
+   `tests/registry/FROZEN_GATES.json` and stores the content under `tests/registry/FROZEN_CANDIDATES`.
+2. Land that alone. A release whose head changes the registry and the workflow together is refused with
    `The head changes tests/registry/FROZEN_GATES.json and the frozen gate file .github/workflows/writer-lock.yml together; land the registry by its own pull request first.`
-3. Open the second pull request with the workflow change and its guard tests. A new input path
-   goes into `LAB_SANDBOX_INPUTS` and the cases of `test_lab_sandbox_selection`. A new test file
-   goes into the run step, `LAB_SANDBOX_INPUTS`, the argument check of
+3. After the release, put the announced bytes in place with
+   `python -m scripts.ci_frozen land .github/workflows/writer-lock.yml <blob>` and land them with their
+   guard tests. A new test file goes into the run step, the argument check of
    `test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test`, and the expected list of files a
    step reaches in `tests/test_ci_pull_request_api.py::test_no_script_a_step_runs_calls_the_api`.
-   The second pull request changes `writer-lock.yml`, so the job selects itself and runs the new
-   version.
 
 #### Run it by hand
 
@@ -6945,12 +6936,11 @@ gh run view <run id> --job <job id> --log | grep -E 'PASSED|FAILED|SKIPPED|::err
 ```
 
 A dispatch also runs the `scenario` job, the Postgres writer lock scenarios described in
-[Shared ledger database sessions](shared-ledger-database.md#verification-in-ci). The `events`,
-`tick`, `hive-join` and `features` jobs run only on a pull request, so they stay skipped. A green
+[Shared ledger database sessions](shared-ledger-database.md#verification-in-ci). A green
 `lab-sandbox` job lists every test of the three files as `PASSED`; the delivery head ran 40 with
 none skipped.
 
-To show the job catches a weakened sandbox without opening a pull request, commit the plant on a
+To show the job catches a weakened sandbox, commit the plant on a
 `diffcheck/` branch and dispatch on it. With `--ro-bind` changed to `--bind` in
 `scripts.ci_lab.sandbox.argv_for`:
 
@@ -6977,15 +6967,14 @@ branch after reading the run with `git push origin --delete diffcheck/<name>`.
 
 | Test | Proves |
 |---|---|
-| `test_lab_sandbox_selection` | Runs the selection step's shell with a fake `git`: each of the seven inputs writes `due=true`, `scripts/ci_lab/worker.py` and `README.md` write `due=false`, and the step runs only on `pull_request` |
-| `test_the_lab_sandbox_job_feeds_the_required_gate_on_selected_pull_requests` | `Gate — Required` needs `writer-lock`, the Tests workflow calls `writer-lock.yml` on pull requests, and the job's `needs`, `if`, `runs-on` and output wiring hold; the `scenario` job does not need it |
+| `test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock` | The job's `needs`, `if` and `runs-on` hold, and the `scenario` job does not need it |
 | `test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted` | The prepare step comes before the run step, runs the sysctl and then the probe, and exits with the probe's code |
 | `test_the_job_installs_bubblewrap_from_the_ubuntu_archive_when_the_runner_lacks_it` | Without `bwrap` on `PATH`, apt updates and installs from the archive source list only, with retries, before the sysctl |
 | `test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test` | A pass exits 0, a skip and a failure exit 1, an empty collection exits 5, the three files run in order and the log lands in `$RUNNER_TEMP/lab-sandbox.log` |
 
 The prepare step tests run its shell with fake `sudo` and `bwrap` on `PATH`, so they need neither
-root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` expects the
-`lab_sandbox` output of the `inputs` job.
+root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` holds the
+workflow's three jobs and the outputs of its `inputs` job.
 
 #### Limitations
 
@@ -6993,11 +6982,8 @@ root nor bubblewrap and run in every unit shard. `tests/test_ci_writer_lock.py` 
   covered until the run step names its file.
 - The unit shards still skip the six real bubblewrap tests. That job and its daily
   run are the only places they run in CI.
-- A pull request runs the job only when its diff names a path in `LAB_SANDBOX_INPUTS`. A change to
-  a module the sandbox or its two runners import does not select it: for example
-  `scripts.ci_mutation.runner`, which `Sandbox` runs units through, `scripts.ci_lab.static_gates`, or
-  `scripts.ci_lab.worktrees`, which cuts the open tree the test unit case runs from.
-- The job never runs in the merge queue, so a merge group is not retested under real bubblewrap.
+- No push, gate or release starts the job; a change to the sandbox is proven under real bubblewrap
+  only by the daily run or when someone dispatches one of the two workflows.
 
 #### Delivery evidence
 
@@ -7043,7 +7029,6 @@ job:
 | `lab-sandbox` fails in that step on the `sysctl` line | The runner kernel has no `kernel.apparmor_restrict_unprivileged_userns` setting, or `sudo` is refused | The `sysctl` error in the step log; the job needs a GitHub hosted Ubuntu runner |
 | The apt archive warning appears and the `bubblewrap` install fails | The Ubuntu archive index did not load, and no loaded index carries `bubblewrap` | The apt lines above the failure name the source that did not load |
 | `lab-sandbox` fails with pytest exit code 5 and `no tests ran` | A file in the run step's list was renamed, moved or emptied | Update the run step and the guard tests as in [Change the job](#change-the-job) |
-| A pull request changed sandbox code and no `writer-lock / lab-sandbox` check ran | The changed path is not one of `LAB_SANDBOX_INPUTS`, which match whole, or the Tests workflow skipped its `writer-lock` job | The `Select lab sandbox inputs` step log in the `writer-lock / inputs` job; or dispatch `Writer lock` on the branch as in [Run it by hand](#run-it-by-hand) |
 | The protected grader refuses the pull request with `The head changes the frozen gate file .github/workflows/writer-lock.yml ...` | The head changes the workflow to a blob the base registry does not accept | Announce the blob first, as in [Change the job](#change-the-job) |
 | `writer-lock.yml/lab-sandbox: runs-on must be ubuntu-latest for a hosted job` | The job's `runs-on` was routed to a self hosted runner label | Restore `runs-on: ubuntu-latest`; the self hosted runners have no bubblewrap, so every real case would skip |
 

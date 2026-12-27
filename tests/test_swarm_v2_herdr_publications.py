@@ -19,7 +19,7 @@ HOST_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureHostKey"
 
 def test_connect_opens_the_swarms_store(monkeypatch: pytest.MonkeyPatch) -> None:
     double = StoreDouble()
-    monkeypatch.setattr(publications, "redis_client", lambda environ: double)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ: double)
 
     store = publications.connect({})
 
@@ -30,7 +30,7 @@ def test_connect_names_a_refused_connection_without_its_credential(monkeypatch: 
     def refused(environ: dict[str, str]) -> Any:
         raise StoreGone("the swarm's keys are not open in NATS records, whose gate says held")
 
-    monkeypatch.setattr(publications, "redis_client", refused)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", refused)
     environ = {"AGENTIHOOKS_HIVE_REDIS_URL": URL}
 
     with pytest.raises(TransportRefused) as refused_error:
@@ -45,7 +45,7 @@ def test_connect_names_a_refused_connection_without_its_credential(monkeypatch: 
 
 def test_host_keys_connects_and_wraps_the_store(monkeypatch: pytest.MonkeyPatch) -> None:
     double = StoreDouble()
-    monkeypatch.setattr(publications, "redis_client", lambda environ: double)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ: double)
 
     HostKeys(publications.RedisStore(double)).record(Scope("controller", "rig", "exe-1", 4), HOST_KEY)
 

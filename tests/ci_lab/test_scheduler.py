@@ -62,6 +62,7 @@ from scripts.events import bus
 from scripts.events.envelope import Envelope
 from tests.ci_lab.gate_required_cases import load, materialize
 from tests.ci_lab.scheduler_fixtures import Expander as Expander
+from tests.joined_server import joined
 
 REPO = "/the-cloud-clockwork/agentihooks"
 SLUG = "the-cloud-clockwork/agentihooks"
@@ -1196,7 +1197,7 @@ def test_listen_serves_leases_capacity_grades_and_metrics_from_one_load(
         return load(now_ms)
 
     monkeypatch.setattr(run.engine, "load", after_lease)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
+    servers = [joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, exposition = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
@@ -1247,7 +1248,7 @@ def _status(url: str, authorization: str | None) -> int:
 def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable[..., Run]) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})})
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
+    servers = [joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api, control, _ = (f"http://127.0.0.1:{server.server_address[1]}" for server in servers)
@@ -1267,7 +1268,9 @@ def test_listen_serves_the_control_routes_only_on_the_control_port(lab: Callable
 
 def scrape(run: Run, now: int, mirror: Path | None = None) -> str:
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: now)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: now, (0, 0, 0), mirror)
+    servers = [
+        joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: now, (0, 0, 0), mirror)
+    ]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     try:

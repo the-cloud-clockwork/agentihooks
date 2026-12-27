@@ -4,7 +4,7 @@
   "operator_words": "I asked for it yesterday for normal masters and quick swarm masters too the same as the keep going",
   "ordered_at": "2026-12-24",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3060",
-  "behaviour": "A live quick swarm master keeps its seat by the same rule as a ledger swarm's master (scripts.swarm.operator_grace.released_at): while the operator typed to it inside the last 300 seconds, and past them until the turn his message started ends, unless the session shows no tool call for the stall check's minutes. The typed, worked and answered times are files in the master's seat folder, so no Redis is asked. Only words he typed restart the counter; a cron, a delivery, the quick tick's room and nudge texts and a successor's opening prompt never do. A quick handoff given meanwhile is accepted, and the job its next stop starts ends the master and starts the successor once nothing holds it, or at once when the master has died; a handoff taken back by an adopt or a stop --now ends nothing. relaunch --force and stop are refused meanwhile and stop --now acts at once. The close after a quota handoff waits too, and past the context limit a held master whose handoff was accepted keeps its tools. Engineer seats and a dead master are never held.",
+  "behaviour": "A live quick swarm master keeps its seat by the same rule as a ledger swarm's master (scripts.swarm.operator_grace.released_at): while the operator typed to it inside the last 300 seconds, and past them until the turn his message started ends, unless the session shows no tool call for the stall check's minutes. The typed, worked and answered times are files in the master's seat folder, so no Redis is asked. Only words he typed restart the counter; a cron, a delivery, the quick tick's room and nudge texts and a successor's opening prompt never do. A quick handoff given meanwhile is accepted, and the job its next stop starts ends the master and starts the successor once nothing holds it, or at once when the master has died; a handoff taken back by an adopt or a stop --now ends nothing. relaunch --force and stop are refused meanwhile and stop --now acts at once. The close after a quota handoff waits too, and past the context limit a held master whose handoff was accepted keeps its tools. Engineer seats and a dead master are never held. An accepted quick handoff covers earlier typing when the answer mark is stale: with no answer after it, its release deadline is 300 seconds from typing. The answer to his last message gives him 300 seconds from that answer, before the handoff or after it, and no later stop adds any. A newer unanswered message is named to the master after its first five minutes. A handoff held beyond fifteen minutes writes its reason into the pane. Notices are deduplicated and message excerpts are bounded and secret-scanned; a pane that cannot be told changes nothing of the hold.",
   "seam": "scripts.quick.grace.held, asked by scripts.quick.cli._handoff, _relaunch and _stop, hooks.lifecycle.handoff_close._outlast, and hooks.context.context_recycle._quick_gate; recorded by hooks.context.quick_swarm.grace",
   "semgrep_rule": "feature-quick-master-operator-grace",
   "live_check": [
@@ -15,18 +15,29 @@
   "tests": [
     "tests/quick/test_master_grace.py::test_a_cron_a_delivery_a_tick_text_and_an_opening_never_restart_the_counter",
     "tests/quick/test_master_grace.py::test_a_dead_master_is_replaced_at_once",
+    "tests/quick/test_master_grace.py::test_a_failed_hold_notice_is_retried_without_repeating_a_successful_notice",
     "tests/quick/test_master_grace.py::test_a_forced_relaunch_is_refused_while_the_operator_talks",
     "tests/quick/test_master_grace.py::test_a_forced_relaunch_of_a_dead_master_is_never_held",
     "tests/quick/test_master_grace.py::test_a_handoff_is_accepted_and_held_while_the_operator_talks",
     "tests/quick/test_master_grace.py::test_a_handoff_taken_back_while_it_waits_ends_nothing",
+    "tests/quick/test_master_grace.py::test_a_hold_notice_never_types_into_a_bare_busy_or_typed_pane",
+    "tests/quick/test_master_grace.py::test_a_hold_notice_omits_a_message_the_secret_scanner_refuses",
+    "tests/quick/test_master_grace.py::test_a_hold_past_fifteen_minutes_explains_its_reason_once",
+    "tests/quick/test_master_grace.py::test_a_late_answer_after_an_accepted_handoff_gives_him_five_minutes_and_no_later_stop_adds_any",
     "tests/quick/test_master_grace.py::test_a_message_typed_while_the_handoff_waits_restarts_the_counter",
+    "tests/quick/test_master_grace.py::test_a_new_unanswered_message_is_named_once_and_keeps_its_grace",
+    "tests/quick/test_master_grace.py::test_a_pane_that_cannot_be_told_changes_nothing_of_the_hold",
     "tests/quick/test_master_grace.py::test_a_stop_is_refused_while_the_operator_talks_and_now_acts_at_once",
+    "tests/quick/test_master_grace.py::test_a_withdrawn_handoff_never_shortens_a_later_answers_grace",
+    "tests/quick/test_master_grace.py::test_accepted_handoff_releases_from_typing_despite_an_old_answer",
     "tests/quick/test_master_grace.py::test_an_accepted_handoff_completes_itself_once_he_has_been_quiet",
     "tests/quick/test_master_grace.py::test_an_answer_that_still_runs_holds_until_it_ends_or_the_session_hangs",
     "tests/quick/test_master_grace.py::test_an_engineers_handoff_is_never_held",
+    "tests/quick/test_master_grace.py::test_each_new_hold_reports_the_same_unanswered_words_once",
     "tests/quick/test_master_grace.py::test_past_the_context_limit_only_a_held_master_that_handed_off_keeps_its_tools",
     "tests/quick/test_master_grace.py::test_the_close_after_a_quota_handoff_waits_for_the_operator",
     "tests/quick/test_master_grace.py::test_the_grace_is_the_one_of_a_ledger_swarm",
+    "tests/swarm/test_fresh_checks.py::test_the_quick_master_grace_check_catches_a_stale_answer_hold",
     "tests/swarm/test_fresh_checks.py::test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_starts"
   ]
 }

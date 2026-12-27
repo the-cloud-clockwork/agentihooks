@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_requeue_reuse.py::test_split_outputs_carry_the_requeue_choice": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

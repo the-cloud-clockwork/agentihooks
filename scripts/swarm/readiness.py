@@ -3,6 +3,7 @@
 An offer's id carries the task's claim generation, so the bus drops a repeat only inside its dedupe window.
 """
 
+import sys
 import threading
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -93,6 +94,11 @@ def _on_events(store: RedisStore, slug: str) -> bool:
     try:
         return store.config(slug).engine == EVENTS_ENGINE
     except SwarmError:
+        return False
+    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+        print(
+            f"readiness: swarm={slug} left out, its config is malformed: {type(exc).__name__}: {exc}", file=sys.stderr
+        )
         return False
 
 

@@ -9,10 +9,17 @@ running:
   streamKeeper:
     enabled: true
     acts: false
+mending:
+  # ruleid: stream-keeper-looks-until-told-to-act
+  streamKeeper:
+    enabled: false
+    acts: false
+    mendsHistory: true
 shipped:
   # ok: stream-keeper-looks-until-told-to-act
   streamKeeper:
     enabled: false
     acts: false
+    mendsHistory: false
     server:
       enabled: true

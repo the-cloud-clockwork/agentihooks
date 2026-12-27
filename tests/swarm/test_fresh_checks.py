@@ -1141,6 +1141,22 @@ def test_the_quick_master_grace_check_fails_once_the_hold_never_ends_or_never_st
         assert not check()
 
 
+@pytest.mark.feature("quick-master-operator-grace")
+def test_the_quick_master_grace_check_catches_a_stale_answer_hold() -> None:
+    from scripts.quick import grace
+
+    check = fresh_proof.CHECKS["quick-master-grace"]
+    original = grace.held
+
+    def requires_answer(folder: Path) -> bool:
+        typed = grace._at(folder, grace.TYPED) or 0
+        return (grace._at(folder, grace.ANSWERED) or 0) < typed or original(folder)
+
+    assert check()
+    with patch.object(grace, "held", requires_answer):
+        assert not check()
+
+
 @pytest.mark.feature("push-stop-dates-each-repository")
 @pytest.mark.parametrize("pushed_at", [None, 0])
 def test_the_late_push_mark_check_fails_once_a_push_has_no_time_or_always_an_old_one(pushed_at: int | None) -> None:
@@ -1512,7 +1528,7 @@ def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_muc
     assert check()
     with patch.object(trace_plan, "coverage_rulings", return_value=[]):
         assert not check()
-    with patch.object(trace_plan, "_rules", return_value=True):
+    with patch.object(trace_plan, "rules", return_value=True):
         assert not check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
@@ -1528,7 +1544,7 @@ def test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much()
     assert check()
     with patch.object(trace_plan, "coverage_rulings", return_value=[]):
         assert not check()
-    with patch.object(trace_plan, "_rules", return_value=True):
+    with patch.object(trace_plan, "rules", return_value=True):
         assert not check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
@@ -2364,3 +2380,26 @@ def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_
     assert check() is False
     state.clear()
     assert check() is False
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_the_bound_thread_check_passes_for_the_installed_pump() -> None:
+    from scripts.feature_checks.registered import codex_pump_bound_thread
+    from scripts.swarm import fresh_checks
+
+    assert fresh_proof.CHECKS["codex-pump-bound-thread"] is codex_pump_bound_thread.check
+    assert fresh_checks.codex_pump_bound_thread()
+
+
+@pytest.mark.feature("codex-pump-bound-thread")
+def test_the_bound_thread_check_fails_when_the_listener_filter_is_removed() -> None:
+    from scripts.inbox.codex import Pump
+
+    start = Pump.start
+
+    def unfiltered(pump: Pump) -> None:
+        start(pump)
+        pump.binding.connection.listener = pump.state.observe
+
+    with patch.object(Pump, "start", unfiltered):
+        assert not fresh_proof.CHECKS["codex-pump-bound-thread"]()

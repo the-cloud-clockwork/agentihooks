@@ -934,3 +934,133 @@ class TestToldOnce:
             assert pretool_blocks(payload, "budget", "Read") == []
         assert first not in rest
         assert ("first rule" in first) != ("first rule" in rest)
+
+
+class TestResume:
+    @pytest.fixture(autouse=True)
+    def told(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        from hooks import common
+
+        told: list[str] = []
+        monkeypatch.setattr(common, "inject_context", lambda content, **kwargs: told.append(content))
+        monkeypatch.setattr("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True)
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+        return told
+
+    @staticmethod
+    def _end_and_start(source: str, session_id: str = "back") -> None:
+        from hooks.context.enforcement import inject_at_start, reset_session_delivery
+
+        reset_session_delivery(session_id, with_agents=True)
+        inject_at_start({"session_id": session_id, "source": source})
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_resume_after_the_session_ended_tells_nothing_it_still_holds(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        self._end_and_start("resume")
+        self._end_and_start("resume")
+        assert len(told) == 1
+        assert get_pretool_enforcements("back") is None
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_resume_tells_a_new_and_an_edited_rule_only(self, told: list[str], tmp_path: Path) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        rule = tmp_path / "rule.md"
+        rule.write_text("First version.\n")
+        add_enforcement("", 4, enforcement_type="rule", path=rule)
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        rule.write_text("Second version.\n")
+        add_enforcement("ask nobody", 3)
+        self._end_and_start("resume")
+        assert "Second version." in told[1] and "ask nobody" in told[1]
+        assert "no live patches" not in told[1]
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
+    @pytest.mark.feature("enforcement-told-once")
+    def test_any_other_start_tells_every_rule(self, told: list[str], source: str) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        self._end_and_start(source)
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_compaction_forgets_what_a_resume_could_bring_back(
+        self, told: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        _compact("back", monkeypatch)
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_cleared_session_brings_back_only_what_it_was_told_since(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
+
+        add_enforcement("watch the pipeline", 3, matcher="bash.git")
+        call = {"tool_name": "Bash", "tool_input": {"command": "git push"}}
+        inject_at_start({"session_id": "back", "source": "startup"})
+        assert "watch the pipeline" in (get_pretool_enforcements("back", **call) or "")
+        self._end_and_start("resume")
+        assert get_pretool_enforcements("back", **call) is None
+        self._end_and_start("clear")
+        self._end_and_start("resume")
+        assert "watch the pipeline" in (get_pretool_enforcements("back", **call) or "")
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_sub_agent_start_keeps_what_its_parent_can_bring_back(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        inject_at_start({"session_id": "back", "agent_id": "helper"})
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_resume_that_cannot_read_what_was_told_tells_every_rule(
+        self, told: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context import enforcement
+
+        def broken(cwd: str) -> list[dict[str, str]]:
+            raise RuntimeError("no home")
+
+        enforcement.add_enforcement("no live patches", 3)
+        enforcement.inject_at_start({"session_id": "back", "source": "startup"})
+        monkeypatch.setattr(enforcement, "_tool_entries", broken)
+        self._end_and_start("resume")
+        assert len(told) == 2
+
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_resume_never_reads_the_record_of_another_session(self, told: list[str]) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        self._end_and_start("resume", "other")
+        assert len(told) == 2
+
+    @pytest.mark.parametrize("target", ["codex", "copilot"])
+    @pytest.mark.feature("enforcement-told-once")
+    def test_a_harness_not_seen_to_keep_hook_text_on_resume_is_told_again(
+        self, told: list[str], target: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from hooks.context.enforcement import add_enforcement, inject_at_start
+
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
+        add_enforcement("no live patches", 3)
+        inject_at_start({"session_id": "back", "source": "startup"})
+        self._end_and_start("resume")
+        assert len(told) == 2

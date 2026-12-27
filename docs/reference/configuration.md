@@ -193,7 +193,7 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 | `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and after-compaction enforcement injection. |
 | `ENFORCEMENT_FILE` | `~/.agentihooks/enforcements.json` | Mutable global runtime enforcement store. |
 | `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters, read by the quota usage banner and the brain refresh; enforcements no longer use them. |
-| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. |
+| `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. A digest of each told text is kept apart, in `~/.agentihooks/hook-state/enforcement-digests/`, for seven days and past the session end, so a resumed Claude Code session is told only new or changed entries. |
 
 ---
 
@@ -248,10 +248,12 @@ See [Claude Account Load Balancing](../pillars/load-balancing.md).
 | — | — | Api weights and caps are routing settings, not variables: `agentihooks balance set` (see [CLI Commands](cli-commands.md#agentihooks-balance)) |
 | — | — | An account has no live session cap while its week holds 5% or more, and takes no new session below 5% of the week; its five hour window never bounds it. The next session goes to the eligible account with the fewest live sessions, ties to the soonest resetting week. |
 | `AGENTIHOOKS_BUS_COUNTS` | unset | A file to which every program that opens the message servers, the hive service, the hub, the controller, a hook or a command, appends one JSON line every 15 seconds while it asks and one when it ends. A line has its process and program and, for each function that asked and each subject it asked about, the requests, the bytes received and the requests that were answered with an error or not at all. Unset counts nothing and leaves every connection as it is. The agents a hive starts count into its file too. |
+| `AGENTIHOOKS_HIVE_LAN_URL` | — | Hive endpoint a machine on the cluster LAN reaches, such as `https://swarm-lan.example.internal:8770`. Read by `agentihooks hive invite --lan` on the inviting host |
+| `AGENTIHOOKS_HIVE_LAN_LEDGER_URL` | — | Ledger address a machine on the cluster LAN reaches, such as `https://swarm-lan.example.internal:8765`. Read by `agentihooks hive invite --lan` on the inviting host |
 | `AGENTIHOOKS_HIVE_RECONNECT_SECONDS` | `120` | Seconds without a successful heartbeat before the hive replaces both Redis clients and restarts its helpers. Also caps the delay between reconnect attempts. |
 | `AGENTIHOOKS_HIVE_POD_IDENTITY` | `false` | `true` lets a hive of more than one pod name the pod that acts for it, by its host name. The hub, the controller and every hive read it. While it is off none of them writes, sends or reads a pod name. The hive endpoint does not read it: it honours a pod name in any request. While it is on a starting pod also keeps a hive wide drain that a person or `hive remove` set. Turn it on only when every one of them runs a release that has it, since an older one refuses an agent record that names a pod |
 | `HIVE_MEMBERS` | `1` | How many pods a hive wants, set by its chart. Read only while `AGENTIHOOKS_HIVE_POD_IDENTITY` is on; a hive with fewer live pods for 10 minutes raises the `missing hive pod` finding |
-| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat and hands it to the panes it opens |
+| `AGENTIHOOKS_HIVE_SESSION_CEILING` | `12` | Most live sessions one Claude login account runs across every hive until its quota is exhausted. The hub's value holds for all of them: each hive takes it over with its next heartbeat or with the next task the hub admits to it, and hands it to the panes it opens |
 | `AGENTIHOOKS_LAUNCH_UNTIL` | set by `init-agent` | Epoch milliseconds at which the launch gives up. A pane whose account slot request gets no answer asks again until then; the agent it starts never sees the variable |
 | `QUOTA_POLICY_ENABLED` | `true` | Hand off / wait / stop when a session's own quota runs out |
 | `AGENTIHOOKS_HANDOFF_WEEK_PCT` | `98` | 7-day used % that triggers the quota policy. A lower value also moves the line at which masters leave their login slot, 98% used at most |
@@ -271,8 +273,8 @@ Read by the pane shell and by [`agentihooks pane`](cli-commands.md#agentihooks-p
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `AGENTIHOOKS_PANE_RESTORE` | unset (on) | The first interactive bash of each herdr pane records its typed commands and brings back, after a herdr restart, a command that was still running. `false`, `0`, `no` or `off` switches that off. |
-| `AGENTIHOOKS_PANE_RESTORE_AUTO` | `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s` | Comma separated command starts that come back without a question after a restart. An entry may hold several words (`kubectl logs`); `*` approves every command; an empty value approves none. Agent launches always come back. |
+| `AGENTIHOOKS_PANE_RESTORE` | unset (on) | The first interactive bash of each herdr pane records its typed commands. After a herdr restart it runs the last one again when it had started an agent, or when it was still running and is on the list below. `false`, `0`, `no` or `off` switches that off. |
+| `AGENTIHOOKS_PANE_RESTORE_AUTO` | `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s` | Comma separated starts of commands that are no agent and come back without a question after a restart. An entry may hold several words (`kubectl logs`); `*` approves every command; an empty value approves none. A command that started an agent needs no entry. |
 
 ---
 
@@ -500,6 +502,20 @@ per key. Check a cadence from the repository root with the workspace Python:
 ```bash
 AGENTIHOOKS_TICK_CADENCE=2 ~/dev/tcc-ecosystem/.venv/bin/python -c 'from scripts.tick.engine import cadence_s; print(cadence_s())'   # 120.0
 ```
+
+---
+
+## Swarm Lane Settings
+
+These are stored with the swarm, not read from the environment. The operator or a master sets them with
+`agentihooks swarm <slug> set lane-weights=60,20,20`; see [Swarm lanes](../pillars/swarm.md#swarm-lanes).
+
+| Setting | Default | Description |
+|----------|---------|-------------|
+| `lane-weights` | `60,20,20` | The shares of swarm lanes 1, 2 and 3 in the worker agents: three whole numbers from 0 to 100 that add up to 100, with lane 1 above 0. Read on every pass; a change stops no agent |
+| `lane-1-intent`, `lane-2-intent`, `lane-3-intent` | unset | One line of text saying what the lane is for. An empty value clears it |
+
+A task or a phase carries its lane as `swarm_lane`, `1`, `2` or `3`; without a value it is lane 1.
 
 ---
 

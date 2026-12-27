@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from hooks.context.shell_commands import located
+from hooks.context.git_folders import after_cds, located_readings
 from hooks.hook_manager import BlockAction
 from scripts import tool_deps
 
@@ -40,15 +40,6 @@ def _project_root(cwd: Path) -> Path | None:
 
 def _expanded(word: str) -> str:
     return os.path.expanduser(os.path.expandvars(word))
-
-
-def _cwd_after_cds(cwd: Path, folders: list[str]) -> Path:
-    """The folder a command runs in once the cd words before it have run."""
-    for folder in folders:
-        target = cwd / _expanded(folder)
-        if target.is_dir():
-            cwd = target
-    return cwd
 
 
 def _installs(tokens: list[str]) -> bool:
@@ -126,10 +117,10 @@ def _editable_refusal(command: str, cwd: Path) -> str:
     """The refusal for an editable install into the hooks' venv whose source is not inside a primary checkout, or that
     brings the MCP server packages along."""
     assigns_venv = bool(_ASSIGNS_VENV.search(command))
-    for tokens, folders in located(command):
+    for tokens, folders in located_readings(command):
         if not _installs(tokens):
             continue
-        here = _cwd_after_cds(cwd, folders)
+        here = after_cds(cwd, folders)
         if _into_hooks_venv(tokens, here, assigns_venv):
             for source in _sources(tokens):
                 folder = here / _expanded(source)
@@ -154,23 +145,30 @@ def _editable_refusal(command: str, cwd: Path) -> str:
 
 def check_venv_guard(payload: dict[str, Any]) -> None:
     from hooks.context._strip import strip_non_command_content
-    from hooks.context.branch_guard import _resolve_cwd
 
     command = payload.get("tool_input", {}).get("command", "")
-    if refusal := _editable_refusal(command, Path(payload.get("cwd") or os.getcwd())):
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    if refusal := _editable_refusal(command, cwd):
         raise BlockAction(refusal)
     venv = os.environ.get("VIRTUAL_ENV", "")
     if not command or not venv or not _ACTIVE_SYNC_RE.search(strip_non_command_content(command)):
         return
 
-    root = _project_root(Path(_resolve_cwd(command, payload.get("cwd", ""))).resolve())
-    if root and Path(venv).resolve() == (root / ".venv").resolve():
-        return
+    roots = [
+        _project_root(after_cds(cwd, folders).resolve())
+        for tokens, folders in located_readings(
+            _ACTIVE_SYNC_RE.sub(lambda active: f"uv-active-sync{active[0][2:]}", command)
+        )
+        if Path(tokens[0]).name == "uv-active-sync"
+    ]
+    for root in roots or [_project_root(cwd.resolve())]:
+        if root and Path(venv).resolve() == (root / ".venv").resolve():
+            continue
 
-    raise BlockAction(
-        f"BLOCKED: `uv --active` would sync {venv} to {root or 'this project'}'s lockfile, "
-        "and that venv is not this project's own .venv. Other projects installed in it "
-        "would lose their package versions.\n"
-        f"Run tools from the venv directly ({venv}/bin/python -m pytest), or add one "
-        f"package with `uv pip install --python {venv}/bin/python <pkg>`."
-    )
+        raise BlockAction(
+            f"BLOCKED: `uv --active` would sync {venv} to {root or 'this project'}'s lockfile, "
+            "and that venv is not this project's own .venv. Other projects installed in it "
+            "would lose their package versions.\n"
+            f"Run tools from the venv directly ({venv}/bin/python -m pytest), or add one "
+            f"package with `uv pip install --python {venv}/bin/python <pkg>`."
+        )

@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from scripts import openbao_kv
-from scripts.hive import auth, cli, invite
+from scripts.hive import auth, cli, invite, setup
 from tests.codex_fakes import BAO_TOKEN, BAO_URL, http_error
 
 if TYPE_CHECKING:
@@ -311,6 +311,102 @@ def test_a_like_record_without_a_credential_still_lends_its_ledger_address(admin
     assert record["swarm_url"] == SWARM
 
 
+LAN_URL = "https://lan.example.test:8770"
+LAN_LEDGER = "https://lan.example.test:8765"
+LAN_SETTINGS = {"AGENTIHOOKS_HIVE_LAN_URL": LAN_URL, "AGENTIHOOKS_HIVE_LAN_LEDGER_URL": LAN_LEDGER}
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+def test_a_lan_invite_carries_the_configured_lan_endpoints_over_the_like_record(admin: "StoreClient") -> None:
+    sample = _sample()
+    sample["credential"] += "AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://copied.example.test:4222\n"
+    fake = Bao({LIKE: sample})
+    request = invite.on_lan(invite.Request("hive-ab23", RECORD, like=LIKE), LAN_SETTINGS)
+
+    invite.invite(admin, _bao(fake), request)
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert env["AGENTIHOOKS_HIVE_URL"] == LAN_URL
+    assert env["AGENTIHOOKS_SWARM_URL"] == LAN_LEDGER
+    assert record["swarm_url"] == LAN_LEDGER
+    assert record["ca_pem"] == CA
+    assert env["AGENTIHOOKS_BUS_URL"] == "nats://copied.example.test:4222"
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+def test_explicit_addresses_win_over_the_lan_settings_and_need_none() -> None:
+    request = invite.Request("hive-ab23", RECORD, url=URL, swarm_url=SWARM)
+
+    assert invite.on_lan(request, LAN_SETTINGS) == request
+    assert invite.on_lan(request, {}) == request
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+@pytest.mark.parametrize(
+    ("url", "swarm_url", "expected"), [(URL, None, (URL, LAN_LEDGER)), (None, SWARM, (LAN_URL, SWARM))]
+)
+def test_one_explicit_address_leaves_the_other_to_its_lan_setting(
+    url: str | None, swarm_url: str | None, expected: tuple[str, str]
+) -> None:
+    request = invite.on_lan(invite.Request("hive-ab23", RECORD, like=LIKE, url=url, swarm_url=swarm_url), LAN_SETTINGS)
+
+    assert (request.url, request.swarm_url) == expected
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+@pytest.mark.parametrize(
+    ("missing", "flag"), [("AGENTIHOOKS_HIVE_LAN_URL", "--url"), ("AGENTIHOOKS_HIVE_LAN_LEDGER_URL", "--swarm-url")]
+)
+def test_a_lan_invite_without_a_lan_endpoint_is_refused_and_names_the_setting(missing: str, flag: str) -> None:
+    with pytest.raises(auth.HiveError) as refused:
+        invite.on_lan(invite.Request("hive-ab23", RECORD, like=LIKE), {**LAN_SETTINGS, missing: ""})
+
+    assert str(refused.value) == f"a LAN invite needs {missing} or {flag}"
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+@pytest.mark.parametrize(("flags", "url", "ledger"), [([], URL, SWARM), (["--lan"], LAN_URL, LAN_LEDGER)])
+def test_the_cli_invites_a_tailnet_machine_as_before_and_a_lan_machine_with_the_lan_endpoints(
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch, flags: list[str], url: str, ledger: str
+) -> None:
+    fake = Bao({LIKE: _sample()})
+    monkeypatch.setenv("OPENBAO_URL", BAO_URL)
+    monkeypatch.setenv("OPENBAO_TOKEN", BAO_TOKEN)
+    for name, value in LAN_SETTINGS.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda _environ: _bao(fake))
+
+    assert cli.main(["invite", "hive-ab23", "--like", LIKE, *flags]) == 0
+
+    record = fake.records[RECORD]
+    env = _env(record["credential"])
+    assert (env["AGENTIHOOKS_HIVE_URL"], env["AGENTIHOOKS_SWARM_URL"]) == (url, ledger)
+    assert record["swarm_url"] == ledger
+
+
+@pytest.mark.feature("hive-invite-lan-endpoints")
+def test_the_cli_refuses_a_lan_invite_without_settings_before_any_member_is_minted(
+    admin: "StoreClient", monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fake = Bao({LIKE: _sample()})
+    for name in LAN_SETTINGS:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(cli, "redis_client", lambda: admin)
+    monkeypatch.setattr(openbao_kv, "from_env", lambda _environ: _bao(fake))
+
+    assert cli.main(["invite", "hive-ab23", "--like", LIKE, "--lan"]) != 0
+
+    assert "a LAN invite needs AGENTIHOOKS_HIVE_LAN_URL or --url" in capsys.readouterr().err
+    assert _members(admin) == []
+    assert fake.written == []
+
+
+def test_the_lan_endpoints_belong_to_the_inviting_host_only() -> None:
+    assert LAN_SETTINGS.keys() <= setup.HOST_ONLY.keys()
+
+
 def test_the_invite_parser_names_its_record_and_addresses():
     sub = next(action for action in cli._parser()._actions if action.dest == "command")
     helps = {choice.dest: choice.help for choice in sub._choices_actions}
@@ -321,6 +417,12 @@ def test_the_invite_parser_names_its_record_and_addresses():
         (["--like"], "like", "OpenBao record of another hive to copy addresses and the ledger CA from"),
         (["--url"], "url", "this hive's endpoint as the new hive reaches it, for hive refresh"),
         (["--swarm-url"], "swarm_url", "ledger address the new hive reaches"),
+        (
+            ["--lan"],
+            "lan",
+            "the new hive is on the cluster LAN: take the hive endpoint and ledger address from "
+            "AGENTIHOOKS_HIVE_LAN_URL and AGENTIHOOKS_HIVE_LAN_LEDGER_URL",
+        ),
         (
             ["--bus-url"],
             "bus_url",

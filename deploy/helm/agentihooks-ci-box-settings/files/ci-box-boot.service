@@ -1,0 +1,14 @@
+[Unit]
+Description=Set CI state aside after an unclean shutdown
+RequiresMountsFor=/var/lib
+Before=k3s-agent.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/ci-box-boot start
+ExecStop=/usr/local/sbin/ci-box-boot stop
+TimeoutStopSec=300
+
+[Install]
+WantedBy=k3s-agent.service

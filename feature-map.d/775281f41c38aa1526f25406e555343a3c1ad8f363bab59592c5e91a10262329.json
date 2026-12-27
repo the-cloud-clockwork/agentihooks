@@ -1,0 +1,17 @@
+{
+  "id": "subagent-budget-counts-admitted-launches",
+  "origin": "regression",
+  "ordered_at": "2026-12-27",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-subagent-budget-refund",
+  "behaviour": "The sub agent budget of a swarm task counts only the launches and continuations every PreToolUse guard admitted: a call another guard refuses, such as a launch from a session that was handed off, gives back each counter it spent, be it launches, continuations, recon scouters, reviews or a review reader, never below zero, and an admitted call still counts once. A refused relaunch of a reader keeps the count of its first launch. The record of a reader on the ledger task is not taken back, and a hook payload without a tool use id lists nothing, so its spend stays counted.",
+  "seam": "scripts.gates.subagents.SubagentBudget.decide through Budget.spend by call, and scripts.gates.denied.released called by the denied PreToolUse call path of the hook manager",
+  "tests": [
+    "tests/gates/test_subagents.py::test_a_launch_a_later_guard_refuses_leaves_the_launch_count_unchanged",
+    "tests/gates/test_subagents.py::test_an_admitted_launch_counts_once_beside_a_refused_one",
+    "tests/gates/test_subagents.py::test_a_refused_call_gives_back_every_counter_it_spent",
+    "tests/gates/test_subagents.py::test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch",
+    "tests/gates/test_subagents.py::test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_count",
+    "tests/gates/test_subagents.py::test_a_refused_launch_without_a_tool_use_id_stays_counted",
+    "tests/gates/test_subagents.py::test_every_gate_that_spends_a_budget_gives_back_a_denied_call"
+  ]
+}

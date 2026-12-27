@@ -389,8 +389,7 @@ def test_install_defaults_to_the_user_units_the_machine_scheduler_and_its_superv
 
     redis, started = StoreDouble(), []
     monkeypatch.setattr(operator_setup.Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(operator_setup, "redis_client", lambda: redis)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
     monkeypatch.setattr(operator_setup, "ensure_running", lambda: started.append(True))
     units = tmp_path / ".config" / "systemd" / "user"
     units.mkdir(parents=True)
@@ -499,8 +498,7 @@ def test_install_command_names_an_unreachable_scheduler_redis_and_keeps_the_old_
         raise StoreGone("Connection refused")
 
     monkeypatch.setattr(operator_setup.Path, "home", lambda: tmp_path)
-    monkeypatch.setattr(operator_setup, "redis_client", refuse)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", refuse)
     monkeypatch.setattr(operator_setup, "ensure_running", lambda: pytest.fail("started without a scheduler"))
     units = tmp_path / ".config" / "systemd" / "user"
     units.mkdir(parents=True)
@@ -1283,8 +1281,7 @@ def test_the_scheduled_setup_never_takes_openbao_settings_from_the_runner_shell(
 def test_a_refused_setup_before_the_hive_transport_alerts_the_swarms_of_the_machine_redis(tmp_path, monkeypatch):
     ledger, made = Ledger(), alarm_store(["hive-a", "hive-b"])
     monkeypatch.setattr(operator_setup, "LedgerClient", lambda: ledger)
-    monkeypatch.setattr(operator_setup, "redis_client", lambda: made.redis)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: made.redis)
     message = f"operator terminal setup refused: {MISSING_BAO}"
 
     assert run_main(["setup"], {}, Who(), tmp_path / "home") == (1, "", message + "\n")
@@ -1300,14 +1297,13 @@ def test_an_unreachable_machine_redis_leaves_a_refusal_in_the_journal_only(tmp_p
 
     errors = {"redis": RedisConnectionError("gone"), "socket": OSError("no socket"), "swarm": SwarmError("refused")}
 
-    def unreachable():
+    def unreachable(environ: object = None) -> None:
         raise errors[kind]
 
     def refuse():
         raise AssertionError("no ledger without a swarm to alert")
 
-    monkeypatch.setattr(operator_setup, "redis_client", unreachable)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", unreachable)
     monkeypatch.setattr(operator_setup, "LedgerClient", refuse)
 
     assert run_main(["setup"], {}, Who(), tmp_path / "home")[0] == 1
@@ -1331,8 +1327,7 @@ def test_a_hive_transport_failing_at_the_socket_falls_back_to_the_machine_redis(
     ledger, made = Ledger(), alarm_store(["hive-a"])
     monkeypatch.setattr(publications, "connect", broken)
     monkeypatch.setattr(operator_setup, "LedgerClient", lambda: ledger)
-    monkeypatch.setattr(operator_setup, "redis_client", lambda: made.redis)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", operator_setup.redis_client)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: made.redis)
 
     assert run_main(["setup"], {}, Who(), tmp_path / "home")[0] == 1
     assert [slug for slug, _, _ in ledger.alerts] == ["hive-a"]

@@ -1,0 +1,19 @@
+{
+  "id": "record-listing-pages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-record-backup-slow-run",
+  "behaviour": "A read of everything below a name by a reader that reads by name, with values or headers only, lists the names in one call of the bus loop and then reads the records in pages of four hundred names, each page a call with the loop's limit for itself. A long listing costs time, and no call of it carries the time of all the others: on 27 December 2026 the headers of 41203 inbox items and the 8590 launch check reports of the tick each ran inside one call, passed its thirty seconds and were reported as a server that cannot be reached.",
+  "seam": "scripts.inbox.records.Records.below and notes on a connection that notes each request and a runner that notes each call",
+  "semgrep_rule": "feature-record-listing-pages",
+  "tests": [
+    "tests/inbox/test_records_wait.py::test_a_read_below_a_name_reads_its_records_a_page_a_call",
+    "tests/inbox/test_records_wait.py::test_the_headers_below_a_name_are_read_a_page_a_call",
+    "tests/test_record_listing_pages_check.py::test_the_live_check_passes_on_the_client_as_it_is",
+    "tests/test_record_listing_pages_check.py::test_the_live_check_fails_once_a_listing_reads_all_its_records_in_one_call"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.record_listing_pages"
+  ]
+}

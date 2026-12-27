@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from collections.abc import Sequence
 from types import SimpleNamespace
 from typing import Any
 
@@ -13,14 +14,16 @@ LACKS = "FAIL: a plain read names {most} records beside the gate in one request;
 
 
 class Noted:
-    """A connection whose server holds every name it is asked for and notes the subjects of each request."""
+    """A connection whose server holds every name it is asked for and notes the subjects of each request; its leader
+    lists held as the subjects below any name."""
 
     max_payload = 1 << 20
     subject = "_INBOX.check"
     _prefix = "$JS.API"
 
-    def __init__(self) -> None:
+    def __init__(self, held: Sequence[str] = ()) -> None:
         self._nc = self
+        self.held = held
         self.named: list[list[str]] = []
         self._answers: list[SimpleNamespace] = []
 
@@ -48,7 +51,8 @@ class Noted:
         return self._answers.pop(0)
 
     async def request(self, subject: str, data: bytes, timeout: float) -> SimpleNamespace:
-        info = {"cluster": {"leader": "one"}, "state": {"last_seq": NEWEST}}
+        state = {"last_seq": NEWEST, "subjects": dict.fromkeys(self.held, 1)}
+        info = {"cluster": {"leader": "one"}, "state": state, "total": len(self.held)}
         return SimpleNamespace(data=json.dumps(info).encode())
 
 

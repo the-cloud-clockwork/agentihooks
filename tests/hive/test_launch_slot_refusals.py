@@ -5,14 +5,15 @@ from collections.abc import Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
 from scripts import init_agent, install, session_bands
 from scripts.events.config import SWARMS_ENV, BusConfig
+from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
-from scripts.hive import account_slots, daemon, registry
+from scripts.hive import account_slots, daemon, lanes, registry
 from scripts.hub import admission_seats, slots
 from scripts.profiles import binding
 from tests.hub.test_admission import SLUG, ask
@@ -80,6 +81,43 @@ def test_a_heartbeat_answer_without_a_ceiling_leaves_the_hive_its_own(answer: ob
     environ = {session_bands.HIVE_CEILING_ENV: "12"}
     session_bands.adopt_ceiling(environ, answer)
     assert environ == {session_bands.HIVE_CEILING_ENV: "12"}
+
+
+def admitted_by_a_hub_of(rig: SimpleNamespace, ceiling: int) -> Any:
+    with patch.dict(os.environ, {session_bands.HIVE_CEILING_ENV: str(ceiling)}):
+        return rig.admitter.admit(SLUG, ask())
+
+
+@pytest.mark.feature("launch-slot-refusals")
+def test_a_hive_takes_over_the_ceiling_of_the_hub_with_the_admission_it_launches_from(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(session_bands.HIVE_CEILING_ENV, "12")
+    bus: Any = open_bus(BusConfig(scoped=True))
+    slots.serve(bus, admitter=Mock(admit=lambda slug, request: admitted_by_a_hub_of(rig, 20)))
+    offer = Envelope("ready:t1", "task.ready", SLUG, "task", "t1", 0, 9, "readiness", {"lane": "eng"})
+    try:
+        request: Any = lanes.LaneTasks(bus, "hive-a", rig.store.config).request(offer)
+    finally:
+        bus.close()
+    assert request.name == rig.store.claimant(SLUG, "t1")
+    cap = session_bands.worker_cap(50.0, os.environ)
+    assert cap == 20
+
+
+@pytest.mark.feature("launch-slot-refusals")
+def test_a_repeated_admission_answers_the_ceiling_the_hub_runs_with_now_and_stores_none(rig: SimpleNamespace) -> None:
+    first, again = admitted_by_a_hub_of(rig, 20), admitted_by_a_hub_of(rig, 30)
+    assert first["name"] == again["name"]
+    assert [answer[session_bands.HIVE_CEILING_ENV] for answer in (first, again)] == [20, 30]
+    stored = json.loads(rig.store.redis.get(rig.store.key(SLUG, "spoke-admission", "t1", "0")))
+    assert session_bands.HIVE_CEILING_ENV not in stored
+
+
+@pytest.mark.feature("launch-slot-refusals")
+def test_a_held_offer_answers_only_why_it_is_held(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(rig.admitter, "_outdated", lambda hive: "an older release")
+    assert admitted_by_a_hub_of(rig, 20) == {"held": "an older release"}
 
 
 @pytest.mark.feature("launch-slot-refusals")

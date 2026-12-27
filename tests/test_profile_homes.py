@@ -1,12 +1,16 @@
 import hashlib
 import json
+import multiprocessing
 import os
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from scripts.profiles import homes
+from scripts.profiles import homes, render
+from tests.test_profile_render import world  # noqa: F401
 
 
 @pytest.fixture
@@ -212,3 +216,229 @@ def test_retire_removes_a_home_once_the_launch_grace_has_passed(root: Path, monk
     assert homes.retire(root, "smith")
 
     assert not home.exists()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_collect_passes_over_a_home_that_vanished_after_the_listing(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    gone, live, old, kept = (homes.fresh(root, "eng", {"n": n}) for n in range(4))
+
+    def another_render_removes_one() -> list[Path]:
+        gone.rmdir()
+        return [(live / "claude").resolve()]
+
+    monkeypatch.setattr(homes, "live_homes", another_render_removes_one)
+
+    homes.promote(root, "eng", kept)
+
+    assert live.is_dir() and kept.is_dir() and not old.exists() and not gone.exists()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+@pytest.mark.parametrize("held", [True, False])
+def test_retire_passes_over_a_home_that_vanished_after_the_listing(
+    root: Path, monkeypatch: pytest.MonkeyPatch, held: bool
+) -> None:
+    gone, other = homes.fresh(root, "smith", {"n": 1}), homes.fresh(root, "smith", {"n": 2})
+
+    def another_init_removes_one() -> list[Path]:
+        gone.rmdir()
+        return [(other / "claude").resolve()] if held else []
+
+    monkeypatch.setattr(homes, "live_homes", another_init_removes_one)
+
+    assert homes.retire(root, "smith") is not held
+
+    assert other.is_dir() is held
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+@pytest.mark.parametrize("cleanup", ["collect", "retire"])
+@pytest.mark.parametrize("moment", ["before", "during"])
+def test_a_delete_another_render_shares_still_ends_with_the_home_gone(
+    root: Path, monkeypatch: pytest.MonkeyPatch, moment: str, cleanup: str
+) -> None:
+    old = homes.fresh(root, "eng", {"n": 1})
+    for name in ("a", "b"):
+        _write(old / "claude" / name, "{}")
+    rmtree, unlink = shutil.rmtree, os.unlink
+
+    def removed_first(path: Path, **options: Any) -> None:
+        rmtree(path)
+        rmtree(path, **options)
+
+    def unlinked_first(path: str, *, dir_fd: int | None = None) -> None:
+        if dir_fd is not None:
+            unlink(path, dir_fd=dir_fd)
+        unlink(path, dir_fd=dir_fd)
+
+    if moment == "before":
+        monkeypatch.setattr(homes.shutil, "rmtree", removed_first)
+    else:
+        monkeypatch.setattr(os, "unlink", unlinked_first)
+
+    if cleanup == "collect":
+        homes.promote(root, "eng", homes.fresh(root, "eng", {"n": 2}))
+    else:
+        assert homes.retire(root, "eng")
+
+    assert not old.exists()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+@pytest.mark.parametrize("step", ["look", "delete", "copy"])
+def test_the_cleanup_still_raises_any_other_error(root: Path, monkeypatch: pytest.MonkeyPatch, step: str) -> None:
+    old = homes.fresh(root, "eng", {"n": 1})
+    _write(old / "codex" / "sessions" / "rollout-1-abc.jsonl", "{}")
+    kept = homes.fresh(root, "eng", {"n": 2})
+    unlink = os.unlink
+
+    def refused(*_args: object, **_options: object) -> None:
+        raise PermissionError(step)
+
+    def refused_in_a_home(path: str, *, dir_fd: int | None = None) -> None:
+        if dir_fd is not None:
+            raise PermissionError(step)
+        unlink(path)
+
+    def looks_are_refused() -> list[Path]:
+        monkeypatch.setattr(Path, "stat", refused)
+        return []
+
+    if step == "look":
+        monkeypatch.setattr(homes, "live_homes", looks_are_refused)
+    elif step == "delete":
+        monkeypatch.setattr(os, "unlink", refused_in_a_home)
+    else:
+        monkeypatch.setattr(homes.shutil, "copy2", refused)
+
+    with pytest.raises(PermissionError):
+        homes.promote(root, "eng", kept)
+    monkeypatch.undo()
+
+    assert old.is_dir()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+@pytest.mark.parametrize("moment", ["before", "during"])
+def test_adoption_passes_over_a_rollout_that_vanished(root: Path, monkeypatch: pytest.MonkeyPatch, moment: str) -> None:
+    home = homes.fresh(root, "eng", {})
+    name = "rollout-1-abc.jsonl"
+    source = _write(home / "codex" / "sessions" / name, "newer")
+    stable = _write(homes.rollouts(root, "eng") / "sessions" / name, "adopted by the other render")
+    os.utime(stable, (1, 1))
+    walk = os.walk
+
+    def listed_then_removed(top: Path) -> list[tuple[str, list[str], list[str]]]:
+        found = list(walk(top))
+        source.unlink()
+        return found
+
+    def removed_while_copied(path: Path, target: Path) -> None:
+        shutil.copyfile(path, target)
+        path.unlink()
+        shutil.copystat(path, target)
+
+    if moment == "before":
+        monkeypatch.setattr(homes.os, "walk", listed_then_removed)
+    else:
+        monkeypatch.setattr(homes.shutil, "copy2", removed_while_copied)
+
+    homes.adopt_rollouts(root, "eng")
+
+    assert [path.name for path in stable.parent.iterdir()] == [name]
+    assert stable.read_text() == "adopted by the other render"
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_promote_accepts_the_named_link_another_first_render_made(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    home = homes.fresh(root, "eng", {})
+    link = Path.symlink_to
+
+    def linked_first(path: Path, target: Path) -> None:
+        if path == root / "eng":
+            link(path, target)
+        link(path, target)
+
+    monkeypatch.setattr(Path, "symlink_to", linked_first)
+
+    homes.promote(root, "eng", home)
+
+    assert (root / "eng").resolve() == home.resolve()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_two_renders_of_one_profile_side_by_side_both_end_well(
+    world: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = render.rendered_root()
+    old = [homes.fresh(root, "rb-role", {"n": n}) for n in range(40)]
+    for home in old:
+        for name in "abcde":
+            _write(home / "claude" / name, "{}")
+        os.utime(home, (1, 1))
+    fork = multiprocessing.get_context("fork")
+    both_listed = fork.Barrier(2)
+
+    def meet() -> list[Path]:
+        both_listed.wait(60)
+        return []
+
+    monkeypatch.setattr(homes, "live_homes", meet)
+    renders = [fork.Process(target=render.render_claude, args=("rb-role", True)) for _ in range(2)]
+    for process in renders:
+        process.start()
+    for process in renders:
+        process.join(120)
+
+    assert [process.exitcode for process in renders] == [0, 0]
+    assert not [home for home in old if home.exists()]
+    left = [path for path in (root / homes.HOMES / "rb-role").iterdir() if path.is_dir() and not path.is_symlink()]
+    assert len(left) == 2 and homes.current(root, "rb-role") in [path.resolve() for path in left]
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_a_render_goes_on_when_another_removes_the_state_it_was_about_to_copy(
+    world: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = render.render_claude("rb-role")
+    assert first is not None
+    copy = shutil.copy2
+
+    def removed_first(source: Path, target: Path, **options: Any) -> object:
+        if Path(source).name == ".claude.json":
+            Path(source).unlink()
+        return copy(source, target, **options)
+
+    monkeypatch.setattr(render.shutil, "copy2", removed_first)
+
+    second = render.render_claude("rb-role", force=True)
+
+    assert not (first / ".claude.json").exists()
+    assert second is not None and (second / ".claude.json").is_file()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_a_render_goes_on_when_another_drops_the_login_link_first(
+    world: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = render.render_claude("rb-role")
+    assert first is not None
+    link = first / render.LOGIN_CREDENTIALS
+    link.symlink_to(first)
+    unlink = Path.unlink
+
+    def dropped_first(path: Path, missing_ok: bool = False) -> None:
+        if path.name == render.LOGIN_CREDENTIALS:
+            unlink(path)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", dropped_first)
+
+    assert render.render_claude("rb-role", force=True) is not None
+
+    assert not link.is_symlink()

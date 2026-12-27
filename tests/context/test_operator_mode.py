@@ -23,7 +23,7 @@ def ledgers(tmp_path, monkeypatch):
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     path = tmp_path / "ledgers"
     (path / ".sessions").mkdir(parents=True)
@@ -69,9 +69,15 @@ def test_a_prompt_that_was_not_typed_never_switches_the_mode():
 def test_presence_commands_match_sentences_with_command_boundaries():
     assert operator_mode.switch("Operator  On.") == "on"
     assert operator_mode.switch("Please, operator off, then rebase") == "off"
-    assert operator_mode.switch("operator on, then operator off") == "off"
-    assert operator_mode.switch("operator off, then operator on") == "off"
-    for text in ("operator one", "preoperator on", "pre-operator on", "operator on-call", ""):
+    for text in (
+        "operator on, then operator off",
+        "operator off, then operator on",
+        "operator one",
+        "preoperator on",
+        "pre-operator on",
+        "operator on-call",
+        "",
+    ):
         assert operator_mode.switch(text) == ""
 
 
@@ -154,7 +160,7 @@ def test_operator_off_ends_it_at_once():
     assert operator_mode.observe("s1", "operator off", True, now=110) == "off"
     assert not operator_mode.present("s1", SWARM, now=111)
     operator_mode.observe("s1", "keep going", True, now=112)
-    assert not operator_mode._heard("s1", SWARM)
+    assert not operator_mode.typed_on("s1")
     assert operator_mode.present("s1", SWARM, now=113)
 
 
@@ -299,8 +305,8 @@ MASTER_ASK = (
     "or anywhere else: hold the question until he writes, then answer what he asks."
 )
 PROMPT_REFUSAL = (
-    "Denied {tool}: the operator is not present in this pane, and only his typed operator on opens this prompt. "
-    "Keep working without it."
+    "Denied {tool}: the operator is not present in this pane. Only his typed operator on opens this prompt, or in a "
+    "master pane a prompt he typed. Keep working without it."
 )
 
 
@@ -422,6 +428,7 @@ AWAY = (
     "Never write to him first; answer only what he writes."
 )
 REMINDER = AWAY
+PRESENT = "Operator present in this pane until this turn ends. Answer his message."
 
 
 @pytest.mark.feature("context-once-not-on-cadence")
@@ -471,15 +478,13 @@ def test_prompt_reminders_go_uncompressed_and_unlogged(monkeypatch: pytest.Monke
     ]
 
 
-def test_a_typed_master_prompt_lifts_reply_limit_but_keeps_questions_locked(monkeypatch, capsys):
+def test_a_typed_master_prompt_lifts_the_reminder_and_opens_the_question_tool(monkeypatch, capsys):
     run_prompt(monkeypatch, capsys, "s1", "You are master@a1-1, the master of swarm demo")
     out = run_prompt(monkeypatch, capsys, "s1", "Explain the result")
-    assert "Operator present in this pane during the quiet window. Answer his message." in out
+    assert PRESENT in out
     assert REMINDER not in out
     assert operator_mode.present("s1", SWARM)
-    assert operator_mode.question_block("AskUserQuestion", "s1", SWARM) == MASTER_ASK.format(
-        slug="demo", name="master@a1-1"
-    )
+    assert operator_mode.question_block("AskUserQuestion", "s1", SWARM) == ""
 
 
 def test_away_turns_end_without_a_report_and_a_typed_master_prompt_restores_replies(
@@ -490,7 +495,7 @@ def test_away_turns_end_without_a_report_and_a_typed_master_prompt_restores_repl
     assert "Never write to him first; answer only what he writes." in away
     assert "addressed to him" not in run_prompt(monkeypatch, capsys, "s1", delivery.marked("continue"))
     typed = run_prompt(monkeypatch, capsys, "s1", "Explain the result")
-    assert "Operator present in this pane during the quiet window. Answer his message." in typed
+    assert PRESENT in typed
     present = run_prompt(monkeypatch, capsys, "s1", "operator on")
     assert "addressed to him" not in present
     assert "only in Priorities" not in present
@@ -518,23 +523,26 @@ def test_the_session_binding_picks_the_route_over_the_environment_name(
     assert text.endswith(operator_mode.MASTER_ROUTE)
 
 
-def test_only_typed_operator_on_opens_the_question_tool_and_no_other_prompt_does(monkeypatch, capsys):
+def test_only_a_prompt_he_typed_opens_the_question_tool(monkeypatch, capsys):
     payload = {"session_id": "s1", "tool_name": "AskUserQuestion", "tool_input": {"questions": []}}
     run_prompt(monkeypatch, capsys, "s1", "You are master@a1-1, the master of swarm demo")
-    for prompt in ("triage priorities", CHANNEL, delivery.marked("operator on")):
+    for prompt in (CHANNEL, delivery.marked("operator on")):
         run_prompt(monkeypatch, capsys, "s1", prompt)
         with pytest.raises(hook_manager.BlockAction) as blocked:
             hook_manager.on_pre_tool_use(payload)
         assert str(blocked.value) == MASTER_ASK.format(slug="demo", name="master@a1-1")
-    run_prompt(monkeypatch, capsys, "s1", "operator on")
+    run_prompt(monkeypatch, capsys, "s1", "triage priorities")
     hook_manager.on_pre_tool_use(payload)
 
 
-def test_the_typed_turn_window_never_opens_the_question_tool(monkeypatch):
+def test_the_typed_turn_opens_the_question_tool_for_ten_minutes(monkeypatch):
     for key, value in SWARM.items():
         monkeypatch.setenv(key, value)
     operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100)
     assert operator_mode._load("s1")["turn_at"] == 100
+    monkeypatch.setattr(operator_mode.time, "time", lambda: 699)
+    assert operator_mode.question_block("AskUserQuestion", "s1", SWARM) == ""
+    monkeypatch.setattr(operator_mode.time, "time", lambda: 700)
     assert operator_mode.question_block("AskUserQuestion", "s1", SWARM) == MASTER_ASK.format(
         slug="demo", name="master@a1-1"
     )
@@ -546,9 +554,7 @@ def test_the_typed_turn_window_never_opens_the_question_tool(monkeypatch):
 def test_a_typed_master_prompt_gets_presence_notice_and_operator_off_the_off_notice(monkeypatch):
     for key, value in SWARM.items():
         monkeypatch.setenv(key, value)
-    assert operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100) == (
-        "Operator present in this pane during the quiet window. Answer his message."
-    )
+    assert operator_mode.notice({"session_id": "s1", "prompt": "Explain"}, True, now=100) == PRESENT
     assert operator_mode.notice({"session_id": "s1", "prompt": "operator off"}, True, now=101) == (
         "Operator off: the operator is not present in this pane.\n" + REMINDER
     )
@@ -596,7 +602,7 @@ def test_a_typed_worker_turn_while_away_never_lifts_the_away_state(monkeypatch: 
 
 @pytest.mark.feature("away-replies-unlimited")
 @pytest.mark.parametrize("prompt", ["Explain the current work", "What is waiting?"])
-def test_master_pane_prompt_is_present_only_during_quiet_window(
+def test_after_his_turn_a_master_pane_prompt_is_present_only_during_quiet_window(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], prompt: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_INBOX_QUIET_S", "180")
@@ -604,6 +610,8 @@ def test_master_pane_prompt_is_present_only_during_quiet_window(
     run_prompt(monkeypatch, capsys, "master-pane", "You are master@a1-1, the master of swarm demo")
     out = run_prompt(monkeypatch, capsys, "master-pane", prompt)
     assert REMINDER not in out
+    assert operator_mode.present("master-pane", SWARM, now=280)
+    operator_mode.end_turn({"session_id": "master-pane"})
     assert operator_mode.present("master-pane", SWARM, now=279)
     assert not operator_mode.present("other-pane", SWARM, now=101)
     assert not operator_mode.present("master-pane", SWARM, now=280)
@@ -620,6 +628,7 @@ def test_automated_master_prompts_neither_grant_nor_renew_temporary_presence(mon
     assert not operator_mode.present("pane", SWARM, now=100)
     run_prompt(monkeypatch, capsys, "pane", "Explain the work")
     assert operator_mode._load("pane")["pane_at"] == 100
+    operator_mode.end_turn({"session_id": "pane"})
     monkeypatch.setattr(operator_mode.time, "time", lambda: 109)
     run_prompt(monkeypatch, capsys, "pane", prompt)
     assert operator_mode.present("pane", now=109)
@@ -640,10 +649,12 @@ def test_master_temporary_presence_renews_only_on_operator_words_and_off_clears_
     for key, value in SWARM.items():
         monkeypatch.setenv(key, value)
     operator_mode.observe("pane", "Explain the work", True, now=100)
+    operator_mode.end_turn({"session_id": "pane"})
     assert not operator_mode.present("pane", SWARM, now=99)
     assert operator_mode.present("pane", SWARM, now=279)
     assert not operator_mode.present("pane", SWARM, now=280)
     operator_mode.observe("pane", "What is next?", True, now=200)
+    operator_mode.end_turn({"session_id": "pane"})
     assert operator_mode._load("pane")["pane_at"] == 200
     assert operator_mode.present("pane", SWARM, now=379)
     assert not operator_mode.present("pane", SWARM, now=380)
@@ -655,6 +666,7 @@ def test_master_temporary_presence_renews_only_on_operator_words_and_off_clears_
 def test_master_temporary_presence_uses_the_session_binding_and_supplied_environment(ledgers):
     (ledgers / ".sessions" / "pane.json").write_text(json.dumps({"slug": "demo", "name": "master@a1-1"}))
     operator_mode.observe("pane", "Explain the work", True, now=100)
+    operator_mode.end_turn({"session_id": "pane"})
     env = {"LEDGER_DIR": str(ledgers), "AGENTIHOOKS_AGENT_NAME": "engineer@a1-2", "AGENTIHOOKS_INBOX_QUIET_S": "2"}
     assert operator_mode.present("pane", env, now=101)
     assert not operator_mode.present("pane", env, now=102)
@@ -667,6 +679,7 @@ def test_master_presence_notice_uses_supplied_clock_after_automated_prompt(monke
         monkeypatch.setenv(key, value)
     monkeypatch.setattr(operator_mode.time, "time", lambda: 100)
     operator_mode.observe("pane", "Explain the work", True, now=100)
+    operator_mode.end_turn({"session_id": "pane"})
     assert operator_mode.present("pane", SWARM, now=279.99)
     assert (
         operator_mode.notice({"session_id": "pane", "prompt": delivery.marked("continue")}, False, now=280)
@@ -741,18 +754,18 @@ def test_a_standalone_session_is_never_gated(ledgers: Path) -> None:
     assert operator_mode.present("s1", {"LEDGER_DIR": str(ledgers)}, now=100)
 
 
-def test_a_hand_seated_master_without_swarm_env_starts_off_until_operator_on(ledgers, tmp_path, monkeypatch):
+def test_a_hand_seated_master_without_swarm_env_starts_off_until_he_types(ledgers, tmp_path, monkeypatch):
     from hooks.context import master_coding
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     env = {"LEDGER_DIR": str(ledgers)}
     master_coding.record_seat("m1", "demo", "master@a1-1")
     assert not operator_mode.present("m1", env, now=100)
-    operator_mode.observe("m1", "triage the priorities", True, now=100)
     assert operator_mode.question_block("AskUserQuestion", "m1", env) == MASTER_ASK.format(
         slug="demo", name="master@a1-1"
     )
-    operator_mode.observe("m1", "operator on", True, now=101)
+    monkeypatch.setattr(operator_mode.time, "time", lambda: 101)
+    operator_mode.observe("m1", "triage the priorities", True, now=100)
     assert operator_mode.question_block("AskUserQuestion", "m1", env) == ""
     assert operator_mode.present("m2", env, now=101)
 

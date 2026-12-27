@@ -380,6 +380,11 @@ REFUSED_PASS = (
         "while read r; do for f in status jobs; do gh run view $r --json $f; done; done < runs",
         "while read r; do echo \"$(gh run view $r --json status --jq '(.status)')\"; gh pr checks $r; done < runs",
         "bash -lc 'while read p; do gh pr checks $p; done < prs'",
+        f"{JOB_IDS} | {JOB_PASS}; sleep 6; echo read",
+        f"sleep 20; {JOB_IDS} | {JOB_PASS}",
+        f"{JOB_IDS} | while IFS=$'\\t' read j n; do (echo \"$n | $(gh api repos/o/r/check-runs/$j/annotations "
+        '--jq \'[.[]|select(.annotation_level=="failure")|.message]|join(" / ")\')") & done; sleep 6; '
+        f"gh run view 8 --json jobs | {JOB_PASS}; sleep 9",
     ],
 )
 @pytest.mark.parametrize("name", [NAME, "expert@abc123-0001"])
@@ -397,6 +402,7 @@ def test_a_worker_keeps_a_pass_that_reads_each_item_once_and_never_waits(
         "while read r; do gh run view $r --json status; sleep 5; done < runs",
         "while read -t 30 r; do gh run view $r --json status; done < runs",
         "while sleep 30; do echo 7; done | while read r; do gh run view $r --json status; done",
+        f"for i in 1 2 3; do sleep 30; {JOB_IDS}; done | {JOB_PASS}",
         "while read r; do gh run view 7 --json status; done < runs",
         "while read r; do gh run view $r --json status; gh run view $r --json status; done < runs",
         "while read r; do gh pr checks $r; echo \"$(gh run view 7 --json status --jq '(.status)')\"; done < runs",
@@ -779,7 +785,14 @@ def test_the_registered_fresh_check_passes_only_for_a_guard_that_refuses_the_loo
 @pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize(
     ("reader", "blind"),
-    [("_quoted_commands", []), ("_lists_runs", False), ("_reads_once", False), ("_reads_once", True)],
+    [
+        ("_quoted_commands", []),
+        ("_lists_runs", False),
+        ("_reads_once", False),
+        ("_reads_once", True),
+        ("_nested_check_loop", False),
+        ("_nested_check_loop", True),
+    ],
 )
 def test_the_registered_fresh_check_fails_for_a_guard_that_misses_one_loop_form(
     monkeypatch: pytest.MonkeyPatch, reader: str, blind: Any
@@ -924,28 +937,25 @@ NESTED_LOOPS = [
 ]
 
 
-@pytest.mark.feature("nested-check-loop-logged")
-@pytest.mark.parametrize("command", NESTED_LOOPS)
+QUOTED_READ = '$(gh run view 7 --json status --jq "(.status)")'
+HANDED_READ = f"bash -c 's=\"{QUOTED_READ}\"; echo $s'"
+NESTED_WAITS = [*NESTED_LOOPS, *(f"{head}; do {HANDED_READ}; sleep 5; done" for head in ("while true", "for i in 1 2"))]
+
+
+@pytest.mark.feature("counted-check-loop-refused")
+@pytest.mark.parametrize("command", NESTED_WAITS)
 @pytest.mark.parametrize("name", [NAME, "ci@abc123-0001", *SEATS])
 @pytest.mark.parametrize("tool", ["Bash", "Monitor"])
-def test_a_loop_whose_check_read_is_nested_runs_and_leaves_one_row_that_names_the_swarm_wait(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, command: str, name: str, tool: str
+def test_a_loop_whose_check_read_is_nested_is_refused_and_names_the_swarm_wait(
+    worker: Any, monkeypatch: pytest.MonkeyPatch, command: str, name: str, tool: str
 ) -> None:
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
-    nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
-    [row] = log.recent("rig")
-    seen = {key: row[key] for key in ("gate", "kind", "agent", "task", "tool", "reason")}
-    assert seen == {
-        "gate": "nested-check-loop",
-        "kind": "observe",
-        "agent": name,
-        "task": "t7",
-        "tool": tool,
-        "reason": LOOP_REFUSAL,
-    }
+    with pytest.raises(hook_manager.BlockAction) as blocked:
+        nudge.check_github_watch({"tool_name": tool, "tool_input": {"command": command}})
+    assert str(blocked.value) == LOOP_REFUSAL
 
 
-@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize(
     "command",
     [
@@ -961,67 +971,30 @@ def test_a_loop_whose_check_read_is_nested_runs_and_leaves_one_row_that_names_th
         f"agentihooks msg reply 5 '{NESTED_LOOPS[3].replace(chr(39), '')}'",
     ],
 )
-def test_a_single_read_a_pass_a_log_read_and_other_loops_leave_no_row(gate_log: Any, command: str) -> None:
+def test_a_single_read_a_pass_a_log_read_and_other_loops_stay_allowed(gate_log: Any, command: str) -> None:
     nudge.check_github_watch(_bash(command))
     assert log.recent("rig") == []
 
 
-@pytest.mark.feature("nested-check-loop-logged")
-@pytest.mark.parametrize("command", [CHECK_LOOPS[0][1], COUNTED_LOOPS[0], RUN_LIST_LOOPS[0]])
-def test_a_loop_the_guard_refuses_stays_refused_and_leaves_no_row(gate_log: Any, command: str) -> None:
-    with pytest.raises(hook_manager.BlockAction):
-        nudge.check_github_watch(_bash(command))
-    assert log.recent("rig") == []
-
-
-QUOTED_READ = '$(gh run view 7 --json status --jq "(.status)")'
-
-
-@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.feature("counted-check-loop-refused")
 @pytest.mark.parametrize("head", ["while true", "until pgrep build", "for i in 1 2 3"])
 @pytest.mark.parametrize("text", [f"echo '{QUOTED_READ}'", f": # later: {QUOTED_READ}\n"])
-def test_a_loop_that_holds_a_github_read_only_as_text_is_neither_refused_nor_logged(
-    gate_log: Any, head: str, text: str
-) -> None:
+def test_a_loop_that_holds_a_github_read_only_as_text_stays_allowed(gate_log: Any, head: str, text: str) -> None:
     nudge.check_github_watch(_bash(f"{head}; do {text}; sleep 5; done".replace("\n;", "\n")))
     assert log.recent("rig") == []
 
 
-@pytest.mark.feature("nested-check-loop-logged")
-def test_a_loop_that_hands_the_read_to_a_shell_in_single_quotes_still_leaves_a_row(gate_log: Any) -> None:
-    nudge.check_github_watch(_bash(f"while true; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
-    assert [row["gate"] for row in log.recent("rig")] == ["nested-check-loop"]
-
-
 @pytest.mark.feature("counted-check-loop-refused")
-def test_a_counted_loop_that_hands_the_read_to_a_shell_in_single_quotes_stays_refused(gate_log: Any) -> None:
-    with pytest.raises(hook_manager.BlockAction, match="A loop over GitHub check status"):
-        nudge.check_github_watch(_bash(f"for i in 1 2; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
-
-
-@pytest.mark.feature("nested-check-loop-logged")
-@pytest.mark.parametrize("command", NESTED_LOOPS)
+@pytest.mark.parametrize("command", NESTED_WAITS)
 @pytest.mark.parametrize(
     ("key", "value"), [("AGENTIHOOKS_AGENT_NAME", "master@abc123-0001"), ("AGENTIHOOKS_SWARM", "")]
 )
-def test_a_master_and_a_session_outside_the_swarm_leave_no_row_for_a_nested_loop(
+def test_a_master_and_a_session_outside_the_swarm_keep_a_nested_loop(
     gate_log: Any, monkeypatch: pytest.MonkeyPatch, key: str, value: str, command: str
 ) -> None:
     monkeypatch.setenv(key, value)
     nudge.check_github_watch(_bash(command))
     assert log.recent("rig") == []
-
-
-@pytest.mark.feature("nested-check-loop-logged")
-def test_a_gate_log_that_cannot_be_written_never_stops_the_nested_loop(
-    gate_log: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    def full(*args: Any) -> None:
-        raise OSError("disk full")
-
-    monkeypatch.setattr(log, "append", full)
-    nudge.check_github_watch(_bash(UNTIL_BOTH))
-    assert "nested loop over GitHub not logged: disk full" in capsys.readouterr().err
 
 
 @pytest.mark.feature("waited-run-read-told")

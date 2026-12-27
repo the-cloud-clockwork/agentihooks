@@ -71,7 +71,10 @@ def census(
 
 
 def sessions_on(store: "RedisStore", hive: str, reading: Mapping[str, Any] | None) -> int:
-    return sessions_among([agent for slug in store.slugs() for agent in store.agents(slug)], hive, reading)
+    """Every agent on ``hive``, a swarm with no readable list counted by the open sessions the reading names."""
+    from scripts.swarm import agent_lists
+
+    return sessions_among(agent_lists.everywhere(store.slugs(), store.agents).agents, hive, reading)
 
 
 def sessions_among(agents: "Iterable[AgentRecord]", hive: str, reading: Mapping[str, Any] | None) -> int:

@@ -557,8 +557,15 @@ answer after 5 seconds, so a stalled store frees the handler: it answers 503 and
 | 200 | none | The credential was accepted; the body carries the grant. |
 | 400 | `the body must be a JSON object with a string ledger_credential` | The body is missing, over 4096 bytes, not JSON, or lacks that string field. |
 | 403 | the refusal reason, such as `the ledger credential belongs to no hive member` | The credential is not valid, or the store refused a read or write while the service refreshed the member. |
+| 403 | `the hive endpoint is refused by its own store; trying again changes nothing` | NATS refused the endpoint's own login, or the endpoint holds no settings that reach it. The endpoint's log names which. |
 | 404 | `not found` | The path is not `/hive/refresh`. |
-| 503 | `the hive store did not answer; try again` | A store call timed out, or the connection to NATS was refused or dropped. |
+| 503 | `the hive store did not answer; try again` | A store call timed out, the connection to NATS was refused or dropped, or the gate of the swarm's records is held. |
+
+`agentihooks hive join --wait` asks again only on a 503, on any answer of 500 and above, and on an endpoint that does
+not answer. Every other answer, a certificate that does not check, a ledger CA it cannot read, an address whose port is
+no number and TLS spoken to a port that answers plain HTTP end it at once. The controller's first step in the chart,
+`python -m scripts.swarm.gate_wait`, ends on the same answers of the ledger, and before it asks anything when
+`LEDGER_URL` is not set.
 
 The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
 the client's reply is the only record.
@@ -1629,9 +1636,11 @@ A Claude login account takes sessions up to one ceiling, the `AGENTIHOOKS_HIVE_S
 hub, until its week is exhausted: under 5% of its week a hive reports 0 and the account closes for every hive. Its
 five hour window never bounds the cap.
 The hub answers each slot request with its own ceiling, whatever ceiling the asking hive or pane reports, and sends it
-with the answer to every heartbeat. A hive takes that value over in its own environment and hands it to the panes it
-opens, so a hive started with an older value lowers it for nobody. The hub offers a hive a task only while the
-account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
+with the answer to every heartbeat and with every task it admits; an offer it holds carries none. A hive takes that
+value over in its own environment and hands it to the panes it opens, so a hive started with an older value lowers it
+for nobody, and a hive that has just started judges an admitted task's accounts by the hub's ceiling before its first
+heartbeat is answered. The hub offers a hive a task only while the account slot would grant the seat, counting the
+sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
 is the one computation, and the lane spokes and the launches of claimed starts spawn through `capacity.worker_accounts`, so the
 hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes read the same week.
@@ -4256,6 +4265,13 @@ When the hive of the acting master is silent past the grace too, the next live m
 With none left the record closes, the mail goes back to the front door seats, the old front door is fenced and the
 [automatic failover](#automatic-failover) starts a new one. That failover also runs at once when no other master is live
 as the workstation goes, or when the front door was not on its home hive. A smaller swarm never retires the acting seat.
+
+When the acting master leaves its seat on a hive that beats, its successor in that seat keeps the duties. Once no
+successor worked there for longer than `master-move-grace`, counted from the first tick that saw the seat empty, the
+record passes to the next live master with its mail, and the next master in the empty seat gets one note that the
+duties went on. The record stays where it is while a successor whose launch began inside the grace is still starting,
+while the operator talks to the leaving master, when the front door is back at work on its home hive, and when no other
+master is live.
 
 `agentihooks swarm <id> acting` names the acting seat, and [While another master stands in](#while-another-master-stands-in)
 says how the duties go back.

@@ -1,0 +1,17 @@
+{
+  "id": "keeper-tells-its-alerts-to-a-topic",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The stream keeper sends the line of its start and each journal line that carries an alert, the one that no server takes its connection included, to the topic address of its settings, with the login of its environment, one message a line with the step and the stream as its title in plain letters. It sends beside its looks, so a topic that is slow or away holds no look back. A line the topic does not take is kept and sent later and the journal says so once; a line the topic refuses for good is written down and holds no later line back; at most fifty lines are kept, and the topic is told how many more only the journal holds. Settings that name no topic send nothing. The swarm chart ships the keeper with no topic and hands the one a release names to its settings, and a Semgrep rule refuses a chart default that names one.",
+  "seam": "scripts.stream_keeper.service.Keeper.note, Keeper.deliver, Keeper.sends, connected, run and Settings.alert_url, scripts.ntfy.ntfy; deploy/helm/agentihooks-swarm/values.yaml streamKeeper.alertUrl and templates/stream-keeper.yaml",
+  "semgrep_rule": "stream-keeper-ships-with-no-alert-topic",
+  "tests": [
+    "tests/stream_keeper/test_alerts.py::test_the_keeper_says_at_its_start_that_it_is_there_and_sends_each_alert_line_to_the_topic_of_its_settings",
+    "tests/stream_keeper/test_alerts.py::test_a_topic_that_is_slow_to_answer_holds_no_look_back",
+    "tests/stream_keeper/test_alerts.py::test_an_alert_the_topic_does_not_take_is_kept_and_sent_at_a_later_look_and_the_journal_says_so_once",
+    "tests/stream_keeper/test_alerts.py::test_a_line_the_topic_refuses_for_good_is_written_down_and_holds_no_later_line_back",
+    "tests/stream_keeper/test_alerts.py::test_a_keeper_whose_settings_name_no_topic_sends_nothing_and_keeps_no_line_for_one",
+    "tests/stream_keeper/test_alerts.py::test_when_more_lines_wait_than_are_kept_the_topic_is_told_how_many_only_the_journal_holds",
+    "tests/test_swarm_chart_stream_keeper.py::test_the_chart_ships_the_keeper_with_no_topic_and_hands_the_one_a_release_names_to_its_settings"
+  ]
+}

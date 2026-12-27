@@ -29,6 +29,7 @@ from tests.ci_lab.test_scheduler import origin as origin
 from tests.ci_lab.test_scheduler_merge_base import _expander, _moved
 from tests.ci_lab.test_scheduler_merge_bundle import _pr
 from tests.ci_lab.test_scheduler_merge_resolution import _synthetic_merge
+from tests.joined_server import joined
 
 MISSING = "f" * 40
 LISTED_A = "https://lab.test/owner/a.git"
@@ -251,7 +252,7 @@ def test_the_bundle_route_answers_the_bundle_of_a_commit_the_scheduler_store_nev
     _pr(run, HEAD_A, 41, HEAD_A)
     run.tick(1000)
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
+    servers = [joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api = f"http://127.0.0.1:{servers[0].server_address[1]}"

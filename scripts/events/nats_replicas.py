@@ -14,7 +14,7 @@ from nats.errors import NoRespondersError
 from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
 from nats.js.api import Header, StreamConfig, StreamInfo
-from nats.js.errors import APIError, NoStreamResponseError
+from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from .record_names import CHECKS
 
@@ -91,9 +91,19 @@ async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
     return info
 
 
+async def found(js: JetStreamContext, name: str) -> StreamInfo:
+    """Look the stream up; the error of a missing one names it, which the server's answer does not."""
+    try:
+        return await js.stream_info(name)
+    except NotFoundError as error:
+        raise NotFoundError(
+            code=error.code, description=f"stream {name} not found", err_code=error.err_code, stream=name
+        ) from error
+
+
 @opening
 async def ready(js: JetStreamContext, name: str) -> StreamInfo:
-    return await heard(js, await js.stream_info(name))
+    return await heard(js, await found(js, name))
 
 
 @opening

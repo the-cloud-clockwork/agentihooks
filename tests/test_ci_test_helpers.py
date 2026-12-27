@@ -92,5 +92,5 @@ def test_a_runner_with_undecodable_bytes_still_lists_its_helpers(tmp_path: Path)
 @pytest.mark.feature("mutation-and-semgrep-cover-ci-test-helpers")
 def test_this_tree_lists_the_queue_shards_helper_and_no_test_file() -> None:
     found = helpers(ROOT)
-    assert "tests/queue_shards.py" in found
+    assert "tests/shard_check.py" in found
     assert not [path for path in found if is_test_file(path)]

@@ -1,0 +1,20 @@
+# Two CI machines, both listed as off, which changes nothing on a machine that was never on.
+nodes:
+  ci-node-1:
+    enabled: false
+  ci-node-2:
+    enabled: false
+refusedNodes:
+- control-plane-1
+- storage-1
+nodeSelector:
+  example.com/node-pool: ci
+tolerations:
+- key: example.com/workload
+  operator: Equal
+  value: ci
+  effect: NoSchedule
+extraThrowaway:
+- /var/cache/ci/packages
+extraKeep:
+- /var/lib/shared-data

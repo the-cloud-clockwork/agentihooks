@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -761,6 +762,141 @@ def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisS
         "holder_rank": None,
         "waiting_rank": "urgent",
     }
+
+
+FIX = {"id": "fix", "lane": "ci", "rank": "urgent", "state": "open"}
+
+
+@dataclass
+class Crowd:
+    """A swarm below every cap whose hives a and root are out of room for the urgent ci tasks it is given."""
+
+    store: RedisStore
+    tasks: list[dict[str, Any]]
+    hives: frozenset[str] = frozenset({"a", "root"})
+    probed: list[tuple[str, str]] = field(default_factory=lambda: list[tuple[str, str]]())
+    ordered: list[str] = field(default_factory=lambda: list[str]())
+
+    def seat(self, task: str, hive: str) -> None:
+        name, number = self.store.next_name(SLUG, "eng", 1), len(self.store.agents(SLUG)) + 1
+        seat = f"eng-{number}@{SLUG}"
+        self.store.start_execution(SLUG, AgentRecord(name, "eng", task, harness="claude", hive=hive, seat=seat))
+
+    def asked(self) -> dict[str, list[str]]:
+        """The text of each ask, by the task of the agent it went to."""
+        sent = {agent.task: asks(self.store, agent.name) for agent in self.store.agents(SLUG)}
+        return {task: [item.text for item in items] for task, items in sent.items() if items}
+
+    def at(self, *times: int) -> list[str]:
+        rows = {**ROWS, "t5": {"id": "t5", "rank": "low", "state": "claimed"}, **{t["id"]: t for t in self.tasks}}
+
+        def crowded(lane: str, task: dict[str, Any]) -> frozenset[str]:
+            self.probed.append((lane, task["id"]))
+            return self.hives
+
+        def ready(slug: str, store: Any, rows: Any, doc: Any, lane: str, dispatched: Any) -> list[dict[str, Any]]:
+            self.ordered.append(lane)
+            return [task for task in self.tasks if task["lane"] == lane]
+
+        seats = preempt.Seats(
+            rows, lambda *a: False, lambda *a: True, ready, preempt.Placement(crowded=crowded), lambda *a: None
+        )
+        found = {**doc(), "tasks": list(rows.values())}
+        return [
+            action
+            for now in times
+            for action in preempt.run(SLUG, self.store.config(SLUG), self.store, found, now, seats)
+        ]
+
+
+@pytest.fixture
+def crowd(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Crowd:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.update(SLUG, max_eng=9)
+    found = Crowd(store, [FIX])
+    for task, hive in (("t1", "a"), ("t2", "a"), ("t5", "b")):
+        found.seat(task, hive)
+    return found
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_an_urgent_task_no_hive_has_room_for_asks_the_lowest_holder_on_a_crowded_hive(crowd: Crowd) -> None:
+    assert crowd.at(1) == []
+    (action,) = crowd.at(2)
+    text = preempt.ROOM_TEXT.format(slug=SLUG, waiting="fix", lane="ci", task="t2")
+    assert crowd.asked() == {"t2": [text]}
+    assert "while no hive that takes ci work has room for one more agent, and your" in text
+    lanes = json.loads(action.split(" decision=", 1)[1])["lanes"]
+    assert lanes["ci"] == {"held": 0, "cap": 1} and lanes["eng"] == {"held": 3, "cap": 9}
+    assert preempt.reservations(crowd.store, SLUG, 3) == {"fix": ("ci", 2)}
+    assert crowd.at(3) == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_holder_with_no_hive_on_record_sits_on_the_root_hive(crowd: Crowd) -> None:
+    crowd.hives = frozenset({"root"})
+    crowd.seat("t9", "")
+    crowd.tasks.append({"id": "t9", "lane": "eng", "state": "claimed"})
+    assert len(crowd.at(1, 2)) == 1
+    assert list(crowd.asked()) == ["t9"]
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+@pytest.mark.parametrize("change", [{"rank": "high"}, {"state": "claimed"}, {"follow_up": True}])
+def test_only_an_open_urgent_task_that_is_not_deferred_frees_hive_room(crowd: Crowd, change: dict[str, Any]) -> None:
+    crowd.tasks = [{**FIX, **change}]
+    assert crowd.at(1, 2, 3) == []
+    assert crowd.probed == [] or "follow_up" in change
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_lane_capped_at_zero_frees_no_hive_room(crowd: Crowd) -> None:
+    crowd.store.update(SLUG, max_ci=0)
+    assert crowd.at(1, 2) == []
+    assert crowd.probed == crowd.ordered == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_task_some_hive_has_room_for_orders_nothing_and_asks_nobody(crowd: Crowd) -> None:
+    crowd.hives = frozenset()
+    assert crowd.at(1, 2) == []
+    assert crowd.probed == [("ci", "fix")] * 2 and crowd.ordered == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_full_lane_and_a_crowded_task_ask_two_holders_in_one_pass(crowd: Crowd) -> None:
+    crowd.store.update(SLUG, max_eng=3)
+    crowd.tasks.append({"id": "t6", "lane": "eng", "rank": "urgent", "state": "open"})
+    assert len(crowd.at(1, 2)) == 2
+    assert sorted(crowd.asked()) == ["t2", "t5"]
+    assert crowd.ordered == ["eng", "ci"] * 2 and set(crowd.probed) == {("ci", "fix")}
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_crowded_tasks_of_two_lanes_each_ask_a_holder_in_one_pass(crowd: Crowd) -> None:
+    crowd.tasks.append({**FIX, "id": "design", "lane": "plan"})
+    assert len(crowd.at(1, 2)) == 2
+    assert sorted(crowd.asked()) == ["t1", "t2"]
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_deferred_task_ahead_of_a_crowded_one_does_not_stop_its_ask(crowd: Crowd) -> None:
+    crowd.tasks = [{**FIX, "id": "later", "follow_up": True}, FIX]
+    (action,) = crowd.at(1, 2)
+    assert "for urgent task fix as message" in action
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_recorded_wait_for_hive_room_does_not_hold_the_ask_back(crowd: Crowd) -> None:
+    refuse(crowd.store, "fix", 1, lane="ci")
+    assert len(crowd.at(1, 2)) == 1
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_an_asked_holder_of_another_lane_is_not_asked_again(crowd: Crowd) -> None:
+    crowd.at(1, 2, 3)
+    assert len(crowd.at(2 + preempt.VICTIM_MS)) == 1
+    assert {task: len(texts) for task, texts in crowd.asked().items()} == {"t1": 1, "t2": 1}
 
 
 MINUTE_MS = 60_000

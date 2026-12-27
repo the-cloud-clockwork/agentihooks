@@ -1,0 +1,14 @@
+{
+  "id": "swarm-lane-words",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/sl-words",
+  "behaviour": "The master skill and the master rule a session loads say when a master opens swarm lane 2 or 3, that the intent line comes first and then the phase move, that the lanes are read on every loop, that there are never more than three and that no work moves to dodge an operator focus without his words. The planner rule says a planner sets no swarm lane, and the toolbelt and swarm ledger skills name the commands. The swarm page says that rank and focus act inside a lane, and every lane command a text or page shows is one the command line takes with a value the settings accept.",
+  "seam": "scripts/feature_checks/swarm_lane_words.py stated over profiles/package, and the lane commands of those texts, docs/pillars/swarm.md, docs/reference/cli-commands.md and docs/reference/configuration.md parsed by scripts.swarm.cli and scripts.swarm_ledger.ledger",
+  "tests": [
+    "tests/test_swarm_lane_words.py::test_the_registered_check_passes_on_the_shipped_texts",
+    "tests/test_swarm_lane_words.py::test_the_check_names_a_part_a_text_no_longer_says",
+    "tests/test_swarm_lane_words.py::test_every_lane_command_a_page_shows_is_one_the_code_takes",
+    "tests/test_swarm_lane_words.py::test_the_swarm_page_says_rank_and_focus_act_inside_a_lane",
+    "tests/test_swarm_lane_words.py::test_the_swarm_page_says_when_a_master_opens_a_lane"
+  ]
+}

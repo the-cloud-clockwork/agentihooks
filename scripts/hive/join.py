@@ -46,6 +46,8 @@ def save(home: Path, url: str, grant: dict, settings: Mapping[str, str]) -> Path
         for name in SETTINGS:
             if settings.get(name):
                 stream.write(f"{name}={settings[name]}\n")
+        if ledger_url := settings.get("AGENTIHOOKS_SWARM_URL"):
+            stream.write(f"SWARM_URL={ledger_url}\n")
     return path
 
 

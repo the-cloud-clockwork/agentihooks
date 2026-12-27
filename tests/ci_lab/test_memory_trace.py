@@ -7,6 +7,7 @@ from urllib.request import urlopen
 import pytest
 
 from scripts.ci_lab import lease_api, memory_trace, pass_times, service
+from tests.joined_server import joined
 
 MIB = 1024**2
 
@@ -145,7 +146,7 @@ def test_waiting_answer_serialization_is_attributed_and_leaves_every_unit_in_the
 
     monkeypatch.setattr(lease_api, "json", SimpleNamespace(dumps=encode))
     routes = service.Routes(reply, lambda: None, lambda _sha: ())
-    server = service.serve("127.0.0.1", 0, routes)
+    server = joined(service.serve("127.0.0.1", 0, routes))
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     try:

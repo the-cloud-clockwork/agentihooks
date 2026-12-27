@@ -108,7 +108,7 @@ class SubagentBudget:
     ) -> None:
         self.launches, self.continuations, self.readers = launches, continuations, readers
 
-    def matches(self, call):
+    def matches(self, call: Call) -> bool:
         return call.tool in LAUNCH_TOOLS or call.tool in CONTINUE_TOOLS
 
     def decide(self, call: Call, who: Who, state: "Verdicts") -> Decision:
@@ -129,7 +129,7 @@ class SubagentBudget:
         kind = call.tool_input.get("subagent_type")  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
         scouting = call.tool in LAUNCH_TOOLS and kind == SCOUTER
         if scouting and not recon.valid(ledger_workspace.folder(who.swarm, who.task)):
-            free, used = budget.spend(who.task, RECON_SCOUTS, RECON_CAP)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
+            free, used = budget.spend(who.task, RECON_SCOUTS, RECON_CAP, call.tool_use_id)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
             if free:
                 reason = f"recon scouter {used} of {RECON_CAP} for task {who.task}, not counted before its recon plan is valid"
                 row = log.Row.of(self.name, "count", who, call.tool, reason)  # pyright: ignore[reportUnknownMemberType]
@@ -138,29 +138,29 @@ class SubagentBudget:
         counter, cap = (
             ("launches", self.launches) if call.tool in LAUNCH_TOOLS else ("continuations", self.continuations)
         )
-        allowed, spent = budget.spend(who.task, counter, cap)
-        owed: list[str] = [] if allowed else owed_readers(who, budget, readers)
+        allowed, spent = budget.spend(who.task, counter, cap, call.tool_use_id)
+        owed: list[str] = [] if allowed else owed_readers(who, budget, readers, call.tool_use_id)
         if readers and (allowed or owed or lift.head_lifted(state.slug, who.task, self.name, state.home)):
             for reader in readers:
-                budget.spend(who.task, reader, 1)
+                budget.spend(who.task, reader, 1, call.tool_use_id)
             record_on_ledger(who, readers)
         if not (allowed or owed):
             return Decision.deny(refusal(who.swarm, who.task, counter, cap))
         record_on_ledger(who, unlisted_reader(call))
         if reviewed:
-            budget.spend(who.task, REVIEWS, self.readers)
+            budget.spend(who.task, REVIEWS, self.readers, call.tool_use_id)
         reason = owed_reason(who.task, owed) or f"sub-agent {counter} {spent} of {cap} for task {who.task}"
         log.append(state.slug, log.Row.of(self.name, "count", who, call.tool, reason), state.home)
         return Decision()
 
 
-def owed_readers(who: Who, budget: Budget, readers: list[str]) -> list[str]:
+def owed_readers(who: Who, budget: Budget, readers: list[str], tool_use_id: str) -> list[str]:
     """The review reader a launch past the spent budget still owes the ready check. Only a launch naming one reader can
     be owed, and only while neither this machine's counter nor the ledger task records that reader; it is then claimed
     once on its own counter."""
     if not still_owed(who, budget, readers):
         return []
-    return [reader for reader in readers if budget.spend(who.task, reader, 1)[0]]
+    return [reader for reader in readers if budget.spend(who.task, reader, 1, tool_use_id)[0]]
 
 
 def still_owed(who: Who, budget: Budget, readers: list[str]) -> bool:

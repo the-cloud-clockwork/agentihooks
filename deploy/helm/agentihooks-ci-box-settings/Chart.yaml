@@ -1,0 +1,5 @@
+apiVersion: v2
+name: ci-box-settings
+description: Keeps throwaway CI files in memory on the named nodes and refills a node after a power cut.
+type: application
+version: 0.1.0

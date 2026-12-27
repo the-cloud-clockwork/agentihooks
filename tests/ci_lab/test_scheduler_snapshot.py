@@ -11,6 +11,7 @@ from scripts.ci_lab import lease_api, metrics, scheduler
 from scripts.ci_lab.capacity import Load, document
 from tests.ci_lab.test_scheduler import HEAD_A, Run, _built, _read, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
+from tests.joined_server import joined
 
 lab = _lab
 LEASE = json.dumps(
@@ -68,7 +69,9 @@ def _serving(run: Run, now: list[int]) -> Iterator[tuple[str, str]]:
 @contextmanager
 def _listening(run: Run, now: list[int]) -> Iterator[tuple[str, str]]:
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: now[0])
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: now[0], (0, 0, 0))
+    servers = [
+        joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: now[0], (0, 0, 0))
+    ]
     loops = [threading.Thread(target=server.serve_forever, daemon=True) for server in servers]
     for loop in loops:
         loop.start()

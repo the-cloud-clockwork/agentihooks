@@ -199,8 +199,9 @@ ROWS = pass_domains("rows")
 def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int) -> list[str]:
     from scripts.hub.reconciler import admitted_agents, legacy_agents
 
-    judged, legacy = launch_check.judged(store, slug), legacy_agents(store, slug)
+    legacy = legacy_agents(store, slug)
     listed = legacy + admitted_agents(store, slug, legacy)
+    judged = launch_check.judged(store, slug, listed)
     agents, actions = [a for a in listed if a.name not in judged], list[str]()
     bound = [a for a in listed if a.name not in judged or live_binding.managed(a)]
     facts, live_names = runtime.bindings(bound), runtime.live_names()

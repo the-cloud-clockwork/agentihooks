@@ -1,0 +1,29 @@
+{
+  "id": "direct-landing-intent-judge",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-direct-landing-intent-rounds",
+  "behaviour": "A direct landing whose plan verdict is a fail counts one fix round for each new commit given to swarm done that is on dev and names the task. After two rounds the plan trace sends the finding, the landed commits and the agent's own Answer comment once to the judge the task's contract named at the first fail, or to the master seat when it names no live agent or master seat. Only a later comment of that judge that starts with Intent met closes the task, and one that starts with Intent unmet sends it back to two new rounds. Rounds alone never pass a task, a plan changed after the question is not judged again, an agent's own comment clears nothing, and every machine reads the same rounds, question and word.",
+  "seam": "scripts.gates.intent_judge.settle, scripts.gates.intent.plan_check, scripts.gates.intent.IntentGate.decide and scripts.gates.plan_verdicts.newest",
+  "tests": [
+    "tests/gates/test_intent_judge.py::test_a_landed_commit_counts_one_round_and_the_same_one_counts_once",
+    "tests/gates/test_intent_judge.py::test_rounds_never_pass_the_task_by_themselves",
+    "tests/gates/test_intent_judge.py::test_the_judge_gets_the_finding_and_the_answer_once_and_its_word_closes_the_task",
+    "tests/gates/test_intent_judge.py::test_the_judge_sends_the_task_back_to_two_new_rounds",
+    "tests/gates/test_intent_judge.py::test_nothing_but_the_word_of_the_judge_closes_it",
+    "tests/gates/test_intent_judge.py::test_a_word_given_before_the_question_does_not_count",
+    "tests/gates/test_intent_judge.py::test_a_changed_plan_has_nothing_judged_again_once_the_judge_was_asked",
+    "tests/gates/test_intent_judge.py::test_the_rounds_outlive_a_changed_plan_that_fails_again",
+    "tests/gates/test_intent_judge.py::test_a_coverage_line_of_the_judge_still_lifts_the_finding",
+    "tests/gates/test_intent_judge.py::test_a_commit_off_dev_or_of_another_task_is_no_round",
+    "tests/gates/test_intent_judge.py::test_a_github_that_does_not_answer_drops_no_round",
+    "tests/gates/test_intent_judge.py::test_the_question_goes_to_the_judge_of_the_contract_or_the_master_seat",
+    "tests/gates/test_intent_judge.py::test_only_the_named_judge_closes_it",
+    "tests/gates/test_intent_judge.py::test_a_judge_put_in_the_contract_after_the_fail_is_not_asked",
+    "tests/gates/test_intent_judge.py::test_a_judge_that_ended_is_replaced_by_the_master_seat",
+    "tests/gates/test_intent_judge.py::test_rounds_question_and_word_count_on_the_other_machine",
+    "tests/gates/test_intent_judge.py::test_a_plan_that_passes_asks_nobody",
+    "tests/gates/test_intent_judge.py::test_a_check_that_is_off_settles_nothing",
+    "tests/swarm/test_direct_landing_judge.py::test_the_plan_trace_prints_what_the_judge_step_settled",
+    "tests/swarm/test_direct_landing_judge.py::test_the_live_check_fails_once_no_round_counts_nobody_is_asked_or_anyone_rules"
+  ]
+}

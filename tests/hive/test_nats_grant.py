@@ -1,7 +1,7 @@
 import json
 import socket
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from scripts import openbao_kv
+from scripts.ci_hive_nats_grants import LEDGER_PUBLISH, overlaps
 from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.hive import auth, nats_grant, remove, server
@@ -285,6 +286,21 @@ def test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores() 
         "$JS.API.STREAM.LEADER.STEPDOWN.KV_swarm-login-records",
     ]
     assert moves(nats_grant.member_claims("UMEMBER")) == []
+
+
+@pytest.mark.feature("controller-moves-streams-off-a-server")
+def test_only_the_controller_asks_a_stream_to_leave_a_server() -> None:
+    def leaves(allowed: Iterable[str]) -> list[str]:
+        return [subject for subject in allowed if overlaps(subject, "$JS.API.STREAM.PEER.EVACUATE.ANY")]
+
+    assert leaves(nats_grant.controller_claims()["pub"]["allow"]) == ["$JS.API.STREAM.PEER.EVACUATE.*"]
+    for others in (
+        nats_grant.member_claims("UMEMBER")["pub"]["allow"],
+        nats_grant.member_claims("UMEMBER", ("rig",), member="m1", master=True, state_admin=True)["pub"]["allow"],
+        nats_grant.hive_join_claims("UJOIN")["pub"]["allow"],
+        LEDGER_PUBLISH,
+    ):
+        assert leaves(others) == []
 
 
 def _refused(signer: nats_grant.Signer, credentials: str) -> list[str]:

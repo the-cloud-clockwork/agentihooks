@@ -3,7 +3,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, cast
 
-from scripts.swarm import hash_pages, lease
+from scripts.swarm import agent_lists, hash_pages, lease
 from scripts.swarm.store import MASTER, PREFIX, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2.runtime.base import LOCAL
 
@@ -240,10 +240,13 @@ def _records(store: RedisStore, cache: PassCache | None = None) -> Records:
 
 
 def _scanned(store: RedisStore) -> Records:
+    """Every listed agent by swarm and name. A swarm with no readable list counts by the sessions running here, which
+    ``_workers`` adds to the records."""
+    listed = agent_lists.everywhere(store.slugs(), store.agents)
+    for slug, error in listed.unread.items():
+        agent_lists.say(slug, "here", f"the {len(live())} sessions running on this machine", error)
     return {
-        f"{slug}/{agent.name}": (f"{slug}/{agent.task}", agent)
-        for slug in store.slugs()
-        for agent in store.agents(slug)
+        f"{slug}/{agent.name}": (f"{slug}/{agent.task}", agent) for slug, rows in listed.rows.items() for agent in rows
     }
 
 

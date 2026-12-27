@@ -11,7 +11,7 @@ import asyncio
 import base64
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -23,7 +23,7 @@ from scripts.stream_keeper.alone import Held
 API_S = 10.0
 EXPECTED = "Nats-Expected-Last-Subject-Sequence"
 TTL = "Nats-TTL"
-STEERS = "Nats-Expected-"
+STEERS = ("Nats-Expected-", "Nats-Batch-")
 WRONG_SEQUENCE = 10071
 NOT_FOUND = 10037
 AT_ONCE = 64
@@ -204,4 +204,132 @@ async def missing(
                 lost.append(subject)
         elif shown != sequence and not floor.newer(shown) and subject not in done.ended:
             lost.append(subject)
+    return lost
+
+
+async def newest_of(client: Client, stream: str, subject: str) -> tuple[int, str]:
+    """The sequence the subject shows now and the digest of that record; 0 and no digest when it holds nothing."""
+    try:
+        found = (await ask(client, f"STREAM.MSG.GET.{stream}", {"last_by_subj": subject}))["message"]
+    except Refused as error:
+        if gone(error):
+            return 0, ""
+        raise
+    return int(found["seq"]), record(found).digest
+
+
+def owed(
+    rows: Sequence[tuple[int, str]], shown: Mapping[str, int], raced: set[str], kept: bool, left: frozenset[str]
+) -> list[tuple[int, str]]:
+    """The records of the newest copy that a stream with a history lacks, by sequence and subject, in the order of
+    their sequences: every record of a stream made anew, and of a kept stream the ones above what it shows of their
+    subject, so also a record below the floor that the leading copy lost. Subjects in `left`, and the `raced` ones a
+    write after the stream's return has reached, are not touched."""
+    return [
+        (sequence, subject)
+        for sequence, subject in sorted(rows)
+        if subject not in left and subject not in raced and not (kept and sequence <= shown.get(subject, 0))
+    ]
+
+
+@dataclass
+class HistoryMended:
+    """What writing back a stream with a history did: every record written, with its subject, new sequence, digest
+    and whether it was written with a lifetime; how many records the stream was owed; and the subjects left alone
+    since a write after the stream's return had reached them."""
+
+    written: list[tuple[str, int, str, bool]] = field(default_factory=list)
+    owed: int = 0
+    raced: set[str] = field(default_factory=set)
+
+
+async def put_next(live: Client, stream: str, one: Record, expected: int, again: tuple[int, float]) -> int:
+    """Write the record as the next of its subject after the sequence `expected`, asking as many times as `again`
+    names with its pause between; the new sequence, or 0 when another write reached the subject first. A put whose
+    answer never came counts as written when the subject then shows that same record, and a subject whose newest
+    record ended since takes the record after what it shows now."""
+    tries, pause_s = again
+    unanswered = False
+    for left in range(tries - 1, -1, -1):
+        try:
+            now = await put(live, one, expected)
+        except Refused:
+            if not left:
+                raise
+            unanswered = True
+            await asyncio.sleep(pause_s)
+            continue
+        if now:
+            return now
+        current, digest = await newest_of(live, stream, one.subject)
+        if current > expected:
+            return current if unanswered and digest == one.digest else 0
+        expected = current
+    raise Refused(f"{one.subject}: not written back after {tries} tries")
+
+
+def waves(rows: Sequence[tuple[int, str]]) -> Iterator[list[tuple[int, str]]]:
+    """The rows in their order, cut into waves of at most `AT_ONCE` that never hold two records of one subject."""
+    wave, taken = list[tuple[int, str]](), set[str]()
+    for sequence, subject in rows:
+        if len(wave) == AT_ONCE or subject in taken:
+            yield wave
+            wave, taken = list[tuple[int, str]](), set[str]()
+        wave.append((sequence, subject))
+        taken.add(subject)
+    if wave:
+        yield wave
+
+
+async def write_history(
+    live: Client,
+    copy: Client,
+    stream: str,
+    rows: Sequence[tuple[int, str]],
+    held: Mapping[str, int],
+    raced: set[str],
+    again: tuple[int, float],
+) -> HistoryMended:
+    """Write back the records `rows` names, each read from the newest copy and sent by `put_next` as the next record
+    of its subject after the sequence `held` shows of it. A record whose lifetime ended in the copy since it was
+    listed is not written. A subject another write has reached is left alone from there on and added to `raced`.
+    Sent in waves, so the order inside a subject is kept by its expected sequence and the order across subjects by
+    the order they are asked for on the one connection."""
+    done, last = HistoryMended(owed=len(rows), raced=raced), dict(held)
+
+    async def one(sequence: int, subject: str) -> None:
+        if subject in raced:
+            return
+        try:
+            record = await at(copy, stream, sequence)
+        except Refused as error:
+            if gone(error):
+                return
+            raise
+        if now := await put_next(live, stream, record, last.get(subject, 0), again):
+            last[subject] = now
+            done.written.append((subject, now, record.digest, TTL in record.headers))
+        else:
+            raced.add(subject)
+
+    for wave in waves(rows):
+        await asyncio.gather(*(one(sequence, subject) for sequence, subject in wave))
+    return done
+
+
+async def missing_history(client: Client, stream: str, done: HistoryMended) -> list[str]:
+    """Read back every record written: its digest at its new sequence must match what was sent. A record that is
+    not there is missing, unless it was written with a lifetime that may have ended since."""
+    lost = list[str]()
+    for subject, sequence, digest, lapsing in done.written:
+        try:
+            held = await at(client, stream, sequence)
+        except Refused as error:
+            if gone(error):
+                if not lapsing:
+                    lost.append(f"{subject}@{sequence}")
+                continue
+            raise
+        if held.digest != digest:
+            lost.append(f"{subject}@{sequence}")
     return lost

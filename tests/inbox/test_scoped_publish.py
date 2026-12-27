@@ -1,3 +1,4 @@
+from dataclasses import replace
 from typing import cast
 from unittest.mock import Mock
 
@@ -6,6 +7,8 @@ import pytest
 from scripts.events import memory
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig
+from scripts.events.nats import NatsBus
+from scripts.hive import nats_grant
 from scripts.hive.nats_grant import Signer
 from scripts.inbox import bus
 from scripts.inbox.store import InboxStore
@@ -86,3 +89,43 @@ def test_scoped_nats_member_sends_without_root_state_or_redis_fallback(
         assert store.get(item.id) == item
     finally:
         client.close()
+
+
+@pytest.mark.feature("scoped-member-inbox-publish")
+@pytest.mark.parametrize("address", ["master@rig-doctor", "engineer@323133-0001"])
+def test_mail_to_a_swarm_the_login_does_not_cover_asks_the_server_nothing(
+    hub: Bus, signer: Signer, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], address: str
+) -> None:
+    from tests.store_double import StoreDouble
+
+    login = nats_grant.mint(replace(signer, member_swarms={"m1": ("rig",)}), "m1")
+    for name, value in {
+        "AGENTIHOOKS_BUS": "nats",
+        "AGENTIHOOKS_BUS_SCOPED": "1",
+        "AGENTIHOOKS_BUS_SWARMS": "rig",
+        "AGENTIHOOKS_BUS_CREDENTIALS": login,
+        "AGENTIHOOKS_BUS_URL": signer.url,
+        "AGENTIHOOKS_BUS_BIND": "1",
+        "AGENTIHOOKS_HIVE_ID": "m1",
+        "AGENTIHOOKS_HIVE_REDIS_URL": "redis://member",
+        "AGENTIHOOKS_DEPLOYMENT": "remote",
+    }.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(bus, "OPEN_WAIT_S", 30.0)
+    consumer = bus.SeatInbox(hub, "rig").consumer("eng-1@rig", "session")
+    publisher = bus._publisher(BusConfig.from_environ())
+    store = InboxStore(StoreDouble())
+    monkeypatch.setattr(store.names, "slug_of", lambda name: "rig-doctor")
+    try:
+        foreign = store.send("alice", address, "work")
+        own = store.send("alice", "eng-1@rig", "work")
+        assert capsys.readouterr().err == ""
+        client = publisher._bus
+        assert isinstance(client, NatsBus)
+        assert client.refused() == ""
+        assert store.redis.smembers(store.key("wake-outbox")) == {foreign.id, own.id}
+        [receipt] = consumer.fetch(5, 1000)
+        assert receipt.event.id == own.id
+    finally:
+        bus._drop(publisher._bus)
+        bus._publisher.cache_clear()

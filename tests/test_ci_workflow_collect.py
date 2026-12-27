@@ -266,15 +266,24 @@ def test_the_list_dev_keeps_names_the_same_tests_as_the_list_a_gate_makes(tmp_pa
 
 
 @pytest.mark.feature("test-plan-stops-once-nothing-is-left")
-def test_the_planner_of_a_dev_gate_takes_the_record_the_dev_push_kept() -> None:
+def test_the_planner_of_a_dev_gate_starts_before_the_restore_and_reads_nothing_it_still_unpacks() -> None:
     steps = _workflow()["jobs"]["collect"]["steps"]
     [restore] = [step for step in steps if step.get("with", {}).get("restore-keys") == "dep-records-"]
     [plan] = [step for step in steps if step.get("name") == "Plan the tests whose inputs did not change"]
-    assert steps.index(restore) < steps.index(plan)
+    names = [step.get("name") for step in steps]
+    before = steps[: steps.index(plan)]
+    assert [step["name"] for step in before[-2:]] == [
+        "Use the test environment",
+        "Mint the token that reads the dev count record",
+    ]
+    assert steps.index(plan) < names.index("Check out the base revision")
+    [waiting] = [step for step in _workflow()["jobs"]["split"]["steps"] if "COLLECTION_STEP" in step.get("env", {})]
+    assert steps.index(restore) == names.index(waiting["env"]["COLLECTION_STEP"]) + 1
     assert restore["uses"].startswith("actions/cache/restore@")
     assert restore["with"]["path"] == "~/dep-records"
     assert restore["continue-on-error"] is True
-    assert 'export DEP_RECORDS="$HOME/dep-records"' in plan["run"]
+    [folder] = [line.strip() for line in plan["run"].splitlines() if "DEP_RECORDS" in line]
+    assert folder == 'export DEP_RECORDS="$RUNNER_TEMP/dep-records"'
     events = ("merge_group", "workflow_dispatch", "pull_request")
     assert [event for event in events if enabled(restore["if"], event, {})] == ["workflow_dispatch"]
     assert not enabled(restore["if"], "workflow_dispatch", {}, ref="refs/heads/feature")

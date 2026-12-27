@@ -1796,6 +1796,23 @@ def test_a_repainted_status_line_never_renews_the_reading_the_hive_reports(
         assert observed["one"][0] == expected
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
+def test_the_hive_reports_no_reading_of_a_session_whose_login_was_replaced_by_one_of_another_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from hooks.context import quota_usage
+
+    monkeypatch.setattr(daemon.account_sessions, "live_sessions", lambda: {1: "one", 2: "one"})
+    monkeypatch.setattr(daemon.broadcast, "_load_sessions", lambda: {"moved": {"pid": 1}, "stays": {"pid": 2}})
+    monkeypatch.setattr(quota_usage, "_snapshot_path", lambda session: tmp_path / f"{session}.json")
+    windows = {"seven_day": {"used_percentage": 88, "resets_at": 9}}
+    (tmp_path / "moved.json").write_text(json.dumps({"updated_at": 9.0, "rate_limits": windows, "strayed": True}))
+    (tmp_path / "stays.json").write_text(json.dumps({"updated_at": 5.0, "rate_limits": windows}))
+    observed: dict[str, Any] = {}
+    daemon._claude_snapshots(observed)
+    assert observed["one"][0] == 5.0
+
+
 def test_api_fields_empty_login_and_zero_sessions(observations, monkeypatch):
     from scripts.routing.slots import Slot
 

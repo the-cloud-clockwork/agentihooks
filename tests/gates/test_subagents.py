@@ -1,12 +1,16 @@
 import io
 import json
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
-from scripts.gates import Call, Gate, Who, entry, modes
+from scripts.feature_checks import refused_launch_budget
+from scripts.gates import Call, Gate, Who, denied, entry, modes
 from scripts.gates.budget import Budget
+from scripts.gates.log import swarm_home
 from scripts.gates.recon import HEADINGS, RECON
 from scripts.gates.subagents import SubagentBudget, refusal, review_refusal
 from scripts.gates.verdicts import Verdicts
@@ -517,3 +521,110 @@ def test_a_spent_budget_refuses_a_reader_another_launch_claimed_while_the_ledger
     monkeypatch.setattr("scripts.gates.subagents.ledger_readers", claimed_meanwhile)
     decision = SubagentBudget(launches=0).decide(Call("Agent", {"name": "spec-reader"}), ME, state(tmp_path))
     assert (decision.allowed, budget.spent("t1", "spec-reader")) == (False, 1)
+
+
+HANDED_OFF = "this session was handed off"
+
+
+def hook_call(tool_use_id: str, tool: str = "Agent", **tool_input: str) -> dict[str, Any]:
+    return {
+        "tool_name": tool,
+        "tool_input": tool_input or {"subagent_type": "general-purpose", "prompt": "go"},
+        "tool_use_id": tool_use_id,
+        "session_id": "engineer-session",
+    }
+
+
+@pytest.fixture
+def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+    """Run the PreToolUse handler with the subagents gate among its conditions and a quota policy that refuses on request."""
+    from hooks import hook_manager
+    from hooks.context import conditions, quota_policy
+
+    for name, value in (("", ME.swarm), ("_TASK", ME.task), ("_LANE", ME.lane)):
+        monkeypatch.setenv(f"AGENTIHOOKS_SWARM{name}", value)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", ME.name)
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ReviewLedger(slug="demo")))
+    monkeypatch.setattr("hooks.config.QUOTA_POLICY_ENABLED", True)
+    monkeypatch.setattr(conditions, "write_guard", lambda *args: None)
+    monkeypatch.setattr(hook_manager, "_operator_question", lambda hook: "")
+    monkeypatch.setattr("hooks.context.swarm_gates.pretool", lambda *args: None)
+
+    def run(hook: dict[str, Any], refused: bool, gate: SubagentBudget | None = None) -> None:
+        def conditions_run_the_gate(payload: dict[str, Any]) -> None:
+            assert entry.evaluate(gate or SubagentBudget(), Call.from_payload(payload)) == 0
+
+        monkeypatch.setattr(conditions, "pre_effect", conditions_run_the_gate)
+        monkeypatch.setattr(quota_policy, "pretool", lambda *args: (HANDED_OFF if refused else None, None))
+        if not refused:
+            hook_manager.EVENT_HANDLERS["PreToolUse"](hook)
+            return
+        with pytest.raises(hook_manager.BlockAction, match=HANDED_OFF):
+            hook_manager.EVENT_HANDLERS["PreToolUse"](hook)
+
+    return run
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_launch_a_later_guard_refuses_leaves_the_launch_count_unchanged(pre_tool_use: Callable[..., None]) -> None:
+    for call in ("toolu_a", "toolu_b", "toolu_c"):
+        pre_tool_use(hook_call(call), refused=True, gate=SubagentBudget(launches=1))
+        assert Budget("demo", "subagents").spent("t1", "launches") == 0
+    assert [row["kind"] for row in rows(swarm_home())] == ["count"] * 3
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_an_admitted_launch_counts_once_beside_a_refused_one(pre_tool_use: Callable[..., None]) -> None:
+    pre_tool_use(hook_call("toolu_a"), refused=False)
+    assert Budget("demo", "subagents").spent("t1", "launches") == 1
+    pre_tool_use(hook_call("toolu_b"), refused=True)
+    assert Budget("demo", "subagents").spent("t1", "launches") == 1
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize(
+    ("hook", "launches", "counters"),
+    [
+        (hook_call("toolu_a", subagent_type="scouter"), 8, ("recon-scouters",)),
+        (hook_call("toolu_a", tool="SendMessage", to="helper"), 8, ("continuations",)),
+        (hook_call("toolu_a", name="spec-reader"), 8, ("launches", "reviews", "spec-reader")),
+        (hook_call("toolu_a", name="spec-reader"), 0, ("reviews", "spec-reader")),
+    ],
+)
+def test_a_refused_call_gives_back_every_counter_it_spent(
+    pre_tool_use: Callable[..., None], hook: dict[str, Any], launches: int, counters: tuple[str, ...]
+) -> None:
+    budget = Budget("demo", "subagents")
+    pre_tool_use(hook, refused=True, gate=SubagentBudget(launches=launches))
+    assert [budget.path("t1", counter).read_text() for counter in counters] == ["0"] * len(counters)
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(pre_tool_use: Callable[..., None]) -> None:
+    pre_tool_use(hook_call("toolu_a", name="spec-reader"), refused=False)
+    pre_tool_use(hook_call("toolu_b", name="spec-reader"), refused=True)
+    budget = Budget("demo", "subagents")
+    assert [budget.spent("t1", counter) for counter in ("launches", "reviews", "spec-reader")] == [1, 1, 1]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_launch_without_a_tool_use_id_stays_counted(pre_tool_use: Callable[..., None]) -> None:
+    pre_tool_use(hook_call(""), refused=True)
+    assert Budget("demo", "subagents").spent("t1", "launches") == 1
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_every_gate_that_spends_a_budget_gives_back_a_denied_call() -> None:
+    gates = Path(denied.__file__).parent
+    spending = {f"scripts.gates.{path.stem}" for path in gates.glob("*.py") if ".spend(" in path.read_text()}
+    given_back = {value.__module__ for value in vars(denied).values() if isinstance(value, type)}
+    assert {"scripts.gates.reruns", "scripts.gates.subagents"} <= spending <= given_back
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert refused_launch_budget.given_back()
+    monkeypatch.setattr("scripts.gates.denied.released", lambda payload: None)
+    assert not refused_launch_budget.given_back()

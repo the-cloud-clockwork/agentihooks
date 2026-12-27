@@ -17,8 +17,8 @@ from typing import Any
 
 from tests.chaos import power
 
-SCENE = "night-keeper"
-PLAYS, MOST_CUTS, WITHIN_S, AIM_S = 5, 3, 120.0, 600.0
+SCENE, WHOLE = "night-keeper", "night-whole"
+PLAYS, MOST_CUTS, WITHIN_S, AIM_S, MOST_SAID = 5, 3, 120.0, 600.0, 400
 OPEN, BY_THE_KEEPER = "records", "by the keeper"
 GATE_STREAM = power.stream(power.BUCKET)
 SHORT = (
@@ -34,10 +34,12 @@ def met(report: Mapping[str, Any]) -> bool:
 
 
 def back_after_s(report: Mapping[str, Any]) -> float:
-    """The seconds from the start of the servers after the cut to the open gate."""
+    """The seconds from the start of the servers after the cut to the open gate and, in a play with the swarm's
+    starters, to the last of them at work."""
     stages = report["stages"]
-    opened = max(float(one["after_s"]) for one in report["streams"].values())
-    return round(stages["started again"] - stages["cut"] + opened, 1)
+    opened = [float(one["after_s"]) for one in report["streams"].values()]
+    at_work = (report.get("starters") or {}).get("at_work_after_s") or {}
+    return round(stages["started again"] - stages["cut"] + max([*opened, *at_work.values()]), 1)
 
 
 def misses(report: Mapping[str, Any]) -> list[str]:
@@ -61,6 +63,29 @@ def misses(report: Mapping[str, Any]) -> list[str]:
         marks = [steps.index((name, step)) if (name, step) in steps else -1 for step in ("secured", "led", "mended")]
         if -1 in marks or marks != sorted(marks):
             found.append(f"{name} was not secured, then led, then mended")
+        history = one.get("history") or {}
+        if "copy_messages" in history:
+            live = (history["live_messages"], history["live_subjects"])
+            copy = (history["copy_messages"], history["copy_subjects"])
+            if copy[0] > copy[1] and live[0] <= live[1]:
+                found.append(f"{name} holds no subject with more than one record though its newest copy did")
+            if live[0] < copy[0] or live[1] < copy[1]:
+                found.append(
+                    f"{name} holds {live[0]} records of {live[1]} subjects, its newest copy held {copy[0]} of {copy[1]}"
+                )
+    starters = report.get("starters") or {}
+    found += [
+        f"the {one['starter']} ended with {one['code']} {one['after_s']} s after the servers started, and what ends "
+        f"is started again only after a growing pause: {one['said'][-MOST_SAID:]}"
+        for one in starters.get("exits", [])
+    ]
+    found += [
+        f"the {name} is not at work behind the open gate: {said[-MOST_SAID:]}"
+        for name, said in starters.get("not_at_work", {}).items()
+    ]
+    found += [
+        f"{name} holds more than one copy and has no leader after the way back" for name in report.get("leaderless", [])
+    ]
     if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
         found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
     return found
@@ -85,6 +110,7 @@ def line(number: int, report: Mapping[str, Any], short: list[str]) -> dict[str, 
         "play": number,
         "cuts": report["cuts"],
         "back_after_s": back_after_s(report) if report.get("streams") else None,
+        "starters": (report.get("starters") or {}).get("at_work_after_s"),
         "streams": {
             name: {key: one.get(key) for key in ("way", "leader", "led_after_s", "after_s")}
             for name, one in report.get("streams", {}).items()
@@ -98,11 +124,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plays", type=int, default=PLAYS)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--whole", action="store_true", help="play the cut with the swarm's own starters behind it")
     asked = parser.parse_args(argv)
     lines, found = list[dict[str, Any]](), list[str]()
+    scene = power.SCENES[WHOLE if asked.whole else SCENE]
     with tempfile.TemporaryDirectory(prefix="power-cut-") as folder:
         for number in range(1, asked.plays + 1):
-            report = played(Path(folder) / str(number), power.SCENES[SCENE], WITHIN_S)
+            report = played(Path(folder) / str(number), scene, WITHIN_S)
             short = misses(report)
             lines.append(line(number, report, short))
             found += [f"play {number}: {reason}" for reason in short]

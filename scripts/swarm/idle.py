@@ -16,6 +16,7 @@ STALE_MS = 20 * 60_000
 BEAT_TTL_S = 24 * 3600
 WORD_TTL_S = 30 * BEAT_TTL_S
 Word = tuple[int, str]
+Resolved = dict[str, tuple[str, str]]
 NO_WORD: Word = (0, "")
 KEEP, HANDOFF = "keep", "handoff"
 
@@ -133,18 +134,39 @@ def remember_wait(redis, slug: str, name: str, entry: dict, end: int, prefix: st
     redis.hset(key(slug, "wait-history", name, prefix), str(entry["at"]), json.dumps(ended))
 
 
-def wait_history(redis, slug: str, name: str) -> list[dict]:
+def wait_history(redis: Any, slug: str, name: str) -> list[dict[str, Any]]:
+    return history(stored_waits(redis, slug, {name: _resolved(redis, slug, name)})[name])
+
+
+def history(stored: dict[str, str]) -> list[dict[str, Any]]:
+    """The waits ``stored_waits`` read of one agent, in the order they began."""
+    return sorted((json.loads(raw) for raw in stored.values()), key=lambda held: held["at"])
+
+
+def stored_waits(redis: Any, slug: str, resolved: Resolved) -> dict[str, dict[str, str]]:
+    """Every wait each agent of ``resolved`` declared, as stored, by when it began, under each of its aliases and on
+    every hive; the aliases and the waits are read in one call each."""
     from scripts.hive import scope
     from scripts.swarm.naming import NameRegistry
 
-    names = NameRegistry(redis)
-    name, prefix = _resolved(redis, slug, name)
-    sources = dict.fromkeys((PREFIX, prefix, *(f"{scope.root(hive)}:swarm" for hive in scope.joined(redis))))
-    entries = {}
-    for candidate in [*names.aliases(name), name]:
-        for source in sources:
-            entries.update(redis.hgetall(key(slug, "wait-history", candidate, source)))
-    return sorted((json.loads(raw) for raw in entries.values()), key=lambda held: held["at"])
+    if not resolved:
+        return {}
+    aliases = NameRegistry(redis).aliases_each(list(dict.fromkeys(current for current, _ in resolved.values())))
+    hives = [f"{scope.root(hive)}:swarm" for hive in scope.joined(redis)]
+    keys = [
+        (name, key(slug, "wait-history", candidate, source))
+        for name, (current, prefix) in resolved.items()
+        for candidate in (*aliases[current], current)
+        for source in dict.fromkeys((PREFIX, prefix, *hives))
+    ]
+    with redis.pipeline(transaction=False) as pipe:
+        for _, one in keys:
+            pipe.hgetall(one)
+        found: list[dict[str, str]] = pipe.execute()
+    stored: dict[str, dict[str, str]] = {name: {} for name in resolved}
+    for (name, _), held in zip(keys, found, strict=True):
+        stored[name].update(held)
+    return stored
 
 
 def declare_wait(redis, slug, name, until, reason, at, on=None):
@@ -177,23 +199,23 @@ def wait(redis: Any, slug: str, name: str) -> dict[str, Any] | None:
     return json.loads(raw) if raw else None
 
 
-def _raws(redis: Any, slug: str, kind: str, names: list[str]) -> dict[str, str | None]:
-    """The stored ``kind`` value of each of ``names``, with their current names, hosts and values read in one call
-    each."""
-    from scripts.hive import scope
-    from scripts.swarm.naming import NameRegistry
-
+def _raws(
+    redis: Any, slug: str, kind: str, names: list[str], resolved: Resolved | None = None
+) -> dict[str, str | None]:
+    """The stored ``kind`` value of each of ``names``, read in one call, with their current names and hosts read in one
+    call each unless ``resolved`` holds them."""
     if not names:
         return {}
-    current = NameRegistry(redis).resolve_many(names)
-    prefixes = scope.all_readings(redis, slug, list(dict.fromkeys(current.values())))
-    raws = redis.mget([key(slug, kind, current[name], prefixes[current[name]]) for name in names])
+    known = resolved or agent_reads.resolutions(redis, slug, names)
+    raws = redis.mget([key(slug, kind, *known[name]) for name in names])
     return dict(zip(names, raws, strict=True))
 
 
-def waits(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:
+def waits(
+    redis: Any, slug: str, names: list[str], resolved: Resolved | None = None
+) -> dict[str, dict[str, Any] | None]:
     """``wait`` of each of ``names``, with their current names, hosts and waits read in one call each."""
-    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "wait", names).items()}
+    return {name: json.loads(raw) if raw else None for name, raw in _raws(redis, slug, "wait", names, resolved).items()}
 
 
 def heartbeats(redis: Any, slug: str, names: list[str]) -> dict[str, dict[str, Any] | None]:

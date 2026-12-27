@@ -230,6 +230,45 @@ def test_main_verdict_fails_a_gate_the_lab_lost_a_unit_of_and_names_the_rereques
     )
 
 
+@pytest.mark.feature("lab-missing-verdict-is-named")
+@pytest.mark.parametrize("step", ["verdict", "current"])
+def test_a_verdict_that_never_came_is_missing_and_named_in_one_error_line_for_each_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], step: str
+) -> None:
+    grader = tree(tmp_path / "grader", ["lint", "type-gate"])
+    listings = {
+        "lab/lint": [],
+        "lab/test-count": [run(1, "in_progress")],
+        "lab/type-gate": [run(2, "completed", "failure")],
+    }
+
+    def fetcher(repo: str, sha: str) -> Callable[[str], list[dict[str, Any]]]:
+        return lambda check: listings[check]
+
+    monkeypatch.setattr(verdict, "fetcher", fetcher)
+    monkeypatch.setattr(verdict, "WAIT_S", 0.0)
+    output = tmp_path / "output"
+    authoritative = '{"lint": true, "test-count": true, "type-gate": true}'
+    needs = {"lab-verdict": {"outputs": {"authoritative": authoritative}}}
+    given = [authoritative] if step == "verdict" else []
+    environ = {"GITHUB_OUTPUT": str(output), "NEEDS": json.dumps(needs)}
+
+    assert verdict.main([step, str(grader), *given, "org/repo", "abc", LAB], environ) == 0
+
+    published = output.read_text()
+    grades = {"lab_lint": "missing", "lab_test-count": "missing", "lab_type-gate": "failure"}
+    if step == "verdict":
+        assert published == "".join(f"{name}={grade}\n" for name, grade in grades.items())
+    else:
+        found = json.loads(published.removeprefix("needs="))["lab-verdict"]["outputs"]
+        assert found == {"authoritative": authoritative, **grades}
+    assert capsys.readouterr().out.removeprefix(published).splitlines() == [
+        "::error::The verdict of lab/lint never came: the lab posted no such check for this commit and base, "
+        "so nothing is known about the code.",
+        "::error::The verdict of lab/test-count never came: the lab had not finished the check when the wait ended.",
+    ]
+
+
 @pytest.mark.feature("lab-verdict-poll-minute")
 def test_pending_then_success_polls_until_complete() -> None:
     clock = Clock()
@@ -251,7 +290,7 @@ def test_failure_is_published() -> None:
 def test_runs_from_other_apps_never_satisfy_the_poll() -> None:
     clock = Clock()
     fetch, asked = scripted({"lab/lint": [[run(1, "completed", "success", "other-app")]]})
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 15, clock, clock.sleep) == {"lint": "failure"}
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 15, clock, clock.sleep) == {"lint": "missing"}
     assert len(asked) == 2
 
 
@@ -271,19 +310,19 @@ def test_verdict_refuses_an_unnamed_app_before_polling(tmp_path: Path, monkeypat
 
 
 @pytest.mark.feature("lab-verdict-poll-minute")
-def test_absent_verdict_fails_at_the_deadline() -> None:
+def test_an_absent_verdict_is_missing_at_the_deadline() -> None:
     clock = Clock()
     fetch, asked = scripted({"lab/lint": [[]]})
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 120, clock, clock.sleep) == {"lint": "failure"}
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 120, clock, clock.sleep) == {"lint": "missing"}
     assert clock.slept == [60.0, 60.0]
     assert len(asked) == 3
 
 
 @pytest.mark.feature("lab-verdict-poll-minute")
-def test_pending_verdict_fails_at_the_deadline() -> None:
+def test_a_pending_verdict_is_missing_at_the_deadline() -> None:
     clock = Clock()
     fetch, _ = scripted({"lab/lint": [[run(1, "in_progress")]]})
-    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 80, clock, clock.sleep) == {"lint": "failure"}
+    assert verdict.verdicts({"lint": "lab/lint"}, fetch, LAB, 80, clock, clock.sleep) == {"lint": "missing"}
     assert clock.slept == [60.0, 60.0]
 
 
@@ -455,9 +494,9 @@ def test_main_bounds_rate_limit_wait_and_still_writes_verdicts(
 
     assert verdict.main(args, {"GITHUB_OUTPUT": str(output)}) == 0
 
-    published = "lab_lint=success\nlab_unit=failure\n"
+    published = "lab_lint=success\nlab_unit=missing\n"
     assert output.read_text() == published
-    assert capsys.readouterr().out == published
+    assert capsys.readouterr().out == f"{published}{verdict.NEVER.format(check='lab/unit')}\n"
     assert clock.slept == [60.0] * 15 + [300.0]
     assert clock.now == 1300.0
     assert rate_limit.deadline is None
@@ -534,9 +573,9 @@ def test_gate_required_grades_the_lab_verdict() -> None:
     ("event", "against", "expected"),
     [
         ("workflow_dispatch", "grader", "success"),
-        ("workflow_dispatch", "c" * 40, "failure"),
-        ("workflow_dispatch", "", "failure"),
-        ("workflow_dispatch", None, "failure"),
+        ("workflow_dispatch", "c" * 40, "missing"),
+        ("workflow_dispatch", "", "missing"),
+        ("workflow_dispatch", None, "missing"),
         ("pull_request", "c" * 40, "success"),
     ],
     ids=["same-base", "another-base", "no-base", "no-summary", "pull-request"],
@@ -568,8 +607,8 @@ def test_a_gate_run_counts_only_a_check_graded_against_its_grader_checkout(
     "case",
     [
         ("workflow_dispatch", "named", True, "named", "success"),
-        ("workflow_dispatch", "named", False, "named", "failure"),
-        ("workflow_dispatch", "tip", True, "named", "failure"),
+        ("workflow_dispatch", "named", False, "named", "missing"),
+        ("workflow_dispatch", "tip", True, "named", "missing"),
         ("pull_request", "tip", True, "tip", "success"),
     ],
     ids=["named-commit", "named-commit-on-another-base", "only-the-tip-is-graded", "no-gate-run"],

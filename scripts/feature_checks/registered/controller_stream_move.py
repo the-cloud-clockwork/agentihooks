@@ -1,0 +1,3 @@
+from scripts.feature_checks import controller_stream_move
+
+check = controller_stream_move.only_the_controller

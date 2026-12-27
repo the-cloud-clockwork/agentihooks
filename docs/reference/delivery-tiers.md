@@ -134,7 +134,48 @@ is switched off: a server is a process and its disk a folder.
 
 `tests/chaos/test_power_cut_gate.py` holds what the gate asks and how the job is
 wired. It is a locked test: `scripts.locked_tests` refuses a change that deletes
-it, skips it or lowers what it asserts.
+it, skips it or lowers what it asserts without the entry described
+in [Retire a locked assertion](#retire-a-locked-assertion).
+
+## Retire a locked assertion
+
+`tests/LOCKED_MANIFEST.json` records every assertion of the locked tests by its
+hash, and `scripts.locked_tests` refuses a head that changes, drops or renames
+one the base records. When an assertion is rightly replaced, the same landing
+says so:
+
+1. Change the test and run `python -m scripts.locked_tests --write`. The
+   difference of the manifest shows the hash that left and the hash that came.
+2. Add a `retired` list to the manifest entry of the test that holds the new
+   assertion, with one record for each assertion that left:
+
+```json
+"retired": [
+ {
+  "test": "tests/test_example.py::test_the_old_name",
+  "text": "the hash that left",
+  "successor": "the hash that came",
+  "reason": "why the old assertion no longer holds, with the measurement",
+  "task": "the ledger task of the change"
+ }
+]
+```
+
+A record covers one assertion and a successor replaces one assertion. The
+successor must be new against the base. A record without one of the five fields,
+a record for an assertion that still stands and a second record for the same
+assertion are refused. A renamed test needs a record for each of its assertions,
+each with its hash under the new name as successor. A record the base already
+holds excuses nothing, so an old one never covers a later change. The calls
+inside a retired assertion leave with it and those of the successor come in.
+Every other call and every case stays locked; when a test is retired whole, they
+pass to the test that holds the successor. The reader of the landing checks the
+reason.
+
+The gate grades with the promoted copy of the checker and against the last
+promoted `dev`. When a second landing replaces the successor before the first is
+promoted, name the newest assertion as successor in the first record and add a
+second record that retires the assertion in between, with the same successor.
 
 ## Tick scale gate at promotion
 
@@ -591,7 +632,7 @@ agentihooks `dev` has no merge queue, so the shard sizing below is unused until 
 
 ### How the plan is built
 
-The `split` job's `Size queue shards from median durations` step runs only on `merge_group` events, once per Python version in the matrix (3.12 today):
+No step of the Tests workflow calls the planner any more. A split job that plans a merge group would run these two commands, once per Python version:
 
 ```bash
 python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
@@ -599,7 +640,7 @@ python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inp
 ```
 
 1. The first command prices every collected test from the median of the recent dev durations, drops tests the queue reuses, and starts at 12 shards. It adds one shard at a time until the predicted slowest shard is under `TARGET_SECONDS`, or half the step timeout when that is lower, or until it reaches `MAX_SHARDS`. It writes `queue_312=<legs>` to `queue-plan.txt` and prints `Python 3.12: <n> queue shards, predicted slowest <s>s of <target>s`.
-2. `combine` reads the plan back and grades it against the pool. The `unit` matrix takes its `include` list from that output.
+2. `combine` reads the plan back and grades it against the pool. The `queue_312` output of the `split` job, which the `unit` matrix reads on a merge group, is empty.
 
 | Setting | Value | Where it comes from |
 |---|---|---|
@@ -977,7 +1018,7 @@ Every test the unit shard planner sees has a stored duration. Two writers fill t
 | Writer | Runs in | Fills |
 |---|---|---|
 | `tests.refresh_durations` | The `Refresh measured durations` step of the gate run's refresh job: `python -m tests.refresh_durations --samples ~/durations-samples --ci-run "$GITHUB_RUN_ID" --ci 5` | Each map it writes (`.test_durations` and `.test_durations-<version>`) gets every collected test it lacks, priced at that map's own median. The maps go out as the `durations-merged` artifact and the `durations-merged-<sha>` cache |
-| `tests.dev_durations` | The split job's `Adopt latest dev durations` step, and the `Size queue shards from median durations` step on merge groups | After choosing which durations to use, every collected test still missing from `.test_durations` gets the median of that file. The completed file goes out as the `split-<version>` artifact, and the unit shards plan from it |
+| `tests.dev_durations` | The split job's `Adopt latest dev durations` step | After choosing which durations to use, every collected test still missing from `.test_durations` gets the median of that file. The completed file goes out as the `split-<version>` artifact, and the unit shards plan from it |
 
 ### How a push picks and completes its durations
 

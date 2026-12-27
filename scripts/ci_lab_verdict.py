@@ -4,9 +4,9 @@
 never widen them, and AGENTIHOOKS_LAB_OFF empties them or takes out those it names: lab.authoritative on pull requests
 and on the gate run of dev, lab.queue.authoritative on merge groups and nothing on any other event. `verdict` waits for the head's completed `lab/<gate>` check run from the
 lab App named by AGENTIHOOKS_LAB_APP and publishes `lab_<gate>` for each authoritative gate: success or skipped as
-posted, so the lab marks a gate this pull request does not run as skipped, and failure for any other conclusion or a
-verdict absent or pending at the deadline. A check the lab completed as neutral lost a unit and holds no verdict: its
-gate fails like any other and the step prints an error that names the check and the command that grades it again.
+posted, so the lab marks a gate this pull request does not run as skipped, failure for any other conclusion, and
+missing, which passes no gate and is named in an error line, for a verdict absent or pending at the deadline. A check
+the lab completed as neutral lost a unit and holds no verdict: its gate fails like any other and the step prints an error that names the check and the command that grades it again.
 On a gate run the grader is checked out at the revision the gate compares with, and a check graded against another base,
 or naming none, counts as absent; a gate run that names a head reads the checks of that commit instead of its own. `current` reads each authoritative gate's check once more when the gate sums up and
 returns the needs of that job with those grades, so a grade that landed after the wait counts.
@@ -35,10 +35,16 @@ COMPLETED = "completed"
 PASSED = ("success", "skipped")
 FAILURE = "failure"
 NEUTRAL = "neutral"
+MISSING = "missing"
 LOST = (
     "::error::The lab lost a unit of {check} and posted no verdict: "
     "run agentihooks ci lab rerequest on the {check} check run url to grade it again."
 )
+NEVER = (
+    "::error::The verdict of {check} never came: the lab posted no such check for this commit and base, "
+    "so nothing is known about the code."
+)
+UNFINISHED = "::error::The verdict of {check} never came: the lab had not finished the check when the wait ended."
 UNREAD = "::error::The GitHub API rate limit kept {check} unread, so its gate counts as failed."
 POLL_S = 60.0
 WAIT_S = 1200.0
@@ -101,6 +107,13 @@ def lost(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[
     newest = {check: _newest(runs, app) for check, runs in listings.items()}
     ended = (COMPLETED, NEUTRAL)
     return [check for check, run in newest.items() if run is not None and (run["status"], run["conclusion"]) == ended]
+
+
+def never_came(listings: Mapping[str, Sequence[Mapping[str, Any]]], app: str) -> list[str]:
+    """Return one error line for each check the trusted App posted no run of or has not completed."""
+    newest = {check: _newest(runs, app) for check, runs in listings.items()}
+    waiting = {check: run for check, run in newest.items() if run is None or run["status"] != COMPLETED}
+    return [(NEVER if run is None else UNFINISHED).format(check=check) for check, run in waiting.items()]
 
 
 def graded_base(run: Mapping[str, Any]) -> str:
@@ -167,7 +180,8 @@ def verdicts(
     clock: Callable[[], float] = time.monotonic,
     sleep: Callable[[float], None] = time.sleep,
 ) -> dict[str, str]:
-    """Poll each gate's check run until every verdict is complete or the wait ends; a missing verdict is a failure."""
+    """Poll each gate's check run until every verdict is complete or the wait ends; one that never came is
+    missing, which passes no gate."""
     import subprocess
 
     from scripts.ci_budget import rate_limit
@@ -188,7 +202,7 @@ def verdicts(
                 if clock() < deadline or not rate_limit.LIMITED.search(str(error.stderr)):
                     raise
             if len(results) == len(checks) or clock() >= deadline:
-                return {gate: results.get(gate, FAILURE) for gate in checks}
+                return {gate: results.get(gate, MISSING) for gate in checks}
             sleep(POLL_S)
     finally:
         rate_limit.deadline = previous
@@ -224,7 +238,7 @@ def lab_outputs(grader_root: Path, authoritative: str, fetch: Fetch, app: str, w
 
 def current(grader_root: Path, needs: Mapping[str, Any], fetch: Fetch, app: str) -> dict[str, Any]:
     """Return the needs of the job that sums up the gate with each authoritative lab grade as it stands now, read once
-    without a wait; a grade that is missing or pending now is a failure. The grade of a gate whose Actions job ran and
+    without a wait; a grade that is absent or pending now is missing. The grade of a gate whose Actions job ran and
     did not pass is emptied, so that job's own result decides."""
     job: Mapping[str, Any] = needs["lab-verdict"]
     outputs: Mapping[str, str] = job["outputs"]
@@ -245,7 +259,7 @@ def publish(outputs: Mapping[str, str], environ: Mapping[str, str]) -> None:
 def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
     """Run `authority <grader root> <event>`, `verdict <grader root> <authoritative> <repo> <sha> <app>` or
     `current <grader root> <repo> <sha> <app>`; the verdict and current steps end with one error line for each check
-    the lab left neutral or GitHub did not list."""
+    the lab left neutral or never completed or GitHub did not list."""
     step, grader, *rest = argv
     notes: list[str] = []
     if step == "authority":
@@ -265,7 +279,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str] = os.environ) -> int:
         else:
             outputs = lab_outputs(Path(grader), authoritative, fetch, app, WAIT_S)
         unread = [check for check in lab_checks(Path(grader), authoritative).values() if check not in seen]
-        notes = [LOST.format(check=check) for check in lost(seen, app)] + [UNREAD.format(check=c) for c in unread]
+        notes = [LOST.format(check=check) for check in lost(seen, app)] + never_came(seen, app)
+        notes += [UNREAD.format(check=check) for check in unread]
     else:
         raise ValueError(f"unknown step {step!r}; expected authority, verdict or current")
     publish(outputs, environ)

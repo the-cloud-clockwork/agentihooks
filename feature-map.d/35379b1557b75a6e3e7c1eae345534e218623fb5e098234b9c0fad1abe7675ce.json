@@ -1,0 +1,21 @@
+{
+  "id": "git-guards-read-any-folder-form",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-git-guards-folder-forms",
+  "behaviour": "The commit guard and the check before a push read the folder git's own options name in every form: as a joined or separate value, and in a variable the same command sets. A folder only the shell knows is refused, and the refusal names the plain form.",
+  "seam": "hooks.context.git_folders.place",
+  "tests": [
+    "tests/context/test_git_folders.py::test_a_commit_is_refused_on_main_in_every_form_of_the_folder",
+    "tests/context/test_git_folders.py::test_a_push_is_graded_in_every_form_of_the_folder",
+    "tests/context/test_git_folders.py::test_a_folder_that_may_be_written_passes_in_every_form",
+    "tests/context/test_git_folders.py::test_a_folder_only_the_shell_knows_is_refused",
+    "tests/context/test_git_folders.py::test_an_option_that_names_no_folder_leaves_the_current_one",
+    "tests/context/test_git_folders.py::test_a_push_that_sends_no_commit_or_another_call_needs_no_folder",
+    "tests/context/test_git_folders.py::test_a_written_folder_that_is_missing_is_left_to_git",
+    "tests/context/test_git_folders.py::test_a_push_naming_the_git_folder_of_a_linked_worktree_is_graded_there",
+    "tests/context/test_git_folders.py::test_a_push_from_a_bare_repository_is_not_graded",
+    "tests/context/test_git_folders.py::test_a_git_folder_too_long_to_read_leaves_the_next_push_checked",
+    "tests/context/test_git_folders.py::test_a_push_to_main_is_refused_behind_a_folder_only_the_shell_knows",
+    "tests/context/test_git_folders.py::test_the_live_check_fails_once_a_form_is_missed"
+  ]
+}

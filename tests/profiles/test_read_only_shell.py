@@ -713,3 +713,70 @@ def test_a_reviewer_reads_each_tool_destination_outside_its_folders(home: Path, 
 )
 def test_a_reviewer_judges_tool_destinations_from_its_scratchpad(home: Path, command: str, found: str) -> None:
     assert _found(home, command, home / "scratchpad") == found
+
+
+@pytest.mark.feature("read-only-roles-refuse-archive-extraction-through-outside-links")
+@pytest.mark.parametrize("role", READ_ONLY)
+@pytest.mark.parametrize("command", ["tar -xf a.tar -C", "unzip a.zip -d"])
+@pytest.mark.parametrize("folder", ["scratchpad", "task"])
+@pytest.mark.parametrize("kind", ["file", "directory", "dangling", "internal-directory"])
+def test_a_read_only_seat_refuses_archive_extraction_through_an_outside_link(
+    home: Path, role: str, command: str, folder: str, kind: str
+) -> None:
+    root = home / "scratchpad" if folder == "scratchpad" else _task_folder(home)
+    destination = root / "out"
+    nested = destination / "nested"
+    nested.mkdir(parents=True)
+    outside = home / "outside"
+    if kind == "directory":
+        outside.mkdir()
+    elif kind != "dangling":
+        outside.touch()
+    if kind == "internal-directory":
+        internal = root / "internal"
+        internal.mkdir()
+        (internal / "escape").symlink_to(outside)
+        (nested / "link").symlink_to(internal, target_is_directory=True)
+    else:
+        (nested / "link").symlink_to(outside, target_is_directory=kind == "directory")
+
+    assert _reason(home, f"{command} '{destination}'", role)
+
+
+@pytest.mark.feature("read-only-roles-refuse-archive-extraction-through-outside-links")
+@pytest.mark.parametrize("role", READ_ONLY)
+@pytest.mark.parametrize("command", ["tar -xf a.tar -C", "unzip a.zip -d"])
+@pytest.mark.parametrize("folder", ["scratchpad", "task"])
+@pytest.mark.parametrize("kind", ["clean", "file", "directory", "cycle", "missing"])
+def test_a_read_only_seat_keeps_archive_extraction_inside_its_root(
+    home: Path, role: str, command: str, folder: str, kind: str
+) -> None:
+    root = home / "scratchpad" if folder == "scratchpad" else _task_folder(home)
+    destination = root / "out"
+    if kind != "missing":
+        nested = destination / "nested"
+        nested.mkdir(parents=True)
+        internal = root / "internal"
+        if kind == "file":
+            internal.touch()
+            (nested / "link").symlink_to(internal)
+        elif kind == "directory":
+            internal.mkdir()
+            (nested / "link").symlink_to(internal, target_is_directory=True)
+        elif kind == "cycle":
+            (nested / "link").symlink_to(destination, target_is_directory=True)
+
+    assert _reason(home, f"{command} '{destination}'", role) == ""
+
+
+@pytest.mark.feature("read-only-roles-refuse-archive-extraction-through-outside-links")
+@pytest.mark.parametrize(
+    "command",
+    ["tar -tf a.tar", "tar -xOf a.tar", "tar -cf ../out.tar .", "unzip -l a.zip", "unzip -p a.zip"],
+)
+def test_a_read_only_seat_keeps_archive_reads_and_creation_with_outside_links(home: Path, command: str) -> None:
+    destination = home / "scratchpad" / "out"
+    destination.mkdir(parents=True)
+    (destination / "link").symlink_to(home / "outside")
+
+    assert _reason(home, f"cd '{destination}' && {command}") == ""

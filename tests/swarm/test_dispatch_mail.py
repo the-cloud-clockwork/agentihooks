@@ -455,6 +455,7 @@ def test_master_followup_during_dispatcher_exit_reaches_successor(mailbox, monke
 
     monkeypatch.setattr(exits, "settle", arriving)
     swarm_cli._dispatcher_done(store, SLUG, departing)
+    monkeypatch.setattr(exits, "settle", settle)
     capsys.readouterr()
     [followup] = sent
     assert inbox.get(followup.id).state == "pending"

@@ -1,0 +1,28 @@
+{
+ "id": "locked-assertion-retirement",
+ "origin": "regression",
+ "ledger_item": "ledger:rig-grade-swarm/tasks/t-locked-test-retired-with-reason",
+ "behaviour": "The locked tests grader lets a changed, dropped or renamed locked assertion pass only when the head manifest names it in a retired entry with its old test, its text, the successor, a reason and a task. The entry sits under the test that measures the successor. The successor is new against the base and replaces one assertion only, and one entry covers one assertion only. An entry without one of its fields, an entry for an assertion that still stands and a second entry for the same assertion are refused. An entry the base already holds excuses nothing. Calls outside the retired assertion stay locked, the successor is recorded in the manifest, the calls and cases of a test retired whole pass to the test of its successor, and writing the manifest keeps the entries.",
+ "seam": "scripts.locked_tests.main with --base, --head and --write, through scripts.locked_tests.retire and scripts.locked_tests.load",
+ "tests": [
+  "tests/test_locked_test_retirements.py::test_a_replaced_locked_assertion_with_its_entry_passes",
+  "tests/test_locked_test_retirements.py::test_a_renamed_locked_test_with_an_entry_for_its_assertion_passes",
+  "tests/test_locked_test_retirements.py::test_a_test_renamed_with_an_entry_for_one_of_its_two_assertions_is_refused",
+  "tests/test_locked_test_retirements.py::test_an_entry_without_one_of_its_fields_is_refused",
+  "tests/test_locked_test_retirements.py::test_entries_of_another_shape_are_refused",
+  "tests/test_locked_test_retirements.py::test_a_successor_that_is_no_new_assertion_is_refused",
+  "tests/test_locked_test_retirements.py::test_one_entry_covers_one_changed_assertion_only",
+  "tests/test_locked_test_retirements.py::test_one_successor_takes_the_place_of_one_assertion_only",
+  "tests/test_locked_test_retirements.py::test_a_second_entry_for_the_same_assertion_is_refused",
+  "tests/test_locked_test_retirements.py::test_an_entry_for_an_assertion_that_still_stands_is_refused",
+  "tests/test_locked_test_retirements.py::test_an_entry_the_base_already_holds_excuses_no_later_change",
+  "tests/test_locked_test_retirements.py::test_an_entry_kept_after_its_landing_was_promoted_is_no_error",
+  "tests/test_locked_test_retirements.py::test_only_the_calls_inside_the_retired_assertion_leave_with_it",
+  "tests/test_locked_test_retirements.py::test_a_call_two_retired_assertions_share_leaves_once",
+  "tests/test_locked_test_retirements.py::test_two_landings_before_one_promotion_pass_against_either_base",
+  "tests/test_locked_test_retirements.py::test_the_calls_of_a_successor_never_stand_in_for_a_dropped_call",
+  "tests/test_locked_test_retirements.py::test_a_test_retired_whole_leaves_its_cases_and_calls_to_the_successor",
+  "tests/test_locked_test_retirements.py::test_a_successor_the_manifest_does_not_record_is_refused",
+  "tests/test_locked_test_retirements.py::test_writing_the_manifest_keeps_its_entries"
+ ]
+}

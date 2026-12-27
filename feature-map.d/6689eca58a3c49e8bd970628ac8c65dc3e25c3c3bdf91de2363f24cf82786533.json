@@ -1,10 +1,11 @@
 {
   "id": "process-timer-local-wait",
   "origin": "inventory",
-  "behaviour": "A long running process waits by sleeping in its own process: the wait opens no store and writes nothing, on Redis or on the bus, and the ledger writer serve loop waits the same way.",
+  "behaviour": "A long running process waits by sleeping in its own process: the wait opens no store and writes nothing, on Redis or on the bus, a cancelled wait ends at once, and the ledger writer serve loop waits the same way.",
   "seam": "scripts.scheduler.process_timer.wait and async_wait, scripts.swarm_ledger.ledger_server.scheduled_wait",
   "tests": [
     "tests/scheduler/test_process_timer.py::test_a_wait_opens_no_store",
-    "tests/scheduler/test_process_timer.py::test_the_ledger_serve_loop_waits_without_the_scheduler_store"
+    "tests/scheduler/test_process_timer.py::test_the_ledger_serve_loop_waits_without_the_scheduler_store",
+    "tests/scheduler/test_process_timer.py::test_a_cancelled_async_wait_ends_at_once_and_opens_no_store"
   ]
 }

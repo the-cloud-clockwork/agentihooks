@@ -1,0 +1,135 @@
+{{- $throwaway := concat .Values.throwaway .Values.extraThrowaway }}
+{{- $keep := concat .Values.keep .Values.extraKeep }}
+{{- range $folder := $throwaway }}
+{{- if not (regexMatch "^(/[A-Za-z0-9][A-Za-z0-9._-]*){3,}$" $folder) }}
+{{- fail (printf "ci-box-settings: throwaway folder %q must be a full path of three parts or more" $folder) }}
+{{- end }}
+{{- range $kept := $keep }}
+{{- if or (hasPrefix (printf "%s/" $kept) (printf "%s/" $folder)) (hasPrefix (printf "%s/" $folder) (printf "%s/" $kept)) }}
+{{- fail (printf "ci-box-settings: throwaway folder %s would remove from %s, which is kept" $folder $kept) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $data := dict "throwaway" (printf "%s\n" (join "\n" $throwaway)) }}
+{{- range $path, $_ := .Files.Glob "files/*" }}
+{{- $_ := set $data (base $path) ($.Files.Get $path) }}
+{{- end }}
+{{- $files := $data }}
+{{- range $node, $box := .Values.nodes }}
+{{- if has $node $.Values.refusedNodes }}
+{{- fail (printf "ci-box-settings: %s is not a CI box and must never get these settings (refusedNodes)" $node) }}
+{{- end }}
+{{- if not (kindIs "bool" (dig "enabled" "" ($box | default dict))) }}
+{{- fail (printf "ci-box-settings: nodes.%s needs enabled: true or enabled: false" $node) }}
+{{- end }}
+{{- if omit $box "enabled" "sysctls" "rootMount" }}
+{{- fail (printf "ci-box-settings: nodes.%s takes enabled, sysctls and rootMount only" $node) }}
+{{- end }}
+{{- $sysctls := merge (dict) ($box.sysctls | default dict) $.Values.sysctls $.Values.sysctlDefaults }}
+{{- if ne (len $sysctls) (len $.Values.sysctlDefaults) }}
+{{- fail (printf "ci-box-settings: nodes.%s sets a kernel value that has no entry in sysctlDefaults" $node) }}
+{{- end }}
+{{- $rootMount := $box.rootMount | default $.Values.rootMount }}
+{{- range $option := splitList "," $rootMount }}
+{{- if not (regexMatch "^((no)?auto_da_alloc|commit=[1-9][0-9]*|(no|rel)atime)$" $option) }}
+{{- fail (printf "ci-box-settings: nodes.%s cannot set the mount option %q" $node $option) }}
+{{- end }}
+{{- end }}
+{{- $data := dict }}
+{{- range $file, $settings := dict "sysctls" $sysctls "sysctl-defaults" $.Values.sysctlDefaults }}
+{{- $lines := "" }}
+{{- range $key, $value := $settings }}
+{{- $lines = printf "%s%s = %d\n" $lines $key (int64 $value) }}
+{{- end }}
+{{- $_ := set $data $file $lines }}
+{{- end }}
+{{- $data = merge $data $files }}
+{{- $name := printf "ci-box-settings-%s" $node }}
+{{- $labels := dict "app.kubernetes.io/name" "ci-box-settings" "app.kubernetes.io/instance" $name }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- toYaml $labels | nindent 4 }}
+data: {{- toYaml $data | nindent 2 }}
+---
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  selector:
+    matchLabels: {{- toYaml $labels | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- toYaml $labels | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml $data | sha256sum }}
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: {{ $node }}
+        {{- with $.Values.nodeSelector }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with $.Values.tolerations }}
+      tolerations: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      priorityClassName: {{ $.Values.priorityClassName }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostPID: true
+      containers:
+        - name: apply
+          image: {{ $.Values.image }}
+          command: ["/bin/bash", "/config/apply.sh"]
+          env:
+            - name: NODE_NAME
+              value: {{ $node | quote }}
+            - name: ENABLED
+              value: {{ $box.enabled | quote }}
+            - name: ROOT_MOUNT
+              value: {{ $rootMount | quote }}
+          readinessProbe:
+            exec:
+              command: ["test", "-f", "/tmp/ready"]
+            periodSeconds: 5
+          securityContext:
+            privileged: true
+          resources: {{- toYaml $.Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: local
+              mountPath: /host/usr/local
+            - name: units
+              mountPath: /host/etc/systemd/system
+            - name: sysctl
+              mountPath: /host/etc/sysctl.d
+            - name: apt
+              mountPath: /host/etc/apt/apt.conf.d
+            - name: containerd
+              mountPath: /host/var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d
+            - name: run
+              mountPath: /host/run
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+        - name: local
+          hostPath: {path: /usr/local, type: Directory}
+        - name: units
+          hostPath: {path: /etc/systemd/system, type: Directory}
+        - name: sysctl
+          hostPath: {path: /etc/sysctl.d, type: Directory}
+        - name: apt
+          hostPath: {path: /etc/apt/apt.conf.d, type: Directory}
+        - name: containerd
+          hostPath: {path: /var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d, type: DirectoryOrCreate}
+        - name: run
+          hostPath: {path: /run, type: Directory}
+{{- end }}

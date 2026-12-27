@@ -1,0 +1,26 @@
+{
+  "id": "exits-listing-pages",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-record-backup-slow-run",
+  "behaviour": "The exits sweep of the tick works from its short list of unsettled names in every pass. While the marker of a finished whole listing is missing it also reads one page of the listing, at most two thousand names: the old style names and then every number of every counter, their seat pointers in one read and their settled marks asked by name in each inbox world, no name row and no whole settled set. A cursor beside the marker says where the next pass goes on, the page that reaches the end writes the marker, a pass that skipped a world reads the same page again, and a page whose read fails is left out with one line while the short list is still swept. On 27 December 2026 the listing read 67409 name rows in one call bound to thirty seconds and as many seat pointers, ended as a silent store and lost four tick passes.",
+  "seam": "scripts.inbox.exits.sweep on a store double, scripts.inbox.seats.SeatRegistry.exits_page and list_exits, scripts.inbox.store.InboxStore.settled_among and scripts.swarm.naming.NameRegistry.minted",
+  "semgrep_rule": "feature-exits-listing-pages",
+  "tests": [
+    "tests/inbox/test_exits_listing_pages.py::test_a_sweep_without_the_marker_reads_the_same_seat_pointers_whatever_the_counters_say",
+    "tests/inbox/test_exits_listing_pages.py::test_the_listing_goes_on_where_the_last_page_ended_and_marks_its_end",
+    "tests/inbox/test_exits_listing_pages.py::test_a_listing_that_ends_in_its_first_page_keeps_no_cursor",
+    "tests/inbox/test_exits_listing_pages.py::test_a_cursor_lives_no_longer_than_a_marker_and_goes_with_its_swarm",
+    "tests/inbox/test_exits_listing_pages.py::test_a_page_that_fails_leaves_the_short_list_swept_and_the_listing_where_it_was",
+    "tests/inbox/test_exits_listing_pages.py::test_a_pass_that_skipped_a_world_reads_the_same_page_again",
+    "tests/inbox/test_exits_listing_pages.py::test_a_page_leaves_out_the_names_every_world_holds_as_settled_and_keeps_their_seats",
+    "tests/inbox/test_exits_listing_pages.py::test_a_world_answers_which_of_some_names_it_holds_as_settled",
+    "tests/inbox/test_exits_listing_pages.py::test_the_minted_names_are_those_of_the_whole_read_and_need_no_name_row",
+    "tests/test_exits_listing_pages_check.py::test_the_check_passes_on_the_installed_listing",
+    "tests/test_exits_listing_pages_check.py::test_the_check_fails_once_a_pass_lists_more_than_a_page"
+  ],
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.exits_listing_pages"
+  ]
+}

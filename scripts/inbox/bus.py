@@ -229,8 +229,9 @@ class SeatPublisher:
     """Open the bus once on a background thread behind one lock; only the sender that starts an open waits for it,
     at most OPEN_WAIT_S, and every send without an open bus is left to the Redis wake outbox."""
 
-    def __init__(self, opener: Callable[[], Bus]) -> None:
+    def __init__(self, opener: Callable[[], Bus], covers: Callable[[str], bool] = lambda swarm: True) -> None:
         self._opener = opener
+        self._covers = covers
         self._bus: Bus | None = None
         self._retry_at = 0.0
         self._lock = threading.Lock()
@@ -269,6 +270,8 @@ class SeatPublisher:
         if bus is None:
             return
         try:
+            if not self._covers(swarm):
+                return
             message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
             if is_seat(item.address):
                 SeatInbox(bus, swarm).send(item.address, message)
@@ -300,7 +303,14 @@ class SeatPublisher:
 
 @functools.cache
 def _publisher(config: BusConfig) -> SeatPublisher:
-    return SeatPublisher(lambda: open_bus(config))
+    return SeatPublisher(lambda: open_bus(config), lambda swarm: _covers(config, swarm))
+
+
+def _covers(config: BusConfig, swarm: str) -> bool:
+    """Whether the login may publish mail of the swarm; the hub's recheck delivers what it may not."""
+    from scripts.events.nats import publishes
+
+    return publishes(config.credentials, subject(swarm, "inbox-wake", "requested"))
 
 
 def publish(item, names=None) -> None:

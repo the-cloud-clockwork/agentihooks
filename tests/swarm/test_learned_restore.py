@@ -97,6 +97,7 @@ def swarm(monkeypatch: pytest.MonkeyPatch, embedder: Embedder) -> RedisStore:
             _note(AFTER, 20),
         ],
     }
+    connected.memory.redis.sadd(connected.memory.learned_index("sw"), *seats)
     for seat, notes in seats.items():
         for note in notes:
             connected.memory.redis.rpush(connected.memory.key(seat, "learned"), json.dumps(note))
@@ -177,6 +178,7 @@ def _capped(swarm: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setitem(VECTORS, text, (3.0, 4.0))
     notes = [_note(text, 10 * (index + 1), BY_SIX) for index, text in enumerate(texts)]
     notes[0]["maturity"], notes[2]["maturity"] = "canon", "insight"
+    swarm.memory.redis.sadd(swarm.memory.learned_index("sw"), CAPPED_SEAT)
     for note in [*notes, _note("the sixth", 60)]:
         swarm.memory.redis.rpush(swarm.memory.key(CAPPED_SEAT, "learned"), json.dumps(note))
 
@@ -246,6 +248,7 @@ def test_a_left_out_note_changed_since_it_was_read_is_not_counted(
 
 def _later_seat(swarm: RedisStore, *notes: dict[str, Any]) -> None:
     """A seat that sorts after the others: its first note is live and was written by the register's writer at 5."""
+    swarm.memory.redis.sadd(swarm.memory.learned_index("sw"), LATER_SEAT)
     for note in (_note(AFTER, 5), *notes):
         swarm.memory.redis.rpush(swarm.memory.key(LATER_SEAT, "learned"), json.dumps(note))
 

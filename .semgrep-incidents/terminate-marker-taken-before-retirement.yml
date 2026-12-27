@@ -1,0 +1,16 @@
+rules:
+  - id: terminate-marker-taken-before-retirement
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Take the terminate marker only after a checked retirement and an accepted drop. A marker taken earlier is gone
+      when either is refused, and the next pass resumes an agent that was terminated on purpose. Ask recorded first.
+    paths:
+      include:
+        - /scripts/tick/steps/agents.py
+        - terminate-marker-taken-before-retirement.py
+    patterns:
+      - pattern: $TICK.deliberate_exit.take(...)
+      - pattern-not-inside: |
+          if $DROPPED != DROP_REFUSED:
+              ...

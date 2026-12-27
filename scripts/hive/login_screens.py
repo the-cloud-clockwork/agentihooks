@@ -6,6 +6,7 @@ import json
 import socket
 import sys
 from collections.abc import Callable, Iterable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -15,6 +16,7 @@ from scripts import master_claude_login as login
 from scripts.herdr_host import agent_name
 from scripts.hive import master_login_recovery
 from scripts.routing import login_expiry
+from scripts.routing.slots import account_key
 from scripts.swarm import pane
 from scripts.swarm.store import MASTER, SLAVE, RedisStore
 
@@ -33,8 +35,16 @@ SHOWN = (
 )
 GO_ON = "The claude ai login of your slot is back. Go on with what you were doing."
 FAILED = "hive login screens failed ({kind}: {error}); retrying next beat"
+MOVED = "hive master login moved: the record of {name} of {slug} names the account of slot {number} now"
+SWITCHED = (
+    "{name} on {host} had lost its login for good: master login slot {number} was signed in to another account. "
+    "The hive service there took the stored login, the session answers again and its record names the account of "
+    "the slot. The tick asks a master for its handoff and starts a slave anew."
+)
 
 Tell = Callable[[str, str, float, str], bool]
+Told = Callable[[str, str, int, str, str], bool]
+Put = Callable[[str, "AgentRecord"], object]
 Episodes = dict[str, dict[str, float]]
 
 
@@ -129,9 +139,38 @@ def step(hosted: Iterable[tuple[str, "AgentRecord"]], herdr: Any, now: float, te
         _keep(state)
 
 
+def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = login_expiry.moved) -> None:
+    """Write the account of its slot into the swarm record of each hosted session whose login was replaced under it
+    by one of another account, once the front door seat has its one information line, and print one log line; both
+    name session and slot. Where the record names the old account again it is written again, and a line or a record
+    that failed is tried again next beat. The tick then asks such a master for its handoff and retires such a slave.
+    A slot is settled once none of its noted sessions holds it any more."""
+    listed = list(hosted)
+    for number, names in login.moved().items():
+        account = login.login_account(number)
+        for slug, agent in listed:
+            if agent.name not in names or not account or account_key(agent.account) == account_key(account):
+                continue
+            try:
+                text = SWITCHED.format(name=agent.name, host=socket.gethostname(), number=number)
+                if tell(slug, agent.name, number, account, text):
+                    put(slug, replace(agent, account=account))
+                    print(MOVED.format(name=agent.name, slug=slug, number=number), file=sys.stderr)
+            except Exception as exc:
+                print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
+        login.unnote(number)
+
+
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
-    """One beat over the sessions of this machine. A fault here is named and never ends the beat of the hive."""
+    """One beat over the sessions of this machine: the moved ones first, then the screens. A fault in one is named,
+    leaves the other its beat and never ends the beat of the hive."""
     try:
-        step(sessions(redis, herdr), herdr, now)
+        hosted, store = sessions(redis, herdr), cast("Any", RedisStore(redis))
     except Exception as exc:
         print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
+        return
+    for work in (lambda: moves(hosted, store.put_agent), lambda: step(hosted, herdr, now)):
+        try:
+            work()
+        except Exception as exc:
+            print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)

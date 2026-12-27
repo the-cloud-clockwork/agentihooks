@@ -616,9 +616,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=60.0, help="Seconds per Claude account probe")
     args = parser.parse_args(argv)
     from hooks.context.account_sessions import sessions_by_account
+    from scripts.routing import reservation
 
     now = time.time()
     rows = _claude(args.refresh, args.timeout) + _codex(now, force=args.refresh)
+    gates = {harness: reservation.slot_gate(harness, os.environ) for harness in HARNESSES}
+    rows = with_slot_gate(rows, gates, now)
     if args.json:
         print(json.dumps([{**asdict(row), "harness": row.agent} for row in rows], indent=2))
     elif rows:

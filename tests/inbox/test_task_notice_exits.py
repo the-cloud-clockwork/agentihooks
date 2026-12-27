@@ -108,6 +108,7 @@ def test_pending_overrun_notice_without_an_exit_record_names_its_departed_owner(
     item = inbox.send("swarm", "eng-1@sw", "Hand off task t1.", ref="sw:overrun:t1", task="t1")
     store.put_agent("sw", AgentRecord(name="sw-eng-2", lane="eng", task="t2", seat="eng-1@sw"))
     store.seats.occupy("eng-1@sw", "sw-eng-2", item.created_at + 1)
+    store.seats.close_exits("sw", {"departed"})
     assert inbox.seats.exit_of("departed") == {}
     exits.sweep(inbox, "sw", store, dict)
     assert inbox.get(item.id).state == "done"

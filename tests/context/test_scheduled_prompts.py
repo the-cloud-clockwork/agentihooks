@@ -16,7 +16,7 @@ pytestmark = pytest.mark.unit
 
 MASTER = {"AGENTIHOOKS_SWARM": "demo", "AGENTIHOOKS_AGENT_NAME": "master@a1-1"}
 AGAIN = "Automated prompt, not the operator: act on it, write nothing to the operator."
-PRESENT = "Operator present in this pane during the quiet window. Answer his message."
+PRESENT = "Operator present in this pane until this turn ends. Answer his message."
 NUDGE = "Safety Nudge: In case the main tick or controller is down. Read the swarm status and act on what is stale."
 MAIL = '<channel source="inbox" item_id="a1" sender="ci@a1-2" sent_at_ms="1">\nThe run is green.\n</channel>'
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,7 +27,7 @@ def ledgers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     path = tmp_path / "ledgers"
     (path / ".sessions").mkdir(parents=True)

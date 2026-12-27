@@ -1,0 +1,3 @@
+from scripts.feature_checks import profile_homes_side_by_side
+
+check = profile_homes_side_by_side.both_end_well

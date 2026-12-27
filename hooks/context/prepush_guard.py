@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from hooks.common import log
+from hooks.context.git_folders import after_cds, git_call, located_readings, names_folder, place
 from hooks.hook_manager import BlockAction
 
 _PASS_ARGS = frozenset({"--delete", "-d", "--dry-run", "-n"})
@@ -14,13 +15,8 @@ _VALUE_OPTIONS = frozenset({"-o", "--push-option", "--exec", "--receive-pack", "
 def _push(tokens: list[str]) -> tuple[list[str], list[str]] | None:
     if not tokens or Path(tokens[0]).name != "git":
         return None
-    dirs, rest = [], tokens[1:]
-    while rest and rest[0].startswith("-"):
-        if rest[0] in ("-C", "-c"):
-            dirs += rest[1:2] if rest[0] == "-C" else []
-            rest = rest[1:]
-        rest = rest[1:]
-    return (dirs, rest[1:]) if rest[:1] == ["push"] else None
+    options, call = git_call(tokens[1:])
+    return (options, call[1:]) if call[:1] == ["push"] else None
 
 
 def _unspaced(spec: str) -> bool:
@@ -115,30 +111,30 @@ def _push_directory(cwd: Path, selected: bool) -> Path:
     return _require_directory(target, stage) or cwd
 
 
-def _folder(cwd: Path, folders: list[str]) -> Path:
-    previous = cwd
-    for folder in folders:
-        target = previous if folder == "-" else cwd / _path(folder)
-        if os.path.isdir(target):
-            cwd, previous = target, cwd
-    return cwd
+def _checkout(folder: Path, git_dir: Path | None) -> Path | None:
+    if git_dir is None:
+        return _toplevel(folder)
+    if not os.path.exists(git_dir):
+        return None
+    link = git_dir / "gitdir"
+    if link.is_file():
+        return Path(git_dir, link.read_text().strip()).parent
+    return git_dir.parent if git_dir.name == ".git" else git_dir
 
 
 def _pushes(payload: dict) -> Iterator[tuple[Path, list[str]]]:
-    from hooks.context.shell_commands import located
-
     tool_input = payload["tool_input"]
     command = tool_input.get("command") or tool_input.get("cmd")
     if not command:
         return
     cwd = Path(payload.get("cwd") or os.getcwd(), _path(tool_input.get("workdir") or ""))
     selected = bool(tool_input.get("workdir"))
-    for tokens, folders in located(command):
+    for tokens, folders in located_readings(command):
         push = _push(tokens)
         if push is None or _exempt(push[1]):
             continue
-        base = _push_directory(_folder(cwd, folders), selected or bool(folders) or bool(push[0]))
-        root = _require_directory(_toplevel(base.joinpath(*map(_path, push[0]))), "repository lookup")
+        base = _push_directory(after_cds(cwd, folders), selected or bool(folders) or names_folder(push[0]))
+        root = _require_directory(_checkout(*place(base, push[0], "push")), "repository lookup")
         if root:
             yield root, push[1]
 

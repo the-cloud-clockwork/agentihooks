@@ -95,10 +95,12 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
 
     assert asked == ["nats://127.0.0.1:1"] * 2 and waits == [0.01] * 3 and len(looks) == 3 and closed == [True]
     started = told[0]
-    assert (started["step"], started["look_only"], started["streams"]) == ("started", False, ["KV_kept"])
+    assert (started["step"], started["look_only"], started["keeps"]) == ("started", False, service.KEEPS)
+    assert "streams" not in started and "more than one copy" in service.KEEPS
     assert (started["machine"], started["rescue"]) == ("worker-9", str(tmp_path / "rescue"))
     assert cast(int, started["rescue_bytes"]) >= cast(int, started["rescue_free"]) > 0
-    assert journal(tmp_path) == [("", "started"), ("", "look failed")]
+    refused = ("", "no server takes the keeper's connection")
+    assert journal(tmp_path) == [("", "started"), refused, ("", "look failed")]
 
 
 GATE_WAS = mend.Record("$KV.swarm-records._gate", {}, b"records since the start")
@@ -155,7 +157,7 @@ def test_the_time_without_a_leader_counts_only_while_every_copy_is_in_sight_and_
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert repaired == [63.0]
-    assert journal(tmp_path) == [("KV_kept", "waits"), ("KV_swarm-records", "opened")]
+    assert journal(tmp_path) == [("", "silent"), ("KV_kept", "waits"), ("KV_swarm-records", "opened")]
 
 
 def test_a_repair_that_fails_before_any_copy_is_taken_out_is_tried_again_and_told_once(
@@ -416,7 +418,7 @@ def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks
     assert journal(tmp_path) == [("KV_kept", "would repair"), ("KV_kept", "would repair")]
     first = json.loads((tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()[0])
     assert [one["server"] for one in first["copies"]] == ["nats-0", "nats-1", "nats-2"]
-    assert told[0] == {"step": "first look", "leaders": {"KV_kept": ""}, "silent": []}
+    assert told[0] == {"step": "first look", "leaders": {"KV_kept": ""}, "silent": [], "history": []}
     assert [line["step"] for line in told] == ["first look", "would repair", "would repair"]
 
 

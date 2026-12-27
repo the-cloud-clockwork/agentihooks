@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from hooks._async import leave
 from hooks.common import log
 from hooks.connectors import lifecycle as connectors
-from hooks.context import file_read_cache, master_checkpoints, refusal_trace, tool_end
+from hooks.context import file_read_cache, master_checkpoints, operator_mode, refusal_trace, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -310,7 +310,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     if payload.get("source") == "compact":
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
-    from hooks.context import keep_going, master_question, operator_mode, rules_refresh
+    from hooks.context import keep_going, master_question, rules_refresh
     from hooks.lifecycle.guard import session_event
 
     session_event()
@@ -1060,8 +1060,7 @@ def _inject_after_tool(payload: dict[str, Any]) -> None:
     _inject_refocus(session_id, "tool", payload.get("agent_id", ""))
     for context in _wait_nudge_blocks(payload):
         inject_context(context, also_log=False, skip_compression=True, kind="refocus")
-    quota = posttool_context(session_id, payload.get("tool_name"), cwd)
-    if quota:
+    if quota := posttool_context(session_id, payload.get("tool_name"), cwd, payload.get("agent_id", "")):
         inject_context(quota, also_log=False, skip_compression=True, kind="alert")
     connectors.after_tool(payload, session_id)
 
@@ -1210,9 +1209,9 @@ def _swarm_tool_end(payload: dict) -> None:
 
 
 def _denied_tool_end(payload: dict[str, Any]) -> None:
-    """A denied call never runs: end it for the stall clock, then give back the CI reruns the reruns gate counted."""
+    """A denied call never runs: end it for the stall clock, then give back what the counting gates spent on it."""
     _swarm_tool_end(payload)
-    from scripts.gates.reruns import released
+    from scripts.gates.denied import released
 
     released(payload)
 
@@ -1261,13 +1260,12 @@ def _operator_mode(payload: dict, typed: bool) -> None:
         return
     try:
         from hooks.common import inject_context
-        from hooks.context.operator_mode import automated_told, notice
         from hooks.targets import emitter
 
-        text = notice(payload, typed)
+        text = operator_mode.notice(payload, typed)
         if text:
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
-            emitter.when_last_sent(partial(automated_told, payload.get("session_id", ""), text))
+            emitter.when_last_sent(partial(operator_mode.automated_told, payload.get("session_id", ""), text))
     except Exception as e:
         log("operator mode failed", {"error": str(e)})
 
@@ -1286,7 +1284,7 @@ def _master_coding(payload: dict, typed: bool) -> None:
 
 def _operator_question(payload: dict) -> str:
     try:
-        from hooks.context import master_question, operator_mode
+        from hooks.context import master_question
 
         return (
             master_question.move(payload)
@@ -1547,8 +1545,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         if _conditions.rewrite is not None:
             payload["tool_input"] = tool_input = _conditions.rewrite
 
-    _quota_policy_ctx = None
-    _quota_policy_block = None
+    _quota_policy_ctx = _quota_policy_block = None
     try:
         from hooks.config import QUOTA_POLICY_ENABLED
 
@@ -1556,7 +1553,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             from hooks.context.quota_policy import pretool as _quota_policy_pretool
 
             _quota_policy_block, _quota_policy_ctx = _quota_policy_pretool(
-                payload.get("session_id", ""), tool_name, payload.get("cwd", "")
+                payload.get("session_id", ""), tool_name, payload.get("cwd", ""), *payload.get("agent_id", "").split()
             )
     except Exception as e:
         log("quota policy pre-tool failed", {"error": str(e)})
@@ -1907,14 +1904,15 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
 
-    from hooks.context import enforcement as _enforcement
+    from hooks.context import enforcement, quota_policy
 
-    _pretool_blocks.extend(_enforcement.pretool_blocks(payload, session_id, tool_name))
+    _pretool_blocks.extend(enforcement.pretool_blocks(payload, session_id, tool_name))
 
     from hooks.targets import emitter as _emitter
 
     _pretool_context = _fit_pretool(_pretool_blocks)
-    _enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
+    enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
+    quota_policy.claim_shown(payload, _quota_policy_ctx, _pretool_context)
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -2475,6 +2473,7 @@ def on_stop(payload: dict) -> None:
     except Exception as e:
         log("voice_output stop hook failed", {"error": str(e)})
     _swarm_ledger(payload)
+    operator_mode.end_turn(payload, _EVENT_STARTED)
 
     try:
         from hooks.lifecycle.refresh import on_stop as refresh_on_stop
@@ -2691,9 +2690,10 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
-        from hooks.context import broadcast, cron_texts, quota_usage
+        from hooks.context import broadcast, cron_texts, quota_policy, quota_usage
 
         quota_usage.forget_bands(session_id)
+        quota_policy.forget_told(session_id)
         broadcast.forget_told(payload.get("agent_id") or session_id)
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:
@@ -2723,7 +2723,7 @@ def on_permission_request(payload: dict[str, Any]) -> None:
     """Handle PermissionRequest event."""
     tool_name = payload.get("tool_name", "unknown")
     log(f"Permission requested: {tool_name}", {"tool": tool_name})
-    from hooks.context import master_coding, operator_mode, planner_plan
+    from hooks.context import master_coding, planner_plan
 
     if planner_plan.accepts(tool_name):
         print(json.dumps(planner_plan.grant(payload.get("tool_input") or {})))

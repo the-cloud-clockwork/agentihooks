@@ -5,6 +5,7 @@ the records ask of a NATS server is answered here.
 """
 
 import json
+import re
 import time
 from collections.abc import Callable, Coroutine, Iterator, Mapping
 from itertools import batched
@@ -117,9 +118,10 @@ class MemoryRecords(Answering):
         return last
 
     def _matching(self, wanted: str) -> dict[str, Last]:
-        """The last message of every subject below wanted, which ends in the > that stands for the rest."""
-        names = [name for name in self._stored if name.startswith(wanted.removesuffix(">"))]
-        return {name: last for name in names if (last := self._last(name)) is not None}
+        """The last message of every subject below wanted, which ends in the > that stands for the rest and may hold a *
+        for any one part before it."""
+        below = re.compile(re.escape(wanted.removesuffix(">")).replace(r"\*", "[^.]+")).match
+        return {name: last for name in [*self._stored] if below(name) and (last := self._last(name)) is not None}
 
     async def _last_all(self, keys: list[str], named: int = NAMED) -> tuple[list[Any], bool]:
         return [self._last(self._prefix + key) for key in keys], True

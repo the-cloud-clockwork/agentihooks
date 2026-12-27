@@ -519,13 +519,17 @@ def test_the_manifest_job_builds_and_uploads_it_beside_sonar_and_nothing_caches_
 def test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part() -> None:
     build = _step("unit", "Build this shard's part of the test dependency manifest")
     upload = _step("unit", "Upload this shard's part of the test dependency manifest")
-    assert build["if"] == upload["if"] == "matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'"
+    gate = "matrix.python-version == '3.12' && github.event_name == 'workflow_dispatch'"
+    ran = "(failure() && steps.tests.outputs.status == '1')"
+    assert build["if"] == upload["if"] == f"{gate} && (success() || {ran})"
+    assert _step("unit", "Run tests")["id"] == "tests"
     assert "continue-on-error" not in build and "continue-on-error" not in upload
     assert upload["with"]["name"] == "dep-part-${{ matrix.python-version }}-${{ matrix.shard }}"
     assert upload["with"]["path"] == "${{ runner.temp }}/dep-part/part.json"
     assert upload["with"]["if-no-files-found"] == "error"
     merge = _step("dep-manifest", "Build the test dependency manifest")
-    assert merge["env"]["LEAST"] == f"${{{{ needs.unit.result == 'success' && '{len(UNIT_JOBS)}' || '1' }}}}"
+    assert merge["env"]["LEAST"] == len(UNIT_JOBS)
+    assert merge["env"]["UNIT"] == "${{ needs.unit.result }}"
     assert merge["env"]["GRADED"] == build["env"]["GRADED"]
     assert '--least "$LEAST"' in merge["run"]
 
@@ -541,7 +545,13 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
         result = subprocess.run(
             ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
             cwd=folder,
-            env={**os.environ, "PYTHONPATH": str(ROOT), "RUNNER_TEMP": str(folder / "runner"), **env},
+            env={
+                **os.environ,
+                "PYTHONPATH": str(ROOT),
+                "RUNNER_TEMP": str(folder / "runner"),
+                "GITHUB_OUTPUT": str(folder / "output"),
+                **env,
+            },
             capture_output=True,
             text=True,
         )
@@ -580,7 +590,7 @@ def test_the_manifest_job_preserves_records_and_releases_coverage(tmp_path: Path
         part.parent.mkdir(parents=True)
         part.write_bytes((shard / "runner" / "dep-part" / "part.json").read_bytes())
     merge = _step("dep-manifest", "Build the test dependency manifest")
-    run(merge, merged, LEAST="3", GRADED="fixture", ENVIRONMENT="py3.12-fixture")
+    run(merge, merged, LEAST="3", UNIT="success", GRADED="fixture", ENVIRONMENT="py3.12-fixture")
     expected = {
         "version": 2,
         "commit": "fixture",
@@ -703,6 +713,46 @@ def test_the_merge_command_refuses_parts_that_make_no_whole_record(
     if not error:
         assert json.loads(out.read_text()) == dep_manifest.unpack(json.loads(packed.read_text())) == PART
         assert captured.out == "Dependency manifest: 1 tests, 1 units, 0 escape\n"
+
+
+@pytest.mark.feature("manifest-shard-parts")
+@pytest.mark.parametrize(
+    ("unit", "count", "code", "stored"),
+    [
+        ("success", 20, 0, True),
+        ("failure", 20, 0, True),
+        ("failure", 13, 0, False),
+        ("cancelled", 0, 0, False),
+        ("success", 19, 1, False),
+        ("skipped", 0, 1, False),
+    ],
+    ids=["green", "red-for-a-test", "lost-runners", "no-part", "green-without-a-part", "skipped"],
+)
+def test_a_gate_stores_its_record_only_when_every_shard_gave_its_part(
+    tmp_path: Path, unit: str, count: int, code: int, stored: bool
+) -> None:
+    for number in range(count):
+        part = tmp_path / ".dep-parts" / f"dep-part-3.12-{number + 1}" / "part.json"
+        part.parent.mkdir(parents=True)
+        part.write_text(json.dumps(dep_manifest.pack(PART)))
+    step, output = _step("dep-manifest", "Build the test dependency manifest"), tmp_path / "output"
+    output.touch()
+    given = {"UNIT": unit, "LEAST": str(step["env"]["LEAST"]), "GRADED": "c", "ENVIRONMENT": "e"}
+    paths = {"PYTHONPATH": str(ROOT), "RUNNER_TEMP": str(tmp_path / "runner"), "GITHUB_OUTPUT": str(output)}
+    result = subprocess.run(
+        ["bash", "-e", "-o", "pipefail", "-c", step["run"]],
+        cwd=tmp_path,
+        env={**os.environ, **paths, **given},
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == code, result.stdout + result.stderr
+    assert output.read_text() == ("stored=true\n" if stored else "")
+    assert (tmp_path / "runner" / "dep-manifest" / "packed.json").is_file() == stored
+    said = f"::warning::{count} of 20 unit shards gave their part of the test dependency manifest"
+    assert (said in result.stdout) == (not stored and not code)
+    for name in ("Upload the test dependency manifest", "Upload the packed test dependency manifest"):
+        assert _step("dep-manifest", name)["if"] == f"steps.{step['id']}.outputs.stored == 'true'"
 
 
 @pytest.mark.feature("manifest-shard-parts")
@@ -1517,7 +1567,7 @@ jobs:
             /.github/
       - uses: ./.github/actions/setup
       - run: bash .github/scripts/retry.sh -- uv pip install --constraint .github/pins.txt
-  unit-selected:
+  unit-rerun:
     steps:
       - run: bash scripts/ci/start.sh
       - run: cat .github/data/*.json
@@ -1692,7 +1742,6 @@ def test_the_live_jobs_that_only_decide_whether_tests_start_do_not_count() -> No
         "unit",
         "unit-rerun",
         "unit-lost",
-        "unit-selected",
         "split",
         "collect",
         "select",
@@ -2363,26 +2412,19 @@ def test_the_share_command_passes_its_defaults_and_typed_options(
     assert capsys.readouterr().out == 2 * (json.dumps({"rows": []}, indent=2) + "\n")
 
 
-def test_the_deselect_command_reads_every_plan_and_the_collection(
+def test_the_deselect_command_reads_the_plan_and_the_collection(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     collected = ["tests/a.py::one", "tests/a.py::two", "tests/b.py::one"]
     (tmp_path / "collected.json").write_text(json.dumps(collected))
     (tmp_path / "dev.json").write_text(json.dumps({"tests": ["tests/a.py::one", "tests/a.py::two"]}))
-    (tmp_path / "branch.json").write_text(json.dumps({"runs": [], "tests": ["tests/b.py::one"]}))
     out = tmp_path / "out.json"
-    plans = ["--plan", str(tmp_path / "dev.json"), "--plan", str(tmp_path / "branch.json")]
+    plan = ["--plan", str(tmp_path / "dev.json")]
     assert (
-        dep_manifest.main(["deselect", *plans, "--collected", str(tmp_path / "collected.json"), "--out", str(out)]) == 0
+        dep_manifest.main(["deselect", *plan, "--collected", str(tmp_path / "collected.json"), "--out", str(out)]) == 0
     )
-    assert json.loads(out.read_text()) == {
-        "tests": collected,
-        "files": ["tests/a.py", "tests/b.py"],
-        "branch": ["tests/b.py::one"],
-    }
-    assert capsys.readouterr().out == (
-        "Reusing 3 collected tests; 2 test files are not collected\n1 of them passed on earlier runs of this pull request\n"
-    )
+    assert json.loads(out.read_text()) == {"tests": collected[:2], "files": ["tests/a.py"]}
+    assert capsys.readouterr().out == "Reusing 2 collected tests; 1 test files are not collected\n"
 
 
 def test_a_function_inside_a_block_and_the_line_after_it_map_as_written() -> None:
@@ -2482,12 +2524,12 @@ def test_workflow_execution_reads_env_every_producer_and_a_malformed_split_as_ch
     def changed(before: dict[str, Any], after: dict[str, Any]) -> bool:
         return dep_manifest.workflow_execution_changed(yaml.safe_dump(before), yaml.safe_dump(after))
 
-    jobs = {"unit": {"needs": ["a"]}, "unit-selected": {"needs": ["split"]}, "split": {}, "a": {"x": 1}}
+    jobs = {"unit": {"needs": ["a"]}, "unit-rerun": {"needs": ["split"]}, "split": {}, "a": {"x": 1}}
     base = {"env": {"A": "1"}, "jobs": jobs}
     assert changed(base, base) is False
     assert changed(base, {**base, "env": {"A": "2"}}) is True
     assert changed(base, {**base, "jobs": {**jobs, "a": {"x": 2}}}) is True
-    assert changed(base, {**base, "jobs": {**jobs, "unit-selected": {"needs": ["split"], "y": 1}}}) is True
+    assert changed(base, {**base, "jobs": {**jobs, "unit-rerun": {"needs": ["split"], "y": 1}}}) is True
     malformed = {"jobs": {"unit": {}, "split": "x"}}
     assert changed(malformed, malformed) is True
 

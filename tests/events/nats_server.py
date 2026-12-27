@@ -161,7 +161,9 @@ def storage(store: Path) -> Iterator[Path]:
 
 
 @contextmanager
-def running(store: Path, on_disk: bool = False, max_pending: int = 64 << 20) -> Iterator[str]:
+def running(
+    store: Path, on_disk: bool = False, max_pending: int = 64 << 20, authorization: dict[str, Any] | None = None
+) -> Iterator[str]:
     """Run a server on `store` and yield its url. A test that stores more than MEMORY_ROOM asks for `on_disk`.
 
     The server closes a connection for which more than `max_pending` bytes wait, 64 MiB unless a test asks otherwise."""
@@ -169,7 +171,8 @@ def running(store: Path, on_disk: bool = False, max_pending: int = 64 << 20) -> 
     ports = store.parent / f"{store.name}-ports"
     ports.mkdir(parents=True, exist_ok=True)
     config, log = ports / "server.conf", ports / "server.log"
-    config.write_text(json.dumps({"jetstream": {"max_file_store": STORE_LIMIT}, "max_pending": max_pending}))
+    settings = {"jetstream": {"max_file_store": STORE_LIMIT}, "max_pending": max_pending}
+    config.write_text(json.dumps(settings | ({"authorization": authorization} if authorization else {})))
     with nullcontext(store) if on_disk else storage(store) as held, log.open("w") as out:
         command = [executable, "-c", str(config), "-js", "-a", "127.0.0.1", "-p", "-1", "-sd", str(held)]
         process = subprocess.Popen([*command, "--ports_file_dir", str(ports)], stdout=out, stderr=out)

@@ -4,10 +4,13 @@ from collections.abc import Callable
 
 import pytest
 
+from hooks.context import _strip, credential_guard
 from hooks.context._strip import strip_non_command_content
 from hooks.context.branch_guard import check_branch_guard
 from hooks.context.prod_lockdown import check_prod_lockdown
 from hooks.hook_manager import BlockAction
+from scripts.feature_checks import escaped_backtick_push
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.usefixtures("outside_a_guarded_repository")
 
@@ -209,3 +212,57 @@ def test_branch_guard_refuses_a_push_to_main_in_an_unquoted_body_substitution(co
 @pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
 def test_branch_guard_lets_a_push_substitution_in_a_quoted_body_pass() -> None:
     check_branch_guard(_payload("cat <<'EOF' > notes.md\n$(git push origin main)\nEOF"))
+
+
+NESTED_BACKTICK_PUSHES = [
+    ("`echo \\`git push origin main\\``", "echo `git push origin main`"),
+    ("`echo \\`echo \\\\\\`git push origin main\\\\\\`\\``", "echo `echo \\`git push origin main\\``"),
+    ("`echo \\$(git push origin main)`", "echo $(git push origin main)"),
+]
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(("body", "line"), NESTED_BACKTICK_PUSHES, ids=["one-level", "two-levels", "dollar"])
+def test_stripping_keeps_a_push_nested_behind_an_escaped_backtick(body: str, line: str) -> None:
+    command = f"cat <<EOF > notes.md\nsee {body} here\nEOF\ngit status"
+    assert strip_non_command_content(command) == f"cat  > notes.md\n{line}\ngit status"
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "body", [body for body, _ in NESTED_BACKTICK_PUSHES], ids=["one-level", "two-levels", "dollar"]
+)
+def test_branch_guard_refuses_a_push_to_main_nested_behind_an_escaped_backtick(body: str) -> None:
+    with pytest.raises(BlockAction, match="directly to main"):
+        check_branch_guard(_payload(f"cat <<EOF > notes.md\n{body}\nEOF"))
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<EOF > notes.md\n`echo \\`git status\\``\nEOF",
+        "cat <<'EOF' > notes.md\n`echo \\`git push origin main\\``\nEOF",
+    ],
+    ids=["unguarded", "quoted-body"],
+)
+def test_branch_guard_lets_an_escaped_backtick_that_runs_no_push_pass(command: str) -> None:
+    check_branch_guard(_payload(command))
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_registered_escaped_backtick_check_passes_on_the_guard() -> None:
+    assert fresh_proof.CHECKS["escaped-backtick-push"] is escaped_backtick_push.read_as_the_shell_does
+    assert escaped_backtick_push.read_as_the_shell_does() is True
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_escaped_backtick_check_fails_once_the_escape_is_ignored(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(credential_guard, "is_escaped", lambda text, index: False)
+    assert escaped_backtick_push.read_as_the_shell_does() is False
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+def test_the_escaped_backtick_check_fails_once_body_text_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_strip, "strip_non_command_content", lambda command: command)
+    assert escaped_backtick_push.read_as_the_shell_does() is False

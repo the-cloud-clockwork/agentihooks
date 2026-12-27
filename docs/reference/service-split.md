@@ -136,6 +136,7 @@ on the same host; the ledger server answers only the read, stream and `OPTIONS` 
 | `POST /api/media/*`, `/api/artifacts/*`, `POST uploads/*` | `post_media`, `post_artifact` | File write | App server rules (`ledger_artifacts.refusal`, authorship), stored through the API |
 | `GET ledgers`, `archive`, `bin`, `ledgers/{slug}` and collection reads, `hierarchy/*`, `tasks`, `metadata`, `export` | `global_resource`, `resources.read`, `task_list.read`, `routes.export` | Read | API. The Redis swarm summary that `home_summaries` merges in is added by the app server or fetched by the page from `swarm` |
 | `POST operations`, `PUT saves`, legacy `PUT /api/<slug>` | `mutations.apply`, `put_ledger` | Write | App server, which commits through the API. Legacy `PUT /api/<slug>` is removed (the page uses only `/api/v1`) |
+| `GET ledgers/{slug}/heap` | `heap_snapshot.read` | Read of the serving process: its largest allocation places while `LEDGER_HEAP_TRACE` is set | App server |
 | `GET ledgers/{slug}/events` (SSE) | `routes.events` → `events.stream.serve` | Stream | App server |
 | `GET swarm`, `swarm/*`, `swarm/models`, `swarm/context/*`, `tasks/{id}/workspace`, legacy `GET /api/swarm/<slug>` | `resources.swarm_read`, `context_view.expand`, `workspace_tails` | Read, Redis | App server |
 | `PUT swarm/controls`, `POST swarm/actions`, legacy `PUT /api/swarm/<slug>` | `put_swarm`, `admin.control` | Swarm command | App server |

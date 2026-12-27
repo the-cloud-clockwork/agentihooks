@@ -1,0 +1,23 @@
+rules:
+  - id: feature-checkout-stuck-reaches-master
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The reinstall sweep and its smoke test tell the front door master seat of the swarm that works on the
+      checkout, never the operator: the inbox refuses their sender for that address, so the notice reached nobody.
+      Read the seat with hooks.lifecycle.reinstall.master_seat, or send nothing and leave it for the next sweep.
+    pattern-either:
+      - pattern: $ADDRESS or "operator"
+      - pattern: $ADDRESS or OPERATOR
+      - pattern: '$ADDRESS if $GIVEN else "operator"'
+      - pattern: $ADDRESS if $GIVEN else OPERATOR
+      - pattern: $FROM.get($NAME, "operator")
+      - pattern: $FROM.get($NAME, OPERATOR)
+      - pattern: send_notice("operator", ...)
+      - pattern: send_notice(OPERATOR, ...)
+    paths:
+      include:
+        - /hooks/lifecycle/reinstall.py
+        - /scripts/reinstall_cli.py
+        - /scripts/claude_slot_smoke.py
+        - "*.test.py"

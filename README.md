@@ -92,6 +92,7 @@ Other install paths:
 - [Single machine quick start](docs/getting-started/single-machine-quick-start.md): the stack and this machine as its hive.
 - [Kubernetes quick start](docs/getting-started/kubernetes-quick-start.md): the hub from the OCI Helm chart on ghcr, with NATS and JetStream.
 - [Add a hive](docs/getting-started/add-hive-quick-start.md): join another machine or a Kubernetes worker hive with one invite.
+- [CI platform](docs/getting-started/ci-platform.md): GitHub Actions runners on your own Kubernetes machines, for a CI that keeps up with a swarm.
 
 ## What ships
 

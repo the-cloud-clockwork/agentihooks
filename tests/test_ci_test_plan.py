@@ -733,7 +733,20 @@ def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whol
     monkeypatch.setattr(ci_test_plan, "_in_history", taking(2, True))
     monkeypatch.setattr(ci_test_plan, "_artifacts", taking(3, ci_test_plan._artifacts))
     monkeypatch.setattr(ci_test_plan.dep_manifest, "global_change", taking(4, None))
-    monkeypatch.setattr(ci_test_plan, "_record", taking(5, _zip(_manifest(1))))
+    monkeypatch.setattr(ci_test_plan, "read_jobs", taking(10, ci_test_plan.read_jobs))
+    listed, ended, download = threading.Event(), ci_test_plan.Steps.ended, taking(5, _zip(_manifest(1)))
+
+    def told(self: ci_test_plan.Steps, name: str) -> None:
+        ended(self, name)
+        if name == "read the jobs of a run":
+            listed.set()
+
+    def downloaded(*args: Any) -> bytes:
+        assert listed.wait(10)
+        return download(*args)
+
+    monkeypatch.setattr(ci_test_plan.Steps, "ended", told)
+    monkeypatch.setattr(ci_test_plan, "_record", downloaded)
     monkeypatch.setattr(ci_test_plan, "_manifest", taking(6, _manifest(1)))
     monkeypatch.setattr(ci_test_plan.dep_manifest, "changes", taking(7, []))
     monkeypatch.setattr(ci_test_plan.dep_manifest, "invalidated", taking(8, (set(), None)))
@@ -751,7 +764,8 @@ def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whol
         "The test planner spent 2.0 s to look for their commits in the history",
         "The test planner spent 3.0 s to list the artifacts of a run",
         "The test planner spent 4.0 s to look for a change that reruns every test",
-        "The test planner spent 5.0 s to read the jobs of a run and download its record",
+        "The test planner spent 10.0 s to read the jobs of a run",
+        "The test planner spent 5.0 s to wait for the download of its record",
         "The test planner spent 6.0 s to unpack the record",
         "The test planner spent 0.0 s to end the search",
         "The test planner spent 7.0 s to read the changed files",
@@ -759,7 +773,7 @@ def test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whol
         "The test planner spent 48.2 s to read the sources and follow the changed names",
         "The test planner spent 9.0 s to compare the folder listings",
         "The test planner spent 0.0 s to write the plan",
-        "The test planner took 93.2 s and saw 4 processors with a limit of 1.5",
+        "The test planner took 103.2 s and saw 4 processors with a limit of 1.5",
         "The test planner made 6 GitHub API calls",
     ]
     assert captured.out == f"Dev run 1 on {1:040d}: 0 of 1 tests invalidated, 1 reused\n"

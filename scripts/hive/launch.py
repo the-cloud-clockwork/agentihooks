@@ -32,7 +32,7 @@ from scripts.inbox.record_step import as_one
 from scripts.quota_state import CLOSED
 from scripts.routing.reservation import LaunchSlots, master_week_floor
 from scripts.routing.slots import account_key
-from scripts.swarm import affinity, capacity, launch_endings, lease, profile_choice, readiness, slave_login
+from scripts.swarm import affinity, agent_lists, capacity, launch_endings, lease, profile_choice, readiness, slave_login
 from scripts.swarm.store import PREFIX, ROUND_ROBIN, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_ledger import ledger_workspace
@@ -90,8 +90,9 @@ def loaded_hives(
 
     A hive counts a running agent in its slot's processes even when it lists no execution for it, and never fewer
     agents than the live worker records any swarm places on it. ``reservations`` reads a hive's pending admission
-    count."""
-    agents = [agent for slug in store.slugs() for agent in store.agents(slug)]
+    count. A swarm with no readable list counts by the processes the hive reports beside the listed agents."""
+    listed = agent_lists.everywhere(store.slugs(), store.agents)
+    agents = listed.agents
     seated = {agent.execution_id for agent in agents if agent.lane in (placement.MASTER, SLAVE)}
     hives, now = registry.hives(store.redis), lease.now_ms(store)
     for hive in hives:
@@ -124,6 +125,7 @@ def loaded_hives(
         hive["agents"] = sum(reported.values()) + sum(
             max(0, count - unclaimed[slot]) for slot, count in pending.items()
         )
+        recorded += agent_lists.unlisted(store.redis, hive["id"], listed, hive["max_agents"] or 0)
         hive["agents"] = max(hive["agents"], recorded)
         from scripts.swarm import local_slots
         from scripts.swarm.commands import hive_id
@@ -195,7 +197,10 @@ def in_few_rounds[T](store: RedisStore, refused: dict[str, str], listed: Callabl
     redis: Any = store.redis  # pyright: ignore[reportUnknownMemberType]
     slugs, ids = at_once(store.slugs, partial(hive_state.index, redis))
     count = pending_reader(refused)
-    reads = [*(partial(count, redis, each) for each in ids), *(partial(store.agents, slug) for slug in slugs)]
+    reads = [
+        *(partial(count, redis, each) for each in ids),
+        *(partial(agent_lists.everywhere, [slug], store.agents) for slug in slugs),
+    ]
     counts: dict[str, int] = dict(zip(ids, at_once(*reads) if reads else []))
     states = [key for each in (hive_state.INDEX, *ids) for key in RedisStateStore(redis, f"hive-{each}").keys]
     reports = [key for each in ids for key in (f"{registry.key(each)}:sessions", headroom.key(each))]
