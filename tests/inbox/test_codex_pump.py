@@ -1693,7 +1693,7 @@ def test_a_scout_completion_before_a_late_steer_reply_keeps_the_bound_thread_idl
     rig.pump.step()
     steer = rig.server.turn_steer
 
-    def complete_before_reply(params: dict) -> dict:
+    def complete_before_reply(params: dict) -> dict | str:
         result = steer(params)
         rig.server.finish(announce=False)
         rig.server.early.extend(
@@ -1728,11 +1728,13 @@ def test_an_account_refusal_ends_only_its_bound_pump(rig: Rig, thread: str, outc
         }
     )
     assert rig.run(3) == outcome
+    record = rig.record()
+    assert record is not None
     if outcome == codex.STOPPED:
         assert rig.pump.state.refused == ""
-        assert rig.record().state == CONNECTED
+        assert record.state == CONNECTED
     else:
-        assert rig.record().last_error_class == "AccountRefused"
+        assert record.last_error_class == "AccountRefused"
 
 
 @pytest.mark.feature("codex-pump-bound-thread")
@@ -1744,7 +1746,9 @@ def test_a_scout_approval_does_not_hold_the_bound_inbox(rig: Rig) -> None:
     item = rig.store.send("alice", ME, "for the planner")
     rig.pump.step()
     assert rig.pump.state.requests == {}
-    assert rig.record().pending_request == ""
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == ""
     assert rig.store.get(item.id).state == "delivered"
     assert turn_methods(rig) == ["turn/steer"]
 
@@ -1760,12 +1764,16 @@ def test_a_scout_resolution_cannot_clear_a_bound_approval_with_the_same_id(rig: 
     rig.server.frames.append({"method": codex.RESOLVED, "params": {"threadId": "scout-thread", "requestId": 90}})
     rig.pump.step()
     assert rig.pump.state.requests == {90: APPROVAL}
-    assert rig.record().pending_request == APPROVAL
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == APPROVAL
     assert rig.store.get(item.id).state != "delivered"
     rig.server.frames.append({"method": codex.RESOLVED, "params": {"threadId": THREAD, "requestId": 90}})
     rig.pump.step()
     assert rig.store.get(item.id).state == "delivered"
-    assert rig.record().pending_request == ""
+    record = rig.record()
+    assert record is not None
+    assert record.pending_request == ""
 
 
 @pytest.mark.feature("codex-pump-bound-thread")

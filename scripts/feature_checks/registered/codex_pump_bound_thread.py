@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 from scripts.codex_session import protocol
@@ -19,7 +20,7 @@ def codex_pump_bound_thread() -> bool:
         transport,
         reconnect=lambda: Mock(spec=protocol.Connection),
     )
-    pump = Pump(Mock(), binding)
+    pump = cast(Any, Pump(Mock(), binding))
     pump.receipts.recover = Mock(return_value=[])
     approval = "item/commandExecution/requestApproval"
     refusal = {"codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 402}}, "message": "probe account refused"}
