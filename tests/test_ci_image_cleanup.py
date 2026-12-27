@@ -180,6 +180,18 @@ def test_an_image_the_cluster_ran_is_kept_with_its_parts(github: GitHub, tmp_pat
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_an_image_stays_while_the_cluster_runs_one_of_its_parts(github: GitHub, tmp_path: Path) -> None:
+    github.add(1)
+    github.add(2)
+    github.add(3, parts=(1, 2))
+    github.add(4, parts=(3,))
+    github.add(5)
+    github.lists = [(running(1), "main")]
+    assert run(tmp_path) == 0
+    assert github.deleted == [5]
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_a_digest_written_in_the_repository_is_kept(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     (tmp_path / "docs").mkdir()
