@@ -138,7 +138,9 @@ runs:
         log="$RUNNER_TEMP/focused-proof.log"
         status=0
         workers=$(python -m scripts.ci_cpu_quota)
-        python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
+        plugin_args=$(python -m scripts.ci_test_plugins)
+        read -r -a plugins <<< "$plugin_args"
+        python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
     - name: Retain nested proof reports
