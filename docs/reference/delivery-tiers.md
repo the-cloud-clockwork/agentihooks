@@ -570,7 +570,7 @@ agentihooks `dev` has no merge queue, so the shard sizing below is unused until 
 
 ### How the plan is built
 
-The `split` job's `Size queue shards from median durations` step runs only on `merge_group` events, once per Python version in the matrix (3.12 today):
+No step of the Tests workflow calls the planner any more. Its two commands run once per Python version (3.12 today):
 
 ```bash
 python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
@@ -578,7 +578,7 @@ python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inp
 ```
 
 1. The first command prices every collected test from the median of the recent dev durations, drops tests the queue reuses, and starts at 12 shards. It adds one shard at a time until the predicted slowest shard is under `TARGET_SECONDS`, or half the step timeout when that is lower, or until it reaches `MAX_SHARDS`. It writes `queue_312=<legs>` to `queue-plan.txt` and prints `Python 3.12: <n> queue shards, predicted slowest <s>s of <target>s`.
-2. `combine` reads the plan back and grades it against the pool. The `unit` matrix takes its `include` list from that output.
+2. `combine` reads the plan back and grades it against the pool. The `queue_312` output of the `split` job, which the `unit` matrix reads on a merge group, is empty.
 
 | Setting | Value | Where it comes from |
 |---|---|---|
@@ -956,7 +956,7 @@ Every test the unit shard planner sees has a stored duration. Two writers fill t
 | Writer | Runs in | Fills |
 |---|---|---|
 | `tests.refresh_durations` | The `Refresh measured durations` step of the gate run's refresh job: `python -m tests.refresh_durations --samples ~/durations-samples --ci-run "$GITHUB_RUN_ID" --ci 5` | Each map it writes (`.test_durations` and `.test_durations-<version>`) gets every collected test it lacks, priced at that map's own median. The maps go out as the `durations-merged` artifact and the `durations-merged-<sha>` cache |
-| `tests.dev_durations` | The split job's `Adopt latest dev durations` step, and the `Size queue shards from median durations` step on merge groups | After choosing which durations to use, every collected test still missing from `.test_durations` gets the median of that file. The completed file goes out as the `split-<version>` artifact, and the unit shards plan from it |
+| `tests.dev_durations` | The split job's `Adopt latest dev durations` step | After choosing which durations to use, every collected test still missing from `.test_durations` gets the median of that file. The completed file goes out as the `split-<version>` artifact, and the unit shards plan from it |
 
 ### How a push picks and completes its durations
 

@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_seed.py::test_the_lookup_is_red_when_the_dev_run_kept_no_live_durations": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

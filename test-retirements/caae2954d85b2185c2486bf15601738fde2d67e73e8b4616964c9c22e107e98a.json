@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_seed.py::test_a_dev_run_without_a_baseline_still_restores_its_durations": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

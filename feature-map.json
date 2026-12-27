@@ -9092,23 +9092,11 @@
       ]
     },
     {
-      "id": "queue-sweep-keeps-merged-group-runs",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-group-cancellations",
-      "behaviour": "A merge group Tests run's select step cancels each older merge group run of the same pull request and each older run whose queue branch is gone, but keeps and logs a run whose head commit is an ancestor of this group's base commit in the full history base checkout, because GitHub deletes a group's branch when the group merges and cancelling that run turned a green merged run's conclusion into cancelled.",
-      "seam": "The Cancel superseded and dead merge queue runs step of the Tests workflow select job",
-      "tests": [
-        "tests/test_ci_queue_supersede.py::test_a_run_whose_group_merged_is_kept_though_its_queue_branch_is_gone",
-        "tests/test_ci_queue_supersede.py::test_older_runs_of_the_same_pull_request_and_older_runs_of_gone_branches_are_cancelled",
-        "tests/test_ci_queue_supersede.py::test_the_sweep_reads_the_full_base_history_checked_out_before_it"
-      ]
-    },
-    {
       "id": "artifact-lookups-past-the-first-page",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-select-artifact-page",
-      "behaviour": "The Tests select job finds the durations-merged artifact of the latest passed dev push run for a merge group, and the durations-merged and coverage-baseline artifacts of a dispatched base's dev push run, and the coverage ratchet finds its base's coverage-baseline artifact, however many artifacts that run holds, because a dev push run held 106 artifacts, a one page listing of 100 left durations-merged out, and every merge group based on it failed the select job.",
-      "seam": "The Find the latest passed dev push run and Find the dev push run of the dispatched base steps of the Tests workflow select job, and the coverage ratchet's Find the run that published the base baseline step",
+      "behaviour": "The Tests select job finds the durations-merged and coverage-baseline artifacts of a dispatched base's dev push run, and the coverage ratchet finds its base's coverage-baseline artifact, however many artifacts that run holds, because a dev push run held 106 artifacts, a one page listing of 100 left durations-merged out, and every merge group based on it failed the select job.",
+      "seam": "The Find the dev push run of the dispatched base step of the Tests workflow select job, and the coverage ratchet's Find the run that published the base baseline step",
       "rules": [
         "run-artifacts-read-one-page"
       ],
@@ -19309,6 +19297,11 @@
       "id": "coverage-stability-installs-locked-coverage-first",
       "reason": "The Coverage stability workflow is gone: it read only the first parts of a merge queue run, so it named lines that did run, and since work lands on dev by direct push no commit has two gate runs to compare. The coverage checks before main read every part.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3214"
+    },
+    {
+      "id": "queue-sweep-keeps-merged-group-runs",
+      "reason": "No ruleset has a merge queue, so the select step that cancelled older queue runs could never start and is gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3115"
     }
   ]
 }
