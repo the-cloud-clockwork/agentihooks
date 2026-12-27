@@ -1,18 +1,14 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from threading import Event, Thread, current_thread
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import patch
 
 from scripts.swarm import naming, timing
 from scripts.tick import engine, pool
 from scripts.tick.deadline import Deadline
-from scripts.tick.step import Context, Domain, Lane, Result, Write
-
-
-class View:
-    def read(self, domain: Domain, key: str) -> object | None:
-        return None
+from scripts.tick.step import Context, Domain, Lane, Result, View, Write
 
 
 @dataclass
@@ -55,8 +51,8 @@ def _played(mode: str) -> bool:
     def record(store: Any, slug: str, row: dict[str, Any], nested: object = ()) -> None:
         if row["step"] != "work":
             return
+        recording.set()
         if mode == "blocked":
-            recording.set()
             release.wait(10.0)
         if mode in {"failure", "error"}:
             raise OSError("record failed")
@@ -72,24 +68,24 @@ def _played(mode: str) -> bool:
     with patch.object(timing, "append_step", side_effect=record), timing.tick(slug, object()):
         try:
             with pool.running(critical_s=0.3, slow_s=5.0, reserves={}):
-                first = engine.run_graph(steps, Context(View(), Deadline.after(10.0)), {domain: apply}, later.append)
+                ctx = Context(cast(View, SimpleNamespace(read=lambda domain, key: None)), Deadline.after(10.0))
+                first = engine.run_graph(steps, ctx, {domain: apply}, later.append)
                 if mode == "cut":
                     release.set()
             records = {row.name: row for row in (*first, *(row for batch in later for row in batch))}
-            if mode == "cut":
-                return records["work"].cut and not applied and records["follow"].skipped
-            if mode == "error":
-                return records["work"].error == "builtins.ValueError" and records["work"].result is None
-            return (
-                records["work"].outcome == engine.OK
-                and applied == [write]
-                and records["follow"].outcome == engine.OK
-                and (mode != "blocked" or recording.wait(5.0))
-            )
+            return recording.wait(5.0) and _passed(mode, records, applied, write)
         finally:
             release.set()
             for worker in workers:
                 worker.join(10.0)
+
+
+def _passed(mode: str, records: dict[str, engine.StepRecord], applied: list[Write], write: Write) -> bool:
+    if mode == "cut":
+        return records["work"].cut and not applied and records["follow"].skipped
+    if mode == "error":
+        return records["work"].error == "builtins.ValueError" and records["work"].result is None
+    return records["work"].outcome == engine.OK and applied == [write] and records["follow"].outcome == engine.OK
 
 
 def completed() -> bool:
