@@ -11,6 +11,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from pathlib import Path
+from typing import Any
 
 import nats as nats_py
 import pytest
@@ -270,7 +271,9 @@ def _relay(listen: str, late: str) -> Iterator[str]:
 
 
 @contextmanager
-def cluster(root: Path, size: int = 3, late: str = "", *, authorization: dict | None = None) -> Iterator[Servers]:
+def cluster(
+    root: Path, size: int = 3, late: str = "", *, authorization: dict[str, Any] | None = None
+) -> Iterator[Servers]:
     """Run `size` routed JetStream servers and yield their client urls once a stream can hold a replica on each.
 
     A clustered JetStream server refuses to start without configured routes, so each server listens for routes on a
@@ -309,7 +312,11 @@ def cluster(root: Path, size: int = 3, late: str = "", *, authorization: dict | 
                 _wait_url(ports / f"{name}_{process.pid}.ports", process, log=root / f"server-{index}.log")
                 for index, process in enumerate(processes)
             ]
-            _replicated(urls[0], size)
+            ready_url = urls[0]
+            if authorization:
+                login = authorization["users"][0]
+                ready_url = ready_url.replace("://", f"://{login['user']}:{login['password']}@")
+            _replicated(ready_url, size)
             yield Servers(urls, processes)
         finally:
             for hold in holds:
