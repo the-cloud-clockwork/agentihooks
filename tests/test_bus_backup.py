@@ -121,7 +121,6 @@ def test_backup_source_uses_available_memory_and_keeps_the_disk_fallback(
     assert settings["max_file_store"] == nats_server.STORE_LIMIT
 
 
-@pytest.mark.feature("ci-nats-test-stores")
 @pytest.mark.skipif(
     "PROOF_REPORT_DIR" not in os.environ, reason="Paired timing evidence runs only in focused CI proofs"
 )
