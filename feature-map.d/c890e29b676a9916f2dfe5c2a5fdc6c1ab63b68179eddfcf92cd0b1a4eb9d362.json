@@ -12,6 +12,9 @@
     "tests/context/test_strip_heredoc_delimiter_line.py::test_branch_guard_lets_a_push_substitution_in_a_quoted_body_pass",
     "tests/context/test_strip_heredoc_delimiter_line.py::test_stripping_keeps_a_push_nested_behind_an_escaped_backtick",
     "tests/context/test_strip_heredoc_delimiter_line.py::test_branch_guard_refuses_a_push_to_main_nested_behind_an_escaped_backtick",
-    "tests/context/test_strip_heredoc_delimiter_line.py::test_branch_guard_lets_an_escaped_backtick_that_runs_no_push_pass"
+    "tests/context/test_strip_heredoc_delimiter_line.py::test_branch_guard_lets_an_escaped_backtick_that_runs_no_push_pass",
+    "tests/context/test_strip_heredoc_delimiter_line.py::test_the_registered_escaped_backtick_check_passes_on_the_guard",
+    "tests/context/test_strip_heredoc_delimiter_line.py::test_the_escaped_backtick_check_fails_once_the_escape_is_ignored",
+    "tests/context/test_strip_heredoc_delimiter_line.py::test_the_escaped_backtick_check_fails_once_body_text_is_refused"
   ]
 }
