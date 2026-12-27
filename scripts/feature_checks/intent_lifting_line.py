@@ -26,7 +26,13 @@ def _named(**found: float) -> list[str]:
 
     real = intent.judged
     scores = {**CLEAR, **found}
-    task = {"id": TASK, "title": "a probe", "description": "a probe", "claimed_by": AGENT, "comments": []}
+    task: dict[str, Any] = {
+        "id": TASK,
+        "title": "a probe",
+        "description": "a probe",
+        "claimed_by": AGENT,
+        "comments": [],
+    }
     doc: dict[str, Any] = {"overview": "a probe", "phases": [], "tasks": [task]}
 
     def decide(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
