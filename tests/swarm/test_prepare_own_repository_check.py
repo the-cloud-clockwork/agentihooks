@@ -13,7 +13,6 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("prepare-worktree-of-the-task")
-
 def test_registered_repository_check_passes_and_removes_its_fixtures(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
