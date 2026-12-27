@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from tests.chaos import power
+from tests.chaos import power, tasks
 
 SCENE, WHOLE = "night-keeper", "night-whole"
 PLAYS, MOST_CUTS, WITHIN_S, AIM_S, MOST_SAID = 5, 3, 120.0, 600.0, 400
@@ -92,6 +92,8 @@ def misses(report: Mapping[str, Any]) -> list[str]:
     ]
     if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
         found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
+    if tasks_found := report.get("tasks"):
+        found += tasks.misses(tasks_found)
     return found
 
 

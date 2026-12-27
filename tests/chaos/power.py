@@ -37,7 +37,7 @@ from scripts.events.nats import KV_HISTORY
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.stream_keeper import files
 from scripts.stream_keeper import watch as pages
-from tests.chaos import disk
+from tests.chaos import disk, tasks
 from tests.chaos.starters import Starters
 from tests.events.nats_server import wait_listening
 
@@ -765,7 +765,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         copies = await asyncio.to_thread(copies_set, cluster)
         if starting is not None:
             starting.cut()
-        cut_at, lost = time.monotonic(), cluster.cut()
+        cut_at, cut_at_ms, lost = time.monotonic(), tasks.now_ms(), cluster.cut()
         for writer in writers:
             writer.cancel()
         stages["cut"] = since(began)
@@ -807,6 +807,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         if starting is not None:
             report["starters"] = await starting.back(within_s)
             stages["starters back"] = since(began)
+            report["tasks"] = tasks.history(starting.tasks_journal, starting.task_ids, cut_at_ms)
         report["leaderless"] = await asyncio.to_thread(leaderless, cluster)
         report["short_of_copies"] = await asyncio.to_thread(short_of_copies, cluster, copies)
         report["back"] = report["back"] and not report["leaderless"]
@@ -922,6 +923,16 @@ def told(report: dict[str, Any]) -> str:
             f"  the starters: at work after {starters['at_work_after_s']} s; ended before the cut "
             f"{starters['exits_before_the_cut']}; ended after it {starters['exits']}; not at work "
             f"{starters['not_at_work']}"
+        )
+    if tasks_found := report.get("tasks"):
+        lines.append(
+            "  tasks: "
+            + "; ".join(
+                f"{task} had {one['successors_after_the_cut']} successor(s) after the cut, "
+                f"one owner at every moment: {one['one_owner_at_every_moment']}, "
+                f"working at the end: {one['working_at_the_end']}"
+                for task, one in tasks_found.items()
+            )
         )
     return "\n".join(lines)
 

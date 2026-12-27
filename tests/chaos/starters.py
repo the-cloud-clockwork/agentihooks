@@ -26,6 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from tests.chaos.journal import now_ms as journal_now_ms
 from tests.inbox import records_process
 
 RESTART_S = (10.0, 20.0, 40.0, 80.0, 160.0, 300.0)
@@ -86,10 +87,38 @@ class Starters:
         self.folder, self.url, self.port = folder, url, port
         self.serving = folder / "hub" / "serving"
         self.invite = folder / "worker" / "hive.env"
+        self.ledger_dir = folder / "ledger"
+        self.tasks_swarm, self.tasks_hive = "chaos-tasks", "chaos-hive"
+        self.tasks_repo = folder / "tasks-repo"
+        self.tasks_journal = folder / "tasks.jsonl"
+        self.task_ids: list[str] = []
+        self._tasks_since_ms = 0
         self.all = [
             self.one("hub", ["hub", "run"], lambda _: self.serving.exists(), self.hub()),
-            self.one("endpoint", ["hive", "serve", "--port", str(port)], lambda _: listens(port), {}),
+            self.one(
+                "endpoint",
+                ["hive", "serve", "--port", str(port)],
+                lambda _: listens(port),
+                {"SWARM_HIVE_ID": self.tasks_hive},
+            ),
             self.one("controller", ["controller", "run"], lambda one: PASSED in one.said(), {"SWARM_HIVE_ID": "play"}),
+            self.one(
+                "tasks",
+                [
+                    "run",
+                    "--url",
+                    url,
+                    "--swarm",
+                    self.tasks_swarm,
+                    "--hive",
+                    self.tasks_hive,
+                    "--journal",
+                    str(self.tasks_journal),
+                ],
+                lambda _: self._tasks_connected(),
+                {"LEDGER_DIR": str(self.ledger_dir)},
+                command=[sys.executable, "-m", "tests.chaos.tasks"],
+            ),
         ]
         self.worker = Starter(
             "worker",
@@ -110,9 +139,17 @@ class Starters:
             "AGENTIHOOKS_BUS_URL": self.url,
             "HOSTNAME": "hub-a",
             "AGENTIHOOKS_HUB_SERVING_FILE": str(self.serving),
+            "LEDGER_DIR": str(self.ledger_dir),
         }
 
-    def one(self, name: str, argv: list[str], works: Callable[[Starter], bool], more: dict[str, str]) -> Starter:
+    def one(
+        self,
+        name: str,
+        argv: list[str],
+        works: Callable[[Starter], bool],
+        more: dict[str, str],
+        command: list[str] | None = None,
+    ) -> Starter:
         home = self.folder / name
         home.mkdir(parents=True, exist_ok=True)
         env = {
@@ -123,11 +160,58 @@ class Starters:
             "AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S": GRACE_S,
             **more,
         }
-        return Starter(name, [*COMMAND, *argv], env, self.folder / f"{name}.log", works)
+        return Starter(name, [*(command or COMMAND), *argv], env, self.folder / f"{name}.log", works)
+
+    def _tasks_connected(self) -> bool:
+        """Whether the tasks starter has connected since it was last started: a journal line newer than that."""
+        if not self.tasks_journal.exists():
+            return False
+        for line in self.tasks_journal.read_text().splitlines():
+            try:
+                said = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if said.get("kind") == "connected" and said.get("t", 0) >= self._tasks_since_ms:
+                return True
+        return False
+
+    def provision_tasks(self) -> list[str]:
+        """Creates the chaos swarm and its local ledger with ready tasks for the tasks starter to take; their ids,
+        kept on ``self.task_ids`` for the play's report."""
+        from tests.chaos import tasks
+
+        env = {**os.environ, "LEDGER_DIR": str(self.ledger_dir)}
+        made = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tests.chaos.tasks",
+                "provision",
+                "--url",
+                self.url,
+                "--swarm",
+                self.tasks_swarm,
+                "--repo",
+                str(self.tasks_repo),
+                "--count",
+                str(tasks.TASK_COUNT),
+            ],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=tasks.PROVISION_S,
+            check=False,
+        )
+        if made.returncode:
+            raise RuntimeError(f"the chaos tasks were not provisioned: {made.stderr[-TAIL:]}")
+        self.task_ids = json.loads(made.stdout)
+        return self.task_ids
 
     async def work(self) -> None:
-        """Start every starter on the open records and return once each is at work: the worker's member is minted
-        once the hive endpoint answers, and its join is the last to start."""
+        """Start every starter on the open records and return once each is at work: the chaos swarm and its ledger
+        are provisioned first, so the tasks starter has ready tasks to take; the worker's member is minted once the
+        hive endpoint answers, and its join is the last to start."""
+        self.provision_tasks()
         self.start(self.all)
         if not await self.working(WORKS_S):
             raise RuntimeError(f"the starters did not all work before the cut: {self.short()}")
@@ -152,6 +236,7 @@ class Starters:
         """Start the starters, all of them again after a cut, and watch them from now on."""
         self.began, self.exits, self.at_work = time.monotonic(), [], {}
         self.serving.unlink(missing_ok=True)
+        self._tasks_since_ms = journal_now_ms()
         for one in starters or self.all:
             one.exits, one.again_at = 0, None
             one.start()

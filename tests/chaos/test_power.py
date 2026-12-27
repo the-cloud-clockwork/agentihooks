@@ -103,9 +103,10 @@ def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_g
     assert gate.misses(report) == [], power.told(report)
     starters = report["starters"]
     assert starters["exits"] == [] and starters["exits_before_the_cut"] == []
-    assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "worker"]
+    assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "tasks", "worker"]
     on_records = [after for name, after in starters["at_work_after_s"].items() if name != "hub"]
     assert min(on_records) > power.KEEPER_HELD_S
+    assert len(report["tasks"]) == 3, power.told(report)
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
