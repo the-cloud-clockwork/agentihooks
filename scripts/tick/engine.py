@@ -15,6 +15,7 @@ from typing import Any
 from uuid import uuid4
 from weakref import WeakKeyDictionary
 
+from scripts.inbox.tenure import Tenure, into
 from scripts.swarm import tick_report, timing
 from scripts.tick import pool, registry
 from scripts.tick.adapters.inbox import notify_pass_budget
@@ -151,12 +152,14 @@ def run_step(step: Step, ctx: Context) -> StepRecord:
 
 @dataclass
 class _Run:
-    """One step run's end, decided once under a lock: it ended inside its budget, or was given up at it."""
+    """One step run's end, decided once under a lock: it ended inside its budget, or was given up at it. ``tenure`` holds
+    what the run may still do after that."""
 
     lock: Lock = field(default_factory=Lock)
     finished: Event = field(default_factory=Event)
     ended: bool = False
     given_up: bool = False
+    tenure: Tenure = field(default_factory=Tenure)
 
     def end(self) -> bool:
         """Mark the run ended and return whether it had already been given up at its budget."""
@@ -166,10 +169,13 @@ class _Run:
             return self.given_up
 
     def give_up(self) -> bool:
-        """Give the run up at its budget unless it already ended, and return whether it was given up."""
+        """Give the run up at its budget unless it already ended, and return whether it was given up. A run given up
+        lets go of its host locks."""
         with self.lock:
             self.given_up = not self.ended
-            return self.given_up
+        if self.given_up:
+            self.tenure.give_up()
+        return self.given_up
 
 
 def _working(worker: Thread | None) -> bool:
@@ -243,7 +249,8 @@ def _record(
 ) -> None:
     def work(ctx: Context) -> Result:
         try:
-            result = step.run(ctx)
+            with into(run.tenure):
+                result = step.run(ctx)
         except BaseException as exc:
             outcome.append(exc)
             raise

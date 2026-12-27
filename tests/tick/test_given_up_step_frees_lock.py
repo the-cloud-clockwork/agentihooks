@@ -254,6 +254,7 @@ def test_a_placement_begun_ends_whole_and_holds_the_lock_until_then(rig: Rig) ->
 
 
 @pytest.mark.feature("given-up-step-frees-placement-lock")
+@pytest.mark.parametrize("stores", [False, True])
 def test_a_given_up_step_gives_its_store_lock_back(rig: Rig, stores: bool) -> None:
     def work() -> None:
         with rig.store.lock("critical", timeout=90):

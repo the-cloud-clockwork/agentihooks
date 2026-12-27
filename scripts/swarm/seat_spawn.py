@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from scripts.inbox import tenure
 from scripts.inbox.seats import seat_address
 from scripts.swarm import spawn_counts
 from scripts.swarm.naming import TYPES
@@ -123,6 +124,7 @@ class Seat:
     name: str
 
 
+@tenure.write()
 def place_seat(
     slug: str,
     config: Any,
@@ -132,7 +134,8 @@ def place_seat(
     now_ms: int,
     prepare: Callable[[AgentRecord], dict[str, Any]],
 ) -> tuple[AgentRecord, Any]:
-    """place for a named seat of a lane, such as a master seat after the lead."""
+    """place for a named seat of a lane, such as a master seat after the lead. It is one write of the step that runs it:
+    once begun it ends whole, since half of it leaves a running agent nobody recorded."""
     from scripts.swarm import lease, tick
 
     lane, name = seat.lane, store.next_name(slug, seat.lane, now_ms)

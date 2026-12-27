@@ -7,7 +7,7 @@ import re
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Iterable, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Lock, get_ident
@@ -15,7 +15,7 @@ from typing import Any, Protocol, cast
 
 from scripts.events.bus import StateConflict, StateRefused
 from scripts.events.record_names import HEADS
-from scripts.inbox import record_commands
+from scripts.inbox import record_commands, tenure
 from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
 from scripts.inbox.record_step import JOINED, Moved
 from scripts.inbox.records import Record, RecordReader, Records, Step, TooLarge, key_of, parts_of
@@ -101,7 +101,7 @@ class Answering(Records):
             return super().now_ms()
 
     def commit(self, step: Step) -> None:
-        with as_redis():
+        with tenure.write() if step.writes or step.unchecked else nullcontext(), as_redis():
             super().commit(step)
 
 
