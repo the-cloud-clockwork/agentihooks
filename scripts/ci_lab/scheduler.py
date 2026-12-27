@@ -1160,7 +1160,7 @@ class Scheduler:
         scheduler then refuses or retires keeps no waiting entry, grade or evidence marker. A pass that stops inside
         the intake remembers none, and its heads are taken in again, as is a plant whose base could not be resolved."""
         for head in reconciled:
-            mark = f"{RECONCILED}{head.event.repo}|{head.event.head}"
+            mark = f"{RECONCILED}{head.event.repo}|{reconciliation.gate_lane(head.event) or head.event.head}"
             self.client.set(mark, now_ms, px=reconciliation.FRESH_MS)
 
     @pass_times.step("reconcile")
@@ -1174,16 +1174,20 @@ class Scheduler:
         events, lines = self.reconciliation.run(reader, now_ms, served, self._known)
         return [Head(event, event.lane or event.head) for event in events], lines
 
-    def _known(self, repo: str, head: str) -> bool:
+    def _known(self, repo: str, head: str, lane: str = "", /) -> bool:
         """Return whether the lab already knows a head of a repository: a reconciliation took it in within the last
-        day, a waiting entry holds it, or a grade other than a failed expansion of a grade ref names it."""
-        if self.client.exists(f"{RECONCILED}{repo}|{head}"):
+        day, a waiting entry holds it, or a grade other than a failed expansion of a grade ref names it. Given a gate
+        lane, only what the lab holds in that lane counts."""
+        if self.client.exists(f"{RECONCILED}{repo}|{lane or head}"):
             return True
         for raw in self.client.hvals(WAITING):
             waiting = json.loads(raw)
-            if waiting["request"]["repo"] == repo and waiting["request"]["head"] == head:
+            if (waiting["request"]["repo"], waiting["request"]["head"]) == (repo, head) and lane in (
+                "",
+                waiting["lane"],
+            ):
                 return True
-        return any(not grade.get("error") for grade in self.grades_of(head))
+        return any(grade.get("lane") == lane if lane else not grade.get("error") for grade in self.grades_of(head))
 
     @pass_times.step("hold")
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:

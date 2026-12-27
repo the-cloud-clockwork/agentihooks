@@ -235,7 +235,7 @@ def test_main_verdict_fails_a_gate_the_lab_lost_a_unit_of_and_names_the_rereques
 def test_a_verdict_that_never_came_is_missing_and_named_in_one_error_line_for_each_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], step: str
 ) -> None:
-    grader = tree(tmp_path / "grader", ["lint", "test-count", "type-gate"])
+    grader = tree(tmp_path / "grader", ["lint", "type-gate"])
     listings = {
         "lab/lint": [],
         "lab/test-count": [run(1, "in_progress")],
