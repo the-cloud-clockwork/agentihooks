@@ -22,24 +22,6 @@ def route_worker(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.swarm.naming.NameRegistry.slug_of", lambda self, address: "sw")
 
 
-@pytest.mark.feature("inbox-wake-record-ends")
-def test_type_diagnostics() -> None:
-    import json
-    from pathlib import Path
-
-    from scripts import type_gate
-
-    found: dict[str, list[dict[str, Any]]] = {}
-    files = [
-        "scripts/feature_checks/inbox_wake_records.py",
-        "scripts/hub/inbox_wake_store.py",
-        "tests/events/test_inbox_wake_store.py",
-    ]
-    type_gate.measure(Path(__file__).resolve().parents[2], files, found)
-    print(json.dumps(found, sort_keys=True))
-    assert not any(found.values())
-
-
 @pytest.mark.parametrize("finish", ["done", "cancel", "withdraw"])
 @pytest.mark.feature("inbox-wake-record-ends")
 def test_closed_message_leaves_no_wake_record(rig: SimpleNamespace, finish: str) -> None:

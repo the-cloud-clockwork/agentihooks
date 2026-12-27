@@ -44,7 +44,8 @@ def test_wake_forgetting_preserves_a_concurrent_newer_revision(hub: Any, monkeyp
 
     monkeypatch.setattr(hub._js, "purge_stream", raced)
     assert not records.forget("closed", revision)
-    assert records.state.get("closed").value == b"newer"
+    entry = records.state.get("closed")
+    assert entry is not None and entry.value == b"newer"
     assert _names(hub) == ["$KV.inbox-wake.closed"]
 
 
