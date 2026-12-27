@@ -145,23 +145,28 @@ def _editable_refusal(command: str, cwd: Path) -> str:
 
 def check_venv_guard(payload: dict[str, Any]) -> None:
     from hooks.context._strip import strip_non_command_content
-    from hooks.context.branch_guard import _resolve_cwd
 
     command = payload.get("tool_input", {}).get("command", "")
-    if refusal := _editable_refusal(command, Path(payload.get("cwd") or os.getcwd())):
+    cwd = Path(payload.get("cwd") or os.getcwd())
+    if refusal := _editable_refusal(command, cwd):
         raise BlockAction(refusal)
     venv = os.environ.get("VIRTUAL_ENV", "")
     if not command or not venv or not _ACTIVE_SYNC_RE.search(strip_non_command_content(command)):
         return
 
-    root = _project_root(Path(_resolve_cwd(command, payload.get("cwd", ""))).resolve())
-    if root and Path(venv).resolve() == (root / ".venv").resolve():
-        return
+    roots = [
+        _project_root(after_cds(cwd, folders).resolve())
+        for tokens, folders in located_readings(_ACTIVE_SYNC_RE.sub("uv-active-sync", command))
+        if Path(tokens[0]).name == "uv-active-sync"
+    ]
+    for root in roots or [_project_root(cwd.resolve())]:
+        if root and Path(venv).resolve() == (root / ".venv").resolve():
+            continue
 
-    raise BlockAction(
-        f"BLOCKED: `uv --active` would sync {venv} to {root or 'this project'}'s lockfile, "
-        "and that venv is not this project's own .venv. Other projects installed in it "
-        "would lose their package versions.\n"
-        f"Run tools from the venv directly ({venv}/bin/python -m pytest), or add one "
-        f"package with `uv pip install --python {venv}/bin/python <pkg>`."
-    )
+        raise BlockAction(
+            f"BLOCKED: `uv --active` would sync {venv} to {root or 'this project'}'s lockfile, "
+            "and that venv is not this project's own .venv. Other projects installed in it "
+            "would lose their package versions.\n"
+            f"Run tools from the venv directly ({venv}/bin/python -m pytest), or add one "
+            f"package with `uv pip install --python {venv}/bin/python <pkg>`."
+        )
