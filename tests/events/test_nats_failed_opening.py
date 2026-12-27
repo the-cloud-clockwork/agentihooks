@@ -103,6 +103,7 @@ async def _never_ends() -> None:
     await nats.asyncio.Event().wait()
 
 
+@pytest.mark.wall_clock
 @pytest.mark.feature("failed-bus-opening-closes-client")
 @pytest.mark.parametrize(
     "close", [AsyncMock(side_effect=OSError("close refused")), _never_ends], ids=["close fails", "close never ends"]
