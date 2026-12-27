@@ -11,11 +11,7 @@ from hooks.hook_manager import BlockAction
 from scripts.feature_checks import branch_set_variables
 from scripts.swarm import fresh_proof
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.feature("guards-read-set-variables"),
-    pytest.mark.usefixtures("outside_a_guarded_repository"),
-]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
 
 def _repository(folder: Path, branch: str) -> None:
@@ -61,6 +57,7 @@ def _check(command: str) -> None:
         "cd {home} && git -C on-main commit -m x",
     ],
 )
+@pytest.mark.feature("guards-read-set-variables")
 def test_a_commit_is_refused_in_a_folder_on_main_the_command_enters(home: Path, command: str) -> None:
     with pytest.raises(BlockAction, match="git commit on 'main' branch"):
         _commit(command.format(home=home), home / "on-dev")
@@ -77,6 +74,7 @@ def test_a_commit_is_refused_in_a_folder_on_main_the_command_enters(home: Path, 
         "W={home}/on-main; cd $W && git commit -m 'x",
     ],
 )
+@pytest.mark.feature("guards-read-set-variables")
 def test_a_commit_passes_outside_main_or_in_a_command_nobody_can_read(home: Path, command: str) -> None:
     _commit(command.format(home=home), home / "on-dev")
 
@@ -95,6 +93,7 @@ def test_a_commit_passes_outside_main_or_in_a_command_nobody_can_read(home: Path
         ("C=push.followTags=true; git -c $C push origin dev", "Pushing tags"),
     ],
 )
+@pytest.mark.feature("guards-read-set-variables")
 def test_a_command_is_refused_with_its_branch_or_option_in_a_variable(command: str, refusal: str) -> None:
     with pytest.raises(BlockAction, match=refusal):
         _check(command)
@@ -110,10 +109,12 @@ def test_a_command_is_refused_with_its_branch_or_option_in_a_variable(command: s
         "M='git push origin main'; gh issue comment 1 --body \"$M\"",
     ],
 )
+@pytest.mark.feature("guards-read-set-variables")
 def test_a_variable_that_names_no_refused_command_passes(command: str) -> None:
     _check(command)
 
 
+@pytest.mark.feature("guards-read-set-variables")
 def test_the_registered_check_passes_also_under_a_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, "_has_branch_signal", lambda session_id: True)
     assert fresh_proof.CHECKS["branch-set-variables"] is branch_set_variables.read
@@ -121,6 +122,7 @@ def test_the_registered_check_passes_also_under_a_signal(monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize("guard", ["check_branch_guard", "check_commit_on_main"])
+@pytest.mark.feature("guards-read-set-variables")
 def test_the_check_fails_once_a_guard_misses_a_refusal(guard: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, guard, lambda payload: None)
     assert branch_set_variables.read() is False
@@ -130,6 +132,7 @@ def test_the_check_fails_once_a_guard_misses_a_refusal(guard: str, monkeypatch: 
     "message",
     ["another guard", "Pushing directly to main/master is blocked. git commit on 'main' branch is not allowed."],
 )
+@pytest.mark.feature("guards-read-set-variables")
 def test_the_check_fails_once_every_command_is_refused(monkeypatch: pytest.MonkeyPatch, message: str) -> None:
     def refuse(payload: dict[str, object]) -> None:
         raise BlockAction(message)
