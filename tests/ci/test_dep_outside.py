@@ -188,6 +188,7 @@ def test_a_report_names_the_outside_files_its_module_imports_and_no_other(tmp_pa
         "tests/test_b.py::test_one": LIMIT,
         "tests/test_c.py::test_one": [],
     }
+    assert [row["files"] for row in rows.values()] == [[], [], []]
 
 
 @pytest.mark.feature("planner-names-outside-python-readers")
