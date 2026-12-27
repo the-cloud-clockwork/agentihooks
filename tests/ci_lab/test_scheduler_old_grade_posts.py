@@ -12,7 +12,7 @@ from tests.ci_lab.test_scheduler import HEAD_A, Poster, Run, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
 
 lab = _lab
-pytestmark = [pytest.mark.feature("lab-old-grade-close-together"), pytest.mark.wall_clock]
+pytestmark = pytest.mark.wall_clock
 
 
 @dataclass
@@ -57,6 +57,7 @@ def opened(lab: Callable[..., Run], gates: int = 2) -> tuple[Run, scheduler.Stat
     return run, state
 
 
+@pytest.mark.feature("lab-old-grade-close-together")
 def test_three_old_grade_checks_close_together_once(lab: Callable[..., Run]) -> None:
     run, state = opened(lab)
     before = state.runs.copy()
@@ -74,6 +75,7 @@ def test_three_old_grade_checks_close_together_once(lab: Callable[..., Run]) -> 
     assert len(poster.posts) == 3
 
 
+@pytest.mark.feature("lab-old-grade-close-together")
 def test_old_grade_closes_have_at_most_four_requests_in_flight(lab: Callable[..., Run]) -> None:
     run, state = opened(lab, gates=8)
     poster = Closing(together=4)
@@ -88,6 +90,7 @@ def test_old_grade_closes_have_at_most_four_requests_in_flight(lab: Callable[...
 
 
 @pytest.mark.parametrize("error", [PostRefused("held"), GitAuthRefused("held"), OSError("held")])
+@pytest.mark.feature("lab-old-grade-close-together")
 def test_only_the_refused_old_grade_close_is_retried(lab: Callable[..., Run], error: Exception) -> None:
     run, state = opened(lab)
     poster = Closing(refusal=error)
@@ -106,6 +109,7 @@ def test_only_the_refused_old_grade_close_is_retried(lab: Callable[..., Run], er
     assert all(value == ["completed", "cancelled"] for value in state.posted.values())
 
 
+@pytest.mark.feature("lab-old-grade-close-together")
 def test_normal_grade_posts_remain_serial(lab: Callable[..., Run]) -> None:
     run, state = opened(lab)
     poster = Closing(together=1)
