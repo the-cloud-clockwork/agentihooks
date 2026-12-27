@@ -1,0 +1,11 @@
+{
+  "id": "landed-close-reminders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-close-line-code-and-troubleshoot",
+  "behaviour": "The stop gate and idle reminder use the shared commit closing line for code, ci, ops, tune and troubleshoot tasks, while pull requests keep their own closing line.",
+  "seam": "scripts.gates.claim_stop.refusal and scripts.inbox.wake.NUDGE",
+  "tests": [
+    "tests/swarm/test_landed_close_words.py::test_each_landed_kind_gets_the_shared_closing_line",
+    "tests/swarm/test_landed_close_words.py::test_a_pull_request_keeps_its_own_closing_line"
+  ]
+}

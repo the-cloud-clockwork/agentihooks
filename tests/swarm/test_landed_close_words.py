@@ -4,7 +4,7 @@ import pytest
 
 from scripts.feature_checks import landed_close_words
 from scripts.gates.claim_stop import refusal
-from scripts.swarm import fresh_proof, prompt
+from scripts.swarm import fresh_proof, prompt, tick
 from scripts.swarm_ledger import ledger_kinds
 
 pytestmark = pytest.mark.unit
@@ -44,7 +44,32 @@ def test_the_stop_gate_names_the_close_with_the_commit_when_no_pull_request_is_o
 @pytest.mark.parametrize("kind", ["code", "ci", "troubleshoot", "research"])
 def test_the_other_kinds_keep_their_words(kind: str) -> None:
     assert LANDED not in "\n".join(_opening(kind))
-    assert _idle(kind).startswith(f"{IDLE}Name the wait: ")
+    if kind == "research":
+        assert _idle(kind).startswith(f"{IDLE}Name the wait: ")
+
+
+@pytest.mark.feature("landed-close-reminders")
+@pytest.mark.parametrize("kind", ["code", "ci", "ops", "tune", "troubleshoot"])
+@pytest.mark.parametrize("reminder", ["stop", "idle"])
+def test_each_landed_kind_gets_the_shared_closing_line(kind: str, reminder: str) -> None:
+    text = _idle(kind) if reminder == "stop" else tick.NUDGE.format(slug="sw")
+
+    assert text.count(LANDED) == 1
+    assert "agentihooks swarm sw done" in text
+
+
+@pytest.mark.feature("landed-close-reminders")
+@pytest.mark.parametrize("kind", ["code", "ci", "troubleshoot"])
+def test_a_pull_request_keeps_its_own_closing_line(kind: str) -> None:
+    url = "https://github.com/the-cloud-clockwork/agentihooks/pull/42"
+    task = {"id": "t1", "kind": kind, "pr_url": url}
+
+    assert refusal("green", "sw", task, None) == (
+        f"checks passed on {url}: merge it, then run agentihooks swarm sw done --pr {url}"
+    )
+    assert refusal("merged", "sw", task, None) == (
+        f"your pull request {url} merged: close the task now with agentihooks swarm sw done --pr {url}"
+    )
 
 
 @pytest.mark.feature("ops-tune-close-names-commit")
