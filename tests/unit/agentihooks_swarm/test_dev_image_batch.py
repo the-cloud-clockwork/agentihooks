@@ -197,6 +197,13 @@ def test_the_lab_takes_a_green_commit_whose_worker_image_holds_its_lab_code(monk
 
 
 @pytest.mark.feature("lab-image-tag-thirty-minutes")
+def test_the_lab_takes_no_commit_when_none_of_the_history_is_green(monkeypatch: pytest.MonkeyPatch) -> None:
+    lab = _LabRegistry(monkeypatch, [NEW, OLD], [NEW, OLD])
+    lab.red = {NEW, OLD}
+    assert images.newest_lab("o/r", lab.history, None) is None
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
 @pytest.mark.parametrize(
     ("age", "moved"),
     [(timedelta(hours=2, minutes=59), False), (timedelta(hours=3), True), (None, True)],

@@ -6,6 +6,7 @@
   "seam": "scripts.swarm_dev_images.move_lab, newest_lab and last_lab_move, .github/workflows/swarm-dev-images.yml",
   "tests": [
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_lab_takes_a_green_commit_whose_worker_image_holds_its_lab_code",
+    "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_lab_takes_no_commit_when_none_of_the_history_is_green",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_the_scheduler_and_worker_tags_move_together_at_most_every_three_hours",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_worker_image_that_did_not_change_keeps_its_tag",
     "tests/unit/agentihooks_swarm/test_dev_image_batch.py::test_a_move_cut_between_the_two_tags_is_finished_by_the_next_round",

@@ -504,6 +504,12 @@ def test_the_runtime_is_the_source_revision_its_repository_and_when_it_went_live
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_checkout_without_a_remote_names_no_runtime(source: Path) -> None:
+    git(source, "remote", "remove", "origin")
+    assert fresh_proof.runtime(source) is None
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_a_fix_pushed_straight_to_dev_gets_its_receipt_by_its_landed_commit_until_it_is_reverted(source: Path) -> None:
     git(source, "commit", "-q", "--allow-empty", "-m", "Repair the rule with no pull request")
     sha = git(source, "rev-parse", "HEAD")
