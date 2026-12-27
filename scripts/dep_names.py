@@ -25,7 +25,7 @@ from collections.abc import Iterable
 from functools import cache
 from io import TextIOWrapper
 from pathlib import Path, PurePosixPath
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, cast
 
 from scripts import dep_ahead, dep_manifest
 
@@ -58,12 +58,21 @@ WALKS = re.compile(
     r"""|\b(?:autospec|spec|spec_set)=[A-Za-z_]|\b(\w+)\.__dict__\b"""
 )
 BUILT = re.compile(r"\b(?:getattr|hasattr|attrgetter|methodcaller)\(\s*(?:[^,\"'()]+,\s*)?(?![\"'\s])")
-MARKS = (ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
-LEAVES = (ast.Name, ast.Constant)
-SILENCES = (ast.Expr, ast.arg, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef)
-SPEAKS = (ast.Name, ast.Attribute, ast.Constant, ast.Call, ast.ImportFrom)
-STORES = (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor, ast.comprehension)
-HANDING = (*STORES, ast.Call, ast.Dict, ast.arguments, ast.FunctionDef, ast.AsyncFunctionDef)
+
+
+def _kinds(*bases: type[ast.AST]) -> frozenset[type[ast.AST]]:
+    """Return node types and those below them, to ask a node's type in one step: millions are asked in a plan."""
+    return frozenset(kind for base in bases for kind in (base, *base.__subclasses__()))
+
+
+MARKS = _kinds(ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
+LEAVES = _kinds(ast.Name, ast.Constant)
+SILENCES = _kinds(ast.Expr, ast.arg, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef)
+SPEAKS = _kinds(ast.Name, ast.Attribute, ast.Constant, ast.Call, ast.ImportFrom)
+STORES = _kinds(ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor, ast.comprehension)
+HANDING = STORES | _kinds(ast.Call, ast.Dict, ast.arguments, ast.FunctionDef, ast.AsyncFunctionDef)
+MAKES = _kinds(ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.ExceptHandler, ast.MatchAs, ast.MatchStar)
+BINDS = MAKES | _kinds(ast.Import, ast.ImportFrom, ast.arg, ast.Name)
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
 HANDS = 400
@@ -226,16 +235,16 @@ class Parts:
     def __init__(self, tree: ast.Module) -> None:
         self.below: dict[ast.AST, list[ast.AST]] = {}
         self.nodes = self.walk(tree)
-        self.binding = {node: pairs for node in self.nodes if (pairs := _binding(node))}
+        self.binding = {node: pairs for node in self.nodes if type(node) in BINDS and (pairs := _binding(node))}
 
     def walk(self, node: ast.AST) -> list[ast.AST]:
         """Return a node and all below it in the order of ast.walk."""
         found = [node]
         for part in found:
-            if isinstance(part, LEAVES):
+            if type(part) in LEAVES:
                 continue
             if (known := self.below.get(part)) is None:
-                known = [child for child in ast.iter_child_nodes(part) if not isinstance(child, MARKS)]
+                known = [child for child in ast.iter_child_nodes(part) if type(child) not in MARKS]
                 self.below[part] = known
             found += known
         return found
@@ -259,12 +268,13 @@ def scan(nodes: Iterable[ast.AST], imported: dict[str, str], reaches: bool = Tru
     silent: set[int] = set()
     held: set[int] = set()
     for node in nodes:
-        if isinstance(node, SILENCES):
+        kind = type(node)
+        if kind in SILENCES:
             silent.update(id(part) for part in _silent(node))
             continue
-        if not isinstance(node, SPEAKS):
+        if kind not in SPEAKS:
             continue
-        if known := _looked_up(node):
+        if kind is ast.Call and (known := _looked_up(node)):
             part, word, base = known
             silent.add(id(part))
             held.add(id(base))
@@ -412,7 +422,7 @@ def handed(
         scope = f"{prefix}{node.name}" if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else ""
         hands = Hands(scope, shared | parts.bound(inside) if scope else shared, imported, parts)
         for part in inside:
-            if isinstance(part, HANDING):
+            if type(part) in HANDING:
                 hands.read(part)
             if isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 takers[part.name].append(_taker(part, scope))
@@ -661,7 +671,7 @@ def looked_up(text: str) -> set[str]:
         break
     else:
         return set(WORD.findall(text))
-    nodes = list(ast.walk(tree))
+    nodes = _walked(tree)
     splits = any(isinstance(node, ast.Attribute) and node.attr == "split" for node in nodes)
     told = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
     found: set[str] = set()
@@ -740,20 +750,85 @@ def _spells(text: str, folder: str, name: str) -> bool:
 
 
 def _walked(tree: ast.AST) -> list[ast.AST]:
-    """Return the nodes of a tree but its contexts and operators, every parent before its children."""
+    """Return the nodes of a tree but its contexts and operators, in the order of ast.walk and in half its time."""
     found = [tree]
     for part in found:
-        if not isinstance(part, LEAVES):
-            found += [child for child in ast.iter_child_nodes(part) if not isinstance(child, MARKS)]
+        if type(part) in LEAVES:
+            continue
+        for field in part._fields:
+            value = getattr(part, field, None)
+            if isinstance(value, list):
+                found += [child for child in cast("list[object]", value) if isinstance(child, ast.AST)]
+            elif isinstance(value, ast.AST) and type(value) not in MARKS:
+                found.append(value)
     return found
+
+
+class Reading:
+    """What was read of the files of a tree. All of it is read in the background from the moment many are asked for,
+    since a change that needs so many goes on to need most of them."""
+
+    def __init__(self, tree: dict[str, str]) -> None:
+        self.tree = tree
+        self.modules: dict[str, Module] = {}
+        self.ahead = dep_ahead.Ahead(read_each)
+        self.alone = 0
+        self.began = False
+
+    def module(self, path: str) -> Module:
+        if (known := self.modules.get(path)) is None:
+            done = self.ahead.take(path)
+            self.modules.update({name: found for name, found in done.items() if found is not None})
+            if (known := self.modules.get(path)) is None:
+                known = self.modules[path] = read(self.tree[path])
+                self.alone += 1
+                self.expect(())
+        return known
+
+    def expect(self, paths: Iterable[str]) -> None:
+        """Begin once MANY files were read here or are about to be."""
+        if self.began:
+            return
+        first = [path for path in paths if path in self.tree and path not in self.modules]
+        if max(len(first), self.alone) >= MANY:
+            self.begin(first)
+
+    def begin(self, first: Iterable[str] = ()) -> None:
+        self.began = True
+        rest = self.tree.keys() - self.modules.keys()
+        self.ahead.start({path: self.tree[path] for path in (*first, *sorted(rest.difference(first)))})
+
+    def close(self) -> None:
+        self.ahead.close()
+
+
+def begun(repo: Path, base: str, head: str) -> Reading | None:
+    """Begin to read the tree of a head before anything is known of the tests, None when its change since the base
+    holds no code to follow or git cannot tell."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(repo), "diff", "--no-renames", "--name-only", base, head, "--", *dep_manifest.MEASURED],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        if not any(path.endswith(".py") for path in done.stdout.splitlines()):
+            return None
+        reading = Reading(sources(repo, head))
+    except subprocess.SubprocessError:
+        return None
+    reading.begin()
+    return reading
 
 
 class Names:
     """The changed names each file of a tree can see, and the functions and test files that use one."""
 
-    def __init__(self, tree: dict[str, str], loading: set[str]) -> None:
+    def __init__(self, tree: dict[str, str], loading: set[str], reading: Reading | None = None) -> None:
         self.tree = tree
         self.loading = loading
+        self.reading = reading or Reading(tree)
+        self.module = self.reading.module
         self.homes: defaultdict[str, set[str]] = defaultdict(set)
         self.named: defaultdict[str, set[str]] = defaultdict(set)
         self.followed: defaultdict[str, set[str]] = defaultdict(set)
@@ -771,13 +846,9 @@ class Names:
         self.computing = {path for path, text in loaders.items() if COMPUTED.search(WRITTEN.sub("", text))}
         self.loads = {path: LOADED.findall(text) for path, text in loaders.items()}
         self.bodies: dict[tuple[str, str], Body] = {}
-        self.modules: dict[str, Module] = {}
         self.taken: dict[str, tuple[str, ...]] = {}
         self.imported: dict[str, tuple[set[str], set[str], set[str]]] = {}
         self.handing: dict[str, tuple[defaultdict[str, list[Flow]], defaultdict[str, list[Flow]]]] = {}
-        self.reading = dep_ahead.Ahead(read_each)
-        self.alone = 0
-        self.began = False
         self.tests: set[str] = set()
         self.methods: set[str] = set()
         self.derived = [words(bases) for text in tree.values() for bases in DERIVED.findall(text) if "," in bases]
@@ -937,7 +1008,7 @@ class Names:
         if (known := self.spotted.get(origin)) is None:
             known = self.spotted[origin] = defaultdict(set)
             near = {path for path in self.named[_called(origin)] if path != origin and self.imports(path, origin)}
-            self.ahead(near)
+            self.reading.expect(near)
             fresh = {path for path in near if self.computes(path, origin) or self.loosens(path, origin)} | {origin}
             count = 0
             while fresh and count < HANDS:
@@ -1205,7 +1276,7 @@ class Names:
             if _says(text, WALKERS) and WALKS.search(text) or _says(text, BUILDERS) and BUILT.search(text)
         }
         near = [path for path in self.tree if path in named or path in looking]
-        self.ahead(near)
+        self.reading.expect(near)
         for path in near:
             module, looks = self.module(path), path in looking
             statements = [
@@ -1215,7 +1286,10 @@ class Names:
                 name
                 for name, found in module.functions.items()
                 if (looks or not methods.isdisjoint(found.words))
-                and any(self.tells(module, part, words(part), methods, looks) for part in found.texts)
+                and any(
+                    self.tells(module, part, found.words if len(found.texts) == 1 else words(part), methods, looks)
+                    for part in found.texts
+                )
             }
             self.used(path, statements, functions)
 
@@ -1246,39 +1320,22 @@ class Names:
             for path, names in pending.items():
                 for user, used in self.users(path, names).items():
                     wanted[user][path] = used
-            self.ahead(wanted)
+            self.reading.expect(wanted)
             for user, given in wanted.items():
                 self.use(user, given)
 
-    def module(self, path: str) -> Module:
-        if (known := self.modules.get(path)) is None:
-            done = self.reading.take(path)
-            self.modules.update({name: found for name, found in done.items() if found is not None})
-            if (known := self.modules.get(path)) is None:
-                known = self.modules[path] = read(self.tree[path])
-                self.alone += 1
-                self.ahead(())
-        return known
-
-    def ahead(self, paths: Iterable[str]) -> None:
-        """Begin to read the whole tree in the background, the paths first, once a step is about to ask for MANY files
-        or that many were read here: a change that needs so many goes on to need most of them."""
-        first = [] if self.began else [path for path in paths if path in self.tree and path not in self.modules]
-        if self.began or max(len(first), self.alone) < MANY:
-            return
-        self.began = True
-        rest = self.tree.keys() - self.modules.keys()
-        self.reading.start({path: self.tree[path] for path in (*first, *sorted(rest.difference(first)))})
-
 
 def readers(
-    manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str]
+    manifest: dict[str, Any],
+    changed: list[tuple[str, str | None, str | None]],
+    tree: dict[str, str],
+    reading: Reading | None = None,
 ) -> set[str]:
     """Return the tests that name a changed module level name directly or through what they run, or every test when a
     file on the way does not parse."""
     tests: dict[str, dict[str, Any]] = manifest["tests"]
     units: list[str] = manifest["units"]
-    names = Names(tree, set(manifest.get("loading", units)))
+    names = Names(tree, set(manifest.get("loading", units)), reading)
     try:
         for path, old, new in changed:
             if path.endswith(".py") and path.startswith(dep_manifest.MEASURED):
@@ -1298,9 +1355,14 @@ def readers(
 
 
 def readers_at(
-    manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], repo: Path, revision: str
+    manifest: dict[str, Any],
+    changed: list[tuple[str, str | None, str | None]],
+    repo: Path,
+    revision: str,
+    reading: Reading | None = None,
 ) -> set[str]:
-    """Return readers over the tree of a revision, which is read only when the change holds code to follow."""
+    """Return readers over the tree of a revision, which is read only when the change holds code to follow, unless its
+    reading was begun before."""
     if not any(path.endswith(".py") and path.startswith(dep_manifest.MEASURED) for path, _, _ in changed):
         return set()
-    return readers(manifest, changed, sources(repo, revision))
+    return readers(manifest, changed, reading.tree if reading else sources(repo, revision), reading)

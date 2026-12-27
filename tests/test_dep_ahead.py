@@ -1,14 +1,16 @@
 """A wide change is read on the processors the job may use, with the same tests named as by one processor."""
 
 import re
+import subprocess
 from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures.process import BrokenProcessPool
+from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts import ci_cpu_quota, dep_ahead, dep_names
+from scripts import ci_cpu_quota, ci_test_plan, dep_ahead, dep_names
 from tests.test_dep_names import LIMITS, TESTS, TREE, _manifest
 
 CHANGE = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
@@ -145,3 +147,54 @@ def test_a_real_process_reads_a_file_as_this_one_does(monkeypatch: pytest.Monkey
 @pytest.mark.parametrize("text", ["def a_1(b): return b.c['d e']\n\tf\x1cg", "naïve größe_2 = 'x·y'", ""])
 def test_the_words_of_a_text_are_its_runs_of_word_characters(text: str) -> None:
     assert dep_names.words(text) == set(re.findall(r"\w+", text))
+
+
+@pytest.fixture
+def history(tmp_path: Path) -> tuple[Path, dict[str, str]]:
+    """A repository with the sample tree, then a change of a document, then one of a followed module."""
+
+    def git(*args: str) -> str:
+        named = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"]
+        return subprocess.run(
+            ["git", "-C", str(tmp_path), *named, *args], check=True, capture_output=True, text=True
+        ).stdout.strip()
+
+    git("init", "-q")
+    commits: dict[str, str] = {}
+    for name, files in (("base", TREE), ("document", {"docs/a.md": "a"}), ("code", {CHANGE[0]: CHANGE[2]})):
+        for path, text in files.items():
+            (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+            (tmp_path / path).write_text(text)
+        git("add", "-A")
+        git("commit", "-q", "-m", name)
+        commits[name] = git("rev-parse", "HEAD")
+    return tmp_path, commits
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_the_tree_is_read_early_once_a_record_leaves_tests_to_reuse(
+    beside: type[Beside], history: tuple[Path, dict[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo, commits = history
+    causes = {"other": ".github/workflows/test.yml", commits["base"]: None}
+    monkeypatch.setattr(ci_test_plan.dep_manifest, "global_change", lambda _repo, commit, _head: causes[commit])
+    early = ci_test_plan.Early(repo, commits["code"])
+    assert early.judged("other") == causes["other"]
+    assert early.reading is None and beside.started == []
+    assert early.judged(commits["base"]) is None and early.judged(commits["base"]) is None
+    assert beside.started == [3]
+    assert early.reading is not None and early.reading.tree == {**TREE, CHANGE[0]: CHANGE[2]}
+    found = dep_names.readers_at(_manifest(), [CHANGE], Path("no repository"), "HEAD", early.reading)
+    assert found == dep_names.readers(_manifest(), [CHANGE], early.reading.tree)
+    early.close()
+    assert beside.started == [3, 0]
+
+
+@pytest.mark.feature("test-plan-stops-once-nothing-is-left")
+def test_nothing_is_read_early_for_a_change_without_code_or_a_commit_git_does_not_know(
+    beside: type[Beside], history: tuple[Path, dict[str, str]]
+) -> None:
+    repo, commits = history
+    assert dep_names.begun(repo, commits["base"], commits["document"]) is None
+    assert dep_names.begun(repo, "a" * 40, commits["code"]) is None
+    assert beside.started == []
