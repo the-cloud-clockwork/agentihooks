@@ -5831,15 +5831,13 @@ A `while read` loop can be such a pass too, as in `gh api repos/o/r/actions/runs
 
 The guard judges what the shell would run. Loop text inside a quoted argument or a here document of a command that does not run it, such as a message reply or a page written to a file, is allowed. The text counts as a loop when a shell gets it: through `bash -c`, `sh`, `eval`, `ssh` or a program that runs its text, such as `trap`, `watch` or `tmux`, through a pipe or a here document into one of them, through a variable or a file that a shell of the same command names, or inside a command substitution. A command the bash parser cannot read is judged whole.
 
-In a counted loop the refusal also covers a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`, and a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`. A loop that lists runs gets a text of its own:
+The refusal also covers a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`, in every one of these loops, a `while` or `until` loop with an inner `for` loop over several runs in its condition, and a counted loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`. A loop that lists runs gets a text of its own:
 
 ```text
 A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the run it starts; after a push, read the link with a single gh run list. Then run agentihooks swarm my-swarm wait --on checks <run url> and end the turn; the swarm ends the wait when the run finishes and tells you through the inbox.
 ```
 
-A `while` or `until` loop with such a quoted read, or with an inner `for` loop over several runs inside its condition, is only logged for now and still runs. It leaves one row, `nested-check-loop`, in the swarm's gate log, with the text a refused loop gets. A pass that reads each run once and a log read leave no row.
-
-A GitHub command inside a loop counts only when a shell runs it. One that stands in single quotes or in a comment, as in `echo '$(gh run view 123 --json status)'`, is text: the loop is neither refused nor logged for it.
+A GitHub command inside a loop counts only when a shell runs it. One that stands in single quotes or in a comment, as in `echo '$(gh run view 123 --json status)'`, is text, and the loop is not refused for it.
 
 ##### Full `gh run view` refusal
 
