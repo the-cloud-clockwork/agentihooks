@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 from hooks import config
 from hooks.connectors import brain, discovery, lifecycle
 from hooks.connectors.contract import Block
-from hooks.context import doctrine_triggers, project_cache, task_context
+from hooks.context import doctrine_triggers, project_cache
 from hooks.memory.api.ingest import Grant
 from hooks.observability import consultation
 from scripts.swarm_v2.keyspace import Namespace
@@ -36,7 +36,7 @@ def _installed(stack: ExitStack, root: Path) -> None:
         (doctrine_triggers, "session_home", Mock(return_value=root)),
         (project_cache, "namespace", Mock(return_value=SCOPE)),
         (consultation, "runtime_namespace", Mock(return_value=SCOPE)),
-        (task_context, "binding", Mock(return_value=BOUND)),
+        (consultation, "binding", Mock(return_value=BOUND)),
     )
     stack.enter_context(patch.dict(os.environ, SWARM))
     for target, name, value in replaced:

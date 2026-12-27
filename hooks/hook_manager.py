@@ -2039,11 +2039,6 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
             recycle_context = _recycle_directive(_trace_session_id, payload.get("agent_id", ""))
             if recycle_context:
                 inject_context(recycle_context, also_log=False, skip_compression=True)
-            from hooks.context.task_context import deliver_pending
-
-            project_context = deliver_pending(_trace_session_id, "PostToolUse")
-            if project_context:
-                inject_context(project_context, also_log=False, skip_compression=True)
             if BROADCAST_ENABLED:
                 from hooks.context.broadcast import get_posttool_context, record_told
                 from hooks.targets import emitter
