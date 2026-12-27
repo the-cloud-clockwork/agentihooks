@@ -13,6 +13,7 @@ import hooks._brain_http as brain_http
 from hooks.context import amygdala_hook, brain_adapter, broadcast
 from hooks.context import brain_writer_hook as writer
 from scripts.swarm import brain_binding
+from scripts.swarm_v2.keyspace import brain_identity
 
 PERSONAL = "https://brain.personal.example"
 SWARM = "https://brain.swarm.example"
@@ -86,6 +87,21 @@ def test_fleet_emergency_channels_reach_every_brain_audience(brains, monkeypatch
         client(monkeypatch, url, swarm=swarm)
         messages = [m["message"] for m in broadcast.get_pending_broadcasts(f"session-{url}-{swarm}")]
         assert "fleet halt" in messages and "fleet notice" in messages
+
+
+@pytest.mark.feature("hook-modules-marked")
+@pytest.mark.parametrize("subscribed", [("brain", "amygdala"), ("*",)])
+@pytest.mark.parametrize("channel", ["amygdala", f"amygdala@{brain_identity(url=PERSONAL)}"])
+def test_an_emergency_signal_an_older_install_stored_reaches_no_session(
+    brains: Brains, monkeypatch: pytest.MonkeyPatch, channel: str, subscribed: tuple[str, ...]
+) -> None:
+    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
+    stored = {"message": "vault disk full", "severity": "critical", "persistent": True, "source": "amygdala-hook"}
+    broadcast.reconcile_channel_broadcasts(channel, [stored])
+    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
+    client(monkeypatch, PERSONAL)
+
+    assert [m["message"] for m in broadcast.get_pending_broadcasts("reader")] == ["fleet halt"]
 
 
 def test_overlapping_outbox_files_drain_only_into_their_own_brain(brains, same_names, monkeypatch):

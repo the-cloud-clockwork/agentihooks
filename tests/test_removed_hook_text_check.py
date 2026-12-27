@@ -90,6 +90,11 @@ hook_manager.EVENT_HANDLERS.update({{name: speaker(name, act) for name, act in h
             "MCP overhead",
             "event == 'SessionStart' and servers.exists() and len(json.loads(servers.read_text())['mcpServers']) > 40",
         ),
+        (
+            removed_hook_text.SIGNAL,
+            "event == 'UserPromptSubmit' and os.environ['AMYGDALA_ENABLED'] == 'true' "
+            "and Path(os.environ['AMYGDALA_SIGNAL_PATH']).read_text() and os.environ['AGENTIHOOKS_BASE_CHANNELS']",
+        ),
     ],
 )
 def test_the_session_reaches_what_made_each_deleted_module_speak(

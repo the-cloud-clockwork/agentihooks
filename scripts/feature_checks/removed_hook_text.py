@@ -1,6 +1,6 @@
 """Live check that no hook of the installed build speaks the text of the modules removed for only injecting: a start, a
 helper start, a seated prompt, an accepted plan, a failed install, an Opus helper and twenty tool calls in all on Claude
-and Codex, in a new process whose home holds only a crowded MCP file."""
+and Codex, in a new process whose home holds only a crowded MCP file and a raised signal of the brain."""
 
 import os
 import subprocess
@@ -14,6 +14,7 @@ SECONDS = 60
 TARGETS = ("claude", "codex")
 KEPT = "session_id is `removed-hook-text-"
 RULE = "a rule body of the project"
+SIGNAL = "an emergency the brain raised"
 REMOVED = (
     "TOOL MEMORY",
     "DEPENDENCY INSTALL",
@@ -27,6 +28,7 @@ REMOVED = (
     "CI MANIFESTO",
     "RULES IMPORTANT!!",
     RULE,
+    SIGNAL,
 )
 SESSION = """
 import json
@@ -77,11 +79,21 @@ for _, text in emitter.drain_blocks():
 
 
 def told(home: Path, target: str) -> str:
-    """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own."""
+    """Every text the hooks give a session of ``target`` that starts in a project with a rule of its own, on a machine
+    whose brain raised an emergency."""
     rules = home / "project" / ".claude" / "rules"
     rules.mkdir(parents=True, exist_ok=True)
     (rules / "one.md").write_text(RULE, encoding="utf-8")
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(home), "AGENTIHOOKS_TARGET": target}
+    signal = home / "signal.md"
+    signal.write_text(SIGNAL, encoding="utf-8")
+    env = {
+        "PATH": os.environ.get("PATH", os.defpath),
+        "HOME": str(home),
+        "AGENTIHOOKS_TARGET": target,
+        "AGENTIHOOKS_BASE_CHANNELS": "amygdala",
+        "AMYGDALA_ENABLED": "true",
+        "AMYGDALA_SIGNAL_PATH": str(signal),
+    }
     command = [sys.executable, "-c", SESSION, str(home / "project")]
     done = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, timeout=SECONDS, check=True)
     return done.stdout
