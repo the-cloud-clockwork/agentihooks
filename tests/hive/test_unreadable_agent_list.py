@@ -9,8 +9,10 @@ import pytest
 
 from scripts import terminate_agent
 from scripts.hive import lanes, launch, placement, registry
+from scripts.routing import aggregate
+from scripts.routing.reservation import LaunchSlots, SlotReading
 from scripts.storage.errors import LoginMalformed, StoreGone, StoreSilent
-from scripts.swarm import commands, local_slots, readiness
+from scripts.swarm import commands, lease, local_slots, readiness
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
@@ -452,3 +454,40 @@ def test_the_hub_holds_an_offer_for_a_hive_with_neither_a_list_nor_a_process_rep
     tears_report(rig.store, "hive-a")
 
     assert rig.admitter._full("hive-a", 0).endswith(" of 3 agents on the hive")
+
+
+@pytest.fixture
+def slots(setup: SimpleNamespace) -> LaunchSlots:
+    """The launch slots beside a hive with a torn report, which runs one agent, and one that reports two."""
+    for hive in (HIVE, SPARE):
+        write_hive(setup, id=hive, max_agents=3)
+    found = LaunchSlots(setup.store.redis)
+    assert found.reserve("claude:account", "mine", 9, 60_000)
+    assert found.acknowledge("mine")
+    reports_processes(setup.store, SPARE, ["one", "two"])
+    return found
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("text", TORN)
+def test_an_account_counts_the_launch_slots_of_a_hive_with_a_torn_process_report(
+    setup: SimpleNamespace, slots: LaunchSlots, text: str
+) -> None:
+    quota = {"observed_at": 5}
+    setup.store.redis.set(f"{registry.key(HIVE)}:quota", json.dumps({"claude:account": quota}))
+    tears_report(setup.store, HIVE, text)
+
+    row = aggregate.read(setup.store.redis, lease.now_ms(setup.store) / 1000)["claude:account"]
+
+    assert (row["sessions"], row["quota"]) == (3, quota)
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("text", TORN)
+@pytest.mark.parametrize("cap, accepted", [(4, True), (3, False)])
+def test_a_launch_reserves_its_account_below_the_cap_beside_a_torn_process_report(
+    setup: SimpleNamespace, slots: LaunchSlots, text: str, cap: int, accepted: bool
+) -> None:
+    tears_report(setup.store, HIVE, text)
+
+    assert slots.reserve_reading("claude:account", "next", cap, 60_000) == SlotReading(accepted, 3)
