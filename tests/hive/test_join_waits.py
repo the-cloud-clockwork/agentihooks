@@ -1,5 +1,6 @@
 import io
 import urllib.error
+from email.message import Message
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -83,11 +84,13 @@ def test_a_join_not_told_to_wait_ends_when_the_hive_endpoint_is_away(
         (urllib.error.URLError("connection refused"), True),
         (TimeoutError("timed out"), True),
         (
-            urllib.error.HTTPError(URL, 503, "stalled", {}, io.BytesIO(b'{"error": "the hive store did not answer"}')),
+            urllib.error.HTTPError(
+                URL, 503, "stalled", Message(), io.BytesIO(b'{"error": "the hive store did not answer"}')
+            ),
             True,
         ),
-        (urllib.error.HTTPError(URL, 502, "bad gateway", {}, io.BytesIO(b"<html>")), True),
-        (urllib.error.HTTPError(URL, 403, "forbidden", {}, io.BytesIO(b'{"error": "not a member"}')), False),
+        (urllib.error.HTTPError(URL, 502, "bad gateway", Message(), io.BytesIO(b"<html>")), True),
+        (urllib.error.HTTPError(URL, 403, "forbidden", Message(), io.BytesIO(b'{"error": "not a member"}')), False),
     ],
 )
 def test_the_hive_endpoint_is_away_when_it_does_not_answer_or_its_store_does_not(
