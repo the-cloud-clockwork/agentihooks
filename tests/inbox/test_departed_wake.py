@@ -80,7 +80,7 @@ def test_held_actionable_mail_reaches_its_successor_or_returns_to_its_sender(
         exits.settle(inbox, "sw-eng-1", seat if successor else "", "handed off")
     if successor:
         inbox.seats.occupy(seat, "sw-eng-2", 2)
-        assert [mail.id for mail in inbox.inbox("sw-eng-2")] == [item.id]
+        assert [mail.id for mail in inbox.mailbox("sw-eng-2")] == [item.id]
         assert inbox.inbox("sender") == []
     else:
         assert inbox.get(item.id).state == "cancelled"

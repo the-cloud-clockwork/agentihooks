@@ -233,9 +233,10 @@ def _life_notice_end(item: "Item", name: str, exit_text: str) -> str:
     """The close reason of a notice meant only for the life that left; '' for any other item."""
     from scripts.gates import push_stop
     from scripts.hive import handoff_order
+    from scripts.inbox.addresses import is_seat
     from scripts.swarm import quota_notice
 
-    if item.fyi:
+    if item.fyi and not is_seat(item.address):
         return f"{name} {exit_text}; its information ended with it"
     if handoff_order.is_order(item):
         return f"{name} {exit_text}; its hive hand off order ended with it"
