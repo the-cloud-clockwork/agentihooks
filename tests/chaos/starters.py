@@ -5,6 +5,10 @@ with the servers at the cut and start again with them under a supervisor that wa
 does, ten seconds doubling up to five minutes. A starter that gives up before the records are back is so seen by its
 exit, and felt in the seconds until it is at work again.
 
+The hub of the play keeps a local ledger. Such a hub needs no record to start and serves while the gate is still
+held, so its early seconds are no hole of the wait. The hosted hub, which waits for the records at its credential
+step, needs a database and is not played here.
+
 `python -m tests.chaos.starters URL INVITE` mints the member the worker of the play joins as, on the records the
 home of its environment names, and writes the worker's invite for the hive endpoint at URL.
 """
