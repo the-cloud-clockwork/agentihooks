@@ -82,3 +82,7 @@ def controller_ready(environ: Mapping[str, str] = os.environ) -> None:
         )
     except Exception as exc:
         raise SystemExit(str(exc.__cause__ or exc)) from None
+
+
+if __name__ == "__main__":
+    controller_ready()
