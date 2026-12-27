@@ -1502,7 +1502,7 @@
       "id": "lab-lease-class-order",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
-      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, pull request, queue, promotion, backfill, and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
+      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, queue, promotion, pull request, backfill, with one place in four for pull requests while queue or promotion work waits (lab-lease-dev-first), and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
       "seam": "scripts.ci_lab.queue.Queue.enqueue, waiting, reap and retry and scripts.ci_lab.leases.Leases.lease over the store double, and scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers",
       "tests": [
         "tests/ci_lab/test_queue.py::test_a_more_urgent_rank_sorts_ahead_of_work_enqueued_earlier",
@@ -1516,7 +1516,7 @@
         "tests/ci_lab/test_leases.py::test_a_lease_poll_reads_one_page_of_a_long_pending_order",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_no_page_once_its_slots_are_full",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_past_a_page_of_jobs_that_do_not_fit",
-        "tests/ci_lab/test_scheduler.py::test_a_pull_request_grade_admitted_after_a_merge_group_grade_is_leased_first"
+        "tests/ci_lab/test_scheduler.py::test_a_merge_group_grade_is_leased_before_a_pull_request_grade"
       ]
     },
     {

@@ -1,0 +1,15 @@
+{
+  "id": "lab-lease-dev-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "CI lab workers take the units of a release gate, a merge group and a dev push before those of pull requests and work branches, which get every fourth of these places while the others wait and every place once none does: Queue.waiting puts the pending scores of one read into that order with no further store read, Queue.claim counts the places since a pull request unit last got one, so a poll of one slot shares like a poll of many, a pull request unit no free memory holds leaves its place to the next one and keeps its turn, hotfix units still go first and backfill last, and a waiting unit two grades need keeps or takes the class that leases first.",
+  "seam": "scripts.ci_lab.queue.Queue.waiting, claim and enqueue and scripts.ci_lab.leases.Leases.lease over the store double",
+  "tests": [
+    "tests/ci_lab/test_lease_order.py::test_dev_leases_before_pull_requests_which_keep_one_place_in_four_while_dev_waits",
+    "tests/ci_lab/test_lease_order.py::test_one_poll_of_many_slots_shares_them_the_same_way",
+    "tests/ci_lab/test_lease_order.py::test_a_pull_request_that_comes_after_a_run_of_dev_checks_gets_the_next_place",
+    "tests/ci_lab/test_lease_order.py::test_a_pull_request_check_too_large_for_the_worker_leaves_its_place_to_dev_and_keeps_its_turn",
+    "tests/ci_lab/test_lease_order.py::test_a_reaped_unit_and_a_type_check_stay_in_the_part_of_their_class",
+    "tests/ci_lab/test_lease_order.py::test_a_waiting_unit_two_grades_need_leases_with_the_one_that_goes_first"
+  ]
+}

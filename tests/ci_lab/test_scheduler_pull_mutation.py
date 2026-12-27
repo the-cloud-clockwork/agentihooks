@@ -228,7 +228,9 @@ def test_a_pull_request_grade_queues_its_mutation_units_behind_every_unit_of_a_m
     pushed = run.engine.queue.enqueue([unit(6), unit(7, "mutant")], "dev", {}, rank=Priority.PROMOTION)
     order[3:3] = pushed
     assert run.engine.queue.pending() == order
-    assert [grant.job for grant in run.lease(slots=4)] == order[:4]
+    linted, later, grouped = order[:3]
+    assert [job for job, _ in run.engine.queue.waiting()] == [grouped, *pushed, linted, later, *order[5:]]
+    assert [grant.job for grant in run.lease(slots=4)] == [grouped, *pushed, linted]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")

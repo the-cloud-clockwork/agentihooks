@@ -464,21 +464,21 @@ def test_a_reaped_job_takes_the_class_it_is_given_and_keeps_its_mark_when_that_i
 @pytest.mark.feature("lab-lease-class-order")
 def test_a_more_urgent_enqueue_moves_a_pending_job_and_leaves_a_leased_one(jobs: queue.Queue) -> None:
     jobs.enqueue([unit("a"), unit("b"), unit("c")], "h1", {}, rank=3)
-    jobs.enqueue([unit("p")], "pull", {}, rank=1)
+    jobs.enqueue([unit("p")], "fix", {}, rank=0)
     assert take(jobs, "h1:test:a")
 
-    assert jobs.enqueue([unit("a"), unit("c")], "h1", {}, rank=1) == []
+    assert jobs.enqueue([unit("a"), unit("c")], "h1", {}, rank=0) == []
 
-    assert jobs.pending() == ["h1:test:c", "pull:test:p", "h1:test:b"]
-    assert (found(jobs, "h1:test:c").rank, found(jobs, "h1:test:b").rank) == (1, 3)
+    assert jobs.pending() == ["h1:test:c", "fix:test:p", "h1:test:b"]
+    assert (found(jobs, "h1:test:c").rank, found(jobs, "h1:test:b").rank) == (0, 3)
     leased = found(jobs, "h1:test:a")
     assert (leased.state, leased.rank) == ("leased", 3)
     assert jobs.members("h1", "pending") == {"h1:test:b", "h1:test:c"}
 
     assert jobs.enqueue([unit("c")], "h1", {}, rank=4) == []
 
-    assert jobs.pending() == ["h1:test:c", "pull:test:p", "h1:test:b"]
-    assert found(jobs, "h1:test:c").rank == 1
+    assert jobs.pending() == ["h1:test:c", "fix:test:p", "h1:test:b"]
+    assert found(jobs, "h1:test:c").rank == 0
 
 
 @pytest.mark.feature("lab-lease-class-order")
@@ -603,11 +603,11 @@ def test_a_demoted_job_a_more_urgent_class_enqueues_again_leaves_its_lag_behind(
     jobs.enqueue([unit("p")], "pull", {}, rank=1)
     assert jobs.demote("merged") == ["merged:test:a"]
 
-    assert jobs.enqueue([unit("a")], "merged", {}, rank=1) == []
+    assert jobs.enqueue([unit("a")], "merged", {}, rank=0) == []
 
     assert jobs.pending() == ["merged:test:a", "pull:test:p"]
     assert jobs.client.hget(f"{queue.PREFIX}job:merged:test:a", "lag") is None
-    assert found(jobs, "merged:test:a").rank == 1
+    assert found(jobs, "merged:test:a").rank == 0
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
