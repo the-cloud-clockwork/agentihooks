@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any
 
 from hooks.context.broadcast import MASTERS_CHANNEL_PREFIX, get_active_sessions
 from hooks.context.conditions import INBOX_SEND
@@ -57,8 +56,7 @@ def receivers(channel: str, me: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     and under its id only when it has none; a sub agent reads no inbox."""
     listening: dict[str, None] = {}
     unknown: dict[str, None] = {}
-    rows: dict[str, dict[str, Any]] = get_active_sessions(cleanup=True)
-    for session, row in rows.items():
+    for session, row in get_active_sessions(cleanup=True).items():
         address = row.get("name") or session
         if row.get("sub_agent") or address == me:
             continue
