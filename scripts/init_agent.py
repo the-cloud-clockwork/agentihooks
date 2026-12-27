@@ -274,6 +274,11 @@ def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[s
     return proof_own_ledger.chosen({**launch_env, **runtime_env.proof_store(launch_env)}, files)
 
 
+def _own_claim(claim: str, name: str) -> dict[str, str]:
+    """The claim variable of a launch that was given a claim, with the agent it belongs to."""
+    return {CLAIM_FENCE: json.dumps({**json.loads(claim), "name": name})} if claim else {}
+
+
 def _bind_brain(environ: dict[str, str]) -> None:
     # The profile renderer reads the binding from the process environment.
     if not environ.get("AGENTIHOOKS_SWARM"):
@@ -1233,8 +1238,7 @@ def main(
         prompt = Path(args.prompt_file).expanduser().read_text(encoding="utf-8") if args.prompt_file else args.prompt
         name = args.name or f"s-{time.strftime('%y%m%d-%H%M%S')}"
         active_env = _launch_environ(_with_predecessor(active_env, args.handoff), name, args.handoff)
-        if args.claim_fence:
-            active_env[CLAIM_FENCE] = json.dumps({**json.loads(args.claim_fence), "name": name})
+        active_env.update(_own_claim(args.claim_fence, name))
         claude_args = args.claude_args[1:] if args.claude_args[:1] == ["--"] else args.claude_args
         exclude = ""
         rotation_default = args.agent or ("claude" if _flag_value(claude_args, ("--route",)) == "claude-ai" else "")
