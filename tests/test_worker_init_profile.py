@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import install
+from scripts import init_profiles, install
 
 START = Path(__file__).resolve().parents[1] / "deploy/worker/start.sh"
 
@@ -114,6 +114,12 @@ def test_exact_profile_requires_an_explicit_profile_before_changing_state(
         run_init(monkeypatch, ["--exact-profile", "--force"])
     assert failure.value.code != 0
     assert installed_home.read_bytes() == previous
+
+@pytest.mark.feature("hive-worker-exact-profile")
+def test_exact_profile_rejects_a_recalled_profile() -> None:
+    args = argparse.Namespace(exact_profile=True, init_profile=None, profile="old,brain")
+    with pytest.raises(SystemExit, match="--exact-profile requires --profile"):
+        init_profiles.validate(args)
 
 
 @pytest.mark.feature("hive-worker-exact-profile")
