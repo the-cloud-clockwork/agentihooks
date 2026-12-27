@@ -306,13 +306,18 @@ PROMPT_REFUSAL = (
 )
 
 
-@pytest.mark.parametrize("task", ["master", "t12"])
-def test_the_question_and_plan_prompts_reach_the_operator_only_after_operator_on(master, monkeypatch, capsys, task):
+@pytest.mark.parametrize(("task", "name"), [("master", "master@a1-1"), ("t12", "engineer@a1-2")])
+def test_the_question_and_plan_prompts_open_on_operator_on_and_for_a_master_on_any_prompt_he_typed(
+    master, monkeypatch, capsys, task, name
+):
     monkeypatch.setenv("AGENTIHOOKS_SWARM_TASK", task)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", name)
     for tool in ("AskUserQuestion", "ExitPlanMode"):
         assert _permission(capsys, tool, SID) == {"behavior": "deny", "message": PROMPT_REFUSAL.format(tool=tool)}
+    monkeypatch.setattr(operator_mode.time, "time", lambda: 101)
     operator_mode.observe(SID, "rebase it", True, now=100)
-    assert _permission(capsys, "ExitPlanMode", SID)["behavior"] == "deny"
+    for tool in ("AskUserQuestion", "ExitPlanMode"):
+        assert (_permission(capsys, tool, SID) is None) is (task == "master")
     operator_mode.observe(SID, "operator on", True, now=101)
     assert _permission(capsys, "AskUserQuestion", SID) is None
     assert _permission(capsys, "ExitPlanMode", SID) is None

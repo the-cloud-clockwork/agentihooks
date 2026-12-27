@@ -54,12 +54,13 @@ def test_role_renders_with_its_role_file_and_no_bundle(world, role):
 
 QUESTIONS_RULE = (
     "Never write to the operator first: answer only what he writes. Ask operator questions with the question tool "
-    "only after he typed operator on in your pane; when it is refused, hold them until he writes."
+    "only in the turn of a prompt he typed in your pane or after his typed operator on; when it is refused, hold them "
+    "until he writes."
 )
 QUESTIONS_COMMAND = (
-    "- Operator questions: the question tool after his typed operator on, never chat text; refused, hold them until "
-    "he writes. The ledger refuses every agent chat line that does not answer his line by its id, and every agent "
-    "question, priority and needs operator follow up."
+    "- Operator questions: the question tool in the turn of a prompt he typed or after his typed operator on, never "
+    "chat text; refused, hold them until he writes. The ledger refuses every agent chat line that does not answer his "
+    "line by its id, and every agent question, priority and needs operator follow up."
 )
 
 
