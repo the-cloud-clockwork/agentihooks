@@ -204,8 +204,8 @@ def test_in_log_mode_nothing_is_refused_and_the_call_is_on_the_log(
 
 
 @pytest.mark.feature("front-door-lease")
-def test_the_gate_ships_in_log_mode() -> None:
-    assert entry.HOST_GATES["front-lease"].default_mode == "observe"
+def test_the_gate_refuses_by_default() -> None:
+    assert entry.HOST_GATES["front-lease"].default_mode == "enforce"
 
 
 def prompt(monkeypatch: pytest.MonkeyPatch, typed: bool) -> list[str]:

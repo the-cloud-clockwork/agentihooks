@@ -1,11 +1,11 @@
 """Live checks that the installed CI lab ends the pending mutation units of a dev grade once a newer push to dev waits and
-keeps its static unit, and ends every pending unit once that grade is 30 minutes old, asked of its scheduler over
+keeps its static unit, and ends every pending unit once that grade is four hours old, asked of its scheduler over
 records in memory."""
 
 import json
 from typing import Any, cast
 
-HALF_HOUR_MS = 30 * 60_000
+LIMIT_MS = 4 * 60 * 60_000
 MUTATION_ENDED = {"static": "", "stats": "dropped", "mutant": "dropped"}
 
 
@@ -14,7 +14,7 @@ def ended() -> bool:
 
 
 def let_go() -> bool:
-    young, old = _outcomes(HALF_HOUR_MS - 1), _outcomes(HALF_HOUR_MS)
+    young, old = _outcomes(LIMIT_MS - 1), _outcomes(LIMIT_MS)
     return young == MUTATION_ENDED and old == dict.fromkeys(MUTATION_ENDED, "dropped")
 
 

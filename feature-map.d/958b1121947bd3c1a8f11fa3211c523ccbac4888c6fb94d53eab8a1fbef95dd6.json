@@ -12,6 +12,8 @@
     "tests/test_mcp_disclosure.py::test_a_home_of_seven_hundred_resources_is_listed_in_one_answer",
     "tests/test_mcp_disclosure.py::test_the_listing_tool_gives_pages_of_fifty",
     "tests/test_mcp_disclosure.py::test_a_bundle_layer_overrides_what_the_package_serves",
-    "tests/test_mcp_disclosure.py::test_a_skill_that_holds_a_link_is_left_out"
+    "tests/test_mcp_disclosure.py::test_a_skill_that_holds_a_link_is_left_out",
+    "tests/test_mcp_disclosure.py::test_an_installed_home_is_served_the_skills_the_installer_wrote_for_it",
+    "tests/test_mcp_disclosure.py::test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder"
   ]
 }

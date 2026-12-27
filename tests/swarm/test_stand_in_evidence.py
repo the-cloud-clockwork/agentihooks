@@ -1,0 +1,134 @@
+"""The collector of the failover grader fills a stand in record from the store alone, over a full round, and only reads."""
+
+import json
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts.inbox.record_commands import READS
+from scripts.inbox.store import InboxStore
+from scripts.packaging.failover_evidence import EvidenceError, collect, grade, main
+from scripts.scheduler import commands
+from scripts.scheduler.slots import InboxSlot
+from scripts.swarm import idle, progress_email, seat_crons
+from scripts.swarm import store as swarm_store
+from tests.swarm.test_master_recovery import patient_steps as patient_steps
+from tests.swarm.test_stand_in_round import FRONT, HOME_SLAVE, MINUTE, SECOND, SECOND_MS, SECOND_SLAVE, Round
+from tests.swarm.test_stand_in_round import play as play
+from tests.swarm.test_tick import store  # noqa: F401
+
+pytestmark = pytest.mark.unit
+
+FRAME = {"multi", "exec", "watch", "unwatch"}
+
+
+@pytest.fixture
+def evidence(play: Round, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    monkeypatch.setattr(swarm_store, "connect", lambda: play.store)
+    monkeypatch.setattr("time.time_ns", lambda: play.now.ms * 1_000_000)
+    return tmp_path / "evidence.json"
+
+
+def install(play: Round) -> None:
+    on = seat_crons.document(play.store, "sw")
+    for cron in seat_crons.CRONS:
+        owner, seat = (seat_crons.SAFETY_OWNER, FRONT) if cron.master else (seat_crons.OWNER, HOME_SLAVE)
+        text = cron.prompt.format(slug="sw", repo="repo", master=FRONT)
+        commands.add_cron(on, owner, InboxSlot(seat), text, expression=cron.expression, now=play.now.ms / 1000)
+
+
+def pass_minutes(play: Round, minutes: int) -> None:
+    """Every minute the hives beat, the due crons fire and the acting pair takes its mail."""
+    for _ in range(minutes):
+        play.after(MINUTE)
+        seat_crons.fire(play.store, "sw", play.now.ms / 1000)
+        inbox = InboxStore(play.store.redis)
+        for seat, agent in ((SECOND, play.second), (SECOND_SLAVE, play.second_slave)):
+            for item in inbox.open_items(seat):
+                inbox.deliver(item.id, agent.name)
+
+
+def outage(play: Round, evidence: Path) -> dict[str, Any]:
+    """The workstation goes, master two acts for an hour, mails and answers a typed line, and the workstation returns."""
+    settings: dict[str, Any] = {"enabled": True, "cadence_hours": 4}
+    progress_email.change(play.store, "repo", Path.home(), lambda kept: progress_email.settings(kept, settings, 0))
+    install(play)
+    play.run()
+    collect(evidence, "before", "sw")
+    play.lose("root")
+    play.after(301 * SECOND_MS)
+    play.run()
+    pass_minutes(play, 45)
+    report: dict[str, Any] = {"left": 1, "commits": []}
+    progress_email.change(
+        play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000)
+    )
+    idle.prompted(play.store.redis, "sw", play.second.name, play.now.ms)
+    idle.answered(play.store.redis, "sw", play.second.name, play.now.ms + SECOND_MS)
+    play.after(MINUTE)
+    collect(evidence, "during", "sw", "it answered on the phone")
+    pass_minutes(play, 30)
+    play.beating.add("root")
+    for _ in range(4):
+        play.after(15 * SECOND_MS)
+        play.run()
+    play.after(15 * SECOND_MS)
+    collect(evidence, "after", "sw")
+    return json.loads(evidence.read_text())
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_full_round_read_from_the_store_is_accepted(play: Round, evidence: Path) -> None:
+    result = grade(outage(play, evidence), live=True)
+    assert (result["accepted"], result["not_due"], result["acted"]) == (True, [], [SECOND])
+    assert (result["mail"], result["phone"]) == (SECOND_SLAVE, SECOND)
+    assert set(result["crons"]) == {cron.name for cron in seat_crons.CRONS}
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_launch_a_second_firing_and_an_unknown_one_are_seen_in_the_store(play: Round, evidence: Path) -> None:
+    from scripts.packaging import stand_in_evidence
+    from tests.swarm.test_master_hive_failover import seated
+
+    record = outage(play, evidence)
+    inbox = InboxStore(play.store.redis, scheduler_cron=True)
+    nudge = next(cron for cron in seat_crons.CRONS if cron.master)
+    text = nudge.prompt.format(slug="sw", repo="repo", master=FRONT)
+    for body in (text, text, "a text of no standing cron"):
+        inbox.send(seat_crons.SAFETY_OWNER, SECOND, body)
+    launched = seated(play.store, "master-3", on="spare", started_at=play.now.ms, launched_at=play.now.ms)
+    play.after(SECOND_MS)
+    stand_in_evidence.add(record, "after", play.store)
+    assert launched.name in {launch["name"] for launch in record["launches"]}
+    slots = [receipt["slot"] for receipt in record["crons"][nudge.name]["receipts"]]
+    assert len(slots) > len(set(slots))
+    assert len(record["unnamed_crons"]) == 1
+    with pytest.raises(EvidenceError, match="launched during the outage"):
+        grade(record, live=True)
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_reading_sends_the_store_only_reads(play: Round, evidence: Path) -> None:
+    outage(play, evidence)
+    seen: set[str] = set()
+    server: Any = play.store.redis.server
+    server.on_command = lambda *command: seen.add(str(command[0]).lower())
+    collect(evidence, "after", "sw")
+    assert seen and seen <= READS | FRAME
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_the_command_reads_a_swarm_into_the_file_and_refuses_another(
+    play: Round, evidence: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with pytest.raises(EvidenceError, match="^the before reading comes before the during reading$"):
+        collect(evidence, "during", "sw")
+    monkeypatch.setattr("sys.argv", ["failover_evidence", str(evidence), "--read", "before", "--swarm", "sw"])
+    main()
+    assert json.loads(capsys.readouterr().out)["seat"] == FRONT
+    with pytest.raises(EvidenceError, match="holds no stand in record of swarm other"):
+        collect(evidence, "during", "other")
+    monkeypatch.setattr("sys.argv", ["failover_evidence", str(evidence), "--read", "before"])
+    with pytest.raises(SystemExit):
+        main()

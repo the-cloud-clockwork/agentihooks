@@ -4143,15 +4143,15 @@ The wait between beats asks the store nothing: it is at most 14 seconds, and the
 | Store call limit | 5 seconds | A call NATS does not answer fails and the hive reconnects after the backoff; see [A dead connection never stalls the beat](#a-dead-connection-never-stalls-the-beat). |
 | Reconnect backoff | 1, 2, 4, 8, 16, then 30 seconds | A hive that lost its connection retries at these delays and beats at once when it reconnects; see [Redis restarts](#redis-restarts). |
 | Tick pacing | `AGENTIHOOKS_CONTROLLER_TICK_SECONDS`, default 60 seconds | A controller starts its next pass no sooner than this after the previous one started; a pass runs until it finishes. Each pass checks the master's hive. |
-| `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before the tick moves the master. |
+| `master-move-grace` | 300 seconds | How long the master's hive may go without a heartbeat before another master takes the front door's duties or, with none, the tick moves the master. |
 | Controller lease | three times the tick pacing, 180 seconds by default | Another controller takes over at a higher epoch once it lapses. |
 | Worker execution lease | 240 seconds | A Swarm v2 Pod worker keeps its task through a controller handover; see [worker execution lease through a controller rollout](swarm.md#worker-execution-lease-through-a-controller-rollout). |
 | Launch slot reservation | 300 seconds | A begun start not acknowledged by then is recorded as ambiguous. |
 | Launch slot refresh | twice the tick pacing, 120 seconds by default | Each tick keeps the live slot rows a live hive reports; see [Launch slot rows](#launch-slot-rows). |
 
 The master moves when its hive's heartbeat is older than the grace and the runtime does not see the master live,
-so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A hive that
-never beat, or whose record is gone, never moves its master. Set the grace with
+so a lost master hive is replaced between five and six minutes after its last beat at the defaults. A front door on
+its home hive is not moved while another master can [take its duties](#when-the-workstation-goes). A hive that never beat, or whose record is gone, never moves its master. Set the grace with
 `agentihooks swarm <id> set master-move-grace=SECONDS`. The least grace is 150 seconds, so that the
 [front door lease](#front-door-lease) outlasts a few beats.
 
@@ -4160,7 +4160,8 @@ The steps of the move are in [Automatic failover](#automatic-failover).
 ## Master failover and master move
 
 The master seat changes hive in two ways: the tick moves it off a hive that went quiet, and the operator
-moves it to a hive he names. In both, the successor starts through hive launch in the same master seat. The
+moves it to a hive he names. A front door whose workstation is gone keeps its seat there while another master is live;
+see [When the workstation goes](#when-the-workstation-goes). In both, the successor starts through hive launch in the same master seat. The
 operator move pins it to the named hive; the automatic move pins it when a live hive qualifies.
 
 ### Automatic failover
@@ -4170,6 +4171,7 @@ Each tick checks the live master record. It moves the master only when all of th
 - The master's hive has beaten at least once and its record still exists.
 - Its last heartbeat is older than `master-move-grace` seconds.
 - The runtime does not see the master's session live.
+- It is a numbered master, or a front door for which no other master can stand in.
 
 A stopped swarm is checked only when an operator message is waiting for its master.
 
@@ -4196,6 +4198,35 @@ agentihooks swarm rig-grade-swarm set master-move-grace=600
 A hive that pauses longer than the grace, such as a laptop asleep, loses its master; a shorter grace replaces a
 lost master sooner. The default is 300 seconds.
 
+#### When the workstation goes
+
+The home hive of the front door is the first of the master hive list or, with no list, the hive the front door last ran
+on. When it falls silent and another master is live, no master is ended or launched. The lowest numbered live master on
+another beating hive does the front door's duties from its own seat: the seat crons, the progress email, page chat and
+the answers to the operator's items. The `master move fail over` step (`takeover.settle` in `scripts.swarm_v2`) switches
+them:
+
+1. It waits until the hive is silent past `master-move-grace` and the [front door lease](#front-door-lease) has run out
+   in the store. It waits on while the operator talks to a front door whose hooks still report. When no other master is
+   live yet but a numbered one is starting on another hive, it waits for that one until its start deadline.
+2. It opens the stand in record. At that one write the right to act changes sides. It writes no fence, no recovery
+   handoff and no pending move, and the tick keeps the records of the old front door and its slave however long the
+   silence lasts, so a session that was only cut off goes on as it is.
+3. It moves the open items of `master@<id>` and `slave@<id>` to the acting master and its slave, and sends the acting
+   master one item that names its duties. It writes to the operator only in answer to him.
+
+When the hive of the acting master is silent past the grace too, the next live master takes over with the same mail.
+With none left the record closes, the mail goes back to the front door seats, the old front door is fenced and the
+[automatic failover](#automatic-failover) starts a new one. That failover also runs at once when no other master is live
+as the workstation goes, or when the front door was not on its home hive. A smaller swarm never retires the acting seat.
+
+`agentihooks swarm <id> acting` names the acting seat, and [While another master stands in](#while-another-master-stands-in)
+says how the duties go back.
+
+A drain or a stop of the whole home hive sends the front door no order to hand off while another master can take over;
+the switch comes once the hive falls silent. A stop still stores a recovery handoff, for a front door that starts again
+inside the grace. `agentihooks hive remove` and the stop of one pod of a hive with two still order it to hand off.
+
 #### Front door lease
 
 A workstation that is cut off keeps running, so its front door master has to stop before another master takes over.
@@ -4221,10 +4252,9 @@ judges these calls as refused:
 `agentihooks progress-email sent` stays open, so a mail that already left is always recorded. An answer to an inbox item
 stays open too. With no file, on a hive of an older release, the stand in record in the store decides.
 
-The gate ships in log only mode: it writes each such call to the swarm's gate log and lets it through. Its mode is the
-default in the code, not a swarm setting, because a setting lives in the store. Text the operator types is never
-blocked. Once the gate refuses, one line beside his text tells the master that it does not act now. The next beat lifts
-all of it with no step by anyone.
+The gate refuses each such call and writes it to the swarm's gate log. Its mode is the default in the code, not a swarm
+setting, because a setting lives in the store. Text the operator types is never blocked; one line beside it tells the
+master that it does not act now. The next beat lifts all of it with no step by anyone.
 
 #### While another master stands in
 
@@ -4239,8 +4269,6 @@ master hive list for the front door, and the other master seats keep the list. W
 - `master up --replace` ends the stand in and starts a front door where it runs, when the operator types it in a
   terminal and the master hive list allows that host. The forced runner of critical mode uses the same command and is
   refused.
-
-Nothing opens a stand in record yet.
 
 The tick step `front door give back` (`stand_in.give_back`), right after `recover master`, gives the duties back. It
 starts once the home hive beats, its front door beat came twice since the record opened, and the front door master there
@@ -4325,7 +4353,7 @@ hive the master already runs on.
 - **The master's hive is down and the master did not move.** Check the hive's heartbeat with
   `agentihooks hive list`. A hive that never beat, or whose record was removed, never moves its master, and the move
   waits the full grace plus up to one tick. While the runtime still reports the master's session live, the tick
-  leaves it alone.
+  leaves it alone. A front door does not move while `agentihooks swarm <id> acting` names another master.
 - **The move happened one pass later than expected.** A pass that abandoned `master move fail over` dropped the
   move, and the next pass made it. Read the step's abandoned count with
   `agentihooks swarm rig-grade-swarm tick-report --passes 10`; see [Master move code preload](#master-move-code-preload).

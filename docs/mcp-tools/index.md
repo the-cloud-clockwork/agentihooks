@@ -62,7 +62,7 @@ doctrine is shown and protects no secret.
 |---------|---------|
 | `doctrine://docs/{id*}{?offset,limit,etag}` | One document, a group such as a manifesto, or a citation. `offset` and `limit` count characters. With the `etag` you hold, an unchanged document comes back empty and marked `agentihooks/not-modified` |
 | `doctrine://assets/<document id>/<asset>` | A template the document's [sidecar](../reference/progressive-disclosure.md#describing-sections-in-a-sidecar) names |
-| `skill://<name>/<file>` | Every file of every skill of the home; `skill://<name>/_manifest` lists them with their digests |
+| `skill://<name>/<file>` | Every file of every skill of the home, those the install of a Codex or Copilot home keeps in `~/.agents/skills` included; `skill://<name>/_manifest` lists them with their digests |
 
 - A `#` in an id is written `%23` in an address: `doctrine://docs/CI-MANIFESTO%232.1`.
 - Each listed document carries its etag, size, place, group, digest and triggers in its metadata, and the `id` of the

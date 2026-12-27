@@ -15,7 +15,7 @@ from scripts.inbox.store import CLOSED, Gone, InboxStore
 from scripts.swarm import metrics_outbox
 from scripts.swarm.capacity import SCALED_LANES
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
-from scripts.swarm_v2 import master_fill, masters
+from scripts.swarm_v2 import master_fill, masters, stand_in
 from scripts.swarm_v2.masters_channel import SWARM, MastersChannel
 
 OFF = "off"
@@ -82,6 +82,8 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         return master_fill.run(slug, config, store, runtime, doc, now_ms)
     agents = [a for a in store.agents(slug) if a.state != "finished"]
     want = wanted(found, agents) if found else stepped(config.masters_step, agents)
+    acting = stand_in.current(store.redis, slug).seat
+    want = next((index for index in range(want + 1, seats.count(slug) + 1) if _address(slug, index) == acting), want)
     actions = _resize(slug, store, doc, agents, seats.count(slug), want, now_ms)
     return actions + master_fill.run(slug, config, store, runtime, doc, now_ms, min(seats.count(slug), want))
 
