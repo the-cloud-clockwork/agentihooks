@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from typing import cast
 
 import nats
 from nats.aio.client import Client
@@ -92,3 +93,13 @@ def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
     assert [anew.newer(sequence) for sequence in (0, 25, 26)] == [False, False, True]
     live = alone.Held(21, 26, {K1: 22, K2: 26})
     assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
+
+
+def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missing() -> None:
+    wanted, floor = {K1: (5, "a"), K2: (6, "a")}, mend.Floor(4)
+    done = mend.Mended({K1: ("digest", 11), K2: ("digest", 12)}, [], {K1})
+    now = alone.Held(1, 12, {})
+
+    lost = asyncio.run(mend.missing(cast(Client, None), STREAM, wanted, now, floor, done, frozenset()))
+
+    assert lost == [K2]

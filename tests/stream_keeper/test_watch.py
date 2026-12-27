@@ -21,13 +21,7 @@ def test_a_stream_is_led_when_the_server_it_names_says_so_itself_and_a_copy_wait
     )
 
     stream = none.streams["KV_kept"]
-    assert (stream.leader, stream.account, stream.group, stream.wanted, none.meta_leader) == (
-        "",
-        "$G",
-        "S-R3F-one",
-        3,
-        C,
-    )
+    assert (stream.leader, stream.account, stream.wanted, none.meta_leader) == ("", "$G", 3, C)
     assert stream.copies == (watch.Copy(A, 5, 1, 14, True, 0, 9), watch.Copy(B, 5, 1, 9, False, 9, 9))
     assert [one.waiting for one in stream.copies] == [True, False]
     assert stream.holders == (A, B)

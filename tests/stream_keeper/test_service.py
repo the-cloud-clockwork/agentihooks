@@ -103,9 +103,11 @@ class Answers:
 
     def __init__(self) -> None:
         self.written = list[tuple[str, bytes]]()
+        self.headers = list[object]()
 
     async def request(self, subject: str, data: bytes, **options: object) -> SimpleNamespace:
         self.written.append((subject, data))
+        self.headers.append(options.get("headers"))
         return SimpleNamespace(data=b'{"seq": 9}')
 
 
@@ -114,9 +116,11 @@ def looks(monkeypatch: pytest.MonkeyPatch, *views: watch.View) -> None:
     monkeypatch.setattr(watch, "read", lambda monitors: left.pop(0))
 
 
-def down(*silent: str) -> watch.View:
-    copies = tuple(watch.Copy(server, 5, 1, 14, True, 0, 9) for server in ("nats-0", "nats-1", "nats-2"))
-    return watch.View({"KV_kept": watch.Stream("KV_kept", "$G", "S-R3F-one", 3, copies)}, "nats-0", silent)
+def down(seen: int = 3) -> watch.View:
+    """The kept stream without a leader, `seen` of its three copies on the pages that answer."""
+    names = ("nats-0", "nats-1", "nats-2")
+    copies = tuple(watch.Copy(server, 5, 1, 14, True, 0, 9) for server in names[:seen])
+    return watch.View({"KV_kept": watch.Stream("KV_kept", "$G", 3, copies)}, "nats-0", names[seen:])
 
 
 def journal(tmp_path: Path) -> list[tuple[str, str]]:
@@ -124,7 +128,7 @@ def journal(tmp_path: Path) -> list[tuple[str, str]]:
     return [(json.loads(line)["stream"], json.loads(line)["step"]) for line in lines]
 
 
-def test_the_time_without_a_leader_counts_only_while_every_server_answers(
+def test_the_time_without_a_leader_counts_only_while_every_copy_is_in_sight_and_a_longer_wait_is_told_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keeper, repaired = Keeper(settings(tmp_path)), list[float]()
@@ -139,15 +143,35 @@ def test_the_time_without_a_leader_counts_only_while_every_server_answers(
     monkeypatch.setattr(mend, "last", last)
     monkeypatch.setattr(Keeper, "repair", repair)
     monkeypatch.setattr(Keeper, "prune", lambda self, name: None)
-    looks(monkeypatch, down("nats-2"), down("nats-2"), down(), down(), down())
+    looks(monkeypatch, down(2), down(2), down(2), down(), down(), down())
 
-    for now in (0.0, 50.0, 60.0, 62.0, 63.0):
+    for now in (0.0, 50.0, 55.0, 60.0, 62.0, 63.0):
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert repaired == [63.0]
+    assert journal(tmp_path) == [("KV_kept", "waits"), ("KV_swarm-records", "opened")]
 
 
-def test_a_repair_that_fails_in_any_way_stops_its_stream_with_the_gate_left_held(
+def test_a_repair_that_fails_before_any_copy_is_taken_out_is_tried_again_and_told_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, tried = Keeper(settings(tmp_path)), list[float]()
+
+    async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> service.Outcome:
+        tried.append(now)
+        raise OSError("the file server beside nats-1 does not listen yet")
+
+    monkeypatch.setattr(Keeper, "repair", repair)
+    looks(monkeypatch, *[down()] * 5)
+
+    for now in (0.0, 3.0, 4.0, 6.0, 9.0):
+        asyncio.run(keeper.tick(cast(Client, Answers()), now))
+
+    assert tried == [3.0, 9.0] and not keeper.stopped("KV_kept")
+    assert journal(tmp_path) == [("KV_kept", "not begun")]
+
+
+def test_a_repair_that_fails_in_any_way_after_a_copy_was_taken_out_stops_its_stream_with_the_gate_left_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     keeper, client, tried = Keeper(settings(tmp_path)), Answers(), list[str]()
@@ -155,6 +179,7 @@ def test_a_repair_that_fails_in_any_way_stops_its_stream_with_the_gate_left_held
 
     async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> service.Outcome:
         tried.append(stream.name)
+        self.changed = True
         raise TypeError("a page said something no one expected")
 
     monkeypatch.setattr(Keeper, "repair", repair)
@@ -171,21 +196,23 @@ def test_a_repair_that_fails_in_any_way_stops_its_stream_with_the_gate_left_held
 def test_a_repair_the_keeper_ended_in_the_middle_of_is_stopped_when_it_starts_again(tmp_path: Path) -> None:
     both = replace(settings(tmp_path), streams=("KV_kept", "KV_other"))
     first = Keeper(both)
-    for stream, step in (("KV_kept", "seen"), ("KV_kept", "secured"), ("KV_other", "seen"), ("KV_other", "mended")):
+    for stream, step in (("KV_kept", "seen"), ("KV_kept", "begun"), ("KV_other", "seen"), ("KV_other", "secured")):
         first.note(stream, step)
+    with (tmp_path / "rescue" / "journal.jsonl").open("a") as cut_off:
+        cut_off.write('{"at": "2026-12-27T03:00:0')
 
     again = Keeper(both)
 
     assert again.stopped("KV_kept") and not again.stopped("KV_other")
-    assert journal(tmp_path)[-1] == ("KV_kept", "stopped") and len(journal(tmp_path)) == 5
-    assert "after the step secured" in json.loads((tmp_path / "rescue" / "KV_kept" / STOPPED).read_text())["why"]
-    assert Keeper(both).unfinished() == {} and len(journal(tmp_path)) == 5
+    assert "after the step begun" in json.loads((tmp_path / "rescue" / "KV_kept" / STOPPED).read_text())["why"]
+    assert Keeper(both).unfinished() == {}
 
 
 def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_stream_leads(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    Keeper(settings(tmp_path)).remember(GATE_WAS)
+    was = replace(GATE_WAS, headers={"KV-Operation": "PUT", "Nats-Expected-Last-Subject-Sequence": "7"})
+    Keeper(settings(tmp_path)).remember(was)
     keeper, client = Keeper(settings(tmp_path)), Answers()
     held = mend.Record(GATE_WAS.subject, {}, service.HELD + b" since 20261227T030000Z")
 
@@ -198,9 +225,49 @@ def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_st
     asyncio.run(keeper.tick(cast(Client, client), 0.0))
     asyncio.run(keeper.tick(cast(Client, client), 5.0))
 
-    assert client.written == [(GATE_WAS.subject, GATE_WAS.data)]
+    assert client.written == [(GATE_WAS.subject, GATE_WAS.data)] and client.headers == [{"KV-Operation": "PUT"}]
     assert journal(tmp_path) == [("KV_swarm-records", "opened")]
     assert not (tmp_path / "rescue" / service.GATE).exists() and keeper.held_gate is None
+
+
+def test_a_line_of_the_journal_starts_on_its_own_line_after_one_that_was_cut_off(tmp_path: Path) -> None:
+    keeper = Keeper(settings(tmp_path))
+    (tmp_path / "rescue" / "journal.jsonl").write_text('{"at": "2026-12-27T03:00:0')
+
+    keeper.note("KV_kept", "seen")
+
+    lines = (tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()
+    assert len(lines) == 2 and json.loads(lines[1])["step"] == "seen"
+
+
+def test_servers_that_refuse_while_records_are_written_back_are_asked_again_and_a_missing_record_stops_the_repair(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, asked, lost = Keeper(settings(tmp_path)), list[int](), list[str]()
+
+    async def held(client: Answers, stream: str) -> alone.Held:
+        return alone.Held(1, 9, {})
+
+    async def write_back(live: Answers, readers: dict[str, Answers], stream: str, lack: object) -> mend.Mended:
+        asked.append(len(asked))
+        if len(asked) < 3:
+            raise mend.Refused("STREAM.MSG.GET.KV_kept: TimeoutError")
+        return mend.Mended()
+
+    async def missing(*given: object) -> list[str]:
+        return lost
+
+    monkeypatch.setattr(alone, "held", held)
+    monkeypatch.setattr(mend, "write_back", write_back)
+    monkeypatch.setattr(mend, "missing", missing)
+    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
+    again = keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9))
+
+    assert asyncio.run(again) == mend.Mended() and asked == [0, 1, 2]
+    assert journal(tmp_path) == [("KV_kept", "mending again")] * 2
+    lost.append("$KV.kept.a")
+    with pytest.raises(service.CannotFinish, match="1 records of the copies are not in the stream"):
+        asyncio.run(keeper.written_back(cast(Client, Answers()), {}, "KV_kept", {}, mend.Floor(9)))
 
 
 def test_the_floor_is_the_last_record_of_the_copy_that_leads_and_a_leader_without_a_copy_stops_the_repair() -> None:
