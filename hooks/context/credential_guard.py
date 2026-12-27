@@ -2081,14 +2081,14 @@ def remote_search_verdict(command: str, remote: bool = False) -> Verdict:
         fed_script = False
         ctx = Context()
         for stage in split_outside_quotes(STAGE_DELIM, segment)[::2]:
+            run = started_command(stage)
+            if remote and run and opens_credentials(run, listing):
+                return Verdict(block=block("searching files on another machine that no scan here can see", KIND_REMOTE))
             read = remote_read_verdict(stage, ctx) if remote else ALLOW
             if read.block:
                 return read
-            run = started_command(stage)
             if run is None:
                 continue
-            if remote and opens_credentials(run, listing):
-                return Verdict(block=block("searching files on another machine that no scan here can see", KIND_REMOTE))
             if run.name == "find":
                 listing = run.words
             found, reads_input = nested_scripts(run, remote)
