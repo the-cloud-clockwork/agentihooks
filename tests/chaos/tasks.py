@@ -36,6 +36,7 @@ LANE = "eng"
 TASK_COUNT = 3
 PROVISION_S = 60.0
 SEAT = capacity.Account("claude", "chaos-tasks", "OPEN", 0, None, 90, 8)
+SLOT = {"harness": "claude", "account": "chaos-tasks", "kind": "subscription", "cap": 8}
 POLL_MS = 500
 BEAT_S = 15.0
 QUIET = frozenset({"empty", "held"})
@@ -234,6 +235,27 @@ def _beat_report(store: Any, hive: str, runtime: StandIn, stopping: threading.Ev
         stopping.wait(BEAT_S)
 
 
+def _beat_seat(store: Any, hive: str, runtime: StandIn, stopping: threading.Event) -> None:
+    """Tells the hub this hive's one account seat as a real hive's heartbeat does: the hive's record with its slots,
+    and beside it the sessions it runs and a fresh reading of the seat's quota. The hub's admission reads accounts
+    from nowhere else, and with none it refuses every launch."""
+    from scripts.hive import hive_state, registry
+
+    key, seat = registry.key(hive), f"{SLOT['harness']}:{SLOT['account']}"
+    while not stopping.is_set():
+        try:
+            now = now_ms()
+            hive_state.indexed(store.redis, hive, True)
+            registry.beat(store.redis, hive, {"heartbeat_at": now, "slots": [SLOT]})
+            unused = {"used": 0, "resets_at": now // 1000 + 86_400}
+            quota = {seat: {"five_hour": unused, "seven_day": unused, "observed_at": now / 1000}}
+            store.redis.set(f"{key}:sessions", json.dumps({seat: len(runtime.pane_ids())}), ex=int(BEAT_S * 4))
+            store.redis.set(f"{key}:quota", json.dumps(quota), ex=int(BEAT_S * 4))
+        except Exception as exc:
+            print(f"chaos tasks: seat beat failed ({type(exc).__name__}: {exc})", file=sys.stderr)
+        stopping.wait(BEAT_S)
+
+
 def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
     """Serves the swarm's eng lane on ``hive`` through a real Spoke and LaneTasks against the real hub at ``url``,
     until ended; never returns on its own. Waits out a store or bus not open yet instead of exiting, as a real
@@ -269,6 +291,7 @@ def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
     beats = [
         threading.Thread(target=_beat_presence, args=(bus, slug, hive, stopping), daemon=True),
         threading.Thread(target=_beat_report, args=(store, hive, runtime, stopping), daemon=True),
+        threading.Thread(target=_beat_seat, args=(store, hive, runtime, stopping), daemon=True),
     ]
     for beat in beats:
         beat.start()

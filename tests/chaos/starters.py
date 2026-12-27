@@ -158,6 +158,7 @@ class Starters:
             "HOME": str(home),
             "AGENTIHOOKS_DEPLOYMENT": "local",
             "AGENTIHOOKS_CONTROLLER_REDIS_GRACE_S": GRACE_S,
+            "AGENTIHOOKS_SERENA": "false",
             **more,
         }
         return Starter(name, [*(command or COMMAND), *argv], env, self.folder / f"{name}.log", works)
