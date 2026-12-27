@@ -299,6 +299,28 @@ def test_a_leased_mutation_unit_a_dev_push_needs_too_comes_back_in_the_class_of_
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_crashed_mutation_unit_a_dev_push_needs_too_runs_again_in_the_class_of_dev(lab: Callable[..., Run]) -> None:
+    shared, waiting = unit(1, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,)})})
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.tick(1000)
+    [grant] = run.lease()
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+    jobs = run.engine.queue
+    audit, dev = unit(2), scheduler.job_id(HEAD_M, waiting)
+    jobs.enqueue([waiting], HEAD_M, {}, rank=Priority.PROMOTION)
+    jobs.enqueue([audit], HEAD_B, {}, rank=Priority.BACKFILL)
+
+    run.finish(grant, "crash")
+    run.tick(1100)
+
+    assert jobs.pending() == [dev, grant.job, scheduler.job_id(HEAD_B, audit)]
+    again = jobs.job(grant.job)
+    assert again is not None and (again.rank, again.attempts) == (Priority.PROMOTION, 1)
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
 def test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_the_lab_load(
     lab: Callable[..., Run],
 ) -> None:
