@@ -45,3 +45,16 @@ def test_ordinary_node_ids_pass():
     ]
     assert carrying_commands(nodeids) == []
     refuse_commands(nodeids)
+
+
+@pytest.mark.parametrize("value", ["x" * 118_000, b" " * 1_048_576, "y" * 118_000])
+def test_a_value_too_long_for_one_line_of_the_job_log_gets_a_short_id(
+    request: pytest.FixtureRequest, value: str | bytes
+) -> None:
+    assert len(value) >= 118_000
+    assert len(request.node.nodeid) < 200
+
+
+@pytest.mark.parametrize("value", ["z" * 1_000])
+def test_a_value_that_fits_a_line_stays_its_own_id(request: pytest.FixtureRequest, value: str) -> None:
+    assert f"[{value}]" in request.node.nodeid
