@@ -7,12 +7,16 @@ message bodies that happen to match blocked patterns.
 """
 
 import re
+import shlex
+from collections.abc import Iterable, Iterator
+from contextlib import suppress
 from pathlib import Path
 
 import tree_sitter_bash
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
 
 from hooks.context.credential_guard import BODY_SUBSTITUTION_OPEN, SCRIPT_RUNNERS, SHELLS, substitutions
+from hooks.context.hidden_commands import _hidden, _shell_text, _written, filled
 from hooks.context.shell_commands import unwrap
 
 _BASH = Language(tree_sitter_bash.language())
@@ -25,6 +29,9 @@ _SUBSTITUTIONS = frozenset({"command_substitution", "process_substitution"})
 _FEEDS = frozenset({"command", "pipeline", "redirected_statement"})
 _NOT_WORDS = frozenset({"variable_assignment", "file_redirect", "herestring_redirect", "heredoc_redirect"})
 _SETS = {"variable_assignment": "name", "for_statement": "variable"}
+_COMMANDS = Query(_BASH, "(command) @command")
+_PRINTS = Query(_BASH, "[(command) (herestring_redirect) (heredoc_body)] @prints")
+_MOST_TEXTS = 100
 _LOOP_WORD = re.compile(rb"\b(?:for|while|until|done|do)\b|\$\(")
 
 
@@ -166,6 +173,71 @@ def _named_in(node: Node, run: str) -> bool:
 
 def _source(node: Node) -> str:
     return (node.text or b"").decode(errors="surrogatepass")
+
+
+def shell_texts(command: str) -> list[str]:
+    """Each text a shell in the command line runs, piped, redirected or handed to it, and each text those run."""
+    found = [command]
+    for text in found:
+        found += [run for run in dict.fromkeys(_texts_run_by(text)) if run and run not in found]
+        if len(found) > _MOST_TEXTS:
+            break
+    return found[1:]
+
+
+def _texts_run_by(command: str) -> Iterator[str]:
+    root = Parser(_BASH).parse(filled(command).encode("utf-8", "surrogatepass")).root_node
+    for node in QueryCursor(_COMMANDS).captures(root).get("command", []):
+        yield from _printed(child for child in node.named_children if child.type == "command_name")
+        if tokens := _tokens(node):
+            yield _hidden(tokens) or _shell_text(tokens, "\n".join(_printed(_feeds(node))))
+
+
+def _feeds(command: Node) -> Iterator[Node]:
+    """The parts of the command line a command reads: what is redirected into it and the pipeline before it."""
+    yield from (child for child in command.named_children if child.type == "herestring_redirect")
+    inner, outer = command, command.parent
+    while outer is not None:
+        if outer.type == "pipeline":
+            yield from (part for part in outer.named_children if part.end_byte <= inner.start_byte)
+        elif outer.type == "heredoc_redirect" and inner.type == "pipeline":
+            yield from (child for child in outer.named_children if child.type == "heredoc_body")
+        elif outer.type == "redirected_statement" and inner.type != "heredoc_redirect":
+            for child in outer.named_children:
+                if child.type == "heredoc_redirect":
+                    yield from (part for part in child.named_children if part.type == "heredoc_body")
+                elif child.type.endswith("_redirect"):
+                    yield child
+        inner, outer = outer, outer.parent
+
+
+def _printed(nodes: Iterable[Node]) -> list[str]:
+    """The literal text the nodes put out: what echo and printf write, each here string and each heredoc body."""
+    texts: list[str] = []
+    for node in (found for part in nodes for found in QueryCursor(_PRINTS).captures(part).get("prints", [])):
+        if node.type == "heredoc_body":
+            texts.append(_source(node))
+        elif node.type == "herestring_redirect":
+            texts += map(_word, node.named_children)
+        elif tokens := _tokens(node):
+            texts.append(_written(tokens))
+    return [text for text in texts if text]
+
+
+def _tokens(command: Node) -> list[str]:
+    """The words of a command from its program on, past assignments and wrappers such as sudo."""
+    words = [_word(child) for child in command.named_children if child.type not in _NOT_WORDS]
+    with suppress(ValueError):
+        return unwrap(words)[0]
+    return words
+
+
+def _word(node: Node) -> str:
+    """The word a shell reads from a node, its quotes taken away."""
+    source = _source(node)
+    with suppress(ValueError):
+        return " ".join(shlex.split(source.removeprefix("$") if node.type == "ansi_c_string" else source))
+    return source
 
 
 def strip_non_command_content(command: str) -> str:

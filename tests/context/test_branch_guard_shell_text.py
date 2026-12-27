@@ -3,8 +3,11 @@ from pathlib import Path
 
 import pytest
 
+from hooks.context import _strip
 from hooks.context.branch_guard import check_branch_guard, check_commit_on_main
 from hooks.hook_manager import BlockAction
+from scripts.feature_checks import shell_text_git_commands
+from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
@@ -118,3 +121,21 @@ def test_a_commit_named_in_data_is_not_judged_in_the_folder_it_names(home: Path,
 @pytest.mark.feature("branch-guard-text-a-shell-runs")
 def test_a_text_that_prints_itself_without_end_is_judged_and_left() -> None:
     _check('A=\'A=%s; printf "$A" "$A" | bash\'; printf "$A" "$A" | bash')
+
+
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
+def test_the_registered_check_passes_on_the_guard() -> None:
+    assert fresh_proof.CHECKS["shell-text-git-commands"] is shell_text_git_commands.judged_as_a_command
+    assert shell_text_git_commands.judged_as_a_command() is True
+
+
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
+def test_the_check_fails_once_no_shell_text_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_strip, "shell_texts", lambda command: [])
+    assert shell_text_git_commands.judged_as_a_command() is False
+
+
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
+def test_the_check_fails_once_data_is_read_as_shell_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_strip, "shell_texts", lambda command: command.split("'")[1:2])
+    assert shell_text_git_commands.judged_as_a_command() is False

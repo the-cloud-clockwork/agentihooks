@@ -371,6 +371,17 @@ def _check_tag_config(text: str, commands: list[list[str]]) -> None:
                 raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
+def _judged(command: str) -> list[str]:
+    """Return the texts the refusals read of one command, once its tag settings passed."""
+    from hooks.context._strip import strip_non_command_content
+
+    commands: list[list[str]] = []
+    text = strip_non_command_content(command)
+    check_text = _command_lines(text, commands=commands)
+    _check_tag_config(text, commands)
+    return [check_text, *_without_git_options(text)]
+
+
 def check_branch_guard(payload: dict[str, Any]) -> None:
     """Raise BlockAction if the Bash command targets main/master, or creates a
     branch without an active branch-creation signal (§14).
@@ -387,13 +398,9 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     if not command:
         return
 
-    from hooks.context._strip import strip_non_command_content
+    from hooks.context._strip import shell_texts
 
-    commands: list[list[str]] = []
-    text = strip_non_command_content(command)
-    check_text = _command_lines(text, commands=commands)
-    _check_tag_config(text, commands)
-    check_texts = [check_text, *_without_git_options(text)]
+    check_texts = [line for text in (command, *shell_texts(command)) for line in _judged(text)]
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
@@ -461,6 +468,21 @@ def _commit_options(command: str) -> list[list[str]]:
     return [options for options, call in _read_calls(strip_non_command_content(command)) if call[:1] == ["commit"]]
 
 
+def _commits(command: str, cwd: str) -> Iterator[tuple[str, list[str]]]:
+    """Yield the folder and git's own options of each commit in the command and in the texts its shells run."""
+    from hooks.context._strip import shell_texts, strip_non_command_content
+
+    folder = _resolve_cwd(command, cwd)
+    if _COMMIT_PATTERN.search(command):
+        yield folder, []
+    yield from ((folder, options) for options in _commit_options(command))
+    for text in shell_texts(command):
+        entered = _resolve_cwd(text, folder)
+        if _COMMIT_PATTERN.search(_command_lines(strip_non_command_content(text))):
+            yield entered, []
+        yield from ((entered, options) for options in _commit_options(text))
+
+
 def _selected(cwd: str, options: Sequence[str]) -> list[str]:
     folder, git_dir = place(Path(cwd), options, "commit")
     return ["-C", str(folder), *(["--git-dir", str(git_dir)] if git_dir else [])]
@@ -493,14 +515,11 @@ def check_commit_on_main(payload: dict[str, Any]) -> None:
     command = tool_input.get("command", "")
     if not command:
         return
-    commits: list[list[str]] = [[]] if _COMMIT_PATTERN.search(command) else []
-    commits += _commit_options(command)
-
     payload_cwd = payload.get("cwd") or payload.get("tool_input", {}).get("cwd") or ""
-    cwd = _resolve_cwd(command, payload_cwd)
-    branches = (_current_branch(cwd, _selected(cwd, options)) for options in commits)
-    branch = next((name for name in branches if name in ("main", "master")), "")
-    if branch:
+    for cwd, options in _commits(command, payload_cwd):
+        branch = _current_branch(cwd, _selected(cwd, options))
+        if branch not in ("main", "master"):
+            continue
         log(
             "branch_guard: commit on main blocked",
             {

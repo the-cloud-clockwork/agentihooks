@@ -211,6 +211,8 @@ Normal pushes to worktree branches and read-only inspection are allowed. Direct 
 
 The guard strips heredoc bodies and quoted commit messages before pattern matching to avoid false positives on message content that happens to mention "main" or "master".
 
+Text that a shell in the same command line runs is judged like a command: text piped or redirected into a shell that names no script file, and text handed to one after `-c` or to `eval`. A commit in such text is judged in the folder the text enters. The guard reads literal text only: what a file, another program or a remote host puts out stays unread.
+
 ---
 
 ## Guardrail 4: Version guard
