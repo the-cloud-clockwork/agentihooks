@@ -4,14 +4,14 @@ import json
 import os
 import subprocess
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hooks.context import context_recycle
 from scripts.handoff import transfers
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, reboot, resume, snapshot
+from scripts.swarm import commands, master_lock, reboot, resume, snapshot
 from scripts.swarm import tick as tick_module
 from scripts.swarm.store import MASTER, AgentRecord
 from tests.swarm.test_dead_resume import ResumingRuntime, seeded
@@ -481,6 +481,26 @@ def test_a_herdr_server_that_will_not_start_leaves_the_boot_for_the_next_tick(st
     assert actions == ["herdr server did not start after the reboot: down"]
     assert runtime.resumed == []
     assert store.redis.get(store.key("sw", "boot", "workstation")) == "boot-1"
+
+
+def test_a_boot_another_start_handled_before_this_one_held_the_lock_reopens_nobody(
+    store: RedisStore, rebooted: tuple[FakeLedger, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger, runtime = rebooted
+    held: Any = master_lock.held
+    seen: list[str | None] = []
+
+    def handled_meanwhile(*given: Any) -> Any:
+        key = store.key("sw", "boot", "workstation")
+        seen.append(store.redis.get(key))
+        store.redis.set(key, "boot-2")
+        return held(*given)
+
+    monkeypatch.setattr(master_lock, "held", handled_meanwhile)
+    monkeypatch.setattr(reboot, "recorded", lambda *_given: set(_local(store)))
+
+    assert _booted(store, ledger, runtime) == ([], [])
+    assert seen == ["boot-1"] and runtime.resumed == []
 
 
 def test_an_automatic_snapshot_newer_than_the_planned_record_names_the_agents(store, rebooted):
