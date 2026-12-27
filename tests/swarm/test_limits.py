@@ -29,7 +29,7 @@ def timers(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     from tests.store_double import StoreDouble
 
     found = RedisStore(StoreDouble())
-    found.create(SwarmConfig("sw", "/repo"))
+    found.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     monkeypatch.setattr("scripts.swarm.store.connect", lambda: found)
     started: list[list[str]] = []
     monkeypatch.setattr(checkpoints, "SWARM_HOME", tmp_path / "swarm")

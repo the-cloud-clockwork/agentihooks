@@ -10,7 +10,7 @@ from pathlib import Path
 from subprocess import DEVNULL, Popen, run
 
 from scripts.swarm import checkpoints, order_limits
-from scripts.swarm.store import RedisStore
+from scripts.swarm.store import RedisStore, SwarmError
 
 OPEN, CLOSED, DROPPED = "open", "closed", "dropped"
 DEV = "origin/dev"
@@ -224,15 +224,19 @@ def live_refusal(store: RedisStore, slug: str, now: datetime) -> str:
 
     found = [limit for limit in opened(slug) if datetime.fromisoformat(limit.due) <= now]
     active = [row for row in expert_lineage.running(store, slug) if row.state == expert_lineage.RUNNING]
-    orders = {
-        row.id: check.section(expert_lineage.mission(store, slug, row), expert_mission.HEADINGS[0]) for row in active
-    }
+    orders: dict[str, str] = {}
+    for row in active:
+        try:
+            orders[row.id] = check.section(expert_lineage.mission(store, slug, row), expert_mission.HEADINGS[0])
+        except SwarmError:
+            continue
     refused: list[Kept] = []
     for limit in found:
         matching = [
             row
             for row in active
             if row.started_at >= int(datetime.fromisoformat(limit.set_at).timestamp() * 1000)
+            and row.id in orders
             and quotes(orders[row.id], limit)
         ]
         named = next((row for row in matching if row.id == limit.who), None)

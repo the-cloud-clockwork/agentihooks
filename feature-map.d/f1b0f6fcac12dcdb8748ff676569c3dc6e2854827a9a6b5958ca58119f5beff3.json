@@ -35,6 +35,8 @@
     "tests/swarm/test_limit_expert.py::test_a_plain_expert_subagent_is_not_a_running_lineage",
     "tests/swarm/test_limit_expert.py::test_the_added_deadline_restriction_observes_before_the_master_switches_it",
     "tests/swarm/test_limit_expert.py::test_a_deadline_store_failure_allows_builders_with_a_diagnostic",
-    "tests/swarm/test_limit_expert.py::test_future_and_commit_closed_limits_do_not_read_the_expert_store"
+    "tests/swarm/test_limit_expert.py::test_future_and_commit_closed_limits_do_not_read_the_expert_store",
+    "tests/swarm/test_limit_expert.py::test_an_unrelated_missing_mission_does_not_open_an_ended_experts_order",
+    "tests/swarm/test_limit_expert.py::test_the_fresh_deadline_check_detects_a_guard_that_accepts_ended_experts"
   ]
 }

@@ -256,3 +256,28 @@ def test_future_and_commit_closed_limits_do_not_read_the_expert_store() -> None:
     limits.save("sw", replace(held, state=limits.CLOSED, commit="landed-on-dev"))
     with patch("scripts.swarm.store.connect", side_effect=AssertionError("store must not be read")):
         assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}}) == ""
+
+
+@pytest.mark.feature("order-time-limits")
+def test_an_unrelated_missing_mission_does_not_open_an_ended_experts_order(
+    monkeypatch: pytest.MonkeyPatch, mission_file: Path, store: RedisStore
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    store.update("sw", gates={"order-expert": "enforce"})
+    limits.hold("sw", ORDER, DUE, SET)
+    start(monkeypatch, mission_file, ON_ORDER, EARLY)
+    expert_lineage.stop(store, "sw", "expert-1", MASTER, "order work ended", int(LATE.timestamp() * 1000))
+    start(monkeypatch, mission_file, GOOD, LATE)
+    unrelated = expert_lineage.get(store, "sw", "expert-2")
+    store.redis.hdel(store.key("sw", expert_lineage.MISSIONS), unrelated.mission.rpartition("/")[2])
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"tool_name": "Agent", "tool_input": {"name": "builder"}})))
+    assert guard.main() == 2
+
+
+@pytest.mark.feature("order-time-limits")
+def test_the_fresh_deadline_check_detects_a_guard_that_accepts_ended_experts() -> None:
+    from scripts.feature_checks import deadline_expert
+
+    assert deadline_expert.named_running()
+    with patch.object(limits, "live_refusal", return_value=""):
+        assert not deadline_expert.named_running()
