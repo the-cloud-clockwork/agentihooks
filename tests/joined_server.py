@@ -2,7 +2,8 @@ from http.server import ThreadingHTTPServer
 
 
 class JoinedServer(ThreadingHTTPServer):
-    # Non daemon request threads are joined by server_close, so none outlives its test and imports a module mid flight.
+    """Closing it joins its request threads, so none outlives its test or imports a module mid flight."""
+
     daemon_threads = False
 
 
