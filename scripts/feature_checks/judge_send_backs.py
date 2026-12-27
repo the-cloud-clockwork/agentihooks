@@ -47,3 +47,39 @@ def counted_per_case() -> bool:
         limit = schema.load(str(path)).max_rounds
         first = [refused(FIRST) for _ in range(limit + 1)]
         return first == [True] * limit + [False] and refused(SECOND) and not refused(FAIR)
+
+
+def clean_pass_resets() -> bool:
+    from hooks.context import profile_chain
+    from hooks.filters import runner, schema
+
+    path = profile_chain.BUILT_IN_PROFILES / "package" / "conditions" / FILTER
+    entry = {"path": str(path), "file": FILTER}
+    ask = cast(Any, runner).run
+    biased = True
+
+    def decide(state: object, questions: Mapping[str, Any], **options: object) -> SimpleNamespace:
+        return SimpleNamespace(answers={name: SimpleNamespace(noul=float(biased)) for name in questions})
+
+    def refused() -> bool:
+        case = {"intent": FIRST, "points": ["it holds"]}
+        judged: dict[str, Any] = {"case": case, "evidence": {"items": []}}
+        payload = {"session_id": "probe", "tool_name": "judge", "tool_input": judged}
+        return bool(ask(entry, "pre", payload)["returncode"])
+
+    with (
+        TemporaryDirectory() as folder,
+        patch("hooks.config.AGENTIHOOKS_HOME", Path(folder)),
+        patch("hooks.classifier.decide", decide),
+        patch("hooks.common.log"),
+        patch.dict(os.environ, {"AGENTIHOOKS_FILTER_CACHE_TTL_S": "0"}),
+    ):
+        for name in SWARM:
+            os.environ.pop(name, None)
+        limit = schema.load(str(path)).max_rounds
+        before = [refused(), refused()]
+        biased = False
+        clean = not refused()
+        biased = True
+        after = [refused() for _ in range(limit + 1)]
+        return before == [True, True] and clean and after == [True] * limit + [False]
