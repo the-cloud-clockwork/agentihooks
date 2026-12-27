@@ -166,7 +166,9 @@ def test_a_front_door_that_died_with_its_machine_starts_again_at_home_and_master
     assert world.run()
     assert {agent.name: agent.state for agent in world.store.agents("sw")}[world.front.name] == "finished"
     assert world.acting() == SECOND
-    assert f"the hive root that ran {world.front.name} stopped its heartbeat" in world.store.handoff("sw", MASTER)
+    silent_s = (world.now.ms - NOW) // 1000 + world.store.config("sw").master_move_grace
+    lost = f"the hive root that ran {world.front.name} stopped its heartbeat {silent_s} seconds ago"
+    assert lost in world.store.handoff("sw", MASTER)
     assert world.store.redis.hlen(master_move.fenced("root")) == 0
     assert world.run() == []
 

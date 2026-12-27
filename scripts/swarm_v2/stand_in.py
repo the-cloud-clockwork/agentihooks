@@ -372,7 +372,8 @@ def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
     if _home_beats(store, slug, record, now_ms):
         front, live = _front_at_home(store, slug, record), runtime.live_names()
         if front and _died(store, front, live):
-            return [master_move.start_again(slug, config, store, front, now_ms - record.opened_at, now_ms)]
+            silent_ms = now_ms - record.opened_at + config.master_move_grace * 1000
+            return [master_move.start_again(slug, config, store, front, silent_ms, now_ms)]
     works = front is not None and front.name in live and master_start.hooked(store, slug, front)
     acting = [agent for agent in store.agents(slug) if agent.seat == record.seat]
     if not works or operator_grace.staying(store, slug, acting, live, now_ms):
@@ -404,7 +405,6 @@ def _home_beats(store: RedisStore, slug: str, record: StandIn, now_ms: int) -> b
 
 
 def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord | None:
-    """The unfinished front door master on the home hive that no other master replaced."""
     from scripts.swarm import seat_fence
 
     for agent in store.agents(slug):
