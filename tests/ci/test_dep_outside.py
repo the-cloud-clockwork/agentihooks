@@ -11,7 +11,6 @@ import pytest
 
 from scripts import dep_manifest
 
-pytestmark = pytest.mark.feature("planner-names-outside-python-readers")
 ROOT = Path(__file__).resolve().parents[2]
 GUARD = "profiles/package/roles/_guards/order_limit.py"
 SPARE = "profiles/package/roles/_guards/spare.py"
@@ -34,6 +33,7 @@ def _record() -> dict[str, Any]:
     return {"version": 2, "commit": "c", "environment": "e", "units": [], "imports": imports, "tests": tests}
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_a_changed_guard_names_only_its_readers() -> None:
     hit, cause = dep_manifest.invalidated(_record(), [(GUARD, "A = 1\n", "A = 2\n")])
     assert cause is None
@@ -41,6 +41,7 @@ def test_a_changed_guard_names_only_its_readers() -> None:
     assert dep_manifest.plan(_record(), [(GUARD, "A = 1\n", "A = 2\n")], "1")["tests"] == [OTHER]
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 @pytest.mark.parametrize(
     ("path", "old", "new"),
     [
@@ -57,18 +58,21 @@ def test_a_file_whose_readers_are_unknown_names_every_test(path: str, old: str |
     assert dep_manifest.invalidated(record, [(path, old, new)]) == (set(record["tests"]), path)
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_an_unrecorded_file_beside_a_recorded_one_names_every_test() -> None:
     record = _record()
     changed: list[dep_manifest.Change] = [(GUARD, "A = 1\n", "A = 2\n"), (SPARE, "A = 1\n", "A = 2\n")]
     assert dep_manifest.invalidated(record, changed) == (set(record["tests"]), SPARE)
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_a_record_that_never_names_imports_names_every_test() -> None:
     record = _record()
     del record["imports"]
     assert dep_manifest.invalidated(record, [(GUARD, "A = 1\n", "A = 2\n")]) == (set(record["tests"]), GUARD)
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_a_module_without_a_whole_report_reruns_with_the_readers() -> None:
     record = _record()
     record["tests"][UNTOLD] = {"units": [], "files": [], "escapes": False}
@@ -78,6 +82,7 @@ def test_a_module_without_a_whole_report_reruns_with_the_readers() -> None:
     assert hit == {IMPORTER, CHILD, BESIDE, ESCAPED, UNTOLD}
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_the_manifest_keeps_the_imports_of_each_module_and_null_without_a_whole_report(tmp_path: Path) -> None:
     rows: list[dict[str, Any]] = [
         {"test": IMPORTER, "files": [], "escapes": False, "imports": [GUARD]},
@@ -103,6 +108,7 @@ def _git(repo: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 @pytest.mark.parametrize(
     ("texts", "early"),
     [(("A = 1\n", "A = 2\n"), None), ((None, "A = 1\n"), GUARD), (("A = 1\n", None), GUARD)],
@@ -157,6 +163,7 @@ PACKAGE = {
 LIMIT = ["guards/__init__.py", "guards/base.py", "guards/limit.py"]
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 @pytest.mark.parametrize(
     "script",
     [
@@ -183,6 +190,7 @@ def test_a_report_names_the_outside_files_its_module_imports_and_no_other(tmp_pa
     }
 
 
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers(tmp_path: Path) -> None:
     files = {
         **PACKAGE,
