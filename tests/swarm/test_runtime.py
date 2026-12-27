@@ -60,9 +60,7 @@ def test_stored_login_launch_keeps_five_minutes_and_its_route_timeout(
 
     def run(argv: list[str], **kwargs: Any) -> SimpleNamespace:
         seen.update(argv=argv, timeout=kwargs["timeout"])
-        return SimpleNamespace(
-            returncode=0, stdout=validated(argv, "status=started\\nroute_status=routed\\n"), stderr=""
-        )
+        return SimpleNamespace(returncode=0, stdout=validated(argv, "status=started\nroute_status=routed\n"), stderr="")
 
     runtime = HerdrRuntime(home=tmp_path, run=run)
     monkeypatch.setattr(runtime, "conversations", lambda: {})
