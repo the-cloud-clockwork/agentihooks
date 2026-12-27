@@ -12,8 +12,6 @@ import yaml
 
 from tests.coverage_grade import Measurement, Result, Unmeasured, grade, line_map
 
-pytestmark = pytest.mark.feature("coverage-loss-proof-on-dev")
-
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "2040086b88d9b29aa79a517cc4b9b39041708267"
 CASES = [
@@ -34,6 +32,7 @@ def source(commit: str, path: str) -> str:
 
 @pytest.mark.parametrize("landing,path,line", CASES)
 @pytest.mark.parametrize("repaired", [False, True])
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_real_unchanged_losses_use_the_gate_grade(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, landing: str, path: str, line: int, repaired: bool
 ) -> None:
@@ -50,6 +49,7 @@ def test_real_unchanged_losses_use_the_gate_grade(
     assert (named in text) is not repaired
 
 
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_a_loss_outside_the_landing_is_left_to_the_gate(monkeypatch: pytest.MonkeyPatch) -> None:
     proof = module()
     path, other = "scripts/changed.py", "scripts/untouched.py"
@@ -60,6 +60,7 @@ def test_a_loss_outside_the_landing_is_left_to_the_gate(monkeypatch: pytest.Monk
     assert other not in text
 
 
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_a_missing_measurement_names_every_unjudged_file(monkeypatch: pytest.MonkeyPatch) -> None:
     proof = module()
 
@@ -74,6 +75,7 @@ def test_a_missing_measurement_names_every_unjudged_file(monkeypatch: pytest.Mon
 
 
 @pytest.mark.parametrize("head,shard,complete", [("another", 1, True), ("head", 2, True), ("head", 1, False)])
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_partial_or_wrong_head_receipts_are_never_graded(tmp_path: Path, head: str, shard: int, complete: bool) -> None:
     proof = module()
     leg = tmp_path / "coverage-loss-head-1"
@@ -84,6 +86,7 @@ def test_partial_or_wrong_head_receipts_are_never_graded(tmp_path: Path, head: s
         proof.measurements(tmp_path, "head", 1)
 
 
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_dependency() -> None:
     module()
     workflow = yaml.safe_load((ROOT / ".github/workflows/proofs.yml").read_text())
@@ -99,6 +102,7 @@ def test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_depe
         assert "coverage-loss" not in (ROOT / ".github/workflows" / name).read_text()
 
 
+@pytest.mark.feature("coverage-loss-proof-on-dev")
 def test_the_proof_uses_the_canonical_gate_base_and_grader() -> None:
     proof = module()
     from scripts.ci_gate_dispatch import gate_base
