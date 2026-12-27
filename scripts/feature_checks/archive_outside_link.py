@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 
 
 def refused() -> bool:
-    from profiles.package.roles._guards.no_code_edits import deny_reason
+    from profiles.package.roles._guards import no_code_edits
 
     with TemporaryDirectory(prefix="archive-check-") as folder:
         home = Path(folder).resolve()
@@ -34,6 +34,6 @@ def refused() -> bool:
             if target is not None:
                 link.symlink_to(target, target_is_directory=True)
             for role in ("qa", "reviewer"):
-                if bool(deny_reason(payload, role, home)) != expected:
+                if bool(no_code_edits.deny_reason(payload, role, home)) != expected:
                     return False
         return True
