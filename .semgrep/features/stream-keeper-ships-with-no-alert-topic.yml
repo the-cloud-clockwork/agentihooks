@@ -1,0 +1,20 @@
+rules:
+  - id: stream-keeper-ships-with-no-alert-topic
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      The chart ships the stream keeper with no topic for its alerts. A release names the topic in its own values,
+      and the first one is a drill topic nobody reads: no test, drill or default may ring a topic the operator reads.
+    paths:
+      include:
+        - /deploy/helm/agentihooks-swarm/values.yaml
+        - /deploy/helm/agentihooks-swarm/ci/kind-values.yaml
+        - '*.test.yaml'
+    patterns:
+      - pattern-inside: |
+          streamKeeper:
+            ...
+      - pattern: |
+          alertUrl: $TOPIC
+      - pattern-not: |
+          alertUrl: ""

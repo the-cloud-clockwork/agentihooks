@@ -1,0 +1,15 @@
+{
+  "id": "keeper-tells-its-alerts-to-a-topic",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The stream keeper sends the line of its start and each journal line that carries an alert to the topic address of its settings, with the login of its environment, one message a line with the step and the stream as its title. A line the topic does not take is kept and sent at a later look, the journal says so once, and at most fifty lines are kept, the oldest going first. Settings that name no topic send nothing. The swarm chart ships the keeper with no topic and hands the one a release names to its settings, and a Semgrep rule refuses a chart default that names one.",
+  "seam": "scripts.stream_keeper.service.Keeper.note, Keeper.deliver, run and Settings.alert_url, scripts.ntfy.ntfy; deploy/helm/agentihooks-swarm/values.yaml streamKeeper.alertUrl and templates/stream-keeper.yaml",
+  "semgrep_rule": "stream-keeper-ships-with-no-alert-topic",
+  "tests": [
+    "tests/stream_keeper/test_alerts.py::test_the_keeper_says_at_its_start_that_it_is_there_and_sends_each_alert_line_to_the_topic_of_its_settings",
+    "tests/stream_keeper/test_alerts.py::test_an_alert_the_topic_does_not_take_is_kept_and_sent_at_a_later_look_and_the_journal_says_so_once",
+    "tests/stream_keeper/test_alerts.py::test_a_keeper_whose_settings_name_no_topic_sends_nothing_and_keeps_no_line_for_one",
+    "tests/stream_keeper/test_alerts.py::test_the_lines_kept_for_a_topic_that_stays_away_are_bounded_and_the_oldest_go_first",
+    "tests/test_swarm_chart_stream_keeper.py::test_the_chart_ships_the_keeper_with_no_topic_and_hands_the_one_a_release_names_to_its_settings"
+  ]
+}

@@ -73,7 +73,8 @@ def test_a_keeper_that_only_looks_names_every_such_stream_at_its_first_look_and_
     for now in (0.0, 3.0):
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
-    assert told[0] == {"step": "first look", "leaders": {"KV_hub-leases": "", "KV_kept": "nats-1"}, "silent": []}
+    leaders = {"KV_hub-leases": "", "KV_kept": "nats-1"}
+    assert told[0] == {"step": "first look", "leaders": leaders, "silent": [], "history": []}
     assert journal(tmp_path) == [("KV_hub-leases", "would repair")]
 
 

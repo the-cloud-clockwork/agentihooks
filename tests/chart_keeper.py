@@ -32,7 +32,9 @@ SETTINGS = {
     "leaderless_s": 20,
     "lead_on": "nats-1",
     "look_only": True,
+    "alert_url": "",
 }
+DRILL = "http://ntfy.test/anton-drill"
 COMMAND = ["python", "-m", "scripts.stream_keeper", "/etc/keeper/settings.json"]
 COPY = ["cp", "/usr/local/bin/nats-server", "/server/nats-server"]
 MOUNTS = {"rescue": "/rescue", "server": "/server", "settings": "/etc/keeper", "token": "/var/run/keeper"}
@@ -115,6 +117,9 @@ def problems(chart: str) -> list[str]:
         found.append(f"the keeper's settings are {looks}, expected {SETTINGS}")
     if acts != {**SETTINGS, "look_only": False}:
         found.append(f"a keeper that acts reads {acts}, expected the same settings with look_only false")
+    told = render(chart, *ON, "--set", f"streamKeeper.alertUrl={DRILL}")
+    if told.returncode or settings_of(told.stdout)[0] != {**SETTINGS, "alert_url": DRILL}:
+        found.append(f"the topic a release names for the keeper's alerts does not reach its settings: {told.stderr}")
     if not mark or mark == other:
         found.append("a change of the settings does not start the keeper's pod again")
     found += pod_problems(chart, looking.stdout)
