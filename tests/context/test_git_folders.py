@@ -13,11 +13,7 @@ from hooks.hook_manager import BlockAction
 from scripts import ci_prepush
 from scripts.feature_checks import branch_git_options
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.feature("git-guards-read-any-folder-form"),
-    pytest.mark.usefixtures("outside_a_guarded_repository"),
-]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
 NAMED = (
     "R={repo}; git -C $R {call}",
@@ -110,24 +106,28 @@ def _push(command: str, cwd: Path) -> None:
     check_prepush(_payload(command, cwd))
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize("form", NAMED)
 def test_a_commit_is_refused_on_main_in_every_form_of_the_folder(home: Path, form: str) -> None:
     with pytest.raises(BlockAction, match="git commit on 'main' branch"):
         _commit(_text(form, home, "on-main", "commit -m x"), home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize("form", NAMED)
 def test_a_push_is_graded_in_every_form_of_the_folder(home: Path, form: str) -> None:
     with pytest.raises(BlockAction, match=f"HEAD in {home}/on-main has not passed"):
         _push(_text(form, home, "on-main", "push origin HEAD"), home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize(("check", "call"), [(_commit, "commit -m x"), (_push, "push origin HEAD")])
 @pytest.mark.parametrize("form", NAMED)
 def test_a_folder_that_may_be_written_passes_in_every_form(home: Path, form: str, check: Check, call: str) -> None:
     check(_text(form, home, "on-dev", call), home / "on-main")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize(("check", "call"), [(_commit, "commit"), (_push, "push")])
 @pytest.mark.parametrize("form", UNREAD)
 def test_a_folder_only_the_shell_knows_is_refused(home: Path, form: str, check: Check, call: str) -> None:
@@ -135,6 +135,7 @@ def test_a_folder_only_the_shell_knows_is_refused(home: Path, form: str, check: 
         check(_text(form, home, "on-dev", f"{call} origin"), home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize(("check", "call"), [(_commit, "commit -m x"), (_push, "push origin HEAD")])
 @pytest.mark.parametrize("form", CURRENT)
 def test_an_option_that_names_no_folder_leaves_the_current_one(home: Path, form: str, check: Check, call: str) -> None:
@@ -144,6 +145,7 @@ def test_an_option_that_names_no_folder_leaves_the_current_one(home: Path, form:
         check(command, home / "on-main")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize("form", UNREAD)
 def test_a_push_that_sends_no_commit_or_another_call_needs_no_folder(home: Path, form: str) -> None:
     for call in ("push --dry-run", "push origin --delete old", "status", "log --grep commit"):
@@ -152,12 +154,14 @@ def test_a_push_that_sends_no_commit_or_another_call_needs_no_folder(home: Path,
         _commit(command, home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize("form", ["git -C {home}/missing {call}", "R={home}/missing; git -C $R {call}"])
 def test_a_written_folder_that_is_missing_is_left_to_git(home: Path, form: str) -> None:
     _commit(_text(form, home, "on-main", "commit -m x"), home / "on-main")
     _push(_text(form, home, "on-main", "push"), home / "on-main")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 def test_a_push_naming_the_git_folder_of_a_linked_worktree_is_graded_there(home: Path) -> None:
     _git(home / "on-main", "worktree", "add", "-q", "-b", "work", str(home / "linked"))
     guard = home / "linked" / "scripts" / "ci_prepush"
@@ -168,17 +172,20 @@ def test_a_push_naming_the_git_folder_of_a_linked_worktree_is_graded_there(home:
         _push(f"git --git-dir {git_dir} push origin HEAD", home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 def test_a_push_from_a_bare_repository_is_not_graded(home: Path) -> None:
     _git(home, "init", "-q", "--bare", "bare.git")
     _push(f"git --git-dir {home}/bare.git push origin HEAD", home / "on-dev")
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 @pytest.mark.parametrize("folder", ["$(pwd)", "`git rev-parse --show-toplevel`", "$(dirname $(pwd))"])
 def test_a_push_to_main_is_refused_behind_a_folder_only_the_shell_knows(home: Path, folder: str) -> None:
     with pytest.raises(BlockAction, match="Pushing directly to main/master"):
         check_branch_guard(_payload(f"git -C {folder} push origin main", home / "on-dev"))
 
 
+@pytest.mark.feature("git-guards-read-any-folder-form")
 def test_the_live_check_fails_once_a_form_is_missed(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert branch_git_options.read_past_git_options() is True
     guards = {name: getattr(branch_guard, name) for name in ("check_branch_guard", "check_commit_on_main")}
