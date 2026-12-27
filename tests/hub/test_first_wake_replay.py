@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from scripts.events import nats, nats_scope
+from scripts.events import nats, nats_scope, scope
 from scripts.events.config import BusConfig
 from scripts.hub import lease, registry, runner
 from tests.events import nats_server
@@ -48,8 +48,9 @@ def _served(root: Path, servers: int) -> Iterator[str]:
 
 
 @pytest.mark.parametrize("servers", [1, 3])
-@pytest.mark.parametrize("write_ms", [0, 20, 50])
-def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("write_ms", [0, 20, 50, 200])
+@pytest.mark.parametrize("change", ["before", "after"])
+def test_replay(change: str, write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     leases: dict[str, float] = {}
     reads: dict[str, dict[str, float]] = defaultdict(dict)
     binds: dict[str, dict[str, float]] = defaultdict(dict)
@@ -57,6 +58,8 @@ def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest
     calls: dict[str, list[float]] = defaultdict(list)
     guard = threading.Lock()
     monkeypatch.setattr(nats_scope, "SCOPED_STATE_BUCKETS", ())
+    if change == "before":
+        monkeypatch.setattr(scope.MergedConsumer, "_bind_new", lambda self, logs: None)
     with _served(tmp_path, servers) as url:
         config = BusConfig(backend="nats", url=url, scoped=True)
         old = nats.open_bus(config)
@@ -168,7 +171,7 @@ def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest
     ]
     said = "\n\n".join(
         [
-            f"REPLAY {servers} servers, added write delay {write_ms} ms, {len(names)} readers, {len(SWARMS)} swarms, prepared in "
+            f"REPLAY {change} the change, {servers} servers, added write delay {write_ms} ms, {len(names)} readers, {len(SWARMS)} swarms, prepared in "
             f"{prepared:.0f} s, swarms opened in {opened:.1f} s, closed {closed}",
             _table("per reader, seconds after its lease", rows),
             _table("per swarm, seconds after the lease over all readers", swarms),
