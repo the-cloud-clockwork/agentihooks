@@ -880,7 +880,7 @@ def test_the_verdict_starts_after_any_leg_result_but_only_on_the_good_answer_of_
 
 
 @pytest.mark.feature("proof-legs-share-one-admission")
-def test_a_tests_proof_asks_for_one_admission_and_one_path_needs_no_plan() -> None:
+def test_a_tests_proof_asks_for_one_admission_in_its_plan() -> None:
     jobs = yaml.safe_load((_ROOT / ".github/workflows/proofs.yml").read_text())["jobs"]
     assert "tests-one" not in jobs
     names = [name for name in ("tests-plan", "tests-leg", "tests") if "uses" in jobs[name]]
