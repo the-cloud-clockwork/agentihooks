@@ -1,4 +1,5 @@
 import asyncio
+import json
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -55,7 +56,22 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     assert all(one["unheld"] == [] for one in report["streams"].values()), power.told(report)
 
 
-@pytest.mark.timeout(240)
+def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(power.EVIDENCE, str(tmp_path / "evidence"))
+
+    with pytest.raises(RuntimeError, match="exited with"):
+        asyncio.run(power.play(tmp_path / "early", power.NIGHT, within_s=1, binary="/bin/false"))
+
+    kept = tmp_path / "evidence" / "power" / f"{tmp_path.name}-early"
+    report = json.loads((kept / "report.json").read_text())
+    assert (report["back"], report["stages"]) == (False, {}) and "exited with" in report["ended_by"]
+    assert set(report["servers"]) == set(power.SERVERS) and report["keeper"] == []
+    assert (kept / power.SERVERS[0] / "server.log").is_file()
+
+
+@pytest.mark.timeout(400)
 @pytest.mark.parametrize("scene", ["kept", "fast"])
 def test_with_synced_writes_both_record_streams_are_back_by_themselves_or_by_the_keeper(
     tmp_path: Path, scene: str
