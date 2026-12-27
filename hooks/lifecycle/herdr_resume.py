@@ -13,13 +13,14 @@ from hooks.context.account_sessions import (
     TOKEN_PREFIX,
     UNROUTED,
     account_from_names,
+    agent_command,
     codex_account_from_names,
     environment_account,
     route_kind,
     started_by,
 )
 from scripts import pane_restore
-from scripts.claude_config import outside_login
+from scripts.claude_config import ROUTE_FOLDER, login_slot, outside_login
 from scripts.herdr_setup import resume_off
 
 SOURCE = "agentihooks"
@@ -107,6 +108,9 @@ def stored_argv(environ: Mapping[str, str], session_id: str, target: str) -> lis
 
 def routed_argv(environ: Mapping[str, str], session_id: str, target: str) -> list[str]:
     if target == "claude" and login_route(environ) == "interactive" and outside_login(environ) != environ:
+        slot = login_slot(environ)
+        if slot:
+            return ["agentihooks", target, "--route", ROUTE_FOLDER, "--slot", str(slot), *RESUME[target], session_id]
         return [ECHO, *STORED_LOGIN.split(), session_id]
     home = environ.get(HOMES[target])
     prefix = ["env", f"{HOMES[target]}={home}"] if home else []
@@ -204,10 +208,12 @@ def session_command(payload: Mapping[str, object], environ: Mapping[str, str]) -
 
 def note(payload: Mapping[str, object], environ: Mapping[str, str]) -> None:
     """Leave the agent of this session, its conversation and the command stored for it in the journal of its pane,
-    when it is the pane's own agent."""
+    when it is the pane's own agent and not a run that gives one answer."""
     target = harness(environ)
     session_id = payload.get("session_id")
     if not isinstance(session_id, str) or not session_id or target not in HOMES or not holds_pane(environ):
+        return
+    if pane_restore.one_shot(target, agent_command()):
         return
     try:
         pane_restore.note_agent(payload, environ, target, stored_argv(environ, session_id, target))

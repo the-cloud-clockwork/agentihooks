@@ -35,6 +35,7 @@ from scripts import (
     codex_sessions,
     codex_usage,
     operator_env,
+    pane_restore,
     quota_freshness,
     session_bands,
 )
@@ -802,7 +803,7 @@ def main(
     own = _own_command(argv, active)
     if own is not None:
         return own
-    report, args = _take(argv, "--agentihooks-report")
+    report, args = _take(pane_restore.launching("codex", argv, active), "--agentihooks-report")
     route, args = _take(args, "--route")
     exclude, args = _take(args, "--agentihooks-exclude")
     args = codex_sessions.resolve(args, _without_tokens(active))

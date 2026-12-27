@@ -18,6 +18,7 @@ API_MARKER = "AH_ROUTE_API"
 INTERACTIVE_PREFIX = "AH_ROUTE_INTERACTIVE_"
 API_ACCOUNT = "api"
 _SHELLS = frozenset({"sh", "bash", "dash", "zsh", "fish", "ksh"})
+_AGENTS = frozenset({"claude", "codex"})
 _PROC = Path("/proc")
 REMOTE = "--remote"
 VALUE_FLAGS = frozenset(
@@ -170,16 +171,32 @@ def _shell(pid: int, proc: Path) -> bool:
         return False
 
 
+def _on_terminal(pid: int, proc: Path) -> bool:
+    """Whether a process reads from and writes to a terminal: a session a person sits at, not one a program runs."""
+    try:
+        ends = [os.readlink(proc / str(pid) / "fd" / end) for end in ("0", "1")]
+    except OSError:
+        return False
+    return all(end.startswith(("/dev/pts/", "/dev/tty")) for end in ends)
+
+
+def agent_command(start: int | None = None, proc: Path = _PROC) -> list[str]:
+    """The command line of the agent CLI that ran this hook; empty where the process tree cannot be read."""
+    return _cmdline(agent_pid(start, proc), proc)
+
+
 def started_by(ancestor: int, start: int | None = None, proc: Path = _PROC) -> bool:
-    """Whether the process given started the agent CLI that ran this hook, with shells only between the two. An
-    agent another agent started, or one a background service started, is not started by it. True as well where the
-    process tree cannot be read, so such a platform keeps what it did before."""
+    """Whether the process given started the agent CLI that ran this hook. Between the two sit only shells, or, for an
+    agent on a terminal, any program but another agent, such as a script in some language. An agent another agent
+    started, or one a background service started, is not started by it. True as well where the process tree cannot
+    be read, so such a platform keeps what it did before."""
     agent = agent_pid(start, proc)
     if _comm(agent, proc) is None:
         return True
+    seated = _on_terminal(agent, proc)
     pid = _ppid(agent, proc)
     while pid > 1 and pid != ancestor:
-        if not _shell(pid, proc):
+        if not _shell(pid, proc) and (not seated or _comm(pid, proc) in _AGENTS):
             return False
         pid = _ppid(pid, proc)
     return pid > 1

@@ -1000,10 +1000,10 @@ reopens its conversation in the same pane.
   interactive login names that login instead: `--route api` or
   `--route interactive`. When the endpoint or the login is gone, the router says
   so and starts nothing.
-- A Claude pane on a stored claude ai login (routes `master-login` and
-  `claude-ai`) comes back as a shell with one line that says why and names the
-  conversation. Those logins belong to the masters, and the hook cannot tell a
-  master there from any other pane.
+- A Claude pane on the `claude-ai` route reports the login slot it runs on:
+  `agentihooks claude --route claude-ai --slot <n> --resume <id>`. A pane on the
+  `master-login` route comes back as a shell with one line that says why and
+  names the conversation: that login belongs to the masters.
 - herdr takes the command once it has detected the agent, about a second after
   the start, and answers `resume_not_accepted` before that. The report is offered
   again every half second, at most 20 times.
@@ -1066,10 +1066,11 @@ The first interactive bash of a herdr pane keeps the pane's last typed command
 in a private journal under `~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
 each herdr server. The journal holds the command line, its folder, whether it
 is still running and its exit status. A Claude or Codex session started in the
-pane adds its conversation id at every session start. Only the agent the pane
-shell itself started does: a session another agent starts in the same pane, a
-one shot run of a tool or a background session, carries the pane's environment
-and leaves both the journal and the command herdr holds alone.
+pane adds its conversation id at every session start. Only the agent the last
+command of the pane started does, through shells or, on a terminal, through any
+other program. A session another agent starts in the same pane, a one shot run
+or a background session carries the pane's environment and leaves the journal
+alone.
 
 ```bash
 agentihooks pane last                     # the last command of this pane and what a restore would run
@@ -1083,19 +1084,25 @@ agentihooks pane restore --command        # the last command, even when an agent
 
 What a restore runs:
 
-- An agent launch comes back as it was typed, with its options, on its
-  conversation: `--resume <id>` is added for Claude and `resume <id>` for Codex.
-  A prompt typed on the line and an earlier `--resume`, `--continue`,
-  `--session-id` or `resume` are left out. `--route SLUG` replaces the typed
-  route. The option shapes are read from `claude --help` or `codex --help`.
-- A line that cannot be read safely gives way to the command the session hook
-  stored for the pane, the one the [herdr section](#agentihooks-herdr)
-  describes. That covers a line with `&&`, a pipe or a `$VARIABLE`, an option
-  the help text does not name followed by a word, and a wrapper that is not
-  `claude`, `codex`, `agentihooks claude` or `agentihooks codex`. When the hook
-  stored no command, a launch whose harness could be read comes back as typed
-  with none of its options, and any other line is named with the reason.
-  A line may start with assignments, or with `env` and assignments.
+- A command that started its agent through `agentihooks claude` or
+  `agentihooks codex` runs again exactly as typed, whatever it is: an alias, a
+  shell function, a script in any language, a chained line. The launcher writes
+  into the journal that the last command of the pane started an agent, and when
+  the restore runs that command again the launcher reads the conversation from
+  the environment. It leaves out the prompt and an earlier `--resume`,
+  `--continue`, `--session-id` or `resume` it was given and goes on with that
+  conversation. `--route SLUG` replaces the route and the slot there, and
+  arguments after `--` are added there.
+- A command that starts `claude` or `codex` itself gets the conversation typed
+  behind it: `--resume <id>` for Claude and `resume <id>` for Codex. In a line
+  chained with `&&` or `;` that works when the harness comes last. A line that
+  cannot take it runs as typed and starts a new session, and the restore names
+  the conversation. The option shapes are read from `claude --help` or
+  `codex --help`.
+- For that second way a function or script has to hand its arguments on, the way
+  `"$@"` does, and it keeps the arguments it was given, also a prompt. The first
+  way needs nothing from it. Of a line that starts several agents, the first
+  goes on with the conversation and the others start as written.
 - A one shot run (`claude -p`) and a subcommand are no session; a restore says
   so and runs nothing.
 - A conversation whose transcript file is gone cannot be resumed: its launch
@@ -1108,12 +1115,12 @@ What a restore runs:
   `--route` is refused for a pane that started no agent session.
 
 After a herdr restart, the first prompt of each pane shell looks at the
-journal. A command that had ended is left alone. A command that was still
-running comes back without a question when it is an agent launch or starts
-with an entry of `AGENTIHOOKS_PANE_RESTORE_AUTO`; any other command is named in
-one line with the way to run it again. A launch whose session had reported
-nothing yet, as a Codex session does until its first prompt, comes back exactly
-as typed. The default list is
+journal. When the last command had started an agent it runs again, also when
+that agent had ended. Any other command comes back when it was still running
+and starts with an entry of `AGENTIHOOKS_PANE_RESTORE_AUTO`; one that was still
+running and is not listed is named in one line with the way to run it again. A
+one shot run and a subcommand of a harness are no agent session. The default
+list is
 `ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s`. An entry may hold several
 words, such as `kubectl logs`, `*` approves every command, and a line with
 `&&`, a pipe or a redirect comes back by itself only under `*`.
@@ -1121,9 +1128,10 @@ words, such as `kubectl logs`, `*` approves every command, and a line with
 Nothing comes back by itself in a pane that herdr did not bring back from its
 saved session. herdr numbers panes from one again when it starts without that
 session, so a new pane can get the address of an earlier one. The pane shell
-therefore asks for a restore only when the session file next to the server's
-socket is older than the shell and already names the pane; in any other case
-the command is named, and `agentihooks pane restore` still runs it by hand.
+therefore keeps a copy of the session file next to the server's socket while it
+starts, seconds before herdr could write a new pane to it, and a restore runs
+only when that copy names the pane. In any other case the command is named, and
+`agentihooks pane restore` still runs it by hand.
 
 Never recorded as a command: a line kept out of the shell history by a leading
 space, `exit`, an `agentihooks pane` command, and the launcher line agentihooks
@@ -1141,7 +1149,8 @@ Limits:
   stays; under it a line typed again within the same second as its last entry
   is recorded as hidden.
 - The journal holds command lines as typed, like the shell history does, also
-  a password typed on a line. Its files are readable by their owner only, and
+  a password typed on a line. Of the arguments a function or script hands to
+  the launcher it keeps option names only, no value. Its files are readable by their owner only, and
   a line that starts with a space stays out of it.
 - A pane moved to another workspace gets a new address from herdr. Its agent
   session still comes back, because the command reported to herdr names the old

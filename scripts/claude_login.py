@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context.account_sessions import TOKEN_PREFIX
-from scripts import aicode_tokens, master_login_provenance, openbao_kv, openbao_step, term_colors
+from scripts import aicode_tokens, master_login_provenance, openbao_kv, openbao_step, pane_restore, term_colors
 from scripts.openbao_step import Console, StoreRefused
 
 PROG = "agentihooks claude login"
@@ -433,4 +433,4 @@ def main(
 def dispatch(args: list[str], fallback: Callable[[list[str]], object]) -> None:
     if args[:1] == ["login"]:
         raise SystemExit(main(args[1:]))
-    fallback(args)
+    fallback(pane_restore.launching("claude", args, os.environ))

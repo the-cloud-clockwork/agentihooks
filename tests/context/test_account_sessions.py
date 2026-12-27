@@ -190,6 +190,31 @@ def test_an_agent_is_started_by_a_shell_when_only_shells_sit_between_them(tmp_pa
     assert acc.started_by(pane_shell, 999, root) is True
 
 
+def _seat(root: Path, pid: int, output: str) -> None:
+    ends = root / str(pid) / "fd"
+    ends.mkdir()
+    (ends / "0").symlink_to("/dev/pts/7")
+    (ends / "1").symlink_to(output)
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    ("between", "output", "started"),
+    [("python3", "/dev/pts/7", True), ("python3", "pipe:[4242]", False), ("claude", "/dev/pts/7", False)],
+)
+def test_a_program_that_is_no_shell_counts_when_the_agent_sits_on_the_terminal(
+    tmp_path: Path, between: str, output: str, started: bool
+) -> None:
+    root = tmp_path / "proc"
+    _proc(root, 50, "bash", 2, ["bash"], {})
+    _proc(root, 60, between, 50, [between, "start-agent"], {})
+    _proc(root, 70, "claude", 60, ["claude", "--effort", "high"], {})
+    _proc(root, 75, "sh", 70, ["sh", "-c", "python -m hooks"], {})
+    _seat(root, 70, output)
+    assert acc.started_by(50, 75, root) is started
+    assert acc.agent_command(75, root) == ["claude", "--effort", "high"]
+
+
 def test_live_sessions_count_interactive_claude_only(tmp_path):
     root = _tree(tmp_path)
 
