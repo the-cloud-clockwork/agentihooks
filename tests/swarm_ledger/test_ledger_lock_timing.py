@@ -278,6 +278,7 @@ def test_connection_cleanup_confirms_release_after_failed_commit(
     clock, records = measured
     raw = Raw(clock)
     found = connection(raw)
+
     class DelayedCondition:
         def __enter__(self) -> None:
             clock.advance(20.0, 5.0, 1.0)
