@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from scripts import ci_test_plan
 from scripts.swarm import done_gate, github_reads, merge_queue
+from scripts.swarm.dev_push_watch import TASK
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
@@ -41,6 +42,12 @@ def _collect(rows: list[dict[str, Any]], changed: set[str]) -> bool:
     return bool(rows)
 
 
+def _owns(task: dict[str, Any], message: str) -> bool:
+    return done_gate.names_task({"id": task["id"]}, message) or (
+        done_gate.names_task(task, message) and not TASK.search(message)
+    )
+
+
 def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> set[str] | None:
     root = f"repos/{repo}"
     files = _pages(f"{root}/commits/{sha}", "files", read)
@@ -56,7 +63,7 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
     for page in range(1, 1001):
         rows = read(f"{history}&per_page=100&page={page}")
         for row in rows:
-            if row["sha"] != sha and done_gate._own_landing(task, row["commit"]["message"]):
+            if row["sha"] != sha and _owns(task, row["commit"]["message"]):
                 if not _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), changed):
                     return None
         if len(rows) < 100:

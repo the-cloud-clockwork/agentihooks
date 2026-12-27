@@ -1148,6 +1148,8 @@ def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_
     Unregistered when the login may not write the pending list."""
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
+    if task.get(FIELD) in CHECKS and passed(redis, slug, task):
+        return ""
     from scripts.swarm import tests_only_proof
 
     if (tests_only := tests_only_proof.require(task, _read)) is not None:
