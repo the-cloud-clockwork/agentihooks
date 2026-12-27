@@ -501,9 +501,9 @@ def test_successors_that_die_at_launch_do_not_hold_the_duties_for_ever(play: Rou
         return agent
 
     emptied(play)
-    for _ in range(3):
-        play.after(99 * SECOND_MS)
+    for _ in range(2):
         tried = launch()
+        play.after(149 * SECOND_MS)
         assert play.fail_over() == []
         play.store.put_agent("sw", replace(tried, state="finished"))
     inside = launch()

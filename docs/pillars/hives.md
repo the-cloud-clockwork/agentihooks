@@ -4266,6 +4266,12 @@ With none left the record closes, the mail goes back to the front door seats, th
 [automatic failover](#automatic-failover) starts a new one. That failover also runs at once when no other master is live
 as the workstation goes, or when the front door was not on its home hive. A smaller swarm never retires the acting seat.
 
+When the acting master leaves its seat on a hive that beats, its successor in that seat keeps the duties. Once no
+successor worked there for longer than `master-move-grace`, counted from the first tick that saw the seat empty, the
+record passes to the next live master with its mail, and the empty seat gets one note that the duties went on. The
+record stays where it is while a successor whose launch began inside the grace is still starting, while the operator
+talks to the leaving master, when the front door is back at work on its home hive, and when no other master is live.
+
 `agentihooks swarm <id> acting` names the acting seat, and [While another master stands in](#while-another-master-stands-in)
 says how the duties go back.
 

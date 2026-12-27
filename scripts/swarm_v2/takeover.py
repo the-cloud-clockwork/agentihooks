@@ -19,6 +19,11 @@ TAKEN = (
     "your own seat: its crons, the progress email, page chat and the answers to the operator's items. Its open items "
     "are in your inbox. Write to the operator only in answer to him. An item tells you when the duties go back."
 )
+PASSED = (
+    "{seat} acts as front door of swarm {slug} since {at}, no longer you. Leave the front door's duties to it: its "
+    "crons, the progress email, page chat and the answers to the operator's items."
+)
+GONE, EMPTY = "whose hive is gone", "whose seat stood empty for {seconds} seconds"
 
 
 class Switch(NamedTuple):
@@ -80,25 +85,31 @@ def _go_on(
     runtime: Any,
     now_ms: int,
 ) -> Switch:
-    """Keep the front door's record while a stand in acts. One whose own hive is lost hands the duties to the next
-    candidate; with none left the record closes and the front door is failed over."""
+    """Keep the front door's record while a stand in acts. One whose own hive is lost, or whose seat stood empty past the
+    grace, hands the duties to the next candidate. With none left for a lost hive the record closes and the front door is
+    failed over; an empty seat on a hive that beats then waits for its own successor."""
     record = stand_in.current(store.redis, slug)
     fronts = frozenset(master.name for master, _ in lost if _leads(slug, master))
     if not record.state:
         return Switch([], fronts)
     acting = [master for master, _ in lost if master.seat == record.seat]
-    if not acting and not _left_silent(slug, config, store, record, now_ms):
-        return Switch(_tell(slug, store), fronts)
-    both = fronts | {master.name for master in acting}
-    if any(_talks(slug, config, store, master, now_ms) for master in acting):
-        return Switch([], both)
-    if to := stand_in.candidate(store, config, now_ms):
+    both, why = fronts | {master.name for master in acting}, GONE
+    if acting or _left_silent(slug, config, store, record, now_ms):
+        if any(_talks(slug, config, store, master, now_ms) for master in acting):
+            return Switch([], both)
+        to = stand_in.candidate(store, config, now_ms)
+    else:
+        empty_ms = _stood_empty(slug, config, store, record, runtime, now_ms)
+        to, why = None, EMPTY.format(seconds=empty_ms // 1000)
+        if empty_ms and not stand_in.front_is_back(store, slug, record, runtime, now_ms):
+            to = stand_in.candidate(store, config, now_ms, record.seat)
+        if to is None:
+            return Switch(_tell(slug, store), fronts)
+    if to:
         if not stand_in.pass_on(store.redis, slug, record.epoch, to, now_ms):
             return Switch([], both)
         stand_in.take_mail(store, slug)
-        return Switch(
-            [f"{to.seat} acts as front door after {record.seat}, whose hive is gone", *_tell(slug, store)], fronts
-        )
+        return Switch([f"{to.seat} acts as front door after {record.seat}, {why}", *_tell(slug, store)], fronts)
     if _starting(slug, store, record.home, now_ms):
         return Switch([], both)
     if not fronts and silent_ms(store, config, record.home, now_ms):
@@ -132,6 +143,32 @@ def _left_silent(slug: str, config: SwarmConfig, store: RedisStore, record: stan
     return silent_ms(store, config, host(last) if last else record.hive, now_ms) > 0
 
 
+def _stood_empty(
+    slug: str, config: SwarmConfig, store: RedisStore, record: stand_in.StandIn, runtime: Any, now_ms: int
+) -> int:
+    """Milliseconds the acting seat has had no working master, once past the grace, else 0. A master works once its hooks
+    reported, a sign kept for one day. One at launch holds the seat only when that launch began inside the grace, so
+    launches that die one after another do not."""
+    from scripts.swarm import idle, master_start, operator_grace
+
+    seated = [agent for agent in store.agents(slug) if agent.seat == record.seat and agent.lane == MASTER]
+    left = [agent for agent in seated if agent.state == FINISHED]
+    launches = [(agent, agent.launched_at or agent.started_at) for agent in seated if agent.state != FINISHED]
+    works = any(
+        master_start.beat_at(store, slug, agent) >= at or now_ms - at >= idle.BEAT_TTL_S * 1000
+        for agent, at in launches
+    )
+    live = runtime.live_names() if left and not works else set[str]()
+    if works or any(operator_grace.sits(store, slug, agent, agent.name in live, now_ms) for agent in left):
+        stand_in.seat_works(store.redis, slug)
+        return 0
+    since = stand_in.empty_since(store.redis, slug, record, now_ms)
+    ends = since + config.master_move_grace * 1000
+    if now_ms <= ends or any(at <= ends for _, at in launches):
+        return 0
+    return now_ms - since
+
+
 def _talks(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, now_ms: int) -> bool:
     """Whether the operator talks to a master whose own hooks still reach the store, though its hive does not."""
     from scripts.swarm import master_start, operator_grace
@@ -161,23 +198,32 @@ def _beats(store: RedisStore, hive: str, now_ms: int) -> bool:
 
 
 def _tell(slug: str, store: RedisStore) -> list[str]:
-    """Tell the acting master its duties once, by an id fixed by the first of the epochs it acts in without a break."""
+    """Tell the acting master its duties once, by an id fixed by the first of the epochs it acts in without a break, and
+    the stand in before it that they went on, so its next session does not follow the older note."""
     from scripts.inbox.outbox import stable_id
     from scripts.inbox.store import DuplicateItem, InboxStore
 
-    record, run = stand_in.current(store.redis, slug), dict[str, Any]()
+    record, run, before = stand_in.current(store.redis, slug), dict[str, Any](), ""
+    front = seat_address(slug, MASTER)
     for line in reversed(stand_in.history(store.redis, slug)):
         if line["seat"] != record.seat:
+            before = line["seat"]
             break
         run = line
     if record.state != stand_in.ACTING or not run:
         return []
     at = datetime.fromtimestamp(run["at"] / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    text = TAKEN.format(slug=slug, at=at, reason=record.reason, front=seat_address(slug, MASTER))
-    item_id = stable_id("stand-in", slug, str(run["epoch"]), record.seat)
+    epoch, told, inbox = str(run["epoch"]), list[str](), InboxStore(store.redis, keep_seat=True)
+    ref = f"{stand_in.NOTE}{epoch}"
     with suppress(DuplicateItem):
-        InboxStore(store.redis, keep_seat=True).send(
-            stand_in.TAKER, record.seat, text, ref=f"{stand_in.NOTE}{run['epoch']}", item_id=item_id
-        )
-        return [f"told {record.seat} that it acts as front door"]
-    return []
+        text = TAKEN.format(slug=slug, at=at, reason=record.reason, front=front)
+        inbox.send(stand_in.TAKER, record.seat, text, ref=ref, item_id=stable_id("stand-in", slug, epoch, record.seat))
+        told.append(f"told {record.seat} that it acts as front door")
+    if before in ("", front):
+        return told
+    with suppress(DuplicateItem):
+        text = PASSED.format(seat=record.seat, slug=slug, at=at)
+        item_id = stable_id("stand-in-passed", slug, epoch, before)
+        inbox.send(stand_in.TAKER, before, text, ref=ref, fyi=True, item_id=item_id)
+        told.append(f"told {before} that {record.seat} acts as front door")
+    return told

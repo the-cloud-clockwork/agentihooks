@@ -111,6 +111,10 @@ def _owed_key(slug: str) -> str:
     return f"{PREFIX}:{slug}:stand-in-owed"
 
 
+def _empty_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:stand-in-empty"
+
+
 def _parsed(raw: str | None) -> StandIn:
     return StandIn(**json.loads(raw)) if raw else StandIn()
 
@@ -233,6 +237,22 @@ def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
 
 def close_record(redis: Any, slug: str, epoch: int, now_ms: int) -> bool:
     return _write(redis, slug, epoch, (ACTING, RETURNING), lambda _: StandIn(since=now_ms))
+
+
+def empty_since(redis: Any, slug: str, record: StandIn, now_ms: int) -> int:
+    """When a pass first saw the acting seat with no working master, marked now when none did since the seat took the
+    duties. The mark is no field of the record, which a hive of an older release could then not read."""
+    key = _empty_key(slug)
+    marked = int(redis.get(key) or 0)
+    if marked and marked >= record.since:
+        return marked
+    redis.set(key, now_ms)
+    return now_ms
+
+
+def seat_works(redis: Any, slug: str) -> None:
+    """The acting seat has its master, so its next leave counts anew."""
+    redis.delete(_empty_key(slug))
 
 
 def checked_grace(seconds: int) -> int:
@@ -438,6 +458,12 @@ def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord
     return None
 
 
+def front_is_back(store: RedisStore, slug: str, record: StandIn, runtime: Any, now_ms: int) -> bool:
+    """Whether ``give_back`` finds the front door at work on its home hive, so the duties go to it and to nobody else."""
+    front = _front_at_home(store, slug, record) if _home_beats(store, slug, record, now_ms) else None
+    return front is not None and _works(store, slug, front, runtime.live_names(), now_ms)
+
+
 def _died(store: RedisStore, front: AgentRecord, live: set[str]) -> bool:
     """Whether the session is gone: its hive reports without it, past the time its launch may take."""
     from scripts.hive import reports
@@ -536,9 +562,9 @@ def home(store: RedisStore, config: SwarmConfig) -> str:
     return host(last) if last else ""
 
 
-def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate | None:
-    """The lowest numbered live master seat on another beating hive than home. None when no home is known, and when that
-    seat is the front door's own, which then works elsewhere and needs nobody to stand in."""
+def candidate(store: RedisStore, config: SwarmConfig, now_ms: int, left: str = "") -> Candidate | None:
+    """The lowest numbered live master seat but ``left`` on another beating hive than home. None when no home is known,
+    and when that seat is the front door's own, which then works elsewhere and needs nobody to stand in."""
     slug, away = config.slug, home(store, config)
     if not away:
         return None
@@ -547,7 +573,7 @@ def candidate(store: RedisStore, config: SwarmConfig, now_ms: int) -> Candidate 
     held = masters.held(store.redis, slug, agents)  # pyright: ignore[reportUnknownMemberType]
     for seat, name in held.items():
         agent = named.get(name)
-        if agent and is_seat(seat) and host(agent) != away and _live(store, agent, now_ms):
+        if agent and is_seat(seat) and seat != left and host(agent) != away and _live(store, agent, now_ms):
             return None if seat == seat_address(slug, MASTER) else Candidate(seat, host(agent))
     return None
 
