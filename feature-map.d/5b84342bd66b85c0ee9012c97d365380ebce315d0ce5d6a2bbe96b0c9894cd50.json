@@ -2,7 +2,7 @@
   "id": "keeper-repairs-within-its-memory",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
-  "behaviour": "A repair holds one secured copy open at a time. The keeper reads the copies one after the other, each through a lone server that ends before the next starts, and merges every copy's list into the newest record of every subject as it reads it, with the gate as the newest copy of it holds it. It writes back from one open copy at a time and opens only the copies that hold what the stream lacks. A repair needs a base and a number of bytes for every key, measured in CI on real servers for two sizes of a stream; the keeper reads the memory it may hold from its control group and writes the alert line too large to repair, once, for a stream of one record a key whose largest copy needs more. Such a stream is refused when it is due: no repair of it starts, since one that outgrows the keeper's memory would end in the middle of its writes with the gate held. The chart gives the keeper the memory a repair of the record stream as it stood on 27 December 2026 needs.",
+  "behaviour": "A repair holds one secured copy open at a time. The keeper reads the copies one after the other, each through a lone server that ends before the next starts, and merges every copy's list into the newest record of every subject as it reads it, with the gate as the newest copy of it holds it. It writes back from one open copy at a time and opens only the copies that hold what the stream lacks. A repair needs a base and a number of bytes for every key, measured in CI on real servers for two sizes of a stream; the keeper reads the memory it may hold from its control group and writes the alert line too large to repair, once, for a stream of one record a key whose largest copy needs more. Such a stream is refused when it is due: no repair of it starts, since one that outgrows the keeper's memory would end in the middle of its writes with the gate held; a keeper that only looks says it would refuse it. The chart gives the keeper the memory a repair of the record stream as it stood on 27 December 2026 needs.",
   "seam": "scripts.stream_keeper.service.Keeper.read, Keeper.reading, Keeper.written_back, Keeper.findings, Keeper.tried, service.room, Settings.memory, ROOM_BASE and ROOM_PER_KEY; scripts.stream_keeper.mend.take",
   "semgrep_rule": "keeper-opens-one-copy-at-a-time",
   "tests": [
@@ -13,6 +13,7 @@
     "tests/stream_keeper/test_room.py::test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group",
     "tests/chaos/test_keeper_room.py::test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_runs_one_lone_server_at_a_time",
     "tests/test_swarm_chart_stream_keeper.py::test_the_chart_gives_the_keeper_the_memory_a_repair_of_the_live_record_stream_needs",
-    "tests/stream_keeper/test_room.py::test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts"
+    "tests/stream_keeper/test_room.py::test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts",
+    "tests/stream_keeper/test_room.py::test_a_look_only_keeper_says_it_would_refuse_a_due_stream_too_large_for_its_memory"
   ]
 }

@@ -240,6 +240,7 @@ def test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_i
 
     async def repair(client: Client, one: watch.Stream) -> service.Outcome:
         begun.append(one.name)
+        (keeper.settings.rescue / one.name).mkdir(parents=True, exist_ok=True)
         return service.Outcome(one.name, "mended")
 
     monkeypatch.setattr(keeper, "repair", repair)
@@ -250,6 +251,25 @@ def test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_i
 
     assert begun == ["KV_fits"] and journal(tmp_path) == [("KV_swarm-records", "refused")]
     assert (lines(tmp_path)[0]["why"], lines(tmp_path)[0]["alert"]) == (service.TOO_LARGE, True)
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_look_only_keeper_says_it_would_refuse_a_due_stream_too_large_for_its_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = service.ROOM_BASE + 1000 * service.ROOM_PER_KEY
+    large = replace(stream("KV_swarm-records"), copies=tuple(watch.Copy(server, 1001, 1, 5000) for server in SERVERS))
+    keeper, seen = Keeper(replace(settings(tmp_path), look_only=True, memory=room)), view(large)
+    looks(monkeypatch, seen, seen, seen)
+
+    for now in (0.0, 3.0, 8.0):
+        asyncio.run(keeper.tick(cast(Client, Answers()), now))
+
+    would = [line for line in lines(tmp_path) if line["step"] == "would refuse"]
+    assert [(line["stream"], line["why"], line["alert"]) for line in would] == [
+        ("KV_swarm-records", service.TOO_LARGE, True)
+    ]
+    assert "would repair" not in [step for _, step in journal(tmp_path)]
 
 
 @pytest.mark.feature("keeper-lists-a-stream-whole")
