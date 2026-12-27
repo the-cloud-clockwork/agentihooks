@@ -338,7 +338,7 @@ def test_a_gate_head_grades_against_the_promoted_revision_under_the_authoritativ
 
 @pytest.mark.feature("lab-gate-head-grade")
 @pytest.mark.parametrize(("event", "number"), [("pull_request", 7), ("notice", 0)])
-def test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head(
+def test_a_gate_head_starts_beside_a_waiting_pull_request_or_notice_of_the_same_head(
     engine: Engine, origin: Origin, event: str, number: int
 ) -> None:
     repo, base, _ = origin
@@ -349,7 +349,11 @@ def test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head(
     inbox.pending += [scheduler.Head(other, head), gate(repo, head), scheduler.Head(other, head)]
     assert f"received {head} on gate/{head}" in lab.tick(1000)
     held = [json.loads(raw)["request"] for raw in engine.client.hvals(scheduler.WAITING)]
-    assert sorted(request["gate"] for request in held) == [False, True]
+    assert [request["gate"] for request in held] == [False]
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    assert grade.lane == f"gate/{head}"
 
 
 @pytest.mark.feature("lab-gate-head-grade")
@@ -498,12 +502,13 @@ def test_a_second_gate_of_a_waiting_head_replaces_the_base_the_first_one_named(
     repo = origin[0]
     promoted, head = released(repo)
     engine.quiet_ms = 500
+    failing(monkeypatch, subprocess.TimeoutExpired("git fetch", 60), 1)
     reading(engine, dispatched(monkeypatch, repo, head, promoted)).tick(1000)
+    assert engine.client.hlen(scheduler.WAITING) == 1
     newer = moved_on(repo, head)
     lab = reading(engine, dispatched(monkeypatch, repo, head, newer if named else "origin/dev"))
     lab.tick(1200)
-    assert engine.client.hlen(scheduler.WAITING) == 1
-    lab.tick(2000)
+    assert engine.client.hgetall(scheduler.WAITING) == {}
     [run] = engine.runs()
     grade = lab.grade(run)
     assert grade is not None

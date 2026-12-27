@@ -1342,7 +1342,7 @@ class Scheduler:
         self, now_ms: int
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
         """Return unpaused waiting heads by urgency and age: quiet requests, due entries and all waiting requests
-        for manifest read-ahead. Hotfix and full gate heads have no quiet window. A push to dev is in neither while the lab grades an earlier one, whose
+        for manifest read-ahead. Hotfix heads and full gate heads with a resolved base have no quiet window. A push to dev is in neither while the lab grades an earlier one, whose
         pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
         list holds every head that waits, that push too, for the manifest read ahead."""
         pauses = control.paused(self.client)
@@ -1356,7 +1356,8 @@ class Scheduler:
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
             if control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
-            quiet = 0 if request.gate or request.tier == Priority.HOTFIX else self.settings.quiet_ms
+            ready_gate = request.gate and bool(request.base)
+            quiet = 0 if ready_gate or request.tier == Priority.HOTFIX else self.settings.quiet_ms
             if waits or now_ms - held["since"] < quiet:
                 ahead.append(request)
                 if not waits:
