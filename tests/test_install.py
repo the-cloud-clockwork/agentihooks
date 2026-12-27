@@ -1153,11 +1153,6 @@ class TestPromptInstallRequirements:
         assert "failed" in capsys.readouterr().out
 
 
-# ---------------------------------------------------------------------------
-# _state_get_mcp_lib
-# ---------------------------------------------------------------------------
-
-
 class TestMcpLibState:
     def test_returns_the_recorded_folder(self, tmp_path):
         state_json = tmp_path / "state.json"
