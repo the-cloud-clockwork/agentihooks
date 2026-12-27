@@ -103,7 +103,7 @@ def _seconds(ms: int) -> float:
     return ms / 1000
 
 
-def auth_options(credentials: str | None) -> dict:
+def auth_options(credentials: str | None) -> dict[str, Any]:
     if credentials is None:
         return {}
     jwt, user = nkey.parse_creds(credentials)

@@ -62,7 +62,7 @@ def pod_problems(chart: str, text: str) -> list[str]:
     first, keeper = pod["initContainers"][0], pod["containers"][0]
     env = {row["name"]: row.get("value", row.get("valueFrom")) for row in keeper["env"]}
     login = {"secretKeyRef": {"name": "keeper", "key": "credentials"}}
-    wanted = {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://swarm-nats:4222"}
+    wanted: dict[str, Any] = {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://swarm-nats:4222"}
     wanted["AGENTIHOOKS_BUS_CREDENTIALS"] = login
     volumes = {one["name"]: one for one in pod["volumes"]}
     found = []
