@@ -1,4 +1,5 @@
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
@@ -38,6 +39,31 @@ def _readers(
         manifest["units"].append("scripts/broken.py::incomplete")
         manifest["tests"]["tests/test_client.py::test_one|run"]["units"].append(2)
     return dep_names.readers(manifest, [("scripts/box.py", old, new)], tree)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "reader,imports",
+    [
+        ("return box.key()", ""),
+        ("return find(box, 'key')", "from builtins import getattr as find"),
+    ],
+)
+def test_a_worker_returned_module_supplies_method_context_without_another_read(reader: str, imports: str) -> None:
+    read = dep_names.read
+    dep_names._method_context.cache_clear()
+    dep_names.method_facts.cache_clear()
+
+    def delivered(reading: dep_names.Reading, path: str) -> dep_names.Module:
+        return read(reading.tree[path])
+
+    def foreground(source: str) -> dep_names.Module:
+        assert "def lookup(box)" not in source and "def caller(call)" not in source
+        return read(source)
+
+    caught = "def caller(call):\n    try:\n        return call()\n    except AttributeError:\n        return None\n"
+    with patch.object(dep_names.Reading, "module", delivered), patch.object(dep_names, "read", foreground):
+        assert _readers(reader, caught, imports=imports) == {"tests/test_client.py::test_one|run"}
 
 
 @pytest.mark.feature("gate-follows-changed-names")
