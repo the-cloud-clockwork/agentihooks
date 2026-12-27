@@ -5,8 +5,8 @@ from typing import Any, cast
 import pytest
 
 from scripts.swarm import automated_gc, launch_check
-from scripts.swarm.runtime import Runtime
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick.steps.claims import Runtime
 from tests.store_double import StoreDouble
 
 AT = 1_798_400_000_000

@@ -299,7 +299,7 @@ def test_status_raises_a_base_miss_as_a_finding(store: RedisStore) -> None:
     from typing import cast
 
     from scripts.swarm import launch_check
-    from scripts.swarm.runtime import Runtime
+    from scripts.tick.steps.claims import Runtime
 
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
