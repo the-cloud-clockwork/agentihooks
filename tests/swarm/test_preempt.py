@@ -467,7 +467,7 @@ def test_an_urgent_successor_and_a_fresh_guarded_task_keep_their_band(store):
 
 
 def test_run_looks_only_at_lanes_whose_every_seat_is_held(store, monkeypatch):
-    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda config, received: lambda task: (2, task["id"]))
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda config, received, held: lambda task: (2, task["id"]))
     for name, task in (("e1", "t1"), ("e2", "t2"), ("x", "t9")):
         store.put_agent(SLUG, holder(name, task))
     calls = []
@@ -516,7 +516,7 @@ def test_a_lane_focus_covers_a_normal_task_in_that_lane(store):
 
 @pytest.mark.feature("swarm-preempt-claim-view-once-per-pass")
 def test_run_reads_every_full_lane_from_one_claim_view(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda config, received: lambda task: (2, task["id"]))
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda config, received, held: lambda task: (2, task["id"]))
     for name, task, lane in (("e1", "t1", "eng"), ("e2", "t2", "eng"), ("c1", "t9", "ci")):
         store.put_agent(SLUG, holder(name, task, lane=lane))
     built, read = [], []

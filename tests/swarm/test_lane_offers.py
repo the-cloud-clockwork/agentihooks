@@ -102,7 +102,7 @@ def clock() -> Clock:
 
 
 @pytest.fixture
-def bus(clock: Clock) -> Bus:
+def bus(clock: Clock) -> memory.MemoryBus:
     return memory.open_bus(BusConfig(), clock=clock)
 
 
