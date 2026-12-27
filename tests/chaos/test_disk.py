@@ -1,4 +1,5 @@
 import os
+import platform
 import signal
 import subprocess
 import sys
@@ -98,6 +99,41 @@ def test_the_watch_ends_as_its_program_ends_and_hands_it_a_signal(tmp_path: Path
     wait_for(folder / "written", told)
     told.terminate()
     assert told.wait(20) == 128 + signal.SIGTERM
+
+
+SPARES = """
+import fcntl, os, sys
+folder = sys.argv[1]
+pipe, _ = os.pipe()
+try:
+    os.fsync(pipe)
+    os.fdatasync(pipe)
+    said = "no sync reached the kernel"
+except OSError as error:
+    said = f"a sync reached the kernel: {error}"
+whole = os.open(f"{folder}/whole", os.O_WRONLY | os.O_CREAT | os.O_SYNC)
+os.write(whole, b"d" * 30)
+with open(f"{folder}/said", "w") as out:
+    out.write(f"{said}, synchronous flags {fcntl.fcntl(whole, fcntl.F_GETFL) & os.O_SYNC}")
+os.mkdir(f"{folder}/written")
+import time
+time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(platform.machine() != "x86_64", reason="the watch spares the drive on the machines it names")
+def test_no_sync_and_no_synchronous_write_reaches_the_drive_and_the_cut_keeps_what_they_made_safe(
+    tmp_path: Path,
+) -> None:
+    """The kernel refuses to sync a pipe, so a sync that passes never reached it."""
+    process, folder, journal = watched(tmp_path, SPARES)
+    wait_for(folder / "written", process)
+
+    assert (folder / "said").read_text() == "no sync reached the kernel, synchronous flags 0"
+    os.kill(disk.synced(journal)[0], signal.SIGKILL)
+    process.wait(20)
+    disk.cut(folder, journal)
+    assert sizes(folder) == {"whole": 30, "said": 0}
 
 
 REUSES = """
