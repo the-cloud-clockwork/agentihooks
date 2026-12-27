@@ -86,19 +86,20 @@ def source(tmp_path: Path) -> Iterator[str]:
         {"user": "backup", "password": LOGIN, "permissions": permissions},
         {"user": "single", "password": LOGIN, "permissions": single},
     ]
-    settings = {
-        "jetstream": {"store_dir": str(tmp_path / "source"), "max_file_store": nats_server.STORE_LIMIT},
-        "authorization": {"users": users},
-    }
-    config = tmp_path / "source.conf"
-    config.write_text(json.dumps(settings))
+    with nats_server.storage(tmp_path / "source") as store:
+        settings = {
+            "jetstream": {"store_dir": str(store), "max_file_store": nats_server.STORE_LIMIT},
+            "authorization": {"users": users},
+        }
+        config = tmp_path / "source.conf"
+        config.write_text(json.dumps(settings))
 
-    def command(port: int) -> list[str]:
-        return [nats_server.binary(), "-c", str(config), "-a", "127.0.0.1", "-p", str(port)]
+        def command(port: int) -> list[str]:
+            return [nats_server.binary(), "-c", str(config), "-a", "127.0.0.1", "-p", str(port)]
 
-    with nats_server.on_free_port(command, tmp_path / "source.log") as port:
-        asyncio.run(_seed(f"nats://admin:{LOGIN}@127.0.0.1:{port}"))
-        yield f"127.0.0.1:{port}"
+        with nats_server.on_free_port(command, tmp_path / "source.log") as port:
+            asyncio.run(_seed(f"nats://admin:{LOGIN}@127.0.0.1:{port}"))
+            yield f"127.0.0.1:{port}"
 
 
 @pytest.fixture(params=("memory", "disk"))
