@@ -178,13 +178,13 @@ bundle=()
 install_env=(env -u CLAUDE_CONFIG_DIR -u CODEX_HOME -u COPILOT_HOME AGENTIHOOKS_SWARM= AGENTIHOOKS_PROFILE=)
 "${install_env[@]}" python3 -m scripts.hive.linked_profiles
 worker_profile="${AGENTIHOOKS_PROFILE:-default}"
-if (( ${#bundle[@]} )) && ! "${install_env[@]}" agentihooks init "${bundle[@]}" --profile "$worker_profile"; then
+if (( ${#bundle[@]} )) && ! "${install_env[@]}" agentihooks init "${bundle[@]}" --profile "$worker_profile" --exact-profile; then
   echo "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone" >&2
   bundle=()
 fi
 if (( ! ${#bundle[@]} )); then
   agentihooks bundle unlink
-  "${install_env[@]}" agentihooks init --profile "$worker_profile"
+  "${install_env[@]}" agentihooks init --profile "$worker_profile" --exact-profile
 fi
 WORKER_INSTALL_PROFILE="$worker_profile" "${install_env[@]}" python3 - <<'PY'
 import os

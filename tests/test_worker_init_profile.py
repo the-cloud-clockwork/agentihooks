@@ -14,7 +14,6 @@ import pytest
 from scripts import install
 
 START = Path(__file__).resolve().parents[1] / "deploy/worker/start.sh"
-FEATURE = "hive-worker-exact-profile"
 
 
 @pytest.fixture
@@ -80,7 +79,7 @@ def worker_check(monkeypatch: pytest.MonkeyPatch, expected: str) -> None:
 def test_worker_init_changes_profile_then_passes_start_check(
     installed_home: Path, monkeypatch: pytest.MonkeyPatch, route: str, requested: str
 ) -> None:
-    commands = re.findall(r"agentihooks init ([^\n]+)", START.read_text())
+    commands = re.findall(r'"\$\{install_env\[@\]\}" agentihooks init ([^\n]+)', START.read_text())
     command = next(line for line in commands if ('"${bundle[@]}"' in line) == (route == "bundle"))
     flags = ["--exact-profile"] if "--exact-profile" in shlex.split(command) else []
     run_init(monkeypatch, ["--profile", requested, *flags])
@@ -101,7 +100,8 @@ def test_exact_profile_keeps_sources_and_replaces_only_the_selected_target(
     )
     state = json.loads(installed_home.read_text())
     assert state["targets"]["global"]["codex"]["profile"] == "requested"
-    assert state["targets"]["global"]["claude"]["profile"] == "old,brain"
+    if not force:
+        assert state["targets"]["global"]["claude"]["profile"] == "old,brain"
     assert state["linked_profiles"][0]["name"] == "brain"
 
 

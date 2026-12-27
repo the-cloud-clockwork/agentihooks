@@ -336,6 +336,12 @@ No configuration required -- this works out of the box. Color-coded by usage: gr
 agentihooks init --profile coding
 ```
 
+Ordinary init retains linked profiles from the previous chain. Use
+`agentihooks init --profile coding --exact-profile` to exclude those previous
+chain members while keeping their source registrations available. This option
+requires an explicit `--profile`; worker bootstrap uses it on both bundled and
+package installs so the installed chain matches the hive environment profile.
+
 Or use the `AGENTIHOOKS_PROFILE` environment variable:
 
 ```bash

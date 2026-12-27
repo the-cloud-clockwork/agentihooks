@@ -1484,6 +1484,10 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
     agentihooks init --force            → clean reinstall; keeps the bundle link, linked profiles and profile chain
     """
     _refuse_inside_rendered_home()
+    exact_profile = getattr(args, "exact_profile", False)
+    if exact_profile and not getattr(args, "init_profile", args.profile):
+        print("ERROR: --exact-profile requires --profile.", file=sys.stderr)
+        sys.exit(2)
     if getattr(args, "dry_run", False):
         # The flag was accepted by argparse and read nowhere, so `init --dry-run`
         # performed a full destructive install — rewriting CLAUDE.md, MCP config,
@@ -1614,7 +1618,10 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
                 existing_chain.append(lname)
         profile_name = ",".join(existing_chain)
 
-    profile_name = _keep_chained_linked_profiles(profile_name, _prev_global, _kept_state if _is_force else _prev_state)
+    if not exact_profile:
+        profile_name = _keep_chained_linked_profiles(
+            profile_name, _prev_global, _kept_state if _is_force else _prev_state
+        )
 
     # Guard: a bare `init` that resolved to 'default' while the managed
     # CLAUDE.md on disk was installed from a different profile means state.json
@@ -5211,6 +5218,11 @@ def main() -> None:
         "--user-bundle", default=None, help="Path to the personal user bundle applied beside the root bundle"
     )
     init_p.add_argument("--profile", dest="init_profile", default=None, help="Profile to use (headless mode)")
+    init_p.add_argument(
+        "--exact-profile",
+        action="store_true",
+        help="Do not retain previously chained linked profiles (requires --profile)",
+    )
     init_p.add_argument(
         "--target",
         dest="init_target",
