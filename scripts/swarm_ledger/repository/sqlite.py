@@ -877,9 +877,9 @@ class SQLiteLedgerRepository:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
-                    state = entry.for_write()
-                    rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
-                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
+                    with entry.lent() as state:
+                        rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
+                        written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
             artifact_files.drop(slug, ctx.unstored)
             media_files.drop(slug, ctx.unstored)
             self._remember(slug, written)
