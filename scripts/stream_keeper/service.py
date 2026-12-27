@@ -350,12 +350,11 @@ class Keeper:
     def stopped(self, name: str) -> bool:
         return (self.settings.rescue / name / STOPPED).exists()
 
-    async def tick(self, client: Client, now: float) -> list[Outcome]:
-        """One look at the servers and, when a kept stream has had no leader for long enough while the metadata led
-        and every copy of it was in sight, its repair. A stream that waits as long for a copy no server shows is
-        named once with its alert and left alone: that copy may be the newest."""
+    def due(self, view: watch.View, now: float) -> tuple[list[watch.Stream], list[watch.Stream]]:
+        """The kept streams without a leader, and those of them to repair now, the gate's stream first: without a
+        leader for long enough while the metadata led and every copy was in sight. A stream that waits as long for
+        a copy no server shows is named once with its alert and left alone: that copy may be the newest."""
         settings = self.settings
-        view = await asyncio.to_thread(watch.read, settings.monitors)
         down = [
             view.streams[name] for name in settings.streams if name in view.streams and not view.streams[name].leader
         ]
@@ -373,29 +372,40 @@ class Keeper:
         ]
         if settings.gate_stream in {one.name for one in down} - {one.name for one in due}:
             due = []
-        outcomes = list[Outcome]()
-        for stream in sorted(due, key=lambda one: one.name != settings.gate_stream):
-            self.changed = False
-            try:
-                outcomes.append(await self.repair(client, stream))
-                self.prune(stream.name)
-            except Exception as error:
-                if self.changed:
-                    self.stop(stream.name, repr(error))
-                elif self.told_once(stream.name, repr(error)):
-                    self.note(stream.name, "not begun", {"why": repr(error), "alert": True})
-                self.since.pop(stream.name, None)
+        return down, sorted(due, key=lambda one: one.name != settings.gate_stream)
+
+    async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
+        """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
+        it stops the stream."""
+        self.changed = False
+        try:
+            outcome = await self.repair(client, stream)
+            self.prune(stream.name)
+            return outcome
+        except Exception as error:
+            if self.changed:
+                self.stop(stream.name, repr(error))
+            elif self.told_once(stream.name, repr(error)):
+                self.note(stream.name, "not begun", {"why": repr(error), "alert": True})
+            self.since.pop(stream.name, None)
+            return None
+
+    async def tick(self, client: Client, now: float) -> list[Outcome]:
+        """One look at the servers, the repairs that are due, the gate opened last and the lead handed back."""
+        settings = self.settings
+        view = await asyncio.to_thread(watch.read, settings.monitors)
+        down, due = self.due(view, now)
+        outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
         stopped = any(self.stopped(name) for name in settings.streams)
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
             if await self.open(client):
                 self.note(settings.gate_stream, "opened")
             else:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
-        if not down and settings.lead_on:
-            for name in settings.streams:
-                if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
-                    if await lead.hand(client, settings.monitors, name, settings.lead_on):
-                        self.note(name, "lead handed", {"leader": settings.lead_on})
+        for name in settings.streams if settings.lead_on and not down else ():
+            if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
+                if await lead.hand(client, settings.monitors, name, settings.lead_on):
+                    self.note(name, "lead handed", {"leader": settings.lead_on})
         return outcomes
 
     def told_once(self, name: str, why: str) -> bool:
