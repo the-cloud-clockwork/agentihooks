@@ -268,15 +268,14 @@ def return_mail(store: RedisStore, slug: str) -> list[str] | None:
         return []
     if record.state and _mail_in_flight(store, slug, record):
         return None
-    homes = (seat_address(slug, MASTER), seat_address(slug, SLAVE))
-    acted = {line["seat"] for line in history(store.redis, slug)} - {homes[0]}
+    acted = {line["seat"] for line in history(store.redis, slug)} - {seat_address(slug, MASTER)}
     away = [seat for master in sorted(acted) for seat in (master, slave_seats.slave_seat_address(slug, master))]
     moved: list[str] = []
     for inbox in InboxStore(store.redis).worlds():
         items = [item for seat in away for item in inbox.open_items(seat) if not _stays(item)]
         entries = cast(Any, inbox).histories([item.id for item in items])
         for item in items:
-            to = _origin(entries[item.id], homes)
+            to = origin(entries[item.id], slug)
             if to and inbox.redirect(item.id, TAKER, to, RETURNED.format(seat=to), expected_address=item.address):
                 moved.append(item.id)
     return moved
@@ -291,9 +290,10 @@ def _mail_in_flight(store: RedisStore, slug: str, record: StandIn) -> bool:
     return mail is not None and progress_email.locked(mail, now) and waited_s < progress_email.LOCK_S
 
 
-def _origin(entries: list[dict[str, Any]], homes: tuple[str, ...]) -> str:
+def origin(entries: list[dict[str, Any]], slug: str) -> str:
     """The home seat another master stood in for when the item last moved between them, '' for an item that is not
     from one or that already went back."""
+    homes = (seat_address(slug, MASTER), seat_address(slug, SLAVE))
     for entry in reversed(entries):
         for seat in homes:
             if entry["reason"] == RETURNED.format(seat=seat):
