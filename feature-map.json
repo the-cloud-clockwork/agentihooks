@@ -4504,6 +4504,8 @@
         "tests/scheduler/test_quick_seat.py::test_a_cron_a_handed_off_master_missed_wakes_it_once_its_old_session_can_answer",
         "tests/scheduler/test_quick_seat.py::test_the_hourly_round_wakes_a_handed_off_worker_for_a_cron_and_for_no_other_line",
         "tests/scheduler/test_quick_seat.py::test_the_successor_opens_with_the_crons_nobody_read",
+        "tests/quick/test_cron_through_handoff_check.py::test_the_registered_check_that_a_cron_passes_through_a_handoff_holds_on_this_build",
+        "tests/quick/test_cron_through_handoff_check.py::test_the_check_fails_when_a_cron_is_lost_or_repeated_through_a_handoff",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm",
         "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",

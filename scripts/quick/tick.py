@@ -193,6 +193,12 @@ def _kept_going(folder: Path, seat: registry.Seat) -> bool:
     return seat.seat == MASTER and seat.state == registry.PENDING and grace.withdrawn(folder)
 
 
+def _missed(folder: Path, seat: registry.Seat) -> bool:
+    """Whether a schedule fired for a seat whose handoff waits and its session was not told of that line yet."""
+    fired = room.fired(folder, seat.seat) if seat.state == registry.PENDING else []
+    return bool(fired) and fired[-1][0] > _number(_stamp(folder, seat.seat, "room.told"))
+
+
 def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> str:
     if seat.state == registry.PENDING:
         shell = herdr.bare(seat.pane_id)
@@ -200,7 +206,9 @@ def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch
             return f"relaunched-{relaunch(folder, seat.seat)}"
         if _kept_going(folder, seat):
             return _ready_seat(folder, seat, herdr, now)
-        return _forced(folder, seat, herdr, force, shell) or "pending"
+        if signed_out := _forced(folder, seat, herdr, force, shell):
+            return signed_out
+        return tell(folder, seat, herdr) if _missed(folder, seat) else "pending"
     if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
         return f"relaunched-{relaunch(folder, seat.seat)}"
     if seat.state != registry.READY:
@@ -252,7 +260,7 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)
-        works = master.state == registry.READY or _kept_going(folder, master)
+        works = master.state == registry.READY or _kept_going(folder, master) or _missed(folder, master)
         outcome = tell(folder, master, live) if works else master.state
         rows.append({"folder": str(folder), "seat": MASTER, "check": check, "outcome": outcome})
     return rows

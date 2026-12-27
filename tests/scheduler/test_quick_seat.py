@@ -114,7 +114,7 @@ def test_a_due_seat_cron_posts_its_text_and_wakes_the_idle_pane_at_every_firing(
 ) -> None:
     _armed(scheduler, address)
     assert scheduler.run_due(now=120) == 1
-    assert room.unread(folder, seat) == [{"at": 120, "from": OWNER, "to": seat, "text": "check in"}]
+    assert room.unread(folder, seat) == [{"at": 120, "from": OWNER, "to": seat, "text": "check in", "fired": True}]
     assert scheduler.run_due(now=180) == 1
     assert [line["at"] for line in room.unread(folder, seat)] == [180]
     assert panes.prompts == [(pane, tick.ROOM.format(count=1))] * 2
