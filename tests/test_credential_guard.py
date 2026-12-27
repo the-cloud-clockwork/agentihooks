@@ -1122,8 +1122,13 @@ def test_an_escaped_backtick_that_reads_no_credential_passes(command: str) -> No
 
 
 @pytest.mark.feature("credential-guard-heredoc-substitutions")
-def test_a_credential_read_after_escaped_literal_backticks_stays_refused() -> None:
-    reason = decide(_bash("echo \\` \\` `cat .env`"))
+@pytest.mark.parametrize(
+    "command",
+    ["echo \\` \\` `cat .env`", "echo \\` `cat .env`", 'ssh h "\\`cat .env; true\\`"'],
+    ids=["after-a-pair", "after-one", "remote-pair"],
+)
+def test_a_credential_read_beside_escaped_literal_backticks_is_refused(command: str) -> None:
+    reason = decide(_bash(command))
 
     assert reason is not None
     assert reason == decide(_bash("cat .env"))

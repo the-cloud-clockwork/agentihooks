@@ -1332,7 +1332,7 @@
         "tests/test_credential_guard.py::test_a_backtick_substitution_ends_at_an_unescaped_backtick",
         "tests/test_credential_guard.py::test_a_credential_read_nested_behind_an_escaped_backtick_is_refused",
         "tests/test_credential_guard.py::test_an_escaped_backtick_that_reads_no_credential_passes",
-        "tests/test_credential_guard.py::test_a_credential_read_after_escaped_literal_backticks_stays_refused"
+        "tests/test_credential_guard.py::test_a_credential_read_beside_escaped_literal_backticks_is_refused"
       ]
     },
     {
