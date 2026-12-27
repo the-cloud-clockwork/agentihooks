@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from scripts import openbao_kv
-from scripts.ci_hive_nats_grants import LEDGER_PUBLISH
+from scripts.ci_hive_nats_grants import LEDGER_PUBLISH, overlaps
 from scripts.events import nkey
 from scripts.events.config import BusConfig
 from scripts.hive import auth, nats_grant, remove, server
@@ -291,7 +291,7 @@ def test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores() 
 @pytest.mark.feature("controller-moves-streams-off-a-server")
 def test_only_the_controller_asks_a_stream_to_leave_a_server() -> None:
     def leaves(allowed: Iterable[str]) -> list[str]:
-        return [subject for subject in allowed if ".PEER." in subject]
+        return [subject for subject in allowed if overlaps(subject, "$JS.API.STREAM.PEER.EVACUATE.ANY")]
 
     assert leaves(nats_grant.controller_claims()["pub"]["allow"]) == ["$JS.API.STREAM.PEER.EVACUATE.*"]
     for others in (
