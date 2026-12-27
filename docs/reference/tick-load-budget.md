@@ -161,9 +161,9 @@ Tick report: <passes> recorded passes
 Pass p95: <seconds>s
 Gap p95: <seconds>s; largest gap: <seconds>s
 Passes without retained steps: <count>
-Step  Count  Median  P95  CPU share
-<step>  <count>  <seconds>s  <seconds>s  <percent>%
-CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.
+Step  Count  Median  P95  CPU share  Process wide child CPU
+<step>  <count>  <seconds>s  <seconds>s  <percent>%  <seconds>s
+CPU share uses the own thread CPU of retained steps, excluding the whole pass. Process wide child CPU counts every child the tick reaped while the step ran, so steps can count the same child.
 ```
 
 ## Limits

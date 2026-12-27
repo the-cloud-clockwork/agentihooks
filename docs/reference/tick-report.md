@@ -26,8 +26,8 @@ Tick report: 60 recorded passes
 Pass p95: 41.204s
 Gap p95: 19.031s; largest gap: 22.880s
 Passes without retained steps: 0
-Step  Count  Median  P95  CPU share
-reap  60  9.112s  14.511s  21.40%
+Step  Count  Median  P95  CPU share  Process wide child CPU
+reap  60  9.112s  14.511s  21.40%  3.120s
 ...
 Lane slow  550 steps  64.20% CPU share
 Lane tick  2940 steps  35.80% CPU share
@@ -35,7 +35,7 @@ Critical lane end p95: 38.402s
 Step  Records  Late share  Abandoned  Held  Skipped  Dropped
 metrics record  60  8.33%  5  0  0  15
 ...
-CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.
+CPU share uses the own thread CPU of retained steps, excluding the whole pass. Process wide child CPU counts every child the tick reaped while the step ran, so steps can count the same child.
 ```
 
 | Line | Meaning |
@@ -44,10 +44,12 @@ CPU share uses summed own and reaped child CPU of retained steps, excluding the 
 | Pass p95 | The 95th percentile of pass wall time over the window. |
 | Gap p95, largest gap | The idle time between the end of one pass and the start of the next. A gap well above the cadence means the scheduler fired late or a pass was refused. |
 | Passes without retained steps | Passes in the window whose step records were already trimmed from `tick:steps`. |
-| Step rows | One per step name, sorted by name: how many times it ran in the window, its median and p95 wall time, and its share of the CPU all retained steps used. Registered engine steps appear under their registered name, such as `reap`; other rows name the function they time. Each launch the tick makes through the fenced runtime, such as a master start, adds `scripts.swarm.controller.FencedRuntime._refusal` and `scripts.swarm.controller.FencedRuntime.runtime_spawn`, which split the launching step's row into its placement refusal and its runtime launch; see [Timed rows inside a fenced spawn](tick-adapters.md#timed-rows-inside-a-fenced-spawn). Releases before pull request [#11141](https://github.com/the-cloud-clockwork/agentihooks/pull/11141) also recorded a `spawn` row and, from its spawn order, `scripts.tick.steps.place._spawn_order`, `scripts.swarm.tick._running` and `scripts.swarm.focus_budget.place`; see [Timed rows inside the removed spawn order](tick-adapters.md#timed-rows-inside-the-removed-spawn-order). That pull request removed the `spawn` step, and lane agents now launch through hub admission; see [Pulling work from the hub](../pillars/hives.md#pulling-work-from-the-hub). The whole pass measurement, `run_tick`, is left out. |
+| Step rows | One per step name, the step that used the most own thread CPU first: how many times it ran in the window, its median and p95 wall time, its share of the own thread CPU all retained steps used, and the process wide child CPU seconds. Registered engine steps appear under their registered name, such as `reap`; other rows name the function they time. Each launch the tick makes through the fenced runtime, such as a master start, adds `scripts.swarm.controller.FencedRuntime._refusal` and `scripts.swarm.controller.FencedRuntime.runtime_spawn`, which split the launching step's row into its placement refusal and its runtime launch; see [Timed rows inside a fenced spawn](tick-adapters.md#timed-rows-inside-a-fenced-spawn). Releases before pull request [#11141](https://github.com/the-cloud-clockwork/agentihooks/pull/11141) also recorded a `spawn` row and, from its spawn order, `scripts.tick.steps.place._spawn_order`, `scripts.swarm.tick._running` and `scripts.swarm.focus_budget.place`; see [Timed rows inside the removed spawn order](tick-adapters.md#timed-rows-inside-the-removed-spawn-order). That pull request removed the `spawn` step, and lane agents now launch through hub admission; see [Pulling work from the hub](../pillars/hives.md#pulling-work-from-the-hub). The whole pass measurement, `run_tick`, is left out. |
 
-Times print with three decimals and CPU share with two; `n/a` means the window held no value. CPU share sums each step's own thread CPU
-and the CPU of child processes it reaped. Step measurements can nest, so their shares can overlap.
+Times print with three decimals and CPU share with two; `n/a` means the window held no value. CPU share counts each step's
+own thread CPU alone, which leaves out work a step hands to other threads. Step measurements can nest, so their shares
+can overlap. The last column sums the CPU of every child the whole tick process reaped while the step ran, whichever step
+started it, so it never ranks a step and never adds up to a total.
 
 ## Lane lines
 
@@ -57,8 +59,8 @@ After the step rows the report prints one line per lane, sorted by lane name:
 Lane <lane>  <steps> steps  <share>% CPU share
 ```
 
-`<steps>` counts the step records of that lane in the window and `<share>` is their own and reaped child CPU as a
-percent of the CPU of every retained step. Only registered engine steps record a lane, so the lane shares can add up
+`<steps>` counts the step records of that lane in the window and `<share>` is their own thread CPU as a percent
+of the own thread CPU of every retained step. Only registered engine steps record a lane, so the lane shares can add up
 to less than 100 percent; a window with no lane records prints no lane line. `tick` is the critical lane, where every
 step runs unless it declares `slow`; see [Lanes](tick-engine-steps.md#lanes) for which steps run in the slow lane.
 
@@ -71,7 +73,8 @@ records. Read it with:
 agentihooks swarm <id> tick-report --passes 60 | grep '^Lane '
 ```
 
-Without `--passes` the report reads 100 passes.
+Without `--passes` the report reads 100 passes. The 43.61 percent below was read while the share still added reaped child
+CPU, so it does not compare with a reading of today.
 
 | Reading | Window | Source | Result |
 |---|---|---|---|
@@ -127,7 +130,7 @@ Critical lane end p95: 38.402s
 Step  Records  Late share  Abandoned  Held  Skipped  Dropped
 metrics record  60  8.33%  5  0  0  15
 reap  60  0.00%  0  0  0  0
-CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.
+CPU share uses the own thread CPU of retained steps, excluding the whole pass. Process wide child CPU counts every child the tick reaped while the step ran, so steps can count the same child.
 ```
 
 The figures are illustrative. Here the metrics record step was left running at its budget in 5 of 60 passes, and

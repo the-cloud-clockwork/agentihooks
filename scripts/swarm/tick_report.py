@@ -31,7 +31,7 @@ def summarize(
         present.add(row["pass_id"])
         if row["step"] != "run_tick":
             grouped[row["step"]].append(row)
-    costs = {name: sum(row["own_cpu_s"] + row["reaped_child_cpu_s"] for row in rows) for name, rows in grouped.items()}
+    costs = {name: sum(row["own_cpu_s"] for row in rows) for name, rows in grouped.items()}
     cpu = sum(costs.values())
     kept = [row for row in records if row["pass_id"] in identities]
     gaps = [max(0.0, (right["start_ms"] - left["end_ms"]) / 1000) for left, right in zip(ordered, ordered[1:])]
@@ -49,8 +49,9 @@ def summarize(
                 "median_s": median(row["wall_s"] for row in rows),
                 "p95_s": p95([row["wall_s"] for row in rows]),
                 "cpu_share": 100 * costs[name] / cpu if cpu else 0.0,
+                "process_child_cpu_s": sum(row["reaped_child_cpu_s"] for row in rows),
             }
-            for name, rows in sorted(grouped.items())
+            for name, rows in sorted(grouped.items(), key=lambda item: (-costs[item[0]], item[0]))
         ],
         "lanes": lane_shares([row for rows in grouped.values() for row in rows], cpu),
         "critical_end_p95_s": p95([row["critical_end_s"] for row in ordered if "critical_end_s" in row]),
@@ -102,7 +103,7 @@ def lane_shares(steps: list[dict[str, Any]], cpu: float) -> list[dict[str, Any]]
         {
             "lane": lane,
             "count": len(rows),
-            "cpu_share": 100 * sum(row["own_cpu_s"] + row["reaped_child_cpu_s"] for row in rows) / cpu if cpu else 0.0,
+            "cpu_share": 100 * sum(row["own_cpu_s"] for row in rows) / cpu if cpu else 0.0,
         }
         for lane, rows in sorted(lanes.items())
     ]
@@ -145,10 +146,11 @@ def command(store: Any, args: argparse.Namespace) -> None:
     print(f"Pass p95: {seconds(report['pass_p95_s'])}")
     print(f"Gap p95: {seconds(report['gap_p95_s'])}; largest gap: {seconds(report['gap_max_s'])}")
     print(f"Passes without retained steps: {report['passes_without_steps']}")
-    print("Step  Count  Median  P95  CPU share")
+    print("Step  Count  Median  P95  CPU share  Process wide child CPU")
     for row in report["steps"]:
         print(
             f"{row['step']}  {row['count']}  {seconds(row['median_s'])}  {seconds(row['p95_s'])}  {row['cpu_share']:.2f}%"
+            f"  {seconds(row['process_child_cpu_s'])}"
         )
     for row in report["lanes"]:
         print(f"Lane {row['lane']}  {row['count']} steps  {row['cpu_share']:.2f}% CPU share")
@@ -163,7 +165,10 @@ def command(store: Any, args: argparse.Namespace) -> None:
     print("Step  Ready to start median  Ready to start max")
     for row in report.get("ready_gaps", []):
         print(f"{row['step']}  {seconds(row['median_s'])}  {seconds(row['max_s'])}")
-    print("CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.")
+    print(
+        "CPU share uses the own thread CPU of retained steps, excluding the whole pass. Process wide child CPU counts"
+        " every child the tick reaped while the step ran, so steps can count the same child."
+    )
     errors = report.get("pass_errors", [])
     print(f"Pass errors, newest first: {len(errors)}")
     for row in errors:
