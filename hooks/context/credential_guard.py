@@ -263,8 +263,8 @@ STARTUP_FILE_TYPES = frozenset({"sh", "zsh", "all"})
 EXPANDED_OPERAND = re.compile(r"[*?\[$`]")
 EXCLUDED_NOTE = "credential files excluded from recursive search"
 BRACES = re.compile(r"\{([^{}]*)\}")
-SHELL_WORD = re.compile(r"(?:[^\s'\"\\]|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\")+|['\"]", re.S)
-REDIRECT_WORD = re.compile(r"(?:\d*|&)(?:>>|>\||>&|<<<|<<|<&|[<>])")
+REDIRECT_WORD = re.compile(r"(?:\d+|&)?(?:>>|>\||>&|<<<|<<|<&|<>|[<>])")
+SHELL_WORD = re.compile(REDIRECT_WORD.pattern + r"|(?:[^\s'\"\\<>&]|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\")+|['\"&]", re.S)
 COMMAND_PART = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|\s+\d*[<>&]|\s+#|.", re.S)
 COMMAND_STOP = re.compile(r"\s+(?:\d*[<>&]|#)|[<>&]")
 
@@ -498,7 +498,7 @@ ALTERNATIVE = {
     KIND_RECURSIVE: (
         "Exclude credential files from the search, after its own filters:\n  grep " + GREP_EXCLUDES + " …\n"
         "  rg " + RG_EXCLUDES + " …\n  git grep … " + GIT_EXCLUDES + "\n  Grep tool, glob: " + GREP_TOOL_EXCLUDES + "\n"
-        "Leave out any other file named above by its name. Give rg a folder, not a shell glob."
+        "Leave out any other file named above by its name. Give rg a folder, and a list of files to grep."
     ),
 }
 
@@ -1384,12 +1384,12 @@ def recursive_verdict(roots: list[str], ctx: Context, filters: "Filters | None" 
             found, capped = tree_has_sensitive(path, filters, deep)
         if found:
             return Verdict(block=block("searching a tree that holds {}".format(found), KIND_RECURSIVE))
-        if capped and any(filters.lets_in(name) for name in CAPPED_PROBES):
+        if capped and filters.lets_in_credentials():
             return Verdict(block=block("searching a tree too large to verify", KIND_RECURSIVE))
     return ALLOW
 
 
-SCAN_PRUNE = {".git", ".hg", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
+SCAN_PRUNE = {".git", ".hg", "node_modules", ".venv", "venv", "__pycache__"}
 SCAN_MAX_ENTRIES = 200_000
 CAPPED_PROBES = (".env", ".env.local", "stack.env", *sorted(CREDENTIAL_FILES))
 HOME_ROOTS = re.compile(r"^(/|/home|/home/[^/]+|/root)/?$")
@@ -1506,6 +1506,9 @@ class Filters(NamedTuple):
                 return wanted
         return not self.narrowed
 
+    def lets_in_credentials(self) -> bool:
+        return any(self.lets_in(name) for name in CAPPED_PROBES)
+
 
 NO_FILTERS = Filters()
 
@@ -1551,9 +1554,9 @@ def shell_words(stage_text: str) -> list[ShellWord]:
         raw = m.group()
         if raw == "&" or raw.startswith("#"):
             break
-        redirect = REDIRECT_WORD.match(raw)
+        redirect = bool(REDIRECT_WORD.fullmatch(raw))
         if target_next or redirect:
-            target_next = bool(redirect and redirect.end() == len(raw))
+            target_next = redirect
             continue
         extra = 0 if set(raw) & set("'\"\\") else max(raw.count(")") - raw.count("("), 0)
         raw = raw[: len(raw) - extra] if raw.endswith(")" * extra) else raw
@@ -1774,8 +1777,25 @@ def search_verdict(stage_text: str, ctx: Context) -> Verdict:
         return v
     if ctx.allow_rewrite and (search.verb not in GLOB_BLIND or (search.verb == "rg" and not search.fed)):
         return Verdict(rewrite=with_excludes(stage_text, words, search, options))
-    deep = search.fed or is_recursive(search, options)
-    return recursive_verdict(roots, ctx, caller_filters(search, options, operands), deep)
+    return scanned_verdict(search, options, operands, roots, ctx)
+
+
+def scanned_verdict(
+    search: Search, options: list[Option], operands: list[str], roots: list[str], ctx: Context
+) -> Verdict:
+    """The verdict of a folder scan; a git search of a commit or the index reads files no scan sees."""
+    stored = [
+        op
+        for op in operands
+        if search.verb == "git"
+        and not GLOB_CHARS.search(op)
+        and not os.path.exists(ctx.resolve(os.path.join(search.folder, op)))
+    ]
+    filters = caller_filters(search, options, [op for op in operands if op not in stored])
+    indexed = any(option.name == "--cached" for option in options)
+    if ctx.recursive and (stored or indexed) and filters.lets_in_credentials():
+        return Verdict(block=block("searching files stored in git that no scan can verify", KIND_RECURSIVE))
+    return recursive_verdict(roots, ctx, filters, search.fed or is_recursive(search, options))
 
 
 def search_roots_verdict(search: Search, roots: list[str], ctx: Context) -> Verdict:
