@@ -26,6 +26,10 @@
     "tests/lifecycle/test_checkout_stuck.py::test_the_inbox_keeps_the_notice_for_an_empty_master_seat_and_refuses_the_operator",
     "tests/lifecycle/test_checkout_stuck.py::test_the_sweep_brings_the_fix_of_a_too_long_master_persona_to_a_stale_checkout",
     "tests/swarm/test_promotion_owner.py::test_the_running_swarm_of_a_repository_is_read_without_a_write",
-    "tests/swarm/test_promotion_owner.py::test_a_swarm_that_no_longer_runs_records_itself_again_as_the_owner"
+    "tests/swarm/test_promotion_owner.py::test_a_swarm_that_no_longer_runs_records_itself_again_as_the_owner",
+    "tests/lifecycle/test_checkout_stuck_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/lifecycle/test_checkout_stuck_check.py::test_the_check_fails_once_a_stored_operator_is_used_as_the_address",
+    "tests/lifecycle/test_checkout_stuck_check.py::test_the_check_fails_once_no_seat_is_found",
+    "tests/lifecycle/test_checkout_stuck_check.py::test_the_check_fails_once_the_sweep_drops_the_local_edit"
   ]
 }
