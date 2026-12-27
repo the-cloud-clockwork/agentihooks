@@ -236,8 +236,9 @@ def test_a_refused_later_close_is_named_and_its_siblings_still_close(lab: Callab
 @pytest.mark.feature("lab-scheduler-slow-pass-line")
 def test_a_pass_names_the_closes_of_a_retired_grade_and_then_the_drop_of_its_units(lab: Callable[..., Run]) -> None:
     run = _opened(lab)
-    _deliver(run, _pull("closed", HEAD_A))
+    _wanted(run).heads[REPO] = set()
+    again = _restarted(run)
     with pass_times.counted() as steps:
-        run.tick(1100)
+        again.tick(1100)
     named = [name for name in steps if name in ("cancel checks", "drop units")]
     assert named == ["cancel checks", "drop units"]
