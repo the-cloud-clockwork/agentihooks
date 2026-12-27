@@ -1103,17 +1103,6 @@ jobs:
           COLLECTED: ${{ runner.temp }}/collected.json
         run: python -c 'import json, os; from pathlib import Path; from tests.duration_coverage import collected_tests; Path(os.environ["COLLECTED"]).write_text(json.dumps(collected_tests(Path.cwd())))'
 
-      - name: Restore the last coverage record
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
-        continue-on-error: true
-        uses: actions/cache/restore@v4
-        env:
-          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
-        with:
-          path: ~/dep-records
-          key: dep-records-${{ github.event.inputs.head || github.sha }}
-          restore-keys: dep-records-
-
       - name: Wait for the test plan
         id: plan
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
@@ -1168,6 +1157,17 @@ jobs:
             ${{ runner.temp }}/plan-outputs.txt
           if-no-files-found: error
           retention-days: 7
+
+      - name: Restore the last coverage record
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dep-records
+          key: dep-records-${{ github.event.inputs.head || github.sha }}
+          restore-keys: dep-records-
 
       # The next group's base is this head, and count-record.yml records only the newest waiting push.
       - name: Record the head count for later bases
