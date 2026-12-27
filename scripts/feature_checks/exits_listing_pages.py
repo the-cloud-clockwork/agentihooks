@@ -30,6 +30,10 @@ class Pointers:
         return [None] * len(keys)
 
 
+def _unaliased(names: list[str]) -> dict[str, str]:
+    return {name: name for name in names}
+
+
 def read(minted: int) -> int:
     """How many seat pointers one page of the listing reads in a swarm that minted that many names."""
     from scripts.inbox import seats
@@ -39,7 +43,7 @@ def read(minted: int) -> int:
     names = [naming.build("engineer", "abcdef", number) for number in range(1, minted + 1)]
     with patch.object(naming, "NameRegistry") as registry:
         registry.return_value.minted.return_value = names
-        registry.return_value.resolve_many.side_effect = lambda found: {name: name for name in found}
+        registry.return_value.resolve_many.side_effect = _unaliased
         seats.SeatRegistry(store).exits_page("probe")
     return sum(store.asked)
 
