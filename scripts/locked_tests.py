@@ -3,6 +3,7 @@ import ast
 import hashlib
 import json
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
 
 LOCKED = tuple(
@@ -22,6 +23,9 @@ LOCKED = tuple(
 MANIFEST = Path("tests/LOCKED_MANIFEST.json")
 FIELDS = ("assertions", "calls", "cases")
 TEXTS = "texts"
+WITHIN = "within"
+RETIRED = "retired"
+RECORD = ("test", "text", "successor", "reason", "task")
 DISABLING = {"skip", "skipif", "xfail", "importorskip", "exit", "_exit", "skipTest", "SkipTest"}
 EXITS = {"exit", "_exit"}
 EXIT_MODULES = {"os", "pytest", "sys"}
@@ -98,8 +102,19 @@ def _assertions(nodes: list[ast.AST], helpers: frozenset[str]) -> int:
     return len(_checks(nodes, helpers))
 
 
-def _texts(checks: list[ast.AST]) -> list[str]:
-    return sorted(hashlib.sha256(ast.dump(node).encode()).hexdigest()[:16] for node in checks)
+def _text(node: ast.AST) -> str:
+    return hashlib.sha256(ast.dump(node).encode()).hexdigest()[:16]
+
+
+def _calls(nodes: list[ast.AST]) -> int:
+    return sum(isinstance(node, ast.Call) for node in nodes)
+
+
+def _own_calls(check: ast.AST, checks: list[ast.AST]) -> int:
+    nodes = [check]
+    for node in nodes:
+        nodes.extend(child for child in ast.iter_child_nodes(node) if child not in checks)
+    return _calls(nodes)
 
 
 def _loop_checks(statements: list[ast.stmt], helpers: frozenset[str]) -> list[ast.AST]:
@@ -227,9 +242,10 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
             cases = _cases(context, constants)
             measured[key] = {
                 "assertions": len(checks),
-                "calls": sum(isinstance(node, ast.Call) for node in bodies[key]),
+                "calls": _calls(bodies[key]),
                 "cases": cases,
-                TEXTS: _texts(checks),
+                TEXTS: sorted(_text(node) for node in checks),
+                WITHIN: {_text(node): _own_calls(node, checks) for node in checks},
                 "disabled": (
                     not cases
                     or _disables([*bodies[key], *_nodes(context)], skippers)
@@ -261,13 +277,27 @@ def load(tree: Path) -> dict[str, dict] | None:
         for entry in data.values()
     ):
         raise GradeError(f"{MANIFEST} must map each locked test to its assertions, calls and cases")
+    for key, entry in data.items():
+        if not _recorded(entry.get(RETIRED, [])):
+            raise GradeError(f"{MANIFEST} retires an assertion under {key} without naming each of {', '.join(RECORD)}.")
     return data
 
 
+def _recorded(records: object) -> bool:
+    return isinstance(records, list) and all(
+        isinstance(record, dict)
+        and set(record) == set(RECORD)
+        and all(isinstance(value, str) and value.strip() for value in record.values())
+        for record in records
+    )
+
+
 def write(tree: Path) -> None:
+    known = load(tree) or {}
     entries = {
         key: {field: entry[field] for field in (*FIELDS, TEXTS)}
-        for key, entry in sorted(measure(tree, named(load(tree) or {})).items())
+        | {RETIRED: records for records in [known.get(key, {}).get(RETIRED)] if records}
+        for key, entry in sorted(measure(tree, named(known)).items())
         if not entry["disabled"]
     }
     (tree / MANIFEST).write_text(json.dumps(entries, indent=1) + "\n")
@@ -281,6 +311,38 @@ def unlocking_configs(tree: Path, modules: tuple[str, ...] = LOCKED) -> list[str
         for stem in (Path(name).stem for name in modules)
         if stem in path.read_text()
     ]
+
+
+def retire(
+    base: dict[str, dict], recorded: dict[str, dict], head: dict[str, dict], origin: dict[str, dict]
+) -> tuple[dict[str, dict], list[str]]:
+    floors, errors = deepcopy(base), []
+    promoted = [record for floor in base.values() for record in floor.get(RETIRED, [])]
+    for key, entry in sorted(recorded.items()):
+        new = Counter(head.get(key, {}).get(TEXTS)) - Counter(base.get(key, {}).get(TEXTS))
+        for record in entry.get(RETIRED, []):
+            test, text, successor = record["test"], record["text"], record["successor"]
+            if record in promoted or text not in base.get(test, {}).get(TEXTS, []):
+                continue
+            floor = floors.get(test, {TEXTS: []})
+            if floor[TEXTS].count(text) <= head.get(test, {TEXTS: []})[TEXTS].count(text):
+                errors.append(
+                    f"The entry that retires {text} of {test} covers no changed assertion:"
+                    " it still stands or another entry covers it."
+                )
+            elif not new[successor]:
+                errors.append(
+                    f"The entry that retires {text} of {test} names {successor},"
+                    f" which is no new assertion of {key} left to take its place."
+                )
+            else:
+                new[successor] -= 1
+                floor[TEXTS].remove(text)
+                floor["assertions"] -= 1
+                floor["calls"] -= origin[test][WITHIN][text]
+                if not floor[TEXTS] and test not in head:
+                    del floors[test]
+    return floors, errors
 
 
 def grade(base: dict, recorded: dict, head: dict) -> list[str]:
@@ -340,10 +402,11 @@ def main(argv: list[str] | None = None) -> int:
         modules = named(base, recorded)
         head = measure(args.head, modules)
         configs = unlocking_configs(args.head, modules)
+        floors, refused = retire(base, recorded, head, measure(Path(args.base), modules))
     except (GradeError, ValueError, OSError) as exc:
         print(f"::error::{exc}")
         return 1
-    errors = grade(base, recorded, head) + configs
+    errors = grade(floors, recorded, head) + refused + configs
     print(f"{len(base)} locked tests on the base, {len(head)} measured on the head, {len(errors)} errors")
     for error in errors:
         print(f"::error::{error}")

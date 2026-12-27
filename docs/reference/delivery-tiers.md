@@ -134,7 +134,47 @@ is switched off: a server is a process and its disk a folder.
 
 `tests/chaos/test_power_cut_gate.py` holds what the gate asks and how the job is
 wired. It is a locked test: `scripts.locked_tests` refuses a change that deletes
-it, skips it or lowers what it asserts.
+it, skips it or lowers what it asserts without the entry described
+in [Retire a locked assertion](#retire-a-locked-assertion).
+
+## Retire a locked assertion
+
+`tests/LOCKED_MANIFEST.json` records every assertion of the locked tests by its
+hash, and `scripts.locked_tests` refuses a head that changes, drops or renames
+one the base records. When an assertion is rightly replaced, the same landing
+says so:
+
+1. Change the test and run `python -m scripts.locked_tests --write`. The
+   difference of the manifest shows the hash that left and the hash that came.
+2. Add a `retired` list to the manifest entry of the test that holds the new
+   assertion, with one record for each assertion that left:
+
+```json
+"retired": [
+ {
+  "test": "tests/test_example.py::test_the_old_name",
+  "text": "the hash that left",
+  "successor": "the hash that came",
+  "reason": "why the old assertion no longer holds, with the measurement",
+  "task": "the ledger task of the change"
+ }
+]
+```
+
+A record covers one assertion and a successor replaces one assertion. The
+successor must be new against the base. A record without one of the five fields,
+a record for an assertion that still stands and a second record for the same
+assertion are refused. A renamed test needs a record for each of its assertions,
+each with its hash under the new name as successor. A record the base already
+holds excuses nothing, so an old one never covers a later change. The calls
+inside a retired assertion leave with it; every other call and every case stays
+locked. The reader of the landing checks the reason, and `/tests/LOCKED_MANIFEST.json`
+stays with its code owner.
+
+The gate grades with the promoted copy of the checker and against the last
+promoted `dev`. When a second landing replaces the successor before the first is
+promoted, name the newest assertion as successor in the first record and add a
+second record that retires the assertion in between, with the same successor.
 
 ## Tick scale gate at promotion
 
