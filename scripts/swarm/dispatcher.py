@@ -180,7 +180,7 @@ def claim_key(
     back = claim_order.deferred(doc)
     fixed, guard = _banded(doc, back), guarded(doc, fix, back)
     lined = queue(doc, fix, lane_caps(config, doc), config.focus_weight, fixed, guard, back)
-    split = swarm_lanes.split(doc, held, config.lane_weights, fix)
+    split = swarm_lanes.split(doc, held, config.lane_weights, fix, back)
     startable = _unblocked(doc, fix).intersection(lined) if split.several(lined) else set[str]()
     if not split.several(startable):
         position = {task_id: index for index, task_id in enumerate(lined)}
@@ -191,7 +191,8 @@ def claim_key(
 
     def key(task: dict[str, Any]) -> tuple[int, int]:
         found = place.get(task["id"], len(place) + 1)
-        return 0 if task.get("rank") == swarm_lanes.URGENT else found, found
+        urgent = task.get("rank") == swarm_lanes.URGENT and task["id"] not in back
+        return 0 if urgent else found, found
 
     return key
 
@@ -393,7 +394,7 @@ def _plan(found: Gathered) -> dict[str, Any]:
     deferred = _deferred(doc, back)
     claimable = timing.timed(_claimable, known, doc, graph, fix, deferred, found.slug)
     scores, fixed = timing.timed(leverage, doc), _fixed(doc)
-    split = timing.timed(swarm_lanes.split, doc, found.held, config.lane_weights, fix)
+    split = timing.timed(swarm_lanes.split, doc, found.held, config.lane_weights, fix, back)
     if config.autonomy not in APPLIES:
         lined_order = timing.timed(ordered, doc, found.named, scores, lane_caps(config, doc), config.focus_weight)
         lined = [t for t in _dealt(lined_order, known, claimable, split) if t in claimable and scores[t]]

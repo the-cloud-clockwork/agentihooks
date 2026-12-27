@@ -2109,7 +2109,8 @@ Ties keep the order of the task rows in the ledger export. The rank band decides
 These keys give the whole order while the claimable tasks sit in one numbered swarm lane. With claimable tasks in more
 than one, each swarm lane keeps that order inside itself and the lanes take turns:
 
-- `urgent` tasks go first, whatever their lane.
+- `urgent` tasks go first, whatever their lane. An `urgent` follow up that no operator order, rank pin or backed focus
+  lifts stays last in its own lane.
 - Each next task comes from the lane furthest under its share, by the swarm's `lane-weights`. The count is the live
   engineer, CI, planner and review agents of the lane plus its tasks already placed in the list.
 - A lane with nothing claimable lends its share to the others by their weights.

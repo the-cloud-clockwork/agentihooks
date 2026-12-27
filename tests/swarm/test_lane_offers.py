@@ -61,11 +61,11 @@ def doc(tasks: list[Task], **extra: Any) -> dict[str, Any]:
     return {"overview": "o", "tasks": tasks, "phases": phases, **extra}
 
 
-def seated(store: RedisStore, count: int, lane: int = 1, **fields: Any) -> list[Task]:
-    """Working agents of one swarm lane, each on a claimed task of its own, and those tasks."""
-    held = [task(f"held{lane}-{n}", lane, state="claimed") for n in range(count)]
+def seated(store: RedisStore, count: int, number: int = 1, role: str = "eng", state: str = "working") -> list[Task]:
+    """Agents of one role in one swarm lane, each on a claimed task of its own, and those tasks."""
+    held = [task(f"held{number}-{n}", number, state="claimed") for n in range(count)]
     for n, row in enumerate(held):
-        agent = AgentRecord(f"engineer@{lane}-{n}", **{"lane": "eng", "task": row["id"], **fields})
+        agent = AgentRecord(f"engineer@{number}-{n}", role, row["id"], state=state)
         store.put_agent(SLUG, agent)
         assert store.claim(SLUG, row["id"], agent.name, LEASE_MS)
     return held
@@ -149,17 +149,16 @@ def test_a_changed_weight_is_read_on_the_next_pass(store: RedisStore) -> None:
 
 
 @pytest.mark.feature("swarm-lane-offer-split")
-@pytest.mark.parametrize("fields", [{"state": "finished"}, {"state": "ended"}, {"lane": "slave"}])
-def test_an_ended_agent_and_a_seat_that_is_no_worker_hold_no_share(store: RedisStore, fields: dict[str, str]) -> None:
-    tasks = [*seated(store, 6, **fields), *lanes(one=1, two=1)]
+@pytest.mark.parametrize("role, state", [("eng", "finished"), ("eng", "ended"), ("slave", "working")])
+def test_an_ended_agent_and_a_seat_that_is_no_worker_hold_no_share(store: RedisStore, role: str, state: str) -> None:
+    tasks = [*seated(store, 6, role=role, state=state), *lanes(one=1, two=1)]
     assert offered(view(store, tasks)) == ["one1", "two1"]
 
 
 @pytest.mark.feature("swarm-lane-offer-split")
-def test_every_worker_role_counts_for_the_share_of_its_lane(store: RedisStore) -> None:
-    tasks = [*seated(store, 6, lane=1), *lanes(one=1), task("two1", 2, lane="ci")]
-    for agent in store.agents(SLUG):
-        store.put_agent(SLUG, AgentRecord(agent.name, "review", agent.task))
+@pytest.mark.parametrize("role", ["eng", "ci", "plan", "review"])
+def test_every_worker_role_counts_for_the_share_of_its_lane(store: RedisStore, role: str) -> None:
+    tasks = [*seated(store, 6, role=role), *lanes(one=1), task("two1", 2, lane="ci")]
     assert offered(view(store, tasks)) == ["two1", "one1"]
 
 
@@ -260,6 +259,14 @@ def test_a_lane_with_only_blocked_work_leaves_the_claim_bands_as_they_were(store
     key = dispatcher.claim_key(store.config(SLUG), found, [row["id"] for row in held])
     assert key is not None
     assert [key(row)[0] for row in tasks[:2]] == [2, 0]
+
+
+@pytest.mark.feature("swarm-lane-offer-split")
+def test_an_urgent_follow_up_no_operator_lifts_stays_last_in_its_lane(store: RedisStore) -> None:
+    tasks = [task("follow", rank="urgent", follow_up=True), *lanes(one=1, two=1)]
+    assert offered(view(store, tasks)) == ["one1", "two1", "follow"]
+    ready = capacity.ready_work(SLUG, store, doc(tasks))[1]["eng"]
+    assert [row["id"] for row in ready] == ["one1", "two1", "follow"]
 
 
 def _heads(store: RedisStore, tasks: list[Task]) -> list[str]:
