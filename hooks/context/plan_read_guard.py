@@ -46,7 +46,7 @@ def check(payload: dict, environ: Mapping[str, str] | None = None) -> str | None
         return None
 
 
-def _decide(env: Mapping[str, str], slug: str, tool_name: str, tool_input: dict) -> str | None:
+def _decide(env: Mapping[str, str], slug: str, tool_name: str, tool_input: dict[str, Any]) -> str | None:
     texts = _readings(tool_name, tool_input)
     named = {plan for text in texts for plan in PLAN_ID.findall(text)}
     folder = any(_names_folder(text, _ledger_dir(env)) for text in texts)
