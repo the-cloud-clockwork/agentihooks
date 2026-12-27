@@ -1,0 +1,15 @@
+{
+  "id": "told-before-marked",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-told-before-marked",
+  "behaviour": "A tick step for masters and slaves that a stop ends at its telling tells on the next pass, and one that ends well tells once: the word to the operator that no master answers his waiting lines, the notices and the hand back of a promotion, the word that a master is back, the post of a new master count, the wake item of a slave and its close, and a revive asked for a master seat. A notice the ledger did not take ends no step and is told on the next pass. A revive asked again while it is served waits for the next pass.",
+  "seam": "scripts.tick.steps.masters._master_down, scripts.swarm.tick_master.run, scripts.swarm.master_alarm.clear, scripts.swarm_v2.master_scale.run, scripts.swarm_v2.slave_seats.run",
+  "tests": [
+    "tests/tick/steps/test_told_before_marked.py::test_a_step_stopped_at_its_telling_tells_on_the_next_pass",
+    "tests/tick/steps/test_told_before_marked.py::test_a_step_that_ends_well_tells_once",
+    "tests/tick/steps/test_told_before_marked.py::test_a_notice_the_ledger_did_not_take_ends_no_step_and_is_told_on_the_next_pass",
+    "tests/tick/steps/test_told_before_marked.py::test_a_wake_the_inbox_refuses_keeps_the_down_episode",
+    "tests/tick/steps/test_told_before_marked.py::test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass",
+    "tests/tick/steps/test_told_before_marked.py::test_an_owed_post_names_the_count_and_the_owners_of_now"
+  ]
+}
