@@ -143,8 +143,7 @@ from scripts.ci_runner_trust import ACTORS, validate_actors
 from scripts.events.bus import Consumer
 from scripts.events.lab_names import LAB_CONSUMER, LAB_SUBJECT
 from scripts.github_app import GitAuthRefused, GitHubAppAuth
-from scripts.scheduler.process_interval import Interval
-from scripts.swarm import metrics_outbox, redis_grace
+from scripts.swarm import redis_grace
 from scripts.swarm_ledger.repository import heap
 
 __all__ = [
@@ -2739,26 +2738,6 @@ class MirrorExpander:
         return mutation_build.contents(mirror.store, files)
 
 
-class _Unshipped(metrics.Sink):
-    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
-    table rows are dropped while each shadow row still lands in the lab's records and the object store."""
-
-    def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
-        """Drop the rows."""
-
-
-def _table_sink(environ: Mapping[str, str]) -> metrics.Sink:
-    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
-    the environment names, flushed every `memory_sink.FLUSH_S` seconds on its own interval thread, or one dropping the
-    rows when the environment names no writer."""
-    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
-    if found is None:
-        return _Unshipped()
-    sink = memory_sink.MemorySink(found)
-    Interval(sink.flush, every=memory_sink.FLUSH_S).start()
-    return sink
-
-
 def _shadow_observer(
     scheduler: Scheduler, sources: shadow.Sources, repository: str, sink: metrics.Sink
 ) -> Callable[[Mapping[str, Any]], None]:
@@ -2836,7 +2815,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     app = environ.get(shadow_report.LAB_APP)
     if app:
         sources = shadow.Sources(answered(expander.static_jobs, repository), app)
-        inbox.observe = _shadow_observer(scheduler, sources, repository, _table_sink(environ))
+        inbox.observe = _shadow_observer(scheduler, sources, repository, memory_sink.opened(environ))
     return scheduler
 
 

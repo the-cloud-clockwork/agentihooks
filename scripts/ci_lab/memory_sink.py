@@ -11,8 +11,11 @@ store keep every shadow row.
 
 import json
 import logging
+from collections.abc import Mapping
 from threading import Lock
 
+from scripts.ci_lab import metrics
+from scripts.scheduler.process_interval import Interval
 from scripts.swarm import metrics_outbox
 
 CAP = 10_000
@@ -79,3 +82,23 @@ class MemorySink:
     def _post(self, query: str, body: bytes) -> bool:
         """Post one statement with its body to ClickHouse; False when it is refused or cannot be reached."""
         return metrics_outbox.post(self.settings, query, body)  # pyright: ignore[reportUnknownMemberType]
+
+
+class _Unshipped(metrics.Sink):
+    """The table sink of the scheduler's shadow recorder when the environment names no metrics writer: lab_shadow
+    table rows are dropped while each shadow row still lands in the lab's records and the object store."""
+
+    def append(self, table: metrics_outbox.Table, rows: list[dict[str, object]]) -> None:
+        """Drop the rows."""
+
+
+def opened(environ: Mapping[str, str]) -> metrics.Sink:
+    """Return the table sink of the scheduler's shadow recorder: a memory sink posting to the ClickHouse metrics writer
+    the environment names, flushed every `FLUSH_S` seconds on its own interval thread, or one dropping the rows when
+    the environment names no writer."""
+    found = metrics_outbox.settings(environ)  # pyright: ignore[reportUnknownMemberType]
+    if found is None:
+        return _Unshipped()
+    sink = MemorySink(found)
+    Interval(sink.flush, every=FLUSH_S).start()
+    return sink
