@@ -25,7 +25,7 @@ def _swept(gone: int) -> tuple[int, list[str]]:
     sweeps: Any = exits
     inbox: Any = MagicMock()
     inbox.worlds.return_value = [inbox]
-    inbox.reopened_exits.return_value = set[str]()
+    inbox.sweep_notes.return_value = (set[str](), dict[str, str]())
     inbox.quiet.return_value = set[str]()
     inbox.open_items_of.side_effect = open_items_of
     inbox.seats.known_seat.side_effect = seats.get
