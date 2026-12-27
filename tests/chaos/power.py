@@ -613,7 +613,8 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
 
 def told(report: dict[str, Any]) -> str:
     lines = [f"{report['scene']}, sync {report['sync']}: {'BACK' if report['back'] else 'NOT BACK'}"]
-    lines.append(f"  the gate says {report['gate']!r}; the keeper: {[line['step'] for line in report['keeper']]}")
+    steps = [f"{line['step']}: {line['why']}" if "why" in line else line["step"] for line in report["keeper"]]
+    lines.append(f"  the gate says {report['gate']!r}; the keeper: {steps}")
     for name, one in report["streams"].items():
         state = (
             f"led by {one['leader']} after {one['after_s']} s"
