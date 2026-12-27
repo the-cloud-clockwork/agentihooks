@@ -53,14 +53,14 @@ def work(lane: int, intents: Mapping[int, str]) -> str:
     return f"Swarm lane {lane}: {intent}" if intent else ""
 
 
-def read(slug: str, settings: Callable[[], SwarmConfig]) -> list[str]:
+def read(slug: str, settings: Callable[[], SwarmConfig], ledger: Any = None) -> list[str]:
     """The open lanes of a stored ledger, its tasks and the settings read only when a row is set to lane 2 or 3; none
     when either cannot be read."""
     try:
         if _only_first(slug):
             return []
         config = settings()
-        return lines(_document(slug), config.lane_weights, config.lane_intents)
+        return lines(_document(slug, ledger), config.lane_weights, config.lane_intents)
     except (SwarmError, StoreError, storage.Error, OSError):
         return []
 
@@ -77,18 +77,19 @@ def _remote() -> bool:
     return ledger_link.remote(os.environ)  # pyright: ignore[reportUnknownMemberType]
 
 
-def _document(slug: str) -> dict[str, Any]:
+def _document(slug: str, ledger: Any) -> dict[str, Any]:
     """The tasks and phases of the ledger: the tick's held view or a whole read when it is hosted, else its own rows."""
     if _remote():
         from scripts.swarm.ledger_client import LedgerClient, pass_state
 
-        return pass_state(LedgerClient(), slug)
+        return pass_state(ledger or LedgerClient(), slug)
     return cast(dict[str, Any], ledger_read.parts(slug, *ROWS))  # pyright: ignore[reportUnknownMemberType]
 
 
-def for_seat(config: SwarmConfig, lane: str) -> dict[str, list[str]]:
-    """The open lanes a master's launch carries on its task; nothing for any other seat."""
-    found = read(config.slug, lambda: config) if lane == MASTER else []
+def for_seat(config: SwarmConfig, lane: str, ledger: Any = None) -> dict[str, list[str]]:
+    """The open lanes a master's launch carries on its task, a hosted ledger read through the client the caller holds;
+    nothing for any other seat."""
+    found = read(config.slug, lambda: config, ledger) if lane == MASTER else []
     return {OPEN: found} if found else {}
 
 
