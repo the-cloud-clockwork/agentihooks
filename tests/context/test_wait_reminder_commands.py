@@ -1,14 +1,24 @@
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from hooks.context import swarm_wait_nudge as reminder
+from scripts.swarm import naming
+from tests.store_double import StoreDouble
 
 WORKER = {
     "AGENTIHOOKS_SWARM": "rig",
     "AGENTIHOOKS_SWARM_TASK": "t7",
-    "AGENTIHOOKS_AGENT_NAME": "engineer@123-456",
+    "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "323133", 1),
 }
+
+
+@pytest.fixture
+def redis(monkeypatch: pytest.MonkeyPatch) -> StoreDouble:
+    fake = StoreDouble()
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: SimpleNamespace(redis=fake))
+    return fake
 
 
 @pytest.mark.feature("swarm-wait-reminder-real-commands")
@@ -40,7 +50,7 @@ def test_executed_waits_keep_the_reminder(redis: Any, command: str) -> None:
         "cat <<'TEXT'\nwhile true; do sleep 30; done\nTEXT",
         "cat <<TEXT\nwhile true; do sleep 30; done\nTEXT",
         'echo "A reminder example; sleep 30"',
-        'await tools.exec_command({cmd:"echo \\"An example; sleep 30\\""});',
+        "cat <<TEXT\n$(echo 'A reminder example; sleep 30')\nTEXT",
     ],
 )
 def test_quoted_wait_text_keeps_the_reminder_quiet(redis: Any, command: str) -> None:
