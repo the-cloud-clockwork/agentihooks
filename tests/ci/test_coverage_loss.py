@@ -250,3 +250,75 @@ def test_head_inventory_is_collected_before_instrumentation_and_timed_tests(tmp_
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert json.loads((tmp_path / "collected.json").read_text()) == ["tests/test_inventory.py::test_inventory"]
+
+
+def proof_steps(job: str) -> list[dict[str, Any]]:
+    return yaml.safe_load((ROOT / f".github/jobs/proofs/{job}/action.yml").read_text())["runs"]["steps"]
+
+
+def restoring(steps: list[dict[str, Any]]) -> dict[str, Any]:
+    found = [step for step in steps if (step.get("with") or {}).get("path") == "~/dev-durations"]
+    assert len(found) == 1, "the proof restores no stored durations, so it judges the committed list"
+    return found[0]
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_the_proof_and_the_gate_take_their_durations_from_the_same_list() -> None:
+    gate = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())["jobs"]["split"]["steps"]
+    kept = next(step for step in gate if step.get("name") == "Take the times an earlier gate kept")
+    lookup = restoring(proof_steps("coverage-loss"))
+    assert lookup["uses"] == kept["uses"]
+    assert lookup["with"] == {**kept["with"], "key": "durations-merged-${{ github.sha }}", "lookup-only": True}
+    assert lookup["if"] == "fromJSON(inputs.context).mode == 'plan'"
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.parametrize("key", ["durations-merged-abc", ""])
+def test_every_leg_restores_the_one_list_the_plan_recorded(tmp_path: Path, key: str) -> None:
+    planned, leg = proof_steps("coverage-loss"), proof_steps("focused-tests")
+    lookup, restore = restoring(planned), restoring(leg)
+    record = next(step for step in planned if "durations-key" in step.get("run", ""))
+    keep = next(step for step in planned if step.get("name") == "Keep the exact base and scope for the report")
+    assert planned.index(lookup) < planned.index(record) < planned.index(keep)
+    assert record["env"] == {"DURATIONS_KEY": f"${{{{ steps.{lookup['id']}.outputs.cache-matched-key }}}}"}
+    (tmp_path / keep["with"]["path"]).mkdir()
+    environment = {**os.environ, "RUNNER_TEMP": str(tmp_path), "GITHUB_OUTPUT": str(tmp_path / "output")}
+    subprocess.run(
+        ["bash", "-e", "-c", record["run"]], cwd=tmp_path, env={**environment, "DURATIONS_KEY": key}, check=True
+    )
+    download = next(step for step in leg if (step.get("with") or {}).get("name") == keep["with"]["name"])
+    (tmp_path / keep["with"]["path"]).rename(download["with"]["path"].replace("${{ runner.temp }}", str(tmp_path)))
+    read = next(step for step in leg if "durations-key" in step.get("run", ""))
+    subprocess.run(["bash", "-e", "-c", read["run"]], cwd=tmp_path, env=environment, check=True)
+    assert (tmp_path / "output").read_text() == f"key={key}\n"
+    assert restore["with"] == {
+        "path": "~/dev-durations",
+        "key": f"${{{{ steps.{read['id']}.outputs.key }}}}",
+        "fail-on-cache-miss": True,
+    }
+    proof = "github.event.inputs.proof == 'coverage-loss'"
+    assert [step["if"] for step in (download, read)] == [proof, proof]
+    assert restore["if"] == f"{proof} && steps.{read['id']}.outputs.key != ''"
+    assert not any(step.get("continue-on-error") for step in (download, read, restore))
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.parametrize("restored", [True, False])
+def test_a_leg_judges_the_restored_list_and_invents_no_duration(tmp_path: Path, restored: bool) -> None:
+    steps = proof_steps("focused-tests")
+    adopt = next(step for step in steps if "tests.dev_durations" in step.get("run", ""))
+    inventory = next(step for step in steps if "collected.json" in step.get("run", ""))
+    measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
+    assert adopt["if"] == measure["if"]
+    assert steps.index(inventory) < steps.index(restoring(steps)) < steps.index(adopt) < steps.index(measure)
+    committed, merged = {"tests/test_old.py::test_a": 1.0}, {"tests/test_new.py::test_b": 2.0}
+    (tmp_path / ".test_durations").write_text(json.dumps(committed))
+    if restored:
+        (tmp_path / "dev-durations").mkdir()
+        (tmp_path / "dev-durations/.test_durations").write_text(json.dumps(merged))
+        (tmp_path / "dev-durations/.test_durations-3.12").write_text(json.dumps({"tests/test_new.py::test_c": 3.0}))
+    env = {**os.environ, "HOME": str(tmp_path), "PYTHONPATH": str(ROOT)}
+    result = subprocess.run(["bash", "-e", "-c", adopt["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected = {**merged, "tests/test_new.py::test_c": 3.0} if restored else committed
+    assert json.loads((tmp_path / ".test_durations").read_text()) == expected

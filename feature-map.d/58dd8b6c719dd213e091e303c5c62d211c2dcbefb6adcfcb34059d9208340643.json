@@ -14,6 +14,9 @@
     "tests/ci/test_coverage_loss.py::test_head_measurements_keep_gate_collection_and_crash_status",
     "tests/test_ci_lone_artifact_download.py::test_a_lone_coverage_head_artifact_is_reported_as_unjudged",
     "tests/ci/test_coverage_loss.py::test_head_node_hook_reaches_pytest_without_a_reserved_environment_write",
-    "tests/ci/test_coverage_loss.py::test_head_inventory_is_collected_before_instrumentation_and_timed_tests"
+    "tests/ci/test_coverage_loss.py::test_head_inventory_is_collected_before_instrumentation_and_timed_tests",
+    "tests/ci/test_coverage_loss.py::test_the_proof_and_the_gate_take_their_durations_from_the_same_list",
+    "tests/ci/test_coverage_loss.py::test_every_leg_restores_the_one_list_the_plan_recorded",
+    "tests/ci/test_coverage_loss.py::test_a_leg_judges_the_restored_list_and_invents_no_duration"
   ]
 }
