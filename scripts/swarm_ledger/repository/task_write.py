@@ -11,7 +11,15 @@ from scripts.swarm_ledger import request_metrics
 from . import mutation, outbox, refresh
 from .entry import thawed
 from .events import append_events, read_events, trim_events  # pyright: ignore[reportUnknownVariableType]
-from .rows import TABLES, assemble, diff, encode, write_rows  # pyright: ignore[reportUnknownVariableType]
+from .rows import (
+    FIELDS,
+    RESOURCES,
+    TABLES,
+    assemble,  # pyright: ignore[reportUnknownVariableType]
+    diff,  # pyright: ignore[reportUnknownVariableType]
+    encode,
+    write_rows,  # pyright: ignore[reportUnknownVariableType]
+)
 from .sqlite import (
     CHANGES_KEPT,
     GENERATION,
@@ -49,6 +57,8 @@ REQUIRED = (
 UNSETTLED = ("done", "blocked")
 SUMMARY = "SELECT summary FROM ledgers WHERE slug=?"
 EVENTS: str = encode(["_meta", "events"])
+UNTHREADED = (FIELDS, RESOURCES)
+CHILDREN = "SELECT COUNT(*) FROM {table} WHERE slug=? AND parent=? AND path<>?"
 ROWS = "SELECT path, parent, key, position, kind, value FROM {table} WHERE slug=? AND path IN ({marks})"
 REPLACED = "narrow task write replaced a partly read container"
 
@@ -92,8 +102,8 @@ def stored_at(connection: Any, slug: str, paths: list[str]) -> Rows:
 
 
 def children(connection: Any, slug: str, parent: str) -> int:
-    held: list[Row] = refresh.child_rows(connection, slug, parent)  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    return sum(1 for row in held if row[0] != EVENTS)
+    counts = (connection.execute(CHILDREN.format(table=table), (slug, parent, EVENTS)).fetchone() for table in TABLES)
+    return sum(count for (count,) in counts)
 
 
 def row_of(state: Doc, task_id: str) -> Doc | None:
@@ -144,22 +154,28 @@ def placed(connection: Any, slug: str, rows: Rows, after: Rows, partial: set[str
     return found
 
 
-def read(connection: Any, slug: str, parts: Parts) -> Rows:
-    rows: Rows = partial_rows(connection, slug, parts)  # pyright: ignore[reportUnknownVariableType]
+def read(connection: Any, slug: str, parts: Parts, tables: tuple[str, ...] = TABLES) -> Rows:
+    rows: Rows = partial_rows(connection, slug, parts, tables)  # pyright: ignore[reportUnknownVariableType]
     return rows
+
+
+def beside(connection: Any, slug: str, rows: Rows, parts: Parts) -> Doc:
+    """The items at parts without their comment threads, their stored rows added to rows."""
+    found = read(connection, slug, parts, UNTHREADED)
+    rows.update(found)
+    state: Doc = assemble(found)  # pyright: ignore[reportAssignmentType]
+    return state
 
 
 def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
     from . import hierarchy
 
     extra: list[list[Any]] = [["freezes"]]
-    linked = [task["merged_into"]] if task.get("merged_into") else []
-    for name in linked:
-        parts = task_parts(name)
+    roots = [task]
+    if task.get("merged_into"):
+        parts = task_parts(task["merged_into"])
         extra.append(parts)
-        rows.update(read(connection, slug, (parts,)))
-    state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
-    roots = [task, *(row for row in state.get("tasks", []) if row["id"] in linked)]
+        roots += beside(connection, slug, rows, (parts,)).get("tasks", [])
     seen: set[str] = set()
     for root in roots:
         parent = hierarchy.parent("tasks", root)  # pyright: ignore[reportUnknownMemberType]
@@ -170,9 +186,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
             collection, item_id = parent.split("/", 1)  # pragma: no mutate
             parts = [collection, ["id", item_id, 0]]
             extra.append(parts)
-            rows.update(read(connection, slug, (parts,)))
-            state = assemble(rows)  # pyright: ignore[reportAssignmentType]
-            node = next((row for row in state.get(collection, []) if row["id"] == item_id), None)
+            node = next(iter(beside(connection, slug, rows, (parts,)).get(collection, [])), None)
             parent = hierarchy.parent(collection, node) if node is not None else None  # pyright: ignore[reportUnknownMemberType]
     rows.update(read(connection, slug, (["freezes"],)))
     return tuple(extra)
@@ -180,7 +194,7 @@ def claim_context(connection: Any, slug: str, rows: Rows, task: Doc) -> Parts:
 
 def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> Written | None:
     task_id: str = op["item"].split("/")[1]
-    parts = keys(task_id, op["fields"])
+    parts = own = keys(task_id, op["fields"])
     rows = read(connection, slug, parts)
     if ROOT not in rows:
         raise Missing(slug)
@@ -191,12 +205,12 @@ def update(repository: Any, connection: Any, slug: str, op: Doc, gate: Any) -> W
     response_keys = tuple(state)
     if op["fields"].get("claimed_by") or op["fields"].get("state") == "claimed" != task.get("state"):
         parts = (*parts, *claim_context(connection, slug, rows, task))
-        state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     dependencies: list[str] = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
     named = tuple(task_parts(name) for name in dependencies)
     if named:
         parts = (*parts, *named)
-        rows.update(read(connection, slug, named))
+        rows.update(read(connection, slug, named, UNTHREADED))
+    if parts is not own:
         state = assemble(rows)  # pyright: ignore[reportAssignmentType]
     state["_meta"]["events"] = read_events(connection, slug)
     before: Doc = thawed(state)  # pyright: ignore[reportAssignmentType]

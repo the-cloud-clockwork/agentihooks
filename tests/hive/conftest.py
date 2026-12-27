@@ -36,6 +36,14 @@ def no_clone_thread(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_front_door_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A beat test hands over a bare object as its store, which holds no swarm to renew a lease for."""
+    from scripts.hive import front_beat
+
+    monkeypatch.setattr(front_beat, "renew", lambda redis, hive: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_bus_scheduler_state(monkeypatch):
     from scripts.events import scheduler_state
 

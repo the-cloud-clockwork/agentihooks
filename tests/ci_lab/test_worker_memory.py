@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import resource
@@ -7,6 +8,7 @@ import signal
 import subprocess
 import sys
 import threading
+import time
 from concurrent.futures import Future
 from pathlib import Path
 from unittest.mock import Mock
@@ -602,6 +604,63 @@ def test_the_pages_forked_children_share_count_once() -> None:
             assert size <= sandbox.tree_bytes(parent.pid) < 2 * size
         finally:
             os.killpg(parent.pid, signal.SIGKILL)
+
+
+def _child_of(parent: int) -> bool:
+    for table in Path("/proc").glob("[0-9]*/stat"):
+        with contextlib.suppress(OSError):
+            if table.read_text().rpartition(")")[2].split()[1] == str(parent):
+                return True
+    return False
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(tmp_path: Path) -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    gate = tmp_path / "gate"
+    os.mkfifo(gate)
+    spawns = (
+        "import os, sys; block = b'x' * int(sys.argv[1]); "
+        "os.posix_spawn('/bin/true', ['true'], {}, file_actions=[(os.POSIX_SPAWN_OPEN, 0, sys.argv[2], os.O_RDONLY, 0)])"
+    )
+    with subprocess.Popen([sys.executable, "-c", spawns, str(size), str(gate)], start_new_session=True) as parent:
+        try:
+            deadline = time.monotonic() + 30
+            while not _child_of(parent.pid) and time.monotonic() < deadline:
+                time.sleep(0.01)
+            assert _child_of(parent.pid)
+            assert size <= sandbox.tree_bytes(parent.pid) < 2 * size
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_small_unit_does_not_report_the_memory_this_process_once_held(tmp_path: Path) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    own = sandbox._sizes(Path("/proc/self/status"))["VmHWM"]
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    sandbox.take_peak()
+    ran = box.run(["sleep", "0.3"], 30.0, net=True)
+    report = json.loads(executors._report(tmp_path, {}).read_text())
+    assert ran.code == 0
+    assert 0 < report["peak_memory_bytes"] <= report["tree_peak_memory_bytes"] < own // 2
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_unit_that_ended_before_any_reading_keeps_the_figure_of_its_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    monkeypatch.setattr(sandbox, "_watch", lambda _: None)
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    sandbox.take_peak()
+    box.run(["true"], 30.0, net=True)
+    report = json.loads(executors._report(tmp_path, {}).read_text())
+    assert 0 < report["peak_memory_bytes"] == report["tree_peak_memory_bytes"]
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")

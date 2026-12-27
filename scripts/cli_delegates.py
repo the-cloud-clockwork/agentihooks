@@ -13,6 +13,7 @@ DELEGATED_CLIS = {
     "deps": "scripts.deps_preflight",
     "gws": "scripts.gws_credentials",
     "quota": "scripts.agents_quota",
+    "pane": "scripts.pane_restore",
     "plan": "scripts.plans.cli",
     "doctrine": "scripts.profiles.doctrine",
     "workflow": "scripts.workflows.cli",
@@ -56,6 +57,7 @@ def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> Non
         "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
     )
     add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
+    add_parser("pane", help="Show or run again the last command of a herdr pane: last | restore [--route SLUG]")
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:

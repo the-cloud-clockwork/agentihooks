@@ -195,7 +195,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Tick timer and stale tick watcher
 
-- `scripts/swarm`: `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
+- `scripts/swarm`: `proof_tick`, `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
 
 ### Swarm controller service
 
@@ -247,7 +247,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Focus and operator priority
 
-- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`
+- `scripts/swarm`: `focus_budget`, `focus_push`, `focused_urgent`, `freeze`, `orders`, `preempt`, `priority_sweep`, `swarm_lanes`
 - `scripts/tick/steps`: `focus_push`, `freeze_expiry`, `orders`
 
 ### Operator limits, grace and mail
@@ -284,7 +284,7 @@ An unknown group stays. The proof named here turns its mark to works.
 ### Master seat, launch and fallback
 
 - `scripts/swarm`: `affinity`, `lost_pane`, `master_alarm`, `master_critical`, `master_drill`, `master_fallback`, `master_launch`, `master_lock`, `master_loop`, `master_move`, `master_pin`, `master_prompt_stall`, `master_questions`, `master_refusals`, `master_retire`, `master_stall`, `master_start`, `master_tick_launch`, `master_wake`, `safety_nudge`, `seat_crons`, `seat_fence`, `take_master`, `tick_master`
-- `scripts/swarm_v2`: `front_door`, `revive_requests`, `stand_in`
+- `scripts/swarm_v2`: `front_door`, `lease_file`, `revive_requests`, `stand_in`
 - `scripts/tick/steps`: `master_loop`, `masters`
 
 ### Extra master seats and slave seats
@@ -359,7 +359,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Coordination gates
 
-- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
+- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `front_lease`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
 
 ### Agent inbox
 
@@ -399,7 +399,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive launches and execution events
 
-- `scripts/hive`: `account_slots`, `admission`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
+- `scripts/hive`: `account_slots`, `admission`, `drain_repeat`, `execution_events`, `execution_stop`, `handoff_order`, `lane_places`, `lanes`, `launch`, `launch_logs`, `orders`, `placement`, `placement_waits`, `pod_owner`, `pod_room`, `resume_order`, `spoke`, `starts`, `stop_names`
 - `scripts/hub`: `starts`
 
 ### Hive join checks
@@ -408,7 +408,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive command line and credentials
 
-- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `root_bus`, `scope`, `server`, `setup`
+- `scripts/hive`: `account_push`, `agent_hives`, `auth`, `both_stores`, `bundle_origin`, `bus_revocations`, `cli`, `code_names`, `invite`, `machine`, `nats_grant`, `nats_layout`, `nats_trust`, `own_bus`, `root_bus`, `scope`, `server`, `server_removal`, `setup`
 
 ### Hive create and remove
 
@@ -421,7 +421,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Masters on hives
 
-- `scripts/hive`: `master_hive_findings`, `master_login_recovery`, `master_notice`
+- `scripts/hive`: `front_beat`, `login_screens`, `master_hive_findings`, `master_login_recovery`, `master_notice`
 
 ### Scheduled workflow runs on hives
 

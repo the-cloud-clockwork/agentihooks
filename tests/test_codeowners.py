@@ -10,7 +10,6 @@ GATE_ROOTS = [".github", "scripts/gates", "scripts/ci_mutation", "mutation-clear
 GATE_FILES = [
     "mutation-cleared.txt",
     "tests/test_codeowners.py",
-    "tests/shard_check.py",
     "tests/test_rulesets.py",
     "tests/test_ci_gate_workflow.py",
     "tests/test_count_floor.py",
@@ -18,6 +17,7 @@ GATE_FILES = [
     "deploy/helm/agentihooks-swarm/charts/nats-2.15.4.tgz",
     "deploy/helm/agentihooks-swarm-deps.sha256",
 ]
+SCRIPTS_THAT_DECIDE_OR_PUBLISH_A_RELEASE = ["scripts/ci_release.sh"]
 PLANNED_GATE_FILES = [
     "delivery.yaml",
     ".semgrep/agentihooks-rules.yml",
@@ -44,22 +44,31 @@ def _owners(path: str) -> list[str]:
     return code_owners(ROOT, path)
 
 
-def _workflow_modules():
-    modules = set()
-    github = ROOT / ".github"
-    for workflow in (*github.glob("workflows/*.yml"), *github.glob("jobs/*/*/action.yml")):
-        modules |= set(re.findall(r"python -m ((?:scripts|tests)(?:\.\w+)+)", workflow.read_text()))
+def _workflow_modules() -> list[str]:
+    modules: set[str] = set()
+    for workflow in (ROOT / ".github").rglob("*.yml"):
+        modules |= set(re.findall(r"(?<!\S)-m\s+((?:scripts|tests)(?:\.\w+)+)", workflow.read_text()))
     paths = []
     for module in sorted(modules):
         base = ROOT.joinpath(*module.split("."))
-        path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
-        assert path.is_file(), module
-        paths.append(path.relative_to(ROOT).as_posix())
+        files = [base / "__init__.py", base / "__main__.py"] if base.is_dir() else [base.with_suffix(".py")]
+        for path in files:
+            assert path.is_file(), module
+            paths.append(path.relative_to(ROOT).as_posix())
     return paths
 
 
-def test_workflows_run_gate_modules():
-    assert {"scripts/ci_wiring.py", "tests/leaks.py"} <= set(_workflow_modules())
+def test_workflows_run_gate_modules() -> None:
+    assert {
+        "scripts/ci_wiring.py",
+        "tests/leaks.py",
+        "scripts/ci_lab/__init__.py",
+        "scripts/ci_lab/__main__.py",
+        "scripts/ci_test_plan.py",
+        "scripts/ci_mutation/regrade.py",
+        "scripts/ci_lab_smoke.py",
+        "tests/tick_scale/gate.py",
+    } <= set(_workflow_modules())
 
 
 def test_every_rule_is_anchored_and_names_a_user_or_team():
@@ -78,7 +87,7 @@ def test_every_file_under_a_gate_root_has_a_code_owner(root: str) -> None:
     assert [path for path in files if not owners_of(rules, path)] == []
 
 
-@pytest.mark.parametrize("path", GATE_FILES + _workflow_modules())
+@pytest.mark.parametrize("path", GATE_FILES + SCRIPTS_THAT_DECIDE_OR_PUBLISH_A_RELEASE + _workflow_modules())
 def test_gate_path_has_a_code_owner(path):
     assert (ROOT / path).is_file(), path
     assert _owners(path), f"{path} has no code owner in .github/CODEOWNERS"

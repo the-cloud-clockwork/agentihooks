@@ -134,6 +134,9 @@ def beat(redis: "StoreClient", local_id: str) -> None:
         print(f"hive account slot heartbeat failed ({type(exc).__name__}: {exc}); retrying next beat", file=sys.stderr)
     publish_config(redis, local_id, report["repos"])
     close_dead_tabs(set(hosted["names"]), redis)
+    from scripts.hive import login_screens
+
+    login_screens.beat(redis, consumer.runtime.herdr, time.time())
     registry.finished(redis, local_id, int(time.time() * 1000))
 
 
@@ -157,14 +160,14 @@ def _master_login_inventory() -> list[dict[str, Any]]:
     from scripts import master_logins
     from scripts.routing import login_clock
 
-    offered, now = _offered_logins(), time.time()
+    offered, now, read = _offered_logins(), time.time(), master_claude_login.readers()
     return [
         {
             "harness": "claude",
             "account": offered[number],
             "slot": number,
             "week_left": master_logins.left(offered[number], now),
-            **login_clock.shown(number),
+            **login_clock.shown(number, read),
         }
         for number in master_claude_login.in_order(offered, now)
     ]
@@ -351,7 +354,7 @@ def fence(redis: "StoreClient", local_id: str, runtime: "LocalHerdrRuntime") -> 
 
 
 def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str, stop: threading.Event) -> None:
-    from scripts.hive import headroom, orders
+    from scripts.hive import front_beat, headroom, orders
     from scripts.hive.daemon_failures import lost
     from scripts.storage.errors import StoreError
 
@@ -372,6 +375,10 @@ def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str,
         except (StoreError, ValueError, KeyError, StateConflict, *lost()) as exc:
             print(f"hive headroom publish failed ({type(exc).__name__}: {exc})", file=sys.stderr)
             continue
+        try:
+            front_beat.renew(redis, local_id)
+        except (StoreError, OSError, RuntimeError, ValueError, KeyError, TypeError, StateConflict, *lost()) as exc:
+            print(f"hive front door lease not renewed ({type(exc).__name__}: {exc})", file=sys.stderr)
         try:
             emit_presence(redis, local_id, now_ms)
         except Exception as exc:

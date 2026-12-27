@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_sonar_workflow.py::test_queued_merges_are_analysed_as_their_pull_request[two-branches-share-the-head]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue and the Tests workflow starts on no pull request, so the head removes the steps only those could start, and this case held one of them."
+  }
+}

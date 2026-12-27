@@ -93,9 +93,9 @@ class HiveLoss:
         bus = self._bus.for_swarm(swarm)
         if not self._judged(swarm, now):
             return ""
-        if presence.lost(bus, hive, now):
+        if presence.lost(bus, hive, now - presence.ROLL_MS):
             return hive
-        if not pod or not presence.pod_lost(bus, hive, pod, now):
+        if not pod or presence.lost(bus, hive, now) or not presence.pod_lost(bus, hive, pod, now):
             self._quiet.pop((swarm, hive, pod), None)
             return ""
         return f"{hive} pod {pod}" if now - self._quiet.setdefault((swarm, hive, pod), now) >= GAP_MS else ""

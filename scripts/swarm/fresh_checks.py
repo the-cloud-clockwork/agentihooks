@@ -258,7 +258,7 @@ def master_fence_before_fallback() -> bool:
             return False
         return True
 
-    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked}
+    writes: dict[str, Any] = {"hset.side_effect": mark, "hexists.side_effect": marked, "get.return_value": None}
     redis: Any = Mock(**writes)
     reads: dict[str, Any] = {
         "redis": redis,
@@ -880,7 +880,7 @@ def tick_master_start_keeps_session() -> bool:
         raise seat_spawn.SeatFailed(record, SpawnError("probe"))
 
     def kept(answer: Any) -> bool:
-        listed: dict[str, Any] = {"agents.return_value": []}
+        listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
         calls: dict[str, Any] = {"live_names.side_effect": [answer]}
         store: Any = Mock(**listed)
         runtime: Any = Mock(**calls)
@@ -1157,8 +1157,11 @@ def exits_batched_reads() -> bool:
         pipes: list[Any] = []
 
         def answer(command: str, key: str) -> Any:
+            if command == "smembers":
+                return set[str]()
             if command == "hgetall":
-                return {"occupant": holders[key.rpartition(":")[2]], "generation": "1"}
+                held = holders.get(key.rpartition(":")[2])
+                return {"occupant": held, "generation": "1"} if held else {}
             return int(command == "zcard" and key.endswith(":open:eng-0@probe"))
 
         def pipeline(**options: Any) -> Any:
@@ -1185,8 +1188,10 @@ def exits_batched_reads() -> bool:
             patch.object(store, "agents", return_value=agents) as listed,
         ):
             cast(Any, exits).sweep(InboxStore(client), "probe", store, dict[str, Any])
-        seated = sum(command == "hgetall" for pipe in pipes for command, _, _ in pipe.method_calls)
-        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if seated == count else -count
+        asked = [args[0] for pipe in pipes for command, args, _ in pipe.method_calls if command == "hgetall"]
+        seats = [key for key in asked if key.rpartition(":")[2] in holders]
+        whole = len(seats) == count and len(asked) == count + 1
+        return len(client.mock_calls) + len(names.mock_calls) + listed.call_count if whole else -count
 
     return requests(8) == requests(1)
 
@@ -2352,8 +2357,7 @@ def blocked_task_reopens() -> bool:
         ledger.task.return_value = {"id": "first", "title": "The parser", "state": "open"}
         ledger.update_task.return_value = {"state": "open"}
         task: dict[str, Any] = {"state": "blocked", "claimed_by": agent.name, "depends_on": ["first"]}
-        with prerequisite_wait.behind(store, "probe", agent, note, ledger, task):
-            pass
+        prerequisite_wait.hold(store, "probe", agent, note, prerequisite_wait.named("probe", note, ledger, task))
         rows: dict[str, dict[str, Any]] = {"probe": task, "first": {"state": state}}
         with patch.object(hash_pages, "fields", return_value=kept):
             return bool(prerequisite_wait.reopen_pass("probe", store, ledger, rows))

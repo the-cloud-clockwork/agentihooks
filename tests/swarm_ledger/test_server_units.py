@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 import threading
 from collections.abc import Collection
 from contextlib import nullcontext
@@ -110,6 +111,7 @@ def test_a_save_to_a_ledger_without_tasks_checks_against_no_task_ids(quiet, monk
     assert h.sent == [("demo", [{"path": "title", "value": "Renamed"}], [], {}, ledger_task_duplicates.Screen())]
 
 
+@pytest.mark.feature("ledger-first-visit-warm")
 def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
     threads, steps = [], []
 
@@ -131,7 +133,7 @@ def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
             steps.append("activate")
 
         def serve_forever(self, poll_interval):
-            steps.append(("serve", poll_interval))
+            steps.append(("serve", poll_interval, sys.getswitchinterval()))
 
         def drained(self, timeout):
             steps.append(("drained", timeout))
@@ -158,11 +160,12 @@ def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
     assert [(t["target"].__wrapped__, t["daemon"]) for t in threads[3:]] == [
         (server.follow_shared, True),
         (server.keep_parts, True),
+        (server.keep_commands, True),
     ]
     assert steps == [
         "bind",
         "activate",
-        ("serve", server.POLL_S),
+        ("serve", server.POLL_S, pytest.approx(0.0005)),
         "drain",
         ("drained", server.DRAIN_S),
         "close",
@@ -303,10 +306,14 @@ def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, t
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server.storage, "shared", lambda: "postgresql://ledger@db.test/ledger")
     server.serve()
-    assert [thread["daemon"] for thread in threads] == [True] * 5
+    assert [thread["daemon"] for thread in threads] == [True] * 6
     assert threads[0]["target"].__wrapped__ is server.watch_ledgers
     assert [t["target"] for t in threads[1:3]] == [server.answer_reloads, server.refresh_streams]
-    assert [t["target"].__wrapped__ for t in threads[3:]] == [server.follow_shared, server.keep_parts]
+    assert [t["target"].__wrapped__ for t in threads[3:]] == [
+        server.follow_shared,
+        server.keep_parts,
+        server.keep_commands,
+    ]
 
 
 def test_the_shared_follow_reads_every_watched_ledger_each_quarter_second(monkeypatch, capsys):

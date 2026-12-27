@@ -452,6 +452,12 @@ def zscore(view: View, name: str, value: Any) -> float | None:
     return None if score is None else float(score)
 
 
+def zmscore(view: View, name: str, members: Iterable[Any]) -> list[float | None]:
+    wanted = [_text(member) for member in members]
+    held = _some(view, name, ZSET, wanted)
+    return [float(held[member]) if member in held else None for member in wanted]
+
+
 def zincrby(view: View, name: str, amount: float, value: Any) -> float:
     total = (zscore(view, name, value) or 0.0) + float(amount)
     zadd(view, name, {value: total})
@@ -627,9 +633,9 @@ COMMANDS: dict[str, Callable[..., Any]] = {
         ping, exists, delete, rename, renamenx, pexpireat, pexpire, expire, expireat, persist, pttl, ttl, pexpiretime,
         get, mget, strlen, setex, psetex, setnx, getdel, incrby, decrby, hset, hsetnx, hincrby, hincrbyfloat, hget, hgetall,
         hkeys, hvals, hlen, hstrlen, hmget, hexists, hdel, rpush, lpush, lrange, lindex, llen, lset, ltrim, lpop, rpop,
-        lrem, sadd, srem, smembers, scard, sismember, smismember, zadd, zrem, zcard, zscore, zincrby, zrange,
-        zrevrange, zrangebyscore, zrevrangebyscore, zcount, zremrangebyscore, zremrangebyrank, xadd, xlen, xrange,
-        xrevrange, xdel,
+        lrem, sadd, srem, smembers, scard, sismember, smismember, zadd, zrem, zcard, zscore, zmscore, zincrby,
+        zrange, zrevrange, zrangebyscore, zrevrangebyscore, zcount, zremrangebyscore, zremrangebyrank, xadd, xlen,
+        xrange, xrevrange, xdel,
     )
 } | {
     "set": put, "type": kind_of, "incr": incrby, "decr": decrby, "unlink": delete, "touch": exists, "time": server_time,
@@ -637,12 +643,12 @@ COMMANDS: dict[str, Callable[..., Any]] = {
 READS = frozenset(
     "ping time exists touch type pttl ttl pexpiretime get mget strlen hget hgetall hkeys hvals hlen hstrlen hmget hexists lrange "
     "lindex llen smembers scard sismember smismember zcard zscore zrange zrevrange zrangebyscore zrevrangebyscore "
-    "zcount xlen xrange xrevrange".split()
+    "zmscore zcount xlen xrange xrevrange".split()
 )
 NO_KEYS = frozenset({"ping", "time"})
 EVERY_ARGUMENT = frozenset({"exists", "touch", "delete", "unlink", "mget", "rename", "renamenx"})
 ONE_MEMBER = frozenset({"hget", "hexists", "hstrlen", "hsetnx", "hincrby", "hincrbyfloat"})
-MANY_MEMBERS = frozenset({"hmget", "hdel", "sadd", "srem", "sismember", "smismember", "zrem", "zscore"})
+MANY_MEMBERS = frozenset({"hmget", "hdel", "sadd", "srem", "sismember", "smismember", "zrem", "zscore", "zmscore"})
 
 
 def keys_in(name: str, args: tuple[Any, ...], kwargs: Mapping[str, Any]) -> list[str]:

@@ -88,6 +88,28 @@ def test_a_file_that_vanishes_before_its_copy_is_skipped(monkeypatch: pytest.Mon
 
 
 @pytest.mark.feature("forced-reinstall-restores-old-install")
+def test_a_reinstall_that_fails_after_its_snapshot_vanished_keeps_its_own_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts import install, reinstall_snapshot
+
+    _quiet_daemon(monkeypatch, install)
+    _old_install(install, tmp_path)
+    state = install.AGENTIHOOKS_STATE_DIR
+    settings = install.CLAUDE_HOME / "settings.json"
+
+    def work() -> None:
+        reinstall_snapshot.discard(state)
+        settings.write_text("new")
+        raise RuntimeError("the install stopped")
+
+    with pytest.raises(RuntimeError, match="the install stopped"):
+        reinstall_snapshot.run(state, work, install.CLAUDE_HOME)
+    assert settings.read_text() == "new"
+    assert not (state / "logs" / "reinstall-restore.log").exists()
+
+
+@pytest.mark.feature("forced-reinstall-restores-old-install")
 def test_a_restore_that_fails_is_set_aside_and_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     from scripts import install, reinstall_snapshot
 

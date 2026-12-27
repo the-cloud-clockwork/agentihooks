@@ -120,6 +120,162 @@ kubectl -n agentihooks logs deployment/agentihooks-swarm-controller -c wait
 
 The question needs a Role that may read that one claim, which the chart creates, and a way from the pod to the Kubernetes API. When the API gives no clear answer the step says on every try that it cannot tell, and after four minutes its container ends and is started again. `controller.oldVolumeCheck: false` skips the question and the Role. With a store named in `controller.env` nothing is asked, since such an install never opens a fresh store.
 
+### Bring old keys into a store that is already in use
+
+Releases 2.17.1583 to 2.17.1585 opened an empty store without a word when Argo CD synced them before the keys were moved. Such an install runs, but the swarms it had are missing, and the old Redis volume still holds them. A newer release finds the store open and starts too, so nothing warns you. The move command refuses such a store, since a move replaces everything in it:
+
+```text
+the keys are not on redis, where a move to records starts
+```
+
+Two commands show whether an install is in this state. It is when the first one finds the volume claim and the second one prints `never moved`:
+
+```bash
+kubectl -n agentihooks get pvc data-agentihooks-swarm-redis-0
+kubectl -n agentihooks exec statefulset/agentihooks-swarm-ledger -- python -c \
+  'from scripts.inbox.record_client import open_records; print("moved" if open_records().get("_rights").value else "never moved")'
+```
+
+The steps below add the old keys and keep what was written since. Do not get past the refusal in another way: the move command deletes every key that only the new store holds.
+
+1. Turn off automated sync of the Argo CD Application, or it starts the services again. Then stop everything that writes to the swarm, joined hives included, and leave NATS running. Scale the API and the workers to zero too when your values turn them on:
+
+   ```bash
+   kubectl -n agentihooks scale statefulset/agentihooks-swarm-ledger deployment/agentihooks-swarm-controller deployment/agentihooks-swarm-hub --replicas=0
+   kubectl -n agentihooks wait pod -l 'app.kubernetes.io/instance=agentihooks-swarm,app.kubernetes.io/component in (ledger,controller,hub)' --for=delete --timeout=6m
+   ```
+
+2. Start one pod with a Redis on a copy of the old volume, which is mounted for reading only, and the image of release 2.17.1581 beside it. The labels let it through the chart's network policy. When your older values named another Redis image, use that one. For a NATS of your own change the address. One that signs its users also needs an entry in `env` such as `{name: AGENTIHOOKS_BUS_CREDENTIALS, valueFrom: {secretKeyRef: {name: <secret>, key: <key>}}}`:
+
+   ```bash
+   kubectl -n agentihooks apply -f - <<'POD'
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: old-keys
+     labels: {app.kubernetes.io/name: agentihooks-swarm, app.kubernetes.io/instance: agentihooks-swarm}
+   spec:
+     restartPolicy: Never
+     securityContext: {fsGroup: 999}
+     initContainers:
+       - name: copy
+         image: redis:7-alpine
+         command: [sh, -c, "cd /old; for f in appendonlydir *.aof *.rdb; do [ ! -e $f ] || cp -R $f /data/ || exit 1; done"]
+         securityContext: {runAsUser: 999, runAsGroup: 999}
+         volumeMounts: [{name: old, mountPath: /old, readOnly: true}, {name: data, mountPath: /data}]
+     containers:
+       - name: redis
+         image: redis:7-alpine
+         args: [redis-server, --appendonly, "yes", --bind, 127.0.0.1]
+         securityContext: {runAsUser: 999, runAsGroup: 999}
+         volumeMounts: [{name: data, mountPath: /data}]
+       - name: move
+         image: ghcr.io/the-cloud-clockwork/agentihooks-swarm:2.17.1581
+         command: [sleep, infinity]
+         env:
+           - {name: AGENTIHOOKS_SWARM_REDIS_URL, value: "redis://127.0.0.1:6379/0"}
+           - {name: AGENTIHOOKS_BUS, value: nats}
+           - {name: AGENTIHOOKS_BUS_URL, value: "nats://agentihooks-swarm-nats:4222"}
+     volumes:
+       - name: old
+         persistentVolumeClaim: {claimName: data-agentihooks-swarm-redis-0}
+       - name: data
+         emptyDir: {}
+   POD
+   kubectl -n agentihooks wait pod/old-keys --for=condition=Ready --timeout=5m
+   ```
+
+3. Save this script. It runs on the move command's own code. While it works it holds the store, so a process you forgot to stop is refused:
+
+   ```bash
+   cat > bring-old-keys.py <<'SCRIPT'
+   import itertools
+   import json
+   import re
+   import sys
+   import time
+   from dataclasses import replace
+
+   from scripts.inbox import records_move as move
+   from scripts.swarm.store import redis_client
+
+   OPEN, HELD = b"records", b"held records bring-old-keys"
+   COUNTER = re.compile(r":(revision|published|generation)$|:sequence:")
+
+
+   def joined(key, old, new):
+       if new is None:
+           return old
+       if old.kind != new.kind:
+           return new
+       if new.kind in ("hash", "zset"):
+           return replace(new, value={**old.value, **new.value})
+       if new.kind == "set":
+           return replace(new, value=sorted({*old.value, *new.value}))
+       if new.kind == "string" and COUNTER.search(key):
+           return replace(new, value=max(old.value, new.value, key=int))
+       return new
+
+
+   def marks(page):
+       return {key: value.mark() for key, value in page.items()}
+
+
+   def bring(old, new):
+       in_store, left = new.keys(), []
+       for keys in itertools.batched(sorted(old.keys()), move.PAGE):
+           old_page = move.read_page(old.redis, keys)
+           on_both = [key for key in old_page if key in in_store]
+           new_page = move.read_page(new.redis, on_both) if on_both else {}
+           result = {key: joined(key, value, new_page.get(key)) for key, value in old_page.items()}
+           changed = {key: value for key, value in result.items() if value != new_page.get(key)}
+           left += [key for key in on_both if key not in changed and result[key].value != old_page[key].value]
+           if changed:
+               new.write(changed)
+               if wrong := move._differ(marks(changed), marks(move.read_page(new.redis, changed)), new.now_ms()):
+                   raise move.MoveError(f"{len(wrong)} keys of the store differ from what was written")
+       return left
+
+
+   redis, records = redis_client(), move.open_records()
+   old, new = move.Side(redis, records, "redis"), move.Side(redis, records, "records")
+   gate = records.get("_gate").value
+   if gate not in (OPEN, HELD) or records.get("_rights").value:
+       sys.exit("nothing to bring over: the store is not open, or its keys were moved already")
+   old_keys, new_keys = old.keys(), new.keys()
+   counts = {"old keys": len(old_keys), "keys in the store": len(new_keys), "on both": len(old_keys & new_keys)}
+   print(json.dumps(counts))
+   if "--apply" in sys.argv:
+       move._turn(records, gate, HELD)
+       try:
+           time.sleep(move.SETTLE_S)
+           left = bring(old, new)
+           move._stop_writes(redis, records, HELD)
+       finally:
+           move._turn(records, HELD, OPEN)
+       print(json.dumps({"keys in the store now": len(new.keys()), "left as they were": left}))
+   SCRIPT
+   ```
+
+4. Run it once to count, then with `--apply`, which takes about a minute:
+
+   ```bash
+   kubectl -n agentihooks exec -i old-keys -c move -- python - < bring-old-keys.py
+   kubectl -n agentihooks exec -i old-keys -c move -- python - --apply < bring-old-keys.py
+   ```
+
+   A key only the old Redis holds is added with the time it ends. Where both sides hold a set, a hash or a sorted set, the members the store lacks are added. Any other key both hold keeps the value written since, and its name is printed when the old value differs; a counter keeps the higher number. A key or a member deleted since comes back, such as a hive you removed: remove it again afterwards. Every key is read back and compared. When the script stops with an error, the store keeps all it had: run it again before you go on.
+
+5. Remove the pod, start the services again and turn automated sync back on. The counts are the defaults of the chart; use yours when your values set others:
+
+   ```bash
+   kubectl -n agentihooks delete pod old-keys
+   kubectl -n agentihooks scale deployment/agentihooks-swarm-hub --replicas=2
+   kubectl -n agentihooks scale statefulset/agentihooks-swarm-ledger deployment/agentihooks-swarm-controller --replicas=1
+   ```
+
+The second command from above now prints `moved`, and the script does nothing when it is run again. The old volume claim stays where it is.
+
 ## Verify
 
 ```bash
@@ -179,6 +335,7 @@ The hub runs no agents. Each machine or worker pod that runs agents joins as a h
 | The hub rollout does not finish and a hub pod stays `0/1` ready | The pod has not created its serving file, `/tmp/hub.serving` unless `hub.servingFile` names another path, because its hub has not subscribed to slot requests; the old pod keeps serving meanwhile. Read that pod's log and follow [Hub readiness troubleshooting](../reference/deployment-modes.md#hub-readiness-troubleshooting) |
 | `helm upgrade` fails with `hub.servingFile is required` | The values set `hub.servingFile` empty; remove that override or set a path the hub can write |
 | `helm upgrade` fails with `this release keeps its keys in Redis` or `names a Redis` | The older release kept its keys in a Redis; follow [Move a release off its Redis](#move-a-release-off-its-redis) |
+| The move command stops with `the keys are not on redis, where a move to records starts`, or older swarms are missing after an update | The store in NATS is already in use beside the old Redis; follow [Bring old keys into a store that is already in use](#bring-old-keys-into-a-store-that-is-already-in-use) |
 | `helm test` fails | `kubectl -n agentihooks logs agentihooks-swarm-ledger-healthz`; the ledger did not answer its health route |
 | Hive agents get `403 forbidden` with `Host not allowed` on every ledger call, others still write | The address the hives use is not listed; add it to `ledger.allowedHosts`, see [Host names the ledger answers](#host-names-the-ledger-answers) |
 

@@ -10,6 +10,7 @@ from scripts.ci_lab.objects import ROOT
 __all__ = ["FOLDERS", "main", "matched"]
 
 NAMES = (
+    "cut-times",
     "flakes",
     "grades",
     "heads",

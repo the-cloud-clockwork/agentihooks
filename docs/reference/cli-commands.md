@@ -1007,6 +1007,15 @@ reopens its conversation in the same pane.
   same pane when herdr shows it waiting at a bare shell with the agent's
   conversation, else in a new pane. A herdr before 0.9.2 keeps no placeholder;
   that is logged and no session id is reported in its place.
+- With [pane restore](#agentihooks-pane) on, a session that a typed command
+  started in a pane whose shell records its commands reports
+  `agentihooks pane restore --agent <claude|codex> --conversation <id> --pane <address>`
+  instead, also on a stored claude ai login. herdr types that command into the
+  restored shell and the pane comes back through the line that was typed there.
+  The address is the one the pane's journal is kept under, so the command still
+  finds the journal after herdr gave a moved pane another address. A swarm
+  agent, a named launcher and a pane a launcher started report what the points
+  above say.
 
 `AGENTIHOOKS_HERDR_RESUME=off` turns herdr's agent resume off entirely: configure
 then writes `[session] resume_agents_on_restore = false`, and no pane reports a
@@ -1022,6 +1031,103 @@ agentihooks herdr              # status; offers to install when herdr is missing
 agentihooks herdr install      # official installer, then configure
 agentihooks herdr configure    # herdr integration install claude|codex; agent resume kept on
 ```
+
+## `agentihooks pane`
+
+Pane restore brings back what a herdr pane was running after the herdr server
+stopped, crashed or the machine restarted. It is off until
+`AGENTIHOOKS_PANE_RESTORE=true` is set in an agentihooks env file, and a pane
+picks the switch up when its next shell starts.
+
+With the switch on, the first interactive bash of a herdr pane keeps the pane's
+last typed command in a private journal under
+`~/.agentihooks/herdr/pane-commands/`, one small file for each pane address of
+each herdr server. The journal holds the command line, its folder, whether it
+is still running and its exit status. A Claude or Codex session started in the
+pane adds its conversation id at every session start. Only the agent the pane
+shell itself started does: a session another agent starts in the same pane, a
+one shot run of a tool or a background session, carries the pane's environment
+and leaves both the journal and the command herdr holds alone.
+
+```bash
+agentihooks pane last                     # the last command of this pane and what a restore would run
+agentihooks pane last --pane w3:p2 --json
+agentihooks pane restore                  # run it again in this pane
+agentihooks pane restore --route spare    # bring an agent launch back on another account
+agentihooks pane restore --dry-run        # print the command line, run nothing
+agentihooks pane restore -- --effort high # add arguments before the conversation
+agentihooks pane restore --command        # the last command, even when an agent launch came before it
+```
+
+What a restore runs:
+
+- An agent launch comes back as it was typed, with its options, on its
+  conversation: `--resume <id>` is added for Claude and `resume <id>` for Codex.
+  A prompt typed on the line and an earlier `--resume`, `--continue`,
+  `--session-id` or `resume` are left out. `--route SLUG` replaces the typed
+  route. The option shapes are read from `claude --help` or `codex --help`.
+- A line that cannot be read safely gives way to the command the session hook
+  stored for the pane, the one the [herdr section](#agentihooks-herdr)
+  describes. That covers a line with `&&`, a pipe or a `$VARIABLE`, an option
+  the help text does not name followed by a word, and a wrapper that is not
+  `claude`, `codex`, `agentihooks claude` or `agentihooks codex`. When the hook
+  stored no command, a launch whose harness could be read comes back as typed
+  with none of its options, and any other line is named with the reason.
+  A line may start with assignments, or with `env` and assignments.
+- A one shot run (`claude -p`) and a subcommand are no session; a restore says
+  so and runs nothing.
+- A conversation whose transcript file is gone cannot be resumed: its launch
+  starts a new session on the same line, and the restore says so.
+- Any other command runs again exactly as typed.
+- A last command that was never recorded, because it was kept out of the shell
+  history or a launcher started it, runs nothing; the restore says which.
+- A restore by hand prefers the last agent launch of the pane when plain
+  commands came after it; `--command` takes the last command instead.
+  `--route` is refused for a pane that started no agent session.
+
+After a herdr restart, the first prompt of each pane shell looks at the
+journal. A command that had ended is left alone. A command that was still
+running comes back without a question when it is an agent launch or starts
+with an entry of `AGENTIHOOKS_PANE_RESTORE_AUTO`; any other command is named in
+one line with the way to run it again. A launch whose session had reported
+nothing yet, as a Codex session does until its first prompt, comes back exactly
+as typed. The default list is
+`ssh,mosh,watch,tail,journalctl,htop,top,btop,k9s`. An entry may hold several
+words, such as `kubectl logs`, `*` approves every command, and a line with
+`&&`, a pipe or a redirect comes back by itself only under `*`.
+
+Nothing comes back by itself in a pane that herdr did not bring back from its
+saved session. herdr numbers panes from one again when it starts without that
+session, so a new pane can get the address of an earlier one. The pane shell
+therefore asks for a restore only when the session file next to the server's
+socket is older than the shell and already names the pane; in any other case
+the command is named, and `agentihooks pane restore` still runs it by hand.
+
+Never recorded as a command: a line kept out of the shell history by a leading
+space, `exit`, an `agentihooks pane` command, and the launcher line agentihooks
+types for `init-agent`, a swarm or a quick swarm. Those panes keep the recovery
+they had; pane restore never reruns them. Nothing runs when text was already
+typed into the pane before its first prompt, which is how herdr's own resume
+and this one stay out of each other's way.
+
+Limits:
+
+- bash 5 or newer only. A shell started inside a pane shell records nothing.
+- In a pane shell `ignoredups` leaves `HISTCONTROL` and `ignoreboth` becomes
+  `ignorespace`, so a repeated line can be told from a hidden one. The shell
+  removes the repeated history entry itself at the next prompt. `erasedups`
+  stays; under it a line typed again within the same second as its last entry
+  is recorded as hidden.
+- The journal holds command lines as typed, like the shell history does, also
+  a password typed on a line. Its files are readable by their owner only, and
+  a line that starts with a space stays out of it.
+- A pane moved to another workspace gets a new address from herdr. Its agent
+  session still comes back, because the command reported to herdr names the old
+  address. Any other command of a moved pane comes back by hand:
+  `agentihooks pane restore --pane <old address>`.
+- Programs come back at 24 by 80 until a client attaches to herdr, then resize.
+- With a socket set by hand through `HERDR_SOCKET_PATH`, herdr keeps its session
+  file somewhere else. Commands are then named after a restart, not rerun.
 
 ## `agentihooks quota`
 
@@ -1652,6 +1758,7 @@ agentihooks mcp start
 agentihooks mcp restart
 agentihooks mcp stop
 agentihooks mcp probe                     # load the running daemon and read its memory
+agentihooks mcp export                    # print the server's entry for another MCP client
 ```
 
 ### The daemon subcommands
@@ -1669,6 +1776,40 @@ no supervisor behind it.
 level the failed requests, the median and slowest answer and the resident memory. It exits 1 when a request went
 unanswered, when the server holds more than 256 MB, or when its memory cannot be read, as on a machine without `/proc`.
 A fresh server held 108 MB after both levels on 25 December 2026.
+
+### `export`
+
+`agentihooks init` registers the server in Claude Code, Codex and Copilot. `export` prints the same entry for any other
+MCP client on this machine and writes nothing:
+
+```json
+{
+  "mcpServers": {
+    "agentihooks": {
+      "type": "http",
+      "url": "http://localhost:8642/mcp",
+      "headers": {
+        "x-agentihooks-target": "other"
+      }
+    }
+  }
+}
+```
+
+The address follows the server's own settings. Put the entry in the client's configuration file; some clients name the
+keys differently:
+
+| Client | Change |
+|--------|--------|
+| Cursor, Windsurf, a FastMCP client | None |
+| VS Code, `mcp.json` | `servers` in place of `mcpServers` |
+| Gemini CLI | `httpUrl` in place of `url`; its `url` means SSE |
+
+The entry holds no token, because the server asks for none: whoever reaches its address can call every tool, so keep
+`MCP_HOST` on loopback, its default. The entry names no session, so a tool that depends on
+the caller asks for an argument, such as `home` for `doctrine_read`. A client that always works for one profile can send
+its rendered home in the header `x-agentihooks-claude-config-dir`, or `x-agentihooks-codex-home` for a Codex home.
+[Caller identity](../hooks/mcp-transport.md#caller-identity) lists what the server reads.
 
 ### `status` and its exit codes
 

@@ -271,6 +271,25 @@ The hourly login check starts the renewal by itself, in a process of its own, an
 A refused login comes first, then the one that ends first. One slot is renewed at a time on a machine, one in each
 hourly check, and a slot waits six hours after each try. A browser that is closed is tried again then.
 
+A slot whose login a live process on the machine reads waits longer, since nobody knows yet whether a new sign in ends
+the login of running sessions:
+
+| When | It starts |
+|---|---|
+| The last try of some slot on this machine signed in again, by the clock or by hand | From 02:00 to 04:59 UTC |
+| Its login ends within four and a half days | From 02:00 to 04:59 UTC |
+| Its login ends within three and a half days | At any hour |
+| The operator typed in any session of this machine less than five minutes ago | At a later hourly check, whatever the other rows say |
+
+A success on a free slot shows that the sign in works, not that running sessions survive it. A login whose
+renewal was refused or whose file was emptied has nothing left to lose and is signed in at once, read or not. One that
+only failed its check waits like any other while it is read, since a check fails also when the service gives no answer
+in time. The prompt hook keeps the time the operator last typed in
+`$AGENTIHOOKS_HOME/operator-typed.at`, for sessions of a swarm and for his own. A slot that waits writes one line to
+`login-check.log` with the check that starts it, once for each end date, and `$AGENTIHOOKS_HOME/login-waits.json` keeps
+what was said. Only processes of this machine count: a session on another machine that reads the same account does not
+hold the slot.
+
 A slot is tried only on a machine that holds the browser of its account: a row for it in `login-browsers.json`, every
 variable its server refers to, and the command of that server. The scheduler service has a bare environment, so the
 clock asks the operator's login shell for a variable that is not set, and looks for the command on the `PATH` and then
@@ -279,7 +298,9 @@ check writes one line to `login-check.log` with the slot and the names of what i
 sign in the process takes a newer login another machine stored, and then leaves the slot alone.
 
 The Swarm page shows the end date, the last try and its result for each slot in the Hives panel, from what each hive
-reports, and `--list` shows them for this machine.
+reports, and `--list` shows them for this machine. Both say `in use` for a slot a live process reads, with the number of
+its Claude sessions, and until when its renewal waits for them. `--list` calls a slot `free` only when no master holds
+it and no process of this machine reads it.
 
 ### One renewer at a time
 
@@ -292,31 +313,97 @@ is. The `renewer` field is a lease: a machine takes the renewal only where no
 machine holds it, when the record names no renewer or the named renewer is
 silent. A renewer is silent when the access of the stored login ends within two
 minutes, or has ended, and the record still holds that login, though the renewer
-should have renewed it from five minutes before the end. Only a machine with a
-session on the slot takes it over, so a workstation that is off hands the renewal
-to the machine that still runs masters, one holder at a time; when the first
-machine is back it takes the login without the renewal key and renews nothing.
+should have renewed it from five minutes before the end. So a workstation that
+is off hands the renewal to the other machine, one holder at a time; when the
+first machine is back it takes the login without the renewal key and renews
+nothing.
+
+The record carries two more fields beside the renewer. `asked` says when the
+renewal was last taken and by which pass: its time, then the process and a
+random part. Every request starts with one check-and-set write that sets it,
+only while the record still holds the login the pass read, and the pass goes on
+only when the record then holds exactly its own value. For 90 seconds after it
+nobody takes the renewal or sends the key again, not the renewer either, so two
+machines that want one slot in the same second, and two passes of one machine,
+send its key once. The time is read at that write, and a pass that then waits
+more than 30 seconds for the slot sends nothing, so the 90 seconds always cover
+the whole request. A value that is no time, or lies more than 90 seconds ahead,
+holds nothing back. A launch that takes the renewal sets the field too, though it
+sends nothing: the session it starts may. `refused` is the digest of a login
+whose renewal key the service refused: no machine sends that key or takes its
+renewal again, every machine holds that login without its renewal key, and a
+new sign in, which is another login, clears the mark by itself. The keeper keeps
+the mark beside the slot as well, in `renewal-refused.json`, where the hourly
+clock reads it, so the clock signs such a slot in again on whichever machine
+holds its browser.
+
+A hive in a cluster pod never takes the renewal, never names itself the renewer
+when it publishes a newer login, and holds every login without its renewal key,
+though a login file lies there. Only a machine outside the cluster renews: the
+workstation and a member machine. The hive service of a pod is told by
+`KUBERNETES_SERVICE_HOST`; the sessions of the pod never see that variable, so
+the start script of the pod hands them `AGENTIHOOKS_HIVE_CLUSTER_POD` with the
+other container settings.
 
 The hive service keeps the logins, one pass a minute over every slot that holds
-a login file on the machine:
+a login file on the machine, whether a session reads the slot or not:
 
 1. It syncs the slot with its record, as the command does.
-2. While a session on the machine reads the slot, it takes a renewal no machine
-   holds, or one whose renewer is silent, and restores the whole login.
-3. As the renewer of a slot in use here, or of the hive's current slot, it lets
-   Claude Code renew a login whose access ends within five minutes: one small
-   request from a folder of its own, `renewal` beside the slot's `claude`
-   folder, under Claude Code's own lock. It then publishes the renewed login,
-   and every other machine takes it at its next pass, before its copy ends.
-4. A renewal that was refused leaves no empty file: the pass takes the stored
-   login again and does not send the refused key a second time; the slot's
-   `renewal-refused.json` names the login by its dates.
+2. Where the stored login is about to end, within five minutes for its renewer
+   and within two for every other machine, it takes the renewal for one request
+   and restores the whole login the record holds. It never sends a login the
+   record does not hold.
+3. It lets Claude Code renew that login: one small request from a folder of its
+   own, `renewal` beside the slot's `claude` folder, under Claude Code's own
+   lock. It then publishes the renewed login, and every other machine takes it
+   at its next pass, before its copy ends.
+4. Refused means the service refused the key, which Claude Code answers by
+   emptying the login file. The pass then marks the login in its record, unless
+   the record holds another login by then, and takes the stored login again. A
+   request that got no answer, through a lost connection, a timeout or a busy
+   service, marks nothing and is sent again after the 90 seconds.
+5. A hive that is no member tells the front door seat of every running swarm of
+   a marked login: one inbox item a swarm, under an id fixed by swarm, slot and
+   login, so two machines and many passes leave one item. It names the slot, the
+   account, the digest and the command that signs the slot in again. While no
+   swarm runs, nothing is sent and the login is told later.
+
+A fault on one slot, such as a folder that cannot be written, is printed with
+its slot number and leaves the pass to the other slots.
 
 A launch on a slot nobody on the machine holds takes the renewal first when no
 machine holds it, so a slot that lay idle past the end of its access starts on a
 login its Claude Code can renew. A session on a login without renewal key keeps
 sending its access key up to the real end and never empties the file; it reads a
 replaced file by itself, with no restart.
+
+### A session that shows Login expired
+
+A master or slave whose login ended, or whose login file was emptied, stops at
+`Login expired · Please run /login`. The hive service of its own machine reads
+the pane of every Claude master and slave it runs at each beat, every 15
+seconds, and acts when that line is the whole last reply:
+
+1. The front door seat of the session's swarm gets one inbox item for the
+   episode. It is sent under the session's own name, so a member machine can
+   send it, and its id is fixed by swarm, session and the start of the episode.
+2. The keeper pass of the master logins runs at once instead of waiting for its
+   minute, and takes the stored login again.
+3. Once the slot of the session holds an access that has not ended and nothing
+   is typed in its pane, the session is told to go on, at most once a minute,
+   until the line is gone.
+
+The episodes are kept in `login-screens.json` under the agentihooks home, so a
+restart of the hive service tells nobody twice. Each session is handled on its
+own: a fault for one is printed, keeps its episode and leaves the others their
+beat, and the file is written as the episodes change. An episode of a session
+that one beat does not list is carried on, and an episode ends by itself after a
+day, when a session that still shows the line starts a new one. The play of this step runs on a
+throwaway folder with a made up login and touches no real one:
+
+```bash
+python -m scripts.feature_checks.login_expired_screen
+```
 
 ### The authorization page in the browser of the account
 

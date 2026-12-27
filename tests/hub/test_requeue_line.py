@@ -34,7 +34,7 @@ def waiting(rig: SimpleNamespace) -> list[dict[str, Any]]:  # noqa: F811
     """The task a lost hive gave back, ahead of three later follow ups."""
     assert rig.first.spoke.poll() == "started"
     rig.hub.run_once()
-    advance(rig, T0 + presence.TTL_MS)
+    advance(rig, T0 + presence.HIVE_LOST_MS)
     assert rig.row["state"] == "open"
     lost: dict[str, Any] = {**task("task"), **rig.row, "claim_generation": 4, "follow_up": True}
     return [lost, *(task(f"later-{n}", follow_up=True) for n in range(3))]

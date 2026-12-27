@@ -1,6 +1,7 @@
-"""Live check that an update, a herdr setup, a bundle command or an uninstall beside an install loses no entry of the
-install record, that a repeated install keeps the bytes of the Codex and Copilot instruction files and that an uninstall
-leaves a person's text there, played by the installed code in a new process and a new home."""
+"""Live check that an update, a herdr setup, a bundle command, a prune, a migrate, an uninstall or a forced init beside
+an install loses no entry of the install record, that a repeated install keeps the bytes of the Codex and Copilot
+instruction files and that an uninstall leaves a person's text there, played by the installed code in a new process and
+a new home."""
 
 import argparse
 import importlib
@@ -83,7 +84,36 @@ def _uninstall(install: Any) -> None:
     install.uninstall_global(argparse.Namespace(yes=True))
 
 
-COMMANDS = (_update, _herdr_choice, _herdr_apply, _bundle_link, _bundle_unlink, _uninstall)
+def _typed(install: Any, *words: str) -> None:
+    with patch.object(sys, "argv", ["agentihooks", *words]):
+        install.main()
+
+
+def _prune(install: Any) -> None:
+    """A prune that finds a server on record which no source names."""
+    known: dict[str, Any] = json.loads(install._CLAUDE_JSON.read_text()) if install._CLAUDE_JSON.exists() else {}
+    known["mcpServers"] = {**known.get("mcpServers", {}), "gone": {"command": "gone"}}
+    install._CLAUDE_JSON.write_text(json.dumps(known))
+    record = json.loads(install.STATE_JSON.read_text())
+    install.STATE_JSON.write_text(json.dumps({**record, "managed_mcp_servers": ["gone"]}))
+    _typed(install, "prune")
+
+
+def _migrate(install: Any) -> None:
+    moved = Path.home() / "moved"
+    (moved / "repo" / ".git").mkdir(parents=True)
+    known = json.loads(install._CLAUDE_JSON.read_text())
+    known["projects"] = {**known.get("projects", {}), "/gone/repo": {}}
+    install._CLAUDE_JSON.write_text(json.dumps(known))
+    _typed(install, "migrate", str(moved))
+
+
+def _forced_init(install: Any) -> None:
+    with patch("scripts.deps_preflight.ensure", return_value=0):
+        _typed(install, "init", "--force", "--target", "codex", "--profile", PROFILE, "--herdr", "no")
+
+
+COMMANDS = (_update, _herdr_choice, _herdr_apply, _bundle_link, _bundle_unlink, _prune, _migrate, _uninstall)
 
 
 def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> bool:
@@ -151,6 +181,7 @@ def played(home: Path) -> bool:
             all([_same_bytes(install, home, target) for target in WRITTEN])
             and all(_entry_kept(install, home, command) for command in COMMANDS)
             and _only_its_own_removed(install, home)
+            and _entry_kept(install, home, _forced_init)
         )
 
 

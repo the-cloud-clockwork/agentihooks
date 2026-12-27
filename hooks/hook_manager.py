@@ -315,7 +315,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
 
     session_event()
     operator_mode.reset(payload)
-    rules_refresh.compacted(payload)
+    rules_refresh.started(payload)
     master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
@@ -646,7 +646,7 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
     from hooks.config import BROADCAST_ENABLED
-    from hooks.context import keep_going, scheduled_prompts
+    from hooks.context import keep_going, scheduled_prompts, swarm_gates
 
     his = _keep_typed_time(payload)
     _quick_grace("typed", payload)
@@ -660,8 +660,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("master_coding", _master_coding, payload, typed)
     run("prod_bypass", _prompt_prod_bypass, payload, session_id, typed)
     run("signals", _prompt_signals, payload, session_id, typed)
-    if typed:
-        run("gate_lifts", _arm_gate_lifts, payload)
+    for name, step in (("gate_lifts", _arm_gate_lifts), ("front_lease", swarm_gates.tell)) if typed else ():
+        run(name, step, payload)
     run("amygdala", _prompt_amygdala, session_id)
     run("confirm_inbox", _confirm_inbox, session_id)
     run("swarm_heartbeat", _swarm_heartbeat, "working", payload.get("prompt", ""), None, session_id, his)
@@ -2566,11 +2566,12 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
     last_msg = payload.get("last_assistant_message", "")
     log("Subagent stopped", {"agent_id": agent_id})
-    from hooks.context.enforcement import forget_sub_agent
+    from hooks.context import broadcast, enforcement
     from hooks.lifecycle import helpers
 
     helpers.end(payload)
-    forget_sub_agent(payload)
+    enforcement.forget_sub_agent(payload)
+    broadcast.end_sub_agent(payload)
 
     try:
         from hooks.config import BRAIN_WRITER_ENABLED
@@ -2594,10 +2595,8 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
         from hooks.context.branch_guard import clear_branch_signal, clear_pr_signal
         from hooks.context.prod_lockdown import clear_bypass, clear_release_signal
 
-        clear_bypass(agent_id)
-        clear_release_signal(agent_id)
-        clear_branch_signal(agent_id)
-        clear_pr_signal(agent_id)
+        for clear in (clear_bypass, clear_release_signal, clear_branch_signal, clear_pr_signal):
+            clear(agent_id)
     except Exception:
         pass
 

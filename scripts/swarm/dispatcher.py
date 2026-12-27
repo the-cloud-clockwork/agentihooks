@@ -268,12 +268,13 @@ def rank_payload(found: Gathered) -> Gathered:
         "profile",
         "follow_up",
         "ordered",
+        "swarm_lane",
     )
     doc = {key: found.doc[key] for key in ("watched_focus",) if key in found.doc}
     for key, fields in (
         ("tasks", task_fields),
         ("plans", ("id", "depends_on")),
-        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title")),
+        ("phases", ("id", "plan", "depends_on", "done", "out_of_scope", "ordered", "title", "swarm_lane")),
         ("slices", ("id", "phase", "depends_on")),
         ("freezes", ("target", "verb", "by", "quote")),
     ):

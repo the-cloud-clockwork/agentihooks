@@ -109,6 +109,7 @@ from scripts.swarm import (
     prerequisite_wait,
     priming_trace,
     prompt,
+    proof_tick,
     pull_head,
     queue_priority,
     queue_record,
@@ -139,6 +140,7 @@ from scripts.swarm import ledger_client as ledger_client
 from scripts.swarm import queue_exit as queue_exit
 from scripts.swarm import refresh_job as refresh_job
 from scripts.swarm import snapshot_job as snapshot_job
+from scripts.swarm.after_save import block_agent
 from scripts.swarm.cli_parser import build_parser
 from scripts.swarm.health import activity, focus_check, report
 from scripts.swarm.health import findings as health
@@ -890,15 +892,12 @@ def cmd_tick(store, args):
 
 def cmd_swarm_tick(store: RedisStore, args: argparse.Namespace) -> None:
     """Tick one swarm on this workstation, refused for a swarm the Anton controller serves."""
-    from scripts.swarm import scheduled_tick
-
-    if scheduled_tick.served(store.config(args.slug)):
-        raise SwarmError(scheduled_tick.SERVED.format(slug=args.slug))
+    proof_tick.admit(store, args.slug)
     for action in run_tick(store, args.slug):
         print(action)
 
 
-def _tick_host(store, started):
+def _tick_host(store: Any, started: float) -> None:
     from scripts import operator_env
     from scripts.swarm_ledger import authority_context
 
@@ -912,6 +911,7 @@ def _tick_host(store, started):
     sys.setswitchinterval(TICK_SWITCH_INTERVAL_S)
     with authority_context.for_tick(store) as slugs:
         _reconcile_services()
+        proof_tick.settle(store, slugs)
         from hooks.context import documentation_session
 
         documentation_session.schedule_retry()
@@ -1428,7 +1428,7 @@ def _whole_setting(key: str, value: int) -> int:
     """The number of a setting; a compact limit under the least one would block every running session of the swarm."""
     if key == "compact-limit" and 0 < value < MIN_COMPACT_LIMIT:
         raise SwarmError(f"compact-limit counts thousands of tokens: 0 or at least {MIN_COMPACT_LIMIT}, not {value}")
-    return value
+    return stand_in.checked_grace(value) if key == "master-move-grace" else value
 
 
 def cmd_set(store: RedisStore, args: argparse.Namespace) -> None:
@@ -2343,13 +2343,16 @@ def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str) 
     print(json.dumps(found))
 
 
-def _workflow_proof(store, slug, agent, ledger, row):
+def _workflow_proof(
+    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, row: dict[str, Any]
+) -> dict[str, Any] | None:
     workspace = row.get("workspace")
     notes = workflow_task.exhausted_notes(workspace)
     if notes is None:
         return workflow_task.proof(workspace)
-    block_agent(store, slug, agent, notes, ledger)
-    print(json.dumps({"task": agent.task, "state": "blocked", "next": "stop now; the swarm closes this session"}))
+    left = block_agent(store, slug, agent, notes, ledger)
+    ended = {"task": agent.task, "state": "blocked", **left}
+    print(json.dumps({**ended, "next": "stop now; the swarm closes this session"}))
     return None
 
 
@@ -2386,9 +2389,9 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     red_run = _dev_red_run(store, args.slug) if args.dev_red else None
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
-    with prerequisite_wait.behind(store, args.slug, agent, "" if args.dev_red else args.note, ledger, row):
-        block_agent(store, args.slug, agent, args.note, ledger, red_run)
-    cause: dict[str, Any] = {"dev_red_run": red_run} if red_run is not None else {}
+    named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
+    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after_save.AfterBlock(named))
+    cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
         cause["held_patch"] = held
@@ -2415,18 +2418,7 @@ def _dev_red_run(store, slug):
     return red_run
 
 
-def block_agent(store, slug, agent, note, ledger, red_run=None):
-    dev_red.hold(store.redis, slug, agent.task, red_run)
-    ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)
-    ledger.comment(slug, agent.task, note, by=agent.name)
-    prerequisite_wait.hold(store, slug, agent, note)
-    waits.settle_notices(InboxStore(store.redis), agent, "a block")
-    if red_run is not None:
-        store.refund_held_claim(slug, agent.task, agent.name, store.claim_generation(slug, agent.task))
-    _retire(store, slug, agent, "blocked its task and exited")
-
-
-def cmd_trace_plan(store, args):
+def cmd_trace_plan(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     doc = ledger.state(args.slug)
@@ -2439,12 +2431,11 @@ def cmd_trace_plan(store, args):
         record, block = trace_plan.run(folder, state, ledger, who, mode)
     except ValueError as exc:
         raise SwarmError(str(exc)) from exc
-    if block:
-        block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger)
+    left = block_agent(store, args.slug, agent, trace_plan.block_note(record), ledger) if block else {}
     checked = None
     if record["verdict"] != trace_plan.FAIL:
         checked = intent.plan_check(args.slug, doc, agent.task, record, intent.mode_of(config), now_ms())
-    print(json.dumps({**trace_plan.report(agent.task, record, block), "intent": checked}))
+    print(json.dumps({**trace_plan.report(agent.task, record, block), **left, "intent": checked}))
 
 
 def cmd_wait_inbox(store, args, agent):

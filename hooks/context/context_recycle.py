@@ -216,14 +216,14 @@ def directive(
         return None
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    instructions = _quick_instructions(found) if found else _instructions(env).format(slug=slug)
+    form = _quick_instructions(found) if found else instructions(slug, env)
     if hard:
-        return _HEAD.format(used=used // 1000, limit=_gate_limit(limit)) + instructions
+        return _HEAD.format(used=used // 1000, limit=_gate_limit(limit)) + form
     deadline = (now or datetime.now(timezone.utc)) + timedelta(minutes=25)
     return (
         f"HANDOFF PREPARATION — this session holds {used // 1000}k tokens. Write your handoff now. "
         f"Deadline: {deadline:%Y-%m-%d %H:%M UTC}, or before the {_gate_limit(limit)}k hard gate, whichever comes first. "
-        + instructions
+        + form
     )
 
 
@@ -276,6 +276,11 @@ def _expert(environ: Mapping[str, str]) -> bool:
 
 def _instructions(environ: Mapping[str, str]) -> str:
     return _EXPERT_INSTRUCTIONS if _expert(environ) else _INSTRUCTIONS
+
+
+def instructions(slug: str, environ: Mapping[str, str]) -> str:
+    """How this agent of swarm ``slug`` writes its handoff and hands it over, for any order that asks for one."""
+    return _instructions(environ).format(slug=slug)
 
 
 def _quick(environ: Mapping[str, str]) -> Member | None:

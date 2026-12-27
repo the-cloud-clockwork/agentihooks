@@ -1,0 +1,19 @@
+{
+  "id": "lab-grade-names-its-times",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-grade-names-its-times",
+  "behaviour": "Each CI lab grade that keys test units names a stored copy of the measured test times it was cut with, and the production audit cuts the head again with that copy, so times that moved after the grade refuse no good grade. A copy is written only when a time moved and leaves three days after the next one took its place, longer than a closed grade is kept. A grade that names no copy, or one that is gone or damaged, is refused as not auditable before any unit is cut or queued, and a grade that lacks a unit is refused as before.",
+  "seam": "scripts.ci_lab.scheduler.MirrorExpander.expand with its times from outside, the stored grade state and scripts.ci_lab.audit_command.build and main",
+  "tests": [
+    "tests/ci_lab/test_measured_times.py::test_a_plan_names_the_times_it_was_cut_with_and_they_cut_it_again_after_they_moved",
+    "tests/ci_lab/test_measured_times.py::test_times_that_did_not_move_get_no_second_copy",
+    "tests/ci_lab/test_measured_times.py::test_a_new_scheduler_names_the_times_it_read_and_not_the_last_copy",
+    "tests/ci_lab/test_measured_times.py::test_a_copy_leaves_three_days_after_the_next_one_took_its_place",
+    "tests/ci_lab/test_measured_times.py::test_a_stored_grade_names_the_times_of_its_plan_and_one_stored_before_names_none",
+    "tests/ci_lab/test_measured_times.py::test_the_registered_check_fails_once_a_grade_has_no_copy_of_its_own_times",
+    "tests/ci_lab/test_measured_times.py::test_a_push_grade_names_the_times_that_cut_the_units_it_holds",
+    "tests/ci_lab/test_audit_runtime.py::test_a_grade_whose_times_cannot_be_read_is_named_not_auditable",
+    "tests/ci_lab/test_audit_runtime.py::test_a_grade_whose_times_are_damaged_is_named_not_auditable",
+    "tests/ci_lab/test_audit_runtime.py::test_the_audit_takes_a_grade_cut_before_the_times_moved_and_refuses_one_that_lacks_a_unit"
+  ]
+}

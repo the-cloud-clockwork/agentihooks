@@ -39,7 +39,5 @@ def test_the_check_needs_the_refused_word_and_the_compared_number(words: bool, n
 
 
 @pytest.mark.feature("prepush-docs-words")
-@pytest.mark.parametrize("refused", [True, False])
-def test_the_registered_docs_words_check_answers_with_the_refusal(refused: bool) -> None:
-    with patch.object(prepush_docs_words, "refuses", return_value=refused):
-        assert fresh_proof.CHECKS["prepush-docs-words"]() is refused
+def test_the_registered_docs_words_check_answers_with_the_refusal() -> None:
+    assert fresh_proof.CHECKS["prepush-docs-words"] is prepush_docs_words.refuses

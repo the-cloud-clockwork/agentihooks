@@ -190,7 +190,9 @@ value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`.
 patterns. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
 Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
-buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it.
+buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it, and the script
+of the [Kubernetes guide](../getting-started/kubernetes-quick-start.md#bring-old-keys-into-a-store-that-is-already-in-use),
+which runs on that command's code.
 The login keys, `agentihooks-hive:*`, go to a bucket of their own, `swarm-login-records`, which no hive but a state admin
 may read or write, because a login that may read a bucket reads all of it. The hive join endpoint reads and writes it whole.
 Every hive login may also publish on `$JS.API.DIRECT.GET.KV_swarm-records`, and a state admin and the hive join endpoint
@@ -632,6 +634,23 @@ A `swarm-hive` credential signed before the user was retired stays valid until i
 only stops new signing. To revoke it, list the user under `retired` in the same file with the OpenBao record to
 delete, then rerun `agentihooks hive nats-trust`: its key joins the shared NATS revocation hash and its record is
 deleted. antoncore lists no `retired` entry for `swarm-hive` yet.
+
+## A server leaves the group
+
+A NATS server whose pod is gone still counts in the group of servers that must agree. `agentihooks hive
+nats-remove-server NAME` reads whether the stopped server can leave, prints the group and every reason against it, and
+changes nothing. With `--confirm NAME` it reads all of it again and sends one removal within a second of that reading.
+
+It refuses while the values files of the dev and the released branch differ or still run the server, while the server
+answers or the group does not show it as stopped, while another server or any copy of a stream or a consumer is not
+level, while anything names the server or stands on it alone, when the group would not be the three servers of the
+values file, when the leader's answer gives the server's name and number to different members or knows the number alone
+because the leader restarted since, and while a backup named with `--backup NAME SCHEDULE` runs or starts about now. An answer that does not
+come is a refusal. It signs in with the system login of the hub signer record, and reads the names of the streams and
+consumers with a login of the swarm account that it signs for itself and that may read nothing else.
+
+The way back: the servers refuse a removed server for five minutes. After that it joins again on its old disk once its
+pod runs, so its disk stays for seven days. A removal without an answer is never sent again: read the group first.
 
 ## The grant check
 

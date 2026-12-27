@@ -29,7 +29,7 @@ from scripts.swarm import (
 from scripts.swarm.health import merge_stall, spawn_stall
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.store import MASTER
-from scripts.swarm_v2 import front_door
+from scripts.swarm_v2 import front_door, stand_in
 from scripts.tick import cpu_worker
 from scripts.tick.deadline import Deadline
 
@@ -344,9 +344,13 @@ def _close(watch, source, outcome):
 def _seat_held(watch: Any) -> bool:
     live = watch.runtime.live_names()
     talking = operator_grace.seats(watch.store, watch.slug, live, watch.now_ms)
-    return any(front_door.holds(watch.slug, seat) for seat in talking) or any(
-        a.lane == MASTER and master_start.seated(a, live, watch.doc) and front_door.holds(watch.slug, a.seat)
-        for a in watch.store.agents(watch.slug)
+    return (
+        any(front_door.holds(watch.slug, seat) for seat in talking)
+        or any(
+            a.lane == MASTER and master_start.seated(a, live, watch.doc) and front_door.holds(watch.slug, a.seat)
+            for a in watch.store.agents(watch.slug)
+        )
+        or bool(stand_in.seated(watch.store, watch.slug, live, watch.doc))
     )
 
 

@@ -46,12 +46,12 @@ class Held:
 
 
 def _focused(doc: dict[str, Any], tasks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return the tasks in pr inside the focus, or every task in pr when no focus has open work."""
+    """Return the tasks in pr inside the focus, or in a swarm lane where no focus has open work."""
     from scripts.swarm import freeze
     from scripts.swarm_ledger.repository import hierarchy
 
     admitted = freeze.admitted(doc, hierarchy.project(doc)[0])  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
-    return [task for task in tasks if task.get("state") == "pr" and (admitted is None or task["id"] in admitted)]
+    return [task for task in tasks if task.get("state") == "pr" and (admitted is None or not admitted.bars(task["id"]))]
 
 
 def merge_stall(

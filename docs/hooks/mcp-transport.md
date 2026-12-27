@@ -113,7 +113,8 @@ reads the caller from each request:
 `${AGENTIHOOKS_SWARM:-}`. Claude Code expands them from the session's own
 variables, and Codex sends them through `env_http_headers`. Copilot expands no
 variable in a header, so its entry names only the harness and its tools ask for
-the argument.
+the argument. [`agentihooks mcp export`](../reference/cli-commands.md#export)
+prints an entry of that kind for any other client.
 
 A call that needs an identity and carries none is refused. An empty header or an
 unexpanded reference counts as none. Failing beats acting as the wrong agent.

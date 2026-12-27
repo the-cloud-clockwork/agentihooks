@@ -1,0 +1,395 @@
+"""The power cut of 26 December 2026, played on throwaway message servers.
+
+`python -m tests.chaos.power --folder FOLDER` starts four servers of the pinned release with the settings of the live
+ones, each under the watch of tests.chaos.disk, writes records to both record streams, ends every server at once in
+the middle of the writes, takes away what each had not synced, starts them again and reports whether every record
+stream leads again and holds every acknowledged record. No machine is touched: a server is a process and its disk a
+folder. Exit 1 when a stream does not come back; the report and every server's log stay in FOLDER.
+"""
+
+import argparse
+import asyncio
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from collections.abc import Mapping
+from contextlib import suppress
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import nats
+from nats.aio.client import Client
+from nats.errors import Error as NatsError
+from nats.js import JetStreamContext
+
+from scripts.events.record_names import BUCKET, LOGIN_BUCKET
+from tests.chaos import disk
+from tests.events.nats_server import free_port, wait_listening
+
+CLUSTER = "agentihooks-swarm-nats"
+SERVERS = tuple(f"{CLUSTER}-{number}" for number in range(4))
+STORE_ROOM = 8 << 30
+MEMORY_GOAL = "2GiB"
+BUCKETS = (BUCKET, LOGIN_BUCKET)
+KEYS, FILL, WRITERS = 400, 2000, 4
+MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
+STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
+DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Where the four servers stand and how they keep their records. `reached_s` says for each machine how old a
+    write had to be for its kernel to have written it to the disk when the power went."""
+
+    name: str
+    machines: tuple[str, ...]
+    copies: tuple[int, ...]
+    sync: str
+    reached_s: Mapping[str, float]
+
+
+NIGHT = Scene(
+    "the servers as they stood on 26 December 2026",
+    ("k8s-worker-1", "k8s-worker-2", "k8s-worker-1", "worker-001"),
+    (0, 1, 2),
+    "",
+    {"k8s-worker-2": 4.0, "worker-001": 4.0, "k8s-worker-1": 2.0},
+)
+SCENES = {"night": NIGHT}
+
+
+def stream(bucket: str) -> str:
+    return f"KV_{bucket}"
+
+
+class Server:
+    """One message server: a process under the disk watch, with a folder as its disk."""
+
+    def __init__(self, folder: Path, name: str, machine: str, binary: str) -> None:
+        self.folder, self.name, self.machine, self.binary = folder, name, machine, binary
+        self.client, self.route, self.monitor = free_port(), free_port(), free_port()
+        self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
+        self.process: subprocess.Popen[bytes] | None = None
+
+    def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
+        """What the chart gives a live server, without its logins and certificates."""
+        kept = {"store_dir": str(self.data), "max_file_store": STORE_ROOM} | ({"sync_interval": sync} if sync else {})
+        return {
+            "server_name": self.name,
+            "listen": f"127.0.0.1:{self.client}",
+            "http": f"127.0.0.1:{self.monitor}",
+            "server_tags": [self.name],
+            "max_control_line": 65536,
+            "jetstream": kept,
+            "cluster": {"name": CLUSTER, "listen": f"127.0.0.1:{self.route}", "routes": routes},
+        }
+
+    def start(self) -> None:
+        watch = [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
+        with self.log.open("a") as out:
+            self.process = subprocess.Popen(
+                [*watch, self.binary, "-c", str(self.folder / "server.conf")],
+                stdout=out,
+                stderr=subprocess.STDOUT,
+                env={**os.environ, "GOMEMLIMIT": MEMORY_GOAL},
+            )
+        wait_listening(self.client, self.process, 30, self.log)
+
+    def pid(self) -> int:
+        return disk.synced(self.journal)[0]
+
+    def end(self) -> None:
+        """End the server as a power cut does, without a word to it."""
+        if self.process is not None and self.process.poll() is None:
+            with suppress(ProcessLookupError):
+                os.kill(self.pid(), signal.SIGKILL)
+            self.process.wait(30)
+
+    def snapshots(self) -> dict[str, set[str]]:
+        """The snapshot each stream's raft group holds, by the group's folder."""
+        groups = (self.data / "jetstream" / "$SYS" / "_js_").glob("S-*")
+        return {group.name: {one.name for one in (group / "snapshots").glob("snap.*")} for group in groups}
+
+    def compacted(self, before: dict[str, set[str]]) -> bool:
+        """Whether every stream's group has written a snapshot that `before` does not hold."""
+        now = self.snapshots()
+        return bool(before) and all(now.get(group, set()) - held for group, held in before.items())
+
+    def holds(self) -> dict[str, Any]:
+        """What this server says it holds of every stream, read from its monitor; the error's name when it is silent."""
+        try:
+            with DIRECT.open(f"http://127.0.0.1:{self.monitor}/jsz?accounts=true&streams=true", timeout=3) as page:
+                found = json.load(page)
+        except (OSError, ValueError) as error:
+            return {"silent": type(error).__name__}
+        said = {"meta_leader": (found.get("meta_cluster") or {}).get("leader", "")}
+        for account in found.get("account_details") or []:
+            for held in account.get("stream_detail") or []:
+                group = held.get("cluster") or {}
+                said[held["name"]] = {"last_seq": held["state"]["last_seq"], "leader": group.get("leader", "")}
+        return said
+
+    def stuck(self, since: int) -> dict[str, int]:
+        """How often the log, from byte `since` on, says the server waits for a leader or has no majority."""
+        with self.log.open("rb") as log:
+            log.seek(since)
+            text = log.read().decode(errors="replace")
+        return {words: text.count(words) for words in STUCK if words in text}
+
+
+class Cluster:
+    def __init__(self, folder: Path, scene: Scene, binary: str) -> None:
+        self.scene = scene
+        self.servers = [
+            Server(folder / name, name, machine, binary) for name, machine in zip(SERVERS, scene.machines, strict=True)
+        ]
+        routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
+        for one in self.servers:
+            one.folder.mkdir(parents=True)
+            (one.folder / "server.conf").write_text(json.dumps(one.settings(routes, scene.sync)))
+
+    @property
+    def urls(self) -> list[str]:
+        return [f"nats://127.0.0.1:{one.client}" for one in self.servers]
+
+    def start(self) -> None:
+        for one in self.servers:
+            one.start()
+
+    def end(self) -> None:
+        for one in self.servers:
+            one.end()
+
+    def settle(self, machine: str) -> None:
+        for one in self.servers:
+            if one.machine == machine:
+                disk.settle(one.data, one.journal)
+
+    def cut(self) -> dict[str, int]:
+        """End every server at once and take away what each had not synced; the bytes each server lost."""
+        for pid in [one.pid() for one in self.servers]:
+            os.kill(pid, signal.SIGKILL)
+        self.end()
+        return {one.name: sum(disk.cut(one.data, one.journal).values()) for one in self.servers}
+
+
+@dataclass
+class Written:
+    """What the servers acknowledged: how many writes, and for every key the number of its last acknowledged one."""
+
+    acked: dict[str, int] = field(default_factory=dict)
+    writes: int = 0
+    refused: int = 0
+
+
+async def unheard(_: Exception) -> None:
+    """A connection that breaks at the cut is part of the play."""
+
+
+async def connect(urls: list[str]) -> Client:
+    stop, last = time.monotonic() + 30, None
+    while time.monotonic() < stop:
+        try:
+            return await nats.connect(
+                urls, connect_timeout=2, max_reconnect_attempts=-1, reconnect_time_wait=0.2, error_cb=unheard
+            )
+        except (OSError, NatsError) as error:
+            last = error
+            await asyncio.sleep(0.2)
+    raise RuntimeError(f"no server took a connection: {last!r}")
+
+
+async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+    """One answer of the JetStream API; a silent server answers with the error's name as its description."""
+    try:
+        answer = await client.request(f"$JS.API.{subject}", json.dumps(body or {}).encode(), timeout=2)
+    except (NatsError, OSError) as error:
+        return {"error": {"description": type(error).__name__}}
+    return json.loads(answer.data)
+
+
+async def provision(client: Client, scene: Scene) -> None:
+    """Both record streams as the swarm makes them, three copies on the scene's servers, then free of a placement as
+    the live ones are."""
+    away = [f"!{name}" for number, name in enumerate(SERVERS) if number not in scene.copies]
+    for bucket in BUCKETS:
+        config = {
+            "name": stream(bucket),
+            "subjects": [f"$KV.{bucket}.>"],
+            "max_msgs_per_subject": 1,
+            "discard": "new",
+            "deny_delete": True,
+            "allow_atomic": True,
+            "allow_direct": True,
+            "allow_msg_ttl": True,
+            "storage": "file",
+            "num_replicas": len(scene.copies),
+        }
+        stop = time.monotonic() + 30
+        while "error" in (
+            made := await ask(client, f"STREAM.CREATE.{stream(bucket)}", config | {"placement": {"tags": away}})
+        ):
+            if time.monotonic() > stop:
+                raise RuntimeError(f"{stream(bucket)} was not made: {made['error']}")
+            await asyncio.sleep(0.3)
+        await led(client, stream(bucket), 30, whole=True)
+        await ask(client, f"STREAM.UPDATE.{stream(bucket)}", config)
+
+
+async def led(client: Client, name: str, within_s: float, whole: bool = False) -> str:
+    """The server that leads the stream, with every copy current when `whole` is asked; an empty text when none does
+    in time."""
+    stop = time.monotonic() + within_s
+    while True:
+        group = (await ask(client, f"STREAM.INFO.{name}")).get("cluster") or {}
+        late = [one for one in group.get("replicas") or [] if not one.get("current") or one.get("offline")]
+        if group.get("leader") and not (whole and late):
+            return group["leader"]
+        if time.monotonic() > stop:
+            return ""
+        await asyncio.sleep(0.25)
+
+
+async def write(js: JetStreamContext, bucket: str, number: int, written: Written) -> None:
+    count = 0
+    while True:
+        key = f"{number}.{count % KEYS}"
+        count += 1
+        try:
+            await js.publish(f"$KV.{bucket}.{key}", f"{count}:".encode().ljust(FILL, b"."), timeout=5)
+        except (NatsError, OSError):
+            written.refused += 1
+            await asyncio.sleep(0.05)
+        else:
+            written.acked[key] = count
+            written.writes += 1
+
+
+async def last_seconds(cluster: Cluster) -> None:
+    """Write down each machine's disk at the age its kernel had reached, the oldest first, then wait until every copy
+    has compacted its log once more: its snapshot is synced and so ahead of the records on its disk at the cut."""
+    ages = sorted(cluster.scene.reached_s.items(), key=lambda item: -item[1])
+    for (machine, age), following in zip(ages, [*ages[1:], ("", 0.0)], strict=True):
+        cluster.settle(machine)
+        await asyncio.sleep(age - following[1])
+    holders = [cluster.servers[number] for number in cluster.scene.copies]
+    before, stop = [one.snapshots() for one in holders], time.monotonic() + COMPACTED_S
+    while time.monotonic() < stop and not all(one.compacted(old) for one, old in zip(holders, before, strict=True)):
+        await asyncio.sleep(0.05)
+
+
+async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
+    """Wait until both streams hold enough for every copy to have compacted its log, then through the last seconds
+    before the cut."""
+    began = time.monotonic()
+    while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
+        await asyncio.sleep(0.5)
+    await last_seconds(cluster)
+
+
+async def missing(client: Client, bucket: str, written: Written) -> list[str]:
+    """The keys whose acknowledged write the stream no longer holds."""
+    js, lost = client.jetstream(timeout=5), []
+    for key, count in sorted(written.acked.items()):
+        try:
+            held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
+        except (NatsError, OSError) as error:
+            lost.append(f"{key}: {type(error).__name__}")
+            continue
+        kept = int((held.data or b"0:").split(b":")[0])
+        if kept < count:
+            lost.append(f"{key}: holds write {kept}, write {count} was acknowledged")
+    return lost
+
+
+async def came_back(client: Client, cluster: Cluster, written: dict[str, Written], within_s: float) -> dict[str, Any]:
+    """Whether each record stream leads again within the time, and which acknowledged records it lost."""
+    began, found = time.monotonic(), dict[str, Any]()
+    for bucket in BUCKETS:
+        leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
+        found[stream(bucket)] = {"leader": leader, "after_s": round(time.monotonic() - began, 1)}
+        if leader:
+            found[stream(bucket)]["lost"] = await missing(client, bucket, written[bucket])
+    return found
+
+
+async def play(folder: Path, scene: Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
+    """One power cut on one scene; the report says for every record stream whether it came back."""
+    found = shutil.which("nats-server") if binary is None else binary
+    if found is None:
+        raise RuntimeError("nats-server is not on PATH")
+    cluster = Cluster(folder, scene, found)
+    cluster.start()
+    written = {bucket: Written() for bucket in BUCKETS}
+    writers = list[asyncio.Task[None]]()
+    try:
+        client = await connect(cluster.urls)
+        await provision(client, scene)
+        js = client.jetstream()
+        writers += [
+            asyncio.create_task(write(js, bucket, number, written[bucket]))
+            for bucket in BUCKETS
+            for number in range(WRITERS)
+        ]
+        await fill(js, cluster, written)
+        marks = {one.name: one.log.stat().st_size for one in cluster.servers}
+        lost = cluster.cut()
+        for writer in writers:
+            writer.cancel()
+        cluster.start()
+        streams = await came_back(client, cluster, written, within_s)
+        await client.close()
+        report = {
+            "scene": scene.name,
+            "sync": scene.sync or "the server's default",
+            "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
+            "bytes_not_synced": lost,
+            "streams": streams,
+            "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
+        }
+        report["back"] = all(one["leader"] and not one.get("lost") for one in streams.values())
+    finally:
+        for writer in writers:
+            writer.cancel()
+        cluster.end()
+    (folder / "report.json").write_text(json.dumps(report, indent=2))
+    return report
+
+
+def told(report: dict[str, Any]) -> str:
+    lines = [f"{report['scene']}, sync {report['sync']}: {'BACK' if report['back'] else 'NOT BACK'}"]
+    for name, one in report["streams"].items():
+        state = (
+            f"led by {one['leader']} after {one['after_s']} s"
+            if one["leader"]
+            else f"no leader after {one['after_s']} s"
+        )
+        lines.append(f"  {name}: {state}, {len(one.get('lost', []))} acknowledged records lost")
+    for name, one in report["servers"].items():
+        held = {key: value for key, value in one.items() if key.startswith("KV_")}
+        lines.append(
+            f"  {name}: lost {report['bytes_not_synced'][name]} bytes not synced, holds {held}, log {one['log']}"
+        )
+    return "\n".join(lines)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--folder", type=Path, required=True)
+    parser.add_argument("--scene", choices=sorted(SCENES), default="night")
+    parser.add_argument("--within", type=float, default=60.0, help="seconds a record stream may take to lead again")
+    asked = parser.parse_args(argv)
+    report = asyncio.run(play(asked.folder / asked.scene, SCENES[asked.scene], asked.within))
+    print(told(report), flush=True)
+    return 0 if report["back"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

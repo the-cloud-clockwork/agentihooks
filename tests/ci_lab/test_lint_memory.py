@@ -54,6 +54,24 @@ def test_a_worker_that_runs_a_semgrep_unit_takes_a_second_one_within_its_memory(
     assert running.memory_bytes == beside.memory_bytes == 3 * GIB // 2
 
 
+@pytest.mark.feature("lab-reaped-unit-full-charge")
+@pytest.mark.parametrize(
+    ("reason", "charge", "after"), [("", GIB, 3 * GIB), ("OSError: gone", GIB, GIB), ("", 4 * GIB, 4 * GIB)]
+)
+def test_a_unit_whose_worker_vanished_is_leased_again_at_the_full_charge(reason: str, charge: int, after: int) -> None:
+    from tests.store_double import StoreDouble
+
+    jobs = queue.Queue(StoreDouble())
+    unit = Unit("static", LINT[0], (LINT[0],))
+    jobs.enqueue([unit], "head", {unit.key: queue.Requirement(memory_bytes=charge)})
+    pod = lab(jobs)
+    [first] = pod.lease("pod", 1, frozenset(), 0, 8 * GIB, 8 * GIB)
+    assert not reason or pod.crash(first.job, first.token, reason)
+    assert pod.reap(first.expires_ms) == [(first.job, "pending")]
+    [again] = pod.lease("pod", 1, frozenset(), 0, 8 * GIB, 8 * GIB)
+    assert (first.memory_bytes, again.memory_bytes) == (charge, after)
+
+
 @pytest.mark.feature("lab-lint-memory-reserve")
 @pytest.mark.parametrize(
     ("members", "slots", "memory", "left"),

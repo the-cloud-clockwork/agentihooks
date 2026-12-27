@@ -6,6 +6,7 @@ import pytest
 
 from scripts.ci_lab import queue, scheduler
 from scripts.ci_lab.manifests import FetchPending
+from scripts.ci_lab.unit_limits import TAKES
 from scripts.swarm_ledger.repository import heap
 from tests.ci_lab.test_scheduler import HEAD_A, HEAD_B, Run, _spend, plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
@@ -61,9 +62,9 @@ def test_a_load_opens_no_transaction_and_counts_no_job_whose_record_is_gone(
         return pipeline(**options)
 
     monkeypatch.setattr(client, "pipeline", piped)
-    load = run.engine.load(1001 + int(scheduler.UNIT_ESTIMATE_S * 1000))
+    load = run.engine.load(1001 + TAKES["static"].limit * 1000)
     assert opened and all(options == {"transaction": False} for options in opened)
-    assert (load.pending_slots, load.slots_busy, load.overdue) == ({"promotion": 97}, 4, 4)
+    assert (load.pending_slots, load.slots_busy, load.overdue) == ({"promotion": 97}, 4, {"static": 4})
 
 
 @pytest.mark.feature("lab-start-gives-memory-back")

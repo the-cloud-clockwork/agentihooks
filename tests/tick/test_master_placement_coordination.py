@@ -114,7 +114,11 @@ def test_the_master_placement_waits_when_the_port_refuses_the_tick_lock(monkeypa
 @pytest.mark.feature("tick-master-placement-coordination")
 def test_respawn_master_drops_a_gone_master_through_the_coordination_port(monkeypatch: pytest.MonkeyPatch) -> None:
     gone = AgentRecord("master@abc123-0001", MASTER, MASTER, seat=SEAT, state="working")
-    store = SimpleNamespace(agents=lambda slug: [gone], drop_agent=lambda *args: pytest.fail("dropped off the port"))
+    store = SimpleNamespace(
+        agents=lambda slug: [gone],
+        drop_agent=lambda *args: pytest.fail("dropped off the port"),
+        redis=SimpleNamespace(get=lambda key: None),
+    )
     tools = fake_tools()
     cast(FakeRuntime, tools.runtime).answers["fence"] = SimpleNamespace(live_names=lambda: set())
     monkeypatch.setattr(masters, "_master_tools", lambda slug, store, runtime: tools)

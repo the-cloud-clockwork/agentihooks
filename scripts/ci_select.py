@@ -70,6 +70,8 @@ DOCS_CHECK = f"{TESTS}/test_docs_sanity.py"
 PUBLIC_DOCS = ("docs", "evidence", "changelog.d", "README.md")
 TICK_CATALOGUE = f"{TESTS}/test_docs_tick.py"
 TICK_STEPS = "scripts/tick/steps/"
+FRESH_CHECKS = f"{TESTS}/swarm/test_fresh_proof.py"
+REGISTERED = "scripts/feature_checks/registered/"
 # Stored test seconds per leg up to the leg limit; a larger selection shares the legs and each runs longer.
 LEG_SECONDS = 620.0
 UNKNOWN_SECONDS = 10.0
@@ -232,6 +234,8 @@ def selected_tests(
     tests |= naming_tests(root, needles)
     if any(path.endswith(DOC) for path in changed):
         tests |= markdown_tests(root)
+    if any(path.startswith(REGISTERED) for path in changed):
+        tests.add(FRESH_CHECKS)
     tests = {path for path in tests if SAFE.fullmatch(path) and (root / path).is_file()}
     if tests and (root / TICK_CATALOGUE).is_file() and any(path.startswith(TICK_STEPS) for path in changed):
         tests.add(TICK_CATALOGUE)

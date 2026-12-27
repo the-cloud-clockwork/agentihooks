@@ -117,20 +117,24 @@ class FencedRuntime:
         return "" if _to_workstation(lane, refused, self._pass_memo()) else refused
 
     def _master_home(self, lane: str, refused: str, task: dict[str, Any] | None = None) -> str:
-        """The refusal, or the master hive list wait when this master would start on this machine."""
+        """The refusal, or the wait of the master hive list or of a stand in when this master would start on this
+        machine."""
         here = (self.deployment == LOCAL and not refused) or _to_workstation(lane, refused, self._pass_memo())
-        listed = self.store.config(self.slug).master_hives if lane == "master" and here else []
-        if not listed:
+        if lane != "master" or not here:
             return refused
         from scripts.hive import placement, placement_waits
         from scripts.hive.launch import loaded_hives
         from scripts.swarm.commands import hive_id
-        from scripts.swarm_v2 import front_door
+        from scripts.swarm_v2 import front_door, stand_in
 
-        now = lease.now_ms(self.store)
         master = _master_task(lane, task or {})
         front = front_door.holds(self.slug, master.get("seat", ""))
-        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now, front)
+        listed = self.store.config(self.slug).master_hives
+        home = stand_in.front_home(self.store.redis, self.slug) if front else None
+        if not (listed or home):
+            return refused
+        now = lease.now_ms(self.store)
+        found = placement.master_home_refusal(loaded_hives(self.store), listed, hive_id(), now, front, home)
         if found:
             placement_waits.observe(self.store, self.slug, lane, master["id"], found, now)
         return found or refused

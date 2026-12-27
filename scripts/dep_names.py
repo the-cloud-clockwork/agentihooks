@@ -4,8 +4,8 @@ A constant, a default or a class body is evaluated once per process, while its m
 test. A changed name is followed instead: to each function and module level statement that names it in its own file, or
 in a file that names its module by an import, an attribute or a text its imports allow to mean that module, and from
 such a statement to the names it binds. A statement that binds none, such as a call that registers something, can touch
-every name of its own module and of each module it names. Code that names a module and one of ANY_NAME can read any
-name of it.
+every name of its own module and of each module its code, not its prose, names. Code that names a module and one of
+ANY_NAME can read any name of it. A plain method is followed by its own name, see changed_methods.
 
 A Reach holds the words by which code can name something of another file, each with the base it is looked up on: a dotted
 name the file's imports give, with leading dots for a relative one, ANYWHERE when they do not tell, or all the words of
@@ -22,6 +22,7 @@ import subprocess
 from collections import defaultdict
 from collections.abc import Iterable
 from functools import cache
+from io import TextIOWrapper
 from pathlib import Path, PurePosixPath
 from typing import Any, NamedTuple
 
@@ -31,6 +32,10 @@ TREES = ("hooks", "scripts", "tests")
 WORD = re.compile(r"\w+")
 IMPORT = re.compile(r"\b(?:from\s+([.\w]+)\s+import\s+(\([^)]*\)|[^\n;]*)|import\s+([^\n;]*))")
 COMPUTED = re.compile(r"\b(?:import_module|__import__|run_path|run_module|spec_from_file_location|pytest_plugins)\b")
+LOADED = re.compile(r"\b(?:import_module|__import__|run_module)\(\s*[\"'](\w[\w.]*)[\"']\s*[,)]")
+WRITTEN = re.compile(rf"\bfrom\s+importlib\s+import\s+import_module\b|{LOADED.pattern}")
+SPELLED = re.compile(r"[\w./]+")
+DERIVED = re.compile(r"\bclass \w+\(([^)]*)\)")
 REPLACED = re.compile(r"sys\.modules\[__name__\](?:\.__class__)?\s*=(?!=)")
 PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
 DEFINED = re.compile(r"\b(?:def|class)\s+(\w+)")
@@ -38,6 +43,13 @@ ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
 BY_TEXT = frozenset({"setattr", "getattr", "hasattr", "delattr", "object"})
 KEEPS = BY_TEXT | ANY_NAME | {"cast", "multiple", "reload", "isinstance", "id", "repr", "str", "getsource", "getfile"}
 FILLS = frozenset({"append", "add", "insert", "extend", "update", "setdefault", "appendleft", "put", "put_nowait"})
+PROTOCOL = frozenset(dir(TextIOWrapper)) | frozenset(dir(dict))
+PLAIN = frozenset({"property", "staticmethod", "classmethod"})
+WALKS = re.compile(
+    r"""(?<![\w.])(?:dir|vars)\((\w+)(?!\w*\)(?:\.get\(|\[)["'])|\b(?:getmembers|create_autospec)\b"""
+    r"""|\b(?:autospec|spec|spec_set)=[A-Za-z_]|\b(\w+)\.__dict__\b"""
+)
+BUILT = re.compile(r"\b(?:getattr|hasattr|attrgetter|methodcaller)\(\s*(?:[^,\"'()]+,\s*)?(?![\"'\s])")
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
 HANDS = 400
@@ -77,6 +89,7 @@ class Statement(NamedTuple):
     words: frozenset[str]
     body: Body
     imports: bool = False
+    method: str = ""
 
 
 class Function(NamedTuple):
@@ -383,6 +396,41 @@ def _bound(node: ast.AST) -> set[str]:
     return found
 
 
+def _shape(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    """The name of a method and, behind it, all of its head but the annotations, which nothing reads at run time."""
+    given = node.args
+    named = [part.arg for part in (*given.posonlyargs, *given.args, *given.kwonlyargs)]
+    counts = f"{len(given.posonlyargs)} {len(given.args)}"
+    packed = [part.arg if part else "" for part in (given.vararg, given.kwarg)]
+    defaults = [ast.unparse(part) if part else "" for part in (*given.defaults, *given.kw_defaults)]
+    marks = [ast.unparse(mark) for mark in node.decorator_list]
+    return f"{node.name} {type(node).__name__} {counts} {named} {packed} {defaults} {marks}"
+
+
+def _plain(node: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether only code that names a method, or walks the members of its class, can tell that it is there."""
+    if node.name in PROTOCOL or node.name.startswith("__") and node.name.endswith("__"):
+        return False
+    if not all(isinstance(mark, ast.Name) and mark.id in PLAIN for mark in node.decorator_list):
+        return False
+    defaults = [part for part in (*node.args.defaults, *node.args.kw_defaults) if part]
+    parts = [part for default in defaults for part in ast.walk(default)]
+    return not any(isinstance(part, (ast.Call, ast.NamedExpr, ast.Await)) for part in parts)
+
+
+def _put_together(text: str) -> set[str]:
+    """The longest constant part of each name a text puts together, a blank where it holds none."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(f"if True:\n{text}" if text[:1].isspace() else text)):
+        if isinstance(node, ast.JoinedStr):
+            held = [str(part.value) for part in node.values if isinstance(part, ast.Constant)]
+            found.add(max(held, key=len, default=""))
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            sides = [side.value for side in (node.left, node.right) if isinstance(side, ast.Constant)]
+            found.update(side for side in sides if isinstance(side, str))
+    return found
+
+
 @cache
 def read(text: str) -> Module:
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -399,11 +447,13 @@ def read(text: str) -> Module:
     def source(first: int, last: int) -> str:
         return "\n".join(lines[first - 1 : last])
 
-    def state(binds: frozenset[str], text: str, parts: Iterable[ast.AST], imports: bool = False) -> None:
+    def state(
+        binds: frozenset[str], text: str, parts: Iterable[ast.AST], imports: bool = False, method: str = ""
+    ) -> None:
         body = scan((node for part in parts for node in ast.walk(part)), imported)
-        statements.append(Statement(binds, text, words(text), body, imports))
+        statements.append(Statement(binds, text, words(text), body, imports, method))
 
-    def visit(node: ast.stmt, prefix: str, owner: str) -> None:
+    def visit(node: ast.stmt, prefix: str, owner: str, bare: bool = False) -> None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             origin = f"{node.level} {node.module or ''}" if isinstance(node, ast.ImportFrom) else "0"
             for alias in node.names:
@@ -416,11 +466,12 @@ def read(text: str) -> Module:
             head = source(first, max(node.lineno, node.body[0].lineno - 1))
             if isinstance(node, ast.ClassDef):
                 state(frozenset({owner or node.name}), head, [*node.decorator_list, *node.bases, *node.keywords])
+                alone = not (owner or node.bases or node.keywords or node.decorator_list)
                 for child in node.body:
-                    visit(child, f"{prefix}{node.name}.", owner or node.name)
+                    visit(child, f"{prefix}{node.name}.", owner or node.name, alone)
                 return
             parts = [*node.decorator_list, node.args, *([node.returns] if node.returns else [])]
-            state(frozenset({owner or node.name}), head, parts)
+            state(frozenset({owner or node.name}), head, parts, method=_shape(node) if bare and _plain(node) else "")
             name, body = prefix + node.name, source(first, node.end_lineno or first)
             held, texts = functions.get(name, Function(frozenset(), ()))
             functions[name] = Function(held | words(body), (*texts, body))
@@ -459,9 +510,75 @@ def changed_statements(old: str | None, new: str | None) -> list[Statement]:
 
     one, other = texts(before), texts(after)
     changed = {binds for binds in one.keys() | other.keys() if one.get(binds) != other.get(binds)}
-    names = set[str]().union(*changed)
+    names = set[str]().union(*changed) - changed_methods(old, new).keys()
     bare = [] if old is None else [found for found in after if not found.binds and NO_NAME in changed]
     return [found for found in before if (found.binds & names if found.binds else NO_NAME in changed)] + bare
+
+
+def _methods(text: str) -> tuple[dict[str, list[str]], dict[str, dict[str, list[str]]]]:
+    """Return, by the name bound, the text of every statement but plain methods, and the heads of those by method."""
+    rest: defaultdict[str, list[str]] = defaultdict(list)
+    methods: defaultdict[str, defaultdict[str, list[str]]] = defaultdict(lambda: defaultdict(list))
+    for found in read(text).statements:
+        for name in found.binds:
+            if found.method:
+                methods[name][found.method.split()[0]].append(found.method)
+            else:
+                rest[name].append(" ".join(found.text.split()))
+    return dict(rest), {name: dict(held) for name, held in methods.items()}
+
+
+def changed_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
+    """Return the plain methods that differ in each class of both modules that differs in nothing else, none for a
+    class whose methods differ only in their bodies and annotations.
+
+    Only code that says the name of a method, puts it together or walks the members of what it holds can tell that a
+    class has it. A class with bases, keywords or decorators, a special method, one PROTOCOL holds and a default that
+    runs code are followed by the name of the class."""
+    if old is None or new is None:
+        return {}
+    (one, before), (other, after) = _methods(old), _methods(new)
+    changed: dict[str, set[str]] = {}
+    for name in before.keys() | after.keys():
+        ours, theirs = before.get(name, {}), after.get(name, {})
+        if one.get(name) == other.get(name):
+            changed[name] = {method for method in ours.keys() | theirs.keys() if ours.get(method) != theirs.get(method)}
+    return changed
+
+
+def spoken(text: str, own: set[str]) -> tuple[set[str], set[str]]:
+    """Return the words by which a statement can name a module, its names but the file's own, its attributes and a text
+    of one word, and the dotted names its longer texts spell. Other words of a text are prose."""
+    found: set[str] = set()
+    spelled: set[str] = set()
+    for node in ast.walk(ast.parse(text)):
+        if isinstance(node, ast.Name):
+            found |= {node.id} - own
+        elif isinstance(node, ast.Attribute):
+            found.add(node.attr)
+        elif isinstance(node, ast.alias):
+            found |= words(node.name)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            held = words(node.value)
+            found |= held if len(held) == 1 else NO_NAME
+            names = {name.strip("./").removesuffix(".py").replace("/", ".") for name in SPELLED.findall(node.value)}
+            spelled |= {name for name in names if "." in name}
+    return found, spelled
+
+
+def _made_here(text: str) -> bool:
+    """Whether a statement binds something its own file makes, a function, a class, a constant or an instance of a
+    class, which can be no module of another file."""
+    if re.match(r"\s*(?:@|async def|def|class)\b|\s*@", text):
+        return True
+    try:
+        node = ast.parse(text.strip()).body[0]
+    except (SyntaxError, IndexError):
+        return False
+    value = node.value if isinstance(node, (ast.Assign, ast.AnnAssign)) else None
+    if isinstance(value, ast.Call):
+        return isinstance(value.func, ast.Name) and value.func.id[:1].isupper()
+    return isinstance(value, ast.Constant)
 
 
 def sources(repo: Path, revision: str) -> dict[str, str]:
@@ -516,9 +633,11 @@ class Names:
         self.landed: dict[tuple[str, Flow], list[tuple[str, str]]] = {}
         self.seen: dict[str, set[str]] = {}
         self.paired: dict[str, set[tuple[str, str]]] = {}
-        self.computing = {path for path, text in tree.items() if COMPUTED.search(text)}
+        self.computing = {path for path, text in tree.items() if COMPUTED.search(WRITTEN.sub("", text))}
         self.bodies: dict[tuple[str, str], Body] = {}
         self.tests: set[str] = set()
+        self.methods: set[str] = set()
+        self.derived = [words(bases) for text in tree.values() for bases in DERIVED.findall(text) if "," in bases]
         for path, text in tree.items():
             self.homes[_called(path)].add(path)
             for word in words(text):
@@ -539,12 +658,21 @@ class Names:
             return
         module = read(self.tree[path])
         self.follow(path, self.mentioned(module, statement.words))
-        for word in statement.words:
+        held = [found for found in module.statements if not found.imports and not _made_here(found.text)]
+        own = set[str]().union(*(found.binds for found in module.statements))
+        said, spelled = spoken(
+            statement.text, own - module.imported.keys() - set[str]().union(*(s.binds for s in held))
+        )
+        homes: set[str] = set()
+        for word in said:
             target = self.full(module.imported.get(word, ANYWHERE), path)
-            homes = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())} - {path}
-            for home in homes:
-                if self.same(target, home) if target else self.imports(path, home):
-                    self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
+            near = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())}
+            homes |= {home for home in near if (self.same(target, home) if target else self.imports(path, home))}
+        for name in spelled:
+            near = {home for part in name.split(".") for home in self.homes.get(part, ())}
+            homes |= {home for home in near if self.same(name, home) or f".{_dotted(home)}".endswith(f".{name}")}
+        for home in homes - {path}:
+            self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
 
     @staticmethod
     def mentioned(module: Module, given: frozenset[str]) -> set[str]:
@@ -613,7 +741,10 @@ class Names:
         return known
 
     def computes(self, path: str, origin: str) -> bool:
-        return path in self.computing and path in self.named[_called(origin)]
+        """Whether a call in a file can load another one's module: one by a written name loads that module alone."""
+        if path not in self.named[_called(origin)]:
+            return False
+        return path in self.computing or any(self.same(name, origin) for name in LOADED.findall(self.tree[path]))
 
     def naming(self, name: str) -> set[str]:
         return self.named[name.removeprefix(".")]
@@ -819,7 +950,7 @@ class Names:
 
     def use(self, path: str, given: dict[str, set[str]]) -> None:
         """Follow the words a file uses, each set under the file its names belong to."""
-        module, in_tests = read(self.tree[path]), path.startswith("tests/")
+        module = read(self.tree[path])
         own = set[str]().union(*(found for origin, found in given.items() if origin == path or module.starred))
         away: defaultdict[str, list[str]] = defaultdict(list)
         for origin, names in given.items():
@@ -840,9 +971,12 @@ class Names:
 
         own.update(*(found.binds for found in module.statements if found.imports and uses(found)))
         statements = [found for found in module.statements if uses(found)]
-        functions = {name for name, found in module.functions.items() if uses(found, name)}
+        self.used(path, statements, {name for name, found in module.functions.items() if uses(found, name)})
+
+    def used(self, path: str, statements: list[Statement], functions: set[str]) -> None:
+        """Note the functions of a file that use a followed name, and follow what its statements bind."""
         self.units.update(f"{path}::{name}" for name in functions)
-        if in_tests:
+        if path.startswith("tests/"):
             self.follow(path, {name.split(".")[0] for name in functions}.union(*(found.binds for found in statements)))
             if statements or functions:
                 self.tests.add(path)
@@ -854,10 +988,59 @@ class Names:
     def change(self, path: str, old: str | None, new: str | None) -> None:
         for statement in changed_statements(old, new):
             self.touch(path, statement)
-        bodies = dep_manifest.changed_units(old, new) if old is not None else set[str]()
+        listed = changed_methods(old, new)
+        for name, methods in listed.items():
+            if methods and self.shared(path, name, methods):
+                self.follow(path, {name})
+            else:
+                self.methods |= methods
+        bodies = dep_manifest.changed_units(old, new) - listed.keys() if old is not None else set[str]()
         self.follow(path, {unit.split(".")[0] for unit in bodies if f"{path}::{unit}" in self.loading})
 
+    def shared(self, path: str, name: str, methods: set[str]) -> bool:
+        """Whether a class stands beside another base that can hold one of its methods too."""
+        beside = [bases for bases in self.derived if name in bases]
+        elsewhere = any(self.defined[method] - {path} for method in methods)
+        return any(elsewhere or any(base not in self.defined for base in bases) for bases in beside)
+
+    def reached(self, methods: set[str]) -> None:
+        """Follow the code that names one of the methods, puts its name together or walks the members of an object."""
+        named = set[str]().union(*(self.named[method] for method in methods))
+        for path, text in self.tree.items():
+            if path not in named and not WALKS.search(text) and not BUILT.search(text):
+                continue
+            module = read(text)
+            statements = [
+                found for found in module.statements if self.tells(module, DEFINED.sub("", found.text), methods)
+            ]
+            functions = {
+                name
+                for name, found in module.functions.items()
+                if any(self.tells(module, part, methods) for part in found.texts)
+            }
+            self.used(path, statements, functions)
+
+    @staticmethod
+    def tells(module: Module, text: str, methods: set[str]) -> bool:
+        """Whether a text can tell that a class has one of the methods. A walk of what the file imports from outside
+        the tree tells nothing."""
+        if not methods.isdisjoint(WORD.findall(text)):
+            return True
+        for walk in WALKS.finditer(text):
+            held = module.imported.get(walk[1] or walk[2] or "") or TREES[0]
+            if held.startswith(".") or held.split(".")[0] in TREES:
+                return True
+        if not BUILT.search(text):
+            return False
+        try:
+            parts = _put_together(text)
+        except SyntaxError:
+            return True
+        return any(part in method for part in parts for method in methods)
+
     def spread(self) -> None:
+        if self.methods:
+            self.reached(self.methods)
         while self.pending and TOP not in self.tests:
             pending, self.pending = self.pending, defaultdict(set)
             wanted: defaultdict[str, dict[str, set[str]]] = defaultdict(dict)

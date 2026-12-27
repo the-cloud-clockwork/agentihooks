@@ -64,6 +64,12 @@ def holds_lab(held: dict[str, Any], head: str | None, now_ms: int) -> bool:
     return on.get("kind") == "lab" and on.get("target", "").endswith(f"/grades/{head}") and held["until"] > now_ms
 
 
+def holds_own_checks(held: dict[str, Any], now_ms: int) -> bool:
+    """Whether a live wait on checks was set by the agent, not by the swarm from an earlier push."""
+    on = held.get("on") or {}
+    return on.get("kind") == "checks" and held["reason"] != REASON and held["until"] > now_ms
+
+
 def read(redis: Any, slug: str, agent: str) -> dict[str, Any] | None:
     raw = redis.hgetall(Progress(redis, slug).key(agent))
     return raw if raw.get("pushed_at") else None
@@ -160,7 +166,8 @@ def enforce_pass(
 ) -> list[str]:
     """Declare each pushing agent's wait on its open pull request, else on the lab grade of its pushed head. A draft
     whose head and result its agent was already woken for gets none, once a fresh read ``SETTLE_MS`` after the push
-    shows the same; until then, and when that read has no answer or a newer push came, the push stays marked."""
+    shows the same; until then, and when that read has no answer or a newer push came, the push stays marked. A live
+    checks wait the agent set itself stays and ends only with its own link."""
     lab = grade or (lambda head: lab_grade(store.config(slug).lab_url, head))
     actions: list[str] = []
     for agent in store.agents(slug):
@@ -170,6 +177,9 @@ def enforce_pass(
                 continue
             held = idle.wait(store.redis, slug, agent.name) or {}
             if holds_lab(held, pushed.get("pushed_head"), now_ms):
+                continue
+            if holds_own_checks(held, now_ms):
+                clear(store.redis, slug, agent.name)
                 continue
             lookup = either(forge, lab, pushed.get("pushed_head") or "")
             url = pull_of(store.redis, slug, agent.name, pushed, reads.rows[agent.task], now_ms, lookup)

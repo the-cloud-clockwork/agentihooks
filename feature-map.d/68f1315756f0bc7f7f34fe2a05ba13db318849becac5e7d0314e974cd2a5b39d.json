@@ -2,13 +2,20 @@
   "id": "stand-in-status-mail",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-status-mail",
-  "behaviour": "The progress email command answers only the master pair that acts as front door: the acting seat of the stand in record and its slave, which are master@ and slave@ while no record is open. To any other swarm agent, one without a seat included, due says no and lock and renew say refused, so a sender that lost the duties during its work does not send. Its lock keeps its 15 minutes, and a mail that left as the duties moved is still recorded, so the mail still goes out once. A session outside a swarm is answered as before. The live check of the shared record also passes in the session of a swarm agent.",
-  "seam": "agentihooks progress-email due|lock|renew|sent <repo> with a record opened by scripts.swarm_v2.stand_in, and the fresh session check progress-email-shared-record",
+  "behaviour": "The progress email command answers only the master pair that acts as front door: the acting seat of the stand in record and its slave, which are master@ and slave@ while no record is open. To any other swarm agent, one without a seat included, due says no and lock and renew say refused, so a sender that lost the duties during its work does not send. Its lock keeps its 15 minutes, and a mail that left as the duties moved is still recorded, so the mail still goes out once. A session outside a swarm is answered as before. The live check of the shared record also passes in the session of a swarm agent. A fresh session check, progress-email-acting-pair, plays one stand in over a store in memory and sends no email.",
+  "seam": "agentihooks progress-email due|lock|renew|sent <repo> with a record opened by scripts.swarm_v2.stand_in, and the fresh session checks progress-email-acting-pair and progress-email-shared-record",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.progress_email_pair"
+  ],
   "tests": [
     "tests/swarm/test_progress_email.py::test_only_the_acting_pair_is_told_to_send",
     "tests/swarm/test_progress_email.py::test_a_session_outside_a_swarm_is_answered_while_another_master_acts",
     "tests/swarm/test_progress_email.py::test_a_sender_that_lost_the_duties_during_its_work_does_not_send_and_the_mail_goes_out_once",
     "tests/swarm/test_progress_email.py::test_a_mail_that_left_as_the_duties_moved_is_recorded_and_not_sent_again",
-    "tests/swarm/test_progress_email_store_check.py::test_the_check_passes_in_the_session_of_a_swarm_agent"
+    "tests/swarm/test_progress_email_store_check.py::test_the_check_passes_in_the_session_of_a_swarm_agent",
+    "tests/swarm/test_progress_email_pair_check.py::test_the_check_is_registered_and_passes",
+    "tests/swarm/test_progress_email_pair_check.py::test_the_check_fails_once_the_rule_is_gone_or_reads_the_wrong_pair"
   ]
 }

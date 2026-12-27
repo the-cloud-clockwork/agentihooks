@@ -113,7 +113,11 @@ def folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 @pytest.fixture(scope="module")
 def ports(folder: Path) -> Iterator[Callable[[str], int]]:
-    """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away."""
+    """The port of a shared server whose installed brain connector has its proxy on, off, or on a brain that is away.
+
+    The client part of anyio is loaded here, as pytest writes its compiled copy, which no installer of a test may."""
+    import anyio._backends._asyncio  # noqa: F401
+
     _write(folder / "package" / "fake_brain.py", CONNECTOR)
     info = folder / "package" / "fake_brain-1.0.dist-info"
     _write(info / "METADATA", "Metadata-Version: 2.1\nName: fake-brain\nVersion: 1.0\n")

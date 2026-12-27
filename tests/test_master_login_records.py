@@ -8,6 +8,7 @@ from scripts import claude_login, master_logins, openbao_kv, openbao_step
 from scripts import master_claude_login as login
 from scripts.routing import reservation
 from scripts.routing.settings import FileSettings
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 GRANT = {"refreshToken": "slot two", "expiresAt": 7}
 TWO = {"emailAddress": "two@example.com"}

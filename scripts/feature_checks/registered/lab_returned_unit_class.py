@@ -1,0 +1,3 @@
+from scripts.feature_checks import lab_returned_class
+
+check = lab_returned_class.in_the_class_that_needs_it

@@ -1502,7 +1502,7 @@
       "id": "lab-lease-class-order",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-static-gates-live-proof",
-      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, pull request, queue, promotion, backfill, and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
+      "behaviour": "CI lab workers lease the most urgent class first, in the order hotfix, queue, promotion, pull request, backfill, with one place in four for pull requests while queue or promotion work waits (lab-lease-dev-first), and first in first out inside a class, except that the queue class units of a merge group head dev already reaches lease after every live group's (lab-lease-live-groups-first) and that in the pull request class a type check and the units of a release gate head go ahead (lab-type-check-leases-ahead): Queue.enqueue stores the class rank of the grade that enqueues and scores the pending entry by it, a job enqueued with no rank sorts after every ranked one, a reaped or retried job keeps its rank, a reaped one going to the front of its class (lab-reaped-unit-leases-next), a more urgent enqueue of a pending job moves it up and leaves a leased one, Scheduler.tick enqueues a grade's units with its tier, and a lease poll reads the pending order one page at a time by score.",
       "seam": "scripts.ci_lab.queue.Queue.enqueue, waiting, reap and retry and scripts.ci_lab.leases.Leases.lease over the store double, and scripts.ci_lab.scheduler.Scheduler.tick admitting grades of two tiers",
       "tests": [
         "tests/ci_lab/test_queue.py::test_a_more_urgent_rank_sorts_ahead_of_work_enqueued_earlier",
@@ -1516,7 +1516,7 @@
         "tests/ci_lab/test_leases.py::test_a_lease_poll_reads_one_page_of_a_long_pending_order",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_no_page_once_its_slots_are_full",
         "tests/ci_lab/test_leases.py::test_a_lease_reads_past_a_page_of_jobs_that_do_not_fit",
-        "tests/ci_lab/test_scheduler.py::test_a_pull_request_grade_admitted_after_a_merge_group_grade_is_leased_first"
+        "tests/ci_lab/test_scheduler.py::test_a_merge_group_grade_is_leased_before_a_pull_request_grade"
       ]
     },
     {
@@ -6539,7 +6539,7 @@
     {
       "id": "swarm-push-wait",
       "origin": "inventory",
-      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again.",
+      "behaviour": "A push by a task agent gets a checked wait on its pull request from the tick, and an agent that never declared a wait is woken on merge. A push of one commit to a lab grade ref with no pull request gets a wait on the lab grade of its head once the swarm's lab holds one, and that agent is woken when the grade closes. A swarm publish through the lab records its accepted head and declares the checked lab wait before grade polling; the outer publish hook preserves the precise record. The tick keeps that active grade wait ahead of checks on an existing pull request until the grade wait ends. A push sets no wait on a draft whose head and check result its agent was already woken for, so an unchanged held draft wakes it once and a wait of its own stays; a new head, another result or a pull request that is no draft wakes again. A live wait on the checks of a link that the agent set itself is never replaced from a push and ends only with that link.",
       "seam": "The pull request wait hook and tick pass",
       "tests": [
         "tests/swarm/test_pr_wait.py::test_the_tick_sets_a_checked_wait_on_the_pushed_task_pull_request",
@@ -6555,6 +6555,11 @@
         "tests/swarm/test_pr_wait.py::test_a_view_older_than_the_push_never_loses_the_wait_on_the_draft",
         "tests/swarm/test_pr_wait.py::test_a_push_the_fresh_read_cannot_judge_stays_for_the_next_pass",
         "tests/swarm/test_pr_wait.py::test_a_push_made_during_the_fresh_read_stays_for_the_next_pass",
+        "tests/swarm/test_pr_wait.py::test_a_wait_on_the_checks_of_a_named_pull_request_ends_only_with_that_one",
+        "tests/swarm/test_pr_wait.py::test_a_push_keeps_the_wait_its_agent_set_on_an_actions_run",
+        "tests/swarm/test_pr_wait.py::test_a_checks_wait_that_lapsed_or_came_from_a_push_follows_the_task",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_registered_check_passes_while_the_named_wait_is_kept",
+        "tests/swarm/test_own_checks_wait_check.py::test_the_check_fails_once_a_push_swaps_the_named_wait",
         "tests/swarm/test_held_draft_wake_check.py::test_the_registered_check_passes_on_the_waits_pass_as_it_is",
         "tests/swarm/test_held_draft_wake_check.py::test_the_check_fails_once_every_push_wakes_or_none_does"
       ]
@@ -14388,7 +14393,7 @@
       "id": "lab-scheduler-metrics",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2642",
-      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past their estimate from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
+      "behaviour": "After a scheduler pass the lab scheduler's GET /metrics on 9108 sets every contract metric queue, lease and worker state answers: slots wanted from the running and waiting slots per class, workers whose lease poll is inside the ready window, leased units past the limit of their kind from the lease start the claim stores, core seconds of each finished attempt counted once in the most urgent class of the live grades holding it, the last unit duration per kind, verdict store hits and misses per placed unit, git and uv cache hits and misses from the caches a worker writes into each unit report, grades closed by class and conclusion, and expired leases requeued or lost. The metrics route observes the load and returns every contract family as valid typed Prometheus samples with escaped labels and signed infinite values.",
       "seam": "scripts.ci_lab.scheduler.Scheduler.tick and listen read through GET /metrics over the store double and the local object store, scripts.ci_lab.metrics.observe_load and observe_unit, scripts.ci_lab.queue.Queue.claim and tally, scripts.ci_lab.leases.Leases.lease, scripts.ci_lab.worktrees.Worktrees.lease and own, scripts.ci_lab.caches.report and read, scripts.ci_lab.metrics.respond and Registry.render",
       "tests": [
         "tests/ci_lab/test_scheduler.py::test_the_exposition_asks_for_the_running_and_waiting_slots_after_a_pass",

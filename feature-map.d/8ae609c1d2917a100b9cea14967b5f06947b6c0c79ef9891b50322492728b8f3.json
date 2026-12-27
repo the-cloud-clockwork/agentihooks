@@ -22,6 +22,7 @@
     "tests/test_reinstall_snapshot_fixes.py::test_a_stopped_daemon_is_not_recorded",
     "tests/test_reinstall_snapshot_fixes.py::test_a_failure_after_the_cleaning_target_installed_keeps_the_new_install",
     "tests/test_reinstall_snapshot_fixes.py::test_a_file_that_vanishes_before_its_copy_is_skipped",
+    "tests/test_reinstall_snapshot_fixes.py::test_a_reinstall_that_fails_after_its_snapshot_vanished_keeps_its_own_error",
     "tests/test_reinstall_snapshot_fixes.py::test_a_restore_that_fails_is_set_aside_and_not_retried"
   ]
 }

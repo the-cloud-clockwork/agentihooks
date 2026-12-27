@@ -14,7 +14,7 @@ from scripts.gates import log
 from scripts.gates.base import LedgerGate, Who
 from scripts.inbox.seats import SeatRegistry, seat_address
 from scripts.swarm.store import MASTER, AgentRecord
-from scripts.swarm_v2 import masters
+from scripts.swarm_v2 import masters, stand_in
 
 NAME = "front-door"
 CHAT = "chat"
@@ -111,12 +111,14 @@ def asks_operator(op: dict) -> bool:
     return kind == "set" and op.get("value") is True and bool(NEEDS_OPERATOR.match(str(op.get("path"))))
 
 
-def route(slug: str) -> str:
-    return f'send it to the front door master by inbox with agentihooks msg send {seat(slug)} "<text>"'
+def route(slug: str, acting: str = "") -> str:
+    return f'send it to the front door master by inbox with agentihooks msg send {acting or seat(slug)} "<text>"'
 
 
-def refusal(slug: str, held: str) -> str:
-    return f"page chat belongs to the front door master {seat(slug)}, so {held} cannot write it; {route(slug)}"
+def refusal(slug: str, held: str, acting: str = "") -> str:
+    """Why held may not write page chat; acting is the seat a stand in record names as front door."""
+    door = acting or seat(slug)
+    return f"page chat belongs to the front door master {door}, so {held} cannot write it; {route(slug, door)}"
 
 
 def say_refusal(slug: str, by: str) -> str:
@@ -150,7 +152,7 @@ class Door:
         self.slug, self.inner, self.connect, self.home = slug, inner, connect or _connect, home
         self._redis = None
 
-    def apply(self, doc: dict, op: dict, ctx, apply) -> bool:
+    def apply(self, doc: dict[str, Any], op: dict[str, Any], ctx: Any, apply: Callable[..., Any]) -> bool:
         from scripts.swarm.naming import lane_of
 
         if "by" not in op:
@@ -169,13 +171,14 @@ class Door:
             if self._redis is None:
                 self._redis = self.connect()
             held = SeatRegistry(self._redis).known_seat(by)
+            acting = stand_in.acting_seat(self._redis, self.slug)
         except Exception as exc:  # a crashed door lets the write through, counted in the gate log
             reason = f"{type(exc).__name__}: {exc}"
             log.append(self.slug, log.Row.of(NAME, "fail-open", Who(name=by), "ledger", reason), self.home)
             return self._inner(doc, op, ctx, apply)
-        if holds(self.slug, held):
+        if (held or seat(self.slug)) == acting:
             return self._inner(doc, op, ctx, apply)
-        return self._deny(by, refusal(self.slug, held), ctx)
+        return self._deny(by, refusal(self.slug, held or by, acting), ctx)
 
     def _deny(self, by, reason, ctx):
         log.append(self.slug, log.Row.of(NAME, "deny", Who(name=by), "ledger", reason), self.home)

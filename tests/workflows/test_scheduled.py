@@ -200,7 +200,7 @@ class Inbox:
             raise DuplicateItem("message was already sent")
         return "item"
 
-    def get(self, item_id: str) -> str:
+    def locate_anywhere(self, item_id: str) -> str:
         return f"existing {item_id}"
 
 

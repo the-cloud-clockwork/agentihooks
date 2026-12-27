@@ -14,7 +14,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import affinity, master_start, operator_grace, seat_fence
 from scripts.swarm.operator_grace import HANDED_OFF
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, SwarmError
-from scripts.swarm_v2 import masters
+from scripts.swarm_v2 import masters, stand_in
 
 LOST = "hive-lost"
 SUPERSEDED = seat_fence.KEY
@@ -82,7 +82,8 @@ def target(
     from scripts.hive.launch import _by_origin, loaded_hives
 
     known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    home = stand_in.front_home(store.redis, config.slug) if front else None
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front, home)
     if isinstance(hives, placement.Wait):
         return hives
     hives = _by_origin([hive for hive in hives if to in ("", hive["id"])], config.repo)
@@ -253,7 +254,8 @@ def refuge(store: RedisStore, config: SwarmConfig, master: AgentRecord, now_ms: 
     from scripts.hive.launch import _by_origin, loaded_hives
 
     known, front = placement.for_swarm(loaded_hives(store), config.slug), masters.is_lead(config.slug, master)
-    hives = placement.master_hosts(known, config.master_hives, now_ms, front)
+    home = stand_in.front_home(store.redis, config.slug) if front else None
+    hives = placement.master_hosts(known, config.master_hives, now_ms, front, home)
     if isinstance(hives, placement.Wait):
         return ""
     others = _by_origin([hive for hive in hives if hive["id"] != master.hive], config.repo)

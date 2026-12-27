@@ -69,6 +69,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/documentation.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_evidence.py` | Support of `documentation_session` | Takes the mark of `documentation_session` | works |
 | `hooks/context/documentation_session.py` | Files documentation work at session end | Its state folder was written on 24 December | works |
+| `hooks/context/drain_order.py` | Gives a worker on a stopping hive its open order to hand off as the text of its own session, once for each order | Not seen live: it landed on 27 December. Proof: a hive update whose stopping pod already runs it, where the session of a worker shows `HANDOFF PREPARATION` naming that hive at its next tool call | unknown |
 | `hooks/context/enforcement.py` | Injects only: the operator's enforcements, once at start and after each compaction | Seen in 1338 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: the text it adds is the operator's own orders | works |
 | `hooks/context/file_read_cache.py` | Refuses a second read of lines the session already holds | 1 live refusal, last on 3 December | works |
 | `hooks/context/fresh_receipt.py` | Writes the fresh session receipt of a fix at session start, or in up to three later tries of the same session when the store did not answer | Seen on 26 December: the swarm record held 331 receipts with their session ids, 327 of them passed, the newest from a session started at 03:38 UTC | works |
@@ -111,7 +112,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/read_only_shell.py` | Support of `no_shell_writes` | Takes the mark of `no_shell_writes` | works |
 | `hooks/context/refusal_trace.py` | Records each refusal a guard makes, by guard | Seen on 26 December, 03:29 UTC: `agentihooks trace refusals` listed 19 guards of a swarm hive with their counts and last times | works |
 | `hooks/context/retry_breaker.py` | Refuses the same failing call after its limit | Played on 26 December: refused a command after 10 equal failures, and let it through after 9 | works |
-| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules` | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after each run of the refresh command | works |
+| `hooks/context/rules_refresh.py` | Injects only: the changed profile, once, after `agentihooks refresh-rules`; a session of a rendered home that keeps its doctrine on demand hears nothing when the text is the one it started on | Seen in a running session on 24 December. Kept by the front door master's ruling of 24 December: it speaks once after a run of the refresh command | works |
 | `hooks/context/scheduled_broadcasts.py` | Support of `broadcast` | Takes the mark of `broadcast` | works |
 | `hooks/context/scheduled_prompts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/serena_binding.py` | Support of `serena_edit_guard` | Takes the mark of `serena_edit_guard` | works |

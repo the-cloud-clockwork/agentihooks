@@ -7,12 +7,14 @@ read only trees, such as the grader and base trees, which bubblewrap binds read 
 import contextlib
 import hashlib
 import json
+import resource
 import shutil
 import tempfile
 import threading
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import NamedTuple
 
 from scripts.ci_lab.worktrees import empty
 from scripts.ci_mutation.runner import measure_process
@@ -62,18 +64,30 @@ def _sizes(table: Path) -> dict[str, int]:
     return {}
 
 
-def _held(process: Path) -> int:
+class _Memory(NamedTuple):
+    """The resident, high water and private bytes of a process: equal in a child that still borrows the memory of its
+    parent before its exec, while a forked copy shares its pages and so keeps few of them private."""
+
+    resident: int
+    highest: int
+    private: int
+
+
+def _held(process: Path) -> tuple[int, _Memory]:
     """Return the share a live process has of its resident pages plus what it once held above them, its high water mark
-    when the kernel names no share, and 0 for one that ended."""
+    when the kernel names no share, and 0 for one that ended, with the figures that name its memory."""
     status = _sizes(process / "status")
-    highest = status.get("VmHWM", 0)
-    share = _sizes(process / "smaps_rollup").get("Pss")
-    return highest if share is None else share + max(0, highest - status.get("VmRSS", 0))
+    rollup = _sizes(process / "smaps_rollup")
+    resident, highest = status.get("VmRSS", 0), status.get("VmHWM", 0)
+    private = rollup.get("Private_Clean", 0) + rollup.get("Private_Dirty", 0)
+    held = rollup["Pss"] + max(0, highest - resident) if "Pss" in rollup else highest
+    return held, _Memory(resident, highest, private)
 
 
 def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     """Return the bytes held together by the live processes that descend from root or whose session it leads, root
-    included. A page several processes share counts once, and what a process held between two readings still counts."""
+    included. A page several processes share counts once, the memory a child borrows from its parent until its exec
+    included, and what a process held between two readings still counts."""
     rows: dict[int, tuple[int, int]] = {}
     for folder in proc.iterdir():
         if folder.name.isdigit():
@@ -83,7 +97,10 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
     members = {pid for pid, (_, session) in rows.items() if root in (pid, session)}
     while found := {pid for pid, (parent, _) in rows.items() if parent in members} - members:
         members |= found
-    return sum(_held(proc / str(pid)) for pid in members)
+    read = {pid: _held(proc / str(pid)) for pid in members}
+    memory = {pid: named for pid, (_, named) in read.items()}
+    borrowed = {pid for pid in members if memory[pid].private and memory[pid] == memory.get(rows[pid][0])}
+    return sum(held for pid, (held, _) in read.items() if pid not in borrowed)
 
 
 def _watch(root: int) -> None:
@@ -226,6 +243,8 @@ class Sandbox:
                 with contextlib.suppress(OSError):
                     empty(temporary)
                     temporary.rmdir()
+            if _PEAK.tree and peak <= resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024:
+                peak = min(peak, _PEAK.tree)
             _PEAK.bytes = max(_PEAK.bytes, peak)
             return Outcome(code=code, log=log, env=env)
         finally:

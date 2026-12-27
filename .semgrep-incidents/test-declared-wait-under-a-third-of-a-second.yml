@@ -1,0 +1,54 @@
+rules:
+  - id: test-declared-wait-under-a-third-of-a-second
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A test declares a wait that ends in under a third of a second and lets the clock run. The store drops the wait
+      after until minus at milliseconds of real time: on 25 December a slow runner outlived one of 97 ms before the
+      test read it, and 56 files of a release gate got no grade. Hold the clock before the wait with
+      monkeypatch.setattr("time.time", lambda: 100.0). Do not make the wait longer.
+    paths:
+      include:
+        - /tests/
+        - test-declared-wait-under-a-third-of-a-second.py
+    patterns:
+      - pattern-either:
+          - patterns:
+              - pattern-either:
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, ..., at=$AT, ...)
+                  - pattern: $DECLARE(..., until=$UNTIL, ..., at=$AT, ...)
+              - metavariable-comparison:
+                  comparison: $UNTIL - $AT > 0 and $UNTIL - $AT < 334
+          - patterns:
+              - pattern-either:
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, ..., at=$AT, ...)
+                  - pattern: $DECLARE(..., until=$UNTIL, ..., at=$AT, ...)
+              - metavariable-regex:
+                  metavariable: $AT
+                  regex: ^[a-z_]
+              - metavariable-comparison:
+                  comparison: $UNTIL > 0 and $UNTIL < 334
+          - patterns:
+              - pattern-either:
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $AT + $LIFE, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $AT + $LIFE, ..., at=$AT, ...)
+                  - pattern: $DECLARE(..., until=$AT + $LIFE, ..., at=$AT, ...)
+              - metavariable-comparison:
+                  comparison: $LIFE > 0 and $LIFE < 334
+      - metavariable-regex:
+          metavariable: $DECLARE
+          regex: ^(.*\.)?declare_wait$
+      - pattern-not-inside: |
+          $PATCH.setattr("time.time", ...)
+          ...
+      - pattern-not-inside: |
+          $PATCH.setattr(time, "time", ...)
+          ...
+      - pattern-not-inside: |
+          $PATCH.setattr($MODULE.time, "time", ...)
+          ...
+      - pattern-not-inside: |
+          with $PATCH("time.time", ...):
+              ...

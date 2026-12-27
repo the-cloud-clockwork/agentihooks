@@ -84,6 +84,7 @@ from scripts.ci_lab import (
     static_exclusions,
     unbuilt,
     unexpanded,
+    unit_limits,
     unit_reports,
     verdict_bus,
 )
@@ -109,7 +110,7 @@ from scripts.ci_lab.manifests import (
     load,
     parsed,
 )
-from scripts.ci_lab.measured_times import MeasuredTimes
+from scripts.ci_lab.measured_times import CutTimes, MeasuredTimes
 from scripts.ci_lab.merges import no_merges, unasked
 from scripts.ci_lab.objects import Objects, S3Objects, Uploads, flakes_path, manifest_folder, unit_path, upload_path
 from scripts.ci_lab.outcomes import (
@@ -124,6 +125,7 @@ from scripts.ci_lab.outcomes import (
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
+from scripts.ci_lab.queue_steps import place
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
@@ -652,15 +654,30 @@ def job_id(head: str, unit: Unit) -> str:
 
 def _spare(tier: int, kind: str) -> bool:
     """Whether a unit of a grade of the tier takes only capacity no authoritative unit waits for: a mutation unit of a
-    hotfix or pull request grade, which queues after every other unit of those classes and loads as backfill."""
+    hotfix or pull request grade, which queues behind every unit of a merge group or dev push and loads as backfill."""
     return tier < Priority.QUEUE and kind in MUTATION_KINDS
+
+
+def _rank(job: str, tier: int) -> int:
+    """Return the class a grade of the tier queues a job in: backfill for a spare unit, the tier's class otherwise."""
+    return int(Priority.BACKFILL) if _spare(tier, job.split(":")[1]) else tier
+
+
+def _soonest(job: Job, ranks: Mapping[str, set[int]]) -> int:
+    """Return the class a job runs again in: the one that leases first of those needing it, its own keeping its lead,
+    or its own when none does."""
+
+    def leases(rank: int) -> tuple[int, bool]:
+        return place(rank, job.lag if rank == job.rank else 0)
+
+    return min(ranks.get(job.id, ()), key=leases, default=job.rank)
 
 
 def _load_class(job: str, tier: int) -> str:
     """Return the class a queue job loads under, given the most urgent tier of the live grades holding it: backfill
     for a spare unit, so it raises neither the pull request wait nor the slots the worker autoscaler wants, and the
     tier's class otherwise."""
-    return CLASSES[Priority.BACKFILL] if _spare(tier, job.split(":")[1]) else CLASSES[tier]
+    return CLASSES[_rank(job, tier)]
 
 
 def _verdict(slots: Sequence[Slot]) -> str | None:
@@ -868,6 +885,7 @@ class Scheduler:
         self._heads = head_index.HeadIndex(client, LIVE, ORIGINS)
         self.reconciliation = reconciliation.Reconciliation()
         self._reached: set[tuple[str, str]] = set()
+        self._deferred = False
         self.reap_hold = ReapHold()
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
@@ -884,12 +902,12 @@ class Scheduler:
         )
 
     def tick(self, now_ms: int) -> list[str]:
-        """Run one pass: retire the merge group grades whose merge group was ejected, intake, end the pending mutation
-        units of a dev grade a newer push waits behind, and every pending unit once it is old, release quiet lanes, reap
-        expired leases, give a batch of the closed grades without an expiry theirs, refresh the live grade summaries,
-        enqueue the held units the budget admits, then advance every live grade, counting each finished job in the most
-        urgent tier of the live grades holding it, and last look at the next old grades until each was looked at
-        once."""
+        """Run one pass: retire the merge group grades whose merge group was ejected, move the mutation units that waited
+        before dev behind it, in the first pass alone, intake, end the pending mutation units of a dev grade a newer
+        push waits behind, and every pending unit once it is old, release quiet lanes, reap expired leases, give a batch
+        of the closed grades without an expiry theirs, refresh the live grade summaries, enqueue the held units the
+        budget admits, then advance every live grade, counting each finished job in the most urgent tier of the live
+        grades holding it, and last look at the next old grades until each was looked at once."""
         self._old.begin(partial(self.client.smembers, LIVE))
         retirement = merged_retirement.Ports(
             self, self._origins, self._dev_reaches, self._contributions, self._drop, self._forget
@@ -897,6 +915,7 @@ class Scheduler:
         replayed = merged_retirement.replay(retirement)
         actions = [
             *self._retire_groups(),
+            *self._defer(),
             *self._intake(now_ms),
             *merged_retirement.overtake(retirement, now_ms),
             *loads.due(self, now_ms),
@@ -908,13 +927,32 @@ class Scheduler:
         self._survey()
         actions.extend(self._admit(now_ms))
         tiers, _, _ = self._demand()
-        with pass_times.part("order"):
+        with pass_times.part("places"):
             places = self.queue.places()
         with pass_times.part("live"):
             live = sorted(self.client.smembers(LIVE))
         for run in live:
             actions.extend(self._advance(run, tiers, places, now_ms))
         return [*replayed, *actions, *self._old.part()]
+
+    @pass_times.step("defer")
+    def _defer(self) -> list[str]:
+        """Move the waiting mutation units of pull requests behind dev, once in the life of a scheduler. One that a live
+        merge group or dev push grade needs too goes into the class of that grade."""
+        if self._deferred:
+            return []
+        moved = self.queue.defer({job: min(ranks) for job, ranks in self._ranks().items()})
+        self._deferred = True
+        return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
+
+    def _ranks(self) -> dict[str, set[int]]:
+        """Return the classes of the live grades holding each queue job, a mutation unit of a hotfix or pull request
+        grade counting in the backfill class."""
+        ranks: defaultdict[str, set[int]] = defaultdict(set)
+        for grade in self._contributions(sorted(self.client.smembers(LIVE))):
+            for job in grade.jobs:
+                ranks[job].add(_rank(job, grade.tier))
+        return ranks
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -924,9 +962,9 @@ class Scheduler:
     def load(self, now_ms: int) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
-        leased jobs take, the leased jobs whose stored lease start is more than one estimate ago, and the workers that
-        offered free slots on a lease poll within the ready window with those slots; a leased job frees its slots in
-        one estimate."""
+        leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
+        workers that offered free slots on a lease poll within the ready window with those slots; a leased job frees
+        its slots in one estimate."""
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
@@ -937,18 +975,22 @@ class Scheduler:
                 pending_slots[name] += slots
         running: Counter[str] = Counter()
         running_slots: Counter[str] = Counter()
-        busy = overdue = 0
-        since = now_ms - int(UNIT_ESTIMATE_S * 1000)
-        for job, (slots, leased_ms) in self.queue.slots(self.queue.leased()).items():
+        overdue: Counter[str] = Counter()
+        busy = 0
+        with pass_times.part("leased slots"):
+            leased = self.queue.slots(self.queue.leased())
+        for job, (slots, leased_ms) in leased.items():
             busy += slots
-            overdue += bool(leased_ms) and leased_ms < since
+            kind = job.split(":")[1]
+            overdue[kind] += unit_limits.overdue(kind, leased_ms, now_ms)
             if job in classes:
                 name = _load_class(job, classes[job])
                 running[name] += 1
                 running_slots[name] += slots
         ready = now_ms - READY_MS
-        self.queue.prune(ready)
-        offers = self.queue.offers(ready)
+        with pass_times.part("offers"):
+            self.queue.prune(ready)
+            offers = self.queue.offers(ready)
         return Load(
             pending,
             dict(running),
@@ -960,8 +1002,8 @@ class Scheduler:
             running_slots=dict(running_slots),
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
-            overdue=overdue,
-            image=self.image(),
+            overdue=dict(+overdue),
+            image=pass_times.step("own image")(self.image)(),
         )
 
     @pass_times.step("demand")
@@ -1612,6 +1654,8 @@ class Scheduler:
             left_out=list(plan.left_out),
             elsewhere=list(plan.elsewhere),
             ungraded=dict(plan.ungraded),
+            unlisted=plan.unlisted,
+            times=plan.times,
             asked_ms=request.asked_ms,
             started_ms=now_ms,
         )
@@ -1619,6 +1663,7 @@ class Scheduler:
         misses: list[Unit] = []
         for gate, units in plan.gates.items():
             if source is not None and gate in source.gates:
+                state.times = source.times
                 state.gates[gate] = list(source.gates[gate])
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
@@ -1734,16 +1779,17 @@ class Scheduler:
 
     @pass_times.step("reap")
     def _reap(self, now_ms: int) -> list[str]:
-        """Once the hold is over, requeue each expired lease while the lost retries allow, else mark its unit lost,
-        counting either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose
-        last lease it reaped."""
+        """Once the hold is over, requeue each expired lease while the lost retries allow, in the class _soonest names, else mark its unit lost, counting
+        either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose last lease
+        it reaped."""
         actions: list[str] = []
-        if not self.reap_hold.over(now_ms):
+        if not self.reap_hold.over(now_ms) or not (ended := self.queue.expired(now_ms)):
             return actions
-        for expired in self.queue.expired(now_ms):
+        ranks, lost, retention_ms = self._ranks(), self.settings.retries.lost, self.settings.retention_ms
+        for expired in ended:
             job = self.queue.job(expired)
             if job is not None and (
-                state := self.queue.reap(job, now_ms, self.settings.retries.lost, self.settings.retention_ms)
+                state := self.queue.reap(job, now_ms, lost, retention_ms, rank=_soonest(job, ranks))
             ):
                 self.registry.inc(REAPED[state])
                 actions += job.reaped(state)
@@ -1759,7 +1805,7 @@ class Scheduler:
         load = self.load(now_ms)
         room = load.slots_free - sum(load.pending_slots.values())
         admissible = (run for tier, run in held if CLASSES[tier] != "backfill" or room >= DEFAULT.slots)
-        for state in filter(None, map(self.grade, admissible)):
+        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
                 if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
@@ -1772,16 +1818,16 @@ class Scheduler:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
                 prompt = [unit for unit in admitted if not _spare(state.tier, unit.kind)]
+                enqueue = pass_times.step("enqueue")(self.queue.enqueue)
                 if prompt:
                     needs = charged(prompt, gate=state.ref == DEV_REF or bool(state.promotion))
-                    self.queue.enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
+                    enqueue(prompt, state.head, needs, base, state.grader, state.tier, state.graded_commit)
                 if spare:
-                    priority = int(Priority.PULL_REQUEST)
-                    self.queue.enqueue(
-                        spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit
-                    )
+                    priority = int(Priority.BACKFILL)
+                    enqueue(spare, state.head, charged(spare), base, state.grader, priority, state.graded_commit)
                 if (state.repo, state.head) in self._reached:
-                    self.queue.demote(state.head)
+                    with pass_times.part("demote"):
+                        self.queue.demote(state.head)
                 self._keep(state)
                 actions.append(f"enqueued {len(admitted)} units of {state.run}")
         return actions
@@ -1864,10 +1910,12 @@ class Scheduler:
     def _rerun(self, job: Job) -> bool:
         """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
         first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
-        are stored; return whether it moved, a refused move keeping no rows."""
+        are stored; return whether it moved, a refused move keeping no rows. It runs again in the class
+        _soonest names."""
         if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
             return False
-        return rerun_rows.rerun(self.objects, job, self.queue.retry)
+        rank = _soonest(job, self._ranks())
+        return rerun_rows.rerun(self.objects, job, partial(self.queue.retry, rank=rank))
 
     @pass_times.step("remember")
     def _remember(self, job: Job, uploaded: tuple[dict[str, Any], bytes] | None, state: State) -> bool:
@@ -1972,6 +2020,8 @@ class Scheduler:
         summary += removed_steps.line(state.left_out, "" if check == REQUIRED else check)
         summary += head_steps.line(name for unit in units if unit.kind == STATIC for name in unit.members)
         summary += release_gate.line(state.elsewhere, "" if check == REQUIRED else check) + named
+        if check in (REQUIRED, UNIT_JOBS[0]):
+            summary += expand_tests.unlisted_line(state.unlisted, state.manifest)
         if check == REQUIRED and state.merge_fallback:
             summary += unmerged(state.head, UNMERGED_TRIES)
         logs, unread = ((), "") if check == REQUIRED else failure_logs.read(self.objects, state.run, slots)
@@ -2127,7 +2177,7 @@ class MirrorExpander:
         self.lab = lab
         self.served: tuple[str, ...] = ()
         self.builds = mutation_build.Builds()
-        self.measured: Callable[[str], Mapping[str, float]] = lambda slug: {}
+        self.measured: Callable[[str], CutTimes] = lambda slug: CutTimes("", {})
         self._fetching = Lock()
 
     def _environment(self, repo: str) -> dict[str, str] | None:
@@ -2374,12 +2424,13 @@ class MirrorExpander:
                 gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
             )
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
-        commit = ""
+        commit, times, unlisted = "", "", 0
         if has_tests:
             manifest, contents = self._manifest(mirror, request), self._contents(mirror, head)
             commit = manifest["commit"]
             listed_times: dict[str, float] = json.loads(contents.get(DURATIONS, b"{}"))
-            durations = {**listed_times, **self.measured(_slug(request.repo))}
+            times, measured = self.measured(_slug(request.repo))
+            durations = {**listed_times, **measured}
             former = self._files(mirror, commit)
             joins = request.tier >= Priority.PROMOTION
             with kept_in(self.builds.walks):
@@ -2388,6 +2439,7 @@ class MirrorExpander:
             tests = self._tests(mirror, request, grader, listing, suite, contents, toolchain)
             gates.setdefault(UNIT_JOBS[0], []).extend(tests)
             if request.tier >= Priority.PROMOTION:
+                unlisted = len(tests) - len(suite)
                 gates.update(self._mutation(mirror, request, manifest, contents, request.base))
             elif request.plant:
                 gates.update(self._plant_mutation(mirror, request, manifest, contents, since))
@@ -2412,7 +2464,8 @@ class MirrorExpander:
         )
         ungraded = release_gate.ungraded(workflows, plan.gates)
         plan = replace(plan, left_out=left_out, elsewhere=elsewhere, posts_gate=posts, ungraded=ungraded)
-        return replace(plan, manifest=commit, merge_base=merge_base, graded_commit=request.graded_commit)
+        plan = replace(plan, manifest=commit, unlisted=unlisted, times=times)
+        return replace(plan, merge_base=merge_base, graded_commit=request.graded_commit)
 
     def _graded_base(self, mirror: Mirror, graded_commit: str) -> tuple[str, dict[str, str]]:
         """Return the first parent of a resolved test merge, already fetched into the mirror, and its files, which
@@ -2485,13 +2538,14 @@ class MirrorExpander:
         contents: Mapping[str, bytes],
         toolchain: Toolchain,
     ) -> tuple[Unit, ...]:
-        """Return every test batch of the head, or for a merge group head the batches that hold a test its entries
-        invalidate, unless the interaction rule sends the group to the whole suite, and one unit per test module its
-        entries change that the manifest lists no test of."""
+        """Return every test batch of the head and one unit per test module of its tree that the manifest lists no test
+        of, or for a merge group head the batches that hold a test its entries invalidate, unless the interaction rule
+        sends the group to the whole suite, and one unit per such module its entries change."""
         if request.tier == Priority.PULL_REQUEST:
             return self._plant_tests(mirror, request, manifest, suite, contents, toolchain)
         if request.tier != Priority.QUEUE:
-            return suite
+            with kept_in(self.builds.walks):
+                return suite + expand_tests.missing_units(manifest, contents, suite, toolchain)
         group = self._group(mirror, request)
         verdicts = self.verdicts if self.reader is None else self.reader(suite)
         cached = {test for unit in suite if verdicts(unit.kind, unit.key) is not None for test in unit.members}
@@ -2731,7 +2785,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     settings = Settings(answered(expander.trusted, repository), retries=retries, served=listed, reports=reports)
     scheduler = Scheduler(client, objects, ports, settings)
     scheduler.store = store
-    expander.measured = scheduler.times.of
+    expander.measured = scheduler.times.cut
     scheduler.reap_hold = ReapHold(LEASE_TTL_MS)
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")

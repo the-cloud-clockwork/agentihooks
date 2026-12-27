@@ -26,7 +26,7 @@ from scripts.swarm import (
 from scripts.swarm.execution import relaunched_at
 from scripts.swarm.ledger_client import LedgerOffline
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
-from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm
+from scripts.swarm_v2 import finished_seats, master_scale, master_seat_alarm, stand_in
 from scripts.tick import engine, registry, steps
 from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW
@@ -52,6 +52,7 @@ WATCH = "master watch"
 RAISED = "raised"
 BOX = "box"
 STARTER = "tick master"
+STAND_IN_ACTS = "{seat} acts as front door, so no line that waits at the front door seat is told as master down"
 QUIET_STATES = frozenset({"stopped", "stopping"})
 SEAT: Any = SimpleNamespace(
     dispatch_seat=dispatch_seat,
@@ -220,6 +221,8 @@ def _master_down(slug: Any, config: Any, store: Any, ledger: Any, runtime: Any, 
         return []
     if operator_grace.seats(store, slug, live, now_ms):
         return []
+    if (record := stand_in.current(store.redis, slug)).state:
+        return [STAND_IN_ACTS.format(seat=record.seat)]
     inbox, seat = tick.InboxStore(store.redis), tick.seat_address(slug, tick.MASTER)
     waiting = [item for item in inbox.inbox(seat) if item.state not in tick.CLOSED and tick._operator_line(item)]
     for item in waiting:
@@ -480,7 +483,8 @@ def _launch_master(slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any
         return []
     if finished_seats.end(store, slug, runtime, masters, now_ms):
         return ["the old master is still running, waiting for it to end before starting the next"]
-    if refused := tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
+    held = stand_in.refusal(store, slug, now_ms)
+    if refused := held or tick.seat_spawn.placed_elsewhere(runtime, tick.MASTER, {"forced": True} if forced else {}):
         return master_refusals.record(store, slug, tick.MASTER, refused, now_ms)
     if not forced and (refused := tick.seat_spawn.no_slot(config, runtime, tick.MASTER)):
         store.redis.hset(tick.MASTER_WAITING, slug, now_ms)
@@ -596,8 +600,12 @@ def _coordinated_drop(slug: str, tools: Any) -> Callable[[str], Any]:
 def _respawn_front(
     slug: Any, config: Any, store: Any, runtime: Any, now_ms: Any, drop: Callable[[str], Any], forced: bool = False
 ) -> Any:
-    """Drop the front door's gone lead masters, then adopt a live one or launch the next."""
+    """Drop the front door's gone lead masters, then adopt a live one or launch the next. While a stand in holds the
+    seat the gone record stays, because its session may still run on the silent home hive."""
     from scripts.swarm import master_tick_launch
+
+    if refused := stand_in.refusal(store, slug, now_ms):
+        return [refused]
 
     live, actions = runtime.live_names(), []
     for agent in store.agents(slug):
@@ -767,5 +775,26 @@ registry.register(
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox"}),
         feature="master-drain-order",
+    )
+)
+
+
+def _stand_in_mail(tick: Any, get: Get) -> list[str]:
+    """Move what was stored at the front door seats since the last pass to the pair that stands in for them."""
+    moved = stand_in.take_mail(get("store"), get("slug"))
+    return [f"items moved to the pair that stands in for the front door: {len(moved)}"] if moved else []
+
+
+registry.register(
+    CallStep(
+        "stand in mail",
+        MASTERS,
+        _held(_stand_in_mail),
+        needs=RESUMED,
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("tick"),
+        effects=frozenset({"coordination", "inbox"}),
+        feature="stand-in-seat-mail",
     )
 )

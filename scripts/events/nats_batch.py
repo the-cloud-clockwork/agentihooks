@@ -363,15 +363,18 @@ def may_stream(js: JetStreamContext, stream: str) -> bool:
 async def messages_from(js: JetStreamContext, stream: str, begin: int) -> AsyncGenerator[Msg]:
     """Every message of stream from the sequence begin on, 1 or more, in the order they were stored and up to what the
     server that sends them holds. That server may be behind the leader, so the caller asks the leader for the end. It
-    raises BusTimeout when a message went lost or none came in time; what came before is whole."""
+    raises BusTimeout when a message went lost or none came in time; what came before is whole.
+
+    One that goes before it is sent leaves the count too high. A heartbeat then ends the read, and only once it is past
+    all the leader held when the read began: one that comes before the first message may name a place past begin."""
     async with room(js._nc, "paced", 1):  # pyright: ignore[reportPrivateUsage]
+        held, _ = await newest(js, stream)
         sub, info = await _consumer(js, stream, [], False, True, begin)
-        total, after = info["num_pending"] + info["delivered"]["consumer_seq"], begin - 1
+        total = info["num_pending"] + info["delivered"]["consumer_seq"]
         try:
             for number in range(1, total + 1):
-                if (msg := await _numbered(js, sub, number, after)) is None:
+                if (msg := await _numbered(js, sub, number, held - 1)) is None:
                     return
-                after = msg.metadata.sequence.stream
                 yield msg
         finally:
             await _end(js, stream, sub, info)

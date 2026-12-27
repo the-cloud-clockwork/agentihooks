@@ -2,12 +2,14 @@
 queue again or trusts a lost connection."""
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
 
 from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler
 from scripts.feature_checks import (
+    lab_enqueue_reads,
     lab_newer_push,
     lab_old_grades,
     lab_quiet_grades,
@@ -144,4 +146,18 @@ def test_the_quiet_grade_check_fails_once_each_unit_s_record_is_read_or_a_finish
     with patch.object(queue.Queue, "stand", _every_state):
         assert not check()
     with patch.object(queue.Queue, "stand", return_value=True):
+        assert not check()
+
+
+@pytest.mark.feature("lab-enqueue-reads-parts-together-check")
+def test_the_enqueue_check_fails_once_each_part_of_the_waiting_order_is_read_by_itself() -> None:
+    check = lab_enqueue_reads.together
+    assert fresh_proof.CHECKS["lab-enqueue-reads-parts-together"] is check
+    assert check()
+    in_steps = cast(Any, queue.Queue)._in_steps
+
+    def alone(jobs: queue.Queue, *given: Any, ahead: object = (), **options: Any) -> list[str]:
+        return in_steps(jobs, *given, **options)
+
+    with patch.object(queue.Queue, "_in_steps", alone):
         assert not check()

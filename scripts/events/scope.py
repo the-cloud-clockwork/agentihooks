@@ -1,12 +1,16 @@
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from time import monotonic
 
-from .bus import Consumer, Delivery, EventLog, WorkQueue
+from .bus import Consumer, Delivery, EventLog, WorkQueue, calls_within
 from .config import QueuePolicy
 from .envelope import Envelope
 from .subjects import PREFIX, subject
 
 LANES = ("eng", "ci", "review", "plan")
+BIND_WORKERS = 8
+BIND_S = 10.0
 
 
 def require_owner(swarm: str, event: Envelope) -> None:
@@ -74,9 +78,12 @@ class ScopedQueue:
 
 
 class MergedConsumer:
-    def __init__(self, logs: Callable[[], list[EventLog]], durable: str, logical: str, policy: QueuePolicy | None):
+    def __init__(
+        self, logs: Callable[[], list[EventLog]], durable: str, logical: str, policy: QueuePolicy | None
+    ) -> None:
         self._logs, self._durable, self._logical, self._policy = logs, durable, logical, policy
         self._consumers: dict[int, Consumer] = {}
+        self._tried: set[int] = set()
         self._cursor = 0
 
     @property
@@ -85,8 +92,26 @@ class MergedConsumer:
         newly created child replay history older than the window."""
         return None
 
+    def _bind(self, log: EventLog) -> Consumer:
+        consumer = self._consumers.get(id(log))
+        if consumer is None:
+            consumer = self._consumers[id(log)] = log.consumer(self._durable, self._logical, self._policy)
+        return consumer
+
+    def _bind_new(self, logs: list[EventLog]) -> None:
+        """Bind every log not tried before side by side, all within BIND_S, so a new reader reads every swarm in its
+        first rounds. One that fails is bound again at its turn, which raises why."""
+        new = [log for log in logs if id(log) not in self._tried]
+        if not new:
+            return
+        self._tried.update(map(id, new))
+        with calls_within(BIND_S), ThreadPoolExecutor(BIND_WORKERS) as pool:
+            for log in new:
+                pool.submit(copy_context().run, self._bind, log)
+
     def fetch(self, batch: int, timeout_ms: int) -> list[Delivery]:
         logs = self._logs()
+        self._bind_new(logs)
         deliveries = []
         deadline = monotonic() + timeout_ms / 1000
         for _ in logs:
@@ -94,10 +119,10 @@ class MergedConsumer:
             if remaining <= 0 or len(deliveries) >= batch:
                 break
             log = logs[self._cursor % len(logs)]
+            if deliveries and id(log) not in self._consumers:
+                break
             self._cursor = (self._cursor + 1) % len(logs)
-            consumer = self._consumers.get(id(log))
-            if consumer is None:
-                consumer = self._consumers[id(log)] = log.consumer(self._durable, self._logical, self._policy)
+            consumer = self._bind(log)
             deliveries.extend(consumer.fetch(batch - len(deliveries), max(1, int(remaining * 1000 / len(logs)))))
         return deliveries
 

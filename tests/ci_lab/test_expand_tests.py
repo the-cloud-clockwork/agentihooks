@@ -314,6 +314,80 @@ def test_fingerprints_hashes_a_shared_opened_file_the_same_number_of_times_for_f
     assert few.reads["data/shared.json"] == many.reads["data/shared.json"]
 
 
+def _keyed_manifest(count: int) -> dict[str, Any]:
+    units = ["scripts/alpha.py::second", "scripts/gone.py::lost", "scripts/alpha.py::first", "scripts/alpha.py::first"]
+    record = {"units": [3, 0, 1, 2, 0], "files": ["scripts/é.json", "data/none.txt"], "escapes": False}
+    listed = {f"tests/test_alpha.py::test_é[{index}]": record for index in range(count)}
+    return {"units": units, "loading": ["scripts/alpha.py::first"], "tests": listed}
+
+
+KEYED_TREE = {
+    "scripts/alpha.py": ALPHA.encode(),
+    "scripts/é.json": b"{}\n",
+    "tests/test_alpha.py": FILES["tests/test_alpha.py"].encode(),
+}
+
+
+@pytest.mark.feature("lab-fingerprints-hash-once-per-call")
+def test_fingerprints_writes_the_text_of_a_unit_and_a_file_once_for_few_or_many_tests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    written: list[str] = []
+    dumps = json.dumps
+
+    def counting(*args: Any, **options: Any) -> str:
+        written.append(dumps(*args, **options))
+        return written[-1]
+
+    monkeypatch.setattr(json, "dumps", counting)
+    found: list[tuple[int, int]] = []
+    for count in (2, 30):
+        written.clear()
+        expand_tests.fingerprints(_keyed_manifest(count), KEYED_TREE)
+        found.append((sum("alpha.py::second" in text for text in written), sum("none.txt" in text for text in written)))
+    assert found[0] == found[1]
+
+
+@pytest.mark.feature("lab-fingerprints-hash-once-per-call")
+@pytest.mark.parametrize("escapes", [False, True])
+def test_a_fingerprint_is_the_sha256_of_the_canonical_json_of_its_record(
+    monkeypatch: pytest.MonkeyPatch, escapes: bool
+) -> None:
+    manifest = _keyed_manifest(1)
+    ((test, record),) = manifest["tests"].items()
+    record["escapes"] = escapes
+    record["files"] = [*record["files"], "./", "scripts/", "gone/"]
+    monkeypatch.setattr(expand_tests, "_unit_keys", lambda *_: ["b" * 64, None, "a" * 64, "a" * 64])
+    monkeypatch.setattr(expand_tests, "_loaded_key", lambda *_: "c" * 64)
+    outer = {
+        "invocation": list(expand_tests.PYTEST_INVOCATION),
+        "files": dict.fromkeys(dep_manifest.GLOBAL_FILES),
+    }
+    trees = [path for path in KEYED_TREE if path.startswith(expand_tests.BROAD_TREES)]
+    blobs = {path: hashlib.sha256(content).hexdigest() for path, content in KEYED_TREE.items()}
+    folders = {"./": ["scripts", "tests"], "scripts/": ["alpha.py", "é.json"], "gone/": []}
+    blobs.update({folder: _canonical(names) for folder, names in folders.items()})
+    expected: dict[str, object] = {
+        "test": test,
+        "shared": _canonical(outer),
+        "files": {path: blobs.get(path) for path in (*record["files"], "tests/test_alpha.py")},
+    }
+    if escapes:
+        expected["tree"] = _canonical({path: blobs[path] for path in trees})
+    else:
+        expected["loaded"] = "c" * 64
+        expected["units"] = {
+            "scripts/alpha.py::first": "a" * 64,
+            "scripts/alpha.py::second": "b" * 64,
+            "scripts/gone.py::lost": None,
+        }
+    assert expand_tests.fingerprints(manifest, KEYED_TREE) == {test: _canonical(expected)}
+
+
+def _canonical(record: object) -> str:
+    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
 @pytest.mark.feature("lab-fingerprints-hash-once-per-call")
 def test_fingerprints_keys_a_missing_opened_file_the_same_as_a_tree_that_never_held_it() -> None:
     manifest = {

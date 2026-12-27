@@ -148,13 +148,15 @@ def stored_generation(connection: Any, slug: str) -> int:
     return row[0]
 
 
-def partial_rows(connection: Any, slug: str, keys: tuple[list[Any], ...]) -> dict[str, tuple[Any, ...]]:
-    """The stored rows under each key path and of every ancestor of it, by path."""
+def partial_rows(
+    connection: Any, slug: str, keys: tuple[list[Any], ...], tables: tuple[str, ...] = TABLES
+) -> dict[str, tuple[Any, ...]]:
+    """The rows stored in tables under each key path and of every ancestor of it, by path."""
     rows: dict[str, tuple[Any, ...]] = {}
     for parts in keys:
         exact, prefix = scope(parts)
         marks = ",".join("?" * len(exact))
-        for table in TABLES:
+        for table in tables:
             for path, parent, key, position, kind, value in connection.execute(
                 f"SELECT path, parent, key, position, kind, value FROM {table} "
                 f"WHERE slug=? AND (path IN ({marks}) OR (path > ? AND path < ?))",

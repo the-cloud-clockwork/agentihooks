@@ -1,10 +1,13 @@
+import threading
+import time
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import cast
 
 import pytest
 
 from scripts.events import scope
-from scripts.events.bus import EventLog
+from scripts.events.bus import CALLS_UNTIL, EventLog
 from scripts.events.config import BusConfig, QueuePolicy
 from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
@@ -174,3 +177,78 @@ def test_aggregate_deadline_uses_milliseconds(monkeypatch):
     log.consumer.return_value.fetch.return_value = []
     assert scope.MergedConsumer(lambda: [log], "durable", "swarm.>", None).fetch(1, 1000) == []
     log.consumer.return_value.fetch.assert_called_once_with(1, 1)
+
+
+class Swarm:
+    """The log of one swarm: what runs before its reader is bound, how often it was bound, and one waiting event."""
+
+    def __init__(self, name: str, before: Callable[[], object] = lambda: None) -> None:
+        self.name, self.before, self.bound = name, before, 0
+        self.waiting = [name]
+
+    def consumer(self, *_: object) -> SimpleNamespace:
+        self.before()
+        self.bound += 1
+        return SimpleNamespace(fetch=self.fetch)
+
+    def fetch(self, batch: int, timeout_ms: int) -> list[str]:
+        taken, self.waiting = self.waiting, []
+        return taken
+
+
+def _reader(swarms: list[Swarm]) -> scope.MergedConsumer:
+    return scope.MergedConsumer(lambda: cast(list[EventLog], list(swarms)), "durable", "swarm.>", None)
+
+
+@pytest.mark.feature("hub-reader-binds-swarms-at-once")
+def test_a_new_reader_binds_its_swarms_side_by_side_and_reads_each_in_its_first_round() -> None:
+    meeting = threading.Barrier(4)
+
+    def slowly() -> None:
+        meeting.wait(15)
+        time.sleep(0.2)
+
+    swarms = [Swarm(f"s{index}", slowly) for index in range(4)]
+    reader = _reader(swarms)
+    assert sorted(cast(list[str], reader.fetch(10, 100))) == ["s0", "s1", "s2", "s3"]
+    assert reader.fetch(10, 100) == []
+    assert [swarm.bound for swarm in swarms] == [1, 1, 1, 1]
+
+
+@pytest.mark.feature("hub-reader-binds-swarms-at-once")
+def test_a_swarm_that_can_not_be_bound_drops_no_event_of_the_others_and_is_bound_later() -> None:
+    broken = threading.Event()
+    broken.set()
+
+    def refuse() -> None:
+        if broken.is_set():
+            raise RuntimeError("no quorum")
+
+    reader = _reader([Swarm("a"), Swarm("broken", refuse), Swarm("b")])
+    assert reader.fetch(10, 1_000) == ["a"]
+    with pytest.raises(RuntimeError, match="no quorum"):
+        reader.fetch(10, 1_000)
+    assert reader.fetch(10, 1_000) == ["b"]
+    broken.clear()
+    assert reader.fetch(10, 1_000) == ["broken"]
+
+
+@pytest.mark.feature("hub-reader-binds-swarms-at-once")
+def test_a_swarm_started_later_is_bound_and_read_by_the_next_round() -> None:
+    swarms = [Swarm("first")]
+    reader = _reader(swarms)
+    assert reader.fetch(10, 1_000) == ["first"]
+    swarms.append(Swarm("later"))
+    assert reader.fetch(10, 1_000) == ["later"]
+    assert [swarm.bound for swarm in swarms] == [1, 1]
+
+
+@pytest.mark.feature("hub-reader-binds-swarms-at-once")
+def test_the_calls_that_bind_a_swarm_share_one_limit() -> None:
+    until: list[float] = []
+    began = time.monotonic()
+    reader = _reader([Swarm(name, lambda: until.append(CALLS_UNTIL.get())) for name in ("a", "b", "c")])
+    reader.fetch(10, 1_000)
+    assert len(until) == 3 and len(set(until)) == 1
+    assert began + scope.BIND_S <= until[0] <= time.monotonic() + scope.BIND_S
+    assert CALLS_UNTIL.get() == float("inf")

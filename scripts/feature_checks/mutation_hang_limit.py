@@ -3,10 +3,10 @@ left alone, and its retry is limited by the tests it still runs. The installed l
 
 import importlib.util
 import signal
-import sys
 from types import ModuleType, SimpleNamespace
 from typing import Any
-from unittest.mock import patch
+
+from scripts.feature_checks import loaded_modules
 
 SECONDS = {"short": 1.0, "long": 10.0, "killer": 100.0}
 MULTIPLIER, CONSTANT = 15, 1
@@ -27,7 +27,7 @@ def limits() -> Any:
     engine["mutmut.mutation.data"].SourceFileMutationData = mutants
     engine["scripts.ci_mutation.killers"].KillMemory = object
     found = importlib.util.module_from_spec(spec)
-    with patch.dict(sys.modules, engine):
+    with loaded_modules.lent(engine):
         spec.loader.exec_module(found)
     return found
 

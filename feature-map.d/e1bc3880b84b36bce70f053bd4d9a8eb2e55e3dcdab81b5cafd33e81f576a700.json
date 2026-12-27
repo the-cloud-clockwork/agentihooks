@@ -1,0 +1,13 @@
+{
+  "id": "short-declared-test-wait-refused",
+  "origin": "regression",
+  "behaviour": "A test that declares a wait of a swarm agent which ends in under a third of a second, with no held clock before it, is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch. A longer wait, a wait with no life and a short wait on a held clock stay allowed.",
+  "seam": "the rule test-declared-wait-under-a-third-of-a-second, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-short-test-waits-rule",
+  "rules": [
+    "test-declared-wait-under-a-third-of-a-second"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_declared_wait_rule_reaches_every_test_file_with_a_bound_of_a_third_of_a_second"
+  ]
+}

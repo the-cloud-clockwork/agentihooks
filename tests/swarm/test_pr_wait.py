@@ -15,6 +15,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 ME = "engineer@a1b2c3-0001"
 OTHER = "engineer@a1b2c3-0000"
 URL = "https://github.com/o/r/pull/7"
+NAMED = "https://github.com/o/r/pull/8"
 ENV = {"AGENTIHOOKS_SWARM": "sw", "AGENTIHOOKS_AGENT_NAME": ME, "AGENTIHOOKS_SWARM_TASK": "t1"}
 UNTASKED = {k: v for k, v in ENV.items() if k != "AGENTIHOOKS_SWARM_TASK"}
 PUBLISH = "agentihooks swarm sw publish --message m -- a.py"
@@ -259,7 +260,7 @@ def test_a_wait_ending_now_does_not_cover_the_push(store):
     "on",
     [
         {"kind": "reply", "target": "abc"},
-        {"kind": "checks", "target": "https://github.com/o/r/pull/8", "head": "x"},
+        {"kind": "merge", "target": NAMED},
     ],
 )
 def test_a_wait_on_anything_but_this_pull_request_gives_way(store, on):
@@ -451,6 +452,49 @@ def test_a_push_made_during_the_fresh_read_stays_for_the_next_pass(store: RedisS
     assert (pushed(store) or {})["pushed_at"] == str(LATER)
 
 
+@pytest.mark.parametrize("pushed_at", [100, 9_000], ids=["push before the wait", "push after the wait"])
+@pytest.mark.usefixtures("confirmed")
+@pytest.mark.feature("swarm-push-wait")
+def test_a_wait_on_the_checks_of_a_named_pull_request_ends_only_with_that_one(
+    store: RedisStore, pushed_at: int
+) -> None:
+    named = {"kind": "checks", "target": NAMED, "head": "named"}
+    pending = PullRequest("OPEN", None, 1, False, head="named")
+    pulls = {URL: replace(OPEN, resolved=True), NAMED: pending}
+    idle.declare_wait(store.redis, "sw", ME, 10_000_000, "the other pull request", 5_000, on=named)
+    pr_wait.mark(store.redis, "sw", ME, pushed_at, "o/other", "proof", "")
+    for now in (10_000, 11_000):
+        assert waits.end_pass(store, "sw", ROWS, InboxStore(store.redis), pulls.get, now, pulls.get) == []
+    assert (idle.wait(store.redis, "sw", ME) or {})["on"] == named
+    assert notices(store) == []
+    assert pushed(store) is None
+    pulls[NAMED] = replace(pending, resolved=True)
+    waits.end_pass(store, "sw", ROWS, InboxStore(store.redis), pulls.get, 12_000, pulls.get)
+    assert notices(store) == [f"Your wait on checks on {NAMED}, now green"]
+
+
+@pytest.mark.feature("swarm-push-wait")
+def test_a_push_keeps_the_wait_its_agent_set_on_an_actions_run(store: RedisStore) -> None:
+    run = {"kind": "checks", "target": "https://github.com/o/r/actions/runs/11"}
+    idle.declare_wait(store.redis, "sw", ME, 10_000_000, "the red run", 50, on=run)
+    mark(store)
+    assert enforce(store, ROWS, {URL: OPEN}) == []
+    assert (idle.wait(store.redis, "sw", ME) or {})["on"] == run
+
+
+@pytest.mark.parametrize(
+    ("until", "reason"), [(5_000, "lapsed"), (10_000_000, pr_wait.REASON)], ids=["lapsed", "set from an earlier push"]
+)
+@pytest.mark.feature("swarm-push-wait")
+def test_a_checks_wait_that_lapsed_or_came_from_a_push_follows_the_task(
+    store: RedisStore, until: int, reason: str
+) -> None:
+    idle.declare_wait(store.redis, "sw", ME, until, reason, 1, on={"kind": "checks", "target": NAMED, "head": "x"})
+    mark(store)
+    assert enforce(store, ROWS, {URL: OPEN})
+    assert (idle.wait(store.redis, "sw", ME) or {})["on"] == {"kind": "checks", "target": URL, "head": "first"}
+
+
 @pytest.mark.parametrize("repo", ["o/r", "https://github.com/o/r", "git@github.com:o/r.git"])
 def test_the_forge_lookup_asks_for_the_open_pull_request_of_the_branch(monkeypatch, repo):
     seen = []
@@ -587,7 +631,7 @@ def test_a_grade_push_of_a_task_with_a_pull_request_waits_on_its_checks(store: R
         ("lab", GRADE, 5_001, True),
         ("lab", GRADE, 5_000, False),
         ("lab", GRADE.replace(SHA, "0" * 40), 5_001, False),
-        ("checks", "https://github.com/o/r/pull/99", 5_001, False),
+        ("merge", "https://github.com/o/r/pull/99", 5_001, False),
         ("lab", None, 5_001, False),
     ],
 )

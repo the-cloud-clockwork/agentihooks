@@ -335,6 +335,7 @@ No dedicated cleanup process. Every hook invocation that reads `broadcast.json`:
 | `SessionStart` | Register session. Deliver pending one-shot broadcasts. | stdout (inject_banner) |
 | `UserPromptSubmit` | Check for undelivered messages. Inject all applicable. | stdout (inject_banner) |
 | `PreToolUse` | Check for critical+persistent broadcasts only. | additionalContext JSON |
+| `SubagentStop` | Do for a finished sub agent what `SessionEnd` does for a session. A continued sub agent gets its record back when it starts again, or at its next tool call when another hook held the stop. | N/A |
 | `SessionEnd` | Mark the session closed in active-sessions.json and move its delivery record out of `broadcast_delivery_state.json`, the file every tool call reads, into `broadcast_delivery_ended.json`. A session that resumes gets its record back; a record is dropped once the registry forgot its session and it got no delivery for 24 hours. | N/A |
 
 ### Flow diagram

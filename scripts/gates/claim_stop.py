@@ -17,6 +17,7 @@ WORKERS = frozenset({"eng", "ci", "review"})
 ACTIVE = frozenset({"claimed", "pr"})
 STREAK = 3
 CHECKS_WAIT_MS = 12 * 60 * 60_000
+ONE_TRY_S = 0.0
 KEPT = frozenset({"reply", "task", "merge"})
 PLAIN = {
     "merged": "its pull request had merged and the task stayed open",
@@ -253,8 +254,10 @@ class Streak:
 
 
 def block_task(store: "RedisStore", ledger: Any, who: Who, note: str) -> None:
+    from scripts.swarm.after_save import AfterBlock
     from scripts.swarm.cli import block_agent
     from scripts.swarm.store import AgentRecord
 
     found = next(iter(store.agents_named(who.swarm, [who.name])), None)
-    block_agent(store, who.swarm, found or AgentRecord(who.name, lane_of(who.name), who.task), note, ledger)
+    agent = found or AgentRecord(who.name, lane_of(who.name), who.task)
+    block_agent(store, who.swarm, agent, note, ledger, after=AfterBlock(retry_s=ONE_TRY_S))

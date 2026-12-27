@@ -10,6 +10,7 @@ from scripts import master_claude_login as login
 from scripts import master_logins, openbao_kv
 from scripts.profiles import binding
 from scripts.routing import claude_ai, native_login
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 PREFERRED = {"emailAddress": "nestor.colt@gmail.com"}
 SECOND = {"emailAddress": "thecloudclockwork@gmail.com"}

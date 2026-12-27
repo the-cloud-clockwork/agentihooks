@@ -10,12 +10,14 @@ judged.
 """
 
 import re
+import sys
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 from hooks.classifier import ClassifierError, code_rules, decide, runner
 from scripts.swarm import ledger_events, naming
+from scripts.swarm.ledger_client import LedgerRefused
 
 PURPOSE = "priority-resolve"
 DISPATCHER = "dispatcher"
@@ -54,13 +56,15 @@ def priority_pass(
     judge: Callable[..., Any] | None = None,
     github: Callable[[str], Any] | None = None,
 ) -> list[str]:
-    """Clear the stale priorities of ``doc`` in one batched write, then those a new write resolves; return what it did."""
+    """Clear the stale priorities of ``doc`` in one batched write, then those a new write resolves; return what it did,
+    without the clears the ledger refused."""
     judge, github = judge or decide, github or ledger_events.view
     rows = doc.get("priorities", [])
     stale = list(sweep(doc, rows, github))
+    refused: set[str] = set()
     if stale:
-        ledger.clear_priorities(slug, [(row["id"], reason) for row, reason in stale])
-    actions = [_cleared(row, reason) for row, reason in stale]
+        refused = ledger.clear_priorities(slug, [(row["id"], reason) for row, reason in stale])
+    actions = [_cleared(row, reason) for row, reason in stale if row["id"] not in refused]
     gone = {row["id"] for row, _ in stale}
     judged = set()
     for row, write in _writes(doc, rows, ledger_events.new_events(store, slug, doc, CURSOR, JUDGED)):
@@ -72,8 +76,8 @@ def priority_pass(
             reason = (
                 f"the classifier judged that the {write.kind} from {write.who} resolves it, at probability {yes:.2f}"
             )
-            _resolve(ledger, slug, row, write, reason)
-            actions.append(_cleared(row, reason))
+            if _resolve(ledger, slug, row, write, reason):
+                actions.append(_cleared(row, reason))
             gone.add(row["id"])
     return actions
 
@@ -200,14 +204,20 @@ def _verdicts(definition, state, params, answers):
 RULE = code_rules.CodeRule(code_rules.asked, _verdicts, {"resolves": (True, False)}, {"resolves": False})
 
 
-def _resolve(ledger, slug, row, write, reason):
+def _resolve(ledger: Any, slug: str, row: dict[str, Any], write: Write, reason: str) -> bool:
+    """Clear ``row`` and settle its item, or name it in the log and return False when the ledger refuses the clear."""
     ledger.comment_item(slug, row["item"], CLEARED.format(reason=reason))
-    ledger.clear_priority(slug, row["id"], reason)
+    try:
+        ledger.clear_priority(slug, row["id"], reason)
+    except LedgerRefused as exc:
+        print(f"priority {row['id']} not cleared, the ledger refused it: {exc}", file=sys.stderr)
+        return False
     name = _split(row["item"])[0]
     if name == "followups":
         ledger.mark_done(slug, row["item"])
     if name == "questions" and write.by == OPERATOR and write.kind == "comment":
         ledger.answer_as_operator(slug, row["item"], write.text)
+    return True
 
 
 def _cleared(row, reason):

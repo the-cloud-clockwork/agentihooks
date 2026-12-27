@@ -8,6 +8,8 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -43,8 +45,9 @@ def _reloaded(port: int) -> bool:
         return False
 
 
-def answered() -> bool:
-    """Whether a server started by the interpreter the shared one runs on opens its port and answers a reload."""
+@contextmanager
+def serving() -> Generator[dict[str, str] | None]:
+    """A server started by the interpreter the shared one runs on: its settings once its port opens, None otherwise."""
     port = _free_port()
     with TemporaryDirectory() as folder:
         env = {
@@ -58,7 +61,13 @@ def answered() -> bool:
         command = [str(tool_deps.command_python() or sys.executable), "-m", "hooks.mcp"]
         server = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            return _opened(server, port) and _reloaded(port)
+            yield env if _opened(server, port) else None
         finally:
             server.kill()
             server.wait()
+
+
+def answered() -> bool:
+    """Whether a server started by the interpreter the shared one runs on opens its port and answers a reload."""
+    with serving() as env:
+        return env is not None and _reloaded(int(env["MCP_PORT"]))

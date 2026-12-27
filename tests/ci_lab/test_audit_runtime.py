@@ -1,21 +1,26 @@
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
 from scripts.ci_lab import audit, audit_command, audit_runtime, contract, evidence, lab_records, scheduler
+from scripts.ci_lab.grade_hash import closed_fields
 from scripts.ci_lab.measured_times import MeasuredTimes
 from scripts.ci_lab.objects import LocalObjects, unit_path, upload_path
 from scripts.ci_lab.queue import Queue
 from scripts.ci_lab.scheduler import Flags, Slot, State
 from scripts.ci_lab.store import Store, Verdict
 from scripts.ci_lab.units import Unit
+from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S
+from tests.ci_lab import test_scheduler as fixtures
 
 HEAD = "a" * 40
 BASE = "b" * 40
@@ -376,6 +381,10 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
         manifest_digest=extra.manifest_digest,
     )
     harness.source.gates["mutation"] = [f"{extra.kind}:{extra.key}"]
+    times = MeasuredTimes(harness.objects)
+    times.note("owner/name", {"tests/test_a.py::test_one": 40.0})
+    graded = times.cut("owner/name")
+    harness.source.times = graded.copy
     harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "mirror"),
@@ -403,8 +412,7 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
         assert service is True
         return tasks
 
-    times = MeasuredTimes(harness.objects)
-    times.note("owner/name", {"tests/test_a.py::test_one": 40.0})
+    times.note("owner/name", {"tests/test_a.py::test_one": 90.0})
     times.save("owner/name")
 
     class Expander:
@@ -427,8 +435,16 @@ def test_command_builds_real_queue_store_and_full_suite_expansion(
             ):
                 assert kwargs["auth"](repository) is token
 
+        def mirror(self, repo: str) -> Any:
+            def fetch(sha: str, timeout: float) -> bool:
+                seen["filled"] = (repo, sha, timeout)
+                return True
+
+            return SimpleNamespace(fetch=fetch)
+
         def expand(self, request: Any) -> scheduler.Plan:
-            assert self.measured("owner/name") == {"tests/test_a.py::test_one": 40.0}
+            assert seen["filled"] == (REPO, HEAD, START_FETCH_TIMEOUT_S)
+            assert self.measured("owner/name") == (harness.source.times, {"tests/test_a.py::test_one": 40.0})
             seen["request"] = request
             return scheduler.Plan(HEAD, HEAD, {"unit": harness.units, "mutation": (extra,)})
 
@@ -479,6 +495,118 @@ def test_command_refuses_a_missing_or_unrelated_source_before_expanding(
     message = "audit source grade is missing" if run == "missing" else "audit source repository or head differs"
     with pytest.raises(ValueError, match=f"^{message}$"):
         audit_command.build(options, {})
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+@pytest.mark.parametrize(
+    ("times", "reason"),
+    [
+        ("", "it names no test times it was cut with"),
+        ("lab/cut-times/a--b/1.json.gz", "its test times lab/cut-times/a--b/1.json.gz are gone"),
+    ],
+)
+def test_a_grade_whose_times_cannot_be_read_is_named_not_auditable(
+    harness: Harness,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    times: str,
+    reason: str,
+) -> None:
+    harness.source.times = times
+    harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
+    monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
+    argv = ["--head", HEAD, "--run", SOURCE, "--repo", REPO, "--ledger", "crew", "--url", "http://lab:8800"]
+    assert audit_command.main(argv, {}) == 2
+    shown = capsys.readouterr()
+    assert (shown.out, shown.err) == ("", f"audit source is not auditable: {reason}\n")
+    assert harness.queue.pending() == []
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+@pytest.mark.parametrize(
+    "stored", [b"", b"no gzip", gzip.compress(b"{}", mtime=0)[:-9], gzip.compress(b"no json", mtime=0)]
+)
+def test_a_grade_whose_times_are_damaged_is_named_not_auditable(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch, stored: bytes
+) -> None:
+    path = "lab/cut-times/a--b/1.json.gz"
+    harness.objects.write_once(path, stored)
+    harness.source.times = path
+    harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
+    monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
+    options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
+    with pytest.raises(ValueError, match=f"^audit source is not auditable: its test times {path} cannot be read$"):
+        audit_command.build(options, {})
+
+
+def graded_before_the_times_moved(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Harness, dict[str, str]]:
+    """Return a harness whose finished push grade was cut before the times moved, and the audit's environment."""
+    (tmp_path / "git").mkdir()
+    harness = _harness(tmp_path / "objects")
+    suite = fixtures._suite(tmp_path / "git", fixtures.DELIVERY["lab"])
+    head = fixtures._commit(suite.repo, {".test_durations": "{}"})
+    request = suite.request(audit.Priority.PROMOTION, head)
+    slow = {fixtures.FIRST_TEST: 45.0, fixtures.OTHER_TEST: 40.0, fixtures.SECOND_TEST: 1.0}
+    slug, times = scheduler.repository_slug(request.repo), MeasuredTimes(harness.objects)
+    times.note(slug, slow)
+    expander = fixtures.Port(fixtures.SUITE_MANIFEST).expander(tmp_path / "git")
+    expander.measured = times.cut
+    plan = expander.expand(request)
+    units = [unit for group in plan.gates.values() for unit in group]
+    assert len(plan.gates["unit"]) == len(slow)
+    for unit in units:
+        harness.store.put(Verdict(unit.kind, unit.key, True, False, 1.0), {"seconds": 1.0}, b"log")
+    slots = {
+        f"{unit.kind}:{unit.key}": Slot(
+            unit.kind, unit.key, list(unit.members), outcome="passed", manifest_digest=unit.manifest_digest
+        )
+        for unit in units
+    }
+    source = replace(
+        harness.source,
+        run=RUN,
+        repo=request.repo,
+        lane="dev",
+        started_ms=5,
+        head=head,
+        base=request.base,
+        units=slots,
+        gates={gate: [f"{unit.kind}:{unit.key}" for unit in group] for gate, group in plan.gates.items()},
+        times=plan.times,
+    )
+    evidence.record(harness.objects, scheduler.grade_evidence(source))
+    harness.client.hset(scheduler.GRADES + RUN, mapping=closed_fields(asdict(source)))
+
+    times.note(slug, dict.fromkeys(slow, 1.0))
+    times.save(slug)
+    assert len(expander.expand(request).gates["unit"]) == 1
+
+    def expanding(*args: Any, **kwargs: Any) -> scheduler.MirrorExpander:
+        return expander
+
+    monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
+    monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
+    monkeypatch.setattr(scheduler, "MirrorExpander", expanding)
+    monkeypatch.setattr(audit_command, "LedgerClient", lambda service: Tasks())
+    harness.source, harness.units = source, tuple(units)
+    return harness, {contract.GIT_MIRROR: str(tmp_path), scheduler.MIRROR_STORE: str(tmp_path)}
+
+
+@pytest.mark.feature("lab-grade-names-its-times")
+def test_the_audit_takes_a_grade_cut_before_the_times_moved_and_refuses_one_that_lacks_a_unit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness, environ = graded_before_the_times_moved(tmp_path, monkeypatch)
+    head = harness.source.head
+    options = audit_command.Options(head, RUN, harness.source.repo, "crew", "http://lab:8800", 10.0)
+    lab = audit_command.build(options, environ).lab
+    assert {cached.key for cached in lab.suite(head)} == {unit.key for unit in harness.units}
+
+    lab.source.units.popitem()
+    with pytest.raises(ValueError, match="^audit source does not hold the complete suite$"):
+        lab.suite(head)
 
 
 @pytest.mark.feature("lab-production-promotion-audit")
@@ -716,15 +844,16 @@ def test_command_refuses_an_empty_expanded_test_suite(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    from types import SimpleNamespace
-
     def expand(request: Any) -> scheduler.Plan:
         assert request.tier == audit.Priority.PROMOTION
         return scheduler.Plan(HEAD, HEAD, {})
 
+    harness.source.times = MeasuredTimes(harness.objects).cut("owner/name").copy
+    harness.client.set(scheduler.GRADES + SOURCE, json.dumps(asdict(harness.source)))
     monkeypatch.setattr(lab_records, "opened", lambda environ: harness.client)
     monkeypatch.setattr(scheduler, "storage", lambda environ: harness.objects)
-    monkeypatch.setattr(scheduler, "MirrorExpander", lambda *args, **kwargs: SimpleNamespace(expand=expand))
+    fake = SimpleNamespace(expand=expand, mirror=lambda repo: SimpleNamespace(fetch=lambda sha, timeout: True))
+    monkeypatch.setattr(scheduler, "MirrorExpander", lambda *args, **kwargs: fake)
     options = audit_command.Options(HEAD, SOURCE, REPO, "crew", "http://lab:8800", 10.0)
     environment = {
         contract.GIT_MIRROR: str(tmp_path / "mirror"),

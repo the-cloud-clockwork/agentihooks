@@ -701,6 +701,13 @@ def test_a_tree_without_the_catalogue_page_test_never_selects_it(repo: Path) -> 
     assert decide(repo, ["scripts/tick/steps/report.py"]) == ("selected", [["tests/tick/test_report.py"]])
 
 
+@pytest.mark.feature("fresh-checks-own-files")
+def test_a_changed_registration_of_a_fresh_session_check_selects_the_test_of_all_checks(repo: Path) -> None:
+    every, own = "tests/swarm/test_fresh_proof.py", "scripts/feature_checks/registered/lane_cap.py"
+    write(repo, {every: "from scripts.swarm import fresh_proof\n", own: "check = bool\n"})
+    assert decide(repo, [own]) == ("selected", [[every]])
+
+
 @pytest.mark.feature("ci-select-tick-catalogue-page-edit")
 def test_a_hand_edited_catalogue_page_selects_its_page_test(repo: Path) -> None:
     source = Path(__file__).with_name("test_docs_tick.py").read_text()
