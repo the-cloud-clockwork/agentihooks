@@ -1,5 +1,6 @@
 import importlib.util
 import json
+from collections.abc import Callable
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -212,6 +213,269 @@ def refusal(record: dict[str, Any], live: bool = True) -> str:
     with pytest.raises(EvidenceError) as caught:
         grade(record, live=live)
     return str(caught.value)
+
+
+MINUTE_MS = 60_000
+EIGHT = 1_800_000_000_000
+FRONT, SECOND, SECOND_SLAVE = "master@sw", "master-2@sw", "slave-2@sw"
+
+
+def after_eight(minutes: float) -> int:
+    return int(EIGHT + minutes * MINUTE_MS)
+
+
+def stand_in_reading(minutes: float, seat: str, epoch: int, hive: str, **changes: Any) -> dict[str, Any]:
+    home = seat == FRONT
+    return {
+        "at": after_eight(minutes),
+        "seat": seat,
+        "epoch": epoch,
+        "hive": hive,
+        "front_sessions": ["root"] if home else [],
+        "may_act": [seat],
+        "masters": {FRONT: "root", SECOND: "spare"} if home else {SECOND: "spare"},
+        "mail": {"sent_at": after_eight(-200), "due_at": after_eight(40)},
+        "phone": None,
+        **changes,
+    }
+
+
+def stand_in_receipt(slot: int, seat: str, hive: str = "spare", after: int = 5_000) -> dict[str, Any]:
+    taken = [{"at": slot + after, "name": seat, "seat": seat, "hive": hive}]
+    return {"id": str(slot), "slot": slot, "at": slot + 1000, "address": seat, "given_back": False, "taken": taken}
+
+
+def stood_in() -> dict[str, Any]:
+    """The workstation is gone from 08:05; master two acts from 08:10 to 09:20 and its slave mails at 08:44."""
+    crons: dict[str, Any] = {}
+    for cron in seat_crons.CRONS:
+        minutes = [int(minute) for minute in cron.expression.split()[0].split(",")]
+        slots = sorted(after_eight(hour + minute) for hour in (0, 60) for minute in minutes if hour + minute < 90)
+        taker = SECOND if cron.master else SECOND_SLAVE
+        receipts = [stand_in_receipt(slot, taker) for slot in slots if slot < after_eight(80)]
+        crons[cron.name] = {"slots": slots, "receipts": receipts}
+    phone = {"seat": SECOND, "hive": "spare", "asked_at": after_eight(30), "answered_at": after_eight(31)}
+    mail = {"sent_at": after_eight(44), "due_at": after_eight(284)}
+    return {
+        "scenario": "stand-in",
+        "slug": "sw",
+        "source": "live",
+        "before": stand_in_reading(0, FRONT, 4, "root"),
+        "during": [
+            stand_in_reading(15, SECOND, 5, "spare"),
+            stand_in_reading(50, SECOND, 5, "spare", mail=mail, phone=phone),
+        ],
+        "after": stand_in_reading(90, FRONT, 7, "root", mail=mail),
+        "history": [
+            {"seat": "master-3@sw", "hive": "old", "epoch": 2, "at": after_eight(-9000)},
+            {"seat": FRONT, "hive": "root", "epoch": 4, "at": after_eight(-8000)},
+            {"seat": SECOND, "hive": "spare", "epoch": 5, "at": after_eight(10)},
+            {"seat": FRONT, "hive": "root", "epoch": 7, "at": after_eight(80)},
+        ],
+        "launches": [
+            {"seat": SECOND, "name": "successor", "hive": "spare", "at": after_eight(40)},
+            {"seat": FRONT, "name": "home again", "hive": "root", "at": after_eight(78)},
+        ],
+        "crons": crons,
+        "unnamed_crons": [],
+    }
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_good_stand_in_record_is_accepted() -> None:
+    assert grade(stood_in(), live=True) == {
+        "accepted": True,
+        "not_due": [],
+        "acted": [SECOND],
+        "crons": {"progress-email": 3, "safety-nudge": 2, "resource-check": 2, "completion-check": 3},
+        "mail": SECOND_SLAVE,
+        "phone": SECOND,
+    }
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_what_had_no_slot_is_named_as_not_due_and_never_passes() -> None:
+    record = stood_in()
+    record["crons"]["safety-nudge"] = {"slots": [after_eight(77), after_eight(85)], "receipts": []}
+    result = grade(record, live=True)
+    assert (result["accepted"], result["not_due"]) == (False, ["cron:safety-nudge"])
+    record = stood_in()
+    for reading in (*record["during"], record["after"]):
+        reading["mail"] = {"sent_at": None, "due_at": after_eight(300)}
+    result = grade(record, live=True)
+    assert (result["accepted"], result["not_due"], result["mail"]) == (False, ["mail"], "")
+
+
+def two_seats(record: dict[str, Any]) -> None:
+    record["during"][0]["may_act"] = [SECOND, FRONT]
+
+
+def two_front_doors(record: dict[str, Any]) -> None:
+    record["after"]["front_sessions"] = ["root", "spare"]
+
+
+def new_front_door(record: dict[str, Any]) -> None:
+    record["launches"].append({"seat": FRONT, "name": "new", "hive": "spare", "at": after_eight(20)})
+
+
+def new_master(record: dict[str, Any]) -> None:
+    record["launches"].append({"seat": "master-3@sw", "name": "new", "hive": "spare", "at": after_eight(20)})
+
+
+def moved_master(record: dict[str, Any]) -> None:
+    record["launches"][0]["hive"] = "third"
+
+
+def seen_front_door(record: dict[str, Any]) -> None:
+    record["during"][0]["front_sessions"] = ["spare"]
+
+
+def twice(record: dict[str, Any]) -> None:
+    receipts = record["crons"]["resource-check"]["receipts"]
+    receipts.append({**receipts[0], "id": "again"})
+
+
+def at_home(record: dict[str, Any]) -> None:
+    record["crons"]["safety-nudge"]["receipts"][0]["taken"][0].update(seat=FRONT, hive="root")
+
+
+def on_the_lost_hive(record: dict[str, Any]) -> None:
+    record["crons"]["safety-nudge"]["receipts"][0]["taken"][0]["hive"] = "root"
+
+
+def left_at_home(record: dict[str, Any]) -> None:
+    record["crons"]["safety-nudge"]["receipts"][0].update(taken=[], address=FRONT)
+
+
+def no_receipt(record: dict[str, Any]) -> None:
+    record["crons"]["completion-check"]["receipts"] = []
+
+
+def never_closed(record: dict[str, Any]) -> None:
+    del record["history"][-1]
+
+
+def failed_over(record: dict[str, Any]) -> None:
+    record["history"][-1]["epoch"] = record["after"]["epoch"] = 6
+
+
+def away_from_home(record: dict[str, Any]) -> None:
+    record["after"]["hive"] = "spare"
+
+
+def nobody_home(record: dict[str, Any]) -> None:
+    record["after"]["front_sessions"] = []
+
+
+def nobody_stood_in(record: dict[str, Any]) -> None:
+    del record["history"][2:]
+
+
+def mail_from_home(record: dict[str, Any]) -> None:
+    check = stand_in_receipt(after_eight(-17), "slave@sw", "root", 26 * MINUTE_MS)
+    record["crons"]["progress-email"]["receipts"].append(check)
+    for reading in (*record["during"], record["after"]):
+        reading["mail"] = {"sent_at": after_eight(11), "due_at": after_eight(251)}
+
+
+def mail_not_sent(record: dict[str, Any]) -> None:
+    for reading in (*record["during"], record["after"]):
+        reading["mail"] = {"sent_at": None, "due_at": after_eight(-30)}
+
+
+def mail_without_check(record: dict[str, Any]) -> None:
+    for receipt in record["crons"]["progress-email"]["receipts"]:
+        receipt["taken"][0]["at"] = after_eight(50)
+
+
+def phone_silent(record: dict[str, Any]) -> None:
+    record["during"][1]["phone"]["answered_at"] = None
+
+
+@pytest.mark.feature("stand-in-evidence")
+@pytest.mark.parametrize(
+    ("fault", "reason"),
+    [
+        (two_seats, "during: more than one acting seat: master-2@sw, master@sw"),
+        (two_front_doors, "after: more than one front door session"),
+        (new_front_door, "a master was launched during the outage: "),
+        (new_master, "a master was launched during the outage: "),
+        (moved_master, "a master was launched during the outage: "),
+        (seen_front_door, "a master was launched during the outage: master@sw on spare"),
+        (twice, "cron resource-check: fired twice in one slot"),
+        (at_home, "cron safety-nudge: fired at a silent seat: master@sw on root"),
+        (on_the_lost_hive, "cron safety-nudge: fired at a silent seat: master-2@sw on root"),
+        (left_at_home, "cron safety-nudge: fired at a silent seat: master@sw"),
+        (no_receipt, "cron completion-check: missing receipt"),
+        (never_closed, "duties not back after the return"),
+        (failed_over, "duties not back after the return"),
+        (away_from_home, "duties not back after the return"),
+        (nobody_home, "duties not back after the return"),
+        (nobody_stood_in, "no master stood in for the front door"),
+        (mail_from_home, "mail: sent by slave@sw, which did not act"),
+        (mail_not_sent, "mail: due during the outage and not sent"),
+        (mail_without_check, "mail: missing sender"),
+        (phone_silent, "phone: missing answer of the acting master"),
+    ],
+)
+def test_each_stand_in_fault_is_refused_for_its_own_reason(
+    fault: Callable[[dict[str, Any]], None], reason: str
+) -> None:
+    record = stood_in()
+    fault(record)
+    assert refusal(record).startswith(reason)
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_missing_stand_in_reading_is_refused_by_name() -> None:
+    for phase in ("before", "during", "after"):
+        assert refusal({**stood_in(), phase: None}) == f"{phase}: missing reading"
+    assert refusal({**stood_in(), "during": []}) == "during: missing reading"
+    for key in ("at", "seat", "epoch", "hive", "front_sessions", "may_act", "masters", "mail", "phone"):
+        record = stood_in()
+        del record["during"][0][key]
+        assert refusal(record) == f"during: missing {key}"
+    for key in ("history", "launches"):
+        assert refusal({**stood_in(), key: None}) == f"missing {key}"
+    unread = "crons: missing reading or a firing no standing cron explains"
+    assert refusal({**stood_in(), "crons": None}) == unread
+    assert refusal({**stood_in(), "unnamed_crons": ["odd"]}) == unread
+    record = stood_in()
+    del record["crons"]["safety-nudge"]
+    assert refusal(record) == "cron safety-nudge: missing reading"
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_reading_outside_the_outage_does_not_stand_for_one_inside() -> None:
+    record = stood_in()
+    record["during"] = [stand_in_reading(8, FRONT, 4, "", front_sessions=[], may_act=[])]
+    assert refusal(record) == "during: missing reading while another master acts"
+    record = stood_in()
+    record["during"].reverse()
+    assert refusal(record) == "readings out of order"
+    record = stood_in()
+    record["during"][0].update(seat="master-3@sw", may_act=["master-3@sw"])
+    assert refusal(record) == "during: master-3@sw acts on spare against the history"
+    record = stood_in()
+    record["before"]["front_sessions"] = []
+    assert refusal(record) == "before: the front door does not act alone at home"
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_mail_given_back_at_the_return_is_no_silent_seat() -> None:
+    record = stood_in()
+    late = record["crons"]["completion-check"]["receipts"][-1]
+    late.update(taken=[], address="slave@sw", given_back=True)
+    assert grade(record, live=True)["accepted"] is True
+    late["taken"] = [{"at": after_eight(82), "name": "home", "seat": "slave@sw", "hive": "root"}]
+    assert grade(record, live=True)["accepted"] is True
+
+
+@pytest.mark.feature("stand-in-evidence")
+def test_a_stand_in_record_made_by_hand_is_no_live_proof() -> None:
+    record = {**stood_in(), "source": "fixture"}
+    assert refusal(record) == "stand in: fixture cannot prove live behavior"
+    assert grade(record)["accepted"] is True
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

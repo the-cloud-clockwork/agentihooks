@@ -1,0 +1,20 @@
+{
+  "id": "stand-in-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stand-in-evidence",
+  "behaviour": "The failover grader reads a stand in record: one reading before, one or more during and one after an outage of the front door's hive. It refuses more than one seat that may act, a master launched on a hive its seat did not have before, a seat cron fired twice in one slot, taken by a seat without the duty or on the lost hive, a close that was a failover and no return, an earlier outage offered as this one, and any missing reading, each with its own reason. A cron or a status mail with no slot in the outage is named as not due and the record is not accepted. The collector fills the record from the shared store with read commands alone. The store keeps no sender of the mail and no text of a phone line, so the sender is the session that took the last due check before the send, and the phone answer is a line typed under Remote Control and a turn that ended after it.",
+  "seam": "scripts.packaging.failover_evidence.grade, scripts.packaging.failover_evidence.collect, scripts.packaging.stand_in_evidence.add",
+  "tests": [
+    "tests/integration/test_workstation_failover.py::test_a_good_stand_in_record_is_accepted",
+    "tests/integration/test_workstation_failover.py::test_what_had_no_slot_is_named_as_not_due_and_never_passes",
+    "tests/integration/test_workstation_failover.py::test_each_stand_in_fault_is_refused_for_its_own_reason",
+    "tests/integration/test_workstation_failover.py::test_a_missing_stand_in_reading_is_refused_by_name",
+    "tests/integration/test_workstation_failover.py::test_a_reading_outside_the_outage_does_not_stand_for_one_inside",
+    "tests/integration/test_workstation_failover.py::test_mail_given_back_at_the_return_is_no_silent_seat",
+    "tests/integration/test_workstation_failover.py::test_a_stand_in_record_made_by_hand_is_no_live_proof",
+    "tests/swarm/test_stand_in_evidence.py::test_a_full_round_read_from_the_store_is_accepted",
+    "tests/swarm/test_stand_in_evidence.py::test_a_launch_a_second_firing_and_an_unknown_one_are_seen_in_the_store",
+    "tests/swarm/test_stand_in_evidence.py::test_a_reading_sends_the_store_only_reads",
+    "tests/swarm/test_stand_in_evidence.py::test_the_command_reads_a_swarm_into_the_file_and_refuses_another"
+  ]
+}
