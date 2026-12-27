@@ -195,7 +195,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Tick timer and stale tick watcher
 
-- `scripts/swarm`: `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
+- `scripts/swarm`: `proof_tick`, `scheduled_tick`, `sd_notify`, `tick_reaper`, `tick_watch`, `timer`
 
 ### Swarm controller service
 

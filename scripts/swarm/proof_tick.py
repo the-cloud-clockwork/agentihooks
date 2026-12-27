@@ -27,3 +27,12 @@ def settle(store: RedisStore, slugs: Sequence[str]) -> None:
     for name in proof_own_ledger.NAMES - set(chosen):
         os.environ.pop(name, None)
     os.environ.update(chosen)
+
+
+def admit(store: RedisStore, slug: str) -> None:
+    """Refuse a tick of one swarm the Anton controller serves, and settle the ledger of any other."""
+    from scripts.swarm import scheduled_tick
+
+    if scheduled_tick.served(store.config(slug)):
+        raise SwarmError(scheduled_tick.SERVED.format(slug=slug))
+    settle(store, [slug])

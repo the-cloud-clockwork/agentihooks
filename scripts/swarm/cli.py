@@ -109,6 +109,7 @@ from scripts.swarm import (
     prerequisite_wait,
     priming_trace,
     prompt,
+    proof_tick,
     pull_head,
     queue_priority,
     queue_record,
@@ -891,18 +892,13 @@ def cmd_tick(store, args):
 
 def cmd_swarm_tick(store: RedisStore, args: argparse.Namespace) -> None:
     """Tick one swarm on this workstation, refused for a swarm the Anton controller serves."""
-    from scripts.swarm import proof_tick, scheduled_tick
-
-    if scheduled_tick.served(store.config(args.slug)):
-        raise SwarmError(scheduled_tick.SERVED.format(slug=args.slug))
-    proof_tick.settle(store, [args.slug])
+    proof_tick.admit(store, args.slug)
     for action in run_tick(store, args.slug):
         print(action)
 
 
 def _tick_host(store: RedisStore, started: float) -> None:
     from scripts import operator_env
-    from scripts.swarm import proof_tick
     from scripts.swarm_ledger import authority_context
 
     operator_env.fill(os.environ)
