@@ -11,7 +11,7 @@ from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 from weakref import WeakKeyDictionary
 
-from scripts.swarm_ledger import ledger_closed, models, ports, request_metrics
+from scripts.swarm_ledger import heap_snapshot, ledger_closed, models, ports, request_metrics
 
 from ..repository import hierarchy, live_rows, refresh
 from ..repository.fragments import Fragment, exported, members
@@ -124,6 +124,9 @@ def ledger_read(services: Services, slug: str, path: str, query: dict[str, Any])
         return {"data": data, "revision": resources.revision(data)}
     if path == "life":
         data = services.ledger.life(slug)
+        return {"data": data, "revision": resources.revision(data)}
+    if path == "heap":
+        data = heap_snapshot.read()
         return {"data": data, "revision": resources.revision(data)}
     state: object = query.get("state")
     if state == "open":

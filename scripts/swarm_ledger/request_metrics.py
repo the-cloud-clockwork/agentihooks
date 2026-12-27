@@ -86,6 +86,7 @@ RESOURCES = frozenset(
         "hierarchy",
         "freezes",
         "watchdog",
+        "heap",
     )
 )
 FIXED_ROUTES = frozenset(

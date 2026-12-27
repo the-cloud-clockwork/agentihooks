@@ -56,6 +56,7 @@ def signed(crew: dict[str, Any]) -> dict[str, str]:
     return cases.agent_headers(crew, cases.WORKER)
 
 
+@pytest.mark.feature("ledger-heap-snapshot")
 def test_a_signed_in_read_names_the_place_of_a_known_block(crew: dict[str, Any], start: Start) -> None:
     assert start("1") == [True]
     held, line = [bytearray(b"heap-secret") * 100_000 for _ in range(8)], sys._getframe().f_lineno
@@ -75,6 +76,7 @@ def test_a_signed_in_read_names_the_place_of_a_known_block(crew: dict[str, Any],
     assert "heap-secret" not in body
 
 
+@pytest.mark.feature("ledger-heap-snapshot")
 def test_a_deeper_setting_names_the_callers_with_the_allocating_line_last(crew: dict[str, Any], start: Start) -> None:
     def allocate() -> tuple[bytearray, int]:
         return bytearray(8 * MIB), sys._getframe().f_lineno
@@ -87,6 +89,7 @@ def test_a_deeper_setting_names_the_callers_with_the_allocating_line_last(crew: 
     assert len(place["frames"]) == 3
 
 
+@pytest.mark.feature("ledger-heap-snapshot")
 @pytest.mark.parametrize("setting", [None, "", "0", "11", "yes"])
 def test_without_the_setting_nothing_is_traced_and_the_read_says_so(
     crew: dict[str, Any], start: Start, setting: str | None
@@ -101,6 +104,7 @@ def test_without_the_setting_nothing_is_traced_and_the_read_says_so(
     assert not tracemalloc.is_tracing()
 
 
+@pytest.mark.feature("ledger-heap-snapshot")
 def test_a_read_without_a_sign_in_is_refused(crew: dict[str, Any]) -> None:
     tracemalloc.start()
     try:
@@ -112,6 +116,7 @@ def test_a_read_without_a_sign_in_is_refused(crew: dict[str, Any]) -> None:
         tracemalloc.stop()
 
 
+@pytest.mark.feature("ledger-heap-snapshot")
 def test_a_second_read_is_refused_while_one_copies_the_heap(
     crew: dict[str, Any], start: Start, monkeypatch: pytest.MonkeyPatch
 ) -> None:

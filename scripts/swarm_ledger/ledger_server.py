@@ -10,7 +10,8 @@ Usage:
 Env: LEDGER_DIR (default ~/development-ledger), LEDGER_HOST (127.0.0.1), LEDGER_PORT (8765),
 SWARM_PUBLIC_URL and SWARM_ALLOWED_HOSTS (comma list) beside loopback, LEDGER_TLS_CERT and LEDGER_TLS_KEY to serve
 https (clients trust LEDGER_CA_PEM), SWARM_RELOAD=1 for code reload
-(--ensure sets it unless given), LEDGER_IMPECCABLE_LIVE=1 for the Impeccable live origin on a scratch server.
+(--ensure sets it unless given), LEDGER_IMPECCABLE_LIVE=1 for the Impeccable live origin on a scratch server,
+LEDGER_HEAP_TRACE=1 to 10 to trace allocations for the heap read with that many frames.
 Idempotent: --ensure on a running server only prints the URL.
 """
 
@@ -65,6 +66,7 @@ import ledger_media  # noqa: E402
 from scripts.auth import switch  # noqa: E402
 from scripts.swarm_ledger import (  # noqa: E402
     composition,
+    heap_snapshot,
     ledger_closed,
     ledger_life,
     page_policy,
@@ -1411,6 +1413,7 @@ def main() -> None:
     composition.wire()
     if args.serve:
         signal.signal(signal.SIGHUP, request_reload)
+        heap_snapshot.start()
         serve()
     elif args.ensure:
         ensure()
