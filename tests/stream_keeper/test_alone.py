@@ -1,0 +1,81 @@
+import asyncio
+import json
+from pathlib import Path
+
+import nats
+import pytest
+
+from scripts.stream_keeper import alone
+from tests.events.nats_server import binary, cluster, running
+
+STREAM = "KV_kept"
+CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1, "storage": "file"}
+
+
+async def filled(url: str, replicas: int) -> dict[str, int]:
+    """Make the stream and write keys, one of them three times; the sequence each key ends on."""
+    client = await nats.connect(url)
+    try:
+        js = client.jetstream()
+        await js.add_stream(config=None, **CONFIG, num_replicas=replicas)
+        last = dict[str, int]()
+        for key in ("a", "b", "a", "c", "a"):
+            last[f"$KV.kept.{key}"] = (await js.publish(f"$KV.kept.{key}", key.encode())).seq
+        return last
+    finally:
+        await client.close()
+
+
+async def listed(url: str) -> alone.Held:
+    client = await nats.connect(url)
+    try:
+        return await alone.held(client, STREAM)
+    finally:
+        await client.close()
+
+
+def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        asyncio.run(filled(url, 1))
+
+    meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
+    assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
+
+
+def test_a_copy_of_one_of_three_is_read_by_a_lone_server_with_the_sequence_of_every_subject(tmp_path: Path) -> None:
+    with cluster(tmp_path / "three") as urls:
+        last = asyncio.run(filled(urls[0], 3))
+
+    copy = alone.secure(tmp_path / "three" / "stores" / "store-1", tmp_path / "copy", "$G", STREAM)
+
+    assert json.loads((copy / "jetstream" / "$G" / "streams" / STREAM / "meta.inf").read_text())["num_replicas"] == 1
+    assert not list(copy.rglob(alone.STATE_FILE))
+    with alone.opened(copy, binary()) as url:
+        assert asyncio.run(listed(url)) == alone.Held(2, 5, last)
+
+
+def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        last = asyncio.run(filled(url, 1))
+    source = tmp_path / "store" / "jetstream"
+    (source / "$G").rename(source / "ACME")
+
+    copy = alone.secure(tmp_path / "store", tmp_path / "copy", "ACME", STREAM)
+
+    with alone.opened(copy, binary(), "ACME") as url:
+        assert asyncio.run(listed(url)).subjects == last
+
+
+def test_a_damaged_copy_is_refused_and_left_as_it_is(tmp_path: Path) -> None:
+    with running(tmp_path / "store", on_disk=True) as url:
+        asyncio.run(filled(url, 1))
+    meta = tmp_path / "store" / "jetstream" / "$G" / "streams" / STREAM / "meta.inf"
+    meta.write_bytes(meta.read_bytes().replace(b'"num_replicas":1', b'"num_replicas":3'))
+    before = meta.read_bytes()
+
+    with pytest.raises(alone.NotACopy, match="the checksum does not match"):
+        alone.stand_alone(tmp_path / "store" / "jetstream")
+
+    assert meta.read_bytes() == before
+    with pytest.raises(alone.NotACopy, match="no stream under"):
+        alone.stand_alone(tmp_path / "nothing")

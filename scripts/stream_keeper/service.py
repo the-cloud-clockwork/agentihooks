@@ -186,7 +186,8 @@ class Keeper:
                         "last": helds[server].last,
                         "subjects": len(helds[server].subjects),
                     }
-                wanted, top = mend.newest(helds), max(one.last for one in helds.values())
+                wanted = mend.newest(helds)
+                top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
                 self.note(stream.name, "read", copies=outcome.copies, subjects=len(wanted))
                 led = await lead.lead(client, settings.monitors, stream)
                 outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
@@ -206,11 +207,12 @@ class Keeper:
                 outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
                 floor = mend.Floor(outcome.floor, void)
                 live = await alone.held(client, stream.name)
-                lack = mend.lacking(wanted, live, floor, frozenset({settings.gate_subject}))
+                left = frozenset({settings.gate_subject})
+                lack = mend.lacking(wanted, live, floor, left)
                 done = await mend.write_back(client, readers, stream.name, lack)
                 outcome.written, outcome.raced = len(done.written), len(done.raced)
                 lost = await mend.missing(
-                    client, stream.name, wanted, await alone.held(client, stream.name), floor, done
+                    client, stream.name, wanted, await alone.held(client, stream.name), floor, done, left
                 )
                 if lost:
                     raise CannotFinish(f"{len(lost)} records of the copies are not in the stream, the first {lost[:5]}")
