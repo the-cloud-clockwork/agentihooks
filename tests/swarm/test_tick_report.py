@@ -18,8 +18,8 @@ def test_report_aggregates_step_costs_and_pass_gaps() -> None:
     ]
     steps = [
         step("a", "launch", 2.0, 1.0, 1.0),
-        step("b", "launch", 6.0, 3.0, 3.0),
-        step("b", "inspect", 4.0, 2.0, 0.0),
+        step("b", "launch", 6.0, 4.0, 3.0),
+        step("b", "inspect", 4.0, 3.0, 0.0),
         step("a", "run_tick", 10.0, 5.0, 5.0),
         step("orphan", "inspect", 2.0, 1.0, 0.0),
     ]
@@ -32,8 +32,22 @@ def test_report_aggregates_step_costs_and_pass_gaps() -> None:
         "passes_without_steps": 0,
         "orphan_steps": 1,
         "steps": [
-            {"step": "inspect", "count": 1, "median_s": 4.0, "p95_s": 4.0, "cpu_share": 20.0},
-            {"step": "launch", "count": 2, "median_s": 4.0, "p95_s": 6.0, "cpu_share": 80.0},
+            {
+                "step": "launch",
+                "count": 2,
+                "median_s": 4.0,
+                "p95_s": 6.0,
+                "cpu_share": 62.5,
+                "process_child_cpu_s": 4.0,
+            },
+            {
+                "step": "inspect",
+                "count": 1,
+                "median_s": 4.0,
+                "p95_s": 4.0,
+                "cpu_share": 37.5,
+                "process_child_cpu_s": 0.0,
+            },
         ],
         "lanes": [],
         "critical_end_p95_s": None,
@@ -55,7 +69,7 @@ def test_report_gives_each_lane_its_share_of_all_step_cpu() -> None:
     ]
     assert tick_report.summarize(passes, steps)["lanes"] == [
         {"lane": "critical", "count": 2, "cpu_share": 50.0},
-        {"lane": "slow", "count": 1, "cpu_share": 30.0},
+        {"lane": "slow", "count": 1, "cpu_share": 25.0},
     ]
 
 
@@ -131,6 +145,53 @@ def step(pass_id: str, name: str, wall: float, own: float, child: float) -> dict
     return {"pass_id": pass_id, "step": name, "wall_s": wall, "own_cpu_s": own, "reaped_child_cpu_s": child}
 
 
+@pytest.mark.feature("tick-report-ranks-own-thread-cpu")
+def test_a_step_that_overlapped_busy_children_ranks_below_the_one_that_did_the_work() -> None:
+    passes = [{"pass_id": "a", "start_ms": 1000, "end_ms": 2000, "wall_s": 1.0}]
+    steps = [
+        {**step("a", "bystander", 1.0, 1.0, 40.0), "lane": "slow"},
+        {**step("a", "bystander", 1.0, 0.0, 50.0), "lane": "slow"},
+        {**step("a", "worker", 1.0, 2.0, 0.0), "lane": "tick"},
+        {**step("a", "also", 1.0, 1.0, 0.0), "lane": "tick"},
+    ]
+    report = tick_report.summarize(passes, steps)
+    assert [(row["step"], row["cpu_share"], row["process_child_cpu_s"]) for row in report["steps"]] == [
+        ("worker", 50.0, 0.0),
+        ("also", 25.0, 0.0),
+        ("bystander", 25.0, 90.0),
+    ]
+    assert [(row["lane"], row["cpu_share"]) for row in report["lanes"]] == [("slow", 25.0), ("tick", 75.0)]
+
+
+@pytest.mark.feature("tick-report-ranks-own-thread-cpu")
+def test_the_report_prints_reaped_child_cpu_in_a_process_wide_column(capsys: pytest.CaptureFixture[str]) -> None:
+    passes = [{"pass_id": "a", "start_ms": 1000, "end_ms": 2000, "wall_s": 1.0}]
+    steps = [step("a", "bystander", 1.0, 1.0, 90.0), step("a", "worker", 1.0, 3.0, 0.5)]
+    with mock.patch.object(tick_report, "read", return_value=tick_report.summarize(passes, steps)):
+        tick_report.command(object(), argparse.Namespace(slug="sw", passes=1))
+    out = capsys.readouterr().out
+    assert (
+        "Step  Count  Median  P95  CPU share  Process wide child CPU\n"
+        "worker  1  1.000s  1.000s  75.00%  0.500s\n"
+        "bystander  1  1.000s  1.000s  25.00%  90.000s\n"
+    ) in out
+
+
+@pytest.mark.feature("tick-report-ranks-own-thread-cpu")
+def test_the_fresh_check_refuses_a_report_that_charges_child_cpu_to_its_steps(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import tick_report_own_cpu
+
+    assert tick_report_own_cpu.ranked()
+    summarize = tick_report.summarize
+
+    def charged(passes: list[dict[str, Any]], steps: list[dict[str, Any]]) -> dict[str, Any]:
+        summed = [{**row, "own_cpu_s": row["own_cpu_s"] + row["reaped_child_cpu_s"]} for row in steps]
+        return summarize(passes, summed)
+
+    monkeypatch.setattr(tick_report, "summarize", charged)
+    assert not tick_report_own_cpu.ranked()
+
+
 def test_report_reads_only_the_requested_latest_passes() -> None:
     from scripts.swarm.store import RedisStore
     from tests.store_double import StoreDouble
@@ -142,7 +203,9 @@ def test_report_reads_only_the_requested_latest_passes() -> None:
         store.redis.xadd(store.key("sw", "tick:steps"), {"record": json.dumps(step(str(number), "launch", 1, 0, 0))})
     report = tick_report.read(store, "sw", 2)
     assert report["pass_count"] == 2
-    assert report["steps"] == [{"step": "launch", "count": 2, "median_s": 1.0, "p95_s": 1.0, "cpu_share": 0.0}]
+    assert report["steps"] == [
+        {"step": "launch", "count": 2, "median_s": 1.0, "p95_s": 1.0, "cpu_share": 0.0, "process_child_cpu_s": 0}
+    ]
     assert report["orphan_steps"] == 0
 
 
@@ -234,14 +297,15 @@ def test_report_command_prints_all_requested_metrics(capsys: pytest.CaptureFixtu
         "Pass p95: 1.000s\n"
         "Gap p95: n/a; largest gap: n/a\n"
         "Passes without retained steps: 0\n"
-        "Step  Count  Median  P95  CPU share\n"
-        "launch  1  1.000s  1.000s  100.00%\n"
+        "Step  Count  Median  P95  CPU share  Process wide child CPU\n"
+        "launch  1  1.000s  1.000s  100.00%  0.000s\n"
         "Critical lane end p95: 1.250s\n"
         "Task rows read per pass, most: n/a\n"
         "Step  Records  Late share  Abandoned  Held  Skipped  Dropped\n"
         "launch  1  100.00%  1  0  0  2\n"
         "Step  Ready to start median  Ready to start max\n"
-        "CPU share uses summed own and reaped child CPU of retained steps, excluding the whole pass.\n"
+        "CPU share uses the own thread CPU of retained steps, excluding the whole pass. Process wide child CPU counts"
+        " every child the tick reaped while the step ran, so steps can count the same child.\n"
         "Pass errors, newest first: 0\n"
     )
 
@@ -252,7 +316,9 @@ def test_report_counts_all_orphans_and_keeps_later_steps() -> None:
     report = tick_report.summarize(passes, rows)
     assert report["orphan_steps"] == 2
     assert report["passes_without_steps"] == 0
-    assert report["steps"] == [{"step": "launch", "count": 1, "median_s": 1.0, "p95_s": 1.0, "cpu_share": 100.0}]
+    assert report["steps"] == [
+        {"step": "launch", "count": 1, "median_s": 1.0, "p95_s": 1.0, "cpu_share": 100.0, "process_child_cpu_s": 0}
+    ]
 
 
 def test_report_keeps_subsecond_gaps_and_clamps_overlaps() -> None:

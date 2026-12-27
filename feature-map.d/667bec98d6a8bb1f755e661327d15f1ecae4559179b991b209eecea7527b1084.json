@@ -1,0 +1,12 @@
+{
+  "id": "tick-report-ranks-own-thread-cpu",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-retire-cpu-reads",
+  "behaviour": "The tick report lists steps by the CPU their own thread used, highest first, and gives steps and lanes their CPU share on that figure alone. Reaped child CPU, which counts every child of the whole process, prints in its own column named as process wide.",
+  "seam": "scripts.swarm.tick_report.summarize and swarm tick-report",
+  "tests": [
+    "tests/swarm/test_tick_report.py::test_a_step_that_overlapped_busy_children_ranks_below_the_one_that_did_the_work",
+    "tests/swarm/test_tick_report.py::test_the_report_prints_reaped_child_cpu_in_a_process_wide_column",
+    "tests/swarm/test_tick_report.py::test_the_fresh_check_refuses_a_report_that_charges_child_cpu_to_its_steps"
+  ]
+}
