@@ -11,6 +11,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
@@ -83,6 +84,7 @@ MIN_FETCH_MS = 10
 LOOP_START_S = 5
 LOOP_STOP_S = 5
 LOOP_RUN_S = 30
+FAILED_OPEN_CLOSE_S = 1
 PERMISSIONS_VIOLATION = "permissions violation"
 REFUSALS_KEPT = 64
 TERM_CONFIRM_S = 5
@@ -263,6 +265,16 @@ class _Loop:
         self._refuse_dead(coro)
         request_counts.called()
         asyncio.run_coroutine_threadsafe(coro, self._loop).add_done_callback(_logged)
+
+    def drop(self, client: Client) -> None:
+        """Closes the client of a failed opening within its own limit, whatever is left of the deadline the calls share,
+        and keeps an error of the close to itself, so the caller sees the one the opening failed with."""
+
+        async def closed() -> None:
+            await asyncio.wait_for(client.close(), FAILED_OPEN_CLOSE_S)
+
+        with suppress(Exception):
+            asyncio.run_coroutine_threadsafe(closed(), self._loop).result(timeout=2 * FAILED_OPEN_CLOSE_S)
 
     def close(self) -> None:
         if self.closed:
@@ -955,8 +967,9 @@ class NatsBus:
         self._serving = ThreadPoolExecutor(SERVE_WORKERS)
         self._serve_timing = ServeTiming(SERVE_WORKERS)
         self._refusals = Refusals()
+        client: Client | None = None
         try:
-            self._nc = self._loop.run(_first_connect(url, config))
+            client = self._nc = self._loop.run(_first_connect(url, config))
             request_counts.attach(self._nc)
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:
@@ -988,6 +1001,8 @@ class NatsBus:
                     lab_consumer = _consumer_config(durable, subject, config.queue)
                     self._loop.run(self._js.add_consumer(LAB_STREAM, config=lab_consumer))
         except BaseException:
+            if client is not None:
+                self._loop.drop(client)
             self._loop.close()
             raise
         self._legacy_events = NatsEventLog(
