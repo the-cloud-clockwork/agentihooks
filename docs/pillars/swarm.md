@@ -8688,7 +8688,7 @@ ledger sends nothing.
 | A task still in `pr` 10 minutes after its pull request merged | Its engineer, told to run `done`; at 20 minutes the master |
 | A task's pull request closed without merging | Its engineer |
 | A task's pull request with red checks and no push for 20 minutes | Its engineer, once per push |
-| A master asks the question tool when the operator has not typed in its pane for 10 minutes | The operator's Priorities: a hook before the tool denies it and adds each question with its options as a ledger question, and the denial tells the master they moved. A prompt that still sits open past three ticks shows as a `master blocked on prompt` finding in `swarm status` |
+| A master asks the question tool when the operator has not typed in its pane for 10 minutes | The operator's Priorities: a hook before the tool denies it and adds each question with its options as a ledger question, and the denial tells the master they moved. When the ledger takes no question from an agent, the master gets the plain refusal and holds the question. A prompt that still sits open past three ticks shows as a `master blocked on prompt` finding in `swarm status` |
 
 A follow up already closed or flagged for the operator is not raised. Pull request state comes from `gh pr view`;
 a pull request `gh` cannot read is skipped until a later tick. An engineer that is gone falls back to the master.
@@ -9585,8 +9585,8 @@ live ledger, ticks on the live one.
   master answers with `agentihooks msg reply <message> "<text>"` and posts its own updates with
   `agentihooks swarm <id> say --to operator "<text>"`.
 - Agents: `agentihooks swarm <id> say "<text>"`, optionally `--to <agent name>`, `master`, `eng` or `ci`.
-- In a pane: every swarm agent, master included, starts operator off, with replies held to twenty words and the
-  question tool refused, until the operator types `operator on` in that pane. See
+- In a pane: every swarm agent, master included, starts operator off, with the question tool refused, until the
+  operator types `operator on` in that pane. In a master pane any prompt he types also opens it, until that turn ends. See
   [Operator presence](../reference/operator-presence.md).
 
 Every addressed message goes through the agent inbox, with one item per recipient, sent by the real author;

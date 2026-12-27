@@ -98,7 +98,10 @@ def move(
     store: Any = None,
 ) -> str:
     """The denial naming the moved questions, or empty when the question tool may open; each decision is a gate log
-    row naming the operator's last typed turn it read, and an opened prompt's questions are held for the tick."""
+    row naming the operator's last typed turn it read, and an opened prompt's questions are held for the tick. A ledger
+    that takes no question gives the plain refusal."""
+    from scripts.swarm.store import SwarmError
+
     session = payload.get("session_id")
     if payload.get("tool_name") != operator_mode.QUESTION_TOOL or not master_coding.is_master(session):
         return ""
@@ -117,9 +120,14 @@ def move(
         from scripts.swarm.ledger_client import LedgerClient
 
         ledger = LedgerClient()
-    for question in questions:
-        text = _text(question)
-        ledger.question(slug, text, name, hashlib.sha256(f"{session}:{typed}:{text}".encode()).hexdigest()[:32])
+    try:
+        for question in questions:
+            text = _text(question)
+            ledger.question(slug, text, name, hashlib.sha256(f"{session}:{typed}:{text}".encode()).hexdigest()[:32])
+    except SwarmError as error:
+        reason = f"not moved: the operator typed {_ago(typed, now)}, and the ledger took no question: {error}"
+        _record(slug, name, "deny", reason, now)
+        return operator_mode.MASTER_ASK_REFUSAL
     _record(slug, name, "deny", f"moved {len(questions)} questions: the operator typed {_ago(typed, now)}", now)
     return MOVED.format(asked=" ".join(q["question"] for q in questions))
 

@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 from hooks._async import leave
 from hooks.common import log
 from hooks.connectors import lifecycle as connectors
-from hooks.context import file_read_cache, master_checkpoints, refusal_trace, tool_end
+from hooks.context import file_read_cache, master_checkpoints, operator_mode, refusal_trace, tool_end
 from hooks.context.quota_usage import guard_model_limit, model_tool_rewrite
 from hooks.prompt_budget import PromptBudget
 from scripts.swarm import hook_process
@@ -310,7 +310,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
     if payload.get("source") == "compact":
         _inject_refocus(session_id, "compact")
     _close_master_coding(session_id, payload.get("source"))
-    from hooks.context import keep_going, master_question, operator_mode, rules_refresh
+    from hooks.context import keep_going, master_question, rules_refresh
     from hooks.lifecycle.guard import session_event
 
     session_event()
@@ -1261,13 +1261,12 @@ def _operator_mode(payload: dict, typed: bool) -> None:
         return
     try:
         from hooks.common import inject_context
-        from hooks.context.operator_mode import automated_told, notice
         from hooks.targets import emitter
 
-        text = notice(payload, typed)
+        text = operator_mode.notice(payload, typed)
         if text:
             inject_context(text, also_log=False, skip_compression=True, kind="alert")
-            emitter.when_last_sent(partial(automated_told, payload.get("session_id", ""), text))
+            emitter.when_last_sent(partial(operator_mode.automated_told, payload.get("session_id", ""), text))
     except Exception as e:
         log("operator mode failed", {"error": str(e)})
 
@@ -1286,7 +1285,7 @@ def _master_coding(payload: dict, typed: bool) -> None:
 
 def _operator_question(payload: dict) -> str:
     try:
-        from hooks.context import master_question, operator_mode
+        from hooks.context import master_question
 
         return (
             master_question.move(payload)
@@ -2475,6 +2474,7 @@ def on_stop(payload: dict) -> None:
     except Exception as e:
         log("voice_output stop hook failed", {"error": str(e)})
     _swarm_ledger(payload)
+    operator_mode.end_turn(payload)
 
     try:
         from hooks.lifecycle.refresh import on_stop as refresh_on_stop
@@ -2723,7 +2723,7 @@ def on_permission_request(payload: dict[str, Any]) -> None:
     """Handle PermissionRequest event."""
     tool_name = payload.get("tool_name", "unknown")
     log(f"Permission requested: {tool_name}", {"tool": tool_name})
-    from hooks.context import master_coding, operator_mode, planner_plan
+    from hooks.context import master_coding, planner_plan
 
     if planner_plan.accepts(tool_name):
         print(json.dumps(planner_plan.grant(payload.get("tool_input") or {})))
