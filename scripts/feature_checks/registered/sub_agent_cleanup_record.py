@@ -1,3 +1,3 @@
-from scripts.feature_checks.sub_agent_cleanup_record import check
+from scripts.feature_checks import sub_agent_cleanup_record
 
-__all__ = ["check"]
+check = sub_agent_cleanup_record.check
