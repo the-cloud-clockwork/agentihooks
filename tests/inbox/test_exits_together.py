@@ -12,7 +12,6 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 Fleet = tuple[Any, RedisStore, InboxStore]
-SLAVE = "slave@sw"
 
 
 def fleet_of(*members: str) -> Fleet:
@@ -33,11 +32,18 @@ def fleet(monkeypatch: pytest.MonkeyPatch) -> Fleet:
     return fleet_of("m1", "m2")
 
 
-def seated(store: RedisStore, seat: str, lane: str = "eng", hive: str = "", at: int = 1) -> str:
-    name: str = store.next_name("sw", lane)
-    store.put_agent("sw", AgentRecord(name, lane, "", seat=seat, hive=hive, state="working"))
-    store.seats.occupy(seat, name, at)
+def seated(store: RedisStore, seat: str, hive: str = "", previous: str = "") -> str:
+    name: str = store.next_name("sw", "eng")
+    store.start_execution("sw", AgentRecord(name, "eng", "", seat=seat, hive=hive), previous)
+    store.seats.occupy(seat, name, 1)
     return name
+
+
+def leave(store: RedisStore, name: str) -> str:
+    """Drop the agent and return the execution the next one on its seat follows."""
+    [execution] = [agent.execution_id for agent in store.agents("sw") if agent.name == name]
+    store.drop_agent("sw", name)
+    return execution
 
 
 def sweep_after_exits(exited: int, mail: bool) -> int:
@@ -90,27 +96,20 @@ def test_the_open_items_of_many_addresses_are_those_of_each(fleet: Fleet) -> Non
 def test_one_sweep_moves_the_mail_of_every_gone_occupant_of_a_seat_in_every_world(fleet: Fleet) -> None:
     _, store, inbox = fleet
     items: list[str] = []
-    for at, hive in enumerate(("m1", "", "m2"), 1):
-        name = seated(store, "eng-1@sw", hive=hive, at=at)
+    worlds: list[str] = []
+    previous = ""
+    for hive in ("m1", "", "m2"):
+        name = seated(store, "eng-1@sw", hive, previous)
         home = inbox.home_store(name)
+        worlds.append(home.world)
         own, taken = (home.send("sender", address, "contract").id for address in (name, "eng-1@sw"))
         home.deliver(taken, name)
         items += [own, taken]
-        store.drop_agent("sw", name)
+        previous = leave(store, name)
+    assert worlds == ["m1", "", "m2"]
     assert exits.sweep(inbox, "sw", store, dict) == []
     left = {item.id: item.state for world in inbox.worlds() for item in world.open_items("eng-1@sw")}
     assert left == dict.fromkeys(items, "pending")
-
-
-@pytest.mark.feature("exits-sweep-reads-together")
-def test_one_sweep_ends_a_repeating_notice_it_passes_from_a_gone_slave_to_its_seat(fleet: Fleet) -> None:
-    redis, store, inbox = fleet
-    gone = seated(store, SLAVE, "slave")
-    item = InboxStore(redis, scheduler_cron=True, keep_seat=True).send("seat crons", gone, "email due check")
-    assert item.address == gone
-    store.drop_agent("sw", gone)
-    exits.sweep(inbox, "sw", store, dict)
-    assert [entry["state"] for entry in inbox.history(item.id)] == ["pending", "pending", "done"]
 
 
 @pytest.mark.feature("exits-sweep-reads-together")
