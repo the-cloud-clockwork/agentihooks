@@ -2474,7 +2474,7 @@ def on_stop(payload: dict) -> None:
     except Exception as e:
         log("voice_output stop hook failed", {"error": str(e)})
     _swarm_ledger(payload)
-    operator_mode.end_turn(payload)
+    operator_mode.end_turn(payload, _EVENT_STARTED)
 
     try:
         from hooks.lifecycle.refresh import on_stop as refresh_on_stop

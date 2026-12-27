@@ -133,7 +133,7 @@ question tool and the plan prompt open without `operator on`. The master receive
 | He types another prompt | Runs on from the new prompt |
 | An inbox item, a peer message, a cron, a wake or any other automated prompt | Stays as it is: an open turn stays open, and none opens |
 | The master stops and no stop check refuses it | Ends |
-| A stop check refuses the stop, or a sub agent stops | Stays open |
+| A stop check refuses the stop, a sub agent stops, or he types again while the stop still runs | Stays open |
 | `operator off`, a session start or restart | Ends at once |
 | A clear | Ends. His first prompt after the clear opens a new one |
 
