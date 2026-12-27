@@ -13,14 +13,19 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def scheduler() -> Scheduler:
-    return Scheduler(RedisStateStore(StoreDouble(), "scheduler"), machine="proof")
+def redis() -> StoreDouble:
+    return StoreDouble()
+
+
+@pytest.fixture
+def scheduler(redis: StoreDouble) -> Scheduler:
+    return Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
 
 
 @pytest.mark.parametrize("kind", ["timer", "cron"])
 @pytest.mark.feature("scheduler-finished-rows")
 def test_cancellation_between_claim_and_delivery_stays_cancelled(
-    scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, kind: str
+    scheduler: Scheduler, redis: StoreDouble, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
     if kind == "timer":
         entry = scheduler.timer(owner="operator", payload="cancelled", delay=1, now=100)
@@ -45,7 +50,7 @@ def test_cancellation_between_claim_and_delivery_stays_cancelled(
     assert cancelled
     assert entry.state == "cancelled"
     assert scheduler.run_due(now=due + 1) == 0
-    assert InboxStore(scheduler.state.redis).pending_items("stale-proof") == []
+    assert InboxStore(redis).pending_items("stale-proof") == []
 
 
 @pytest.mark.feature("scheduler-finished-rows")
@@ -92,7 +97,7 @@ def test_stale_records_retire_at_the_one_hour_boundary(scheduler: Scheduler, ope
 
 
 @pytest.mark.feature("scheduler-finished-rows")
-def test_old_due_timer_and_cron_deliver_once_during_retirement(scheduler: Scheduler) -> None:
+def test_old_due_timer_and_cron_deliver_once_during_retirement(scheduler: Scheduler, redis: StoreDouble) -> None:
     timer = scheduler.timer(owner="operator", payload="timer", delay=1, now=0)
     cron = scheduler.cron(owner="operator", payload="cron", expression="* * * * *", now=0)
     for entry in (timer, cron):
@@ -100,7 +105,7 @@ def test_old_due_timer_and_cron_deliver_once_during_retirement(scheduler: Schedu
         entry.start(now=0)
     assert scheduler.run_due(now=3700) == 2
     assert scheduler.run_due(now=3700) == 0
-    assert sorted(item.text for item in InboxStore(scheduler.state.redis).pending_items("stale-proof")) == [
+    assert sorted(item.text for item in InboxStore(redis).pending_items("stale-proof")) == [
         "cron",
         "timer",
     ]
