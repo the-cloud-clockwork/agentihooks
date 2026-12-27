@@ -34,7 +34,8 @@ async def raised(js: JetStreamContext, info: StreamInfo, replicas: int) -> Strea
 
 
 def _new(info: StreamInfo) -> bool:
-    """Whether this create made the stream, or any process did within HEARD_S; only its maker is told did_create."""
+    """Whether this create made the stream, or any process did within HEARD_S; only its maker is told did_create. The
+    server's clock dates the stream, so a host whose clock runs HEARD_S ahead of it takes every other stream for old."""
     created = getattr(info, "created", None)
     return getattr(info, "did_create", None) is True or (
         isinstance(created, datetime) and datetime.now(UTC) - created < timedelta(seconds=HEARD_S)
