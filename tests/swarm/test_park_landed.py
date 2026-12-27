@@ -173,3 +173,32 @@ def test_a_missing_worktree_requires_a_verified_landing_on_dev(
     capsys.readouterr()
     assert "parked_on" not in parked[1].rows["t1"]
     assert not parked[0].handoff("sw", "t1")
+
+
+@pytest.mark.parametrize("from_primary", [False, True])
+@pytest.mark.parametrize("unfinished", ["dirty", "commit"])
+@pytest.mark.feature("swarm-park-after-landing")
+def test_a_detached_task_worktree_never_counts_as_absent(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    from_primary: bool,
+    unfinished: str,
+) -> None:
+    repo, top, _ = landed_tree
+    head = git(top, "rev-parse", "HEAD")
+    parked[1].rows["t1"]["pr_url"] = f"https://github.com/o/r/commit/{head}"
+    git(top, "switch", "--detach")
+    if unfinished == "dirty":
+        (top / "task.txt").write_text("unfinished work\n")
+    else:
+        git(top, "commit", "--allow-empty", "-m", "Unpublished detached work")
+    if from_primary:
+        monkeypatch.chdir(repo)
+    _dev_answers(monkeypatch, "ahead")
+    assert park(parked[4]) == 1
+    capsys.readouterr()
+    assert "parked_on" not in parked[1].rows["t1"]
+    assert not parked[0].handoff("sw", "t1")
+    assert top.is_dir()

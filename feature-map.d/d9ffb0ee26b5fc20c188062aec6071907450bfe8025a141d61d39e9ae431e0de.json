@@ -12,6 +12,7 @@
     "tests/swarm/test_park_landed.py::test_park_still_refuses_without_an_open_dependency_after_landing",
     "tests/swarm/test_park_landed.py::test_park_accepts_a_recorded_dev_landing_after_the_worktree_and_branch_are_removed",
     "tests/swarm/test_park_landed.py::test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_elsewhere",
-    "tests/swarm/test_park_landed.py::test_a_missing_worktree_requires_a_verified_landing_on_dev"
+    "tests/swarm/test_park_landed.py::test_a_missing_worktree_requires_a_verified_landing_on_dev",
+    "tests/swarm/test_park_landed.py::test_a_detached_task_worktree_never_counts_as_absent"
   ]
 }
