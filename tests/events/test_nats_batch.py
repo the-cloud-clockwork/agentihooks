@@ -19,6 +19,7 @@ pytestmark = pytest.mark.integration
 LIVE_NAMES = 50_890
 READS = 70
 LEFT_S = 10
+END, AGAIN = "the end", "asked again"
 
 
 @pytest.mark.feature("bus-state-batch")
@@ -179,23 +180,26 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
     assert held.first_seq > 1
 
 
-def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> list[int]:
+def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> list[str]:
     """Flow control stops the server about 2 MiB into the 7 MB it holds, and then one it did not send yet goes. The list
-    takes the place in the stream of each heartbeat the read is given that is past all the stream holds. The server
-    sends one after another until the read ends, so a read that waits is given more than one, or runs into its limit."""
+    takes END once a heartbeat tells the read that the server is past all the stream holds, and AGAIN for each message
+    the read waits for after that."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
-    past: list[int] = []
+    waits: list[str] = []
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
-        held, take = (await js.stream_info("BIG")).state.last_seq, sub.next_msg
+        held = (await js.stream_info("BIG")).state.last_seq
+        take = sub.next_msg
 
         async def taken(timeout: float | None = 1.0) -> Any:
+            if waits:
+                waits.append(AGAIN)
             msg = await take(timeout)
             headers = msg.headers or {}
             asks = msg.reply or headers.get(nats_batch.STALLED)
-            if not asks and (place := int(headers.get(nats_batch.PASSED, 0))) >= held:
-                past.append(place)
+            if not waits and not asks and int(headers.get(nats_batch.PASSED, 0)) >= held:
+                waits.append(END)
             return msg
 
         monkeypatch.setattr(sub, "next_msg", taken)
@@ -206,7 +210,7 @@ def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> lis
         return sub, info
 
     monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
-    return past
+    return waits
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
@@ -218,9 +222,9 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
     filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
     for number in range(8):
         filled._loop.run(js.publish(f"big.{number}", b"x" * 900_000))
-    past = _one_goes_unsent(js, monkeypatch, gone)
+    waits = _one_goes_unsent(js, monkeypatch, gone)
     assert filled._loop.run(_sequences(js, "BIG")) == [seq for seq in range(1, 9) if seq != gone]
-    assert len(past) == 1
+    assert waits == [END]
 
 
 @pytest.mark.feature("bus-state-batch")
@@ -235,10 +239,10 @@ def test_a_listing_does_not_wait_for_a_message_that_went_before_it_was_sent(
         filled._loop.run(js.publish(name, b"x" * 900_000))
     for _ in range(others):
         filled._loop.run(js.publish("other", b""))
-    past = _one_goes_unsent(js, monkeypatch, gone)
+    waits = _one_goes_unsent(js, monkeypatch, gone)
     found = filled._loop.run(nats_batch.last_per_subject(js, "BIG", ["big.*"], paced=True))
     assert list(found) == [name for name in names if name != f"big.{gone}"]
-    assert len(past) == 1
+    assert waits == [END]
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
