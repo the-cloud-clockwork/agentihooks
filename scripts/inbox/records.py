@@ -606,7 +606,7 @@ class Records:
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         firsts: dict[str, Record] = {}
-        ahead_at = 0
+        ahead_at: int | None = None
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
             rest = {**step.fresh, **rest}
         else:
@@ -614,6 +614,8 @@ class Records:
                 ahead_at = self._send(
                     [self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16)
                 )
+                if not ahead_at:
+                    raise StateConflict(f"{self._stream} stored parts of a step without naming their sequence")
             firsts = self._firsts(step)
             step.read = {**firsts, **step.read}
         only_read = [key for key in step.read if key not in step.writes]
@@ -634,7 +636,7 @@ class Records:
             raise StateConflict(f"parts of {self._stream} were swept before a step named them")
         return found
 
-    def _send(self, messages: list[Message], name: str) -> int:
+    def _send(self, messages: list[Message], name: str) -> int | None:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         since = time.monotonic()
@@ -675,7 +677,7 @@ class Records:
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
-    async def _publish(self, messages: list[Message], name: str) -> int:
+    async def _publish(self, messages: list[Message], name: str) -> int | None:
         nc = self._bus._nc
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
@@ -690,8 +692,8 @@ class Records:
                 raise APIError.from_error(error)
             if number == len(messages):
                 self._wrote(stored)
-                return int(stored["seq"])
-        return 0
+                return stored.get("seq")
+        return None
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:
