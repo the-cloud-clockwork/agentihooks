@@ -34,12 +34,19 @@ def completed(store: Any, slug: str, agent: Any, runtime: Any) -> None:
         raise
 
 
-def placed(store: Any, slug: str, agent: Any, runtime: Any) -> None:
+def placed(store: Any, slug: str, agent: Any, runtime: Any, launched: Any) -> None:
+    from dataclasses import replace
+
     from hooks.proc import processes
     from scripts.hive import reports
     from scripts.swarm_v2.runtime import process
 
-    if agent.runtime_backend == "local" and agent.runtime_target.get("pid") and not reports.host(agent):
-        agent = process.record_launch(agent, process.local_namespace(), processes())
-    completed(store, slug, agent, runtime)
-    store.put_agent(slug, agent)
+    try:
+        if agent.runtime_backend == "local" and agent.runtime_target.get("pid") and not reports.host(agent):
+            pid = launched.profile_decision.get("validation", {}).get("pid")
+            agent = process.record_launch(agent, pid, process.local_namespace(), processes())
+        record(store, slug, agent.harness, agent.name, agent.launched_at)
+        store.put_agent(slug, agent)
+    except Exception:
+        runtime.retire(replace(agent, profile_decision=launched.profile_decision, runtime_target={}))
+        raise

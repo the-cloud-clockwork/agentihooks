@@ -535,8 +535,8 @@ class Consumer:
 
         if not held.runtime_target.get("pid"):
             return held.runtime_target
-        launched = replace(held, profile_decision=placed.profile_decision)
-        return record_launch(launched, self.runtime.namespace(), self.runtime.table()).runtime_target
+        pid = placed.profile_decision.get("validation", {}).get("pid")
+        return record_launch(held, pid, self.runtime.namespace(), self.runtime.table()).runtime_target
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
@@ -589,7 +589,12 @@ class Consumer:
         receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
         raw = self.store.redis.hget(receipt, "ack")
         ack = Ack(**json.loads(raw)) if raw is not None else None
-        if agent.generation == order.generation and (agent.runtime_target.get("host_id") or agent.hive) == self.hive:
+        current = agent.runtime_target
+        if (
+            agent.generation == order.generation
+            and (current.get("host_id") or agent.hive) == self.hive
+            and all(current.get(field) for field in ("process_namespace", "pid", "pid_start"))
+        ):
             live = agent
         elif ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
             live = replace(
@@ -605,10 +610,13 @@ class Consumer:
         if found is None:
             return Ack(FAILED, live.runtime_target, "no process found; nothing ended")
         outcome = self.runtime.terminate(live)
+        remaining = self.runtime.table()
+        left = remaining.get(found) if isinstance(found, int) else None
         if (
             outcome.ok
-            and isinstance(found, int)
-            and resolve(live, self.runtime.namespace(), self.runtime.table()) == found
+            and left is not None
+            and left.state != "Z"
+            and resolve(live, self.runtime.namespace(), remaining) == found
         ):
             return Ack(FAILED, live.runtime_target, f"process {found} still runs; nothing ended")
         return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)

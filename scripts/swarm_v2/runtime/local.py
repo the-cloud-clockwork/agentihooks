@@ -61,7 +61,8 @@ class LocalHerdrRuntime:
         return Outcome("spawn", Status.OK, LOCAL, placed)
 
     def admit(self, store: RedisStore, slug: str, agent: AgentRecord) -> AgentRecord:
-        return store.start_execution(slug, process.record_launch(agent, self.namespace(), self.table()))
+        pid = agent.profile_decision.get("validation", {}).get("pid")
+        return store.start_execution(slug, process.record_launch(agent, pid, self.namespace(), self.table()))
 
     def observe(self, agent: AgentRecord) -> Outcome:
         refused = foreign(self, "observe", agent)
