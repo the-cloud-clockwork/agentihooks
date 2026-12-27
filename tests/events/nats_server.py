@@ -27,6 +27,7 @@ PORT_TAKEN = "address already in use"
 LOG_LINES = 20
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 32 << 20
+MEMORY_LIMIT = 256 << 20
 STORE_LIMIT = 1 << 40
 
 
@@ -138,13 +139,12 @@ def wait_forgotten(bus, subject: str, stream: str, event_id: str, deadline_s: fl
 
 
 @contextmanager
-def _in_memory(store: Path) -> Iterator[Path]:
-    """Yield the folder in memory a server keeps `store` in, and copy it back at the end for a later server on `store`.
-
-    With less than MEMORY_ROOM free, `store` itself is yielded. The servers get STORE_LIMIT, because one without a
-    limit takes it from the free room of its folder and refuses streams that reserve more than memory holds.
-    """
-    if not MEMORY.is_dir() or shutil.disk_usage(MEMORY).free < MEMORY_ROOM:
+def storage(store: Path) -> Iterator[Path]:
+    """Keep a server store on memory and copy it back after shutdown for a later restart."""
+    room = shutil.disk_usage(MEMORY) if MEMORY.is_dir() else None
+    if os.environ.get("CI") == "true" and (room is None or room.total > MEMORY_LIMIT or room.free < MEMORY_ROOM):
+        raise RuntimeError("test message servers need a memory mount of at most 256 MiB with at least 32 MiB free")
+    if room is None or room.free < MEMORY_ROOM:
         yield store
         return
     with tempfile.TemporaryDirectory(dir=MEMORY, prefix="nats-", ignore_cleanup_errors=True) as folder:
@@ -169,7 +169,7 @@ def running(store: Path, on_disk: bool = False, max_pending: int = 64 << 20) -> 
     ports.mkdir(parents=True, exist_ok=True)
     config, log = ports / "server.conf", ports / "server.log"
     config.write_text(json.dumps({"jetstream": {"max_file_store": STORE_LIMIT}, "max_pending": max_pending}))
-    with nullcontext(store) if on_disk else _in_memory(store) as held, log.open("w") as out:
+    with nullcontext(store) if on_disk else storage(store) as held, log.open("w") as out:
         command = [executable, "-c", str(config), "-js", "-a", "127.0.0.1", "-p", "-1", "-sd", str(held)]
         process = subprocess.Popen([*command, "--ports_file_dir", str(ports)], stdout=out, stderr=out)
         try:
@@ -240,7 +240,7 @@ def cluster(root: Path, size: int = 3) -> Iterator[Servers]:
     listens = [f"127.0.0.1:{hold.getsockname()[1]}" for hold in holds]
     routes = [f"nats://{listen}" for listen in listens]
     processes: list[subprocess.Popen] = []
-    with _in_memory(root / "stores") as stores:
+    with storage(root / "stores") as stores:
         try:
             for index, listen in enumerate(listens):
                 config = root / f"server-{index}.conf"

@@ -135,6 +135,7 @@ def _call(url: str, act: Callable[[Any], Awaitable[Any]]) -> Any:
 def test_a_store_lives_in_memory_while_it_has_room_and_is_found_again_after_a_restart(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, free: int, on_disk: bool, in_memory: bool
 ) -> None:
+    monkeypatch.delenv("CI", raising=False)
     folders = list[Path]()
     popen: Any = subprocess.Popen
 
