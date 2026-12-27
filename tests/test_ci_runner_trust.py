@@ -2008,7 +2008,7 @@ def test_admission_authority_requires_an_admitted_actor(
     case = source(actor=actor, triggering_actor=actor)
 
     def fake(token: str) -> Callable[[str], tuple[int, object]]:
-        return github({})
+        return github({"orgs/the-cloud-clockwork/members/nestorcolt": (204, None)})
 
     monkeypatch.setattr(ci_runner_trust, "_github", fake)
     event = tmp_path / "event.json"
