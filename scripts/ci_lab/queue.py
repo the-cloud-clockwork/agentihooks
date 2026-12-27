@@ -278,8 +278,8 @@ class Queue:
         """Stage a change of each job, STEP calls a pipeline, each holding the turn under the name; return the jobs
         whose change answered yes. One transaction may change 1,000 records on NATS, and dropping STEP jobs of a head
         changes at most 914. Enqueuing them may change more, so it opens none and each job stands for itself. ahead
-        names reads of all the jobs of a pipeline, a command and its key each: the store then reads the parts of that
-        key together, where each change would ask for its own. A lone job has one part to read either way."""
+        lists reads, a command and its key each, sent first with the pipeline's jobs as members: the store then reads
+        the parts of that key together, where each change would ask for its own. A lone job has one part either way."""
         changed: list[str] = []
         for some in batched(jobs, STEP - len(ahead)):
             pipe = self.client.pipeline(transaction=transaction)
