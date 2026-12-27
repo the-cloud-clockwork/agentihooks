@@ -12,9 +12,12 @@ SLUG = "probe"
 class ClaimsOnly:
     """A bus that opens the claims of one swarm and never answers about its other streams."""
 
+    def __init__(self, revision: int) -> None:
+        self.claims = {(SLUG, "spoke-work"): json.dumps({"state": "started", "claim_revision": revision})}
+
     def swarm_state(self, swarm: str, bucket: str) -> SimpleNamespace:
-        claim = {"state": "started", "claim_revision": 7} if (swarm, bucket) == (SLUG, "spoke-work") else {}
-        return SimpleNamespace(get=lambda key: SimpleNamespace(value=json.dumps(claim), revision=9))
+        value = self.claims[swarm, bucket]
+        return SimpleNamespace(get=lambda key: SimpleNamespace(value=value, revision=9))
 
     def for_swarm(self, swarm: str) -> None:
         raise TimeoutError("the server did not name the event stream in time")
@@ -30,7 +33,7 @@ def told() -> bool:
 
     with (
         patch.dict(os.environ, {claim_fence.SWARM: SLUG}),
-        patch.object(claim_fence, "open_bus", return_value=ClaimsOnly()),
+        patch.object(claim_fence, "open_bus", return_value=ClaimsOnly(7)),
     ):
         answers = [claim_fence.owned(json.dumps({"key": "claim", "revision": pinned})) for pinned in (7, 8)]
     return answers == [True, False] and hasattr(NatsBus, "swarm_state")
