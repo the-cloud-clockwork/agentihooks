@@ -15,7 +15,7 @@ from scripts.gates.base import Who
 from scripts.swarm import hook_redis, ledger_events
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("direct-landing-intent-judge")]
+pytestmark = pytest.mark.unit
 SLUG, ME, TASK = "demo", "engineer@a1b2c3-0001", "t-close"
 MASTER, SEAT, FRIEND = "master@a1b2c3-0002", "master@demo", "engineer@a1b2c3-0009"
 WORKSTATION, HIVE = "workstation", "hive"
@@ -104,6 +104,7 @@ def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureF
     return found
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig) -> None:
     rig.trace()
     assert "Run fix round 2 of 2" in rig.done(FIRST)[1]
@@ -114,12 +115,14 @@ def test_a_landed_commit_counts_one_round_and_the_same_one_counts_once(rig: Rig)
     assert "Answer:" in told
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_rounds_never_pass_the_task_by_themselves(rig: Rig) -> None:
     rig.trace()
     assert not any(rig.done(commit)[0] for commit in (FIRST, SECOND, THIRD, FOURTH))
     assert rig.trace(at=NOW + 1)["verdict"] == "fail"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_the_judge_gets_the_finding_and_the_answer_once_and_its_word_closes_the_task(rig: Rig) -> None:
     rig.trace()
     rig.done(FIRST)
@@ -141,6 +144,7 @@ def test_the_judge_gets_the_finding_and_the_answer_once_and_its_word_closes_the_
     assert rig.done(SECOND)[0]
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_the_judge_sends_the_task_back_to_two_new_rounds(rig: Rig) -> None:
     rig.asked()
     rig.says(MASTER, "Intent unmet: the old check still has to run", NOW + 20)
@@ -157,6 +161,7 @@ def test_the_judge_sends_the_task_back_to_two_new_rounds(rig: Rig) -> None:
     assert rig.trace(at=NOW + 41)["verdict"] == "pass"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize(
     ("by", "text", "fields"),
     [
@@ -176,12 +181,14 @@ def test_nothing_but_the_word_of_the_judge_closes_it(rig: Rig, by: str, text: st
     assert not rig.done(SECOND)[0]
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_word_given_before_the_question_does_not_count(rig: Rig) -> None:
     rig.says(MASTER, "Intent met: too early", NOW + 5)
     rig.asked()
     assert rig.trace(at=NOW + 25)["verdict"] == "fail"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_changed_plan_has_nothing_judged_again_once_the_judge_was_asked(rig: Rig) -> None:
     rig.asked()
     judged, rig.answer = rig.judged, PASSED
@@ -189,6 +196,7 @@ def test_a_changed_plan_has_nothing_judged_again_once_the_judge_was_asked(rig: R
     assert rig.judged == judged
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_the_rounds_outlive_a_changed_plan_that_fails_again(rig: Rig) -> None:
     rig.trace()
     rig.done(FIRST)
@@ -196,12 +204,14 @@ def test_the_rounds_outlive_a_changed_plan_that_fails_again(rig: Rig) -> None:
     assert "Both fix rounds are used" in rig.done(SECOND)[1]
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_coverage_line_of_the_judge_still_lifts_the_finding(rig: Rig) -> None:
     rig.asked()
     rig.says(MASTER, "Covered: it weakens nothing", NOW + 20)
     assert rig.trace(at=NOW + 25)["verdict"] == "pass"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize("message", ["", "Another change; task t-other"])
 def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, message: str) -> None:
     rig.messages[SECOND] = message
@@ -213,6 +223,7 @@ def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, message: str)
     assert rig.sent == []
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_github_that_does_not_answer_drops_no_round(rig: Rig) -> None:
     rig.trace()
     rig.done(FIRST)
@@ -225,6 +236,7 @@ def test_a_github_that_does_not_answer_drops_no_round(rig: Rig) -> None:
     assert len(rig.sent) == 1
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize(
     ("named", "asked"),
     [
@@ -242,6 +254,7 @@ def test_the_question_goes_to_the_judge_of_the_contract_or_the_master_seat(rig: 
     assert rig.sent[0].address == asked
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_only_the_named_judge_closes_it(rig: Rig) -> None:
     rig.contract = {"judge": FRIEND}
     rig.asked()
@@ -251,6 +264,7 @@ def test_only_the_named_judge_closes_it(rig: Rig) -> None:
     assert rig.trace(at=NOW + 31)["verdict"] == "pass"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_judge_put_in_the_contract_after_the_fail_is_not_asked(rig: Rig) -> None:
     rig.trace()
     rig.contract = {"judge": FRIEND}
@@ -258,6 +272,7 @@ def test_a_judge_put_in_the_contract_after_the_fail_is_not_asked(rig: Rig) -> No
     assert rig.sent[0].address == SEAT
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_judge_that_ended_is_replaced_by_the_master_seat(rig: Rig) -> None:
     rig.contract = {"judge": FRIEND}
     rig.asked()
@@ -268,6 +283,7 @@ def test_a_judge_that_ended_is_replaced_by_the_master_seat(rig: Rig) -> None:
     assert rig.trace(at=NOW + 31)["verdict"] == "pass"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_rounds_question_and_word_count_on_the_other_machine(rig: Rig) -> None:
     rig.trace()
     rig.trace(HIVE)
@@ -282,6 +298,7 @@ def test_rounds_question_and_word_count_on_the_other_machine(rig: Rig) -> None:
     assert len(rig.sent) == 1
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_plan_that_passes_asks_nobody(rig: Rig) -> None:
     rig.answer = PASSED
     assert rig.trace() == PASSED
@@ -289,6 +306,7 @@ def test_a_plan_that_passes_asks_nobody(rig: Rig) -> None:
     assert rig.sent == []
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_a_check_that_is_off_settles_nothing() -> None:
     from scripts.gates import intent_judge
 

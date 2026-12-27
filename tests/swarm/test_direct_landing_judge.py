@@ -11,10 +11,11 @@ import pytest
 from scripts.gates import intent
 from scripts.swarm import cli, fresh_proof, trace_plan
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("direct-landing-intent-judge")]
+pytestmark = pytest.mark.unit
 SLUG, ME, TASK = "demo", "engineer@a1b2c3-0001", "t-close"
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 def test_the_plan_trace_prints_what_the_judge_step_settled(capsys: pytest.CaptureFixture[str]) -> None:
     from scripts.gates import intent_judge
 
@@ -36,6 +37,7 @@ def test_the_plan_trace_prints_what_the_judge_step_settled(capsys: pytest.Captur
     assert (given[0], given[1], given[2].name, given[2].task, given[3]) == (store, doc, ME, TASK, checked)
 
 
+@pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize(
     ("name", "wrong"),
     [
