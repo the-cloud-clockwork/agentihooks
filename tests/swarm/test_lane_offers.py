@@ -9,8 +9,9 @@ from scripts.doctor import loop, priming
 from scripts.events import memory
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
+from scripts.feature_checks import swarm_lane_offer_split
 from scripts.gates import log as gate_log
-from scripts.swarm import capacity, dispatcher, metrics, readiness
+from scripts.swarm import capacity, dispatcher, fresh_proof, metrics, readiness, swarm_lanes
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.store_double import StoreDouble
@@ -267,6 +268,25 @@ def test_an_urgent_follow_up_no_operator_lifts_stays_last_in_its_lane(store: Red
     assert offered(view(store, tasks)) == ["one1", "two1", "follow"]
     ready = capacity.ready_work(SLUG, store, doc(tasks))[1]["eng"]
     assert [row["id"] for row in ready] == ["one1", "two1", "follow"]
+
+
+@pytest.mark.feature("swarm-lane-offer-split")
+@pytest.mark.parametrize(
+    ("module", "broken", "stand_in"),
+    [
+        (swarm_lanes, "", None),
+        (swarm_lanes, "interleave", lambda tasks, *_: list(tasks)),
+        (swarm_lanes, "held_tasks", lambda agents: ()),
+        (dispatcher, "_dealt", lambda lined, *_: lined),
+    ],
+)
+def test_the_registered_check_passes_and_fails_once_the_order_ignores_the_shares(
+    monkeypatch: pytest.MonkeyPatch, module: Any, broken: str, stand_in: Any
+) -> None:
+    assert fresh_proof.CHECKS["swarm-lane-offer-split"] is swarm_lane_offer_split.dealt
+    if broken:
+        monkeypatch.setattr(module, broken, stand_in)
+    assert swarm_lane_offer_split.dealt() is (broken == "")
 
 
 def _heads(store: RedisStore, tasks: list[Task]) -> list[str]:
