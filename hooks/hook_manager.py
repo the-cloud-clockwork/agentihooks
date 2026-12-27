@@ -705,7 +705,7 @@ def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) 
 
         if QUOTA_POLICY_ENABLED:
             from hooks.common import inject_context as _inject_quota_policy
-            from hooks.context.quota_policy import prompt_context, record_push_signal
+            from hooks.context.quota_policy import claim_told, prompt_context, record_push_signal
 
             if (
                 typed
@@ -716,6 +716,8 @@ def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) 
             _policy_text = prompt_context(session_id, payload.get("cwd", ""))
             if _policy_text:
                 _inject_quota_policy(_policy_text, also_log=False, skip_compression=True, kind="alert")
+                if session_id not in _KNOWN_SUBAGENT_IDS:
+                    claim_told(session_id)
     except Exception as e:
         log("quota policy user prompt failed", {"error": str(e)})
 
@@ -1051,7 +1053,7 @@ def _inject_after_tool(payload: dict[str, Any]) -> None:
     if sys.platform == "win32":
         return
     from hooks.common import inject_context
-    from hooks.context.quota_policy import posttool_context
+    from hooks.context.quota_policy import claim_told, posttool_context
 
     session_id, cwd = payload.get("session_id", ""), payload.get("cwd", "")
     if not payload.get("agent_id"):
@@ -1063,6 +1065,8 @@ def _inject_after_tool(payload: dict[str, Any]) -> None:
     quota = posttool_context(session_id, payload.get("tool_name"), cwd)
     if quota:
         inject_context(quota, also_log=False, skip_compression=True, kind="alert")
+        if not payload.get("agent_id"):
+            claim_told(session_id)
     connectors.after_tool(payload, session_id)
 
 
@@ -1914,6 +1918,11 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
 
     _pretool_context = _fit_pretool(_pretool_blocks)
     _enforcement.claim_told(payload, session_id, tool_name, _pretool_context if _can_inject_pretool else "")
+    if _quota_policy_ctx and _can_inject_pretool and not payload.get("agent_id"):
+        from hooks.context import quota_policy
+
+        if _quota_policy_ctx in _pretool_context:
+            quota_policy.claim_told(session_id)
 
     _cond_decision = _conditions.decision if _conditions is not None else None
     _rewritten = bool(_input_patch) or (_conditions is not None and _conditions.rewrite is not None)
@@ -2691,9 +2700,10 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
-        from hooks.context import broadcast, cron_texts, quota_usage
+        from hooks.context import broadcast, cron_texts, quota_policy, quota_usage
 
         quota_usage.forget_bands(session_id)
+        quota_policy.forget_told(session_id)
         broadcast.forget_told(payload.get("agent_id") or session_id)
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:

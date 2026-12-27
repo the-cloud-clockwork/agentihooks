@@ -1132,12 +1132,14 @@ class TestOrderWholeOnce:
         assert STEP not in again and "99.0% used" in again
 
     @pytest.mark.feature("quota-order-whole-once")
-    def test_another_target_account_or_action_is_told_whole(
+    def test_another_route_account_or_action_is_told_whole(
         self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         _call(capsys)
         _decides(monkeypatch, replace(HANDOFF, target=replace(BETA, account="gamma")))
-        assert "gamma" in _call(capsys)
+        assert STEP not in _call(capsys)
+        _decides(monkeypatch, replace(HANDOFF, target=replace(BETA, account="api")))
+        assert "--route api" in _call(capsys)
         _decides(monkeypatch, replace(HANDOFF, account="delta"))
         assert STEP in _call(capsys)
         _decides(monkeypatch, STOP)

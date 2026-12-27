@@ -41,6 +41,8 @@ RESET_TOLERANCE_S = 600
 LIVE_MASTERS = "live-masters"
 LIVE_MASTERS_KEPT_S = 86_400.0
 SILENT_S = 120.0
+ORDER = "quota-order"
+ORDER_KEPT_S = 86_400.0
 
 
 @dataclass(frozen=True)
@@ -341,6 +343,7 @@ def clear_session_state(session_id: str) -> None:
     if session_id:
         _push_path(session_id).unlink(missing_ok=True)
         state_file.drop(LIVE_MASTERS, session_id)
+    forget_told(session_id)
     quota_refresh.sweep(time.time())
 
 
@@ -466,10 +469,42 @@ def handed_off_block(session_id: str) -> str | None:
     )
 
 
+def _order_key(d: Decision) -> list[str]:
+    """What the steps of an order depend on; which subscription account has room changes none of them."""
+    return [d.action, d.account or "", "api" if d.target and d.target.account == "api" else ""]
+
+
+def _reminder(d: Decision) -> str:
+    name = "QUOTA HANDOFF REQUIRED" if d.action == "handoff" else "QUOTA STOP"
+    return (
+        f"{name} — {_trigger_text(d)} on {d.account or 'this login'}. This order still stands: carry out now what it "
+        f"said earlier in this conversation, unless you already did."
+    )
+
+
 def _directive(d: Decision, session_id: str, cwd: str) -> str:
-    """The directive for one decision, kept on record until its quota is refreshed."""
+    """The directive for one decision, whole until claim_told says so, kept on record until its quota is refreshed."""
     quota_refresh.told(session_id, {"seven_day": (d.week_used, d.week_limit)}, time.time())
+    key = _order_key(d)
+    if session_id:
+        kept = state_file.read(ORDER, session_id, ORDER_KEPT_S)
+        if kept.get("key") != key:
+            state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(key=key, told=False))
+        elif kept.get("told"):
+            return _reminder(d)
     return render(d, session_id, cwd)
+
+
+def claim_told(session_id: str) -> None:
+    """Record that the order last returned for this session went out whole."""
+    if session_id:
+        state_file.update(ORDER, session_id, ORDER_KEPT_S, lambda state: state.update(told=True))
+
+
+def forget_told(session_id: str) -> None:
+    """Send the order whole again, because the conversation that held it was compacted or ended."""
+    if session_id:
+        state_file.drop(ORDER, session_id)
 
 
 def pretool(session_id: str, tool_name: str, cwd: str) -> tuple[str | None, str | None]:
