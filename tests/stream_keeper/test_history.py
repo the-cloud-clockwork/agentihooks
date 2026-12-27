@@ -102,9 +102,9 @@ def test_a_keeper_with_mends_history_acts_on_a_stream_that_keeps_a_history(
     monkeypatch.setattr(Keeper, "repair", repair)
     monkeypatch.setattr(Keeper, "prune", lambda self, name: None)
     cut = view(stream("KV_hub-leases"), with_history("AGENTIHOOKS_EVENTS"))
-    looks(monkeypatch, cut, cut, cut, cut)
+    looks(monkeypatch, cut, cut)
 
-    for now in (0.0, 3.0, 8.0, 13.0):
+    for now in (0.0, 3.0):
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert sorted(repaired) == ["AGENTIHOOKS_EVENTS", "KV_hub-leases"]

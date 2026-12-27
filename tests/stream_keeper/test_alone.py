@@ -72,7 +72,7 @@ def test_a_copy_of_one_of_three_is_read_by_a_lone_server_with_the_sequence_of_ev
     assert json.loads((copy / "jetstream" / "$G" / "streams" / STREAM / "meta.inf").read_text())["num_replicas"] == 1
     assert not list(copy.rglob(alone.STATE_FILE))
     with alone.opened(copy, binary()) as url:
-        assert asyncio.run(listed(url)) == alone.Held(2, 5, last)
+        assert asyncio.run(listed(url)) == alone.Held(2, 5, last, 3)
 
 
 def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) -> None:
@@ -213,7 +213,7 @@ def test_a_stream_whose_only_record_ends_between_the_count_and_the_read_is_liste
     lapse(monkeypatch, 1, read=0)
 
     with running(tmp_path / "store", on_disk=True) as url:
-        assert asyncio.run(listed_after(url, 1, 1)) == alone.Held(1, 1, {})
+        assert asyncio.run(listed_after(url, 1, 1)) == alone.Held(1, 1, {}, 1)
 
 
 def test_records_that_end_before_the_server_sent_them_end_the_list_with_every_record_left(

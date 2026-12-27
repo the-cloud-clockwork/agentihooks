@@ -589,14 +589,17 @@ def file_servers(cluster: Cluster, folder: Path) -> list[subprocess.Popen[bytes]
 
 
 def journal(folder: Path) -> list[dict[str, Any]]:
-    """The lines of the keeper's journal without the copies they list; a line that was cut off is left out."""
+    """The lines of the keeper's journal without the copies a `seen` line lists, which are long; a line that was cut
+    off is left out. A `read` line's copies stay: each is only the small count of messages, first, last and
+    subjects."""
     found, lines = folder / "rescue" / "journal.jsonl", list[dict[str, Any]]()
     for line in found.read_text().splitlines() if found.exists() else []:
         try:
             said: dict[str, Any] = json.loads(line)
         except ValueError:
             continue
-        lines.append({key: value for key, value in said.items() if key != "copies"})
+        kept = said if said.get("step") == "read" else {key: value for key, value in said.items() if key != "copies"}
+        lines.append(kept)
     return lines
 
 
