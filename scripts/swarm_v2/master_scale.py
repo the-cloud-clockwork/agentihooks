@@ -8,6 +8,7 @@ manual one and the tick still fills its seats.
 """
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from scripts.inbox.seats import seat_address
@@ -136,7 +137,7 @@ def _ask(
     store: RedisStore,
     occupied: dict[str, AgentRecord],
     retiring: dict[str, list[Any]],
-    indexes: range,
+    indexes: Iterable[int],
     want: int,
     now_ms: int,
 ) -> list[str]:
