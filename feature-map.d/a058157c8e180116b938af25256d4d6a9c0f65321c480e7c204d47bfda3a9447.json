@@ -65,6 +65,7 @@
     "tests/inbox/test_records_wait.py::test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then_the_leader",
     "tests/inbox/test_records_nats.py::test_a_login_without_direct_answers_dates_the_held_records_through_one_consumer",
     "tests/inbox/test_record_commands.py::test_random_commands_answer_as_redis_did",
-    "tests/inbox/test_record_commands.py::test_a_stream_answers_as_redis_did"
+    "tests/inbox/test_record_commands.py::test_a_stream_answers_as_redis_did",
+    "tests/inbox/test_records_races_nats.py::test_a_full_step_never_names_parts_swept_after_its_separate_check"
   ]
 }

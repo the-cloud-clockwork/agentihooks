@@ -283,6 +283,38 @@ def test_parts_swept_before_a_step_names_them_are_stored_again(
     assert swept == [600] and client.hgetall("big") == value
 
 
+@pytest.mark.parametrize("other_keys", [998, 999])
+@pytest.mark.feature("swarm-record-store")
+def test_a_full_step_never_names_parts_swept_after_its_separate_check(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch, other_keys: int
+) -> None:
+    clock = [records.now_ms()]
+    monkeypatch.setattr(records, "now_ms", lambda: clock[0])
+    verify = records.verify
+    swept: list[int] = []
+
+    def slept(staged: records_module.Step, keys: list[str]) -> None:
+        verify(staged, keys)
+        if staged.fresh and not swept:
+            swept.append(0)
+            clock[0] += record_sweep.UNNAMED_MS + 1
+            pass_ = record_sweep.Sweeper(records).sweep()
+            swept[0] = pass_.gone if pass_ else -1
+
+    monkeypatch.setattr(records, "verify", slept)
+    value = {f"f{number}": str(number) for number in range(600)}
+    with client.pipeline() as pipe:
+        pipe.hset("big", mapping=value)
+        for number in range(other_keys):
+            pipe.set(f"plain-{number}", str(number))
+        pipe.execute()
+    assert swept == [600]
+    assert client.hgetall("big") == value
+    assert client.mget([f"plain-{number}" for number in range(other_keys)]) == [
+        str(number) for number in range(other_keys)
+    ]
+
+
 @pytest.mark.feature("swarm-record-store")
 def test_a_lagging_server_is_not_believed(
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
