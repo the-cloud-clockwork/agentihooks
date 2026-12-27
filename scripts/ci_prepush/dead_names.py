@@ -30,9 +30,9 @@ def _defined(node: ast.AST, inherits: bool = False) -> Iterator[str]:
     """The functions and classes below the node, without dunder names and the methods of a class with a base, which the
     measurement can hold for used though no line names them."""
     for child in ast.iter_child_nodes(node):
-        named = isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
-        if named and not inherits and not re.fullmatch("__.*__", child.name):
-            yield child.name
+        if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            if not inherits and not re.fullmatch("__.*__", child.name):
+                yield child.name
         yield from _defined(child, isinstance(child, ast.ClassDef) and bool(child.bases))
 
 
@@ -47,7 +47,7 @@ def _used(tree: ast.Module) -> Iterator[str]:
             case ast.Call(func=ast.Name(id="getattr" | "hasattr"), args=[_, ast.Constant(value=str(name)), *_]):
                 yield name
             case ast.Assign(targets=[ast.Name(id="__all__")], value=ast.List(elts=names) | ast.Tuple(elts=names)):
-                yield from (item.value for item in names if isinstance(item, ast.Constant))
+                yield from (str(item.value) for item in names if isinstance(item, ast.Constant))
             case _:
                 pass
 

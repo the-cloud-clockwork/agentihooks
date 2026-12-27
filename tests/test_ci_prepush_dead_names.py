@@ -87,7 +87,7 @@ def test_a_deleted_file_the_list_counts_is_refused(
 
     assert _grade(listed, tmp_path / "grade", monkeypatch) == 1
 
-    assert f"::error::{TOOL} no longer defines Shadow, lost, which " in capsys.readouterr().out
+    assert f"::error::{TOOL} no longer defines Shadow, Walker, lost, which " in capsys.readouterr().out
 
 
 @pytest.mark.feature("prepush-dead-code-list")
