@@ -149,9 +149,16 @@ def test_a_command_that_runs_no_refused_git_call_passes(command: str) -> None:
 
 @pytest.mark.feature("branch-guard-git-own-options")
 def test_the_branch_signal_opens_a_new_branch_behind_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(branch_guard, "_has_branch_signal", lambda session_id: True)
+    asked: list[str] = []
+
+    def signal(session_id: str) -> bool:
+        asked.append(session_id)
+        return True
+
+    monkeypatch.setattr(branch_guard, "_has_branch_signal", signal)
     for arguments in CREATING:
         _check(f"git -C /repo {arguments}")
+    assert asked == [SESSION] * len(CREATING)
 
 
 @pytest.mark.feature("branch-guard-git-own-options")

@@ -343,9 +343,6 @@ def _git_sends_tags_via_config(arguments: list[str]) -> bool:
 
 
 def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
-    """Git's own options and the words from the subcommand on, for each git call that carries such options.
-
-    A text that did not parse has no commands and is split at its separators."""
     for words in commands or [part.split() for part in re.split(r"[;&|()\n]", check_text)]:
         if _TEXT_COMMANDS.intersection(Path(word).name for word in words[:1]):
             continue
@@ -359,7 +356,6 @@ def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[lis
 
 
 def _without_git_options(check_text: str, commands: list[list[str]]) -> list[str]:
-    """One line per git call that carries git's own options, without them."""
     calls = (call for _, call in _git_calls(check_text, commands))
     return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
 
@@ -455,7 +451,6 @@ def _resolve_cwd(command: str, payload_cwd: str) -> str:
 
 
 def _commit_options(command: str) -> list[list[str]]:
-    """Git's own options of each git commit in the command that carries some."""
     from hooks.context._strip import strip_non_command_content
 
     commands: list[list[str]] = []
@@ -480,7 +475,7 @@ def _current_branch(cwd: str, options: Sequence[str] = ()) -> str:
         return ""
 
 
-def check_commit_on_main(payload: dict) -> None:
+def check_commit_on_main(payload: dict[str, Any]) -> None:
     """Block `git commit` when HEAD is on main/master.
 
     AI should always work on a feature branch. Committing on main (even
