@@ -739,10 +739,9 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
         "${{ fromJSON(inputs.context).paths }}",
         "${{ fromJSON(inputs.context).leg }}",
     )
-    assert (
-        '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, "leg": ${{ toJSON(matrix.leg) }}'
-        in (leg["steps"][-1]["with"]["context"])
-    )
+    given = leg["steps"][-1]["with"]["context"]
+    assert '"paths": ${{ toJSON(matrix.paths || inputs.tests) }}, ' in given
+    assert '"leg": ${{ toJSON(matrix.leg) }}, ' in given
     uploads = {
         step["name"]: step["with"]["name"]
         for step in shared["steps"]
@@ -921,7 +920,7 @@ def test_only_a_planned_leg_that_runs_alone_is_handed_every_requested_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legs: int
 ) -> None:
     held = _workflow()["jobs"]["tests-leg"]["steps"][-1]["with"]["context"]
-    asked = re.search(r'"requested": \$\{\{ toJSON\((.*)\) \}\}', held)
+    asked = re.search(r'"requested": \$\{\{ toJSON\((.*?)\) \}\}', held)
     assert asked
     outputs = {
         "tests-plan.matrix": _matrix(legs, tmp_path, monkeypatch),
