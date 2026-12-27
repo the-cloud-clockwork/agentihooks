@@ -14,7 +14,7 @@ pytestmark = pytest.mark.unit
 FEATURE = "launch-text-of-agents-not-his"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("launch-text-of-agents-not-his")
 def test_the_registered_check_holds_on_the_installed_hooks() -> None:
     check = fresh_proof.CHECKS[FEATURE]
     probe = import_module("scripts.feature_checks.launch_text_left_out")
@@ -22,7 +22,7 @@ def test_the_registered_check_holds_on_the_installed_hooks() -> None:
     assert check() is True
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("launch-text-of-agents-not-his")
 @pytest.mark.parametrize("filed_launch", [1, 2])
 def test_the_check_refuses_either_launch_being_filed(monkeypatch: pytest.MonkeyPatch, filed_launch: int) -> None:
     probe = import_module("scripts.feature_checks.launch_text_left_out")
@@ -42,7 +42,7 @@ def test_the_check_refuses_either_launch_being_filed(monkeypatch: pytest.MonkeyP
     assert probe.left_out() is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("launch-text-of-agents-not-his")
 def test_the_check_refuses_partial_operator_text(monkeypatch: pytest.MonkeyPatch) -> None:
     probe = import_module("scripts.feature_checks.launch_text_left_out")
     original = operator_words.record
@@ -54,7 +54,7 @@ def test_the_check_refuses_partial_operator_text(monkeypatch: pytest.MonkeyPatch
     assert probe.left_out() is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("launch-text-of-agents-not-his")
 def test_the_check_refuses_missing_operator_text(monkeypatch: pytest.MonkeyPatch) -> None:
     probe = import_module("scripts.feature_checks.launch_text_left_out")
     original = hook_manager._operator_words
@@ -66,7 +66,7 @@ def test_the_check_refuses_missing_operator_text(monkeypatch: pytest.MonkeyPatch
     assert probe.left_out() is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("launch-text-of-agents-not-his")
 @pytest.mark.parametrize(
     ("revision", "expected"),
     [
