@@ -26,7 +26,7 @@ def remembered(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     found: list[str] = []
     monkeypatch.setattr(hook_records, "_remember", found.append)
     monkeypatch.setattr(hook_records, "_settings", lambda: CONFIG)
-    monkeypatch.setattr(hook_records, "_unanswered", set(), raising=False)
+    monkeypatch.setattr(hook_records, "_unanswered", set())
     hook_records._opened.cache_clear()
     yield found
     hook_records._opened.cache_clear()
