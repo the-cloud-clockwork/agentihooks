@@ -17,6 +17,9 @@
     "tests/hive/test_login_screens.py::test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot_and_the_front_door_is_told_once",
     "tests/hive/test_login_screens.py::test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens",
     "tests/hive/test_login_screens.py::test_the_play_of_moved_sessions_on_a_throwaway_folder_holds",
-    "tests/hive/test_login_screens.py::test_a_line_that_was_not_delivered_and_a_record_that_was_not_written_are_tried_again_next_beat"
+    "tests/hive/test_login_screens.py::test_a_line_that_was_not_delivered_and_a_record_that_was_not_written_are_tried_again_next_beat",
+    "tests/swarm/test_moved_session_tick.py::test_a_master_whose_record_the_hive_moved_to_the_account_of_its_slot_is_asked_for_its_handoff",
+    "tests/swarm/test_moved_session_tick.py::test_a_moved_master_the_operator_talks_to_keeps_its_seat_and_is_asked_for_nothing",
+    "tests/swarm/test_moved_session_tick.py::test_a_slave_whose_record_the_hive_moved_to_the_account_of_its_slot_is_retired"
   ]
 }
