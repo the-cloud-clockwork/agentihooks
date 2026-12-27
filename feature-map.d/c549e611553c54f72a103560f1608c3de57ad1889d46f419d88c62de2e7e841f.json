@@ -42,6 +42,7 @@
     "tests/test_ci_image_cleanup.py::test_live_tag_keeps_its_parent_and_sibling_parts",
     "tests/test_ci_image_cleanup.py::test_rendered_chart_coverage_is_required",
     "tests/test_ci_image_cleanup.py::test_complete_listing_keeps_live_and_rendered_chart_tags",
-    "tests/test_ci_image_cleanup.py::test_protected_listing_stops_before_registry_when_charts_are_unread"
+    "tests/test_ci_image_cleanup.py::test_protected_listing_stops_before_registry_when_charts_are_unread",
+    "tests/test_ci_image_cleanup.py::test_build_cleanup_keeps_in_use_tags_and_release_retags"
   ]
 }

@@ -96,7 +96,8 @@ class GitHub:
 
     def _one(self, url: str, number: int, method: str) -> bytes:
         if method == "GET":
-            tags = ["lab"] if number in self.retagged else []
+            original = next(row for rows in self.versions.values() for row in rows if row["id"] == number)
+            tags = ["lab"] if number in self.retagged else original["metadata"]["container"]["tags"]
             return json.dumps({"metadata": {"container": {"tags": tags}}}).encode()
         assert method == "DELETE"
         if number in self.locked:
@@ -686,3 +687,44 @@ def test_protected_listing_stops_before_registry_when_charts_are_unread(
     assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == 1
     assert github.tokens == []
     assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("retagged", [False, True])
+def test_build_cleanup_keeps_in_use_tags_and_release_retags(
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    retagged: bool,
+) -> None:
+    github.add(1, "dev-1234567", parts=(2,))
+    github.add(2)
+    github.add(3, "dev-7654321", parts=(4,))
+    github.add(4)
+    github.add(5, "v1.2.3")
+    if retagged:
+        github.retagged.add(3)
+    github.lists[0][0].update(
+        {
+            "pods": [],
+            "charts": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            "unread_charts": [],
+        }
+    )
+    refs = tmp_path / "references.json"
+    refs.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            }
+        )
+    )
+
+    def pins() -> tuple[set[str], set[str], dict[str, str]]:
+        return set(), set(), {"main": "main-head"}
+
+    monkeypatch.setattr(cleanup, "repository_pins", pins)
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs)) == 0
+    assert github.deleted == ([] if retagged else [3, 4])
