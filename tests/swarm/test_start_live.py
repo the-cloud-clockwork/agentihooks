@@ -62,6 +62,7 @@ def test_a_start_that_cannot_make_its_waits_file_closes_the_servers_it_started(
     monkeypatch.setattr(control_service, "serve", lambda *args: server)
     monkeypatch.setattr(control_service, "close", closed.extend)
     environ = {control_service.PORT_ENV: "8080", "AGENTIHOOKS_HOME": str(home)}
-    with pytest.raises(NotADirectoryError), control_service.starting(environ):
+    with pytest.raises(NotADirectoryError) as raised, control_service.starting(environ):
         pytest.fail("the block ran")
+    assert Path(raised.value.filename).name == "controller"
     assert closed == [server]

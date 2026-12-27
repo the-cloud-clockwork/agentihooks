@@ -5,6 +5,7 @@ from typing import Any
 from scripts.hive import auth
 from scripts.hive.auth import HiveAway
 from scripts.swarm import gate_wait
+from scripts.swarm.gate_wait import reached
 
 
 def waits_on_every_error(ledger: Any) -> Any:
@@ -68,3 +69,30 @@ def names_what_is_away(request: Any) -> Any:
     except (urllib.error.URLError, OSError) as exc:
         refusal = auth.HiveAway if gate_wait.unanswered(exc) else auth.HiveError
         raise refusal("the hive is unreachable") from exc
+
+
+def waits_on_every_error_under_its_bare_imported_name(ledger: Any) -> Any:
+    # ruleid: wait-takes-every-error-for-away
+    return reached(ledger, "controller start", away=lambda error: isinstance(error, OSError))
+
+
+def _always_away(error: Any) -> bool:
+    return True
+
+
+def waits_on_a_named_predicate(ledger: Any) -> Any:
+    # ruleid: wait-takes-every-error-for-away
+    return gate_wait.reached(ledger, "hub", away=_always_away)
+
+
+def calls_every_exception_away(request: Any) -> Any:
+    # ruleid: wait-takes-every-error-for-away
+    try:
+        return urllib.request.urlopen(request)
+    except Exception as exc:
+        raise auth.HiveAway("the hive is unreachable") from exc
+
+
+def waits_on_a_union_of_errors(ledger: Any) -> Any:
+    # ruleid: wait-takes-every-error-for-away
+    return gate_wait.reached(ledger, "hub", away=lambda error: isinstance(error, OSError | TimeoutError))

@@ -106,8 +106,9 @@ def problems(chart: str) -> list[str]:
         or env.get("AGENTIHOOKS_HOME") != "/run/agentihooks"
     ):
         found.append("the controller no longer keeps its existing memory home")
-    first = [step.get("command") for step in spec.get("initContainers", []) if step.get("name") == "wait"]
-    if first != [WAIT]:
+    steps = spec.get("initContainers", [])
+    first = steps[0] if steps else {}
+    if (first.get("name"), first.get("command")) != ("wait", WAIT):
         found.append(f"the controller's first step does not wait with the starters' wait: {first}")
     if env.get("AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES") != "0":
         found.append("the controller takes automatic swarm snapshots into its container layer")

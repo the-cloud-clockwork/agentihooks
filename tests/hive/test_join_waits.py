@@ -13,6 +13,7 @@ import pytest
 
 from scripts.hive import auth, cli
 from scripts.swarm import gate_wait, redis_grace
+from tests.helpers.endpoint_errors import plain_port
 
 pytestmark = pytest.mark.unit
 
@@ -26,12 +27,6 @@ def invite(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     path = tmp_path / "invite"
     path.write_text(auth.env_text(URL, {"id": "fixture-member", "ledger_credential": "fixture-invite"}))
     return path
-
-
-def _plain_port() -> urllib.error.URLError:
-    refused = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1010)")
-    refused.reason = "WRONG_VERSION_NUMBER"
-    return urllib.error.URLError(refused)
 
 
 def _slept(monkeypatch: pytest.MonkeyPatch) -> list[float]:
@@ -119,7 +114,7 @@ def test_the_hive_endpoint_is_away_when_it_does_not_answer_or_its_store_does_not
     "failure",
     [
         urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
-        _plain_port(),
+        plain_port(),
         http.client.InvalidURL("nonnumeric port: 'port'"),
         urllib.error.URLError("unknown url type: htps"),
     ],

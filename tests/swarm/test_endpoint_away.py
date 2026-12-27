@@ -1,6 +1,6 @@
 import http.client
-import http.server
 import io
+import socket
 import ssl
 import threading
 import urllib.error
@@ -14,6 +14,7 @@ import pytest
 from scripts.inbox.old_volume import OldKeys
 from scripts.storage import errors
 from scripts.swarm import gate_wait, redis_grace, store
+from tests.helpers.endpoint_errors import plain_port
 
 pytestmark = pytest.mark.unit
 
@@ -35,12 +36,6 @@ def _unchecked() -> urllib.error.URLError:
     return urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
 
 
-def _plain_port() -> urllib.error.URLError:
-    refused = ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1010)")
-    refused.reason = "WRONG_VERSION_NUMBER"
-    return urllib.error.URLError(refused)
-
-
 def _no_port() -> http.client.InvalidURL:
     return http.client.InvalidURL("nonnumeric port: 'port'")
 
@@ -59,6 +54,7 @@ def _no_port() -> http.client.InvalidURL:
         _status(500),
         _status(502),
         _status(503),
+        urllib.error.URLError(urllib.error.URLError("WRONG_VERSION_NUMBER")),
     ],
 )
 def test_an_endpoint_that_does_not_answer_or_fails_itself_is_away(failure: BaseException) -> None:
@@ -72,7 +68,7 @@ def test_an_endpoint_that_does_not_answer_or_fails_itself_is_away(failure: BaseE
         _status(403),
         _status(404),
         _unchecked(),
-        _plain_port(),
+        plain_port(),
         _no_port(),
         urllib.error.URLError("unknown url type: htps"),
         ValueError("unknown url type: 'ledger/healthz'"),
@@ -90,17 +86,25 @@ def test_an_address_whose_port_is_no_number_is_not_away_as_urllib_raises_it() ->
     assert gate_wait.unanswered(raised.value) is False
 
 
+def _plain_answer(plain: socket.socket) -> None:
+    conn, _ = plain.accept()
+    with conn:
+        conn.recv(4096)
+        conn.sendall(b"HTTP/1.1 400 Bad Request\r\n\r\n")
+
+
 @pytest.mark.feature("starters-wait-for-the-record-gate")
 def test_tls_spoken_to_a_plain_port_is_not_away_as_urllib_raises_it() -> None:
-    plain = http.server.HTTPServer(("127.0.0.1", 0), http.server.BaseHTTPRequestHandler)
-    threading.Thread(target=plain.serve_forever, daemon=True).start()
+    plain = socket.create_server(("127.0.0.1", 0))
+    answering = threading.Thread(target=_plain_answer, args=(plain,))
+    answering.start()
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
         with pytest.raises(urllib.error.URLError) as raised:
-            direct.open(f"https://127.0.0.1:{plain.server_address[1]}/healthz", timeout=gate_wait.LEDGER_ANSWER_S)
+            direct.open(f"https://127.0.0.1:{plain.getsockname()[1]}/healthz", timeout=gate_wait.LEDGER_ANSWER_S)
     finally:
-        plain.shutdown()
-        plain.server_close()
+        plain.close()
+        answering.join(gate_wait.LEDGER_ANSWER_S * 5)
     assert isinstance(raised.value.reason, ssl.SSLError)
     assert gate_wait.unanswered(raised.value) is False
 
@@ -142,7 +146,7 @@ def test_the_controllers_first_step_waits_for_the_records_and_then_for_the_ledge
 
 
 @pytest.mark.feature("starters-wait-for-the-record-gate")
-@pytest.mark.parametrize("refusal", [_status(401), _status(403), _status(404), _unchecked(), _plain_port(), _no_port()])
+@pytest.mark.parametrize("refusal", [_status(401), _status(403), _status(404), _unchecked(), plain_port(), _no_port()])
 def test_the_controllers_first_step_ends_at_once_on_a_ledger_answer_that_waiting_cannot_change(
     monkeypatch: pytest.MonkeyPatch, refusal: BaseException
 ) -> None:
