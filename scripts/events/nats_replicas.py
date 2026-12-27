@@ -3,10 +3,11 @@
 import asyncio
 import sys
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import wraps
+from typing import Any
 
 from nats.errors import Error as NatsError
 from nats.errors import NoRespondersError
@@ -45,7 +46,7 @@ def _new(info: StreamInfo) -> bool:
     )
 
 
-def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Awaitable[T]]:
+def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, Any, T]]:
     @wraps(ask)
     async def opened(*args: P.args, **kwargs: P.kwargs) -> T:
         async with asyncio.timeout(HEARD_S + ASKED_S):
