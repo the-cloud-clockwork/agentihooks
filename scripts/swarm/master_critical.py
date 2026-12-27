@@ -1,12 +1,8 @@
-"""Critical no master state, kept per swarm in its master-critical record and driven by the master fallback pass
-outside the tick. A running swarm whose front door seat has had no bound master for
-AGENTIHOOKS_MASTER_CRITICAL_MINUTES (default 30) is critical: status shows it as a finding, a critical broadcast and
-the ledger's seat alert raise it, and the pass forces master up once per retry window while no master start is in
-flight. Each forced start's outcome is kept with its time, exit status and reason; a failed one, or one whose master
-never binds, raises the broadcast again and puts its reason on the seat alert. A bound front door master, or a swarm
-that is not running or sleeps with no work, clears it. The pass and the forced runner read and write the record under
-one lock per swarm that no ledger call runs inside, and every pass stamps the swarm's watch beat, so status also shows
-a watch that stopped or failed."""
+"""Critical no-master state and forced recovery, with notices delivered by the ledger seat alert inbox.
+
+The watchdog keeps outage times, forced start outcomes and watch beats under the swarm record lock.
+Ledger calls run outside that lock. A bound master or a stopped or sleeping swarm clears the outage.
+"""
 
 import json
 from collections.abc import Callable, Mapping
@@ -33,7 +29,6 @@ STALE_MS = 5 * MINUTE_MS
 KEPT = 10
 LAUNCH_CEILING_MS = int(max(runtime.SPAWN_TIMEOUT_S, BUDGET.spawn) * 1000)
 RUNNER_BOUND_S = LAUNCH_CEILING_MS // 1000 + 60
-SOURCE = "swarm"
 SEAT = "seat"
 STARTED, FAILED = "started", "failed"
 NO_OUTCOME = "the forced master up recorded no outcome within its runner's bound and a minute"
@@ -42,7 +37,6 @@ CRITICAL = (
     "CRITICAL: swarm {slug} has had no bound master for {minutes} minutes. The master fallback forces agentihooks "
     "swarm {slug} master up every five minutes until a master binds the front door seat."
 )
-STILL = "CRITICAL: swarm {slug} still has no master; the forced master up at {at} failed: {reason}"
 SEAT_STILL = "CRITICAL: swarm {slug} still has no master; its forced master up failed: {reason}"
 REPLACED = "Replaced by a newer critical alert: {text}"
 CLEARED = "Swarm {slug} is out of critical mode: {why}."
@@ -146,6 +140,8 @@ def _pass(
     """The record's part of a watch pass, run under the swarm's lock. The outage starts at the last beat of the front
     door master's own hooks, and no start is forced within a retry window of one."""
     state = read(store, slug)
+    if alert := state.pop("alert", None):
+        broadcast.clear_broadcasts(message_id=alert)
     if why:
         return _clear(store, slug, state, why)
     beat = min(master_move.reported_at(store, slug), now_ms)
@@ -186,7 +182,7 @@ def unwatch(store: Any, watched: list[str]) -> None:
 
 def ended(store: Any, slug: str, at: int, code: int, output: str, now_ms: int) -> str:
     """Record, under the swarm's lock, how the forced master up started at `at` ended and its exit status; a failure
-    raises the critical broadcast again, and an attempt already recorded keeps its outcome."""
+    is kept for the next seat alert, and an attempt already recorded keeps its outcome."""
     with locked(store, slug):
         state = read(store, slug)
         attempt = next((row for row in state.get("attempts", []) if row["at"] == at), None)
@@ -242,7 +238,6 @@ def _critical(
     if "critical_at" not in state:
         state["critical_at"] = now_ms
         seat = CRITICAL.format(slug=slug, minutes=(now_ms - state["since"]) // MINUTE_MS)
-        _alert(state, seat)
         lines.append(f"swarm {slug} is critical: no bound front door master since {_clock(state['since'])}")
     attempts: list[dict[str, Any]] = state.setdefault("attempts", [])
     last = attempts[-1] if attempts else None
@@ -341,7 +336,6 @@ def _deadline_ms(agent: Any, live: set[str]) -> int:
 
 def _failed(slug: str, state: dict[str, Any], attempt: dict[str, Any], reason: str, now_ms: int) -> str:
     attempt.update(outcome=FAILED, reason=reason, ended_at=now_ms)
-    _alert(state, STILL.format(slug=slug, at=_clock(attempt["at"]), reason=reason))
     return f"forced master up of swarm {slug} at {_clock(attempt['at'])} failed: {reason}"
 
 
@@ -352,15 +346,7 @@ def _clear(store: Any, slug: str, state: dict[str, Any], why: str) -> Change:
     if "critical_at" not in state:
         return Change([])
     text = CLEARED.format(slug=slug, why=why)
-    _alert(state, text, "resolved")
     return Change([text], close=text)
-
-
-def _alert(state: dict[str, Any], text: str, severity: str = "critical") -> None:
-    """Replace the swarm's standing broadcast, so one critical broadcast carries the latest state."""
-    if state.get("alert"):
-        broadcast.clear_broadcasts(message_id=state["alert"])
-    state["alert"] = broadcast.create_broadcast(text, severity=severity, source=SOURCE)
 
 
 def _last(attempts: list[dict[str, Any]]) -> str:
