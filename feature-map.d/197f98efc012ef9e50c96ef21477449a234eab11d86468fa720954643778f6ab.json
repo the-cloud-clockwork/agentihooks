@@ -1,0 +1,19 @@
+{
+  "id": "ledger-write-copies-before-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-copy-before-lock",
+  "behaviour": "A ledger write copies no whole ledger while it holds the ledger lock. The first write of a process loads the ledger and makes its private copy before it takes the lock, and a write of another process in between is kept. A write that publishes a plan copies only the parts it changes, and a refused batch is undone whole, with a checkbox change sent beside it kept. Writes at once share one copy, and a write that fails once it is stored gives the copy back.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository.apply_ops over scripts.swarm_ledger.repository.entry.Entry and scripts.swarm_ledger.repository.mutation.snapshot, and the fresh session check ledger-copy-before-lock",
+  "tests": [
+    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_registered_check_passes_on_the_write_as_it_is",
+    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_check_fails_once_the_first_write_copies_under_the_lock",
+    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_check_fails_once_a_refused_plan_batch_is_copied_whole_or_not_undone",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_the_first_write_of_a_process_copies_no_whole_ledger_under_the_lock",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_write_that_publishes_a_plan_copies_no_whole_ledger_under_the_lock",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_refused_plan_batch_is_undone_whole_and_keeps_the_checkbox_change_sent_with_it",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_write_of_another_process_between_the_copy_and_the_lock_is_kept",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_first_writes_at_once_make_one_copy_and_all_land",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_write_that_fails_once_it_is_stored_gives_the_copy_back",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_reader_that_loads_a_write_first_leaves_the_copy_of_that_write"
+  ]
+}
