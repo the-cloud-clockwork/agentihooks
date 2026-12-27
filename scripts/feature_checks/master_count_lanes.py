@@ -43,7 +43,8 @@ def _retirement(front_live: bool) -> bool:
         doc: dict[str, Any] = {"phases": [], "tasks": []}
         for at in (NOW_MS, NOW_MS + master_scale.HOLD_MS):
             master_scale.run(SLUG, store.config(SLUG), store, runtime, doc, at)
-        return any(f"seat {second} retires" in item.text for item in InboxStore(store.redis).pending_items(second))
+        inbox: Any = InboxStore(store.redis)
+        return any(f"seat {second} retires" in item.text for item in inbox.pending_items(second))
 
 
 def checked() -> bool:
