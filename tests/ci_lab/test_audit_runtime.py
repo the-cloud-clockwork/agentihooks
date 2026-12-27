@@ -524,7 +524,9 @@ def test_a_grade_whose_times_cannot_be_read_is_named_not_auditable(
 
 
 @pytest.mark.feature("lab-grade-names-its-times")
-@pytest.mark.parametrize("stored", [b"", b"no gzip", gzip.compress(b"{}")[:-9], gzip.compress(b"no json")])
+@pytest.mark.parametrize(
+    "stored", [b"", b"no gzip", gzip.compress(b"{}", mtime=0)[:-9], gzip.compress(b"no json", mtime=0)]
+)
 def test_a_grade_whose_times_are_damaged_is_named_not_auditable(
     harness: Harness, monkeypatch: pytest.MonkeyPatch, stored: bytes
 ) -> None:
