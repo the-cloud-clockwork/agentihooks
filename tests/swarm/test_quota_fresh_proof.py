@@ -40,10 +40,8 @@ def test_the_quota_check_rejects_the_exact_code_before_the_lock_repair(
         cwd=Path(__file__).resolve().parents[2],
         capture_output=True,
         text=True,
-        check=False,
+        check=True,
     )
-    if source.returncode:
-        pytest.skip("The historical quota repair requires a proof with full history")
     path = tmp_path / "quota_path_before_repair.py"
     path.write_text(source.stdout)
     spec = importlib.util.spec_from_file_location(quota_path.__name__, path)
