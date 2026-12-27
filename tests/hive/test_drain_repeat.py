@@ -7,14 +7,14 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.hive import handoff_order, remove, scope
+from scripts.hive import handoff_order, master_notice, remove, scope
 from scripts.inbox import relay
 from scripts.inbox.store import InboxStore, Item
 from scripts.storage.errors import StoreSilent
 from scripts.swarm.store import AgentRecord
 from tests.hive.test_remove import SLUG, Clock, Run, Swarm, _host, _member  # pyright: ignore[reportPrivateUsage]
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("drain-order-by-hook")]
+pytestmark = pytest.mark.unit
 
 WORKER = "engineer@abcdef-0001"
 SLAVE_SEAT = f"slave@{SLUG}"
@@ -33,7 +33,7 @@ class Watched(Clock):
 
     def sleep(self, seconds: float) -> None:
         self.orders[self.now] = _mail(self.store, WORKER)
-        self.notes[self.now] = _mail(self.store, MASTER_SEAT) + _mail(self.store, SLAVE_SEAT)
+        self.notes[self.now] = _notes(self.store)
         self.now += seconds
         self.at(self.now)
         if self.now >= self.end:
@@ -43,6 +43,12 @@ class Watched(Clock):
 
 def _mail(store: Any, address: str) -> list[Item]:
     return [item for inbox in InboxStore(store.redis).worlds() for item in inbox.inbox(address)]
+
+
+def _notes(store: Any) -> list[Item]:
+    """What the front door pair holds beside the notice that the drain began."""
+    held = _mail(store, MASTER_SEAT) + _mail(store, SLAVE_SEAT)
+    return [item for item in held if item.sender != master_notice.SENDER]
 
 
 @pytest.fixture
@@ -69,6 +75,7 @@ def _drain(kind: str, store: Swarm, member: str, clock: Clock, folder: Path) -> 
 
 
 @pytest.mark.parametrize(("kind", "text"), [("roll", handoff_order.ROLL), ("remove", handoff_order.ORDER)])
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_worker_with_no_handoff_after_five_minutes_is_ordered_once_more_and_named_once(
     store: Swarm, member: str, tmp_path: Path, kind: str, text: str
 ) -> None:
@@ -89,6 +96,7 @@ def test_a_worker_with_no_handoff_after_five_minutes_is_ordered_once_more_and_na
     assert [item.state for item in _mail(store, WORKER)] == ["cancelled", "cancelled"]
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_worker_that_handed_off_before_five_minutes_is_neither_ordered_again_nor_named(
     store: Swarm, member: str, tmp_path: Path
 ) -> None:
@@ -102,10 +110,11 @@ def test_a_worker_that_handed_off_before_five_minutes_is_neither_ordered_again_n
     _drain("remove", store, member, clock, tmp_path)
 
     assert len(_mail(store, WORKER)) == 1
-    assert _mail(store, SLAVE_SEAT) + _mail(store, MASTER_SEAT) == []
+    assert _notes(store) == []
 
 
 @pytest.mark.parametrize("lane", ["master", "slave"])
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_master_and_a_slave_get_one_order_and_are_not_named(
     store: Swarm, member: str, tmp_path: Path, lane: str
 ) -> None:
@@ -116,9 +125,10 @@ def test_a_master_and_a_slave_get_one_order_and_are_not_named(
     _drain("roll", store, member, clock, tmp_path)
 
     assert len(_mail(store, name)) == 1
-    assert _mail(store, SLAVE_SEAT) + _mail(store, MASTER_SEAT) == []
+    assert _notes(store) == []
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_pass_the_store_broke_off_sends_the_second_order_and_the_note_once(
     store: Swarm, member: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,12 +146,12 @@ def test_a_pass_the_store_broke_off_sends_the_second_order_and_the_note_once(
 
     assert broken == [WORKER]
     assert len(_mail(store, WORKER)) == 2
-    assert len(_mail(store, SLAVE_SEAT) + _mail(store, MASTER_SEAT)) == 1
+    assert len(_notes(store)) == 1
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_the_note_of_a_hive_member_reaches_the_swarm_through_the_relay(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive.drain_repeat import REPEAT_S, Repeats
-
     from scripts.swarm.store import RedisStore, SwarmConfig
     from tests.hive import test_member_scope as scoped
     from tests.store_double import StoreDouble

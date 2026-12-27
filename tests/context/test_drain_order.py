@@ -12,7 +12,7 @@ from scripts.inbox.store import InboxStore, Item
 from scripts.swarm import operator_grace
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("drain-order-by-hook")]
+pytestmark = pytest.mark.unit
 
 SLUG, SESSION = "sw", "drained-session"
 WORKER, MASTER, SLAVE = "engineer@abcdef-0001", "master@abcdef-0002", "slave@abcdef-0003"
@@ -63,6 +63,7 @@ def worker(monkeypatch: pytest.MonkeyPatch) -> Seat:
 
 
 @pytest.mark.parametrize("text", [handoff_order.ROLL, handoff_order.ORDER])
+@pytest.mark.feature("drain-order-by-hook")
 def test_an_order_the_channel_delivered_is_given_by_the_hook_at_the_next_tool_call_and_once(
     worker: Seat, text: str
 ) -> None:
@@ -79,6 +80,7 @@ def test_an_order_the_channel_delivered_is_given_by_the_hook_at_the_next_tool_ca
     assert worker.tool_call() == ""
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_an_order_confirmed_at_a_prompt_is_still_given_at_the_next_tool_call(worker: Seat) -> None:
     worker.channel(worker.order())
     worker.now += 1_000
@@ -87,6 +89,7 @@ def test_an_order_confirmed_at_a_prompt_is_still_given_at_the_next_tool_call(wor
     assert worker.tool_call().startswith(HEAD)
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_an_order_the_hook_takes_itself_comes_as_the_hooks_order_and_not_as_mail(worker: Seat) -> None:
     order = worker.order()
 
@@ -98,6 +101,7 @@ def test_an_order_the_hook_takes_itself_comes_as_the_hooks_order_and_not_as_mail
     assert worker.tool_call() == ""
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_the_second_order_of_a_drain_is_given_once_more(worker: Seat) -> None:
     worker.channel(worker.order())
     assert worker.tool_call().startswith(HEAD)
@@ -107,6 +111,7 @@ def test_the_second_order_of_a_drain_is_given_once_more(worker: Seat) -> None:
     assert worker.tool_call() == ""
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_two_open_orders_nobody_was_given_come_as_one(worker: Seat) -> None:
     worker.channel(worker.order())
     worker.now += 300_000
@@ -116,6 +121,7 @@ def test_two_open_orders_nobody_was_given_come_as_one(worker: Seat) -> None:
     assert HEAD not in worker.tool_call()
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_an_order_lifted_before_the_next_tool_call_is_never_given(worker: Seat) -> None:
     order = worker.order()
     worker.channel(order)
@@ -126,6 +132,7 @@ def test_an_order_lifted_before_the_next_tool_call_is_never_given(worker: Seat) 
     assert worker.tool_call() == ""
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_worker_that_handed_off_gets_nothing(worker: Seat) -> None:
     worker.channel(worker.order())
     operator_grace.hand_off(worker.swarm, SLUG, worker.agent, worker.now)
@@ -134,6 +141,7 @@ def test_a_worker_that_handed_off_gets_nothing(worker: Seat) -> None:
 
 
 @pytest.mark.parametrize(("name", "lane"), [(MASTER, "master"), (SLAVE, "slave")])
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_master_and_a_slave_get_their_order_as_mail_as_before(
     monkeypatch: pytest.MonkeyPatch, name: str, lane: str
 ) -> None:
@@ -144,12 +152,14 @@ def test_a_master_and_a_slave_get_their_order_as_mail_as_before(
     assert seat.tool_call() == ""
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_other_mail_of_the_operator_stays_mail(worker: Seat) -> None:
     item = worker.inbox.send(handoff_order.SENDER, worker.name, "Rebase onto dev before you push.")
 
     assert worker.tool_call().startswith(f"=== INBOX: message {item.id} from operator ===")
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_an_order_asks_the_store_as_often_as_any_other_open_item(worker: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
     worker.channel(worker.order())
     asked: list[str] = []
@@ -166,6 +176,7 @@ def test_an_order_asks_the_store_as_often_as_any_other_open_item(worker: Seat, m
     assert sorted(asked) == ["confirm_shown", "pending_mail", "unsettled"]
 
 
+@pytest.mark.feature("drain-order-by-hook")
 def test_a_disk_that_keeps_nothing_costs_the_mark_and_never_the_order(worker: Seat, home: Path) -> None:
     (home / "hook-state").write_text("")
     worker.channel(worker.order())
