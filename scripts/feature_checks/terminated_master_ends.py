@@ -23,6 +23,9 @@ def _marked_after(retires: list[bool], drops: list[str]) -> tuple[list[bool], bo
     runtime.retire.side_effect = retires
     reopen = MagicMock(return_value=True)
 
+    def recorded(_store: Any, _slug: str, name: str) -> bool:
+        return name in marked
+
     def take(_store: Any, _slug: str, name: str) -> bool:
         held = name in marked
         marked.discard(name)
@@ -31,7 +34,7 @@ def _marked_after(retires: list[bool], drops: list[str]) -> tuple[list[bool], bo
     left: list[bool] = []
     with ExitStack() as patched:
         for swapped in (
-            patch.object(deliberate_exit, "recorded", lambda _store, _slug, name: name in marked),
+            patch.object(deliberate_exit, "recorded", recorded),
             patch.object(deliberate_exit, "take", take),
             patch.object(tick, "_drop", MagicMock(side_effect=drops)),
             patch.object(tick.dead_resume, "reopen", reopen),
