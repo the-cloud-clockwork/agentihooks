@@ -6,6 +6,7 @@ import io
 import itertools
 import os
 import subprocess
+import sys
 from collections.abc import Generator
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -54,6 +55,11 @@ class Computer:
         known = {"HERDR_PANE_ID": pane, "HERDR_SOCKET_PATH": socket}
         return tuple(known.get(key, "") for key in keys)
 
+    def members(
+        self, session: terminate_agent.Session, items: list[terminate_agent.Session], force_shared: bool = False
+    ) -> list[Process]:
+        return [session.process]
+
     def ended(self, session: terminate_agent.Session, members: list[Process], timeout: float) -> bool:
         del self.live[session.process.pid]
         return False
@@ -61,7 +67,8 @@ class Computer:
     def run(
         self, command: list[str], *, capture_output: bool, check: bool, timeout: float
     ) -> subprocess.CompletedProcess[str]:
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        out, err = (io.StringIO(), io.StringIO()) if capture_output else (sys.stdout, sys.stderr)
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             return subprocess.CompletedProcess(command, terminate_agent.main(command[3:]))
 
     def bare(self, pane_id: str) -> bool:
@@ -96,7 +103,7 @@ def computer() -> Generator[Computer, None, None]:
             patch.object(terminate_agent, "sessions", found.sessions),
             patch.object(terminate_agent, "agent_environ", found.variables),
             patch.object(terminate_agent, "talked_to", return_value=""),
-            patch.object(terminate_agent, "validate", lambda session, items, force_shared=False: [session.process]),
+            patch.object(terminate_agent, "validate", found.members),
             patch.object(terminate_agent, "terminate", found.ended),
         ):
             yield found
