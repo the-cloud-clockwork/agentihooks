@@ -10,6 +10,7 @@ import pytest
 
 from scripts import claude_login, openbao_kv
 from scripts import master_claude_login as login
+from scripts.feature_checks import login_renewed
 from scripts.feature_checks import master_login_one_store as one_store
 from scripts.hive import master_login_recovery, scope
 from scripts.inbox import store as inbox_store
@@ -541,6 +542,15 @@ def test_a_cluster_pod_that_holds_a_newer_login_publishes_it_and_never_names_its
     assert store.record.get("renewer", "") == renewer
     assert asked == []
     assert store.claims == 0
+
+
+@pytest.mark.feature("master-login-one-store")
+@pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
+def test_the_play_of_a_login_signed_in_again_plays_a_machine_that_renews_though_it_runs_in_a_cluster_pod(
+    monkeypatch: pytest.MonkeyPatch, told: tuple[str, str]
+) -> None:
+    monkeypatch.setenv(*told)
+    assert login_renewed.renewed() is True
 
 
 @pytest.mark.feature("master-login-one-store")

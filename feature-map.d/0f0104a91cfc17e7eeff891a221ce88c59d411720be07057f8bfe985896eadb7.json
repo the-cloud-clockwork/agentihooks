@@ -59,6 +59,7 @@
     "tests/test_master_login_one_store.py::test_the_keeper_tells_the_front_door_of_each_swarm_of_a_refused_login_under_one_id_however_often_it_sends",
     "tests/test_master_login_one_store.py::test_a_hive_member_and_a_mark_of_another_login_tell_nobody_and_an_undelivered_item_is_sent_again",
     "tests/test_master_login_one_store.py::test_a_cluster_pod_that_holds_a_newer_login_publishes_it_and_never_names_itself_its_renewer",
+    "tests/test_master_login_one_store.py::test_the_play_of_a_login_signed_in_again_plays_a_machine_that_renews_though_it_runs_in_a_cluster_pod",
     "tests/test_master_login_one_store.py::test_two_passes_of_one_machine_send_the_key_once_though_the_second_read_the_record_before_the_first_asked",
     "tests/test_master_login_one_store.py::test_a_pass_takes_no_renewal_of_a_login_the_record_no_longer_holds",
     "tests/test_master_login_one_store.py::test_the_time_of_one_request_covers_the_start_of_the_probe_and_the_whole_probe",
