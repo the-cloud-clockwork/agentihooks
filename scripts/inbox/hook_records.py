@@ -1,9 +1,10 @@
 """The swarm's keys for a hook, a process that lives for a fraction of a second. It follows the gate as every other client
 does, but one hook opens one connection for them at most, it provisions nothing, no wait is long, and a gate that is held
-refuses at once instead of holding the tool call. A NATS that did not answer is left alone for SILENT_S by every hook of
-the host. A login that cannot be read or is refused is left alone as long, by the hooks that have the same one. It asks
-the leader of a bucket how far it is once in BELIEVED_S and reads every key, one alone too, from any server that holds
-as much, so a key that does not exist costs the leader no request.
+refuses at once instead of holding the tool call. A NATS that did not answer is left alone by the hook that asked, and
+for SILENT_S by every hook of the host once a second one got no answer within SILENT_S. A login that cannot be read or is
+refused is left alone as long, by the hooks that have the same one. It asks the leader of a bucket how far it is once in
+BELIEVED_S and reads every key, one alone too, from any server that holds as much, so a key that does not exist costs the
+leader no request.
 """
 
 import asyncio
@@ -30,10 +31,19 @@ CONNECT_S = 0.5
 ANSWER_S = 1.0
 SILENT_S = 15.0
 BELIEVED_S = 2.0
+_unanswered: set[str] = set()
 
 
 def _recently(what: str, life_s: float = SILENT_S) -> bool:
     return recently(what, life_s)
+
+
+def _silent(url: str) -> None:
+    """Leave ``url`` alone in this process, and in every hook of the host if another one lately got no answer either."""
+    if url not in _unanswered:
+        _unanswered.add(url)
+        first = f"{url} gave one hook no answer"
+        _remember(url if _recently(first) else first)
 
 
 class Brief:
@@ -56,7 +66,7 @@ class Brief:
             return self.records.get(key)
         except (StoreSilent, NotPermitted) as error:
             if key == GATE:
-                _remember(self._url if isinstance(error, StoreSilent) else self._login)
+                _silent(self._url) if isinstance(error, StoreSilent) else _remember(self._login)
             raise
 
     @property
@@ -133,7 +143,7 @@ def _opened(url: str, login: str, _pid: int) -> Brief:
             return Brief(_connected(config), url, login)
     except (StoreError, ValueError) as error:
         cause = error.__cause__
-        _remember(url if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else login)
+        _silent(url) if isinstance(cause, OSError) and not isinstance(cause, ssl.SSLError) else _remember(login)
         if isinstance(error, StoreError):
             raise
         raise StoreGone(f"this session's NATS login is malformed: {type(error).__name__}") from error
@@ -148,7 +158,7 @@ def open_briefly() -> Brief:
         raise StoreGone(NO_NATS)
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
-    if _recently(url):
+    if url in _unanswered or _recently(url):
         raise StoreGone(f"nats did not answer a hook less than {SILENT_S:.0f} s ago")
     if _recently(login):
         raise StoreGone(f"nats refused this session's login less than {SILENT_S:.0f} s ago")

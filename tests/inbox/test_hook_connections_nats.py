@@ -124,7 +124,7 @@ def run_hook(url: str, home: Path, event: str, **environ: str) -> float:
 
 def next_hook(monkeypatch: pytest.MonkeyPatch) -> None:
     """Go on as the next hook process of the same host: what the last one kept in memory is gone, its files are not."""
-    monkeypatch.setattr(hook_records, "_unanswered", set(), raising=False)
+    monkeypatch.setattr(hook_records, "_unanswered", set())
     monkeypatch.setattr(hook_redis, "_clients", {})
     hook_records._opened.cache_clear()
 
