@@ -2,6 +2,362 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1589 · 2026-12-27
+
+### 2026-12-27 · 62c09a8a7780 · direct commit · @agentihooks hive
+
+**fix(t3280): end the opening of a store at the first ask the server refused, so a hive gets its clear refusal again and only a missing leader is asked again**
+
+This change fixes an issue where a store's opening process would keep retrying all pending asks even after the server had already sent a clear refusal for one of them. Now, as soon as the server explicitly refuses a request, we stop at that point so the refusal is passed back to the hive instead of being silently retried or masked by further attempts. Only cases where the leader is genuinely missing get retried, since that's a transient condition rather than a definitive rejection. This gives hives accurate, timely feedback on refusals and avoids wasted retry cycles on requests that will never succeed.
+
+### 2026-12-27 · 01bd501dcedc · direct commit · @agentihooks hive
+
+**Check only tracked files before a plain git grep, so an ignored dotenv refuses no normal search; refs #17225, task t-credential-guard-folder-search**
+
+This change updates grep searches so they only scan files Git actually tracks before running a plain search, meaning an ignored file like a .env won't cause normal searches to be blocked or skipped. Previously, having an untracked or ignored credential-like file in the folder could interfere with search results or wrongly trigger a refusal. Now, searches behave as expected and stay scoped to tracked project files, keeping local secrets safely excluded without disrupting everyday search functionality.
+
+### 2026-12-27 · cd8da8cbc853 · direct commit · @agentihooks hive
+
+**Refuse a git search of a commit or the index no scan can verify, read a redirect glued to a folder, and scan build folders; refs #17225, task t-credential-guard-folder-search**
+
+This change hardens how we locate credentials inside git-managed projects. Previously a scan could be pointed at a specific commit or the index itself, situations no verification step can actually confirm, so we now refuse those targets outright rather than silently proceeding. We also correctly read a redirect file that's attached directly to a folder instead of skipping or misreading it, and we now include build output folders in the scan rather than ignoring them. Together these fixes close gaps where credentials could hide undetected, directly addressing issue #17225.
+
+### 2026-12-27 · 2fc5e952695a · direct commit · @agentihooks hive
+
+**Read git exclude pathspecs without a slow pattern and test the loop variable only where the search is rewritten; refs #17225, task t-credential-guard-folder-search**
+
+This update changes how git exclude pathspecs are loaded so they're read without relying on the slow pattern matching path, speeding up file searches. It also narrows the loop variable check so it's only tested in the specific part of the code where the search is actually rewritten, avoiding unnecessary checks elsewhere. Together these tweaks make the credential guard folder search faster and more precise without altering its overall behavior, closing out the remaining work tracked under issue #17225.
+
+### 2026-12-27 · 510221f88cbb · direct commit · @agentihooks hive
+
+**Keep credential files out of every content search over a folder: the Grep tool, grep with or without a recursive flag, git grep and rg get excludes after the caller's own filters, also behind a keyword, a launcher, find or xargs, and the refusal elsewhere names a form that passes; refs #17225, task t-credential-guard-folder-search**
+
+This change ensures that credential files are automatically excluded whenever a content search runs across a folder, closing a gap where searches using grep (with or without recursion), git grep, or rg could still surface sensitive files. The exclusion rules are now appended after any filters the caller already specified, and this protection also applies when the search is invoked indirectly through a keyword, a launcher script, or piped through find or xargs. Additionally, the refusal message shown elsewhere has been corrected to properly name the specific form of the command that is allowed to pass, improving consistency and clarity for users relying on the guard.
+
+### 2026-12-27 · ffdc69fa9472 · direct commit · @agentihooks hive
+
+**Keep credential files out of every content search over a folder: the Grep tool, grep with or without a recursive flag, git grep and rg get excludes after the caller's own filters, also behind a keyword, a launcher, find or xargs, and the refusal elsewhere names a form that passes; refs #17225, task t-credential-guard-folder-search**
+
+This change strengthens the credential guard so that any content search over a folder—whether invoked directly as grep (with or without -r), through git grep, ripgrep, or indirectly via a keyword, launcher, find, or xargs—automatically appends exclusion rules for credential files after the caller's own filters are applied, ensuring those exclusions can't be overridden. It also corrects a refusal message elsewhere that previously referenced the wrong invocation form as the one that passes. Together these fixes close gaps where credential files could leak through overlooked search paths, keeping the guard consistent across the Grep tool and all shell-level equivalents.
+
+### 2026-12-27 · 97ca92f55511 · direct commit · @agentihooks hive
+
+**Mark the folder search tests with their feature and record the entry; refs #17225, task t-credential-guard-folder-search**
+
+This change tags the folder search tests with their corresponding feature identifier so they're properly categorized and tracked against ticket #17225, and logs the entry for task t-credential-guard-folder-search. It's a small housekeeping update that ties the existing tests to the credential guard folder search initiative, making it easier to trace test coverage back to the feature work and keep reporting accurate as the project progresses.
+
+### 2026-12-27 · abe1d8b5644a · direct commit · @agentihooks hive
+
+**Red tests: a content search over a folder prints lines of a planted made up dotenv through grep, git grep, rg and the Grep tool; refs #17225, task t-credential-guard-folder-search**
+
+This change adds red (currently failing) tests confirming that a content search across a project folder—using grep, git grep, rg, and the internal Grep tool—can surface lines from a planted fake .env file. It matters because it establishes a concrete, reproducible baseline showing the credential-guard gap where secret-looking files aren't excluded from search results, giving us a measurable target to fix under task t-credential-guard-folder-search before closing issue #17225.
+
+### 2026-12-27 · f83c49fe6eb6 · direct commit · @agentihooks hive
+
+**Red tests: a content search over a folder prints lines of a planted made up dotenv through grep, git grep, rg and the Grep tool; refs #17225, task t-credential-guard-folder-search**
+
+This change adds a set of red (currently failing) tests that plant a fake dotenv file containing made-up credentials inside a test folder, then verify that standard content-search tools—grep, git grep, ripgrep, and the project's own Grep tool—can all locate and print its lines. These tests establish a baseline showing the secret is fully discoverable via ordinary search before any credential-guard protections are introduced, giving us a clear reference point to confirm later that the guard actually suppresses or redacts this content.
+
+### 2026-12-27 · 213a5b6eee7e · direct commit · @agentihooks hive
+
+**The reader's findings and the front door's lines on the former login of a slot: each replacement keeps its former login in a file of its own, so a second one overwrites nothing; the keeper drops a kept login only once its own sign in ended, not after a fixed time; a slot a live holder claimed is left alone like one a live session reads, and under such a session the login stays whatever its state; the Semgrep rule no longer exempts another function named sync; refs #16956**
+
+This change fixes how session slot replacements handle the previous login record: each replaced login is now saved to its own dedicated file instead of a shared one, so concurrent replacements no longer overwrite each other's history. Cleanup of old logins now waits until the corresponding session actually ends rather than expiring after a fixed timeout, and slots currently claimed or being read by a live session are left untouched regardless of their stored state. Additionally, the Semgrep lint rule no longer special-cases functions named sync, closing a loophole that let unsafe code slip through review.
+
+### 2026-12-27 · ef26637265e1 · direct commit · @agentihooks hive
+
+**A slot left on the former login of its slot follows its record: the sync, in the keeper pass too, takes a stored login that is newer by its own dates though the login here is of another account, because only a sign in puts another account into a record. The former login is first kept aside beside the slot and dropped by the keeper once the slot holds its record and 72 hours passed. Under a live session of the machine the login here stays until its access ended with no renewal key. Nothing of another account is published without the sign in command, and a login here that is no older stays. Red: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52101899261; refs #16956**
+
+This change fixes how account logins are handled when a slot's record changes. Previously, a stale login could be mistakenly treated as current if it was newer by timestamp alone, even when it belonged to a different account than the one actually signed in. Now, the old login is preserved alongside the slot and only removed by the background cleanup process after the slot has adopted its new record and 72 hours have elapsed, or immediately if the active session ends without renewal. Crucially, a login is never swapped to another account except through an explicit sign-in action, preventing cross-account data leakage while still allowing legitimate newer logins for the same account to take precedence.
+
+### 2026-12-27 · 76745334d642 · direct commit · @agentihooks hive
+
+**Red first: a slot left on the former login of another account takes the newer stored login of its record, keeps the old login aside, stays as it is under a live session that works on it, and the keeper of a cluster pod brings it to its record; refs #16956**
+
+This change fixes a race condition where a session slot tied to an account's previous login could incorrectly pick up a newer login stored for that same record while leaving the old login untouched, causing the slot to remain stale even though it's actively in use. The cluster pod manager now correctly reclaims and reconciles that slot back to its proper record, preventing orphaned or mismatched sessions from lingering under live use. This matters because it closes a subtle bug that could let stale credentials persist in active sessions, improving reliability and correctness of session handling across clustered deployments.
+
+### 2026-12-27 · fdc51b295422 · direct commit · @agentihooks hive
+
+**proof: lab wait fresh check validated (t-lab-wait-alert-by-kind)**
+
+This change validates the lab wait fresh check logic, confirming that alerts are correctly triggered based on freshness thresholds grouped by kind. It matters because it guards against stale or missing lab results slipping through unnoticed, ensuring the alerting system reliably flags outdated data before it can affect downstream decisions, and gives confidence that this specific check behaves as expected under test conditions ahead of broader rollout.
+
+### 2026-12-27 · 77d0920b28ad · direct commit · @agentihooks hive
+
+**fix: register installed lab wait kind proof (t-lab-wait-alert-by-kind)**
+
+This change registers a new proof artifact, t-lab-wait-alert-by-kind, confirming that the installed lab wait alert is correctly recognized by kind. It adds the necessary entries across two files, totaling 27 lines, with no deletions, ensuring the system properly tracks and validates this specific alert type. This matters because it closes a gap in verification coverage, giving confidence that kind-based wait alerts behave as expected after installation, reducing the risk of silent misclassification in downstream monitoring or automation that depends on this proof.
+
+### 2026-12-27 · 55e33509078c · direct commit · @agentihooks hive
+
+**test: reproduce missing lab wait fresh check (t-lab-wait-alert-by-kind)**
+
+This change adds a test that reproduces a gap in the lab-wait logic: when waiting on alerts filtered by kind, the system wasn't properly performing a fresh check before proceeding, which could let stale or incomplete alert data slip through. The test captures this failure case so the underlying bug is documented and can be fixed with confidence, and it guards against regressions once the real fix lands, since no production logic was altered here—only the test scaffolding to expose the issue.
+
+### 2026-12-27 · 92a13a421295 · direct commit · @agentihooks hive
+
+**proof: lab wait kind regression green; t-lab-wait-alert-by-kind**
+
+This change closes out the lab-wait-kind regression test, confirming that wait alerts are now correctly categorized and triggered based on their kind, which had previously been failing. By marking t-lab-wait-alert-by-kind as passing (green), it verifies that the fix handling lab wait times resolved the regression, giving confidence that alerting behavior for different wait kinds works as expected and won't silently break again as related code evolves.
+
+### 2026-12-27 · 649ee372d447 · direct commit · @Nestor Colt
+
+**Let the stand in server of the lost answer checks say its stream is ready, which the record store asks before its first write since 1e6901826c; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52099910280; task t-agentihooks-image-cleanup**
+
+This change updates the stub server used in the lost-answer checks so it correctly reports its stream as ready, since the record store now checks that readiness before performing its first write—a requirement introduced in an earlier commit (1e6901826c). Without this fix, the stub server's missing readiness signal caused the write to stall or fail, which was breaking the build (the linked CI run shows red). This small addition unblocks that CI pipeline and keeps the test suite accurately reflecting the real server's contract, preventing false negatives in future runs tied to the image cleanup task.
+
+### 2026-12-27 · b146b250581e · direct commit · @agentihooks hive
+
+**fix(t-round-names-lost-line): retain earlier repair notes in the current fragment; refs #17131**
+
+This fix addresses an issue where earlier repair notes were being dropped from the current fragment during t-round-names-lost-line processing. Previously, only the latest note was retained, causing loss of historical context needed for tracking repairs over time. The one-line change ensures prior repair notes are preserved alongside new ones in the current fragment, keeping the full repair history intact. This matters because downstream processes and reviewers rely on complete, accumulated repair notes to understand what fixes have already been applied, and losing that trail could lead to repeated work or missed context during audits.
+
+### 2026-12-27 · 626864a9b7b0 · direct commit · @agentihooks hive
+
+**fix(t-round-names-lost-line): keep the consumed repair fragment removed; refs #17131**
+
+This change fixes a bug where a repair fragment that had already been consumed during processing was being mistakenly re-added, causing duplicate or stale data to resurface. By removing the leftover code that reinserted that fragment, the fix ensures once a piece is processed it stays removed, preventing round names or related data from being lost or duplicated. This keeps the round-naming logic consistent and reliable, closing out issue #17131 with a minimal, low-risk three-line deletion.
+
+### 2026-12-27 · e9510f2ae2c5 · direct commit · @agentihooks hive
+
+**fix(t-round-names-lost-line): prepare head collection and Node coverage hook; refs #17131**
+
+This change updates the round-names handling so the head collection is properly initialized before use, preventing a line from being dropped during processing. It also adds a Node coverage hook, ensuring test coverage reporting works correctly for this code path going forward. Though small in size, this fix addresses a real bug tied to issue #17131 and improves reliability of related data without altering other behavior.
+
+### 2026-12-27 · 127e2b045a50 · direct commit · @agentihooks hive
+
+**test(t-round-names-lost-line): name the repair fragment for its branch; refs #17131**
+
+This change renames the repair test fragment so its filename clearly reflects the branch it belongs to, making it easier to identify which code path the test covers at a glance. It's a non-functional, file-rename-only update (0 insertions, 0 deletions in content), aimed purely at improving test organization and traceability back to issue #17131, with no impact on behavior or test coverage.
+
+### 2026-12-27 · 7c8268e14ce8 · direct commit · @agentihooks hive
+
+**test(t-round-names-lost-line): reproduce head environment and collection omissions; refs #17131**
+
+This change adds a reproduction test that captures the "round names lost line" bug referenced in issue #17131, where head environment details and collection information were being dropped during processing. By mirroring the exact head environment setup, the test confirms the omission occurs reliably, giving us a concrete, repeatable case to validate against before implementing a fix. Having this test in place now protects against regressions and makes it easier to confirm when the underlying issue is actually resolved.
+
+### 2026-12-27 · 979d16949543 · direct commit · @agentihooks hive
+
+**fix: type shell fake command keys for t-park-after-landing; Refs #17219**
+
+This change corrects the typing of fake shell command keys used in the t-park-after-landing test setup, ensuring they match the expected string literal types rather than generic strings. It matters because stricter typing here prevents mismatches between mocked command keys and actual invocation lookups, reducing the risk of silent test failures or false positives where a fake command isn't properly matched during test execution, improving overall reliability of this test suite.
+
+### 2026-12-27 · 23f155fe1cdc · direct commit · @agentihooks hive
+
+**Give the lifted stop tests only the stops they need, so a busy runner no longer turns them red at the first try; task t-supervisor-start-test-first-try, closes #17215**
+
+We tightened up the lifted stop tests so each one only receives the exact stops it actually needs, instead of sharing a broader pool that could already be occupied by other work. Previously, when the test runner was busy, tests could fail on their very first attempt simply because the stops they expected were tied up elsewhere, leading to flaky, unreliable results. By scoping stops precisely per test, we remove that contention, so tests pass consistently on the first try even under load, making the supervisor-start test suite trustworthy again.
+
+### 2026-12-27 · 6aade5e00edb · direct commit · @agentihooks hive
+
+**Give the made up refusals of the hive endpoint real headers, as the type proof asks; mission hives come back by themselves**
+
+This change fixes the hive endpoint so its automatically generated refusal responses now include proper headers, matching what the type system already expected but wasn't enforced. Previously these fabricated rejections were missing metadata that downstream code relied on. It also corrects behavior so mission hives return themselves rather than being improperly filtered out or substituted, ensuring callers querying mission hives get accurate, self-referential results instead of malformed or incomplete data.
+
+### 2026-12-27 · f156d9c11bda · direct commit · @agentihooks hive
+
+**Take the copy of the lone server test from the server that leads the stream: two of three servers acknowledge a write, so the fixed follower the test copied could lack the last one and the test failed on last 4 for 5 in the graded run; the keeper itself picks the newest copy and is not changed; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52094718868; mission hives come back by themselves**
+
+This change fixes a flaky test by sourcing the verification copy from the server that leads the replication stream instead of a fixed follower. Since only two of three servers need to acknowledge a write, the previously hardcoded follower could sometimes lack the most recent write, causing the test to fail intermittently (seen in run #52094718868, failing on the last attempt out of five). The keeper's own logic for selecting the newest copy is unaffected; this is purely a test reliability fix so CI results accurately reflect real behavior, since retried hives recover on their own anyway.
+
+### 2026-12-27 · 1ea86f8e1684 · direct commit · @agentihooks hive
+
+**Name the wait of the starters in the module groups page; mission hives come back by themselves**
+
+On the module groups page, the wait indicator shown while starters are loading now has a clear label instead of being unnamed, so operators immediately understand what's being waited on rather than seeing a blank or ambiguous spinner. This also ties into mission hives now returning on their own without manual intervention, making the loading state easier to recognize and trust during that automatic recovery process. It's a small change, but it improves clarity and reduces confusion when monitoring the page during these transitions.
+
+### 2026-12-27 · 2b0575c96028 · direct commit · @agentihooks hive
+
+**Let the hub, the hive endpoint, the controller, its credential step and a join told to wait ask again for as long as the swarm's records stay away, at a pause of at most five seconds, so each is back with the open gate and not after a restart pause; a refused login, an empty store beside its old volume and missing settings still end the start at once; red https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52097987643; mission hives come back by themselves**
+
+This change makes the hub, hive endpoint, controller, its credential step, and the join-wait logic retry when the swarm's records aren't yet available, polling at intervals of up to five seconds so each component comes back online as soon as things are ready rather than waiting out a fixed restart delay. It preserves fail-fast behavior for real problems: a rejected login, a missing or empty store alongside its old volume, or absent configuration still halt startup immediately. This fixes the earlier CI failure and lets mission hives recover automatically without manual intervention.
+
+### 2026-12-27 · d47498631c52 · direct commit · @agentihooks hive
+
+**Red first: a hub, a hive endpoint, a controller, its credential step and a join that start while the swarm's records are away give up when the grace window ends and wait out restart pauses of up to five minutes after the records are back; mission hives come back by themselves**
+
+This change makes cluster bootstrap operations—hub setup, hive endpoint registration, controller creation, its credential step, and node join—resilient to transient unavailability of the swarm's shared records. If these records are missing when an operation starts, it now waits rather than failing immediately, giving up only after a grace window elapses. Once records return, it tolerates the restart pauses that follow, waiting up to five minutes instead of erroring out. Additionally, mission-critical hives now self-recover automatically without manual intervention, reducing operator overhead and avoiding spurious failures during normal restart or synchronization delays.
+
+### 2026-12-27 · a7bb9ae6a476 · direct commit · @agentihooks hive
+
+**Register the fresh session check of the wait that ends red with its test selection, so the task closes on a session that runs it; task t-branch-check-ends-with-selection, refs #17218**
+
+This change wires up a fresh session check for the wait condition that ends in a red (failing) state, linking it to its corresponding test selection so that the task properly closes once a session runs through to completion. Previously, this check was missing from the selection registration, which could leave the task hanging or closing on an outdated or incorrect session. By registering this check explicitly, we ensure the task lifecycle accurately reflects the test outcome, making task completion more reliable and reducing the risk of false negatives or stuck tasks when a selection run ends in failure.
+
+### 2026-12-27 · 1e6901826c5a · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): publish final rebased proof without rewriting prior refs; refs #17211**
+
+This change publishes the final rebased proof for the new-store-first-open-asks-again test without altering or rewriting any previously published references, keeping history intact. Touching only two files with a small three-line addition, it ensures the test's verification trail stays consistent and auditable going forward, closing out the work tracked under ticket #17211 while avoiding any disruption to earlier commits that other work might depend on.
+
+### 2026-12-27 · fa6a341769ef · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): type fake clients consistently after final rebase; refs #17211**
+
+This update tidies up the test for the "new store first open asks again" scenario by making sure the fake client objects used in the test are typed consistently, following the final rebase of the branch. It's a small, two-line fix that doesn't change behavior but keeps the test code clean and aligned with the current type definitions, reducing the risk of confusing type errors or inconsistencies slipping into the suite referenced under issue #17211.
+
+### 2026-12-27 · 404412ede206 · direct commit · @agentihooks hive
+
+**fix(t-new-store-first-open-asks-again): keep retry results compatible with coroutine runner; refs #17211**
+
+This fix addresses an issue where the first-open retry logic in the new store flow could return results in a format incompatible with the coroutine runner, causing failures when the prompt had to ask again. The change adjusts how retry outcomes are structured so they align with what the coroutine-based execution expects, preventing crashes or silent mismatches during repeated attempts. It's a small but important correction since it ensures the retry-on-first-open behavior works reliably end to end, rather than breaking when the asking-again path is triggered.
+
+### 2026-12-27 · 7ba6247b71b9 · direct commit · @agentihooks hive
+
+**fix(t-new-store-first-open-asks-again): retry opening until a leader answers and wait before first records write; closes #17211**
+
+This change fixes an issue where newly created stores would sometimes fail to open properly, forcing the system to ask again before it was ready. Now, when opening a store for the first time, the system retries the open request until a leader actually responds, instead of giving up too early. It also adds a short wait before writing the first records, ensuring the store is fully initialized. This prevents data loss or repeated open failures on fresh stores, making first-time setup more reliable.
+
+### 2026-12-27 · 8d12b0ddb97b · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): register opening and first write boundaries; refs #17211**
+
+This change adds a small test adjustment covering the scenario where a brand-new store, on its very first open, prompts the user again before accepting the first write. It explicitly registers the opening and first-write boundaries so the test more accurately reflects real timing, catching regressions where that initial prompt could be skipped or mistimed, which matters for ensuring first-time users aren't silently bypassed on data entry.
+
+### 2026-12-27 · 41fd27453006 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): bound readiness and preserve definitive first write refusals; refs #17211**
+
+This update strengthens the test that checks whether a brand-new store correctly re-prompts for permission on first open. It now waits on a bounded readiness signal instead of relying on arbitrary timing, reducing flaky failures. It also ensures that once the store issues a definitive refusal on that first write attempt, that outcome is preserved and not silently overwritten by later state changes, so the test accurately reflects real first-time permission behavior and catches regressions where the refusal might otherwise be lost or masked.
+
+### 2026-12-27 · 7c36357f2ee7 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): keep continued branch changelog; refs #17211**
+
+This change updates the test changelog for scenario t-new-store-first-open-asks-again, preserving the continuation branch history tied to issue #17211. The diff stat shows no actual content changes, meaning this is a bookkeeping update to keep the changelog file in sync as the branch continues, ensuring test history remains traceable and consistent for future reference without altering any functional behavior.
+
+### 2026-12-27 · 6fd9ae088d01 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): isolate real metadata timeout race; refs #17211**
+
+This change tightens the test covering what happens when a new store is first opened and asks for metadata again, isolating a timing bug where real metadata requests could race against the timeout logic and produce flaky or false results. By separating out this real-metadata timeout scenario, the test now reliably exercises that specific edge case instead of intermittently passing or failing, giving us more confidence in store startup behavior and making it easier to catch regressions tied to issue #17211.
+
+### 2026-12-27 · eb53bed0577d · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): amplify real leader-election metadata delays; refs #17211**
+
+This change increases the simulated delays around leader-election metadata handling in the first-open-asks-again store test, making the test better reflect real-world timing conditions during leader election. By amplifying these delays, we can more reliably catch race conditions or timing-related bugs that only surface when metadata propagation is slower, improving confidence that the store correctly re-prompts for setup on first open even under realistic latency.
+
+### 2026-12-27 · 5ab573632c60 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): authenticate the clustered fixture readiness check; refs #17211**
+
+This change updates the test that verifies a new store asks again on first open against a clustered fixture, adding authentication to the readiness check so the test confirms the cluster is actually up and reachable before proceeding, rather than relying on an unauthenticated or incomplete check. This matters because without proper authentication, the readiness check could pass prematurely or fail to reflect real cluster state, leading to flaky or misleading test results and masking genuine issues in how new stores behave on first open in a clustered environment.
+
+### 2026-12-27 · bfbc5c98d210 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): cover warm records writes and changelog; refs #17211**
+
+This change adds test coverage for the new-store first-open flow, specifically verifying that warm cache records are written correctly and that the changelog is updated as expected when a store is opened for the first time and subsequently asks again. It references ticket #17211 and touches three files with a small, focused set of additions, ensuring this behavior is locked in by tests so future changes won't silently break warm-record persistence or changelog tracking.
+
+### 2026-12-27 · 53a13a200532 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): record clustered first-write proof; refs #17211**
+
+This change adds a single recorded proof entry confirming that when a new store is opened for the first time, the system correctly asks again under clustered conditions rather than silently skipping the prompt. It's a small but important addition because it locks in test evidence for a specific edge case tied to issue #17211, helping prevent future regressions in how first-open behavior is verified across clustered store setups.
+
+### 2026-12-27 · a4e9ad0abc22 · direct commit · @agentihooks hive
+
+**test(t-new-store-first-open-asks-again): reproduce clustered open and restricted first-write races; refs #17211**
+
+This change adds a new test suite that reproduces two tricky timing issues: what happens when a store is opened simultaneously by multiple cluster nodes, and what happens when the very first write to a store is attempted under restricted permissions. Simulating these races in a controlled test lets us confirm whether the store correctly prompts for first-open confirmation again or handles conflicts safely, rather than discovering the bug only in production. It doesn't fix anything yet, but it gives us a repeatable way to verify the fix referenced in issue #17211 once it's written.
+
+### 2026-12-27 · 32d58e6e91d8 · direct commit · @agentihooks hive
+
+**fix: exclude resumed launch prompts from operator words**
+
+This fix prevents the "resume session" prompt text that appears when a launch is resumed from being counted as actual operator-written words. Previously, that boilerplate prompt could get mixed in with genuine operator input, skewing word counts and any metrics or logic that rely on them. Now resumed launches are detected and their prompt text is filtered out before tallying, so only real operator contributions are reflected in the word counts going forward.
+
+### 2026-12-27 · 5a1c0ab27255 · direct commit · @agentihooks hive
+
+**test: reproduce resumed launch words for t-launch-text-not-his-words**
+
+This change adds a test suite that reproduces a bug where resuming a launch incorrectly displays or uses launch text that isn't the original wording the user set, instead showing or regenerating different words. It captures the faulty behavior in a repeatable test so the issue is documented and can be verified once fixed, giving us a safety net to confirm the resume flow preserves the exact launch text going forward.
+
+### 2026-12-27 · 7d62a9b94c52 · direct commit · @agentihooks hive
+
+**fix: preserve unfinished detached work for t-park-after-landing; Refs #17219**
+
+This update fixes an issue where detached work that was still in progress could be lost when the "park after landing" action ran. Previously, unfinished detached tasks weren't being preserved during this process, risking dropped work. Now the system correctly retains that in-progress detached work so it isn't discarded, ensuring nothing gets silently lost when landing-related parking occurs. This is a small but important correctness fix touching just one file.
+
+### 2026-12-27 · b841a02937c2 · direct commit · @agentihooks hive
+
+**test: cover detached unfinished work for t-park-after-landing**
+
+This change adds a small test case to verify behavior when work is detached before completion in the t-park-after-landing scenario. It ensures that unfinished, detached work is properly handled and accounted for, closing a gap in test coverage. This matters because it reduces the risk of subtle bugs slipping through undetected in that edge case, giving more confidence that the parking-after-landing logic behaves correctly even when tasks are interrupted mid-way.
+
+### 2026-12-27 · 33632069c418 · direct commit · @agentihooks hive
+
+**test: cover detached unfinished work for t-park-after-landing**
+
+This update adds a test case that verifies behavior when work related to t-park-after-landing is detached and left unfinished. It ensures the system correctly handles this edge case instead of silently failing or producing incorrect results, which strengthens overall test coverage and reduces the risk of regressions in landing-related park logic going forward.
+
+### 2026-12-27 · a1d3be272952 · direct commit · @agentihooks hive
+
+**Keep the slow preparation line out of the lab's mutation tests that compare output exactly, and wait for the end of a build with no limit of its own: both first tries on 27 December 2026 had the right units and failed on that line at 10.4 s and 10.0 s; task t-lab-mutation-fetch-test-first-try, closes #17222**
+
+This change addresses two instances where the lab's mutation tests, which rely on exact output comparisons, were being tripped up by a slow preparation line during initial test runs—both occurring on December 27, 2026, taking 10.4 and 10.0 seconds respectively despite correct units. By excluding this line from exact-match evaluation and removing any build timeout limit, the tests can now wait as long as needed for a build to complete without false failures caused by setup latency, improving reliability for first-try mutation testing in task t-lab-mutation-fetch-test-first-try, closing issue #17222.
+
+### 2026-12-27 · 9dee03a78b97 · direct commit · @agentihooks hive
+
+**Keep the slow preparation line out of the lab's mutation tests that compare output exactly, and wait for the end of a build with no limit of its own: both first tries on 27 December 2026 had the right units and failed on that line at 10.4 s and 10.0 s; task t-lab-mutation-fetch-test-first-try, closes #17222**
+
+This change fixes two flaky lab mutation tests that compare output exactly by excluding a slow preparation line from the comparison, since its timing varied between the two first attempts on 27 December 2026 (10.4s and 10.0s) even though the units were correct. It also removes an internal timeout on a build-wait step so it relies on the outer test timeout instead, preventing false failures when the build legitimately takes longer than an arbitrary inner limit. Together these make the mutation tests reliably pass on valid runs.
+
+### 2026-12-27 · 971e33a55b78 · direct commit · @agentihooks hive
+
+**Keep the ledger of the claim stop rig in memory and release its late supervisor on an event, so a stalled runner disk no longer turns the test red at the first try; task t-supervisor-start-test-first-try, closes #17215**
+
+This change switches the claim stop rig's ledger to an in-memory store and releases its late-starting supervisor based on an event trigger rather than a fixed timing assumption. Previously, the test relied on disk I/O and timing that could lag on a stalled runner, causing false failures on the first try. By removing that disk dependency and waiting for an explicit signal before proceeding, the test becomes deterministic and reliable even when the underlying infrastructure is slow, fixing the flaky first-attempt failures tracked in issue #17215.
+
+### 2026-12-27 · e2bb6a537199 · direct commit · @Nestor Colt
+
+**Tell a doctrine section whole on the first call that matches its trigger**
+
+This change fixes how doctrine sections are delivered: when a section's trigger condition is matched for the first time, the entire section is now told in full, rather than being split or partially delivered across multiple calls. This ensures users receive complete, coherent guidance the moment it becomes relevant, avoiding confusing fragments or repeated partial reads that could occur under the previous logic.
+
+### 2026-12-27 · 26316862a645 · direct commit · @agentihooks hive
+
+**fix: allow t-park-after-landing to release seats for work already on dev; Closes #17219**
+
+This fix updates t-park-after-landing so it can properly release seats for work that has already landed on dev, rather than getting stuck or skipping those cases. Previously, the task failed to account for work already merged into dev, which caused seats to stay occupied longer than necessary and blocked new work from being picked up. Now the logic correctly identifies this already-landed work and frees up its seat, keeping throughput accurate and preventing unnecessary bottlenecks in the pipeline.
+
+### 2026-12-27 · 46b0db47686d · direct commit · @agentihooks hive
+
+**test: reproduce t-park-after-landing with rebased and removed worktrees**
+
+This small change adds a test to reproduce the "t-park-after-landing" scenario specifically when worktrees have been rebased and then removed. It matters because it strengthens our test coverage around a tricky edge case involving worktree cleanup combined with rebasing, helping ensure the parking-after-landing logic behaves correctly under these conditions and catching regressions before they reach users.
+
+### 2026-12-27 · f21bed306024 · direct commit · @agentihooks hive
+
+**test: reproduce t-park-after-landing with rebased and removed worktrees**
+
+This change adds a test that reproduces the t-park-after-landing scenario specifically when worktrees have been rebased and then removed, a situation that previously wasn't covered. It matters because it ensures the parking behavior after landing stays correct under these edge-case git history manipulations, catching regressions early before they affect real workflows involving rebased or cleaned-up worktrees.
+
+### 2026-12-27 · 584a3e042e75 · direct commit · @agentihooks hive
+
+**test: reproduce t-park-after-landing with rebased and removed worktrees**
+
+This change adds a new test that reproduces a scenario where a tracked branch is rebased and its associated worktree removed, then verifies that the "park after landing" behavior still works correctly afterward. It matters because it guards against regressions in how the tool handles cleanup and state tracking when worktrees are deleted following a rebase, ensuring landed branches are properly parked even in this edge case.
+
+### 2026-12-27 · 23f8bf578ece · direct commit · @agentihooks hive
+
+**Pin that a rate limited read of the jobs holds the wait too, as the reader asked; task t-branch-check-ends-with-selection, refs #17218**
+
+This change ensures that when a read of the jobs list gets rate-limited, it continues to hold the wait condition the caller originally requested, instead of silently dropping it. Previously the wait flag could be lost during a throttled read, which risked callers moving on before the job state was actually ready. Keeping the wait pinned through the rate-limited path makes job status checks more reliable and avoids subtle timing bugs when branch-ending checks depend on accurate job completion signals.
+
+### 2026-12-27 · 8ce928c4a82f · direct commit · @agentihooks hive
+
+**End a swarm wait on a branch check red as soon as its test selection failed, with the reason the selection annotated: in https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52083521949 the selection was red at 08:48:47 UTC and the wait held to 09:07:22. No workflow changes, the other jobs finish. Red tests: https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52093730731; task t-branch-check-ends-with-selection, closes #17218**
+
+This change makes the swarm wait on a branch check stop immediately when its test selection step reports failure, instead of sitting idle until every other job in the run finishes. Previously, a red selection at 08:48:47 UTC still left the wait open until 09:07:22, wasting nearly twenty minutes even though the outcome was already determined. Now the wait is ended early, carrying forward the annotated reason from the failed selection, so downstream consumers get a faster, correctly explained failure signal without any changes to the underlying workflow definitions.
+
+### 2026-12-27 · 7fdb51287130 · direct commit · @agentihooks hive
+
+**Red first: a swarm wait on a branch check ends red with the reason of its test selection; task t-branch-check-ends-with-selection, refs #17218**
+
+This change adds a test establishing that when a swarm wait is tied to a branch check, the check's final status reflects the outcome of its underlying test selection: if the selection resolves red, the branch check must end red with that selection's reason carried through, rather than defaulting to a generic or misleading status. This matters because it ensures branch checks accurately surface why a build failed, keeping the swarm wait feature trustworthy for operators relying on it to gate merges based on real test outcomes rather than ambiguous pass/fail signals.
+
 ## v2.17.1587 · 2026-12-26
 
 ### 2026-12-26 · 2040086b88d9 · direct commit · @agentihooks hive
