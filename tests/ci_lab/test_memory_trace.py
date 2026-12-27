@@ -1,0 +1,168 @@
+import json
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.request import urlopen
+
+import pytest
+
+from scripts.ci_lab import lease_api, memory_trace, pass_times, service
+
+MIB = 1024**2
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_steps_keep_separate_parent_child_and_shared_tree_peaks_even_on_error(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    now = [0.0]
+    held = [memory_trace.Reading(700 * MIB, 0, 700 * MIB)]
+    trace = memory_trace.Trace(lambda: held[0], lambda: now[0])
+    with trace.watching("pass") as work:
+        with pytest.raises(ValueError), trace.part("expand"):
+            now[0] = 1.0
+            held[0] = memory_trace.Reading(1100 * MIB, 1400 * MIB, 2200 * MIB)
+            trace.sample()
+            raise ValueError("expansion failed")
+        now[0] = 2.0
+        held[0] = memory_trace.Reading(800 * MIB, 0, 800 * MIB)
+    line = trace.line(work)
+    assert "parent 1100 MiB" in line
+    assert "children 1400 MiB" in line
+    assert "tree 2200 MiB" in line
+    assert "expand" in line
+    warning = capsys.readouterr().err
+    assert "pass" in warning and "expand" in warning
+    assert "2048 MiB" in warning
+    trace.sample()
+    assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_a_threshold_warning_names_concurrent_work_before_either_work_finishes(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    now = [0.0]
+    held = [memory_trace.Reading(800 * MIB, 0, 800 * MIB)]
+    trace = memory_trace.Trace(lambda: held[0], lambda: now[0])
+    ready, finish = threading.Event(), threading.Event()
+
+    def prepare() -> None:
+        with trace.watching("preparation of waiting head"), trace.part("mutants child"):
+            ready.set()
+            assert finish.wait(20)
+
+    thread = threading.Thread(target=prepare)
+    with trace.watching("pass"), trace.part("advance"):
+        thread.start()
+        try:
+            assert ready.wait(20)
+            now[0] = 1.0
+            held[0] = memory_trace.Reading(1200 * MIB, 1100 * MIB, 2200 * MIB)
+            trace.sample()
+            line = capsys.readouterr().err
+            assert "pass" in line and "advance" in line
+            assert "preparation of waiting head" in line and "mutants child" in line
+            now[0] = 2.0
+            trace.sample()
+            assert capsys.readouterr().err == ""
+        finally:
+            finish.set()
+            thread.join(20)
+    assert not thread.is_alive()
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_existing_activity_samples_at_most_ten_times_a_second_and_never_while_idle() -> None:
+    now, reads = [0.0], []
+
+    def read() -> memory_trace.Reading:
+        reads.append(now[0])
+        return memory_trace.Reading(MIB, 0, MIB)
+
+    trace = memory_trace.Trace(read, lambda: now[0])
+    trace.sample()
+    assert reads == []
+    with trace.watching("pass"):
+        for _ in range(1000):
+            with trace.part("advance"):
+                trace.sample()
+        assert reads == [0.0]
+        now[0] = 0.11
+        trace.sample()
+        assert reads == [0.0, 0.11]
+    now[0] = 1.0
+    trace.sample()
+    assert reads == [0.0, 0.11]
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_a_read_follows_children_of_every_thread_and_counts_shared_pages_once(tmp_path: Path) -> None:
+    for pid, rss, pss, children in ((7, 1000, 600, "8 10"), (8, 900, 500, "9"), (9, 400, 200, "")):
+        folder = tmp_path / str(pid)
+        task = folder / "task" / str(pid + 100)
+        task.mkdir(parents=True)
+        (task / "children").write_text(children)
+        (folder / "smaps_rollup").write_text(f"Rss: {rss} kB\nPss: {pss} kB\n")
+    assert memory_trace.read(7, tmp_path) == memory_trace.Reading(1000 * 1024, 1300 * 1024, 1300 * 1024)
+    assert memory_trace.read(10, tmp_path) is None
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_existing_pass_lines_include_step_memory_without_changing_their_seconds(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    now = [0.0]
+    trace = memory_trace.Trace(lambda: memory_trace.Reading(900 * MIB, 300 * MIB, 1100 * MIB), lambda: now[0])
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    monkeypatch.setattr(pass_times, "clock", lambda: now[0])
+    with pass_times.reported("preparation of waiting head", memory=True):
+        with pass_times.part("manifest read"):
+            now[0] = 12.0
+    line = capsys.readouterr().out
+    assert line.startswith("preparation of waiting head took 12.0 s: manifest read 12.0 s in 1")
+    assert "sampled peak" in line and "parent 900 MiB" in line and "children 300 MiB" in line
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_waiting_answer_serialization_is_attributed_and_leaves_every_unit_in_the_reply(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    now = [0.0]
+    held = [memory_trace.Reading(800 * MIB, 0, 800 * MIB)]
+    trace = memory_trace.Trace(lambda: held[0], lambda: now[0])
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+
+    def encode(value: object) -> str:
+        now[0] += 1.0
+        held[0] = memory_trace.Reading(2200 * MIB, 0, 2200 * MIB)
+        return json.dumps(value)
+
+    def reply(method: str, target: str, raw: bytes, authorization: str | None) -> lease_api.Reply:
+        return 200, {"units": ["first", "second", "third"]}
+
+    monkeypatch.setattr(lease_api, "json", SimpleNamespace(dumps=encode))
+    routes = service.Routes(reply, lambda: None, {})
+    server = service.serve("127.0.0.1", 0, routes)
+    thread = threading.Thread(target=server.serve_forever)
+    thread.start()
+    try:
+        with urlopen(f"http://127.0.0.1:{server.server_port}/lease?hidden=value", timeout=20) as response:
+            assert json.loads(response.read()) == {"units": ["first", "second", "third"]}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(20)
+    line = capsys.readouterr().err
+    assert "encode answer" in line and "parent 2200 MiB" in line
+    assert "hidden=value" not in line
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold() -> None:
+    trace = memory_trace.Trace(lambda: None)
+    with trace.watching("pass") as work, trace.part("advance"):
+        trace.sample()
+    assert trace.line(work) == ""
