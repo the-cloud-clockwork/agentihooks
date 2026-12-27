@@ -22,7 +22,7 @@ DAY_READINGS = 288
 DAYS = 30
 ITEMS = 30
 LEDGERS = ("alpha", "beta", "gamma")
-pytestmark = pytest.mark.xdist_group("metrics-rows-read")
+pytestmark = [pytest.mark.xdist_group("metrics-rows-read"), pytest.mark.timeout(func_only=True)]
 SEED = """
 INSERT INTO swarm.ledger_snapshots (event_id, ledger, ts_ms, measure, state, item, value)
 SELECT concat('snapshot:', '{ledger}', ':', toString(at), ':', hex(sipHash64(item_number))), '{ledger}',
