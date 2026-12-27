@@ -1,8 +1,9 @@
+import asyncio
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from nats.js.errors import BadRequestError
@@ -10,9 +11,11 @@ from nats.js.errors import BadRequestError
 from scripts.events import nats
 from scripts.events.bus import Bus
 from scripts.events.config import BusConfig, QueuePolicy
+from scripts.events.subjects import stream_name
 from scripts.hive.spoke import Spoke, SpokeConfig
 from scripts.hub import registry
 from scripts.hub.runner import HubRunner
+from scripts.storage.errors import StoreError
 from scripts.swarm import readiness
 from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest, Status
 from tests.hive.test_spoke import reading
@@ -273,6 +276,39 @@ def test_a_swarms_readiness_failure_does_not_block_a_later_swarms_offers(
     assert "hub: readiness swarm=rig offers=1 placed=1" in lines
 
 
+@pytest.mark.feature("hub-readiness-names-the-missing-stream")
+def test_the_skipped_line_names_the_swarm_and_its_missing_stream(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from nats.js.errors import NotFoundError
+
+    from scripts.events import nats_replicas
+    from scripts.hub.readiness import Readiness
+
+    stream = stream_name("broken", "STATE_inbox")
+    missing = NotFoundError(code=404, err_code=10059, description="stream not found")
+    js: Any = SimpleNamespace(stream_info=AsyncMock(side_effect=missing))
+    provider = Mock()
+    provider.slugs.return_value = ["broken", "rig"]
+    provider.snapshot.side_effect = lambda slug: SimpleNamespace(slug=slug)
+
+    def publish(bus: Bus, view: readiness.Snapshot, now_ms: int, clock: Any = None) -> list[str]:
+        if view.slug == "broken":
+            asyncio.run(nats_replicas.ready(js, stream))
+        return ["offer-1"]
+
+    monkeypatch.setattr(readiness, "publish", publish)
+    monkeypatch.setattr(readiness, "offers", lambda view, now_ms: [Mock()])
+    with backend("memory", None) as bus:
+        Readiness(cast(Bus, bus), provider, clock=lambda: 73).poll()
+        lines = capsys.readouterr().err.splitlines()
+    assert lines == [
+        "hub: readiness swarm=broken skipped: NotFoundError: nats: NotFoundError: "
+        f"code=404 err_code=10059 description='stream {stream} not found'",
+        "hub: readiness swarm=rig offers=1 placed=1",
+    ]
+
+
 @pytest.mark.feature("hub-readiness-skips-an-unreadable-swarm-snapshot")
 def test_a_swarms_snapshot_failure_does_not_block_a_later_swarms_offers(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -365,6 +401,42 @@ def test_the_source_skips_a_swarm_removed_while_it_lists():
 
     store.config.side_effect = config
     assert readiness.Source(store, ledger).slugs() == ["kept"]
+
+
+@pytest.mark.feature("readiness-listing-skips-a-malformed-swarm")
+@pytest.mark.parametrize(
+    "fault",
+    [
+        KeyError("max_eng"),
+        ValueError("invalid literal"),
+        TypeError("wrong shape"),
+        AttributeError("no items"),
+    ],
+)
+def test_the_source_leaves_out_a_swarm_with_a_malformed_config(
+    fault: Exception, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _, store, ledger = source()
+    store.slugs.return_value = ["broken", "kept"]
+
+    def config(slug: str) -> SimpleNamespace:
+        if slug == "broken":
+            raise fault
+        return SimpleNamespace(slug=slug, engine="events")
+
+    store.config.side_effect = config
+    assert readiness.Source(store, ledger).slugs() == ["kept"]
+    assert capsys.readouterr().err.splitlines() == [
+        f"readiness: swarm=broken left out, its config is malformed: {type(fault).__name__}: {fault}"
+    ]
+
+
+@pytest.mark.feature("readiness-listing-skips-a-malformed-swarm")
+def test_the_source_still_raises_when_the_store_is_out() -> None:
+    _, store, ledger = source()
+    store.config.side_effect = StoreError("store is out")
+    with pytest.raises(StoreError, match="store is out"):
+        readiness.Source(store, ledger).slugs()
 
 
 def test_default_hub_readiness_uses_the_shared_source_and_stops_after_lease_loss(monkeypatch):
