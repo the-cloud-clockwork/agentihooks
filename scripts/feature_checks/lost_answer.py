@@ -39,6 +39,9 @@ class _Server:
             self.store(self.queued[0][0], {})
         return SimpleNamespace(data=b"{}")
 
+    async def publish(self, subject: str, data: bytes, headers: dict[str, str]) -> None:
+        self.queued.append((subject, headers))
+
     async def get_msg(self, stream: str, subject: str) -> SimpleNamespace:
         from nats.js.errors import NotFoundError
 
