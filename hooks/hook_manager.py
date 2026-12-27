@@ -1553,10 +1553,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             from hooks.context.quota_policy import pretool as _quota_policy_pretool
 
             _quota_policy_block, _quota_policy_ctx = _quota_policy_pretool(
-                payload.get("session_id", ""),
-                tool_name,
-                payload.get("cwd", ""),
-                *filter(None, [payload.get("agent_id")]),
+                payload.get("session_id", ""), tool_name, payload.get("cwd", ""), *payload.get("agent_id", "").split()
             )
     except Exception as e:
         log("quota policy pre-tool failed", {"error": str(e)})
