@@ -23,15 +23,13 @@ def told() -> bool:
     def judged(_slug: str, name: str) -> dict[str, Any]:
         return focus_check.target(name, focus_check.view(doc, ""))
 
-    def claims(_store: Any, _slug: str) -> Any:
-        return lambda _task: False
-
     ledger, store = Mock(), Mock()
     ledger.tasks_where.return_value = []
     ledger.metadata.return_value = {}
     ledger.focus_verdicts.side_effect = judged
     store.config.return_value = config
-    narrow = admission_view.Narrow(lambda: store, ledger, Mock(), claims=claims)
+    unclaimed = Mock(return_value=Mock(return_value=False))
+    narrow = admission_view.Narrow(lambda: store, ledger, Mock(), claims=unclaimed)
 
     def opening(task: dict[str, Any]) -> str:
         ledger.task.return_value = task
