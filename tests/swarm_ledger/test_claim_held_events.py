@@ -58,7 +58,8 @@ def test_a_claim_behind_another_process_stores_what_the_whole_write_stores(
     clock.tick()
     whole.apply_ops(left, ops=[claim_op()])
     written = narrow.apply_task_update(right, claim_op())
-    assert [event["target"] for event in written.state["_meta"]["events"][-2:]] == ["chat", "tasks/t1"]
+    said, claimed = written.state["_meta"]["events"][-2:]
+    assert (said["text"], claimed["kind"]) == (NOTE["text"], "task claimed")
     assert rows_of(narrow, right) == rows_of(whole, left)
     assert narrow.get_document(right) == store(tmp_path / "narrow").get_document(right) == whole.get_document(left)
 
