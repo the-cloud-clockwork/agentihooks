@@ -45,6 +45,7 @@ from .bus import (
     StateConflict,
     StateEntry,
     StateRefused,
+    StateStore,
     WorkQueue,
     calls_within,
 )
@@ -990,6 +991,12 @@ class NatsBus:
                     del self._views[swarm]
                 view.set_exception(error)
         return view.result(min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX))
+
+    def swarm_state(self, swarm: str, bucket: str) -> StateStore:
+        """One state store of ``swarm`` for a caller with little time, opened without the swarm's view."""
+        from .nats_state import ScopedStateStore
+
+        return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
 
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Open the view of every swarm of the account, OPEN_WORKERS side by side and all within one deadline, so a
