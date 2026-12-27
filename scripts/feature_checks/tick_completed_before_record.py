@@ -33,6 +33,10 @@ def _read(domain: Domain, key: str) -> object | None:
     return None
 
 
+def _context() -> Context:
+    return Context(cast(View, SimpleNamespace(read=_read)), Deadline.after(10.0))
+
+
 def _played(mode: str) -> bool:
     release, recording = Event(), Event()
     workers: list[Thread] = []
@@ -70,12 +74,13 @@ def _played(mode: str) -> bool:
     with patch.object(timing, "append_step", side_effect=record), timing.tick(slug, object()):
         try:
             with pool.running(critical_s=0.3, slow_s=5.0, reserves={}):
-                ctx = Context(cast(View, SimpleNamespace(read=_read)), Deadline.after(10.0))
-                first = engine.run_graph(steps, ctx, {domain: apply}, later.append)
+                first = engine.run_graph(steps, _context(), {domain: apply}, later.append)
                 if mode == "cut":
                     release.set()
             records = {row.name: row for row in (*first, *(row for batch in later for row in batch))}
-            return recording.wait(5.0) and _passed(mode, records, applied, write)
+            if not (recording.wait(5.0) and _passed(mode, records, applied, write)):
+                return False
+            return mode != "blocked" or engine.run_step(steps[0], _context()).outcome == engine.OK
         finally:
             release.set()
             for worker in workers:

@@ -92,7 +92,7 @@ the `tick:records` stream of the same passes:
 | Records | Engine step records of that step in the window, one per run, held or skipped run. |
 | Late share | Percent of those records whose outcome is `late`: the step ran past its budget or was left running. Held and skipped records are not late. |
 | Abandoned | Runs still going at their budget or lane deadline; the engine left them running and dropped their result. |
-| Held | Runs refused because the step's earlier run for the same swarm was still alive. |
+| Held | Runs refused because the step's earlier run for the same swarm had not ended. |
 | Skipped | Steps dropped before they started, because their lane deadline had passed or a step they need was dropped, and steps rested because their interval had not elapsed since their last ended run (the `rested` field). A rested step starts no thread and counts as ended for the steps that need it. |
 | Dropped | Writes that never applied. A finished run counts each write refused by compare and set; an abandoned run, whose result is unknown, counts each write domain it declares, its own actions domain included. |
 
@@ -107,7 +107,7 @@ Each `tick:records` row carries one `outcome`, checked in this order:
 |---|---|---|
 | `skipped` | The step never started: its lane deadline had passed, a step it needs was dropped, a handed off step was dropped before the pass workers ran it, or its interval had not elapsed since its last ended run (`rested` true; see [Interval enforcement](tick-engine-steps.md#interval-enforcement)). | Skipped |
 | `failed` | The step raised. | Neither late nor dropped |
-| `held` | The step's earlier run for the same swarm was still alive, so no thread started. | Held |
+| `held` | The step's earlier run for the same swarm had not ended, so no thread started. A run that ended and only writes its timing holds nothing. | Held |
 | `late` | The step was still running at its budget, or it finished with a wall time above its budget. | Late share; Abandoned too when it was left running |
 | `ok` | The step finished within its budget. | None of the columns |
 
@@ -228,7 +228,7 @@ pass reads yet, the scheduler cron stays every minute, and every pass still runs
 | No outcome rows and `Critical lane end p95: n/a` | The window holds no `tick:records` row: the swarm runs tick code from before the outcome columns, or no engine step ran. Check the journal for `swarm_tick_record_failed` with stream `tick:records`. |
 | A step's Late share climbs | Its wall time is past its budget on those passes. Compare the step row's p95 with its budget in the timing table; a run still going at its budget is abandoned and its result dropped. |
 | Abandoned and Dropped rise together | Runs are left going at their budget and their writes never apply. Raise the step's measured budget or make the step faster; until then its effects land only on passes where it finishes in time. |
-| Held above zero | An earlier run of the same step is still alive in its daemon thread. A held record never counts as abandoned; the run that holds it was abandoned on an earlier pass, so read that step's Abandoned count over a window that includes the passes before the held ones. |
+| Held above zero | An earlier run of the same step still works in its daemon thread. A held record never counts as abandoned; the run that holds it was abandoned on an earlier pass, so read that step's Abandoned count over a window that includes the passes before the held ones. |
 | Skipped above zero | For a step declared above 60 seconds, or in the slow lane at a cadence above one minute, most skipped rows are rests inside its interval: a 120 second step skips about every other pass. Otherwise the lane deadline passed before the step started, or a step it needs was dropped; read the rows of the steps it needs and the lane's heaviest rows. |
 | One step dominates p95 | Compare it with its budget in the timing table; a step past its budget is recorded late and the pass continues. See [Tick engine steps](tick-engine-steps.md#when-a-step-exceeds-its-budget). |
 | Spawns stop and the master got a pass budget notice | 2 or more of the last 10 passes are above the stage target. Read the report over 10 passes to find the slow steps; the hold clears by itself once fewer than 2 of the last 10 recover. |

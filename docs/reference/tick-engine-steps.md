@@ -163,7 +163,7 @@ written when the step's record is journalled, as epoch seconds, into the hash
 | `ok` | yes | rests inside the interval |
 | `failed` | yes | rests inside the interval |
 | `late` (abandoned at its budget or lane deadline, or finished past its budget) | no | due, since the stored end is the one that let it run |
-| `held` (earlier run still alive) | no | due, since the stored end is the one that let it run |
+| `held` (earlier run not ended) | no | due, since the stored end is the one that let it run |
 | Dropped before it started, or rested | no | keeps the earlier end |
 
 A step with no stored end is due. Nothing rests when the pass has no
@@ -224,9 +224,9 @@ abandoned on every pass never saves its cache, so every pass repeats the work
 the cache was meant to skip.
 The fleet red notice step, since cut along with the fleet red hold, once
 did this with its fifteen second unmeasured budget until it was measured.
-This delivery allows the next pass to start the same step while
-the earlier worker remains active. Do not interpret `late` as proof that the
-underlying call stopped or that retrying it cannot overlap.
+The next pass of the same swarm records the step `held` until that earlier run
+ends. A run that ended and only writes its timing holds nothing. Do not
+interpret `late` as proof that the underlying call stopped.
 
 ### The abandoned write journal line
 
@@ -518,7 +518,7 @@ How the needed step ended decides the dependent:
 | --- | --- |
 | Still running when the dependent's group starts | Handed off with it, even when the dependent is critical; it keeps its own lane deadline and starts once the needed step ends |
 | Ended `ok` or `failed` | Runs |
-| Recorded `held`: its earlier run was still alive | Runs |
+| Recorded `held`: its earlier run had not ended | Runs |
 | Recorded `skipped`: its interval had not elapsed | Runs |
 | Left running at its budget (`late`), cut at its lane deadline, or dropped before it started | Dropped and recorded `late`, without running |
 | Not ended before the dependent's lane deadline | Dropped and recorded `late`, without running |
