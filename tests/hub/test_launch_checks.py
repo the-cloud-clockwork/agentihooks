@@ -13,7 +13,10 @@ from scripts.events.memory import open_bus
 from scripts.hive import execution_events, execution_stop, join_report, reports
 from scripts.hub.launch_checks import HUNG_MS, STOPPING, LaunchChecks
 from scripts.swarm import commands, launch_check
+from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import AgentRecord
+from scripts.swarm.tick import STARTUP_GRACE_MS
+from scripts.tick.steps import agents as agents_step
 from tests.hub.test_admission import LAUNCH, SLUG, ask
 from tests.hub.test_admission import rig as rig
 from tests.hub.test_claim_lives import started
@@ -245,6 +248,28 @@ def test_a_spawn_the_hive_never_began_is_judged_from_admission(rig: SimpleNamesp
     [action] = checks.check(SLUG, 7_000 + HUNG_MS)
 
     assert action.startswith("freed ")
+    assert rig.rows["t1"]["state"] == "open"
+
+
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_bound_start_that_never_comes_is_freed_at_its_limit_though_the_tick_marked_it(
+    rig: SimpleNamespace, bus: Any
+) -> None:
+    admitted = rig.admitter.admit(SLUG, ask())
+    bound = {"harness": "codex", "transport": "app_server"}
+    assert rig.store.execution_registry.set_launch(SLUG, admitted["task"]["execution_id"], bound)
+    silent = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    states = []
+    for now in (7_000 + STARTUP_GRACE_MS, 7_000 + STARTUP_GRACE_MS + 1):
+        [agent] = rig.store.agents(SLUG)
+        agents_step._watch_remote(SLUG, rig.store, rig.ledger, silent, {}, agent, now)
+        states.append(rig.store.agents(SLUG)[0].state)
+    assert states == ["starting", "suspect"]
+
+    [action] = checker(rig, bus).check(SLUG, 7_000 + HUNG_MS + 1)
+
+    assert action.startswith(f"freed {admitted['name']} and reopened t1")
+    assert rig.store.agents(SLUG) == []
     assert rig.rows["t1"]["state"] == "open"
 
 
