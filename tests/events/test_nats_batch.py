@@ -179,12 +179,26 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
     assert held.first_seq > 1
 
 
-def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> None:
-    """Flow control stops the server about 2 MiB into the 7 MB it holds, and then one it did not send yet goes."""
+def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> list[int]:
+    """Flow control stops the server about 2 MiB into the 7 MB it holds, and then one it did not send yet goes. The list
+    takes the place in the stream of each heartbeat the read is given that is past all the stream holds. The server
+    sends one after another until the read ends, so a read that waits is given more than one, or runs into its limit."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
+    past: list[int] = []
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
+        held, take = (await js.stream_info("BIG")).state.last_seq, sub.next_msg
+
+        async def taken(timeout: float | None = 1.0) -> Any:
+            msg = await take(timeout)
+            headers = msg.headers or {}
+            asks = msg.reply or headers.get(nats_batch.STALLED)
+            if not asks and (place := int(headers.get(nats_batch.PASSED, 0))) >= held:
+                past.append(place)
+            return msg
+
+        monkeypatch.setattr(sub, "next_msg", taken)
         async with asyncio.timeout(LEFT_S):
             while sub.pending_msgs < 2:
                 await asyncio.sleep(0.01)
@@ -192,6 +206,7 @@ def _one_goes_unsent(js: Any, monkeypatch: pytest.MonkeyPatch, gone: int) -> Non
         return sub, info
 
     monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
+    return past
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
@@ -203,10 +218,9 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
     filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
     for number in range(8):
         filled._loop.run(js.publish(f"big.{number}", b"x" * 900_000))
-    _one_goes_unsent(js, monkeypatch, gone)
-    began = time.monotonic()
+    past = _one_goes_unsent(js, monkeypatch, gone)
     assert filled._loop.run(_sequences(js, "BIG")) == [seq for seq in range(1, 9) if seq != gone]
-    assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
+    assert len(past) == 1
 
 
 @pytest.mark.feature("bus-state-batch")
@@ -221,11 +235,10 @@ def test_a_listing_does_not_wait_for_a_message_that_went_before_it_was_sent(
         filled._loop.run(js.publish(name, b"x" * 900_000))
     for _ in range(others):
         filled._loop.run(js.publish("other", b""))
-    _one_goes_unsent(js, monkeypatch, gone)
-    began = time.monotonic()
+    past = _one_goes_unsent(js, monkeypatch, gone)
     found = filled._loop.run(nats_batch.last_per_subject(js, "BIG", ["big.*"], paced=True))
     assert list(found) == [name for name in names if name != f"big.{gone}"]
-    assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
+    assert len(past) == 1
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
