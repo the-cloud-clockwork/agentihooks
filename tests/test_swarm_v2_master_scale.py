@@ -239,6 +239,59 @@ def test_a_retire_ask_goes_once_and_a_live_extra_master_keeps_its_seat(swarm):
     assert count(store) == 4 and extras(store) == seated
 
 
+@pytest.mark.feature("master-scale-spares-acting-front-door")
+@pytest.mark.parametrize("lead_state", ["absent", "not-live", "finished"])
+def test_a_shrink_spares_the_only_live_master_without_the_front_door(swarm: Any, lead_state: str) -> None:
+    store, runtime = swarm
+    staffed(store, 10)
+    run(store, runtime)
+    staffed(store, 5)
+    runtime.live.discard(LEAD_NAME)
+    if lead_state == "absent":
+        store.drop_agent(SLUG, LEAD_NAME)
+    elif lead_state == "finished":
+        store.put_agent(SLUG, replace(store.agent(SLUG, LEAD_NAME), state="finished"))
+
+    run(store, runtime, NOW + MINUTE)
+    run(store, runtime, NOW + MINUTE + HOLD)
+
+    assert InboxStore(store.redis).pending_items(SECOND) == []
+    assert count(store) == 2
+
+
+@pytest.mark.feature("master-scale-spares-acting-front-door")
+def test_a_shrink_still_retires_seat_two_with_a_live_front_door(swarm: Any) -> None:
+    store, runtime = swarm
+    staffed(store, 10)
+    run(store, runtime)
+    [second] = extras(store)
+    staffed(store, 5)
+
+    run(store, runtime, NOW + MINUTE)
+    actions = run(store, runtime, NOW + MINUTE + HOLD)
+
+    assert actions == [f"asked {second.name} to hand off retiring seat {SECOND}"]
+    [item] = InboxStore(store.redis).pending_items(SECOND)
+    assert f"seat {SECOND} retires" in item.text
+
+
+@pytest.mark.feature("master-scale-spares-acting-front-door")
+def test_a_shrink_spares_the_lowest_live_master_and_retires_higher_seats(swarm: Any) -> None:
+    store, runtime = swarm
+    seated = grown(swarm)
+    staffed(store, 5)
+    store.drop_agent(SLUG, LEAD_NAME)
+    runtime.live.discard(LEAD_NAME)
+    runtime.live.discard(seated[0].name)
+
+    run(store, runtime, NOW + MINUTE)
+    run(store, runtime, NOW + MINUTE + HOLD)
+
+    assert InboxStore(store.redis).pending_items(THIRD) == []
+    [item] = InboxStore(store.redis).pending_items(FOURTH)
+    assert f"seat {FOURTH} retires" in item.text
+
+
 def test_an_emptied_lower_seat_is_not_relaunched_while_a_higher_seat_retires(swarm):
     store, runtime = swarm
     inbox = InboxStore(store.redis)
