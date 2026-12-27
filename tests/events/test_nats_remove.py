@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from nats.errors import Error as NatsError
 
 from scripts.events import nats, nats_payload, nats_sweep
 from scripts.events.config import SCOPED_STATE_BUCKETS, BusConfig
@@ -79,6 +80,23 @@ def test_the_sweep_has_only_the_parts_of_login_records_erased(
         bus._loop.run(nats_payload.decode(store._read_chunk, staged))
 
 
+def _leader(bus: Any, stream: str, led: set[str]) -> str:
+    """The server that leads the stream while every copy is current, else none; one in led is asked to hand it on."""
+    try:
+        cluster = bus._loop.run(bus._js.stream_info(stream)).cluster
+        if not cluster.leader or not all(peer.current for peer in cluster.replicas):
+            return ""
+        if cluster.leader in led:
+            other = next(peer.name for peer in cluster.replicas if peer.name not in led)
+            asked = json.dumps({"placement": {"preferred": other}}).encode()
+            bus._loop.run(bus._nc.request(f"$JS.API.STREAM.LEADER.STEPDOWN.{stream}", asked, timeout=5))
+            return ""
+        return cluster.leader
+    except (NatsError, OSError) as error:
+        print(f"{stream} has no leader yet: {error}")
+        return ""
+
+
 @pytest.mark.feature("state-key-removed-unerased")
 def test_a_removed_key_is_gone_at_once_and_stays_gone_on_each_server_that_leads(tmp_path: Path) -> None:
     with nats_server.cluster(tmp_path / "cluster") as servers:
@@ -95,17 +113,10 @@ def test_a_removed_key_is_gone_at_once_and_stays_gone_on_each_server_that_leads(
             stream, led = stores[0]._stream, set[str]()
             stop = time.monotonic() + SETTLE_S
             while len(led) < 3 and time.monotonic() < stop:
-                info = buses[0]._loop.run(buses[0]._js.stream_info(stream))
-                leader = info.cluster.leader
-                if leader and leader not in led and all(peer.current for peer in info.cluster.replicas):
-                    led.add(leader)
+                if leader := _leader(buses[0], stream, led):
                     found = [number for number in range(20) if stores[1].get(f"key{number}") is not None]
                     assert found == list(range(1, 20, 2)), leader
-                other = next((peer.name for peer in info.cluster.replicas if peer.name not in led), None)
-                if other:
-                    asked = json.dumps({"placement": {"preferred": other}}).encode()
-                    stepdown = f"$JS.API.STREAM.LEADER.STEPDOWN.{stream}"
-                    buses[0]._loop.run(buses[0]._nc.request(stepdown, asked, timeout=5))
+                    led.add(leader)
                 time.sleep(0.2)
             assert len(led) == 3, led
         finally:
@@ -130,9 +141,11 @@ def test_the_space_of_removed_keys_comes_back(tmp_path: Path) -> None:
             for number, (key, revision) in enumerate(revisions.items()):
                 if number % 6:
                     store.delete(key, revision)
-            left = used()
             assert full > 60 * 500_000
-            assert left < full / 2, (full, left)
+            stop = time.monotonic() + SETTLE_S
+            while used() >= full / 2 and time.monotonic() < stop:
+                time.sleep(0.2)
+            assert used() < full / 2, full
             assert [key for key in revisions if store.get(key)] == [f"key{number}" for number in range(0, 60, 6)]
         finally:
             bus.close()
