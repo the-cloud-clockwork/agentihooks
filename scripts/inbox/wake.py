@@ -18,7 +18,7 @@ from scripts.inbox.store import CLOSED, InboxStore, Item, redelivery_ms
 from scripts.swarm import capabilities, idle, outage
 from scripts.swarm.delivery import READY, post
 from scripts.swarm.store import MASTER, RedisStore, SwarmError
-from scripts.swarm_ledger import ledger_alerts, ledger_comments
+from scripts.swarm_ledger import ledger_alerts, ledger_comments, ledger_kinds
 
 MAX_WAKES = 3
 WINDOW_ENV = "AGENTIHOOKS_INBOX_RETRY_WINDOW_S"
@@ -34,8 +34,8 @@ WAKE_TEXT = (
 NUDGE = (
     "Swarm check: you are idle and your task is still open. If you are waiting on checks or a deploy, declare it "
     "with agentihooks swarm {slug} wait <minutes> --reason <what> and keep waiting. Otherwise finish it with agentihooks swarm {slug} done "
-    "and the proof your task's kind needs (--commit <url> of its commit on dev for "
-    "code, or --pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
+    "and the proof your task's kind needs (--pr <url> of its merged pull request), or agentihooks swarm {slug} block with the reason. "
+    f"{ledger_kinds.ON_DEV} "
     "Answer with those commands or agentihooks msg reply, never as text in this terminal."
 )
 WOKEN, TO_MASTER, TO_OPERATOR = "woken", "escalated_master", "escalated_operator"
