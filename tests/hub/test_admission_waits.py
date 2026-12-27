@@ -22,6 +22,8 @@ from scripts.swarm_v2 import masters
 from tests.hub.test_admission import SLUG, ask, task_copy, timed_lines
 from tests.hub.test_admission import rig as rig
 
+THREAD_NS = admission._thread_ns  # pyright: ignore[reportPrivateUsage]
+
 
 @pytest.mark.feature("claim-waits-side-by-side")
 def test_the_branch_a_claim_continues_from_is_read_while_the_ledger_write_still_runs(
@@ -164,7 +166,7 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
     assert line.startswith(
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
     )
-    assert re.search(r" primed=0 transfer=0 cpu=\d+ runqueue=\d+$", line)
+    assert line.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
 
 
 @pytest.mark.feature("hub-admission-request-counts")
@@ -190,15 +192,17 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
     assert rig.admitter.admit(SLUG, ask()) is not None
 
     timings, _, requests = capsys.readouterr().out.strip().partition(" requests ")
-    assert re.search(r" primed=0 transfer=0 cpu=\d+ runqueue=\d+$", timings)
+    assert timings.endswith(" primed=0 transfer=0 cpu=0 runqueue=0")
     assert re.search(r"\brow=3/2/\d+ ", requests)
     assert re.search(r" rest=\d+/\d+/\d+$", requests)
 
 
 @pytest.mark.feature("hub-admission-thread-time")
 def test_a_claim_line_names_the_processor_time_of_its_thread_and_its_wait_for_a_processor(
-    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    monkeypatch.setattr(admission, "_thread_ns", THREAD_NS)
+
     rig.admitter.admit(SLUG, ask())
 
     [line] = timed_lines(capsys.readouterr().out)
@@ -230,6 +234,7 @@ def test_a_claim_line_counts_its_thread_from_the_start_of_the_claim_and_only_wha
         return read(*args, **fields)
 
     count(50_000_000)
+    monkeypatch.setattr(admission, "_thread_ns", THREAD_NS)
     monkeypatch.setattr(admission, "THREAD_SCHEDULED", kernel)
     monkeypatch.setattr(admission.time, "thread_time_ns", lambda: ran[0])
     monkeypatch.setattr(rig.ledger, "task", read_task)

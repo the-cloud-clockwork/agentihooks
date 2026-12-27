@@ -28,8 +28,10 @@ SLUG = "sw"
 
 
 @pytest.fixture
-def rig():
+def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
     from tests.store_double import StoreDouble
+
+    monkeypatch.setattr(admission, "_thread_ns", lambda: (0, 0))
 
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
@@ -44,12 +46,6 @@ def rig():
     admitter.view = admission_view.Narrow(lambda: store, ledger, cast(Any, source), claims=claimant_only)
     yield SimpleNamespace(store=store, ledger=ledger, rows=rows, admitter=admitter, found=found)
     store.redis.close()
-
-
-@pytest.fixture
-def idle_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A serving thread that neither runs nor stands in line, so a claim line is the same on every machine."""
-    monkeypatch.setattr(admission, "_thread_ns", lambda: (0, 0))
 
 
 def claimant_only(store: RedisStore, slug: str) -> Callable[[str], bool]:
@@ -1395,7 +1391,6 @@ def late_clock(offset: int) -> Callable[[], int]:
 
 
 @pytest.mark.feature("hub-offer-logging")
-@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wait(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1412,7 +1407,6 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
 
 
 @pytest.mark.feature("hub-slot-serve-drops-abandoned-requests")
-@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_queue(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1434,7 +1428,6 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
 
 
 @pytest.mark.feature("hub-admission-step-timing")
-@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
