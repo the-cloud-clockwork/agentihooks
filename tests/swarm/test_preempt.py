@@ -1,5 +1,4 @@
 import json
-import time
 from typing import Any
 
 import pytest
@@ -150,7 +149,6 @@ def test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key(
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
     store.redis.pexpire(key, 100)
-    time.sleep(0.3)
     preempt.attempted(store, SLUG, "t3", 3)
     assert store.redis.pttl(key) > 100
 
