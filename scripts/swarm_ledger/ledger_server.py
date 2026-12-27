@@ -156,7 +156,7 @@ def doctor_holds(slug: str) -> tuple[Any, bool]:
         store = swarm_store()
         fix = ports.swarm().freeze.fix_phase(store.config(slug))
         peer = fix and store.peer(slug)
-        records = repository.current(peer).state.get("freezes") or [] if peer and repository.exists(peer) else []
+        records = stored.current(peer).state.get("freezes") or [] if peer and stored.exists(peer) else []
     except (SwarmError, StoreError, ValueError, OSError):
         return NO_DOCTOR
     return fix, any(r.get("verb") == "focus" and ports.swarm().freeze.ordered(r) for r in records)
@@ -1164,17 +1164,40 @@ def keep_parts(interval: float = KEEP_S) -> None:
         scheduled_wait(interval, timeout=interval)
 
 
-def keep_commands(interval: float = KEEP_S) -> None:
-    """Read the swarm commands of the ledgers written last: the first read in a process fetches their whole history
-    message by message, the later ones only what changed. Apart from keep_parts, which waits for no message store."""
+def first_answers(slug: str) -> dict[str, Callable[[], object]]:
+    """What a page asks first that imports code or builds its value on the first ask in a process, by name. The orders
+    judge the inner store's copy, so it is not counted as published."""
+    from scripts.swarm_ledger.api import hives, routes
+
+    services = api_services()
+    return {
+        "hives": lambda: hives.view(swarm_store(), core.now_ms()),
+        "marks": lambda: ledger_section(slug, "marks"),
+        "orders": lambda: ports.swarm().order_check.read(
+            stored.current(slug).state, routes.fix_phase(services, slug), slug
+        ),
+        "lifecycle": lambda: swarm_part(slug, "lifecycle"),
+    }
+
+
+def keep_answers(interval: float = KEEP_S) -> None:
+    """Read each first answer of the ledgers written last once, and their swarm commands every time: the first read of
+    those in a process fetches their whole history message by message, the later ones only what changed. Apart from
+    keep_parts, which waits for no message store."""
     from scripts.swarm_ledger.repository import refresh
 
+    answered: set[tuple[str, str]] = set()
     while True:
         for row in ledger_summaries()[: refresh.LEDGERS_KEPT]:
-            try:
-                swarm_part(row["slug"], "commands")
-            except Exception as exc:
-                sys.stderr.write(f"keep commands {row['slug']}: {exc}\n")
+            slug = row["slug"]
+            reads = {name: read for name, read in first_answers(slug).items() if (slug, name) not in answered}
+            for name, read in (*reads.items(), ("commands", functools.partial(swarm_part, slug, "commands"))):
+                try:
+                    read()
+                except Exception as exc:
+                    sys.stderr.write(f"keep {name} {slug}: {exc}\n")
+                else:
+                    answered.add((slug, name))
         scheduled_wait(interval, timeout=interval)
 
 
@@ -1230,7 +1253,7 @@ def serve() -> None:
     threading.Thread(target=refresh_streams, args=(warmed if carried is None else carried,), daemon=True).start()
     threading.Thread(target=retrying(follow_shared), daemon=True).start()
     threading.Thread(target=retrying(keep_parts), daemon=True).start()
-    threading.Thread(target=retrying(keep_commands), daemon=True).start()
+    threading.Thread(target=retrying(keep_answers), daemon=True).start()
     stopped = server_lifetime.watch(server, core.LEDGER_DIR, PORT)
     LOADED_CODE.capture()
     server_code.record(PIDFILE.parent, os.getpid(), LOADED_STAMP, digest=LOADED_DIGEST, files=LOADED_CODE.files)
