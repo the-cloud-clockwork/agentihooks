@@ -327,6 +327,21 @@ def test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice(monkey
     assert not check()
 
 
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_the_quota_fresh_check_rejects_a_reading_under_the_placement_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import tick
+    from scripts.tick import quota_path
+
+    outside = quota_path.gather_by
+
+    def locked(*args: Any) -> dict[str, Any]:
+        with tick.PLACING:
+            return outside(*args)
+
+    monkeypatch.setattr(quota_path, "gather_by", locked)
+    assert not fresh_proof.CHECKS["quota-pass-recovery"]()
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_the_ledger_life_check_passes_in_a_bare_session_process(tmp_path: Path) -> None:
     code = "from scripts.swarm import fresh_proof; print(fresh_proof.CHECKS['ledger-life-leftovers']())"
