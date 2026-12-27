@@ -46,27 +46,7 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     }
 
     def read(path: str) -> Any:
-        state["reads"].append(path)
-        if path.startswith(f"{ROOT}commits/{SHA}?"):
-            return {"files": state["files"]}
-        if path.startswith(f"{ROOT}commits/{OLD}?"):
-            return {"files": [{"filename": "scripts/product.py"}]}
-        if path.startswith(f"{ROOT}commits?"):
-            if state["history_pages"]:
-                return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
-            return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
-        if "/compare/" in path:
-            return {"status": state["comparison"]}
-        if "/actions/workflows/" in path:
-            return {"workflow_runs": [state["run"]]}
-        if "/jobs?" in path:
-            return {"jobs": [{"id": 8, "name": "short / tests leg 1", "conclusion": "success"}], "total_count": 1}
-        if "/artifacts?" in path:
-            return {
-                "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-2", "expired": state["expired"]}],
-                "total_count": 1,
-            }
-        raise AssertionError(path)
+        return _read(state, path)
 
     def download(self: Any, path: str, *, deadline: Any) -> bytes:
         state["downloads"].append(path)
@@ -96,6 +76,30 @@ def close() -> str:
     return fresh_proof.require(
         None, "sw", {"id": "t1", "change": "fix", "pr_url": f"https://github.com/o/r/commit/{SHA}"}
     )
+
+
+def _read(state: dict[str, Any], path: str) -> Any:
+    state["reads"].append(path)
+    if path.startswith(f"{ROOT}commits/{SHA}?"):
+        return {"files": state["files"]}
+    if path.startswith(f"{ROOT}commits/{OLD}?"):
+        return {"files": [{"filename": "scripts/product.py"}]}
+    if path.startswith(f"{ROOT}commits?"):
+        if state["history_pages"]:
+            return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
+        return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
+    if "/compare/" in path:
+        return {"status": state["comparison"]}
+    if "/actions/workflows/" in path:
+        return {"workflow_runs": [state["run"]]}
+    if "/jobs?" in path:
+        return {"jobs": [{"id": 8, "name": "short / tests leg 1", "conclusion": "success"}], "total_count": 1}
+    if "/artifacts?" in path:
+        return {
+            "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-2", "expired": state["expired"]}],
+            "total_count": 1,
+        }
+    raise AssertionError(path)
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
