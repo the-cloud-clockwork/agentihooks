@@ -253,6 +253,19 @@ def test_a_repair_line_moves_the_lab_at_once_and_only_to_images_that_hold_it(mon
 
 
 @pytest.mark.feature("lab-image-tag-thirty-minutes")
+@pytest.mark.parametrize(("older_pair", "due"), [(False, None), (True, NOW + timedelta(hours=2, minutes=55))])
+def test_a_red_repair_neither_moves_the_lab_nor_keeps_the_publisher_waiting(
+    monkeypatch: pytest.MonkeyPatch, older_pair: bool, due: datetime | None
+) -> None:
+    history = [NEW, "c" * 40, OLD] if older_pair else [NEW, OLD]
+    lab = _LabRegistry(monkeypatch, history, history)
+    lab.at(OLD, OLD, timedelta(minutes=5))
+    lab.repairs, lab.red = [NEW], {NEW}
+    assert images.move_lab("o/r", NOW).due == due
+    assert lab.moved == []
+
+
+@pytest.mark.feature("lab-image-tag-thirty-minutes")
 def test_the_lab_inputs_are_the_paths_that_build_a_worker_image() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/ci-lab-image.yml").read_text())
     assert list(images.LAB_INPUTS) == workflow[True]["push"]["paths"]

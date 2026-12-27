@@ -1188,7 +1188,7 @@ Each new image restarts the scheduler, and every grade it holds goes on only aft
 `Swarm dev images` workflow moves the `lab` tags of `agentihooks-swarm`, which the scheduler and the
 lab remote follow, and of `agentihooks-ci-lab-worker` together, at most once in three hours. It takes
 the newest commit with a green short set whose worker image holds the commit's own lab code; a commit
-whose worker image is not built yet waits. The worker's tag stays when its image did not change. The
+whose worker image is not built yet is passed over for an older one. The worker's tag stays when its image did not change. The
 annotations of the scheduler's tag name the commit and the time of the last move.
 
 A repair of the lab does not wait: put this line, alone on its line, in the message of its commit.
