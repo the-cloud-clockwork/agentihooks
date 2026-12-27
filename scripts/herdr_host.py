@@ -373,6 +373,9 @@ def _clear(pane_id: str, environ: dict[str, str]) -> None:
 
 
 def prompt(pane_id: str, text: str, environ: dict[str, str]) -> bool:
+    from hooks.context import pane_texts
+
+    pane_texts.keep(pane_id, text)
     try:
         _cli(["agent", "prompt", pane_id, text], environ)
     except (HerdrError, subprocess.TimeoutExpired):

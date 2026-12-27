@@ -92,6 +92,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/operator_expiry.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/operator_mode.py` | Refuses question tools while the operator is away; adds the away notice | 1414 live refusals, last on 14 December, all of the reply limit removed on 15 December; the notice reached 1338 sessions | works |
 | `hooks/context/operator_words.py` | Keeps the operator's typed lines so an order can be checked | Its log was written on 24 December | works |
+| `hooks/context/pane_texts.py` | Support of `operator_mode` | Takes the mark of `operator_mode` | works |
 | `hooks/context/plan_read_guard.py` | Refuses a plan read outside `agentihooks plan read` | 24 live refusals, last on 23 December | works |
 | `hooks/context/planner_plan.py` | Accepts a planner's plan from the ledger review | Played on 26 December: a plan of the planner lane was accepted with no prompt, and one of the engineer lane was not | works |
 | `hooks/context/preprocessor.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
