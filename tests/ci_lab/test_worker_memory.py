@@ -618,36 +618,55 @@ def _child_of(parent: int) -> bool:
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
 @pytest.mark.parametrize("moment", range(50))
 def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(
-    tmp_path: Path, moment: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: int
 ) -> None:
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
     gate = tmp_path / "gate"
     os.mkfifo(gate)
-    spawns = (
-        "import os, sys; block = b'x' * int(sys.argv[1]); "
-        "os.posix_spawn('/bin/true', ['true'], {}, file_actions=[(os.POSIX_SPAWN_OPEN, 0, sys.argv[2], os.O_RDONLY, 0)])"
+    spawns = "\n".join(
+        (
+            "import os, sys, threading",
+            "blocks = [b'x' * int(sys.argv[1])]",
+            "def grow():",
+            "    sys.stdin.buffer.read(1)",
+            "    blocks.append(b'x' * 1024**2)",
+            "    print('grown', flush=True)",
+            "threading.Thread(target=grow, daemon=True).start()",
+            "os.posix_spawn('/bin/true', ['true'], {}, file_actions=[(os.POSIX_SPAWN_OPEN, 0, sys.argv[2], os.O_RDONLY, 0)])",
+        )
     )
-    with subprocess.Popen([sys.executable, "-c", spawns, str(size), str(gate)], start_new_session=True) as parent:
+    with subprocess.Popen(
+        [sys.executable, "-c", spawns, str(size), str(gate)],
+        start_new_session=True,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+    ) as parent:
         try:
             deadline = time.monotonic() + 30
             while not _child_of(parent.pid) and time.monotonic() < deadline:
                 time.sleep(0.01)
-            child = int(
-                (Path("/proc") / str(parent.pid) / "task" / str(parent.pid) / "children").read_text().split()[0]
-            )
-            readings = {}
-            for pid in (os.getpid(), parent.pid, child):
-                folder = Path("/proc") / str(pid)
-                readings[pid] = {
-                    "held": sandbox._held(folder),
-                    "status": sandbox._sizes(folder / "status"),
-                    "rollup": sandbox._sizes(folder / "smaps_rollup"),
-                    "wchan": (folder / "wchan").read_text(),
-                }
+            assert _child_of(parent.pid)
+            held = sandbox._held
+            shifted = False
+            readings = []
+
+            def across_growth(process: Path) -> tuple[int, sandbox._Memory]:
+                nonlocal shifted
+                value = held(process)
+                readings.append((process.name, value))
+                if not shifted:
+                    shifted = True
+                    assert parent.stdin is not None and parent.stdout is not None
+                    parent.stdin.write(b"x")
+                    parent.stdin.flush()
+                    assert parent.stdout.readline() == b"grown\n"
+                return value
+
+            monkeypatch.setattr(sandbox, "_held", across_growth)
             measured = sandbox.tree_bytes(parent.pid)
-            assert moment != 0 and size <= measured < 2 * size, (moment, measured, readings)
+            assert size <= measured < 2 * size, (moment, measured, readings)
         finally:
             os.killpg(parent.pid, signal.SIGKILL)
 
