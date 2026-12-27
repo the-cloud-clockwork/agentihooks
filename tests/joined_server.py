@@ -8,6 +8,5 @@ class JoinedServer(ThreadingHTTPServer):
 
 
 def joined(server: ThreadingHTTPServer) -> ThreadingHTTPServer:
-    """The server a product function made, set to join its request threads when it closes."""
     server.daemon_threads = False
     return server
