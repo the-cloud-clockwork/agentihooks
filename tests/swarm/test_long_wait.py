@@ -30,6 +30,9 @@ class Ledger:
     def __init__(self, rows: dict[str, dict[str, Any]]) -> None:
         self.rows, self.told = rows, dict[str, str]()
 
+    def task(self, slug: str, task: str) -> dict[str, Any] | None:
+        return self.rows.get(task)
+
     def add_task(self, slug: str, fields: dict[str, Any], by: str) -> None:
         assert fields["task"] not in self.rows
         self.rows[fields["task"]] = {**fields, "id": fields["task"], "state": "open"}
@@ -84,6 +87,7 @@ class Rig:
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Rig]:
     monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
+    monkeypatch.setattr(waits.time, "time", lambda: NOW / 1000)
     return Rig
 
 
@@ -159,7 +163,7 @@ def test_what_a_wait_is_on_decides_when_it_is_long(
 @pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> None:
     held = rig("")
-    at = waits.time_ms(AWAY) - 30 * MINUTE
+    at = NOW + 150 * MINUTE
     held.wait(90, TIME, at)
     assert held.run(at) == []
 
@@ -224,6 +228,59 @@ def test_a_bare_wait_ends_with_its_time(rig: Callable[..., Rig]) -> None:
     held.run()
     [waiting] = held.waiting()
     assert held.run(NOW + 45 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_wait_declared_after_the_ask_holds_the_waiting_task(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(45)
+    held.run()
+    [waiting] = held.waiting()
+    held.wait(720, {"kind": "task", "target": "t2"}, NOW + 10 * MINUTE)
+    assert held.run(NOW + 10 * MINUTE) == []
+    assert held.run(NOW + 45 * MINUTE) == [] and len(held.asked()) == 1
+    held.rows["t2"]["state"] = "done"
+    assert held.run(NOW + 46 * MINUTE) == [f"closed the waiting task {waiting}: task t2, now done"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_pass_cut_while_it_hung_the_task_is_finished_by_the_next(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    held.wait(45)
+    update = held.ledger.update_task
+
+    def cut(*args: Any, **guards: Any) -> dict[str, Any]:
+        raise OSError("cut")
+
+    monkeypatch.setattr(held.ledger, "update_task", cut)
+    assert held.run() == [] and held.asked() == [] and len(held.waiting()) == 1
+    monkeypatch.setattr(held.ledger, "update_task", update)
+    assert len(held.run(NOW + MINUTE)) == 1
+    assert len(held.asked()) == 1 and held.rows["t1"]["depends_on"] == ["t0", *held.waiting()]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_dependency_added_since_the_pass_read_the_task_is_kept(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("enforce")
+    held.wait(45)
+    monkeypatch.setattr(held.ledger, "task", lambda slug, task: {"depends_on": ["t0", "t9"]})
+    held.run()
+    assert held.rows["t1"]["depends_on"] == ["t0", "t9", *held.waiting()]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_waiting_task_gone_from_the_ledger_is_forgotten(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(45)
+    held.run()
+    [waiting] = held.waiting()
+    del held.rows[waiting]
+    assert held.run(NOW + 45 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
+    assert held.run(NOW + 46 * MINUTE) == []
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

@@ -18,6 +18,10 @@
     "tests/swarm/test_long_wait.py::test_a_bare_wait_ends_with_its_time",
     "tests/swarm/test_long_wait.py::test_a_failed_agent_leaves_the_others_their_turn",
     "tests/swarm/test_long_wait_rule_check.py::test_the_registered_check_passes_on_the_rule",
-    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_long_wait_keeps_its_place"
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_long_wait_keeps_its_place",
+    "tests/swarm/test_long_wait.py::test_a_wait_declared_after_the_ask_holds_the_waiting_task",
+    "tests/swarm/test_long_wait.py::test_a_pass_cut_while_it_hung_the_task_is_finished_by_the_next",
+    "tests/swarm/test_long_wait.py::test_a_dependency_added_since_the_pass_read_the_task_is_kept",
+    "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten"
   ]
 }

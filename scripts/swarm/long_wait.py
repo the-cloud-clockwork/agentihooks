@@ -64,7 +64,7 @@ class Pass:
 
 
 def _thing(held: dict[str, Any]) -> tuple[str, str]:
-    on = held.get("on") or {}
+    on: dict[str, str] = held.get("on") or {}
     return on.get("kind", ""), on.get("target", "")
 
 
@@ -160,25 +160,36 @@ def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str
     raw = hash_pages.picked(work.store.redis, work.key(OPEN), [agent.task]).get(agent.task)
     record = json.loads(raw) if raw else _record(agent, wait)
     rows, waiting = work.reads.rows, record["waiting"]
-    if record["asked"] or rows.get(waiting, {}).get("state") == "done":
+    if rows.get(waiting, {}).get("state") == "done":
         return []
+    if record["asked"]:
+        return _follow(work, agent.task, record, wait)
+    _save(work, agent.task, record)
     row = rows[agent.task]
     if waiting not in rows:
         work.ledger.add_task(work.slug, _waiting_task(row, waiting, reason, work.now_ms), SENDER)
-    _save(work, agent.task, record)
+    depends: list[str] = (work.ledger.task(work.slug, agent.task) or row).get("depends_on") or []
     live = work.ledger.update_task(
         work.slug,
         agent.task,
-        {"depends_on": list(dict.fromkeys([*(row.get("depends_on") or []), waiting]))},
+        {"depends_on": list(dict.fromkeys([*depends, waiting]))},
         if_state=tuple(sorted(quiet.HELD)),
         if_match={"claimed_by": agent.name, "claim_generation": row.get("claim_generation", 0)},
     )
     if waiting not in (live.get("depends_on") or []):
         return []
     text = TEXT.format(task=agent.task, reason=reason, waiting=waiting, slug=work.slug)
-    work.reads.inbox.send(SENDER, agent.seat or agent.name, text, ref=f"{GATE.name}:{waiting}", task=agent.task)
+    ref = f"{GATE.name}:{waiting}:{work.now_ms}"
+    work.reads.inbox.send(SENDER, agent.seat or agent.name, text, ref=ref, task=agent.task)
     _save(work, agent.task, {**record, "asked": True})
     return [f"hung task {agent.task} on {waiting} and asked {agent.name} for its handoff: {reason}"]
+
+
+def _follow(work: Pass, task: str, record: dict[str, Any], wait: dict[str, Any]) -> list[str]:
+    """Hold the waiting task for the wait its agent declared last, when it declared another after it was asked."""
+    if (_thing(record), record["until"]) != (_thing(wait), wait["until"]):
+        _save(work, task, {**record, "on": wait.get("on"), "until": wait["until"]})
+    return []
 
 
 def _record(agent: AgentRecord, wait: dict[str, Any]) -> dict[str, Any]:
@@ -229,15 +240,15 @@ def _close(work: Pass) -> list[str]:
 
 
 def _finished(work: Pass, waiting: str, ended: str) -> bool:
-    """Whether the waiting task is done, closed here unless someone closed it before."""
-    row = work.reads.rows.setdefault(waiting, {})
-    if row.get("state") != "done":
-        proof = {"command": "the long waits step of the swarm tick", "output": ended}
-        fields = {**done_gate.DONE, "proof": proof}
-        texts = {waiting: f"The wait ended: {ended}."}
-        if waiting not in work.ledger.finish_tasks(work.slug, texts, fields, SENDER, CLOSABLE):
-            return False
-        row["state"] = "done"
+    """Whether no waiting task is left open: closed here, closed by someone before, or gone from the ledger."""
+    row = work.reads.rows.get(waiting)
+    if row is None or row.get("state") == "done":
+        return True
+    fields = {**done_gate.DONE, "proof": {"command": "the long waits step of the swarm tick", "output": ended}}
+    texts = {waiting: f"The wait ended: {ended}."}
+    if waiting not in work.ledger.finish_tasks(work.slug, texts, fields, SENDER, CLOSABLE):
+        return False
+    row["state"] = "done"
     return True
 
 

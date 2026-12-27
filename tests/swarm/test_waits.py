@@ -2459,8 +2459,9 @@ def test_a_wait_on_a_time_lasts_past_it_and_ends_once_it_came(
     store, _ = started
     monkeypatch.setattr(waits.time, "time", lambda: 1.0)
     assert run("sw", "--as", ME, "wait", "--on", "time", "1970-01-01T14:00Z") == 0
-    assert held(store)["on"] == {"kind": "time", "target": "1970-01-01T14:00Z"}
-    assert held(store)["until"] == 15 * 60 * 60_000
+    found = held(store) or {}
+    assert found["on"] == {"kind": "time", "target": "1970-01-01T14:00Z"}
+    assert found["until"] == 15 * 60 * 60_000
     tick.hold("time", "1970-01-01T01:00Z")
     monkeypatch.setattr(waits.time, "time", lambda: 3_599.0)
     assert tick.end() == []
