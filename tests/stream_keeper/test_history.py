@@ -3,14 +3,20 @@ from dataclasses import replace
 from pathlib import Path
 from typing import cast
 
+import nats
 import pytest
 from nats.aio.client import Client
 
+from scripts.events.nats import KV_HISTORY
 from scripts.stream_keeper import mend, service, watch
 from scripts.stream_keeper.service import Keeper
+from tests.events.nats_server import running
 from tests.stream_keeper.test_kept_streams import lines, stream, view
 from tests.stream_keeper.test_service import GATE_WAS, Answers, journal, looks, settings
 from tests.stream_keeper.test_watch import A, C, held
+
+SWARM = {"name": "KV_swarm-records", "subjects": ["$KV.swarm-records.>"], "max_msgs_per_subject": KV_HISTORY}
+ONE, TWO = "$KV.swarm-records.one", "$KV.swarm-records.two"
 
 
 def with_history(name: str, wanted: int = 3, leader: str = "") -> watch.Stream:
@@ -124,3 +130,73 @@ def test_a_keeper_that_only_looks_with_mends_history_says_it_would_repair_a_stre
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert journal(tmp_path) == [("AGENTIHOOKS_EVENTS", "would repair"), ("KV_hub-leases", "would repair")]
+
+
+async def holding(url: str, *records: tuple[str, bytes]) -> Client:
+    """A connection to a server whose gate stream keeps a history and holds the records."""
+    client = await nats.connect(url)
+    js = client.jetstream()
+    await js.add_stream(config=None, **SWARM)
+    for subject, body in records:
+        await js.publish(subject, body)
+    return client
+
+
+def written(done: mend.HistoryMended) -> list[tuple[str, int]]:
+    return [(subject, sequence) for subject, sequence, _, _ in done.written]
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_the_keeper_gives_a_stream_made_anew_every_record_of_the_newest_copy_but_never_its_gate(
+    tmp_path: Path,
+) -> None:
+    keeper = Keeper(replace(settings(tmp_path), mends_history=True))
+    gate, name = keeper.settings.gate_subject, keeper.settings.gate_stream
+
+    async def scene(copy_url: str, live_url: str) -> None:
+        copy = await holding(copy_url, (gate, b"records since the start"), (ONE, b"v1"), (ONE, b"v2"))
+        live = await holding(live_url, (gate, service.HELD))
+        try:
+            done = await keeper.written_back_history(live, copy, name, mend.Floor(0, 1), False)
+
+            assert written(done) == [(ONE, 2), (ONE, 3)] and (done.owed, done.raced) == (2, set())
+            held = await mend.last(live, name, gate)
+            assert held is not None and held.data == service.HELD
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_the_keeper_gives_a_kept_stream_what_the_newest_copy_holds_above_it_and_stops_when_it_does_not_read_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper = Keeper(replace(settings(tmp_path), mends_history=True))
+    name = keeper.settings.gate_stream
+
+    async def lost(client: Client, stream: str, done: mend.HistoryMended) -> list[str]:
+        return [f"{ONE}@4"]
+
+    async def scene(copy_url: str, live_url: str) -> None:
+        early = [(ONE, b"v1"), (TWO, b"w1")]
+        copy = await holding(copy_url, *early, (ONE, b"v2"), (TWO, b"w2"))
+        live = await holding(live_url, *early, (TWO, b"raced"))
+        try:
+            done = await keeper.written_back_history(live, copy, name, mend.Floor(2), True)
+
+            assert written(done) == [(ONE, 4)] and (done.owed, done.raced) == (1, {TWO})
+            newest = await mend.last(live, name, TWO)
+            assert newest is not None and newest.data == b"raced"
+
+            monkeypatch.setattr(mend, "missing_history", lost)
+            with pytest.raises(service.CannotFinish, match="1 records written back do not read back the same"):
+                await keeper.written_back_history(live, copy, name, mend.Floor(2), True)
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))

@@ -3,6 +3,7 @@ from typing import cast
 
 import pytest
 
+from scripts.events.nats import KV_HISTORY
 from scripts.stream_keeper import watch
 from tests.chaos import gate, power
 from tests.chaos.test_whole_gate import with_starters
@@ -67,6 +68,23 @@ def test_the_newest_copy_a_stream_came_back_from_is_read_from_the_keepers_journa
         "copy_subjects": 3,
     }
     assert power.history_counts("KV_swarm-records", lines) == {}
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_the_store_beside_the_records_is_made_and_emptied_of_a_key_as_the_swarm_does_with_its_own_stores() -> None:
+    assert power.made(power.BESIDE, 3) == {
+        "name": "KV_beside-the-records",
+        "subjects": ["$KV.beside-the-records.>"],
+        "max_msgs_per_subject": KV_HISTORY,
+        "discard": "new",
+        "deny_delete": True,
+        "storage": "file",
+        "num_replicas": 3,
+    }
+    records = power.made(power.BUCKETS[0], 2)
+    assert (records["max_msgs_per_subject"], records["allow_msg_ttl"], records["num_replicas"]) == (1, True, 2)
+    assert power.erased(power.BESIDE) == {"KV-Operation": "DEL"}
+    assert power.erased(power.BUCKETS[0]) == {"KV-Operation": "DEL", "Nats-TTL": "1s"}
 
 
 def test_the_play_names_every_stream_with_more_than_one_copy_that_no_server_leads(
