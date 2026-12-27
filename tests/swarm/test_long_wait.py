@@ -87,10 +87,7 @@ def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Rig]:
     return Rig
 
 
-FEATURE = pytest.mark.feature("swarm-long-wait-frees-place")
-
-
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff(rig: Callable[..., Rig]) -> None:
     held = rig("enforce")
     held.wait(240, TIME)
@@ -106,7 +103,7 @@ def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_hand
     assert "swarm sw park <doc>" in text and f"it waits until {AWAY}" in text
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_once(rig: Callable[..., Rig]) -> None:
     held = rig("enforce")
     held.wait(240, TIME)
@@ -117,7 +114,7 @@ def test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_onc
     assert [agent.state for agent in held.store.agents("sw")] == ["working"]
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing(rig: Callable[..., Rig]) -> None:
     held = rig("")
     before = json.dumps(held.rows)
@@ -130,14 +127,14 @@ def test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing(rig: 
     assert gate_log.recent("sw") or gate_log.gate_log_path("sw").exists()
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
     held = rig("off")
     held.wait(240, TIME)
     assert held.run() == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize(
     ("minutes", "on", "age", "long"),
     [
@@ -159,7 +156,7 @@ def test_what_a_wait_is_on_decides_when_it_is_long(
     assert bool(held.run(NOW + age * MINUTE)) is long
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> None:
     held = rig("")
     at = waits.time_ms(AWAY) - 30 * MINUTE
@@ -167,7 +164,7 @@ def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> No
     assert held.run(at) == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_waits_declared_again_on_one_thing_count_as_one_wait(rig: Callable[..., Rig]) -> None:
     held = rig("")
     for start in (0, 25, 50):
@@ -176,7 +173,7 @@ def test_waits_declared_again_on_one_thing_count_as_one_wait(rig: Callable[..., 
     assert held.run(NOW + 61 * MINUTE) == [f"would free the place of {ME}: it has waited 61 minutes on a build"]
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_wait_on_another_thing_or_after_a_pause_starts_again(rig: Callable[..., Rig]) -> None:
     held = rig("")
     held.wait(25)
@@ -188,7 +185,7 @@ def test_a_wait_on_another_thing_or_after_a_pause_starts_again(rig: Callable[...
     assert late.run(NOW + 62 * MINUTE) == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize("lane", ["master", "slave", "expert", "dispatch"])
 def test_masters_slaves_and_experts_are_never_asked(rig: Callable[..., Rig], lane: str) -> None:
     held = rig("enforce", lane)
@@ -196,7 +193,7 @@ def test_masters_slaves_and_experts_are_never_asked(rig: Callable[..., Rig], lan
     assert held.run() == [] and held.asked() == [] and held.waiting() == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_lost_claim_hangs_nothing_and_asks_nobody(rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch) -> None:
     held = rig("enforce")
     held.wait(240, TIME)
@@ -204,7 +201,7 @@ def test_a_lost_claim_hangs_nothing_and_asks_nobody(rig: Callable[..., Rig], mon
     assert held.run() == [] and held.asked() == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 @pytest.mark.parametrize("mode", ["enforce", "", "off"])
 def test_the_waiting_task_closes_when_the_wait_ends_in_every_mode(rig: Callable[..., Rig], mode: str) -> None:
     held = rig("enforce")
@@ -220,7 +217,7 @@ def test_the_waiting_task_closes_when_the_wait_ends_in_every_mode(rig: Callable[
     assert held.run(NOW + 3 * MINUTE) == []
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_bare_wait_ends_with_its_time(rig: Callable[..., Rig]) -> None:
     held = rig("enforce")
     held.wait(45)
@@ -229,7 +226,7 @@ def test_a_bare_wait_ends_with_its_time(rig: Callable[..., Rig]) -> None:
     assert held.run(NOW + 45 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
 
 
-@FEATURE
+@pytest.mark.feature("swarm-long-wait-frees-place")
 def test_a_failed_agent_leaves_the_others_their_turn(
     rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
