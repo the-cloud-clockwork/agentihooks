@@ -180,20 +180,32 @@ def test_one_plain_status_run_reads_each_heavy_hash_once(
     store = swarm(monkeypatch, 3)
     missed = {"profile": {"expected": "frontend", "actual": "master", "reason": {}}}
     report = {"agent": "engineer@a1b2c3-0001", "task": "t0", "at": NOW_MS, "state": "failed", "elapsed_ms": 9}
-    store.redis.hset(store.key("sw", "launch-check-reports"), "t0", json.dumps({**report, "misses": missed}))
+    key = store.key("sw", "launch-check-reports")
+    store.redis.hset(key, "t0", json.dumps({**report, "misses": missed}))
+    store.redis.hset(key, "unrelated", json.dumps({**report, "agent": "gone", "task": "unrelated", "misses": missed}))
     scanned: list[str] = []
-    fields = hash_pages.fields
+    picked: list[list[str]] = []
+    fields, select = hash_pages.fields, hash_pages.picked
 
     def counted(client: Any, key: str, *given: Any) -> dict[Any, Any]:
         scanned.append(key)
         return fields(client, key, *given)
 
+    def wanted(client: Any, name: str, names: Any) -> dict[Any, Any]:
+        tasks = list(names)
+        if name == key:
+            picked.append(tasks)
+        return select(client, name, tasks)
+
     monkeypatch.setattr(hash_pages, "fields", counted)
+    monkeypatch.setattr(hash_pages, "picked", wanted)
     cli.cmd_status(store, SimpleNamespace(slug="sw", json=False))
-    assert scanned.count(store.key("sw", "launch-check-reports")) == 1
+    assert scanned.count(key) == 0
+    assert picked and all(set(tasks) == {"t0", "t1", "t2"} for tasks in picked)
     shown = capsys.readouterr().out
     assert "launch  engineer@a1b2c3-0001  failed  9ms\n  profile  enforced  expected frontend; observed master" in shown
     assert "launch check 1" in shown
+    assert "launch  gone" not in shown
 
 
 @pytest.mark.feature("swarm-status-first-reads-together")

@@ -298,7 +298,8 @@ def test_status_raises_a_base_miss_as_a_finding(store):
     from scripts.swarm import launch_check
 
     store.create(SwarmConfig("sw", "/repo", 1, 1))
-    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
+    agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1", runtime_backend="app-server")
+    store.put_agent("sw", agent)
     found = {"base": {"expected": "package:engineer", "actual": "engineer"}}
     saved = launch_check.record(store, "sw", agent, found, 10, 60_000)
     report = status.status_report(store, "sw", {"tasks": []})
