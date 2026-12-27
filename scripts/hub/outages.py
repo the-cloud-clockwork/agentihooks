@@ -9,7 +9,7 @@ import json
 import sys
 from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts.events.bus import Bus, StateConflict
 from scripts.hive import boot_clock, master_notice, presence, registry
@@ -77,13 +77,13 @@ class Outages:
 
     def _presence(self, hive_id: str) -> dict[str, Any] | None:
         entry = self._bus.state(presence.BUCKET).get(hive_id)
-        if entry is None or entry.value is None:
+        if entry is None:
             return None
         try:
-            found = json.loads(entry.value)
+            found: Any = json.loads(entry.value)
         except ValueError:
             return None
-        return found if isinstance(found, dict) else None
+        return cast(dict[str, Any], found) if isinstance(found, dict) else None
 
     def _readings(self, presence_by_hive: dict[str, dict[str, Any] | None]) -> list[tuple[str, str, int]]:
         readings: list[tuple[str, str, int]] = []
@@ -200,15 +200,15 @@ class Outages:
         if raw is None:
             return None
         try:
-            lines = json.loads(raw)
+            lines: Any = json.loads(raw)
         except ValueError:
             return None
-        return lines if isinstance(lines, list) else None
+        return cast(list[Any], lines) if isinstance(lines, list) else None
 
     def _keeper_text(self, store: "RedisStore", since_s: int) -> str:
         lines = self._keeper_lines(store) or []
-        kept = [
-            line
+        kept: list[dict[str, Any]] = [
+            cast(dict[str, Any], line)
             for line in lines
             if isinstance(line, dict) and (at := _at_s(line.get("at"))) is not None and at >= since_s
         ]
