@@ -383,6 +383,7 @@ def test_a_stream_made_anew_that_can_not_start_above_the_lost_sequences_stops_th
         asyncio.run(Keeper(settings(tmp_path)).anew(cast(Client, Answers()), "KV_kept", 14))
 
 
+@pytest.mark.feature("stream-keeper-looks-until-told-to-act")
 def test_a_keeper_that_only_looks_writes_down_once_what_it_would_repair_and_asks_no_server_for_anything(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
