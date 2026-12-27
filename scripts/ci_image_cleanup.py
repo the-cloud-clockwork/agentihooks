@@ -210,6 +210,12 @@ def with_whole_images(parts: Parts, in_use: set[str]) -> set[str]:
     return held
 
 
+def has_only_build_tags(tags: tuple[str, ...]) -> bool:
+    return bool(tags) and all(
+        re.fullmatch(r"(?:dev-(?:[0-9a-f]{7}|[0-9a-f]{40})|sha-[0-9a-f]{40})", tag) for tag in tags
+    )
+
+
 def layers(doomed: list[Version], parts: Parts) -> list[Version]:
     left = sorted(doomed, key=lambda version: (version.created, version.id))
     ordered: list[Version] = []
@@ -221,7 +227,9 @@ def layers(doomed: list[Version], parts: Parts) -> list[Version]:
     return ordered
 
 
-def inspect(packages: Packages, package: str, in_use: set[str], now: datetime) -> Report:
+def inspect(
+    packages: Packages, package: str, in_use: set[str], now: datetime, *, include_build_tags: bool = False
+) -> Report:
     read = packages.registry(package)
     tags = all_tags(read)
     versions = packages.versions(package)
@@ -229,7 +237,11 @@ def inspect(packages: Packages, package: str, in_use: set[str], now: datetime) -
         raise RuntimeError(f"{len(unseen)} tags were not in the listing, such as {min(unseen)}")
     young = now - KEEP_LONGER.get(package, KEEP)
     kept = {
-        version.digest for version in versions if version.tags or version.created > young or version.digest in in_use
+        version.digest
+        for version in versions
+        if (version.tags and not (include_build_tags and has_only_build_tags(version.tags)))
+        or version.created > young
+        or version.digest in in_use
     }
     present = {version.digest for version in versions}
     pending = kept
@@ -264,10 +276,53 @@ def delete(packages: Packages, reports: list[Report], budget: int) -> tuple[int,
     return gone, failed
 
 
-def render(reports: list[Report]) -> str:
-    lines = ["| Package | Versions | No longer used |", "|---|---|---|"]
-    lines += [f"| {row.package} | {row.versions} | {len(row.delete)} |" for row in reports]
+def render(reports: list[Report], now: datetime) -> str:
+    lines = ["| Package | Versions | Candidates | Newest candidate age |", "|---|---|---|---|"]
+    for row in reports:
+        age = (
+            f"{(now - max(version.created for version in row.delete)).total_seconds() / 86400:.1f} days"
+            if row.delete
+            else "none"
+        )
+        lines.append(f"| {row.package} | {row.versions} | {len(row.delete)} | {age} |")
     return "\n".join(lines) + "\n"
+
+
+def listing(
+    reports: list[Report], now: datetime, covered: bool, pins: set[str], include_build_tags: bool
+) -> dict[str, Any]:
+    candidates = {
+        row.package: [
+            {
+                "digest": version.digest,
+                "tags": version.tags,
+                "created": version.created.isoformat(),
+            }
+            for version in row.delete
+        ]
+        for row in reports
+    }
+    newest = {
+        row.package: int((now - max(version.created for version in row.delete)).total_seconds()) if row.delete else None
+        for row in reports
+    }
+    return {
+        "covered": covered,
+        "build_tag_listing": include_build_tags,
+        "delete": {}
+        if include_build_tags
+        else {row.package: [version.digest for version in row.delete] for row in reports},
+        "candidates": candidates,
+        "newest_candidate_age_seconds": newest,
+        "protection": {
+            "runtime_history_covered": covered,
+            "runtime_history_days": COVER.days,
+            "checkout_digests": len(pins),
+            "antoncore_main_and_open_changes": False,
+            "pod_and_chart_tags": False,
+            "complete": False,
+        },
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -276,8 +331,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, default=Path("image-cleanup.json"))
     parser.add_argument("--budget", type=int, default=400)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument(
+        "--include-build-tags", action="store_true", help="List provisional build-tag candidates; deletion is disabled"
+    )
     args = parser.parse_args(argv)
-
+    if args.include_build_tags and args.apply:
+        print(
+            "::error::build-tag deletion is disabled until antoncore main and open-change pins are protected and the listing is reviewed"
+        )
+        return 1
     now = datetime.now(UTC)
     lists = running_lists(now)
     covered = covers(lists, now)
@@ -286,23 +348,28 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::{level}::the lists of images the cluster ran do not cover fifteen days, so nothing may be deleted")
         if args.apply:
             return 1
-    in_use = {digest for row in lists for digest in row["digests"]} | written(args.root)
+    pins = written(args.root)
+    in_use = {digest for row in lists for digest in row["digests"]} | pins
     packages = Packages(os.environ["READ_TOKEN"], os.environ["GITHUB_TOKEN"])
     reports: list[Report] = []
     failed = 0
     for package in PACKAGES:
         try:
-            reports.append(inspect(packages, package, in_use, now))
+            reports.append(inspect(packages, package, in_use, now, include_build_tags=args.include_build_tags))
         except FAILURES as error:
             failed += 1
             print(f"::error::{package} was not read, nothing is deleted from it: {error}")
-    text = render(reports)
+    text = render(reports, now)
+    if args.include_build_tags:
+        text = (
+            "Provisional candidates only: antoncore main and open-change pins and pod/chart tags are unchecked; build-tag deletion is disabled.\n\n"
+            + text
+        )
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as file:
             file.write(text)
-    listed = {row.package: [version.digest for version in row.delete] for row in reports}
-    args.report.write_text(json.dumps({"covered": covered, "delete": listed}, indent=1))
+    args.report.write_text(json.dumps(listing(reports, now, covered, pins, args.include_build_tags), indent=1))
     if args.apply:
         gone, refused = delete(packages, reports, args.budget)
         failed += refused
