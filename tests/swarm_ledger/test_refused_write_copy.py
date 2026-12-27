@@ -12,7 +12,7 @@ from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
 from tests.swarm_ledger.test_repository_outbox import CHAT, CLAIM, store
 from tests.swarm_ledger.test_writer_stamps import cached, containers
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("ledger-refused-write-keeps-copy")]
+pytestmark = pytest.mark.unit
 SECOND = {**CHAT, "id": "m2", "text": "again"}
 
 
@@ -48,6 +48,7 @@ def warm(tmp_path: Path) -> SQLiteLedgerRepository:
     return repo
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 @pytest.mark.parametrize("changes", [False, True])
 def test_the_write_after_a_refused_one_copies_no_whole_ledger(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, changes: bool
@@ -68,6 +69,7 @@ def test_the_write_after_a_refused_one_copies_no_whole_ledger(
     assert whole == []
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_the_copy_given_back_is_the_stored_ledger_and_shares_only_stamp_records(tmp_path: Path) -> None:
     repo = warm(tmp_path)
     entry = cached(repo)
@@ -85,6 +87,7 @@ def test_the_copy_given_back_is_the_stored_ledger_and_shares_only_stamp_records(
     assert entry.writer["_meta"]["stamps"] is not entry.state["_meta"]["stamps"]
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_no_refused_change_reaches_the_ledger_with_the_next_write(tmp_path: Path) -> None:
     twin = warm(tmp_path / "twin")
     repo = warm(tmp_path)
@@ -101,6 +104,7 @@ def test_no_refused_change_reaches_the_ledger_with_the_next_write(tmp_path: Path
     assert stored["_meta"]["rev"] == expected["_meta"]["rev"]
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_a_write_of_another_process_after_a_refused_one_is_not_lost(tmp_path: Path) -> None:
     repo = warm(tmp_path)
     refused(repo, Refusing())
@@ -112,6 +116,7 @@ def test_a_write_of_another_process_after_a_refused_one_is_not_lost(tmp_path: Pa
     assert stored == repo.get_document("ledger")
 
 
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_a_write_that_fails_while_it_is_stored_gives_the_copy_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
