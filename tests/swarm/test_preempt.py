@@ -873,6 +873,20 @@ def test_a_full_lane_and_a_crowded_task_ask_two_holders_in_one_pass(crowd: Crowd
 
 
 @pytest.mark.feature("hub-preemption-hive-room")
+def test_crowded_tasks_of_two_lanes_each_ask_a_holder_in_one_pass(crowd: Crowd) -> None:
+    crowd.tasks.append({**FIX, "id": "design", "lane": "plan"})
+    assert len(crowd.at(1, 2)) == 2
+    assert sorted(crowd.asked()) == ["t1", "t2"]
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_deferred_task_ahead_of_a_crowded_one_does_not_stop_its_ask(crowd: Crowd) -> None:
+    crowd.tasks = [{**FIX, "id": "later", "follow_up": True}, FIX]
+    (action,) = crowd.at(1, 2)
+    assert "for urgent task fix as message" in action
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
 def test_a_recorded_wait_for_hive_room_does_not_hold_the_ask_back(crowd: Crowd) -> None:
     refuse(crowd.store, "fix", 1, lane="ci")
     assert len(crowd.at(1, 2)) == 1
