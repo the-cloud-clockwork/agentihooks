@@ -27,8 +27,9 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
             "test": "dynamic",
             "files": [],
             "escapes": True,
-            "reasons": [[kind, "helper.py", False] for kind in ("importlib", "listing", "read.outside")],
+            "reasons": [[kind, "helper.py", False] for kind in ("importlib", "read.outside")],
         },
+        {"test": "unnamed", "files": [], "escapes": True, "reasons": [["listing", "helper.py", False]]},
         child,
         child,
         {**child, "test": "child2"},
@@ -38,11 +39,23 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
         {"test": "irrelevant", "files": [], "escapes": True},
     ]
     (tmp_path / "reads.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
-    nodes = ["complete", "dynamic", "child", "child2", "invalid", "unknown", "missing", "child", "bad_reason"]
+    nodes = [
+        "complete",
+        "dynamic",
+        "unnamed",
+        "child",
+        "child2",
+        "invalid",
+        "unknown",
+        "missing",
+        "child",
+        "bad_reason",
+    ]
     reads, _ = measured_resource_reads(tmp_path, nodes, set())
     assert reads == {
         "complete": [],
         "dynamic": [],
+        "unnamed": None,
         "child": None,
         "child2": None,
         "invalid": None,
@@ -53,10 +66,11 @@ def test_read_evidence_reports_every_incomplete_reason_once_per_node(
     assert output.startswith("Mutation read evidence: ")
     assert json.loads(output.removeprefix("Mutation read evidence: ")) == {
         "complete": 2,
-        "total": 8,
+        "total": 9,
         "reasons": [
             {"event": "invalid-files", "source": "", "nodes": 1},
             {"event": "invalid-reasons", "source": "", "nodes": 1},
+            {"event": "listing", "source": "helper.py", "nodes": 1},
             {"event": "missing-row", "source": "", "nodes": 1},
             {"event": "subprocess.Popen", "source": "helper.py", "nodes": 2},
             {"event": "unknown-escape", "source": "", "nodes": 1},
@@ -76,6 +90,23 @@ def test_read_evidence_reaches_a_buffered_consumer_in_canonical_form(tmp_path: P
         with redirect_stdout(output):
             measured_resource_reads(tmp_path, ["complete"], set())
         assert buffer.getvalue() == b'Mutation read evidence: {"complete": 1, "reasons": [], "total": 1}\n'
+
+
+@pytest.mark.feature("mutation-stats-listed-folders")
+def test_whole_evidence_names_the_listed_folders_and_the_observed_files_never_do(tmp_path: Path) -> None:
+    rows = [
+        {"test": "lister", "files": ["./", "pages/", "pages/a.json", "untracked"], "escapes": False},
+        {
+            "test": "escaped",
+            "files": ["pages/", "pages/a.json"],
+            "escapes": True,
+            "reasons": [["os.fork", "helper.py", False]],
+        },
+    ]
+    (tmp_path / "reads.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows))
+    reads, observed = measured_resource_reads(tmp_path, ["lister", "escaped"], {"pages/a.json"})
+    assert reads == {"lister": ["./", "pages/", "pages/a.json"], "escaped": None}
+    assert observed == {"lister": ["pages/a.json"], "escaped": ["pages/a.json"]}
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
