@@ -36,6 +36,7 @@ from scripts.stream_keeper import alone, files, lead, mend, watch
 
 HELD = b"held by the stream keeper"
 OPEN = "records"
+KEEPS = "every stream with more than one copy"
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -52,15 +53,16 @@ MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
 @dataclass(frozen=True)
 class Settings:
     """`stores` names for every server the folder that holds its `jetstream`, or the url of the file server beside it,
-    which then wants the token of `token_file`; `lead_on` the server that should lead the kept streams, none when
-    empty. A keeper with `look_only` writes down what it would repair and changes nothing."""
+    which then wants the token of `token_file`; `lead_on` the server that should lead the streams `streams` names,
+    none when empty. What the keeper keeps is every stream with more than one copy, whatever `streams` names. A
+    keeper with `look_only` writes down what it would repair and changes nothing."""
 
     url: str
     monitors: Mapping[str, str]
     stores: Mapping[str, str]
-    streams: tuple[str, ...]
     rescue: Path
     binary: str
+    streams: tuple[str, ...] = ()
     gate_stream: str = "KV_swarm-records"
     gate_subject: str = "$KV.swarm-records._gate"
     leaderless_s: float = 20.0
@@ -82,7 +84,11 @@ class Settings:
                 raise ValueError(f"{path} names no url and the environment no {URL_ENV}")
             held |= {"url": bus.url, "connect": {**held.get("connect", {}), **auth_options(bus.credentials)}}
         rest: dict[str, Any] = {key: value for key, value in held.items() if key not in ("rescue", "streams")}
-        return cls(rescue=Path(held["rescue"]), streams=tuple(held["streams"]), **rest)
+        return cls(rescue=Path(held["rescue"]), streams=tuple(held.get("streams", ())), **rest)
+
+
+def kept(view: watch.View) -> list[watch.Stream]:
+    return sorted((one for one in view.streams.values() if one.wanted > 1), key=lambda one: one.name)
 
 
 class CannotFinish(Exception):
@@ -133,6 +139,7 @@ class Keeper:
         self.said = dict[str, str]()
         self.failed, self.changed, self.looked = "", False, False
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
+        self.amiss = dict[tuple[str, str], tuple[float, bool]]()
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.held_gate = self.remembered()
         for name, step in self.unfinished().items():
@@ -166,11 +173,7 @@ class Keeper:
                 continue
             if said.get("step") in REPAIR_STEPS:
                 last[said["stream"]] = said["step"]
-        return {
-            name: step
-            for name, step in last.items()
-            if name in self.settings.streams and step in CHANGING and not self.stopped(name)
-        }
+        return {name: step for name, step in last.items() if step in CHANGING and not self.stopped(name)}
 
     def stop(self, name: str, why: str) -> None:
         """Stop for this stream: everything stays as it is, and nothing is tried again until the marker is removed."""
@@ -399,9 +402,7 @@ class Keeper:
         leader for long enough while the metadata led and every copy was in sight. A stream that waits as long for
         a copy no server shows is named once with its alert and left alone: that copy may be the newest."""
         settings = self.settings
-        down = [
-            view.streams[name] for name in settings.streams if name in view.streams and not view.streams[name].leader
-        ]
+        down = [one for one in kept(view) if not one.leader]
         ready = {one.name for one in down if view.meta_leader and len(one.copies) >= one.wanted}
         self.since = {name: self.since.get(name, now) for name in ready}
         self.unready = {one.name: self.unready.get(one.name, now) for one in down if one.name not in ready}
@@ -434,6 +435,30 @@ class Keeper:
             self.since.pop(stream.name, None)
             return None
 
+    def halted(self) -> bool:
+        return any(self.settings.rescue.glob(f"*/{STOPPED}"))
+
+    def findings(self, view: watch.View, now: float) -> None:
+        found: dict[tuple[str, str], dict[str, Any]] = {("", server): {"server": server} for server in view.silent}
+        found |= {
+            (one.name, ""): {"seen": list(one.holders), "wanted": one.wanted, "silent": list(view.silent)}
+            for one in kept(view)
+            if one.leader and len(one.copies) < one.wanted
+        }
+        self.amiss = {key: self.amiss.get(key, (now, False)) for key in found}
+        for (stream, server), (since, told) in list(self.amiss.items()):
+            if not told and now - since >= self.settings.leaderless_s:
+                self.amiss[(stream, server)] = (since, True)
+                step = "silent" if server else "copies out of sight"
+                self.note(stream, step, found[(stream, server)] | {"alert": True})
+
+    async def home(self, client: Client, view: watch.View) -> None:
+        settings = self.settings
+        for name in settings.streams:
+            if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
+                if await lead.hand(client, settings.monitors, name, settings.lead_on):
+                    self.note(name, "lead handed", {"leader": settings.lead_on})
+
     async def tick(self, client: Client, now: float) -> list[Outcome]:
         """One look at the servers, the repairs that are due, the gate opened last and the lead handed back. A keeper
         that only looks writes down once, with its alert, each stream it would repair."""
@@ -441,8 +466,9 @@ class Keeper:
         view = await asyncio.to_thread(watch.read, settings.monitors)
         if not self.looked:
             self.looked = True
-            leaders = {name: view.streams[name].leader for name in settings.streams if name in view.streams}
+            leaders = {one.name: one.leader for one in kept(view)}
             self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent)})
+        self.findings(view, now)
         down, due = self.due(view, now)
         if settings.look_only:
             for stream in due:
@@ -453,7 +479,7 @@ class Keeper:
         if down:
             self.settled_at.clear()
         outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
-        stopped = any(self.stopped(name) for name in settings.streams)
+        stopped = self.halted()
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
             if await self.open(client):
                 self.note(settings.gate_stream, "opened")
@@ -461,10 +487,8 @@ class Keeper:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
         if not down and not stopped and not (settings.rescue / GATE).exists():
             self.settled()
-        for name in settings.streams if settings.lead_on and not down else ():
-            if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
-                if await lead.hand(client, settings.monitors, name, settings.lead_on):
-                    self.note(name, "lead handed", {"leader": settings.lead_on})
+        if settings.lead_on and not down:
+            await self.home(client, view)
         return outcomes
 
     def told_once(self, name: str, why: str) -> bool:
@@ -494,7 +518,7 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
     keeper has to be there when the servers come back."""
     keeper = Keeper(settings, tell)
     room = shutil.disk_usage(settings.rescue)
-    said: dict[str, Any] = {"look_only": settings.look_only, "streams": list(settings.streams)}
+    said: dict[str, Any] = {"look_only": settings.look_only, "keeps": KEEPS}
     said |= {"machine": settings.machine, "rescue": str(settings.rescue)}
     keeper.note("", "started", said | {"rescue_bytes": room.total, "rescue_free": room.free})
     client = await connected(settings, tell)
