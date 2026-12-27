@@ -112,7 +112,7 @@ def clear_oversized_cache(root: Path) -> None:
     try:
         if cache.resolve() != cache:
             return
-        size = sum(file.lstat().st_size for file in cache.rglob("*") if file.is_file())
+        size = sum(file.stat().st_size for file in cache.rglob("*") if file.is_file())
         if size <= MAX_CACHE_BYTES:
             return
         shutil.rmtree(cache)
