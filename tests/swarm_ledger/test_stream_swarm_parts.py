@@ -319,12 +319,14 @@ def _until(page: Any, ready: Callable[[], object]) -> None:
     raise AssertionError("the page never got there")
 
 
-STREAM_DRAWN_AND_AGENTS_HELD = """async () => {
-  const main = document.querySelector('script[type="module"]').src;
-  const reads = await import(new URL("read_state.js", main));
-  const names = reads.readNames("swarm/");
+LOAD_READ_STATE = """async () => {
+  window.readState = await import(new URL("read_state.js", document.querySelector('script[type="module"]').src));
+}"""
+STREAM_DRAWN_AND_AGENTS_HELD = """() => {
+  const { readNames, readPending } = window.readState;
+  const names = readNames("swarm/");
   return window.agentsHeld && !names.includes("swarm/config")
-    && names.filter((name) => reads.readPending(name)).join() === "swarm/agents"
+    && names.filter((name) => readPending(name)).join() === "swarm/agents"
     && document.querySelector("#swarm-state").textContent === "running";
 }"""
 
@@ -357,6 +359,7 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
     page.goto(f"{base}/{SLUG}#swarm")
+    page.evaluate(LOAD_READ_STATE)
     page.wait_for_function(STREAM_DRAWN_AND_AGENTS_HELD)
     if reason is None:
         server.HUB.publish(SLUG, "swarm", None)
