@@ -194,6 +194,16 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
     assert re.search(r" rest=\d+/\d+/\d+$", requests)
 
 
+@pytest.mark.feature("hub-admission-thread-time")
+def test_a_claim_line_names_the_processor_time_of_its_thread_and_its_wait_for_a_processor(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.admitter.admit(SLUG, ask())
+
+    [line] = timed_lines(capsys.readouterr().out)
+    assert re.search(r" transfer=0 cpu=\d+ runqueue=\d+$", line)
+
+
 @pytest.mark.feature("hub-claim-one-write")
 def test_what_a_claim_is_refused_for_names_no_report_of_the_hive(rig: SimpleNamespace) -> None:
     request, offer = ask(), "agentihooks:swarm:sw:spoke-admission:t1:0"
