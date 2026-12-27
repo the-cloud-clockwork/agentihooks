@@ -1,0 +1,16 @@
+{
+  "id": "exits-sweep-reads-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-exits-sweep-reads-together",
+  "behaviour": "An exits sweep reads the open mail of every agent that left, and of their seats, together in each inbox world, and asks nothing more for one with no open mail there, so an agent that left adds only the requests that record its exit and those that move its messages. An address the sweep passes mail to is read again in the same sweep, and mail that arrives after the read is moved by the next one, so no open message is missed.",
+  "seam": "scripts.inbox.exits.sweep, scripts.inbox.exits.settle and InboxStore.open_items_of",
+  "tests": [
+    "tests/inbox/test_exits_together.py::test_replay_of_the_store_requests_each_further_exit_adds_to_a_sweep",
+    "tests/inbox/test_exits_together.py::test_the_open_items_of_many_addresses_are_those_of_each",
+    "tests/inbox/test_exits_together.py::test_one_sweep_moves_the_mail_of_every_gone_occupant_of_a_seat_in_every_world",
+    "tests/inbox/test_exits_together.py::test_one_sweep_ends_a_repeating_notice_it_passes_from_a_gone_slave_to_its_seat",
+    "tests/inbox/test_exits_together.py::test_mail_that_reaches_a_gone_agent_after_the_sweep_read_it_is_moved_by_the_next_one",
+    "tests/inbox/test_exits_together.py::test_the_registered_check_fails_once_each_inbox_is_read_alone_or_a_message_is_missed"
+  ],
+  "rules": []
+}
