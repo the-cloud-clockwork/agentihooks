@@ -35,6 +35,7 @@ LOG_PATH_RE = re.compile(r"/(?:jobs|runs|attempts)/[^/\s]+/logs\b")
 JOB_NUMBER_RE = re.compile(r"/jobs\b.*\.id\b|\.jobs\b.*\bdatabaseId\b", re.S)
 WORKFLOW_RUNS_RE = re.compile(r"/actions/workflows/[^/\s]+/runs\b")
 WAITED_READ = "waited-run-read"
+NESTED_LOOP = "nested-check-loop"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
@@ -224,6 +225,45 @@ def _quoted_commands(loop: str) -> list[list[str]]:
     return found
 
 
+def _loop_text(slug: str) -> str:
+    """What a worker reads about its loop over GitHub check status: the wait that replaces it."""
+    return (
+        "A loop over GitHub check status polls what the swarm already waits on. "
+        f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
+        "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
+        "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
+    )
+
+
+def _nested_check_loop(command: str) -> bool:
+    """Whether a ``while`` or ``until`` loop repeats a check read ``_check_loop`` misses: the loop holds a loop of its
+    own, or the read stands in a quoted ``$(...)`` with a parenthesis in it."""
+    from hooks.context._strip import without_unrun_loops
+
+    command = without_unrun_loops(command)
+    looped = any(
+        _check_read(tokens) and not LOG_PATH_RE.search(" ".join(tokens))
+        for keyword, _, loop in _loops(command)
+        if keyword != "for"
+        for tokens in _loop_commands(loop) + _quoted_commands(loop)
+    )
+    return looped and not _reads_once(command)
+
+
+def _log_nested_loop(slug: str, name: str, tool: str, command: str) -> None:
+    """Leave one observe row in the gate log for a nested check loop, which still runs."""
+    from scripts.gates.base import Who
+
+    if not _nested_check_loop(command):
+        return
+    log: Any = import_module("scripts.gates.log")
+    who = Who(name=name, task=os.environ.get("AGENTIHOOKS_SWARM_TASK", ""))
+    try:
+        log.append(slug, log.Row.of(NESTED_LOOP, "observe", who, tool, _loop_text(slug)))
+    except OSError as error:
+        print(f"nested loop over GitHub not logged: {error}", file=sys.stderr)
+
+
 def _loop_refusal(slug: str, command: str) -> str:
     """Why a worker's loop over GitHub is refused and the wait that replaces it, or an empty string."""
     from hooks.context._strip import without_unrun_loops
@@ -231,12 +271,7 @@ def _loop_refusal(slug: str, command: str) -> str:
     command = without_unrun_loops(command)
     counted = _looped_commands(command)
     if _check_loop(command) or any(_repeats_read(tokens, variable) for variable, tokens in counted):
-        return (
-            "A loop over GitHub check status polls what the swarm already waits on. "
-            f"Run agentihooks swarm {slug} wait --on checks <pr url> or <run url> and end the turn; "
-            "the swarm ends the wait when the checks finish or turn red and tells you through the inbox. "
-            "Single reads such as gh pr checks <pr> or gh run view <id> --log-failed stay allowed."
-        )
+        return _loop_text(slug)
     if any(_lists_runs(tokens) and not _names(tokens, variable) for variable, tokens in counted):
         return (
             "A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the "
@@ -374,5 +409,7 @@ def check_github_watch(payload: dict[str, Any]) -> None:
             "one REST call per job, from the shared GitHub hourly quota. "
             "Ask for what you need: gh run view <id> --json status,conclusion,jobs, --log-failed, or --job <job id>."
         )
+    if lane_of(name) in WAITERS and command:
+        _log_nested_loop(slug, name, str(payload["tool_name"]), command)
     if lane_of(name) in WORKERS:
         _log_waited_reads(slug, name, str(payload["tool_name"]), found)
