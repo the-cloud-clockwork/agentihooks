@@ -1,0 +1,15 @@
+{
+  "id": "state-key-removed-unerased",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-bus-delete-without-erase",
+  "behaviour": "A state key and a left over part of a large value are removed with a delete that tells the message server not to erase them, since the erase rewrites and syncs the whole storage block for every message. Only a store of login records still asks for the erase. A removed key reads as gone at once and stays gone whichever server leads its stream, and the server gives the space of removed keys back.",
+  "seam": "scripts.events.nats_remove.remove through ScopedStateStore.delete and nats_sweep.sweep, read at the STREAM.MSG.DELETE requests on a real message server, and scripts.feature_checks.state_key_removed_unerased.marked",
+  "tests": [
+    "tests/events/test_nats_remove.py::test_only_a_store_of_login_records_has_a_removed_key_erased",
+    "tests/events/test_nats_remove.py::test_the_sweep_has_only_the_parts_of_login_records_erased",
+    "tests/events/test_nats_remove.py::test_a_removed_key_is_gone_at_once_and_stays_gone_on_each_server_that_leads",
+    "tests/events/test_nats_remove.py::test_the_space_of_removed_keys_comes_back",
+    "tests/swarm/test_state_key_removed_check.py::test_the_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_state_key_removed_check.py::test_the_check_fails_once_all_stores_are_treated_alike"
+  ]
+}
