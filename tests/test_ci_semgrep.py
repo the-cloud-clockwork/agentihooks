@@ -1,9 +1,11 @@
+import importlib
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -385,6 +387,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/test-clock-read-at-load.yml",
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
         ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
+        ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -450,6 +453,22 @@ def test_the_declared_wait_rule_reaches_every_test_file_with_a_bound_of_a_third_
         "$UNTIL > 0 and $UNTIL < 334",
         "$LIFE > 0 and $LIFE < 334",
     ]
+
+
+@pytest.mark.feature("test-server-close-waits-for-requests")
+def test_the_joined_server_rule_reaches_every_test_file_and_names_functions_that_make_such_a_server() -> None:
+    name = ".semgrep-incidents/test-server-close-leaves-request-threads.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    makers = [
+        entry["pattern"].removesuffix("(...)") for entry in rule["pattern-either"][0]["patterns"][0]["pattern-either"]
+    ]
+    assert makers[0] == "http.server.ThreadingHTTPServer"
+    assert len(makers) > 1
+    for maker in makers[1:]:
+        module, _, function = maker.rpartition(".")
+        made = getattr(importlib.import_module(module), function)
+        assert made.__annotations__["return"] is ThreadingHTTPServer, maker
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"
