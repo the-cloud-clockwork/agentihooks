@@ -138,6 +138,17 @@ def test_members_cannot_bind_an_unfinished_state_import():
     assert str(caught.value) == "scoped state migration is incomplete"
 
 
+@pytest.mark.feature("hub-readiness-names-the-missing-stream")
+def test_a_missing_state_stream_is_named_when_its_store_opens() -> None:
+    backend: Any = root()
+    backend._js.stream_info.side_effect = NotFoundError(code=404, err_code=10059, description="stream not found")
+    name = stream_name("rig", "STATE_inbox")
+    with pytest.raises(NotFoundError) as caught:
+        ScopedStateStore(backend, "rig", "inbox")
+    assert (caught.value.code, caught.value.err_code, caught.value.stream) == (404, 10059, name)
+    assert f"stream {name} not found" in str(caught.value)
+
+
 @pytest.mark.parametrize("importing", [False, True])
 def test_new_state_stream_records_history_and_import_barrier(importing):
     backend = root(provision=True)
