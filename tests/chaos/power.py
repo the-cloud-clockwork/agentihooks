@@ -25,6 +25,7 @@ from typing import Any
 
 import nats
 from nats.aio.client import Client
+from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
@@ -37,7 +38,7 @@ STORE_ROOM = 8 << 30
 MEMORY_GOAL = "2GiB"
 BUCKETS = (BUCKET, LOGIN_BUCKET)
 KEYS, FILL, WRITERS = 400, 2000, 4
-MOST_WRITE_S, LEAST_RECORDS = 40.0, 12_000
+MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -110,6 +111,16 @@ class Server:
             with suppress(ProcessLookupError):
                 os.kill(self.pid(), signal.SIGKILL)
             self.process.wait(30)
+
+    def snapshots(self) -> dict[str, set[str]]:
+        """The snapshot each stream's raft group holds, by the group's folder."""
+        groups = (self.data / "jetstream" / "$SYS" / "_js_").glob("S-*")
+        return {group.name: {one.name for one in (group / "snapshots").glob("snap.*")} for group in groups}
+
+    def compacted(self, before: dict[str, set[str]]) -> bool:
+        """Whether every stream's group has written a snapshot that `before` does not hold."""
+        now = self.snapshots()
+        return bool(before) and all(now.get(group, set()) - held for group, held in before.items())
 
     def holds(self) -> dict[str, Any]:
         """What this server says it holds of every stream, read from its monitor; the error's name when it is silent."""
@@ -189,7 +200,7 @@ async def connect(urls: list[str]) -> Client:
             return await nats.connect(
                 urls, connect_timeout=2, max_reconnect_attempts=-1, reconnect_time_wait=0.2, error_cb=unheard
             )
-        except (OSError, nats.errors.Error) as error:
+        except (OSError, NatsError) as error:
             last = error
             await asyncio.sleep(0.2)
     raise RuntimeError(f"no server took a connection: {last!r}")
@@ -199,7 +210,7 @@ async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) 
     """One answer of the JetStream API; a silent server answers with the error's name as its description."""
     try:
         answer = await client.request(f"$JS.API.{subject}", json.dumps(body or {}).encode(), timeout=2)
-    except (nats.errors.Error, OSError) as error:
+    except (NatsError, OSError) as error:
         return {"error": {"description": type(error).__name__}}
     return json.loads(answer.data)
 
@@ -253,7 +264,7 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
         count += 1
         try:
             await js.publish(f"$KV.{bucket}.{key}", f"{count}:".encode().ljust(FILL, b"."), timeout=5)
-        except (nats.errors.Error, OSError):
+        except (NatsError, OSError):
             written.refused += 1
             await asyncio.sleep(0.05)
         else:
@@ -262,11 +273,16 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
 
 
 async def last_seconds(cluster: Cluster) -> None:
-    """Write down each machine's disk at the age its kernel had reached, the oldest first, up to the cut."""
+    """Write down each machine's disk at the age its kernel had reached, the oldest first, then wait until every copy
+    has compacted its log once more: its snapshot is synced and so ahead of the records on its disk at the cut."""
     ages = sorted(cluster.scene.reached_s.items(), key=lambda item: -item[1])
     for (machine, age), following in zip(ages, [*ages[1:], ("", 0.0)], strict=True):
         cluster.settle(machine)
         await asyncio.sleep(age - following[1])
+    holders = [cluster.servers[number] for number in cluster.scene.copies]
+    before, stop = [one.snapshots() for one in holders], time.monotonic() + COMPACTED_S
+    while time.monotonic() < stop and not all(one.compacted(old) for one, old in zip(holders, before, strict=True)):
+        await asyncio.sleep(0.05)
 
 
 async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
@@ -284,11 +300,12 @@ async def missing(client: Client, bucket: str, written: Written) -> list[str]:
     for key, count in sorted(written.acked.items()):
         try:
             held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
-        except (nats.errors.Error, OSError) as error:
+        except (NatsError, OSError) as error:
             lost.append(f"{key}: {type(error).__name__}")
             continue
-        if int((held.data or b"0:").split(b":")[0]) < count:
-            lost.append(f"{key}: holds write {int(held.data.split(b':')[0])}, write {count} was acknowledged")
+        kept = int((held.data or b"0:").split(b":")[0])
+        if kept < count:
+            lost.append(f"{key}: holds write {kept}, write {count} was acknowledged")
     return lost
 
 

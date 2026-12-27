@@ -7,6 +7,10 @@ files of the ended program: a file keeps the bytes of its last sync, a file writ
 and a file never synced is empty. Names stay, as on a filesystem that writes its directories at once.
 `settle(folder, journal)` writes every file down as it stands, as the kernel does once a write is some seconds old.
 
+A file is known by its device and inode. The watch keeps every file it noted open, so no later file gets the number
+of a deleted one while the program runs; a line of `settle` names the path too and counts only while that path still
+holds that inode; and `cut` leaves a journal of exactly the files that are left.
+
 A seccomp filter stops the program only at those calls, so everything else runs at full speed. A signal sent to the
 tracer reaches the program; a program that is killed takes the tracer with it, and the other way round.
 """
@@ -14,6 +18,7 @@ tracer reaches the program; a program that is killed takes the tracer with it, a
 import ctypes
 import os
 import platform
+import resource
 import signal
 import stat
 import struct
@@ -90,15 +95,20 @@ class Watch:
     """Follows the threads of one program and writes its syncs to the journal."""
 
     def __init__(self, journal: int, syncs: set[int]) -> None:
-        self.journal, self.syncs, self.seen = journal, syncs, set[int]()
+        self.journal, self.syncs, self.seen, self.kept = journal, syncs, set[int](), dict[str, int]()
 
     def note(self, tid: int, descriptor: int, whole: bool) -> None:
+        opened = f"/proc/{tid}/fd/{descriptor}"
         try:
-            held = os.stat(f"/proc/{tid}/fd/{descriptor}")
+            held = os.stat(opened)
+            if not stat.S_ISREG(held.st_mode):
+                return
+            name = f"{held.st_dev}:{held.st_ino}"
+            if name not in self.kept:
+                self.kept[name] = os.open(opened, os.O_PATH)
         except OSError:
             return
-        if stat.S_ISREG(held.st_mode):
-            os.write(self.journal, f"{held.st_dev}:{held.st_ino} {WHOLE if whole else held.st_size}\n".encode())
+        os.write(self.journal, f"{name} {WHOLE if whole else held.st_size}\n".encode())
 
     def stopped(self, tid: int, status: int) -> tuple[int, int]:
         """The request that lets the thread go on, and the signal it is handed."""
@@ -125,6 +135,8 @@ class Watch:
 def run(journal: Path, argv: list[str]) -> int:
     """Run the program to its end under the watch; the exit status is the program's, 128 and the signal if one ended it."""
     out = os.open(journal, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    most = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
+    resource.setrlimit(resource.RLIMIT_NOFILE, (most, most))
     child = os.fork()
     if child == 0:
         become(argv)
@@ -152,16 +164,16 @@ def run(journal: Path, argv: list[str]) -> int:
             ended = 128 - ended if ended < 0 else ended
 
 
-def synced(journal: Path) -> tuple[int, dict[str, int]]:
+def synced(journal: Path) -> tuple[int, dict[str, tuple[int, str]]]:
     """The process id of the last program the journal followed, and for every file by device and inode the bytes that
-    are safe, WHOLE for a file written synchronously."""
-    pid, sizes = 0, dict[str, int]()
+    are safe, WHOLE for a file written synchronously, with the path when `settle` wrote the line."""
+    pid, sizes = 0, dict[str, tuple[int, str]]()
     for line in journal.read_text().splitlines():
-        name, _, size = line.partition(" ")
+        name, size, *path = line.split(" ", 2)
         if name == "pid":
             pid = int(size)
-        elif size and sizes.get(name) != WHOLE:
-            sizes[name] = int(size)
+        elif sizes.get(name, (0, ""))[0] != WHOLE or path:
+            sizes[name] = (int(size), path[0] if path else "")
     return pid, sizes
 
 
@@ -176,7 +188,7 @@ def files(folder: Path) -> list[tuple[Path, str, int]]:
 
 
 def settle(folder: Path, journal: Path) -> None:
-    lines = [f"{name} {size}\n" for _, name, size in files(folder)]
+    lines = [f"{name} {size} {path}\n" for path, name, size in files(folder)]
     with journal.open("a") as out:
         out.write("".join(lines))
 
@@ -186,10 +198,14 @@ def cut(folder: Path, journal: Path) -> dict[str, int]:
     _, sizes = synced(journal)
     lost = dict[str, int]()
     for path, name, size in files(folder):
-        safe = sizes.get(name, 0)
+        safe, settled = sizes.get(name, (0, ""))
+        if settled and settled != str(path):
+            safe = 0
         if safe != WHOLE and size > safe:
             os.truncate(path, safe)
             lost[str(path.relative_to(folder))] = size - safe
+    journal.write_text("")
+    settle(folder, journal)
     return lost
 
 
