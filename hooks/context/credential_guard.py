@@ -438,6 +438,8 @@ PREAMBLE = (
 EXCLUDE_BASENAMES = [".env", ".env.*", "*.env"] + sorted(CREDENTIAL_FILES)
 GREP_EXCLUDES = " ".join("--exclude=" + shlex.quote(b) for b in EXCLUDE_BASENAMES)
 RG_EXCLUDES = " ".join("-g " + shlex.quote("!" + b) for b in EXCLUDE_BASENAMES)
+GIT_EXCLUDES = " ".join(shlex.quote(":(top,exclude,glob)**/" + b) for b in EXCLUDE_BASENAMES)
+GREP_TOOL_EXCLUDES = "!{" + ",".join(EXCLUDE_BASENAMES + sorted(SHELL_RC)) + "} !**/.aws/credentials"
 
 ENV_NAMES_SAFE = (
     "awk 'BEGIN{for(k in ENVIRON) if(k ~ /^[A-Za-z_][A-Za-z0-9_]*$/) print k; else n++; "
