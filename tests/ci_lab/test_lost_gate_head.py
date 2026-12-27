@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from scripts.ci_lab import open_pulls, reconciliation, scheduler
+from scripts.ci_lab import control, open_pulls, reconciliation, scheduler
 from scripts.ci_lab.intake import RECONCILE
 from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
 from scripts.ci_lab.webhooks import GATE, HeadEvent
@@ -49,15 +49,17 @@ def test_a_gate_head_the_lab_was_never_told_of_is_graded_as_a_gate_against_the_b
 
 
 @pytest.mark.feature("lab-grades-a-gate-head-it-never-received")
-@pytest.mark.parametrize("quiet_ms", [10_000_000, 0], ids=["waiting", "graded"])
+@pytest.mark.parametrize("waiting", [True, False], ids=["waiting", "graded"])
 def test_a_gate_head_the_lab_was_told_of_is_left_alone(
-    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, quiet_ms: int
+    lab: Callable[..., Run], monkeypatch: pytest.MonkeyPatch, waiting: bool
 ) -> None:
-    run = _restarted(graded_on_dev(lab, monkeypatch), None, quiet_ms)
+    run = _restarted(graded_on_dev(lab, monkeypatch), None)
+    if waiting:
+        control.pause(run.lab.client, "pull_request", ())
     run.lab.inbox.pending.append(scheduler.Head(gate(action="completed"), LANE))
     run.tick(NOW)
-    assert run.lab.client.hlen(scheduler.WAITING) == (1 if quiet_ms else 0)
-    again = _restarted(run, FakeReader(running=[(STARTED, gate())]), quiet_ms)
+    assert run.lab.client.hlen(scheduler.WAITING) == int(waiting)
+    again = _restarted(run, FakeReader(running=[(STARTED, gate())]))
     assert RECONCILED not in again.tick(NOW + 1)
 
 
