@@ -98,7 +98,8 @@ from scripts.ci_lab.grade_state import Flags, Plan, Slot, State
 from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
-from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, keep_manifests, located, noted, packed, shared_values
+from scripts.ci_lab.lists_ahead import Ahead, settled
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, Storing, located, merged, packed, shared_values
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
@@ -169,7 +170,6 @@ __all__ = [
     "build",
     "fold",
     "frame",
-    "keep_manifests",
     "listen",
     "main",
     "no_merges",
@@ -890,6 +890,8 @@ class Scheduler:
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
+        self.lists = Storing(objects)
+        self.lists_ahead = Ahead()
         self.counting: Beside | None = None
         self._old = old_grades.Sweep(
             old_grades.Ports(
@@ -1326,28 +1328,34 @@ class Scheduler:
                 self.ports.ahead(request.repo, request.pull_number, request.head)
 
     @pass_times.step("waiting")
-    def _waiting(self, now_ms: int) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]]]:
+    def _waiting(
+        self, now_ms: int
+    ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
         """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
-        waiting first within a class, in two lists: the requests of the heads still in their quiet window, which a
+        waiting first within a class, in lists: the requests of the heads still in their quiet window, which a
         hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
         entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
-        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends."""
+        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
+        list holds every head that waits, that push too, for the manifest read ahead."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
+        ahead: list[GradeRequest] = []
         due: list[tuple[str, str, dict[str, Any], GradeRequest]] = []
         for name, raw in sorted(self.client.hgetall(WAITING).items(), key=_urgency):
             held = json.loads(raw)
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
-            if waits or control.holds(pauses, CLASSES[tier], request.head, lane):
+            if control.holds(pauses, CLASSES[tier], request.head, lane):
                 continue
             quiet = 0 if request.tier == Priority.HOTFIX else self.settings.quiet_ms
-            if now_ms - held["since"] < quiet:
-                windowed.append(request)
+            if waits or now_ms - held["since"] < quiet:
+                ahead.append(request)
+                if not waits:
+                    windowed.append(request)
             else:
                 due.append((name, raw, held, request))
-        return windowed, due
+        return windowed, due, ahead
 
     def _grades_another(self, request: GradeRequest, lane: str) -> bool:
         """Whether the grade a request's lane names is live and grades another head."""
@@ -1380,7 +1388,7 @@ class Scheduler:
         memory the pass freed is given back to the system."""
         actions: list[str] = []
         started = looked_at = 0
-        windowed, due = self._waiting(now_ms)
+        windowed, due, ahead = self._waiting(now_ms)
         self._ahead(windowed)
         for name, raw, held, request in due:
             looked_at += 1
@@ -1434,6 +1442,7 @@ class Scheduler:
                     raise
             if started == STARTS_PER_PASS or looked_at == LOOKED_AT_PER_PASS:
                 break
+        self.lists_ahead(ahead)
         _give_back(started)
         return actions
 
@@ -1625,6 +1634,7 @@ class Scheduler:
             if existing.required != list(plan.required):
                 carried = self._replace_frame(existing)
             run = f"{run}-{now_ms}"
+        self.lists.begin(unit for unit in placed if verdicts(unit.kind, unit.key) is None)
         carried.update(self._supersede(request, lane))
         carried.update(self._replace_others(request))
         carried = self.queue.held(carried)
@@ -1668,7 +1678,7 @@ class Scheduler:
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
             state.gates[gate] = [self._place(state, unit, verdicts, carried, misses) for unit in units]
-        keep_manifests(self.objects, misses)
+        self.lists.keep(misses)
         origin = _origin(state.tier, state.repo, state.head, state.ref)
 
         def stored(pipe: Any) -> None:
@@ -2096,6 +2106,7 @@ class StoredManifests:
     fetch: Nearest = field(default_factory=lambda: Background(Fetcher().nearest))
     bases: Bases = field(default_factory=Bases)
     search: Nearest = field(default_factory=lambda: Search(Fetcher().nearest))
+    notes: Notes = field(default_factory=Notes)
 
     def __call__(self, repo: str, commits: Sequence[str]) -> dict[str, Any] | None:
         """Return the manifest of the first commit that has one stored, with the notes of its commit merged into a copy
@@ -2111,7 +2122,9 @@ class StoredManifests:
         if file is not None and isinstance(self.fetch, Background):
             self.fetch.let_go(slug, commit)
         base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
-        return {**base} if file is not None else noted(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
+        if file is not None:
+            return {**base}
+        return merged(base, self.notes(self.objects, f"{folder}{NOTES}{base['commit']}/"))
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""
@@ -2582,6 +2595,13 @@ class MirrorExpander:
             raise ValueError(f"no dependency manifest at or before {request.base}")
         return manifest
 
+    def list_reader(self, request: GradeRequest) -> Callable[[], object]:
+        """Fetch the base of a waiting head and return the read of the manifest its start will ask for, which fetches
+        nothing into the mirror and so may run beside the pass."""
+        mirror = self._mirror(request.repo)
+        mirror.fetch(request.base)
+        return partial(settled, partial(self._manifest, mirror, request))
+
     @pass_times.step("mutation")
     def _mutation(
         self,
@@ -2790,6 +2810,7 @@ def build(environ: Mapping[str, str], client: Any, objects: Objects, consumer: C
     scheduler.image = OwnImage(pod_images(pods), environ.get("HOSTNAME", ""))
     scheduler.builds = expander.builds = mutation_build.Builds(beside=True, walks=root / "walks")
     scheduler.reach = reach.Reach(beside=True)
+    scheduler.lists_ahead = Ahead(expander.list_reader)
     scheduler.counting = Beside()
     scheduler.reconciliation.beside = True
     app = environ.get(shadow_report.LAB_APP)

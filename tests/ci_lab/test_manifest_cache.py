@@ -6,6 +6,7 @@ import threading
 from collections import Counter
 from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
+from functools import partial
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -14,6 +15,7 @@ import pytest
 
 from scripts.ci_lab import expand_tests, manifest_measure, manifests, scheduler
 from scripts.ci_lab.digests import Toolchain
+from scripts.ci_lab.lists_ahead import settled
 from scripts.ci_lab.manifests import Fetcher
 from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
@@ -243,7 +245,7 @@ def test_a_read_ahead_goes_on_once_its_search_ends_and_leaves_the_call_after_it_
     objects = LocalObjects(tmp_path / "objects")
     stored = scheduler.StoredManifests(objects, manifests.Background(search))
     with ThreadPoolExecutor(1) as pool:
-        reading = pool.submit(stored.ahead, REPO, ["head", "near"])
+        reading = pool.submit(settled, partial(stored, REPO, ["head", "near"]))
         release.set()
         reading.result(WAIT_S)
     assert parses["unpacked"] == 1

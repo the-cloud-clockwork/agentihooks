@@ -3876,7 +3876,11 @@ the lab's GitHub App scopes to actions read (`manifests.Actions`, one per reposi
 `manifests.Fetcher`). Its `packed.json` is written once at that commit's key, so a stored commit is
 never fetched again. `manifest_cache.Bases` keeps the two last used manifests of each repository
 unpacked in the scheduler's memory, so a manifest is parsed once, by its fetch or its first read,
-however many heads expand on it. A kept manifest holds each repeated number, file path and escape reason once and
+however many heads expand on it. While a head that gets test units waits, for its quiet window or for the end of an
+earlier `dev` grade, `lists_ahead.Ahead` reads the manifest and its notes on one thread beside the pass, one head at a
+time and the most urgent first, and goes on once a search it waits for ends. A start that needs a manifest that thread
+still loads waits for that load instead of a second one, and a read that fails is logged and left to the start. The
+pass alone fetches the head's base into the mirror. A kept manifest holds each repeated number, file path and escape reason once and
 leaves out the lines each test ran, which no expansion reads; `python -m scripts.ci_lab.manifest_measure` prints the
 memory repeated expansions of one packed manifest take. An expired artifact, an archive GitHub answers is gone (410),
 an artifact of a fork or
@@ -3908,7 +3912,10 @@ never folds green on an empty unit job.
 
 A test batch's manifest, the dependency records of its tests, lives in the object store at
 `lab/test/<digest>/manifest.json` beside its verdict, written once when a grade start holds the batch
-for a job. Neither the grade state nor the job hash carries it, so neither grows with a
+for a job. `manifest_cache.Storing` writes them on `STORERS` (6) threads, only for units without a verdict, from the
+moment the start knows the grade is new. The start waits for each one before it stores the grade, so no job is leased
+without its manifest, and `keep_manifests` in the line of a slow pass counts that wait alone. A refused write ends the
+start with no grade. Neither the grade state nor the job hash carries it, so neither grows with a
 batch's records, and the lease path reads it from there into the lease reply. Scheduler startup
 reads and rewrites no stored grade or job.
 
@@ -3921,7 +3928,8 @@ list, whatever its graded outcome, `note_outside` writes it as a note of that ma
 sorted list, where `<digest>` is `digests.digest` of that note. A grade with no manifest commit writes
 no note. The object store is write once, so the packed `<commit>.json` manifests are never rewritten,
 and the same tests and list write one note per commit. A `StoredManifests` read that finds a stored
-manifest merges each note of that manifest's commit into a copy of the kept manifest, in the
+manifest lists the notes of that manifest's commit, fetches those it has not read before (`manifest_cache.Notes`), and
+merges them into a copy of the kept manifest, in the
 `outside` list of each test record the note names, sorted and without duplicates; the next expansion
 keys those tests on the measured tree and the batch on the noted files' blob ids. A test module path
 a note names that the manifest lists
