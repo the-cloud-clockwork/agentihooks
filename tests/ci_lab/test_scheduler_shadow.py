@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-from scripts.ci_lab import scheduler, shadow
+from scripts.ci_lab import memory_sink, scheduler, shadow
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
@@ -118,7 +118,7 @@ def intervals(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[Interval]]:
             started.append(self)
             super().start()
 
-    monkeypatch.setattr(scheduler, "Interval", Closed)
+    monkeypatch.setattr(memory_sink, "Interval", Closed)
     yield started
     for interval in started:
         interval.close()
