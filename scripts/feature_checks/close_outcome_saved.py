@@ -3,7 +3,7 @@ once, and a refused one tells its reason. Played over one task held in memory an
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 SLUG, AGENT, TASK = "probe", "engineer@probe", "t1"
@@ -22,6 +22,8 @@ def _played(accepted: bool) -> tuple[str, int]:
     from scripts.swarm_ledger import ledger_workspace
     from scripts.swarm_ledger.api import mutations, resources
 
+    guard: Any = mutations.GuardedOperations
+    revision: Any = cast(Any, resources).resource_revision
     doc: dict[str, Any] = {"tasks": [{"id": TASK, "state": "claimed"}]}
     context: Any = MagicMock(meta={}, refused=[])
     judged: list[str] = []
@@ -37,15 +39,14 @@ def _played(accepted: bool) -> tuple[str, int]:
 
     def call(slug: str, ops: list[dict[str, Any]]) -> dict[str, Any]:
         sent = {key: value for key, value in ops[0].items() if key != "operation_id"}
-        guards = {sent["item"]: resources.resource_revision({**doc, "_meta": context.meta}, sent["item"])}
+        guards = {sent["item"]: revision({**doc, "_meta": context.meta}, sent["item"])}
         payload = {"operation_id": ops[0].get("operation_id", sent["id"]), "ops": [sent], "guards": guards}
-        context.refused = []
+        refusals: list[str] = []
+        context.refused = refusals
         budget: Any = MagicMock(apply=judge)
-        landed = mutations.GuardedOperations(payload, budget, MagicMock(), MagicMock(), slug).apply(
-            doc, sent, context, None
-        )
+        landed = guard(payload, budget, MagicMock(), MagicMock(), slug).apply(doc, sent, context, None)
         rejected = [] if landed else [sent["id"]]
-        answers.append({"tasks": doc["tasks"], "rejected": rejected, "_meta": {"warnings": context.refused}})
+        answers.append({"tasks": doc["tasks"], "rejected": rejected, "_meta": {"warnings": refusals}})
         if len(answers) == 1:
             raise SystemExit("ledger server not answering: the answer was lost")
         return answers[-1]

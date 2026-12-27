@@ -80,7 +80,9 @@ def close(slug: str, fields: dict[str, Any], by: str = AGENT) -> dict[str, Any]:
 
 
 def row(slug: str) -> dict[str, Any]:
-    return LedgerClient().task(slug, TASK)
+    found: dict[str, Any] | None = LedgerClient().task(slug, TASK)
+    assert found is not None
+    return found
 
 
 def closings(slug: str) -> int:
