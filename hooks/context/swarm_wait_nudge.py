@@ -17,10 +17,10 @@ SHELL_WAIT_RE = re.compile(
     r"|gh\s+run\s+watch\b|gh\s+pr\s+checks\b[^;&|\n]*--watch)"
 )
 LOOP_RE = re.compile(
-    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
+    r"(?:^|[;&|({\n'\"`])\s*(?:(?:do|then|else|nohup|timeout\s+\S+)\s+)*((?:until|while)\s.*?\bdone\b)", re.S
 )
 LOOP_WORD_RE = re.compile(
-    r"(?:^|[;&|({\n'\"])\s*(?:(?:do|then|else)\s+)*"
+    r"(?:^|[;&|({\n'\"`])\s*(?:(?:do|then|else)\s+)*"
     r"(?:(?P<for>for)\s+(?P<counting>\(\(\s*)?(?P<variable>\w*)(?(counting)|\s+in\b)"
     r"|(?P<other>while|until)\s)|[;&)}\n]\s*(?P<done>done)\b"
 )
@@ -195,27 +195,13 @@ def _repeats_read(tokens: list[str], variable: str) -> bool:
     return not _names(tokens, variable)
 
 
-def _without_written_text(command: str) -> str:
-    """The command without the heredoc text it only writes or passes on; a heredoc a shell reads is a script and stays."""
-    from pathlib import Path
-
-    from hooks.context.credential_guard import HEREDOC, SHELLS
-
-    def keep(heredoc: re.Match[str]) -> str:
-        opener = re.split(r"[;&|(\n]", command[: heredoc.start()])[-1]
-        readers = f"{opener} {heredoc.group(3).replace('|', ' ')}".split()
-        return heredoc.group() if any(Path(word).name in SHELLS for word in readers) else heredoc.group(3)
-
-    return HEREDOC.sub(keep, command)
-
-
 def _looped_commands(command: str) -> list[tuple[str, list[str]]]:
     """Each command a ``for`` loop of the command that sleeps runs every round, with the loop's variable. What stands
     before ``do`` runs once and is left out."""
     from pathlib import Path
 
     looped: list[tuple[str, list[str]]] = []
-    for variable, loop in _for_loops(_without_written_text(command)):
+    for variable, loop in _for_loops(command):
         if variable:
             loop = re.sub(rf"\$\(\([^()]*\b{variable}\b[^()]*\)\)", f"${variable}", loop)
         body = re.split(r"[;\n]\s*do\b", loop, maxsplit=1)[-1]
@@ -240,6 +226,9 @@ def _quoted_commands(loop: str) -> list[list[str]]:
 
 def _loop_refusal(slug: str, command: str) -> str:
     """Why a worker's loop over GitHub is refused and the wait that replaces it, or an empty string."""
+    from hooks.context._strip import without_unrun_loops
+
+    command = without_unrun_loops(command)
     counted = _looped_commands(command)
     if _check_loop(command) or any(_repeats_read(tokens, variable) for variable, tokens in counted):
         return (
