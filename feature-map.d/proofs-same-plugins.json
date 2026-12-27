@@ -1,0 +1,11 @@
+{
+  "id": "proofs-same-plugins",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-proofs-same-plugins",
+  "behaviour": "A fresh installed checkout proves branch and development commands consume the full check plugin exclusions and rejects divergent commands.",
+  "seam": "The installed plugin reader and shared focused test command",
+  "tests": [
+    "tests/feature_checks/test_proofs_same_plugins.py::test_installed_plugin_check_tracks_the_full_command",
+    "tests/feature_checks/test_proofs_same_plugins.py::test_installed_plugin_check_refuses_divergent_commands"
+  ]
+}
