@@ -96,6 +96,17 @@ def test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat(
     assert [item for item in inbox.inbox(beside) if is_ask(item)] == []
 
 
+@pytest.mark.feature("master-retire-ask-reaches-the-master")
+def test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_store_gives_the_seat_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import retire_ask_seat
+
+    assert retire_ask_seat.main() == 0
+    monkeypatch.setattr(master_retire, "InboxStore", lambda redis, **_: InboxStore(redis))
+    assert retire_ask_seat.main() == 1
+
+
 @pytest.mark.parametrize("minutes", ["", "2"])
 def test_a_master_without_a_handoff_is_retired_at_the_deadline(swarm, monkeypatch, minutes):
     store, runtime, ledger, master = swarm

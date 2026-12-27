@@ -1,0 +1,17 @@
+{
+  "id": "master-retire-ask-reaches-the-master",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
+  "behaviour": "The ask that tells a master to write its handoff before the swarm retires it lies pending at the master's own seat, also while a live slave sits beside it. Every other item of the swarm for a master seat goes to that slave; this one names one session, and only that session can write its handoff. It holds on every path that retires a master through the ask: a record that no longer matches its session, as after its login moved to the account of its slot, a failed launch check, an idle master, a stalled master and a stopping swarm.",
+  "seam": "scripts.swarm.master_retire.hold; the play scripts.feature_checks.retire_ask_seat",
+  "semgrep_rule": "feature-master-retire-ask-reaches-the-master",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.retire_ask_seat"
+  ],
+  "tests": [
+    "tests/swarm/test_master_retire.py::test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat",
+    "tests/swarm/test_master_retire.py::test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_store_gives_the_seat_away"
+  ]
+}
