@@ -27,7 +27,7 @@ from scripts.hub.split_loops import SplitLoops
 from scripts.hub.thread_cost import ThreadCost
 from scripts.scheduler.process_interval import Interval
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import readiness, redis_grace, store
+from scripts.swarm import gate_wait, readiness, redis_grace, store
 from scripts.swarm_ledger import ledger_link, storage
 from scripts.swarm_ledger.repository import host_entries, postgres
 
@@ -457,7 +457,7 @@ def main(argv: list[str]) -> int:
         return 2
     sys.setswitchinterval(SWITCH_INTERVAL_S)
     holder = os.environ.get("HOSTNAME") or socket.gethostname()
-    issued = _issued_credential(holder)
+    issued = gate_wait.reached(functools.partial(_issued_credential, holder), "hub")
     if issued:
         os.environ[CREDENTIAL_ENV] = issued[1]
         _renewal(*issued)

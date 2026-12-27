@@ -138,9 +138,9 @@ def on_records(environ: Mapping[str, str] = os.environ) -> bool:
 def refuse_redis(environ: Mapping[str, str] = os.environ) -> None:
     """Refuse a process whose keys may still be in a Redis, as a store that cannot be reached, so hooks go on."""
     if not on_records(environ):
-        from scripts.storage.errors import StoreGone
+        from scripts.storage.errors import NoSettings
 
-        raise StoreGone(ON_REDIS)
+        raise NoSettings(ON_REDIS)
 
 
 def creates_store(environ: Mapping[str, str] = os.environ) -> bool:
