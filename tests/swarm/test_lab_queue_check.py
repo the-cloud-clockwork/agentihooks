@@ -2,6 +2,7 @@
 queue again or trusts a lost connection."""
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -16,7 +17,7 @@ from scripts.feature_checks import (
     lab_shared_listing,
     lab_start_branches,
 )
-from scripts.inbox import record_commands, record_store
+from scripts.inbox import record_store
 from scripts.inbox.record_client import StoreClient
 from scripts.swarm import fresh_proof
 
@@ -153,5 +154,10 @@ def test_the_enqueue_check_fails_once_each_part_of_the_waiting_order_is_read_by_
     check = lab_enqueue_reads.together
     assert fresh_proof.CHECKS["lab-enqueue-reads-parts-together"] is check
     assert check()
-    with patch.object(record_commands, "members_in", return_value=[]):
+    in_steps = cast(Any, queue.Queue)._in_steps
+
+    def alone(jobs: queue.Queue, *given: Any, ahead: object = (), **options: Any) -> list[str]:
+        return in_steps(jobs, *given, **options)
+
+    with patch.object(queue.Queue, "_in_steps", alone):
         assert not check()
