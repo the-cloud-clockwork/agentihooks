@@ -1511,7 +1511,7 @@ def test_the_scope_ruling_check_fails_once_a_ruling_clears_nothing_or_too_much()
     assert check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
-    with patch.object(intent, "_beyond_ruling", return_value={}):
+    with patch.object(intent, "_findings", return_value={"added_scope": True}):
         assert not check()
     for authorizes in (master_alone, lambda comment: True):
         with patch.object(trace_plan, "_authorizes", authorizes):
