@@ -117,7 +117,6 @@ class Outcome:
     kept: bool = False
     copies: dict[str, dict[str, int]] = field(default_factory=dict)
     floor: int = 0
-    above_floor: int = 0
     written: int = 0
     raced: int = 0
     filled: int = 0
@@ -421,12 +420,8 @@ class Keeper:
                         live = await alone.held(client, stream.name)
                         raced = {subject for subject, seq in live.subjects.items() if floor.newer(seq)}
                         done_h = await self.written_back_history(client, stream.name, above, live.subjects, raced)
-                        outcome.above_floor, outcome.written, outcome.raced = (
-                            len(above),
-                            len(done_h.written),
-                            len(raced),
-                        )
-                        outcome.notes = [f"newest copy {newest}"]
+                        outcome.written, outcome.raced = len(done_h.written), len(raced)
+                        outcome.notes = [f"newest copy {newest}", f"above the floor {len(above)}"]
                     else:
                         done = await self.written_back(client, readers, stream.name, wanted, floor)
                         outcome.written, outcome.raced = len(done.written), len(done.raced)
