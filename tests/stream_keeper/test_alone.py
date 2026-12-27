@@ -96,6 +96,7 @@ def test_every_record_of_a_stream_that_keeps_a_history_is_listed_with_its_sequen
 
     assert empty == []
     assert rows == [(2, "$KV.long.b"), (3, "$KV.long.a"), (4, "$KV.long.a"), (5, "$KV.long.a")]
+    assert rows[1][1] is rows[2][1] is rows[3][1]
 
 
 def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) -> None:
