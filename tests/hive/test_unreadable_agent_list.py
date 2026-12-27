@@ -13,12 +13,14 @@ from scripts.routing import aggregate
 from scripts.routing.reservation import LaunchSlots, SlotReading
 from scripts.storage.errors import LoginMalformed, StoreGone, StoreSilent
 from scripts.swarm import agent_lists, commands, lease, local_slots, readiness
+from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import AgentRecord, SwarmConfig
+from scripts.swarm_ledger.api import hives
 from tests.hive.test_controller_launch import setup as setup
 from tests.hive.test_controller_launch import write_hive
 from tests.hive.test_local_slots import session
 from tests.hub.test_admission import SLUG as HUB_SLUG
-from tests.hub.test_admission import ask
+from tests.hub.test_admission import _hive_sessions, _refused_give_back, again, ask
 from tests.hub.test_admission import rig as rig
 
 pytestmark = [pytest.mark.unit]
@@ -496,3 +498,80 @@ def test_a_launch_reserves_its_account_below_the_cap_beside_a_torn_process_repor
     tears_report(setup.store, HIVE, text)
 
     assert slots.reserve_reading("claude:account", "next", cap, 60_000) == SlotReading(accepted, 3)
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("text", TORN)
+def test_a_local_launch_counts_the_launch_slots_of_a_hive_with_a_torn_process_report(
+    setup: SimpleNamespace, slots: LaunchSlots, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    tears_report(setup.store, HIVE, text)
+
+    found = aggregate.elsewhere(setup.store.redis, "claude", lease.now_ms(setup.store) / 1000, "desk")
+
+    assert found == {"account": 3}
+    assert len(named(capsys.readouterr().err)) == 1
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("text", TORN)
+def test_the_tick_keeps_the_launch_slots_of_the_agents_on_a_hive_with_a_torn_process_report(
+    setup: SimpleNamespace, slots: LaunchSlots, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    redis, swarm = setup.store.redis, Broken(setup.store)
+    for hive in (HIVE, SPARE, "gone"):
+        swarm.works(hive)
+    rows = [f"{ROOT}:launch-slot:{execution}" for execution in swarm.executions]
+    for execution, row in zip(swarm.executions, rows, strict=True):
+        assert slots.acknowledge(execution, "claude:account")
+        redis.pexpire(row, 5_000)
+    reports_processes(setup.store, SPARE, [swarm.executions[1]])
+    tears_report(setup.store, HIVE, text)
+
+    slots.refresh_reported(lease.now_ms(setup.store))
+
+    assert [redis.pttl(row) > 5_000 for row in rows] == [True, True, False]
+    assert len(named(capsys.readouterr().err)) == 1
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("text", TORN)
+def test_a_refusal_hold_stays_while_the_process_report_of_its_hive_is_torn(
+    rig: SimpleNamespace, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    _hive_sessions(rig, {"claude:a": 6})
+    _refused_give_back(rig)
+    tears_report(rig.store, "hive-a", text)
+
+    assert "held" in rig.admitter.admit(HUB_SLUG, again(rig))
+    assert len(named(capsys.readouterr().err)) == 1
+    _hive_sessions(rig, {"claude:a": 6})
+    assert "held" in rig.admitter.admit(HUB_SLUG, again(rig))
+    _hive_sessions(rig, {"claude:a": 5})
+    assert rig.admitter.admit(HUB_SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+def test_a_refusal_beside_a_torn_process_report_holds_the_task_until_the_report_is_mended(
+    rig: SimpleNamespace,
+) -> None:
+    tears_report(rig.store, "hive-a")
+    _refused_give_back(rig)
+
+    assert "held" in rig.admitter.admit(HUB_SLUG, again(rig))
+    _hive_sessions(rig, {"claude:a": 6})
+    assert rig.admitter.admit(HUB_SLUG, again(rig))["hive"] == "hive-a"
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere", "slots")
+@pytest.mark.parametrize("text", TORN)
+def test_the_hives_page_shows_no_slot_count_for_a_torn_process_report_and_lists_the_others(
+    setup: SimpleNamespace, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    tears_report(setup.store, HIVE, text)
+
+    rows = hives.view(setup.store, lease.now_ms(setup.store))
+
+    assert {row["id"]: row["slots"][0]["agents"] for row in rows} == {HIVE: None, SPARE: 2}
+    assert len(named(capsys.readouterr().err)) == 1
