@@ -420,8 +420,8 @@ def _tell_sender(store: Any, entry: dict[str, Any], reason: str) -> None:
         f"store did not answer and is not tried again. If it still matters, {again}. "
         f"Its text:\n{lost}"
     )
-    told = ("reply given up", entry["item"]) if entry["op"] == "reply" else ("refused on replay", entry["sum"])
-    store.send(SWARM, entry["by"], text, item_id=stable_id(*told))
+    named = entry["sum"] if entry["op"] == "close" else entry["item"]
+    store.send(SWARM, entry["by"], text, item_id=stable_id(f"{entry['op']} given up", named))
 
 
 def _lost(entry: dict[str, Any]) -> tuple[str, str, Any]:
@@ -432,10 +432,10 @@ def _lost(entry: dict[str, Any]) -> tuple[str, str, Any]:
         return f"reply to message {args.get('id')} reached nobody", send, text
     if entry["op"] == "close":
         words = f"{args.get('kind')} {args.get('detail')}"
-        return f"close of message {item} was refused", f"close it with agentihooks msg close {item}", words
+        return f"close of message {item} was refused", f"run agentihooks msg close {item} {words}", words
     if entry["op"] == "say":
-        again = f"send it with agentihooks swarm {args.get('slug')} say"
-        return f"say line to {args.get('to')} was not delivered in full", again, text
+        again = f"send it with agentihooks swarm {args.get('slug')} say to those who lack it"
+        return f"say line to {args.get('to')} did not reach all its readers, maybe none", again, text
     return f"message to {args.get('address')} reached nobody", send, text
 
 

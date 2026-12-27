@@ -141,6 +141,21 @@ def test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_
 
 
 @pytest.mark.feature("inbox-outbox-refused-sender")
+def test_a_post_queued_twice_under_one_id_tells_its_agent_once(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
+    def broken(*_: object) -> None:
+        raise RuntimeError("disk gone")
+
+    monkeypatch.setitem(cli.APPLY, "post", broken)
+    monkeypatch.setenv(outbox.ATTEMPTS_ENV, "1")
+    sender = engineer(desk)
+    for text in ("first try", "second try"):
+        queue("post", sender, {"address": "alice", "text": text, "ref": "", "fyi": False, "task": ""}, "fixed")
+    assert len(desk.replay().rejected) == 2
+    [told] = desk.got(sender)
+    assert "first try" in told.text
+
+
+@pytest.mark.feature("inbox-outbox-refused-sender")
 def test_the_registered_check_passes_on_the_replay_as_it_is() -> None:
     assert fresh_proof.CHECKS["queued-refusal-told"] is queued_refusal_told.told
     assert queued_refusal_told.told() is True
@@ -161,4 +176,15 @@ def test_the_check_fails_once_a_repeated_post_reads_one_store_alone(monkeypatch:
         return store.get(item_id)
 
     monkeypatch.setattr(InboxStore, "locate_anywhere", own_store_alone)
+    assert queued_refusal_told.told() is False
+
+
+@pytest.mark.feature("inbox-outbox-refused-sender")
+def test_the_check_fails_once_a_second_replay_tells_the_sender_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    ids = iter(range(100))
+
+    def fresh(*_: str) -> str:
+        return str(next(ids))
+
+    monkeypatch.setattr(outbox, "stable_id", fresh)
     assert queued_refusal_told.told() is False

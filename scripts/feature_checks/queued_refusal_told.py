@@ -18,18 +18,19 @@ REFUSED = {
 
 
 def _sender_told(op: str) -> bool:
-    """Whether a queued record of this kind that the store refuses leaves the queue with one message to its sender."""
+    """Whether a queued record of this kind that the store refuses tells its sender, under the same item id when the
+    record replays again."""
     from hooks import config
     from scripts.inbox import cli, outbox
     from scripts.inbox.store import Gone, InboxError
 
-    sent: list[tuple[str, str]] = []
+    sent: list[tuple[str, str, str]] = []
 
     def refuse(store: object, entry: dict[str, Any]) -> NoReturn:
         raise InboxError("refused by the probe")
 
     def tell(sender: str, address: str, text: str, item_id: str) -> None:
-        sent.append((address, text))
+        sent.append((address, item_id, text))
 
     def nowhere(item_id: str) -> NoReturn:
         raise Gone(f"no message {item_id}")
@@ -41,10 +42,12 @@ def _sender_told(op: str) -> bool:
         redirect_stderr(StringIO()),
     ):
         cast(Any, outbox).append(outbox.record(op, ME, REFUSED[op]))
-        store = SimpleNamespace(send=tell, locate_anywhere=nowhere)
-        outbox.flush(store)
-        outbox.flush(store)
-    return [to for to, _ in sent] == [ME] and all(part in sent[0][1] for part in (TEXT, "refused by the probe"))
+        kept = outbox.path().read_text()
+        for _ in range(2):
+            outbox.path().write_text(kept)
+            outbox.flush(SimpleNamespace(send=tell, locate_anywhere=nowhere))
+    (address, _, text), *again = sent or [("", "", "")]
+    return address == ME and again == sent[:1] and all(part in text for part in (TEXT, "refused by the probe"))
 
 
 def _first_copy_found() -> bool:
@@ -67,7 +70,7 @@ def _first_copy_found() -> bool:
         patch.multiple(InboxStore, get=get, send=Mock(side_effect=DuplicateItem(COPY))),
     ):
         try:
-            found = cast(Any, outbox).post(InboxStore(MagicMock()), outbox.Post(ME, READER, TEXT, item=COPY))
+            found = outbox.post(InboxStore(MagicMock()), outbox.Post(ME, READER, TEXT, item=COPY))
         except Gone:
             return False
     return found is not None and found.id == COPY
