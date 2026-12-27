@@ -2,8 +2,8 @@
   "id": "stand-in-return-mail",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-give-back-seat-mail",
-  "behaviour": "Once the duties of the front door are on their way back, return_mail moves every open item that came from the front door seat or its slave seat back to that seat, pending again, with id, sender, ref, text and history kept. The origin is the newest line of the item's history that names a stand in; every seat that stood in and its slave seat is looked at, in every hive. Items sent to the acting pair for itself stay, so does a notice meant for one life and an item the front door gave to master two after a return. A second run moves nothing, and a run after the close brings back what was sent in between. While the stand in still acts, and with no stand in, nothing moves. While the send lock of the progress email is fresh it moves nothing and returns None, at most the 15 minutes of the lock from the moment the return began, also when the sender renews it; the mail goes out once. A cron due during the change fires once and its next slot fires at the home pair.",
-  "seam": "scripts.swarm_v2.stand_in.return_mail, scripts.swarm_v2.stand_in.mark_returning, scripts.swarm.progress_email.locked, scripts.swarm.seat_crons.fire",
+  "behaviour": "Once the duties of the front door are on their way back, return_mail moves every open item that came from the front door seat or its slave seat back to that seat, pending again, with id, sender, ref, text and history kept. The origin is the newest line of the item's history that names a stand in; every seat that stood in and its slave seat is looked at, in every hive. Items sent to the acting pair for itself stay, so does a notice meant for one life and an item the front door gave to master two after a return. A second run moves nothing, and a run after the close brings back what was sent in between. An item a worker of another hive wrote is relayed to the seat it was written to, so its history names that seat too and it goes back, or straight home once the stand in ended. While the stand in still acts, and with no stand in, nothing moves. While the send lock of the progress email is fresh it moves nothing and returns None, at most the 15 minutes of the lock from the moment the return began, also when the sender renews it; the mail goes out once. A cron due during the change fires once and its next slot fires at the home pair.",
+  "seam": "scripts.swarm_v2.stand_in.return_mail, scripts.swarm_v2.stand_in.mark_returning, scripts.swarm.progress_email.locked, scripts.swarm.seat_crons.fire, scripts.inbox.relay.relay",
   "tests": [
     "tests/inbox/test_stand_in_return.py::test_items_go_back_to_the_seat_they_came_from_and_those_of_master_two_stay",
     "tests/inbox/test_stand_in_return.py::test_nothing_moves_while_master_two_acts_or_with_no_stand_in",
@@ -15,6 +15,8 @@
     "tests/inbox/test_stand_in_return.py::test_a_cron_due_during_the_change_fires_once_and_next_at_the_home_pair",
     "tests/inbox/test_stand_in_return.py::test_the_return_waits_for_a_mail_in_flight_and_it_goes_out_once",
     "tests/inbox/test_stand_in_return.py::test_the_lock_of_a_sender_that_died_holds_the_return_no_longer_than_its_time",
-    "tests/inbox/test_stand_in_return.py::test_a_renewed_lock_does_not_hold_the_return_past_the_lock_time_and_no_second_mail_starts"
+    "tests/inbox/test_stand_in_return.py::test_a_renewed_lock_does_not_hold_the_return_past_the_lock_time_and_no_second_mail_starts",
+    "tests/inbox/test_stand_in_return.py::test_the_live_check_fails_once_the_return_leaves_mail_behind",
+    "tests/inbox/test_stand_in_return.py::test_an_item_a_worker_of_another_hive_wrote_goes_back_too"
   ]
 }
