@@ -1155,6 +1155,17 @@ jobs:
 
       - *count-token
 
+      - name: Restore the last coverage record
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+        with:
+          path: ~/dep-records
+          key: dep-records-${{ github.event.inputs.head || github.sha }}
+          restore-keys: dep-records-
+
       # The protected grader plans, so a queued change cannot widen what it reuses.
       - name: Plan the tests whose inputs did not change
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
@@ -1172,6 +1183,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/planner" "$GRADER"
           export GITHUB_OUTPUT="$RUNNER_TEMP/plan-outputs.txt"
           : > "$GITHUB_OUTPUT"
+          export DEP_RECORDS="$HOME/dep-records"
           plan() {
             if [[ ! -f "$RUNNER_TEMP/planner/scripts/ci_test_plan.py" ]]; then
               echo "The grader has no test planner; every test runs."

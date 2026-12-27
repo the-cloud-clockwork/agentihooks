@@ -13,7 +13,7 @@ the text it stands in. Loose holds the dotted names code hands around as values,
 on them out of sight. Flows tell where such a value goes: a module is followed into each parameter, attribute, key and
 fixture it is handed to, so that a parameter nothing hands it to is no use of its names. A call of KEEPS hands nothing
 to code of this repository, and one of FILLS puts it in what it is called on. A module held under HANDS names is
-followed no further, nearest hands first.
+followed no further once the files its last names reached are done, so that no order of names decides what is followed.
 """
 
 import ast
@@ -1016,7 +1016,7 @@ class Names:
                 for path in sorted(fresh & self.tree.keys()):
                     for flow in self.live(path, origin, near):
                         for place, name in self.lands(flow, path):
-                            if place != origin and name not in known[place] and count < HANDS:
+                            if place != origin and name not in known[place]:
                                 known[place].add(name)
                                 count += 1
                                 further |= {place} if place else self.naming(name)
@@ -1137,14 +1137,23 @@ class Names:
         )
 
     def leads(self, target: str, origin: str) -> bool:
-        if (known := self.led.get((target, origin))) is None:
-            self.led[target, origin] = False
-            path, name = self.home(target)
-            known = self.led[target, origin] = bool(path) and (
-                self.imports(path, origin)
-                or any(self.leads(self.full(further, path), origin) for further in taken(self.tree[path]).get(name, ()))
-            )
-        return known
+        """Whether a dotted name comes from a file that names another one's module, through the imports on the way. A no
+        is kept only for names searched to the end, so an import circle answers alike whichever is asked first."""
+        if (known := self.led.get((target, origin))) is not None:
+            return known
+        seen, fresh = {target}, [target]
+        while fresh:
+            asked = fresh.pop()
+            path, name = self.home(asked)
+            if self.led.get((asked, origin)) or (path and self.imports(path, origin)):
+                self.led[target, origin] = True
+                return True
+            further = taken(self.tree[path]).get(name, NO_NAME) if path else NO_NAME
+            more = {self.full(found, path) for found in further} - seen
+            seen |= more
+            fresh += more
+        self.led.update(dict.fromkeys(((name, origin) for name in seen), False))
+        return False
 
     def stands(self, word: str, base: Base, path: str, origin: str, unit: str) -> bool:
         """Whether a base a function of a file looks a word up on can be another one's module. A parameter is one only
