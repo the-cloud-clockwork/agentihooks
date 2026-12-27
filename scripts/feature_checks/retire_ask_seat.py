@@ -45,11 +45,14 @@ def play() -> tuple[str, list[str]]:
             seated[lane] = store.start_execution(SLUG, record)
             store.seats.occupy(address, name, NOW_MS)
         master_retire.hold(store, SLUG, seated[MASTER], "a play", True, NOW_MS)
-        inbox = InboxStore(store.redis)
+        asks = {
+            address: [item for item in InboxStore(store.redis).inbox(address) if item.state == "pending"]
+            for address in (seat, beside)
+        }
         return seat, [
             address
-            for address in (seat, beside)
-            if any(item.ref.startswith(f"{master_retire.REF}:") for item in inbox.pending_items(address))
+            for address, items in asks.items()
+            if any(item.ref.startswith(f"{master_retire.REF}:") for item in items)
         ]
 
 
