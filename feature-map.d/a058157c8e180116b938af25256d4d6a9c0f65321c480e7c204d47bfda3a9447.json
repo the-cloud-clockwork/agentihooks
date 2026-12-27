@@ -16,6 +16,7 @@
     "tests/inbox/test_record_listener_nats.py::test_a_listener_in_a_with_statement_is_closed_at_its_end",
     "tests/inbox/test_record_client_nats.py::test_a_command_without_an_answer_on_records_is_refused_by_name",
     "tests/inbox/test_record_commands.py::test_a_key_past_its_end_is_gone_and_a_rewrite_keeps_the_end",
+    "tests/inbox/test_record_commands.py::test_the_scores_of_several_members_come_in_their_order_with_none_for_a_missing_one",
     "tests/inbox/test_on_records.py::test_the_inbox_tests_hold_on_records",
     "tests/inbox/test_record_client_nats.py::test_a_missing_bucket_and_a_gate_that_is_not_open_are_refused",
     "tests/inbox/test_on_records.py::test_a_listed_file_that_stores_a_record_fails_by_its_name",
