@@ -1,5 +1,6 @@
 import http.server
 from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
+from socketserver import ThreadingMixIn
 from typing import Any
 
 from scripts.ci_lab import lease_api
@@ -47,12 +48,12 @@ class Counting(ThreadingHTTPServer):
     request_queue_size = 64
 
 
-class Leaving(JoinedServer):
+class Leaving(ThreadingMixIn, HTTPServer):
     # ruleid: test-server-close-leaves-request-threads
     daemon_threads = True
 
 
-class Unblocked(JoinedServer):
+class Unblocked(ThreadingMixIn, HTTPServer):
     # ruleid: test-server-close-leaves-request-threads
     block_on_close = False
 
