@@ -2,6 +2,8 @@
 
 import importlib
 import json
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -38,6 +40,12 @@ def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     taken: list[float] = []
     monkeypatch.setattr(time, "sleep", taken.append)
     return taken
+
+
+@pytest.mark.feature("close-survives-silent-store")
+def test_the_wait_for_a_child_process_is_no_pause_of_the_command(naps: list[float]) -> None:
+    subprocess.run([sys.executable, "-c", "import time; time.sleep(0.2)"], timeout=60, check=True)
+    assert naps == []
 
 
 @pytest.fixture
