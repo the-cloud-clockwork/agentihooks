@@ -36,10 +36,16 @@ def _filed() -> list[str]:
         assert fields["task"] not in filed
         filed[fields["task"]] = fields["description"]
 
+    def held(_slug: str, task: str) -> str | None:
+        return filed.get(task)
+
+    def read(_store: Any, _slug: str, _key: str) -> dict[str, Any]:
+        return dict(saved)
+
     def write(_store: Any, _slug: str, _key: str, _at: int, name: str, rows: Any) -> None:
         saved[name] = rows
 
-    store, ledger = MagicMock(), SimpleNamespace(task=lambda _slug, task: filed.get(task), add_task=add)
+    store, ledger = MagicMock(), SimpleNamespace(task=held, add_task=add)
     store.agents.return_value = agents
     config, report = SimpleNamespace(repo="probe"), dict[str, Any]()
     with ExitStack() as patched:
@@ -48,7 +54,7 @@ def _filed() -> list[str]:
             patch.object(stand_in, "current", return_value=SimpleNamespace(state="", seat="")),
             patch.object(stand_in, "runs", return_value=True),
             patch.object(reports.Reports, "read", return_value=report),
-            patch.object(restart_check.kept, "read", lambda *_given: dict(saved)),
+            patch.object(restart_check.kept, "read", read),
             patch.object(restart_check.kept, "write", write),
             patch.object(seat_crons, "document"),
             patch.object(commands, "entries", return_value=[]),
