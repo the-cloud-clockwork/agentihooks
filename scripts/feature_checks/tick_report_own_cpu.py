@@ -16,7 +16,6 @@ def _step(name: str, lane: str, own: float, child: float) -> dict[str, Any]:
 
 
 def ranked() -> bool:
-    """Whether a step that only overlapped busy children ranks below the one whose thread did the work."""
     from scripts.swarm import tick_report
 
     passes = [{"pass_id": "probe", "start_ms": 0, "end_ms": 1000, "wall_s": 1.0}]
