@@ -891,16 +891,18 @@ def cmd_tick(store, args):
 
 def cmd_swarm_tick(store: RedisStore, args: argparse.Namespace) -> None:
     """Tick one swarm on this workstation, refused for a swarm the Anton controller serves."""
-    from scripts.swarm import scheduled_tick
+    from scripts.swarm import proof_tick, scheduled_tick
 
     if scheduled_tick.served(store.config(args.slug)):
         raise SwarmError(scheduled_tick.SERVED.format(slug=args.slug))
+    proof_tick.settle(store, [args.slug])
     for action in run_tick(store, args.slug):
         print(action)
 
 
-def _tick_host(store, started):
+def _tick_host(store: RedisStore, started: float) -> None:
     from scripts import operator_env
+    from scripts.swarm import proof_tick
     from scripts.swarm_ledger import authority_context
 
     operator_env.fill(os.environ)
@@ -913,6 +915,7 @@ def _tick_host(store, started):
     sys.setswitchinterval(TICK_SWITCH_INTERVAL_S)
     with authority_context.for_tick(store) as slugs:
         _reconcile_services()
+        proof_tick.settle(store, slugs)
         from hooks.context import documentation_session
 
         documentation_session.schedule_retry()

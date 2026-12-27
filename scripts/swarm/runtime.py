@@ -55,7 +55,7 @@ from scripts.swarm.pane import (
     selection_prompt,
     typed_input,
 )
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, SwarmConfig, connect
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig, connect
 from scripts.swarm.tick import Placed, SpawnError
 from scripts.swarm_v2 import front_door, slave_seats
 
@@ -130,13 +130,13 @@ def _ledger_token(slug, name):
     return {"AGENTIHOOKS_LEDGER_AGENT_TOKEN": agent_token(secret, slug, name)}
 
 
-def _proof_ledger(config: SwarmConfig) -> dict[str, str]:
-    """The setting that lets a proof swarm's session work on the live ledger: for a proof made in the shared ledger
-    folder and for one the controller made; nothing for any other swarm."""
+def proof_ledger(config: SwarmConfig, store: RedisStore | None = None) -> dict[str, str]:
+    """The setting that lets a proof swarm work on the live ledger: for a proof made in the shared ledger folder and for
+    one the controller made; nothing for any other swarm."""
     if not naming.PROOF_RE.fullmatch(config.slug):
         return {}
     if config.scratch:
-        store = connect()
+        store = connect() if store is None else store
         if not store.redis.exists(store.key(config.slug, proof_own_ledger.SERVED_KEY)):
             return {}
     return {proof_own_ledger.SETTING: proof_own_ledger.SERVED}
@@ -1249,7 +1249,7 @@ class HerdrRuntime:
                 timeout=timeout,
                 env={
                     **{key: value for key, value in os.environ.items() if key not in (PREDECESSOR, *TICK_ONLY)},
-                    **_proof_ledger(config),
+                    **proof_ledger(config),
                     **({PREDECESSOR: predecessor} if predecessor else {}),
                     **_ledger_token(config.slug, name),
                     "AGENTIHOOKS_SWARM": config.slug,

@@ -74,8 +74,11 @@ def ticked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., lis
     monkeypatch.setattr(herdr_gc, "run", lambda *args, **kwargs: [])
     monkeypatch.setattr(hosted, "server_secret", lambda: "made-up")
 
-    def tick(command: str, store: RedisStore, named: dict[str, str], slug: str = PROOF) -> list[dict[str, Any]]:
+    def tick(
+        command: str, store: RedisStore, named: dict[str, str], slug: str = PROOF, filed: str = ""
+    ) -> list[dict[str, Any]]:
         environ = {**_machine(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "runtime"), **named}
+        (Path(environ["AGENTIHOOKS_HOME"]) / "ledger.env").write_text(filed)
         with patch.dict(os.environ, environ, clear=True):
             if command == HOST:
                 cli.cmd_tick(store, None)
@@ -109,6 +112,16 @@ def test_a_tick_of_a_proof_opens_the_ledger_folder_of_the_proof(
 
 
 @pytest.mark.feature("proof-tick-own-ledger")
+def test_a_tick_of_a_proof_leaves_out_the_port_and_host_the_env_files_filled_in(
+    tmp_path: Path, ticked: Callable[..., list[dict[str, Any]]]
+) -> None:
+    filed = "LEDGER_HOST=live.invalid\nLEDGER_PORT=9999\n"
+    named = {"LEDGER_DIR": str(tmp_path / "own-ledger")}
+    seen = ticked(HOST, _store(tmp_path, (PROOF, True)), named, filed=filed)
+    assert [look["address"] for look in seen] == ["http://127.0.0.1:8765"] * 2
+
+
+@pytest.mark.feature("proof-tick-own-ledger")
 @COMMANDS
 @pytest.mark.parametrize("kind", ["real swarm", "made on the shared ledger", "made by the controller", "says served"])
 def test_a_tick_of_every_other_swarm_opens_the_live_ledger(
@@ -136,13 +149,15 @@ def test_a_store_that_also_holds_a_real_swarm_ticks_on_the_live_ledger(
 
 @pytest.mark.feature("proof-tick-own-ledger")
 @COMMANDS
-@pytest.mark.parametrize("named", ["nothing", "shared folder"])
+@pytest.mark.parametrize("named", ["nothing", "shared folder", "folder of the env files"])
 def test_a_tick_of_a_proof_that_names_no_ledger_refuses_and_prints_no_value(
     tmp_path: Path, ticked: Any, command: str, named: str
 ) -> None:
     shared = {"LEDGER_DIR": str(tmp_path / "machine" / "development-ledger")}
+    given = {**LIVE, **(shared if named == "shared folder" else {})}
+    filed = f"LEDGER_DIR={tmp_path / 'kept-ledger'}\n" if named == "folder of the env files" else ""
     with pytest.raises(SwarmError) as refused:
-        ticked(command, _store(tmp_path, (PROOF, True)), {**LIVE, **(shared if named == "shared folder" else {})})
+        ticked(command, _store(tmp_path, (PROOF, True)), given, filed=filed)
     said = str(refused.value)
     assert PROOF in said and "LEDGER_DIR" in said and f"{SETTING}=served" in said
     assert LIVE_URL not in said and LIVE_DATABASE not in said

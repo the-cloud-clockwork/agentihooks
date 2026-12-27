@@ -9497,6 +9497,12 @@ sets it by hand for these:
 | Master drill and night watch drill | the one of the swarm they run on | that swarm's row above |
 | Compose drills, feature checks | own, in a container or a temporary folder | they start no session through `init-agent` |
 
+A tick started by hand for a proof swarm, with `agentihooks swarm tick` or `agentihooks swarm <id> tick`, takes the same
+ledger as the sessions of that proof: the folder in `LEDGER_DIR`, whatever ledger address the shell or the env files
+name. It is refused, before it reads a ledger, when the proof has to bring its own folder and names none. `swarm tick`
+does this only when every swarm of its store is such a proof; a store that also holds a real swarm, or a proof on the
+live ledger, ticks on the live one.
+
 ## Talking to the swarm
 
 - Operator: the chat on the ledger page, or `agentihooks swarm <id> send-message "<text>"` for every live agent's
