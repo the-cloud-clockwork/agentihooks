@@ -1,0 +1,11 @@
+{
+  "id": "swarm-reboot-leaves-terminated-ended",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-reboot-resume-asks-terminated",
+  "behaviour": "After a reboot an agent that was terminated on purpose is not resumed, not replaced and not parked for a decision, the next reap finishes its end, and every agent only cut off by the reboot resumes once.",
+  "seam": "scripts.swarm.reboot boot pass",
+  "tests": [
+    "tests/swarm/test_reboot.py::test_an_engineer_terminated_before_the_restart_stays_ended_and_the_reap_finishes_its_end",
+    "tests/swarm/test_reboot.py::test_a_master_terminated_before_the_restart_stays_ended_while_the_cut_off_engineer_resumes_once"
+  ]
+}
