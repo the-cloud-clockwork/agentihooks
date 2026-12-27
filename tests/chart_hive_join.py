@@ -19,6 +19,7 @@ POD_SECURITY = {
 }
 CONTAINER_SECURITY = {"allowPrivilegeEscalation": False, "capabilities": {"drop": ["ALL"]}}
 PROBE = {"tcpSocket": {"port": "join"}}
+STARTUP = {**PROBE, "periodSeconds": 5, "failureThreshold": 17280}
 SIGNER_MOUNT = "/nats-signer"
 
 
@@ -89,6 +90,11 @@ def container_problems(container: dict, values: dict) -> list[str]:
         problems.append(f"the hive join container mounts are not {json.dumps(mounts)}")
     if container.get("securityContext") != CONTAINER_SECURITY:
         problems.append(f"the hive join container security is {json.dumps(container.get('securityContext'))}")
+    if container.get("startupProbe") != STARTUP:
+        problems.append(
+            "the hive join startup probe does not give a start that waits for the swarm's records a day: "
+            f"{json.dumps(container.get('startupProbe'))}"
+        )
     if container.get("readinessProbe", {}).get("tcpSocket") != PROBE["tcpSocket"]:
         problems.append("the hive join readiness probe does not dial the join port")
     if container.get("livenessProbe", {}).get("tcpSocket") != PROBE["tcpSocket"]:
@@ -219,6 +225,8 @@ PLANTS = (
     ("init", lambda d: _pod(d).update(initContainers=[{"name": "x"}]), "init containers"),
     ("sidecar", lambda d: _pod(d)["containers"].append({"name": "x"}), "containers, expected one"),
     ("privileged", lambda d: _container(d)["securityContext"].update(privileged=True), "container security"),
+    ("startup", lambda d: _container(d).pop("startupProbe"), "startup probe"),
+    ("short startup", lambda d: _container(d)["startupProbe"].update(failureThreshold=60), "startup probe"),
     ("liveness", lambda d: _container(d).pop("livenessProbe"), "liveness probe"),
     ("readiness", lambda d: _container(d).pop("readinessProbe"), "readiness probe"),
     ("affinity", lambda d: _pod(d).update(affinity={"podAffinity": {}}), "the hive join affinity is"),

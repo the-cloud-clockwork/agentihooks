@@ -371,7 +371,7 @@ def test_the_charted_agent_cap_replaces_the_stored_cap_on_every_start(tmp_path, 
 def test_mounted_member_clones_repo_and_configures_before_run(tmp_path):
     result, commands, home, repo = startup(tmp_path)
     assert result.returncode == 0, result.stderr
-    assert commands.splitlines() == [f"hive join {home / 'hive.env'}", *RUN]
+    assert commands.splitlines() == [f"hive join --wait {home / 'hive.env'}", *RUN]
     assert (repo / ".git").is_dir()
     assert (home / "hive.env").stat().st_mode & 0o777 == 0o600
     assert "fixture member credential" not in result.stdout + result.stderr
@@ -395,7 +395,7 @@ def test_mounted_member_clones_repo_and_configures_before_run(tmp_path):
 def test_the_mounted_invite_is_joined_before_worker_configuration(tmp_path):
     result, commands, home, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
-    joined = f"hive join {home / 'hive.env'}"
+    joined = f"hive join --wait {home / 'hive.env'}"
     assert joined in commands.splitlines()
     assert commands.index(joined) < commands.index("hive set") < commands.index("hive run")
 
@@ -479,7 +479,7 @@ def test_the_container_env_carries_mcp_gateway_keys_to_sshd_sessions(
 def test_a_delivered_hive_env_runs_without_waiting(tmp_path):
     result, commands, home, _ = startup(tmp_path, credential="delivered")
     assert result.returncode == 0, result.stderr
-    assert commands.splitlines() == [f"hive join {home / 'hive.env'}", *RUN]
+    assert commands.splitlines() == [f"hive join --wait {home / 'hive.env'}", *RUN]
     assert (home / "hive.env").read_text() == "fixture delivered hive env\n"
 
 
@@ -547,7 +547,7 @@ def test_ssh_checks_its_config_then_serves_the_mounted_keys_before_init(tmp_path
     assert commands.splitlines()[0:5] == [
         f"sshd -t -f {state}/sshd_config",
         f"sshd -D -e -f {state}/sshd_config",
-        f"hive join {home / 'hive.env'}",
+        f"hive join --wait {home / 'hive.env'}",
         "bundle unlink",
         "init --profile default",
     ]
@@ -721,7 +721,7 @@ def test_failed_init_with_the_bundle_runs_again_on_the_package_roles(tmp_path: P
         "worker-hive: agentihooks init with the bundle failed; init runs on the package roles alone\n" in result.stderr
     )
     assert commands.splitlines()[0:8] == [
-        f"hive join {home / 'hive.env'}",
+        f"hive join --wait {home / 'hive.env'}",
         f"init --bundle {repo.parent / 'agentihooks-bundle'} --profile default",
         "bundle unlink",
         "init --profile default",
