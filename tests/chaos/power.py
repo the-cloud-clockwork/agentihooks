@@ -50,7 +50,7 @@ MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
-FLUSHED_S = 1.0
+WARM = 100
 COPIED = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -337,6 +337,8 @@ async def provision(client: Client, scene: Scene) -> dict[str, Written]:
         for number in range(COLD):
             await client.request(f"$KV.{bucket}.cold.{number}", b"1:".ljust(FILL, b"."), timeout=5)
             written[bucket].note(f"cold.{number}", 1)
+        for number in range(WARM):
+            await client.request(f"$KV.{bucket}.warm.{number}", b"1:".ljust(FILL, b"."), timeout=5)
         for number in range(GONE):
             await client.request(f"$KV.{bucket}.gone.{number}", b"1:".ljust(FILL, b"."), timeout=5)
             await client.request(f"$KV.{bucket}.gone.{number}", b"", timeout=5, headers={DELETED: "DEL", ENDS: "1s"})
@@ -382,30 +384,30 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
             written.note(key, count)
 
 
-async def last_seconds(cluster: Cluster) -> float:
-    """Write down each machine's disk at the age its kernel had reached, the oldest first, then wait until every copy
-    has compacted its log once more: its snapshot is synced and so ahead of the records on its disk at the cut. The
-    time of the last disk written down: what a server had handed to its files by then is on a disk at the cut."""
+async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
+    """Write down each machine's disk at the age its kernel had reached, the oldest first, write the warm keys once
+    more, which no disk holds at the cut, then wait until every copy has compacted its log once more: its snapshot
+    is synced and so ahead of the records on its disk at the cut, and names the warm keys' first records deleted."""
     ages = sorted(cluster.scene.reached_s.items(), key=lambda item: -item[1])
-    settled = time.monotonic()
     for (machine, age), following in zip(ages, [*ages[1:], ("", 0.0)], strict=True):
         cluster.settle(machine)
-        settled = time.monotonic()
         await asyncio.sleep(age - following[1])
+    for bucket in BUCKETS:
+        for number in range(WARM):
+            await js.publish(f"$KV.{bucket}.warm.{number}", b"2:".ljust(FILL, b"."), timeout=5)
     holders = [cluster.servers[number] for number in cluster.scene.copies]
     before, stop = [one.snapshots() for one in holders], time.monotonic() + COMPACTED_S
     while time.monotonic() < stop and not all(one.compacted(old) for one, old in zip(holders, before, strict=True)):
         await asyncio.sleep(0.05)
-    return settled
 
 
-async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> float:
+async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
     """Wait until both streams hold enough for every copy to have compacted its log, then through the last seconds
-    before the cut; the time the last disk was written down."""
+    before the cut."""
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
-    return await last_seconds(cluster)
+    await last_seconds(js, cluster)
 
 
 async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[str]:
@@ -611,7 +613,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for bucket in BUCKETS
             for number in range(WRITERS)
         ]
-        settled_at = await fill(js, cluster, written)
+        await fill(js, cluster, written)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
         cut_at, lost = time.monotonic(), cluster.cut()
@@ -620,7 +622,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         cluster.start()
         keeping = keeper(cluster, folder) if scene.keeper else None
         owed = {
-            bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": one.owed(settled_at - FLUSHED_S, 0.0)}
+            bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": {f"warm.{number}": 1 for number in range(WARM)}}
             for bucket, one in written.items()
         }
         streams = await came_back(client, owed, within_s)
