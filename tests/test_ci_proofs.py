@@ -410,7 +410,7 @@ def test_a_focused_proof_sizes_pytest_workers_from_the_cpu_quota() -> None:
     assert lines[0] == "workers=$(python -m scripts.ci_cpu_quota)"
     assert lines[1].startswith("python -c ")
     assert lines[1].endswith(
-        '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?'
+        '"${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger "${plugins[@]}" --tb=short 2>&1 | tee "$log" || status=$?'
     )
 
 

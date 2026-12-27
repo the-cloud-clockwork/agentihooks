@@ -61,7 +61,7 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         "    print(1)\n"
         "elif module == 'scripts.ci_test_plugins':\n"
         "    os.execv(sys.executable, [sys.executable, '-m', module, os.environ['PLUGIN_WORKFLOW']])\n"
-        "elif module == 'pytest':\n"
+        "elif sys.argv[1] == '-c' or module == 'pytest':\n"
         "    Path(os.environ['PLUGIN_CAPTURE']).write_text(json.dumps(sys.argv[3:]))\n"
         "elif module != 'scripts.ci_proof_outcome':\n"
         "    raise SystemExit(2)\n"
