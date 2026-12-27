@@ -1,6 +1,7 @@
 import os
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -42,3 +43,25 @@ def test_a_start_that_ended_in_its_wait_leaves_no_live_command_passing(home: Pat
     with pytest.raises(Unreachable), control_service.starting(os.environ):
         _refused()
     assert controller.main(["live"]) == 1
+
+
+def test_a_waits_file_a_killed_start_left_is_gone_once_the_next_start_has_waited(home: Path) -> None:
+    left = redis_grace.marker(os.environ, redis_grace.START)
+    left.touch()
+    with control_service.starting(os.environ):
+        assert controller.main(["live"]) == 0
+    assert (left.exists(), controller.main(["live"])) == (False, 1)
+
+
+def test_a_start_that_cannot_make_its_waits_file_closes_the_servers_it_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.write_text("")
+    server, closed = SimpleNamespace(serve_forever=lambda: None), list[object]()
+    monkeypatch.setattr(control_service, "serve", lambda *args: server)
+    monkeypatch.setattr(control_service, "close", closed.extend)
+    environ = {control_service.PORT_ENV: "8080", "AGENTIHOOKS_HOME": str(home)}
+    with pytest.raises(NotADirectoryError), control_service.starting(environ):
+        pytest.fail("the block ran")
+    assert closed == [server]

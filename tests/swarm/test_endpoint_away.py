@@ -33,12 +33,22 @@ def _unchecked() -> urllib.error.URLError:
     return urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed"))
 
 
+def _plain_port() -> urllib.error.URLError:
+    return urllib.error.URLError(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)"))
+
+
+def _no_port() -> http.client.InvalidURL:
+    return http.client.InvalidURL("nonnumeric port: 'port'")
+
+
 @pytest.mark.parametrize(
     "failure",
     [
         _refused(),
         urllib.error.URLError(TimeoutError("timed out")),
         urllib.error.URLError(ssl.SSLEOFError(8, "EOF occurred in violation of protocol")),
+        urllib.error.URLError(ssl.SSLZeroReturnError(6, "TLS/SSL connection has been closed (EOF)")),
+        urllib.error.URLError(ssl.SSLSyscallError(5, "unexpected eof while reading")),
         TimeoutError("timed out"),
         ConnectionResetError(104, "Connection reset by peer"),
         http.client.IncompleteRead(b""),
@@ -58,12 +68,21 @@ def test_an_endpoint_that_does_not_answer_or_fails_itself_is_away(failure: BaseE
         _status(403),
         _status(404),
         _unchecked(),
+        _plain_port(),
+        _no_port(),
         urllib.error.URLError("unknown url type: htps"),
         ValueError("unknown url type: 'ledger/healthz'"),
     ],
 )
 def test_an_answer_that_waiting_cannot_change_is_not_away(failure: BaseException) -> None:
     assert gate_wait.unanswered(failure) is False
+
+
+def test_an_address_whose_port_is_no_number_is_not_away_as_urllib_raises_it() -> None:
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with pytest.raises(http.client.InvalidURL) as raised:
+        direct.open(f"{URL}:port/healthz", timeout=gate_wait.LEDGER_ANSWER_S)
+    assert gate_wait.unanswered(raised.value) is False
 
 
 def _first_step(
@@ -103,7 +122,7 @@ def test_the_controllers_first_step_waits_for_the_records_and_then_for_the_ledge
 
 
 @pytest.mark.feature("starters-wait-for-the-record-gate")
-@pytest.mark.parametrize("refusal", [_status(401), _status(403), _status(404), _unchecked()])
+@pytest.mark.parametrize("refusal", [_status(401), _status(403), _status(404), _unchecked(), _plain_port(), _no_port()])
 def test_the_controllers_first_step_ends_at_once_on_a_ledger_answer_that_waiting_cannot_change(
     monkeypatch: pytest.MonkeyPatch, refusal: BaseException
 ) -> None:
@@ -122,6 +141,14 @@ def test_the_controllers_first_step_ends_at_once_on_a_ledger_ca_that_holds_no_ce
         gate_wait.controller_ready({**ENVIRON, "LEDGER_CA_PEM": "no certificate"})
     assert (HEALTH in asked, slept) == (False, [])
     assert ended.value.code and "\n" not in str(ended.value.code)
+
+
+def test_the_controllers_first_step_ends_at_once_without_a_ledger_address(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked, slept = _first_step(monkeypatch, [], [])
+    with pytest.raises(SystemExit) as ended:
+        gate_wait.controller_ready({})
+    assert (asked, slept) == ([], [])
+    assert "LEDGER_URL is not set" in str(ended.value.code)
 
 
 def test_the_controllers_first_step_ends_with_the_old_keys_refusal_as_one_line(
