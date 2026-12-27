@@ -50,7 +50,6 @@ HELD = "held"
 SKIPPED = "skipped"
 CUT = "cut"
 CUT_EVENT = "swarm_tick_step_cut"
-END_GRACE_S = 1.0
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
@@ -131,10 +130,9 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
         )
         _RUNNING[key] = worker
         worker.start()
-    worker.join(budget_s)
+    run.finished.wait(budget_s)
     if run.give_up():
         return _left(step, outcome, clock() - started)
-    worker.join(END_GRACE_S)
     if not outcome:
         _lost_writes(step, CUT_EVENT)
         return StepRecord(step.name, clock() - started, step.budget_s, cut=True)
@@ -154,6 +152,7 @@ class _Run:
     """One step run's end, decided once under a lock: it ended inside its budget, or was given up at it."""
 
     lock: Lock = field(default_factory=Lock)
+    finished: Event = field(default_factory=Event)
     ended: bool = False
     given_up: bool = False
 
@@ -161,6 +160,7 @@ class _Run:
         """Mark the run ended and return whether it had already been given up at its budget."""
         with self.lock:
             self.ended = True
+            self.finished.set()
             return self.given_up
 
     def give_up(self) -> bool:
@@ -230,15 +230,20 @@ def _finished(step: Step, outcome: list[Result | BaseException], wall_s: float) 
 def _record(
     outcome: list[Result | BaseException], caller: ContextCopy, step: Step, ctx: Context, run: _Run, budget_s: float
 ) -> None:
-    """Run ``step`` in the caller's copied context, recorded under its registered name with ``budget_s``, the budget
-    the pass joins it on, and append its result or the error it raised; the run reads abandoned when ``run`` was
-    given up at its budget before it ended."""
+    def work(ctx: Context) -> Result:
+        try:
+            result = step.run(ctx)
+        except BaseException as exc:
+            outcome.append(exc)
+            raise
+        outcome.append(result)
+        return result
+
     try:
-        outcome.append(
-            caller.run(timing.within, budget_s, step.run, ctx, lane=step.lane, name=step.name, on_end=run.end)
-        )
+        caller.run(timing.within, budget_s, work, ctx, lane=step.lane, name=step.name, on_end=run.end)
     except BaseException as exc:
-        outcome.append(exc)
+        if not outcome:
+            outcome.append(exc)
     finally:
         run.end()
 
