@@ -1,0 +1,13 @@
+{
+  "id": "hive-worker-exact-profile",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-init-profile-retention",
+  "behaviour": "Worker init replaces previous linked chain members with the requested hive profile while ordinary init retains linked profiles and source registrations remain available.",
+  "seam": "Init CLI profile selection and persisted target records followed by the worker startup query verifier",
+  "tests": [
+    "tests/test_worker_init_profile.py::test_worker_init_changes_profile_then_passes_start_check",
+    "tests/test_worker_init_profile.py::test_exact_profile_keeps_sources_and_replaces_only_the_selected_target",
+    "tests/test_worker_init_profile.py::test_exact_profile_requires_an_explicit_profile_before_changing_state",
+    "tests/test_worker_init_profile.py::test_ordinary_init_still_recalls_linked_profiles"
+  ]
+}
