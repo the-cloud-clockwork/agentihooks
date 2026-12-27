@@ -46,8 +46,13 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     beside = power.stream(power.BESIDE)
     named = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())["streams"]
     assert beside not in named and named == [power.stream(bucket) for bucket in power.BUCKETS]
+    assert json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())["mends_history"] is True
     assert report["streams"][beside]["way"].startswith(gate.BY_THE_KEEPER), power.told(report)
     assert report["leaderless"] == [], power.told(report)
+    history = report["streams"][beside]["history"]
+    assert history["copy_messages"] > history["copy_subjects"] > 0, power.told(report)
+    assert history["live_messages"] > history["live_subjects"] > 0, power.told(report)
+    assert history["newest_copy"], power.told(report)
 
 
 @pytest.mark.timeout(500)

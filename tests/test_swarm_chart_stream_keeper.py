@@ -18,6 +18,15 @@ def test_the_chart_ships_the_keeper_off_and_looking_only() -> None:
     assert template.startswith("{{- if and .Values.streamKeeper.enabled (not .Values.hiveOnly) }}")
 
 
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_the_chart_ships_with_no_history_mended() -> None:
+    keeper = yaml.safe_load((CHART / "values.yaml").read_text())["streamKeeper"]
+    template = (CHART / "templates" / "stream-keeper.yaml").read_text()
+
+    assert keeper["mendsHistory"] is False
+    assert '"mends_history" $keeper.mendsHistory' in template
+
+
 @pytest.mark.feature("keeper-tells-its-alerts-to-a-topic")
 def test_the_chart_ships_the_keeper_with_no_topic_and_hands_the_one_a_release_names_to_its_settings() -> None:
     keeper = yaml.safe_load((CHART / "values.yaml").read_text())["streamKeeper"]

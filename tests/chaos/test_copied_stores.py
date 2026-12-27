@@ -25,6 +25,50 @@ def test_a_stream_with_more_than_one_copy_and_no_leader_after_the_way_back_is_a_
     ]
 
 
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_stream_with_a_history_that_came_back_by_the_keeper_holds_more_than_one_record_of_a_subject() -> None:
+    beside = power.stream(power.BESIDE)
+    report = with_starters()
+    steps = ("seen", "secured", "read", "begun", "led", "mended")
+    lines = report["keeper"]
+    report["keeper"] = [*lines[:-1], *({"stream": beside, "step": step} for step in steps), lines[-1]]
+    history = {"copy_messages": 100, "copy_subjects": 20, "live_messages": 100, "live_subjects": 20}
+    report["streams"][beside] = {
+        "leader": power.SERVERS[1],
+        "way": "by the keeper, made anew",
+        "led_after_s": 20.0,
+        "after_s": 30.0,
+        "takes": True,
+        "lost": [],
+        "unheld": [],
+        "revived": [],
+        "history": {**history, "newest_copy": "nats-1"},
+    }
+
+    assert gate.misses(report) == []
+
+    thin = {**history, "live_messages": 20, "live_subjects": 20, "newest_copy": "nats-1"}
+    report["streams"][beside]["history"] = thin
+
+    assert gate.misses(report) == [f"{beside} holds no subject with more than one record though its newest copy did"]
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_the_newest_copy_a_stream_came_back_from_is_read_from_the_keepers_journal() -> None:
+    lines = [
+        {"stream": "KV_beside-the-records", "step": "read", "copies": {"a": {"messages": 9, "subjects": 3}}},
+        {"stream": "KV_beside-the-records", "step": "mended", "notes": ["newest copy a"]},
+        {"stream": "KV_swarm-records", "step": "opened"},
+    ]
+
+    assert power.history_counts("KV_beside-the-records", lines) == {
+        "newest_copy": "a",
+        "copy_messages": 9,
+        "copy_subjects": 3,
+    }
+    assert power.history_counts("KV_swarm-records", lines) == {}
+
+
 def test_the_play_names_every_stream_with_more_than_one_copy_that_no_server_leads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
