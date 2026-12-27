@@ -97,9 +97,10 @@ class Trace:
             if not self.active:
                 return
             now = self.clock()
-            if now - self.last >= INTERVAL:
-                self.last = now
-                self.held = self.reader()
+            if now - self.last < INTERVAL:
+                return
+            self.last = now
+            self.held = self.reader()
             if self.held is None:
                 return
             for work in self.active.values():
@@ -118,6 +119,8 @@ class Trace:
         token = self.current.set(work)
         with self.lock:
             self.active[id(work)] = work
+            if self.held is not None and self.clock() - self.last < INTERVAL:
+                work.include(self.held)
         self.sample()
         try:
             yield work
