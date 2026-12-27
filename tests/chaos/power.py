@@ -35,6 +35,7 @@ from nats.js.errors import NotFoundError
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.stream_keeper import files
 from tests.chaos import disk
+from tests.chaos.starters import Starters
 from tests.events.nats_server import wait_listening
 
 CLUSTER = "agentihooks-swarm-nats"
@@ -45,7 +46,7 @@ BUCKETS = (BUCKET, LOGIN_BUCKET)
 KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
 GATE = f"$KV.{BUCKET}._gate"
 OPEN = b"records"
-KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
+KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S = 8.0, 2.0, 20.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -66,7 +67,9 @@ class Scene:
     own sync interval, `lead` names the server that leads both record streams, and `keeper` runs the stream keeper
     after the cut. `loss_s` is how long before the cut an acknowledged write of a key that is still being rewritten
     may be lost, None when no such write has to be held; a key written once long before the cut is always held. In a
-    `served` scene the keeper reaches every store only through a file server beside its message server."""
+    `served` scene the keeper reaches every store only through a file server beside its message server. With
+    `starters` the swarm's own hub, hive endpoint, controller and worker run on the servers, end with them and start
+    again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits."""
 
     name: str
     machines: tuple[str, ...]
@@ -79,6 +82,8 @@ class Scene:
     keeper: bool = False
     loss_s: float | None = 0.0
     served: bool = False
+    starters: bool = False
+    keeper_after_s: float = 0.0
 
 
 NIGHT = Scene(
@@ -110,6 +115,13 @@ SCENES = {
     "night-keeper": replace(NIGHT, name=f"{NIGHT.name}, with the stream keeper", keeper=True),
     "night-keeper-served": replace(
         NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
+    ),
+    "night-whole": replace(
+        NIGHT,
+        name=f"{NIGHT.name}, with the stream keeper and the swarm's starters",
+        keeper=True,
+        starters=True,
+        keeper_after_s=KEEPER_HELD_S,
     ),
     "kept": KEPT,
     "second": replace(KEPT, name="synced every second, the copies on three machines", sync="1s", loss_s=None),
@@ -645,11 +657,15 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         "stages": stages,
     }
     writers, keeping, serving = list[asyncio.Task[None]](), None, list[subprocess.Popen[bytes]]()
+    starting = Starters(folder / "starters", cluster.urls[0], own_port()) if scene.starters else None
     try:
         cluster.start()
         client = await connect(cluster.urls)
         written = await provision(client, scene)
         stages["streams made"] = since(began)
+        if starting is not None:
+            await starting.work()
+            stages["starters at work"] = since(began)
         js = client.jetstream()
         writers += [
             asyncio.create_task(write(js, bucket, number, written[bucket]))
@@ -660,13 +676,18 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         stages["written"] = since(began)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
+        if starting is not None:
+            starting.cut()
         cut_at, lost = time.monotonic(), cluster.cut()
         for writer in writers:
             writer.cancel()
         stages["cut"] = since(began)
         cluster.start()
         stages["started again"] = since(began)
+        if starting is not None:
+            starting.start()
         serving += file_servers(cluster, folder) if scene.served else []
+        await asyncio.sleep(scene.keeper_after_s)
         keeping = keeper(cluster, folder) if scene.keeper else None
         owed = {
             bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": {f"warm.{number}": 1 for number in range(WARM)}}
@@ -696,6 +717,9 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             one["leader"] and not one.get("lost") and not one.get("revived") and one.get("takes")
             for one in streams.values()
         )
+        if starting is not None:
+            report["starters"] = await starting.back(within_s)
+            stages["starters back"] = since(began)
     except BaseException as error:
         report |= {"ended_by": repr(error), "keeper": journal(folder)}
         report["servers"] = {one.name: one.holds() for one in cluster.servers}
@@ -703,6 +727,8 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
     finally:
         for writer in writers:
             writer.cancel()
+        if starting is not None:
+            starting.cut()
         for process in filter(None, [keeping, *serving]):
             ended(process)
         cluster.end()
@@ -733,7 +759,7 @@ def keep(folder: Path) -> None:
         return
     target = Path(into) / "power" / f"{folder.parent.name}-{folder.name}"
     kept = [folder / "report.json", folder / "keeper.log", folder / "rescue" / "journal.jsonl"]
-    for found in [*kept, *folder.glob("*/server.log")]:
+    for found in [*kept, *folder.glob("*/server.log"), *folder.glob("starters/*.log")]:
         if found.is_file():
             copy = target / found.relative_to(folder)
             copy.parent.mkdir(parents=True, exist_ok=True)
@@ -766,6 +792,12 @@ def told(report: dict[str, Any]) -> str:
             f"  {name}: lost {report['bytes_not_synced'][name]} bytes not synced, holds {held}, log {one['log']}"
         )
         lines.append(f"    the files that lost most: {report['most_not_synced'][name]}")
+    if starters := report.get("starters"):
+        lines.append(
+            f"  the starters: at work after {starters['at_work_after_s']} s; ended before the cut "
+            f"{starters['exits_before_the_cut']}; ended after it {starters['exits']}; not at work "
+            f"{starters['not_at_work']}"
+        )
     return "\n".join(lines)
 
 

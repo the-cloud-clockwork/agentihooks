@@ -53,6 +53,17 @@ def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_
     assert all(store.startswith("http://") for store in settings["stores"].values()) and not settings["befores"]
 
 
+@pytest.mark.timeout(700)
+def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate(tmp_path: Path) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-whole"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    starters = report["starters"]
+    assert starters["exits"] == [] and starters["exits_before_the_cut"] == []
+    assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "worker"]
+    assert min(starters["at_work_after_s"].values()) > power.KEEPER_HELD_S
+
+
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

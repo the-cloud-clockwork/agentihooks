@@ -18,7 +18,7 @@ from typing import Any
 from tests.chaos import power
 
 SCENE = "night-keeper"
-PLAYS, MOST_CUTS, WITHIN_S, AIM_S = 5, 3, 120.0, 600.0
+PLAYS, MOST_CUTS, WITHIN_S, AIM_S, MOST_SAID = 5, 3, 120.0, 600.0, 400
 OPEN, BY_THE_KEEPER = "records", "by the keeper"
 GATE_STREAM = power.stream(power.BUCKET)
 SHORT = (
@@ -34,10 +34,12 @@ def met(report: Mapping[str, Any]) -> bool:
 
 
 def back_after_s(report: Mapping[str, Any]) -> float:
-    """The seconds from the start of the servers after the cut to the open gate."""
+    """The seconds from the start of the servers after the cut to the open gate and, in a play with the swarm's
+    starters, to the last of them at work."""
     stages = report["stages"]
     opened = max(float(one["after_s"]) for one in report["streams"].values())
-    return round(stages["started again"] - stages["cut"] + opened, 1)
+    at_work = (report.get("starters") or {}).get("at_work_after_s") or {}
+    return round(stages["started again"] - stages["cut"] + max(opened, *at_work.values()), 1)
 
 
 def misses(report: Mapping[str, Any]) -> list[str]:
@@ -61,6 +63,16 @@ def misses(report: Mapping[str, Any]) -> list[str]:
         marks = [steps.index((name, step)) if (name, step) in steps else -1 for step in ("secured", "led", "mended")]
         if -1 in marks or marks != sorted(marks):
             found.append(f"{name} was not secured, then led, then mended")
+    starters = report.get("starters") or {}
+    found += [
+        f"the {one['starter']} ended with {one['code']} {one['after_s']} s after the servers started, and what ends "
+        f"is started again only after a growing pause: {one['said'][-MOST_SAID:]}"
+        for one in starters.get("exits", [])
+    ]
+    found += [
+        f"the {name} is not at work behind the open gate: {said[-MOST_SAID:]}"
+        for name, said in starters.get("not_at_work", {}).items()
+    ]
     if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
         found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
     return found
