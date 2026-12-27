@@ -44,6 +44,7 @@ PLANTED = (
     (STEP_FILE, "STEPS = (steps.WriteStep('spawn due', PLACEMENT, run),)\n", "step spawn due"),
     (STEP_FILE, "STEPS = (CallStep(name='preempt', site=PLACEMENT),)\n", "step preempt"),
     ("scripts/swarm/store.py", "engine: str = 'legacy'\n", "legacy engine"),
+    ("scripts/swarm/store.py", "engine: str = 'leg' 'acy'\n", "legacy engine"),
     ("scripts/swarm/tick.py", "if config.engine == 'legacy':\n    pass\n", "legacy engine"),
     ("scripts/swarm/store.py", "raw.get('engine', 'legacy')\n", "legacy engine"),
     ("scripts/swarm/cli.py", "HELP = 'engine=legacy|events'\n", "legacy engine"),
@@ -196,6 +197,27 @@ def test_the_scan_finds_a_planted_tick_launch(tmp_path: Path, rel: str, source: 
 def test_the_scan_spares_code_that_never_launches_from_the_tick(tmp_path: Path, rel: str, source: str) -> None:
     _plant(tmp_path, rel, source)
     assert launch_findings(tmp_path) == []
+
+
+@pytest.mark.feature("swarm-events-only-launch")
+@pytest.mark.parametrize("source", ["def broken(:\n", "def _spawn(:\n", "NAME = '\0'\n"])
+def test_the_scan_names_a_file_that_does_not_parse(tmp_path: Path, source: str) -> None:
+    _plant(tmp_path, STEP_FILE, source)
+    assert [finding.split(": ", 1)[0] for finding in launch_findings(tmp_path)] == [STEP_FILE]
+
+
+@pytest.mark.feature("swarm-events-only-launch")
+def test_the_scan_builds_a_tree_only_for_a_file_that_holds_a_scan_word(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sources = {"scripts/plain.py": "NAME = 1\n", STEP_FILE: "STEPS = (CallStep('spawn', PLACEMENT, run),)\n"}
+    for rel, source in sources.items():
+        _plant(tmp_path, rel, source)
+    parsed: list[str] = []
+    parse = ast.parse
+    monkeypatch.setattr(ast, "parse", lambda text: parsed.append(text) or parse(text))
+    assert launch_findings(tmp_path) == [f"{STEP_FILE}:1: step spawn"]
+    assert parsed == [sources[STEP_FILE]]
 
 
 @pytest.mark.feature("swarm-events-only-launch")
