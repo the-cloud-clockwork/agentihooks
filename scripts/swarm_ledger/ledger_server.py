@@ -1230,6 +1230,7 @@ def close_server(server: ThreadingHTTPServer, drained: bool) -> None:
 
 def serve() -> None:
     from scripts.hub import projector
+    from scripts.swarm_ledger.repository import host_entries
 
     sys.setswitchinterval(SWITCH_INTERVAL_S)
     predecessor = os.getppid()
@@ -1260,7 +1261,11 @@ def serve() -> None:
     print(f"ledger server on {BASE}, dir {core.LEDGER_DIR}", flush=True)
     drained = True
     try:
-        with projector.running(repository, HUB):
+        with (
+            host_entries.saved_every(host_entries.SERVER_CHANGES),
+            host_entries.saved_behind(cast("Any", stored).copies),
+            projector.running(repository, HUB),
+        ):
             try:
                 PIDFILE.write_text(str(os.getpid()))
                 server.serve_forever(POLL_S)

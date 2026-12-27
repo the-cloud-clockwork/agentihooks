@@ -5,7 +5,7 @@ import os
 import threading
 import uuid
 from collections.abc import Callable, Generator, Iterable, Mapping
-from concurrent.futures import Executor, Future
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Protocol
@@ -14,6 +14,7 @@ from .entry import Entry
 from .fragments import document  # pyright: ignore[reportUnknownVariableType]
 
 behind = 8
+SERVER_CHANGES = 200
 
 
 class Kept(Protocol):
@@ -135,3 +136,17 @@ class Copies:
         self.drop(slug)
         if self.worker is not None:
             self.run(self.drop, slug)
+
+
+@contextmanager
+def saved_behind(copies: Copies | None) -> Generator[Executor]:
+    """Within it copies are saved and dropped on the one worker this yields, in order; the queued ones finish before it
+    ends."""
+    with ThreadPoolExecutor(1, thread_name_prefix="ledger-copy") as worker:
+        if copies is not None:
+            copies.worker = worker
+        try:
+            yield worker
+        finally:
+            if copies is not None:
+                copies.worker = None
