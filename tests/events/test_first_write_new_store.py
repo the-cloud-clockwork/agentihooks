@@ -16,7 +16,7 @@ import pytest
 from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
 from nats.js.api import StreamConfig
-from nats.js.errors import APIError, NoStreamResponseError
+from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from scripts.events import envelope, nats, nats_replicas
 from scripts.events.config import BusConfig, QueuePolicy
@@ -231,6 +231,22 @@ def test_a_store_another_process_made_is_asked_for_only_while_it_is_new(age_s: f
     js, made = _created(True, False, NoStreamResponseError(), NoStreamResponseError(), REFUSED, age_s=age_s)
     assert asyncio.run(nats_replicas.create(js, 1, "S", StreamConfig(subjects=["s.>"]))) is made
     assert js.publish.await_count == asked
+
+
+@pytest.mark.parametrize("opened", [_swarm_state, _swarm_queue], ids=["swarm-state", "swarm-queue"])
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_store_that_appears_while_a_login_that_makes_none_looks_for_it_is_asked_for(
+    monkeypatch: pytest.MonkeyPatch, opened: Callable[[Any, str], Opened]
+) -> None:
+    js, made = _created(True, False, NoStreamResponseError(), REFUSED, age_s=0)
+    made.config.metadata = None
+    js.stream_info = AsyncMock(side_effect=[NotFoundError(), NotFoundError(), made])
+    monkeypatch.setattr(nats, "_pull", AsyncMock(return_value=(None, None)))
+    bus: Any = SimpleNamespace(
+        _js=js, _loop=SimpleNamespace(run=asyncio.run), _config=BusConfig(backend="nats", provision=False)
+    )
+    opened(bus, "rig")
+    assert js.publish.await_count == 2
 
 
 @pytest.mark.feature("new-store-takes-its-first-write")

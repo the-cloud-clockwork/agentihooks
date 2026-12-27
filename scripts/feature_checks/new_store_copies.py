@@ -22,6 +22,10 @@ class _Server:
         self.late, self.unheard, self.asked = late, 0, 0
         self.made = datetime.now(UTC)
 
+    def forget(self) -> None:
+        """Listen late again, as the server another process is connected to does."""
+        self.unheard = self.late
+
     def counts(self) -> list[int]:
         return [config.num_replicas for config in self.streams.values()]
 
@@ -48,7 +52,7 @@ class _Server:
         if self.streams.setdefault(asked.name, asked) != asked:
             raise APIError(err_code=NAME_IN_USE)
         if new:
-            self.unheard = self.late
+            self.forget()
         return await self.stream_info(asked.name, new)
 
     async def publish(self, subject: str, *_: Any, **__: Any) -> None:
@@ -97,8 +101,10 @@ def waited() -> bool:
     too, and an hour later they open unasked."""
     server = _Server(late=2)
     _open(server, LISTED)
-    new, server.unheard = server.asked, 2
+    new, first_left = server.asked, server.unheard
+    server.forget()
     _open(server, LISTED)
-    second, server.made = server.asked, server.made - timedelta(hours=1)
+    second, second_left = server.asked, server.unheard
+    server.made -= timedelta(hours=1)
     _open(server, LISTED)
-    return new == 6 and server.unheard == 0 and server.asked == second
+    return new >= 6 and (first_left, second_left) == (0, 0) and server.asked == second

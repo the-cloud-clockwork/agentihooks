@@ -36,7 +36,8 @@ class ScopedStateStore:
         )
         if root._config.provision:
             root._loop.run(self._provision(importing))
-        info = root._loop.run(root._js.stream_info(self._stream))
+        found = root._loop.run(root._js.stream_info(self._stream))
+        info = root._loop.run(nats_replicas.heard(root._js, found))
         metadata = info.config.metadata or {}
         if metadata.get(IMPORT_PENDING) and not root._config.provision:
             raise RuntimeError("scoped state migration is incomplete")
@@ -44,7 +45,7 @@ class ScopedStateStore:
 
     async def _provision(self, importing: bool) -> None:
         try:
-            found = await self._root._js.stream_info(self._stream)
+            await self._root._js.stream_info(self._stream)
         except NotFoundError:
             try:
                 legacy = await self._root._js.stream_info(f"KV_{self._bucket}")
@@ -61,8 +62,6 @@ class ScopedStateStore:
                 metadata={IMPORT_PENDING: "true"} if importing else None,
             )
             await nats_replicas.create(self._root._js, replicas, self._stream, config, new_replicas)
-        else:
-            await nats_replicas.heard(self._root._js, found)
 
     async def _may_own(self, state: StreamState) -> bool:
         """Whether the shared bucket may hold entries of this swarm; a read that fails counts as yes, since the hub
