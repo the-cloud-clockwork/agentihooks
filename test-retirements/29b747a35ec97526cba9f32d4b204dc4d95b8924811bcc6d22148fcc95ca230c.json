@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_hosted_lanes.py::test_a_called_only_lane_block_never_resolves_to_a_lane[hive-join.yml]": {
+    "reader": "Standards reader",
+    "reason": "The hive join smoke workflow leaves with its only caller; the rule stays tested on the six other called workflows."
+  }
+}
