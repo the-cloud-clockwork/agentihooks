@@ -213,9 +213,9 @@ It needs `OPENBAO_URL` and `OPENBAO_TOKEN` and reaches the NATS server that hold
 | Flag | Default | Meaning |
 |---|---|---|
 | `--path` | `k8s/agentihooks-hive-<label>` | the record under the `secret` mount that the hive's ExternalSecrets read |
-| `--like` | none | a working hive's record; the hive URL, NATS address, ledger address and CA are copied from it |
-| `--url` | from `--like` | the hive endpoint the new hive reaches for `hive refresh`; required without `--like` |
-| `--swarm-url` | from `--like` | the ledger address the new hive reaches |
+| `--like` | none | a working hive's record; the hive URL, NATS address, ledger address and CA are copied from it; with `--lan` only the NATS address and CA |
+| `--url` | from `--like`, or the LAN setting with `--lan` | the hive endpoint the new hive reaches for `hive refresh`; required without `--like` |
+| `--swarm-url` | from `--like`, or the LAN setting with `--lan` | the ledger address the new hive reaches |
 | `--lan` | off | the new hive is on the cluster LAN: the hive endpoint and the ledger address come from `AGENTIHOOKS_HIVE_LAN_URL` and `AGENTIHOOKS_HIVE_LAN_LEDGER_URL` instead of `--like`; `--url` and `--swarm-url` still win |
 | `--bus-url` | from `--like`, else the hub signer record when `AGENTIHOOKS_NATS_SIGNER` is set | the NATS address the new hive reaches |
 | `--swarm` | every swarm | a swarm the member's bus credential reaches; repeat for several. Applies only when the signer record already holds its member swarm listing (below) |

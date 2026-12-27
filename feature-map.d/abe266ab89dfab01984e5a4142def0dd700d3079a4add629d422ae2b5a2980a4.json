@@ -7,6 +7,7 @@
   "tests": [
     "tests/hive/test_invite.py::test_a_lan_invite_carries_the_configured_lan_endpoints_over_the_like_record",
     "tests/hive/test_invite.py::test_explicit_addresses_win_over_the_lan_settings_and_need_none",
+    "tests/hive/test_invite.py::test_one_explicit_address_leaves_the_other_to_its_lan_setting",
     "tests/hive/test_invite.py::test_a_lan_invite_without_a_lan_endpoint_is_refused_and_names_the_setting",
     "tests/hive/test_invite.py::test_the_cli_invites_a_tailnet_machine_as_before_and_a_lan_machine_with_the_lan_endpoints",
     "tests/hive/test_invite.py::test_the_cli_refuses_a_lan_invite_without_settings_before_any_member_is_minted"
