@@ -17,7 +17,6 @@ LOOKUP = "Find the dev push run of the dispatched base"
 LATER, BASE, NEAR, FAR, HEAD, TIP = (letter * 40 for letter in "abcdef")
 ANCESTRY = (BASE, NEAR, FAR)
 REASON = "no test shard starts"
-TERM = re.compile(r"(?<![\w.-])([\w.-]++) (==|!=) '([^']*+)'")
 GH = """gh() {
   local body
   case "$2" in
@@ -84,8 +83,9 @@ def shards_start(root: Path, event: str, ref: str, selection: str) -> bool:
     for entry in matrix["exclude"]:
         if set(entry) != {"python-version"}:
             continue
-        terms = TERM.findall(str(entry["python-version"]))
-        if terms and all((known.get(name) == value) is (sign == "==") for name, sign, value in terms):
+        parts = str(entry["python-version"]).removeprefix("${{ ").split(" && ")
+        terms = [part.split(" ") for part in parts if " == " in part or " != " in part]
+        if terms and all((f"'{known.get(name)}'" == value) is (sign == "==") for name, sign, value in terms):
             return False
     return True
 
