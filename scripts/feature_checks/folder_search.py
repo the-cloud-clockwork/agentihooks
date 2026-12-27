@@ -35,7 +35,7 @@ def asked(place: Path, tool: str, given: dict[str, str], mode: str) -> tuple[dic
     if done.returncode == 2:
         return {}, done.stderr
     done.check_returncode()
-    answer = json.loads(done.stdout) if done.stdout.strip() else {}
+    answer: dict[str, dict[str, dict[str, str]]] = json.loads(done.stdout) if done.stdout.strip() else {}
     return {**given, **answer.get("hookSpecificOutput", {}).get("updatedInput", {})}, ""
 
 
