@@ -115,6 +115,7 @@ def test_exact_profile_requires_an_explicit_profile_before_changing_state(
     assert failure.value.code != 0
     assert installed_home.read_bytes() == previous
 
+
 @pytest.mark.feature("hive-worker-exact-profile")
 def test_exact_profile_rejects_a_recalled_profile() -> None:
     args = argparse.Namespace(exact_profile=True, init_profile=None, profile="old,brain")
