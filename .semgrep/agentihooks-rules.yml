@@ -746,4 +746,5 @@ rules:
     pattern-regex: '\bwhile\s+sleep\b[^\n]*;\s*do\b|\b(?:while\s+(?:true|:|\[\[?\s*1\s*\]\]?)|until\s+false)\s*;?\s*do\b(?:(?!\bdone\b)[\s\S])*\bsleep\b(?:(?!\bdone\b)[\s\S])*\bdone\b'
     paths:
       include: ["*.sh", "*.bash", "Dockerfile*"]
-      exclude: [/scripts/scheduler/, /.github/coverage/sonar-retry.sh, /.github/scripts/pypi-retry.sh]
+      # The settings pod of a CI machine checks its own host, where no agentihooks scheduler runs.
+      exclude: [/scripts/scheduler/, /.github/coverage/sonar-retry.sh, /.github/scripts/pypi-retry.sh, /deploy/helm/agentihooks-ci-box-settings/files/apply.sh]
