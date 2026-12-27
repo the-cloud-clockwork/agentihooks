@@ -1,7 +1,7 @@
 """Live check that an update, a herdr setup, a bundle command, a prune, a migrate, an uninstall or a forced init beside
-an install loses no entry of the install record, that a repeated install keeps the bytes of the Codex and Copilot
-instruction files and that an uninstall leaves a person's text there, played by the installed code in a new process and
-a new home."""
+an install loses no entry of the install record, that a command which only reads an old record never writes it, that a
+repeated install keeps the bytes of the Codex and Copilot instruction files and that an uninstall leaves a person's
+text there, played by the installed code in a new process and a new home."""
 
 import argparse
 import importlib
@@ -11,7 +11,8 @@ import subprocess
 import sys
 import threading
 from collections.abc import Callable
-from contextlib import AbstractContextManager, suppress
+from contextlib import AbstractContextManager, redirect_stdout, suppress
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
@@ -158,6 +159,20 @@ def _entry_kept(install: Any, home: Path, command: Callable[[Any], None]) -> boo
     return str(project.resolve()) in json.loads(install.STATE_JSON.read_text())["targets"].get("projects", {})
 
 
+def _old_record_only_read(install: Any) -> bool:
+    """Whether a command that only reads a record in the shape from before Codex reads it right and never writes it."""
+    kept = install.STATE_JSON.read_text()
+    record = json.loads(kept)
+    record["targets"]["global"] |= {"path": "/old", "profile": PROFILE}
+    old = json.dumps(record)
+    install.STATE_JSON.write_text(old)
+    with redirect_stdout(StringIO()) as told:
+        _typed(install, "--query")
+    unwritten = install.STATE_JSON.read_text() == old
+    install.STATE_JSON.write_text(kept)
+    return unwritten and told.getvalue().startswith(f"{PROFILE} (global)\n")
+
+
 def _only_its_own_removed(install: Any, home: Path) -> bool:
     """Whether an uninstall left a person's text and no entry of the global install."""
     left = [(home / written).read_text() == ABOVE + BELOW for written in WRITTEN.values()]
@@ -179,6 +194,7 @@ def played(home: Path) -> bool:
     ):
         return (
             all([_same_bytes(install, home, target) for target in WRITTEN])
+            and _old_record_only_read(install)
             and all(_entry_kept(install, home, command) for command in COMMANDS)
             and _only_its_own_removed(install, home)
             and _entry_kept(install, home, _forced_init)
