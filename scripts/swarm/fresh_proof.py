@@ -64,7 +64,7 @@ class Runtime:
     published_ms: int
 
 
-def delivery_week() -> bool:
+def delivery_week_median() -> bool:
     from scripts.swarm import delivery_week
 
     pulls: list[dict[str, Any]] = [
@@ -329,7 +329,7 @@ def thread_patch_scan_offline() -> bool:
     return "--disable-version-check" in ci_thread_patches.command(ci_thread_patches.RULE)
 
 
-def hold_expiry() -> bool:
+def hold_expiry_verdict() -> bool:
     """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
     baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
     from types import SimpleNamespace

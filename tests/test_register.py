@@ -50,23 +50,26 @@ def test_a_changed_registration_asks_for_the_test_of_all_checks() -> None:
 
 
 @pytest.mark.feature("fresh-checks-own-files")
-def test_the_registered_check_passes_and_fails_once_a_file_is_missing_or_the_list_imports_a_check(
+def test_the_registered_check_fails_once_a_file_is_missing_or_empty_or_the_list_imports_a_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     assert fresh_proof.CHECKS["fresh-checks-own-files"] is checks_own_files.apart
     assert checks_own_files.apart()
-
-    with monkeypatch.context() as added:
-        added.setitem(fresh_proof.CHECKS, "a-check-without-a-file", bool)
-        assert not checks_own_files.apart()
 
     for name in (*checks_own_files.LIST, *(f"{checks_own_files.FOLDER}/{found.name}" for found in files())):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text((fresh_proof.SOURCE / name).read_text())
     monkeypatch.setattr(fresh_proof, "SOURCE", tmp_path)
     assert checks_own_files.apart()
-    listing = tmp_path / checks_own_files.LIST[0]
-    listing.write_text(f"{listing.read_text()}\nfrom scripts.feature_checks import hive_fix_close\n")
+
+    own, listing = tmp_path / checks_own_files.FOLDER / "fresh_receipt_rule.py", tmp_path / checks_own_files.LIST[0]
+    held, listed = own.read_text(), listing.read_text()
+    own.write_text("from scripts.swarm import fresh_proof\n")
+    assert not checks_own_files.apart()
+    own.unlink()
+    assert not checks_own_files.apart()
+    own.write_text(held)
+    listing.write_text(f"{listed}\nfrom scripts.feature_checks import lane_cap\n")
     assert not checks_own_files.apart()
 
 
