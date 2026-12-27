@@ -483,12 +483,10 @@ async def _created(js: JetStreamContext, stream: api.StreamConfig, replicas: int
 
 
 async def _heard(js: JetStreamContext, subject: str) -> None:
-    """Wait until the server this restore talks to passes a write to ``subject`` on to its new stream.
+    """Wait until the connected server passes a write to ``subject``, the last one of a new stream, on to its leader.
 
-    Another server can lead the stream. Its answer to the create and its interest in the subjects of the stream come
-    over two connections, so the answer can be first, and a write is refused or lost until the interest is there. The
-    question is a write meant for another stream: the leader refuses it and stores nothing. After HEARD_S the last
-    error is raised."""
+    The answer to a create can overtake the interest in the subjects, which arrives in their order. The write names
+    another stream, so the leader refuses it and stores nothing."""
     stop = time.monotonic() + HEARD_S
     while True:
         try:

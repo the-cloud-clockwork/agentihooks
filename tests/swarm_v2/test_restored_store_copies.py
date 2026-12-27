@@ -228,7 +228,7 @@ def test_another_refusal_of_a_listed_store_ends_the_restore_and_tells_nothing_of
 @pytest.mark.timeout(180)
 @pytest.mark.feature("new-stores-start-with-three-copies")
 @pytest.mark.parametrize("size", [2, 3], ids=["never-had-a-third", "one-is-down"])
-def test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new_stream(
+def test_a_restore_is_whole_when_the_server_it_talks_to_hears_late_of_the_new_streams(
     copy: str,
     store: archive.ObjectStore,
     tmp_path: Path,
@@ -241,6 +241,7 @@ def test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new
             servers.stop(spare)
         report = backup_jetstream.drill(store, copy, backup_jetstream.Server(servers[0]))
         assert (report["status"], _copies(servers[0])) == (backup.VERIFIED, {INBOX: 1, NAMES: 1, PLAIN: 1})
+        assert {_leader(servers[0], stream) for stream in STREAMS} != {0}
 
 
 @pytest.mark.feature("new-stores-start-with-three-copies")
