@@ -5933,7 +5933,9 @@
       "seam": "tick.engine.run_graph in a parallel pass with appliers and a finished callback; semgrep incident rule cut-finished-step-at-lane-expiry",
       "tests": [
         "tests/tick/test_lane_expiry_collect.py::test_a_step_still_running_at_its_lane_expiry_is_recorded_cut_with_its_writes_and_dependent_dropped",
-        "tests/tick/test_lane_expiry_collect.py::test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_keeps_its_result"
+        "tests/tick/test_lane_expiry_collect.py::test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_keeps_its_result",
+        "tests/tick/test_lane_expiry_collect.py::test_completed_work_and_its_dependent_finish_while_its_timing_record_is_blocked",
+        "tests/tick/test_lane_expiry_collect.py::test_a_failed_timing_record_preserves_the_work_result_or_its_original_error"
       ]
     },
     {

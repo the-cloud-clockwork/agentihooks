@@ -2,11 +2,14 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from threading import Event
+from threading import Event, Thread, current_thread
 from time import monotonic, sleep
+from typing import Any
+from unittest import mock
 
 import pytest
 
+from scripts.swarm import timing
 from scripts.tick import engine, pool
 from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain, Lane, Result, Write
@@ -123,3 +126,56 @@ def test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_ke
     assert records["reap"].applied == ("reaped agent",)
     assert applied == [GONE]
     assert records["orphans"].outcome == engine.OK
+
+
+@pytest.mark.feature("tick-finished-step-ends-at-lane-expiry")
+@pytest.mark.wall_clock
+def test_completed_work_and_its_dependent_finish_while_its_timing_record_is_blocked() -> None:
+    recording = Event()
+    release = Event()
+    workers: list[Thread] = []
+    applied: list[Write] = []
+    later: list[tuple[engine.StepRecord, ...]] = []
+
+    def record(store: Any, slug: str, row: dict[str, Any], nested: object = ()) -> None:
+        if row["step"] == "reap":
+            workers.append(current_thread())
+            recording.set()
+            release.wait(10.0)
+
+    steps = (
+        Step("reap", "lane end", lambda ctx: Result((GONE,)), writes=frozenset({REAPED})),
+        Step("orphans", "lane end", needs=frozenset({"reap"}), lane=Lane("slow")),
+    )
+    try:
+        with mock.patch.object(timing, "append_step", side_effect=record), timing.tick("blocked-record", object()):
+            with pool.running(critical_s=0.3, slow_s=5.0, reserves={}):
+                first = engine.run_graph(
+                    steps, Context(View(), Deadline.after(10.0)), {REAPED: _recording(applied)}, later.append
+                )
+        records = _records(first, later)
+        assert recording.is_set()
+        assert records["reap"].outcome == engine.OK
+        assert records["reap"].applied == ("reaped agent",)
+        assert applied == [GONE]
+        assert records["orphans"].outcome == engine.OK
+    finally:
+        release.set()
+        for worker in workers:
+            worker.join(10.0)
+
+
+@pytest.mark.feature("tick-finished-step-ends-at-lane-expiry")
+@pytest.mark.parametrize("fails", [False, True])
+def test_a_failed_timing_record_preserves_the_work_result_or_its_original_error(fails: bool) -> None:
+    def work(ctx: Context) -> Result:
+        if fails:
+            raise ValueError("work failed")
+        return Result((GONE,))
+
+    with mock.patch.object(timing, "append_step", side_effect=OSError("record failed")):
+        with timing.tick("failed-record", object()):
+            record = engine.run_step(Step("reap", "lane end", work), Context(View(), Deadline.after(10.0)))
+    assert record.outcome == (engine.FAILED if fails else engine.OK)
+    assert record.error == ("builtins.ValueError" if fails else "")
+    assert record.result == (None if fails else Result((GONE,)))
