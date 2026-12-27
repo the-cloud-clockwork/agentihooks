@@ -5,6 +5,7 @@ import os
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 from unittest.mock import patch
 
 NAME = "probe-outside"
@@ -28,5 +29,6 @@ def shared() -> bool:
     ):
         for prompt in (TYPED, launch, f"{TYPED} again"):
             operator_words.typed({"session_id": "probe", "prompt": prompt}, environ)
-        kept = [row["words"] for row in operator_words._shared_rows(NAME)]
+        rows: list[dict[str, Any]] = cast(Any, operator_words)._shared_rows(NAME)
+    kept = [str(row["words"]) for row in rows]
     return sorted(kept) == [TYPED, f"{TYPED} again"]
