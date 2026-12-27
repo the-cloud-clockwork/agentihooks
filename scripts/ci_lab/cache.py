@@ -154,9 +154,18 @@ def _remove(generation: Path) -> None:
     generation.rmdir()
 
 
+def _drop_empty(root: Path) -> None:
+    """Remove each empty Pod folder of this user, which a kill between making or deleting a generation and its owner
+    mark leaves."""
+    for left in list(root.iterdir()):
+        if _pod(left.name) and _folder(left) and left.lstat().st_uid == _uid() and not any(left.iterdir()):
+            left.rmdir()
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
+    _drop_empty(root)
     generation = root / pod
     if generation.exists() or generation.is_symlink():
         if not _marked(generation):
