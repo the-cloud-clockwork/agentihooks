@@ -41,7 +41,7 @@ def parent(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     readings: list[dict[str, Any]] = []
 
     def gather(slug: str, config: Any, store: Any, ledger: Any, runtime: Any, now_ms: int) -> dict[str, Any]:
-        assert lock.locked()
+        assert not lock.locked()
         readings.append(state["numeric"])
         runtime.rows = ["this pass"]
         for act in during:
@@ -114,6 +114,40 @@ def test_a_seat_placed_while_quota_computes_is_read_and_computed_before_the_deci
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
+def test_a_placing_step_takes_the_placement_lock_while_the_quota_inputs_are_read(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken: list[bool] = []
+
+    def master_step() -> None:
+        taken.append(parent.lock.acquire(blocking=False))
+        parent.lock.release()
+
+    parent.during.append(master_step)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={}, pid=1, cpu_s=0.1)))
+
+    assert refresh(parent, Deadline.after(10)) == ["stored", "notice"]
+    assert taken == [True]
+
+
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_a_seat_placed_during_the_quota_reading_is_read_before_the_decision_is_stored(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def place() -> None:
+        if len(parent.readings) == 1:
+            parent.state["agents"].append(seat("three"))
+            parent.state["numeric"] = {"demand": {"eng": 0}}
+
+    parent.during.append(place)
+    monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={}, pid=1, cpu_s=0.1)))
+
+    assert refresh(parent, Deadline.after(10)) == ["stored", "notice"]
+    assert parent.readings == [{"demand": {"eng": 1}}, {"demand": {"eng": 0}}]
+    parent.applied.assert_called_once()
+
+
+@pytest.mark.feature("quota-single-bounded-reading")
 def test_the_quota_reading_reaches_the_shared_runtime_before_its_decision_is_accepted(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -151,7 +185,7 @@ def test_a_quota_reading_that_outlasts_the_deadline_lets_go_of_the_placement_loc
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
-def test_a_deadline_that_ends_while_the_quota_step_waits_for_the_lock_starts_no_reading(
+def test_a_deadline_that_ends_while_the_quota_step_waits_for_the_lock_stores_nothing(
     parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     clock = [0.0]
@@ -164,9 +198,11 @@ def test_a_deadline_that_ends_while_the_quota_step_waits_for_the_lock_starts_no_
             return None
 
     monkeypatch.setattr(tick, "PLACING", Late())
-    with pytest.raises(cpu_worker.Expired, match="^quota snapshot deadline ended$"):
+    monkeypatch.setattr(cpu_worker.WORKER, "run", Mock(return_value=SimpleNamespace(value={}, pid=1, cpu_s=0.1)))
+    with pytest.raises(cpu_worker.Expired, match="^quota application deadline ended$"):
         refresh(parent, Deadline(10.0, lambda: clock[0]))
-    assert parent.readings == []
+    assert len(parent.readings) == 1
+    parent.applied.assert_not_called()
 
 
 @pytest.mark.feature("quota-single-bounded-reading")

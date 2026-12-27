@@ -212,7 +212,7 @@ def test_one_quota_reading_reaches_the_runtime_behind_its_wrappers_and_stores_a_
         "sw", config, parent.store, parent.ledger, Delegating(Delegating(shared)), 1000, Deadline.after(60)
     )
 
-    assert held == [True]
+    assert held == [False]
     assert vars(shared)["_quota_accounts"] == parent.readings
     stored = capacity.read(parent.store, "sw")
     assert vars(shared)["_quota_allocations"] == stored["allocation"]
