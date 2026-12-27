@@ -13,7 +13,8 @@ Properties:
 - Sessions started AFTER the refresh never see the marker (they got fresh
   rules at SessionStart, so they don't need it)
 - Each session consumes the marker at most once
-- A rendered home that keeps its doctrine on demand is told once per content, and again after a compaction
+- A session of a rendered home that keeps its doctrine on demand is told only of a text other than the one it started
+  on or was last told of; a compaction takes it back to the text of its own home
 - Markers auto-GC after MAX_AGE_SECONDS
 """
 
@@ -108,14 +109,27 @@ def _knows(session_id: str, content: str) -> bool:
 
 
 def _told(session_id: str, content: str) -> None:
+    def only(kept: dict[str, Any]) -> None:
+        kept.clear()
+        kept[content] = True
+
     if content:
-        state_file.update(TOLD, session_id, TOLD_SECONDS, lambda kept: kept.update({content: True}))
+        state_file.update(TOLD, session_id, TOLD_SECONDS, only)
 
 
-def compacted(payload: dict[str, Any]) -> None:
-    """A compaction may have dropped the note, so the next refresh tells the session again."""
-    if payload.get("source") == "compact":
-        state_file.drop(TOLD, payload.get("session_id", ""))
+def started(payload: dict[str, Any]) -> None:
+    """Note the text of the session's own home, which a start and a compaction load, so a refresh tells only of another.
+
+    A resumed session keeps the note of what it was told.
+    """
+    session_id = payload.get("session_id", "")
+    if payload.get("source") == "resume" and state_file.read(TOLD, session_id, TOLD_SECONDS):
+        return
+    state_file.drop(TOLD, session_id)
+    try:
+        _told(session_id, _content(claude_home()))
+    except OSError as e:
+        log("rules_refresh: start note failed", {"session_id": session_id, "error": str(e)})
 
 
 def _refresh_dir() -> Path:
@@ -226,7 +240,7 @@ def maybe_inject(session_id: str) -> None:
     - If marker is expired → delete it, no-op
     - If session_id not in pending → no-op
     - If the session's profile home differs from the marker's → consume without delivery
-    - If the session was told of this content of its home → consume without delivery
+    - If the session started on this content of its home or was last told of it → consume without delivery
     - Otherwise: inject its own home's rules, remove session from pending, save (or delete if last one)
     """
     if not session_id:
