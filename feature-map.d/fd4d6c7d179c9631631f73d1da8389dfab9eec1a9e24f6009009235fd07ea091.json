@@ -1,0 +1,14 @@
+{
+  "id": "late-client-keeps-fast-opening",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3210",
+  "behaviour": "A client whose TLS handshake reaches a message server later than the 0.3 seconds the server holds its greeting back opens the usual way, and the next openings of its host still start TLS at once. Only a usual opening that takes less than 0.3 seconds is taken for a server that greets first, and its host then opens the usual way for ten minutes.",
+  "seam": "scripts.events.tls_first.opened, with a set clock and over a real nats-server that holds its greeting back",
+  "tests": [
+    "tests/events/test_tls_first.py::test_a_late_client_does_not_turn_the_fast_opening_off",
+    "tests/events/test_tls_first.py::test_a_server_that_greets_first_is_remembered_for_ten_minutes",
+    "tests/events/test_tls_first.py::test_the_registered_check_passes_on_the_opening_as_it_is",
+    "tests/events/test_tls_first.py::test_the_check_fails_once_every_opening_or_none_is_remembered",
+    "tests/inbox/test_hook_connections_nats.py::test_one_late_client_leaves_the_fast_opening_on_for_its_host"
+  ]
+}
