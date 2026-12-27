@@ -6,6 +6,7 @@
   "seam": "scripts.inbox.records.Records._publish on a real NATS server, with messages of a batch dropped by the test",
   "tests": [
     "tests/inbox/test_records_nats.py::test_a_batch_waits_for_its_commit_and_is_sent_again_when_the_server_missed_its_start",
-    "tests/inbox/test_records_nats.py::test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing"
+    "tests/inbox/test_records_nats.py::test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing",
+    "tests/swarm/test_fresh_checks.py::test_the_batch_check_fails_once_a_batch_waits_for_its_first_answer_or_an_incomplete_one_is_given_up"
   ]
 }

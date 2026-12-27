@@ -1342,6 +1342,22 @@ def test_the_shared_record_check_fails_once_a_record_names_one_writer_or_a_lost_
             assert not check()
 
 
+@pytest.mark.feature("record-batch-waits-once")
+def test_the_batch_check_fails_once_a_batch_waits_for_its_first_answer_or_an_incomplete_one_is_given_up() -> None:
+    from scripts.inbox import records
+
+    batch = records.Records._batch
+
+    async def awaited(self: Any, messages: Any, name: str, started: bool = False) -> dict[str, Any]:
+        return await batch(self, messages, name, started=True)
+
+    check = fresh_proof.CHECKS["record-batch-waits-once"]
+    assert check()
+    for owner, name, broken in ((records.Records, "_batch", awaited), (records, "INCOMPLETE", 0)):
+        with patch.object(owner, name, broken):
+            assert not check()
+
+
 @pytest.mark.feature("plan-shared-slice-own-document")
 def test_the_own_plan_check_fails_once_a_slice_is_told_by_its_phase_alone_or_by_the_raw_link() -> None:
     from scripts.swarm_ledger import plan_read
