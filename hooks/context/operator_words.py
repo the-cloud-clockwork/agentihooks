@@ -46,6 +46,15 @@ def _norm(text):
     return " ".join(str(text).lower().split())
 
 
+def _unmark_lost(connection: sqlite3.Connection) -> None:
+    """Once per file: a session with no bus settings marked its rows as sent though the shared store never got them."""
+    if connection.execute("PRAGMA user_version").fetchone()[0]:
+        return
+    with connection:
+        connection.execute("DELETE FROM stored WHERE entry IN (SELECT entry FROM outside)")
+        connection.execute("PRAGMA user_version = 1")
+
+
 @contextmanager
 def _store(migrate: bool = True) -> Iterator[sqlite3.Connection]:
     path = _dir() / "words.sqlite3"
@@ -68,6 +77,7 @@ def _store(migrate: bool = True) -> Iterator[sqlite3.Connection]:
             "CREATE TABLE IF NOT EXISTS outside ("
             "entry INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE);"
         )
+        _unmark_lost(connection)
         if migrate:
             _migrate(connection)
         with connection:
@@ -99,14 +109,33 @@ def _refused(error: Exception) -> None:
         logging.getLogger(__name__).warning("the bus refused the shared operator words store: %s", error)
 
 
-def _shared():
+def _settings() -> Mapping[str, str] | None:
+    """What the shared store is opened with. A session outside a swarm has no bus settings and takes the saved ones of
+    the root hive; None without any, since a bus with no settings lives in this process's memory and loses his words."""
+    from scripts.events import state
+    from scripts.events.config import BACKEND_ENV, store_environ
+    from scripts.storage.errors import StoreError
+
+    if state.backend(bucket=BUCKET) != "bus" or os.environ.get(BACKEND_ENV):
+        return os.environ
+    try:
+        saved = store_environ()
+    except StoreError:
+        return None
+    return saved if saved.get(BACKEND_ENV) else None
+
+
+def _shared() -> Any:
     from scripts.events import state
     from scripts.events.bus import StateRefused
 
     if not _SHARED:
         errors = state.unavailable()
+        settings = _settings()
+        if settings is None:
+            return None
         try:
-            _SHARED.append(state.open_state(BUCKET))
+            _SHARED.append(state.open_state(BUCKET, settings))
         except StateRefused as refused:
             _refused(refused)
             return None
@@ -140,7 +169,7 @@ def _writes_shared() -> bool:
     from scripts.events.config import BusConfig
     from scripts.events.nats import publishes
 
-    return publishes(BusConfig.from_environ().credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
+    return publishes(BusConfig.from_environ(_settings() or os.environ).credentials, f"$KV.{BUCKET}.{NAMES_KEY}")
 
 
 def _rows_key(name):

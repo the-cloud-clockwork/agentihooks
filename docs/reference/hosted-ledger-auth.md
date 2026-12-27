@@ -248,6 +248,9 @@ Redis, where the workstation hooks mirror them.
   prompt an agent was launched with, a headless run, a crew seat of a quick swarm and entries kept before this rule
   stay on the workstation only. Codex and Copilot do not show their launch prompt, so there the first prompt of each
   session stays local too.
+- A session outside a swarm has no bus settings of its own, so its hook writes with the saved ones of the root hive,
+  `~/.agentihooks/root-bus/bus.env`. On a machine without that file its words wait in the local store and are not
+  marked as published.
 - A credential the secret patterns find is written to the shared store as `[REDACTED:<pattern>]`.
 - When the bin removes a ledger for good, that swarm's words are removed from the local store and from Redis.
 
