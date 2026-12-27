@@ -74,6 +74,8 @@ class KeptParts:
         self.held: dict[str, tuple[int, Any]] = {}
 
     def read(self, slug: str, *keys: str) -> dict[str, Any]:
+        """The parts keys name; rows are refreshed after the plain values are read, so no part is older than the
+        revision returned with it."""
         with self.lock:
             known = {key: self.held[key] for key in keys if key in self.held}
         labels = {label for label, _ in known.values()} or {0}
@@ -83,7 +85,6 @@ class KeptParts:
         by_row = [key for key in stale if key in known and self._by_row(known[key][1], written[known[key][0]][1])]
         parts = {key: value for key, (_, value) in known.items() if key not in stale}
         parts.update(self._whole(slug, [key for key in stale if key not in by_row]))
-        # after the plain values, so no part is older than the revision returned with it
         rows = {key: self.repository.refreshed_part(slug, key, *known[key]) for key in by_row}
         rows.update(self._whole(slug, [key for key, part in rows.items() if part is None]))
         parts.update(rows)
