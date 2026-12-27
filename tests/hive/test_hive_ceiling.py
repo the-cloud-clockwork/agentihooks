@@ -64,7 +64,7 @@ def test_the_pod_memory_limit_binds_when_it_is_lower_than_the_node() -> None:
     assert ceiling.ceiling(None, reading(available_mb=4 * per, pod_available_mb=5 * per)) == 3 + 4
 
 
-def busy_node(**fields: object) -> dict:
+def busy_node(**fields: object) -> dict[str, Any]:
     """The reading of hive five of 27 December 2026, 07:35 UTC: CI fills its machine, its own pod rests."""
     return reading(
         **{
@@ -113,6 +113,16 @@ def test_the_reservation_never_lowers_the_room_of_a_quiet_machine() -> None:
     per = host_budget.MEMORY_PER_AGENT_MB
     quiet = busy_node(load1=1.0, pod_load=14.0, available_mb=9 * per)
     assert ceiling.ceiling(None, quiet) == 3 + 9
+
+
+@pytest.mark.feature("hive-ceiling-keeps-reservation")
+def test_two_pods_of_one_hive_keep_the_reservation_of_both() -> None:
+    half = {"pod_total_mb": 15448, "pod_available_mb": 13986, "pod_cpus": 8.0, "pod_cpu_request": 7.5}
+    pods = [
+        busy_node(**half, pod_load=load, agents={"claude": agents}, measured_at=agents)
+        for load, agents in ((0.5, 1), (1.01, 2))
+    ]
+    assert ceiling.ceiling(None, headroom.joined(pods)) == 3 + 19
 
 
 @pytest.mark.feature("hive-ceiling-keeps-reservation")

@@ -9,6 +9,7 @@
     "tests/hive/test_hive_ceiling.py::test_the_memory_rule_still_binds_the_room_of_the_reservation",
     "tests/hive/test_hive_ceiling.py::test_a_spent_or_missing_reservation_leaves_the_ceiling_at_the_agents_running",
     "tests/hive/test_hive_ceiling.py::test_the_reservation_never_lowers_the_room_of_a_quiet_machine",
+    "tests/hive/test_hive_ceiling.py::test_two_pods_of_one_hive_keep_the_reservation_of_both",
     "tests/hive/test_hive_ceiling.py::test_placement_offers_the_places_of_the_reservation"
   ]
 }
