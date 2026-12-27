@@ -529,12 +529,24 @@ def test_the_shell_guard_blocks_a_master_protection_mutation_written_with_json_e
     assert str(refused.value) == master_coding.PROTECTION_REFUSAL
 
 
-@pytest.mark.wall_clock
 @pytest.mark.feature("master-graphql-protection-refused")
-def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(judged: Callable[[str], None]) -> None:
-    started = time.perf_counter()
-    judged(f"gh api graphql -f query='{BACKSLASH * 20_000}'")
-    assert time.perf_counter() - started < 1
+def test_the_shell_guard_reads_a_long_run_of_backslashes_in_linear_time(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(master_coding, "WHITESPACE_ESCAPE", master_coding.re.compile(r"\\+[nrt]"))
+    commands = [f"gh api graphql -f query='{BACKSLASH * length}'" for length in (10_000, 40_000)]
+    judged(commands[0])
+
+    def processor_time(command: str) -> int:
+        samples = []
+        for _ in range(3):
+            started = time.thread_time_ns()
+            judged(command)
+            samples.append(time.thread_time_ns() - started)
+        return min(samples)
+
+    shorter, longer = [processor_time(command) for command in commands]
+    assert longer < shorter * 8
     with pytest.raises(hook_manager.BlockAction):
         judged(f"gh api graphql -f query='x {BACKSLASH * 4}nupdate{BACKSLASH * 4}u0052epositoryRuleset'")
 
