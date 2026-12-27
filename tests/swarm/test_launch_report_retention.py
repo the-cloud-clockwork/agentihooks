@@ -76,14 +76,15 @@ def test_cleanup_drains_the_backlog_in_pages_and_keeps_moving_past_live_tasks(
     for number in range(12):
         checked(store, f"gone-{number}", state="ended")
     key = store.key("sw", "launch-check-reports")
-    scan, calls = store.redis.hscan, []
+    method = "hash_page" if hasattr(type(store.redis), "hash_page") else "hscan"
+    scan, calls = getattr(store.redis, method), []
 
     def page(name: str, cursor: int = 0, **kwargs: Any) -> Any:
         if name == key:
             calls.append((cursor, kwargs.get("count")))
         return scan(name, cursor, **kwargs)
 
-    monkeypatch.setattr(store.redis, "hscan", page)
+    monkeypatch.setattr(store.redis, method, page)
     cleanup(store)
     assert 1 < store.redis.hlen(key) < 13
     assert len(calls) == 1

@@ -3,7 +3,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 from scripts.inbox import store as inbox_store
-from scripts.swarm import idle, outage
+from scripts.swarm import idle, launch_check, outage
 
 if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord, RedisStore
@@ -210,7 +210,7 @@ def run(
     now_ms: int,
     release: Callable[["AgentRecord"], Any] | None = None,
 ) -> list[str]:
-    inbox, actions = inbox_store.InboxStore(store.redis), []
+    inbox, actions = inbox_store.InboxStore(store.redis), launch_check.cleanup(store, slug, now_ms)
     agents = [agent for agent in store.agents(slug) if owned(slug, agent)]
     if not agents:
         return actions

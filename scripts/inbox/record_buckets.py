@@ -76,3 +76,6 @@ class Stores:
 
     def key_names(self, pattern: str) -> list[str]:
         return self._store([pattern]).key_names(pattern)
+
+    def hash_page(self, name: str, cursor: int, count: int) -> tuple[int, dict[str, str]]:
+        return self._store([name]).hash_page(name, cursor, count)
