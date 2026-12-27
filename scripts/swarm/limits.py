@@ -220,8 +220,10 @@ def refusal(slug: str, now: datetime, expert: bool = False) -> str:
 
 def live_refusal(store: RedisStore, slug: str, now: datetime) -> str:
     from scripts.handoff import check
-    from scripts.swarm import expert_lineage, expert_mission
+    from scripts.swarm import expert_lineage, expert_mission, hold_expiry
 
+    if not hold_expiry.live(store.redis, "order-expert"):
+        return ""
     found = [limit for limit in opened(slug) if datetime.fromisoformat(limit.due) <= now]
     active = [row for row in expert_lineage.running(store, slug) if row.state == expert_lineage.RUNNING]
     orders: dict[str, str] = {}

@@ -123,11 +123,10 @@ def deny_reason(payload: dict[str, Any]) -> str:
     ):
         from scripts.gates.base import Who
         from scripts.gates.enforcement import ORDER_EXPERT
-        from scripts.swarm import hold_expiry
         from scripts.swarm.store import connect
 
         store = connect()
-        stricter = limits.live_refusal(store, slug, now) if hold_expiry.live(store.redis, ORDER_EXPERT.name) else ""
+        stricter = limits.live_refusal(store, slug, now)
         who = Who(name=os.environ.get("AGENTIHOOKS_AGENT_NAME", ""), swarm=slug, task="master")
         if stricter and ORDER_EXPERT.allows(store, who, str(payload.get("tool_name") or ""), stricter):
             return stricter
