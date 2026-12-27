@@ -125,6 +125,7 @@ from scripts.ci_lab.outcomes import (
 )
 from scripts.ci_lab.pods import OwnImage, Pods, pod_images, unmanaged, worker_pods
 from scripts.ci_lab.queue import DEFAULT, RETENTION_MS, Job, Places, Queue, charged
+from scripts.ci_lab.queue_steps import place
 from scripts.ci_lab.remote.post_receive import GRADE_REFS
 from scripts.ci_lab.requirements import job_of
 from scripts.ci_lab.retry import Policy, UnitResult, decide, policy
@@ -662,6 +663,16 @@ def _rank(job: str, tier: int) -> int:
     return int(Priority.BACKFILL) if _spare(tier, job.split(":")[1]) else tier
 
 
+def _soonest(job: Job, ranks: Mapping[str, set[int]]) -> int:
+    """Return the class a job runs again in: the one that leases first of those needing it, its own keeping its lead,
+    or its own when none does."""
+
+    def leases(rank: int) -> tuple[int, bool]:
+        return place(rank, job.lag if rank == job.rank else 0)
+
+    return min(ranks.get(job.id, ()), key=leases, default=job.rank)
+
+
 def _load_class(job: str, tier: int) -> str:
     """Return the class a queue job loads under, given the most urgent tier of the live grades holding it: backfill
     for a spare unit, so it raises neither the pull request wait nor the slots the worker autoscaler wants, and the
@@ -930,18 +941,17 @@ class Scheduler:
         merge group or dev push grade needs too goes into the class of that grade."""
         if self._deferred:
             return []
-        moved = self.queue.defer(self._ranks())
+        moved = self.queue.defer({job: min(ranks) for job, ranks in self._ranks().items()})
         self._deferred = True
         return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
 
-    def _ranks(self) -> dict[str, int]:
-        """Return the most urgent class of the live grades holding each queue job, a mutation unit of a hotfix or pull
-        request grade counting in the backfill class."""
-        ranks: dict[str, int] = {}
+    def _ranks(self) -> dict[str, set[int]]:
+        """Return the classes of the live grades holding each queue job, a mutation unit of a hotfix or pull request
+        grade counting in the backfill class."""
+        ranks: defaultdict[str, set[int]] = defaultdict(set)
         for grade in self._contributions(sorted(self.client.smembers(LIVE))):
             for job in grade.jobs:
-                rank = _rank(job, grade.tier)
-                ranks[job] = min(rank, ranks.get(job, rank))
+                ranks[job].add(_rank(job, grade.tier))
         return ranks
 
     def grade(self, run: str) -> State | None:
@@ -1769,8 +1779,7 @@ class Scheduler:
 
     @pass_times.step("reap")
     def _reap(self, now_ms: int) -> list[str]:
-        """Once the hold is over, requeue each expired lease while the lost retries allow, in the most urgent class of
-        the live grades holding its unit now, or its own when none does, else mark its unit lost, counting
+        """Once the hold is over, requeue each expired lease while the lost retries allow, in the class _soonest names, else mark its unit lost, counting
         either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose last lease
         it reaped."""
         actions: list[str] = []
@@ -1780,7 +1789,7 @@ class Scheduler:
         for expired in ended:
             job = self.queue.job(expired)
             if job is not None and (
-                state := self.queue.reap(job, now_ms, lost, retention_ms, rank=ranks.get(expired, job.rank))
+                state := self.queue.reap(job, now_ms, lost, retention_ms, rank=_soonest(job, ranks))
             ):
                 self.registry.inc(REAPED[state])
                 actions += job.reaped(state)
@@ -1901,11 +1910,11 @@ class Scheduler:
     def _rerun(self, job: Job) -> bool:
         """Move a finished job back to pending when the retry policy allows its outcome a rerun, a failed test job
         first storing this run's flake rows in place of any an earlier run kept, so it is runnable again only once they
-        are stored; return whether it moved, a refused move keeping no rows. It runs again in the most urgent class of
-        the live grades holding it now."""
+        are stored; return whether it moved, a refused move keeping no rows. It runs again in the class
+        _soonest names."""
         if decide(UnitResult(job.outcome, job.attempts), self.settings.retries) != "retry":
             return False
-        rank = self._ranks().get(job.id, job.rank)
+        rank = _soonest(job, self._ranks())
         return rerun_rows.rerun(self.objects, job, partial(self.queue.retry, rank=rank))
 
     @pass_times.step("remember")

@@ -2875,9 +2875,10 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
    that was not reaped, except a release gate's or a promotion's, and reaped jobs keep their reap order. Its class is the
-   most urgent one of the live grades that need it when the pass requeues it, a mutation unit of a
-   hotfix or pull request grade counting as backfill, so one that a dev push needs too comes back in
-   the class of dev; a job no live grade needs keeps its class. A retried job takes a fresh sequence
+   one that leases first (`queue_steps.place`) of the live grades that need it when the pass requeues it,
+   a mutation unit of a hotfix or pull request grade counting as backfill, so one that a dev push needs
+   too comes back in the class of dev, and one a release gate waits for keeps its lead; a job no live
+   grade needs keeps its class. A retried job takes a fresh sequence
    number and goes to the back of its class, which is chosen the same way. Both keep the demote mark while their
    class stays, so a merged head's job goes back
    behind every live merge group's. A job
