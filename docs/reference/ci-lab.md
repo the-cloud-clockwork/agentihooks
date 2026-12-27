@@ -2717,7 +2717,8 @@ old grades that ends each pass until it is through, `replay`, `overtake` and `re
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
-keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs. A slow
+keying the tests; `test batches` names the cut into units. `listing` names each `git ls-remote` over many refs and
+`open heads` each reading of the open pull requests and plant branches. A slow
 pass that a store error ends prints this line too, before the line of the error.
 
 Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `records` and `leased slots` name the reads
@@ -3168,17 +3169,20 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   eight a pass, or a tenth of them when that is more, the grades of one head together, so it looks
   at each once and is through within ten passes. A grade started later is not looked at. For each repository
   with a pull request grade in the part that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
-  reads the open pull request heads and the heads of the plant branches through the lab App: two
+  first reads the head of every branch, from one `git ls-remote` of the branches: git answers them
+  all at one time, and the `refs/pull/*/head` refs, which a closed pull request keeps, are not
+  listed. When the branches hold every head the part looks at, it asks GitHub for nothing else.
+  Only for a head no branch holds, such as that of a pull request from a fork, does it read the open
+  pull request heads and the heads of the plant branches through the lab App: two
   paged listings, 100 open pull requests a page, each followed through its `next` links and
   never asked one head at a time. It reads both listings again until two readings in a row name
   the same heads, at least twice and at most five times, because a pull request closed between
-  two pages moves a later one out of a single reading. After them it reads the head of every branch
-  once, from one `git ls-remote` of the branches: git answers them all at one time, and the
-  `refs/pull/*/head` refs, which a closed pull request keeps, are not listed. The part then forgets
-  every such grade whose head the settled reading does not name, the way a gone merge group grade
+  two pages moves a later one out of a single reading. After them it lists the branches once more,
+  so a head that became a branch meanwhile keeps its grade. The part then forgets
+  every such grade whose head neither names, the way a gone merge group grade
   is forgotten, its open check runs ended as `cancelled`. Each one prints `retired <run>: <head> is
   no branch head or open pull request head of <repo>, dropped <n> pending units`, and each listed
-  repository one line counting the heads listed, the pull request grades looked at, the grades
+  repository one line counting the heads listed, the branches alone when they held every head, the pull request grades looked at, the grades
   retired and the pending units dropped. Each part lists its repositories again, so a head wanted again
   before its part keeps its grade. When GitHub refuses a page, a listing is longer than 50 pages,
   a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a

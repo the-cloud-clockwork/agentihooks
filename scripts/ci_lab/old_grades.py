@@ -120,7 +120,7 @@ class Sweep:
 
     def _retire_heads(self, runs: list[str]) -> list[str]:
         """Close each of the live pull request grades whose head is neither an open pull request head nor a branch
-        head, listing the wanted heads of each of their repositories once and never asking about one head: the run is
+        head, asking for the wanted heads of each of their repositories once, for all heads together: the run is
         forgotten, its open checks end as cancelled and the pending jobs of its head are dropped unless another live
         grade of any repository grades that head. A listing that fails retires nothing of that repository and is named
         in the actions, and each listed repository gets one line counting the heads listed, its grades looked at, the

@@ -1,9 +1,9 @@
 """The heads a repository still wants graded, and the live pull request grades that are none of them.
 
-`OpenHeads` is the scheduler's listing port, read from GitHub through the lab App: the head of every open pull
-request and of every plant branch of a repository, from paged listings read until two readings in a row agree, and the
-head of every branch, from one git listing, never one head at a time. `repositories` names the repositories a part of the
-sweep of old grades lists, `stale` the grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
+`OpenHeads` is the scheduler's listing port: the head of every branch, from one git listing, and only when a head looked
+at is none of them, the head of every open pull request and of every plant branch of the repository, read from GitHub
+through the lab App from paged listings until two readings in a row agree, never one head at a time. `repositories`
+names the repositories a part of the sweep of old grades lists, `looked_at` the heads it looks for there, `stale` the grades it then retires and `listed` the line that counts them. `closing` splits the live grades a lane holds of one
 head into those a closed pull request's base ends and those that stay. `branchless` names the promotion work a push
 that named no branch asks for, which intake refuses and the sweep retires, and `unbranched` the line that
 counts it.
@@ -59,6 +59,7 @@ def _pages(slug: str, path: str, query: Mapping[str, str], auth: Token) -> list[
     raise OSError(f"{path} of {slug} holds more than {PAGES} pages")
 
 
+@step("open heads")
 def _heads(slug: str, auth: Token) -> frozenset[str]:
     """Return the open pull request heads and the plant branch heads one reading of the two listings names."""
     pulls = _pages(slug, PULLS, {"state": "open"}, auth)
@@ -86,13 +87,17 @@ class OpenHeads:
         self.branches = branches
 
     def __call__(self, repo: str, looked: frozenset[str]) -> frozenset[str]:
-        """Return the heads the repository still wants graded. The listings are read until two readings in a row
-        name the same heads, since a pull request closed between two pages moves a later one out of a single
-        reading. The branches are read once, after them, since git answers every branch at one time and thousands of
-        them never stand still for a second reading. Whatever keeps a listing from being read or understood is raised
-        as an OSError."""
+        """Return heads the repository still wants graded, every one of the heads looked at that it wants among them.
+        The branches alone answer when they hold them all. For a head they do not hold, the listings are read until two
+        readings in a row name the same heads, since a pull request closed between two pages moves a later one out of a
+        single reading. The branches are then read once more, since a head may have become one meanwhile, and only once,
+        since git answers every branch at one time and thousands of them never stand still for another reading.
+        Whatever keeps a listing from being read or understood is raised as an OSError."""
         slug = urlsplit(repo).path.removeprefix("/")
         try:
+            branches = self.branches(repo)
+            if looked <= branches:
+                return branches
             return _settled(slug, self.auth(slug)) | self.branches(repo)
         except (KeyError, TypeError, ValueError) as error:
             raise OSError(f"the listings of {slug} cannot be read: {error!r}") from error
