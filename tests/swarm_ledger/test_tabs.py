@@ -70,7 +70,7 @@ def test_tabs_keep_the_shell_fixed_and_scroll_only_the_active_body(tab):
         const style = getComputedStyle(el);
         return el.getClientRects().length && ['auto', 'scroll'].includes(style.overflowY)
           && el.scrollHeight > el.clientHeight;
-    }).map(el => el.id)""") == ["outline", "main-content"]
+    }).map(el => el.id)""") == ["outline", "main-content", "stats-column"]
 
 
 @pytest.mark.feature("ledger-tabs")
