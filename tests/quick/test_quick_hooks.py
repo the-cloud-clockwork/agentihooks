@@ -132,15 +132,18 @@ def test_a_session_outside_a_quick_swarm_and_any_swarm_gets_no_directive(monkeyp
 
 
 @pytest.mark.feature("quick-swarm")
-def test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches(monkeypatch, tmp_path):
+def test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     environ = _quick(tmp_path, eng_state=registry.PENDING)
     monkeypatch.setattr(handoff_close.shutil, "which", lambda name: "/bin/agentihooks")
+    monkeypatch.setattr(handoff_close.sys, "executable", "/hook/bin/python")
     found = handoff_close.quick_pending(environ)
     assert found is not None and found.seat.seat == "eng-1"
     close = "/bin/agentihooks terminate-agent 42 --type any --force-shared --keep-pane"
     assert handoff_close.close_command(42, keep_pane=True) == close.split()
     relaunch = handoff_close.relaunch_command(found)
-    assert relaunch == [*"/bin/agentihooks quick relaunch eng-1 --folder".split(), str(tmp_path), "--keep-trying"]
+    assert relaunch == [*"/hook/bin/agentihooks quick relaunch eng-1 --folder".split(), str(tmp_path), "--keep-trying"]
     assert handoff_close.quick_pending({**environ, "HERDR_PANE_ID": "w1:p1"}) is None
     assert handoff_close.quick_pending(_quick(tmp_path)) is None
 
