@@ -4273,9 +4273,10 @@ master hive list for the front door, and the other master seats keep the list. W
 
 The tick step `front door give back` (`stand_in.give_back`), right after `recover master`, gives the duties back. It
 starts once the home hive beats, its front door beat came twice since the record opened, and the front door master there
-is live with its own hooks reporting. A session that was only cut off goes on as it is. One that died with its machine
-ends with the recovery handoff, the normal launch starts the next one on the home hive, and the stand in acts until that
-one reports.
+is live with its own hooks reporting. The store keeps that sign of life for one day, so for a session launched before
+that and idle since, the report of the home hive that it runs counts instead. A session that was only cut off goes on
+as it is. One that died with its machine ends with the recovery handoff, the normal launch starts the next one on the
+home hive, and the stand in acts until that one reports.
 
 The step marks the duties as returning, moves the open items back, and closes the record in one write, at which the
 crons, the progress email, page chat and the answers to the operator change sides. The former stand in and the front door

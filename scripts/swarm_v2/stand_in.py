@@ -386,7 +386,7 @@ def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
     died with its machine is ended first, so the normal launch starts the next one at home. While the operator talks to
     the acting master, or once the home hive is silent again, the stand in acts on. A pass that was cut goes on from
     the record, and the notes a close owes are sent by the next one."""
-    from scripts.swarm import master_move, master_start, operator_grace
+    from scripts.swarm import master_move, operator_grace
 
     record = current(store.redis, slug)
     if not record.state:
@@ -397,7 +397,7 @@ def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
         if front and _died(store, front, live):
             silent_ms = now_ms - record.opened_at + config.master_move_grace * 1000
             return [master_move.start_again(slug, config, store, front, silent_ms, now_ms)]
-    works = front is not None and front.name in live and master_start.hooked(store, slug, front)
+    works = front is not None and _works(store, slug, front, live, now_ms)
     acting = [agent for agent in store.agents(slug) if agent.seat == record.seat]
     if not works or operator_grace.staying(store, slug, acting, live, now_ms):
         return _act_on(store.redis, slug, record, now_ms)
@@ -448,6 +448,25 @@ def _died(store: RedisStore, front: AgentRecord, live: set[str]) -> bool:
     if front.name in live or report is None or report["observed_at"] < launched + master_start.deadline_ms(front):
         return False
     return reports.unlisted(report, front, launched)
+
+
+def _works(store: RedisStore, slug: str, front: AgentRecord, live: set[str], now_ms: int) -> bool:
+    """Whether the session is live and its own hooks reported since its launch. That sign is kept for one day, so for a
+    session launched before that and left with none, its own hive says whether it runs."""
+    from scripts.swarm import idle, master_start
+
+    if front.name not in live:
+        return False
+    expired = now_ms - (front.launched_at or front.started_at) >= idle.BEAT_TTL_S * 1000
+    return master_start.hooked(store, slug, front) or (expired and _runs_at_home(store, front))
+
+
+def _runs_at_home(store: RedisStore, front: AgentRecord) -> bool:
+    from scripts.hive import reports
+
+    report = reports.judged(reports.Reports(store.redis).read(host(front)), front) or {}
+    row: dict[str, Any] = report.get("executions", {}).get(front.execution_id, {})
+    return row.get("generation") == front.generation and row.get("reported") is True
 
 
 def _act_on(redis: Any, slug: str, record: StandIn, now_ms: int) -> list[str]:

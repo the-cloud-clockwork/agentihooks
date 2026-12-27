@@ -1,6 +1,7 @@
 """Live check of the installed give back: the front door of a made up swarm gets its duties back once its home hive beat
 twice, over a store in memory. It reads and writes nothing of a real swarm or hive and sends nothing."""
 
+import json
 import os
 from collections import Counter
 from tempfile import TemporaryDirectory
@@ -14,11 +15,12 @@ FRONT, SECOND, OPERATOR = f"master@{SLUG}", f"master-2@{SLUG}", "operator"
 WANTED = ([SECOND, FRONT, FRONT], FRONT, {FRONT: 1, SECOND: 1})
 
 
-def returned() -> tuple[list[str], str, dict[str, int]]:
+def returned(idle_day: bool = False) -> tuple[list[str], str, dict[str, int]]:
     """Who acts after a pass on the first beat of the home hive, on the second and once more, where the item the stand
-    in took is then, and how many notes each address got."""
+    in took is then, and how many notes each address got. After an idle day the front door has no sign of life left and
+    only the report of its hive says that it runs."""
     from scripts.events import state
-    from scripts.hive import registry, scope
+    from scripts.hive import registry, reports, scope
     from scripts.inbox import bus, record_bell
     from scripts.inbox.store import InboxStore
     from scripts.swarm import fresh_proof, idle, progress_email
@@ -44,12 +46,18 @@ def returned() -> tuple[list[str], str, dict[str, int]]:
     ):
         store.create(SwarmConfig(SLUG, "/repo", 1, 0))
         names: list[str] = []
+        started_at = NOW_MS - (idle.BEAT_TTL_S * 1000 if idle_day else 1)
         for seat, hive in ((FRONT, HOME), (SECOND, AWAY)):
             name: str = store.next_name(SLUG, MASTER)
-            place: dict[str, Any] = {"hive": hive, "runtime_target": {"host_id": hive}, "started_at": NOW_MS - 1}
-            store.start_execution(SLUG, AgentRecord(name, MASTER, seat.partition("@")[0], seat=seat, **place))
+            place: dict[str, Any] = {"hive": hive, "runtime_target": {"host_id": hive}, "started_at": started_at}
+            agent = store.start_execution(SLUG, AgentRecord(name, MASTER, seat.partition("@")[0], seat=seat, **place))
             store.seats.occupy(seat, name, 1)
-            cast(Any, idle).beat(store.redis, SLUG, name, idle.WORKING, NOW_MS)
+            if idle_day:
+                row = {"generation": agent.generation, "reported": True}
+                report = {"names": [name], "executions": {agent.execution_id: row}, "observed_at": NOW_MS}
+                store.redis.set(reports.key(hive), json.dumps(report))
+            else:
+                cast(Any, idle).beat(store.redis, SLUG, name, idle.WORKING, NOW_MS)
             names.append(name)
         inbox = InboxStore(store.redis)
         item = inbox.send(OPERATOR, FRONT, "a question")
@@ -71,20 +79,22 @@ def returned() -> tuple[list[str], str, dict[str, int]]:
 
 
 def given_back() -> bool:
-    """Whether the installed tick runs the step and it gives the duties back once, with one note to each master."""
+    """Whether the installed tick runs the step and it gives the duties back once, with one note to each master, also to
+    a front door that sat idle for a day."""
     from importlib import import_module
 
     from scripts.tick import registry
 
     import_module("scripts.tick.steps.observe")
-    return "front door give back" in {step.name for step in registry.steps()} and returned() == WANTED
+    listed = "front door give back" in {step.name for step in registry.steps()}
+    return listed and returned() == WANTED and returned(idle_day=True) == WANTED
 
 
 def main() -> int:
     if given_back():
         print("the front door gets its duties back once its home hive beat twice, and each master one note")
         return 0
-    print(f"FAIL: the give back left {returned()}, not {WANTED}")
+    print(f"FAIL: the give back left {returned()} and after an idle day {returned(idle_day=True)}, not {WANTED}")
     return 1
 
 
