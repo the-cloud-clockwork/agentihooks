@@ -27,7 +27,7 @@ NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 TIME = {"kind": "time", "target": AWAY}
-MOST_REQUESTS = 20
+MOST_REQUESTS = 15
 
 
 class Ledger:
@@ -83,7 +83,8 @@ class Rig:
             self.join(hive)
         for number in range(count):
             name, task = f"engineer@a1b2c3-1{number:03}", f"c{number}"
-            self.rows[task] = {"id": task, "state": "claimed", "claimed_by": name, "phase": "p1"}
+            row = {"id": task, "state": "claimed", "claimed_by": name, "claim_generation": 0, "phase": "p1"}
+            self.rows[task] = row
             self.store.put_agent("sw", AgentRecord(name, "eng", task, seat=f"eng-{number + 2}@sw"))
             self.place(name, ("", "m1", "m2")[number % 3])
             on = {"kind": "task", "target": "t2"} if number % 2 else CHECKS
@@ -97,9 +98,9 @@ class Rig:
         self.store.redis.hset(self.store.key("sw", "hosts"), name, hive)
 
     def asks(self, now: int) -> tuple[int, dict[str, int]]:
-        """The store requests one pass makes, and its commands by kind."""
+        """The store requests one pass makes, and its commands by the key they name."""
         made, kinds = store_calls.Count(), Counter[str]()
-        self.store.redis.server.on_command = lambda *command: kinds.update([command[0]])
+        self.store.redis.server.on_command = lambda *command: kinds.update([" ".join(map(str, command[:2]))])
         with scope.one_pass(), store_calls.into(made):
             self.run(now)
         return made.calls, dict(kinds)
@@ -346,7 +347,7 @@ def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Cal
         held.crew(count)
         assert len(held.run(NOW + 20 * MINUTE)) == count // 2
         made[count] = held.asks(NOW + 21 * MINUTE)
-    assert made[50][0] == made[2][0] <= MOST_REQUESTS, made
+    assert made[50][0] == made[2][0] <= MOST_REQUESTS, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

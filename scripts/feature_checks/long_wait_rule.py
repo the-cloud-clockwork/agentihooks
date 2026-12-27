@@ -17,3 +17,26 @@ def judged() -> bool:
         and not long_wait.why(running, at, at + HOUR_MS)
         and bool(long_wait.why(running, at, at + HOUR_MS + 60_000))
     )
+
+
+def read_together() -> bool:
+    """Whether the installed reader asks the store for the waits of fifty agents in one batch and for none alone."""
+    from unittest.mock import MagicMock, patch
+
+    from scripts.hive import scope
+    from scripts.swarm import agent_reads, idle, naming
+    from scripts.swarm.store import PREFIX
+
+    names = [f"w{number}" for number in range(50)]
+    redis = MagicMock()
+    batch = redis.pipeline.return_value.__enter__.return_value
+    batch.execute.return_value = [{"1": name} for name in names]
+    with (
+        patch.object(agent_reads, "resolutions", return_value={name: (name, PREFIX) for name in names}),
+        patch.object(naming.NameRegistry, "aliases_each", return_value={name: [] for name in names}),
+        patch.object(scope, "joined", return_value=[]),
+    ):
+        stored = idle.stored_waits(redis, "probe", names)
+    return (
+        stored == {name: {"1": name} for name in names} and batch.execute.call_count == 1 and not redis.hgetall.called
+    )
