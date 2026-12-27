@@ -11,7 +11,16 @@ from hooks.context import swarm_refocus
 from scripts.handoff import envelope
 from scripts.hub import admission
 from scripts.storage.errors import StoreGone
-from scripts.swarm import admission_view, hook_redis, lane_lines, ledger_client, ledger_read, prompt, runtime
+from scripts.swarm import (
+    admission_view,
+    fresh_proof,
+    hook_redis,
+    lane_lines,
+    ledger_client,
+    ledger_read,
+    prompt,
+    runtime,
+)
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
@@ -311,3 +320,14 @@ def test_a_store_that_is_down_keeps_the_refocus_block_without_lanes(
     master = {"AGENTIHOOKS_SWARM": SLUG, "LEDGER_DIR": str(ledgers), "AGENTIHOOKS_SWARM_TASK": MASTER}
     block = swarm_refocus.refocus_context("s1", "prompt", master)
     assert block.startswith("=== SWARM REFOCUS") and "Open swarm lanes" not in block
+
+
+@pytest.mark.feature("swarm-lane-intent-lines")
+@pytest.mark.parametrize(("broken", "answer"), [("", None), ("work", ""), ("lines", [])])
+def test_a_fresh_session_check_tells_whether_the_lane_lines_reach_a_prompt_and_a_handoff(
+    monkeypatch: pytest.MonkeyPatch, broken: str, answer: object
+) -> None:
+    check = fresh_proof.CHECKS["swarm-lane-intents"]
+    if broken:
+        monkeypatch.setattr(lane_lines, broken, lambda *_: answer)
+    assert check() is (broken == "")
