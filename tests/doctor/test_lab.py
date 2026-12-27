@@ -45,7 +45,7 @@ def block(classes: dict[str, Any], at: int = NOW - MINUTE, error: str = "", **ex
 
 def faked() -> dict[str, Any]:
     return block(
-        {"pull_request": entry(1500.0, 0.45), "queue": entry(None, 0.6), "promotion": entry(30.0, None)},
+        {"pull_request": entry(1500.0, 0.45), "queue": entry(None, 0.6), "promotion": entry(1500.0, None)},
     )
 
 
