@@ -8,8 +8,9 @@ The worker hives follow a chart of their own, 0.2.0-dev.BATCHTIME, which carries
 published at most once in three hours, since each one drains and restarts every hive. Its base version keeps it out of
 the range the services follow.
 
-The CI lab follows the lab tag of its worker image, which moves by the services' window to the newest image a green
-commit covers and names its commit and time in its own annotations."""
+The CI lab follows the lab tags of the swarm image, for its scheduler, and of its worker image. They move together to
+the newest green commit whose worker image holds its lab code, at most once in three hours, since each move restarts
+the scheduler. A commit with the line "Lab-Repair: now" in its message is taken as soon as both its images are there."""
 
 import argparse
 import json
@@ -43,6 +44,20 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 CLOCK = "%Y%m%d%H%M%S"
 WINDOW = timedelta(minutes=35)
 HIVE_WINDOW = timedelta(hours=3)
+LAB_WINDOW = timedelta(hours=3)
+LAB_REPAIR = "Lab-Repair: now"
+LAB_INPUTS = (
+    "docker/ci-lab/**",
+    ".github/workflows/ci-lab-image.yml",
+    ".github/jobs/ci-lab-image/**",
+    ".github/test-requirements.lock",
+    ".github/test-excludes.txt",
+    ".github/scripts/base-only-deps.sh",
+    "pyproject.toml",
+    "scripts/ci_lab/**",
+    "scripts/ci_lab_smoke.py",
+    "scripts/cli_delegates.py",
+)
 PAUSE = timedelta(minutes=2)
 FAILED_ROUNDS = 15
 FOLLOW_LIMIT = timedelta(hours=5)
@@ -286,7 +301,7 @@ def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Calla
         failed = runs is None
         pending = runs is None or any(run["status"] != "completed" for run in runs)
         wait = PAUSE
-        for send in (publish, publish_hive):
+        for send in (publish, publish_hive, move_lab):
             outcome = _attempt(partial(send, repository, now()))
             if outcome:
                 print(outcome.text, flush=True)
@@ -304,46 +319,76 @@ def follow(repository: str, head: str, now: Callable[[], datetime], sleep: Calla
     raise SystemExit(f"A chart or an image still waits after {FOLLOW_LIMIT}")
 
 
+def _lab_notes(name: str) -> dict[str, str]:
+    """The annotations of an image's lab tag, empty when it has none."""
+    if "lab" not in tags(name):
+        return {}
+    body, _ = _ask(name, f"/v2/{OWNER}/{name}/manifests/lab")
+    return body.get("annotations") or {}
+
+
 def last_lab_move() -> LabMove | None:
-    """What the lab tag's own annotations say of its last move, or None when no move wrote them."""
-    if "lab" not in tags(LAB):
-        return None
-    body, _ = _ask(LAB, f"/v2/{OWNER}/{LAB}/manifests/lab")
-    notes: dict[str, str] = body.get("annotations") or {}
+    """What the scheduler image's lab tag says of the last move, or None when no move wrote it."""
+    notes = _lab_notes(SWARM)
     if "agentihooks/commit" not in notes:
         return None
     return LabMove(notes["agentihooks/commit"], datetime.fromisoformat(notes["agentihooks/moved-at"]))
 
 
-def newest_lab(repository: str, history: list[str], last: LabMove | None) -> str | None:
-    """The newest commit with a lab worker image at or before the newest green commit, when it is newer than the last
-    move's own. A lab image is built only when its inputs change, so a later green commit covers it."""
-    built = tags(LAB)
-    green = False
-    for commit in history:
+def _same_lab_code(worker: str, commit: str) -> bool:
+    paths = [f":(glob){path}" for path in LAB_INPUTS]
+    return not _run("git", "diff", "--name-only", "--no-renames", f"{worker}..{commit}", "--", *paths).strip()
+
+
+def newest_lab(repository: str, history: list[str], last: LabMove | None) -> tuple[str, str] | None:
+    """The newest green commit after the last move's own that has a scheduler image, and the commit of the worker image
+    that holds its lab code. A worker image is built only when its inputs change, so an older one can hold it; a commit
+    whose worker image is not built yet is passed over."""
+    schedulers, workers = tags(SWARM), tags(LAB)
+    for index, commit in enumerate(history):
         if last and commit == last.commit:
             return None
-        green = green or graded(repository, commit)
-        if green and f"dev-{commit[:7]}" in built:
-            return commit
+        if f"dev-{commit[:7]}" not in schedulers or not graded(repository, commit):
+            continue
+        worker = next((older for older in history[index:] if f"dev-{older[:7]}" in workers), None)
+        if worker and _same_lab_code(worker, commit):
+            return commit, worker
     return None
 
 
-def move_lab(repository: str, now: datetime) -> str:
-    """Point the lab tag, which the CI lab's scheduler and workers follow, at the newest green lab worker image."""
-    last = last_lab_move()
-    if last and now - last.time < WINDOW:
-        return f"Lab tag kept: it moved less than {int(WINDOW.total_seconds() // 60)} minutes ago"
-    commit = newest_lab(repository, _history(), last)
-    if commit is None:
-        return "Lab tag kept: no newer lab worker image is covered by a green short set"
-    image = f"{HOST}/{OWNER}/{LAB}"
+def _repairs(history: list[str], last: LabMove) -> set[str]:
+    """The commits after the last move whose message carries the repair line."""
+    marked = _run("git", "log", f"--max-count={HISTORY}", "--format=%H", f"--grep=^{LAB_REPAIR}$").split()
+    newer = history[: history.index(last.commit)] if last.commit in history else history
+    return set(marked) & set(newer)
+
+
+def _tag_lab(name: str, commit: str, now: datetime) -> None:
+    image = f"{HOST}/{OWNER}/{name}"
     notes = {"commit": commit, "moved-at": now.isoformat()}
     annotations = [
         part for key, value in notes.items() for part in ("--annotation", f"index:agentihooks/{key}={value}")
     ]
     _run("docker", "buildx", "imagetools", "create", *annotations, "--tag", f"{image}:lab", f"{image}:dev-{commit[:7]}")
-    return f"Lab tag moved to the worker image of {commit}"
+
+
+def move_lab(repository: str, now: datetime) -> Outcome:
+    """Point the lab tags, which the CI lab's scheduler and workers follow, at the newest green pair of images. The
+    scheduler's tag moves last, since it records the move: a move cut in half is repeated by the next round."""
+    last, history = last_lab_move(), _history()
+    repairs = _repairs(history, last) if last else set()
+    soon = now + PAUSE if repairs else None
+    pair = newest_lab(repository, history, last)
+    if pair is None:
+        return Outcome("Lab tags kept: no newer green commit has both lab images", soon)
+    commit, worker = pair
+    if last and now - last.time < LAB_WINDOW and not repairs & set(history[history.index(commit) :]):
+        hours = LAB_WINDOW // timedelta(hours=1)
+        return Outcome(f"Lab tags kept: they moved less than {hours} hours ago", soon or last.time + LAB_WINDOW)
+    if _lab_notes(LAB).get("agentihooks/commit") != worker:
+        _tag_lab(LAB, worker, now)
+    _tag_lab(SWARM, commit, now)
+    return Outcome(f"Lab tags moved to the scheduler image of {commit} and the worker image of {worker}")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -362,11 +407,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.action == "follow":
         follow(repository, args.head, now=lambda: datetime.now(UTC), sleep=time.sleep)
         return 0
-    if args.action == "move-lab":
-        outcome = move_lab(repository, datetime.now(UTC))
-    else:
-        send = {"publish": publish, "publish-hive": publish_hive}[args.action]
-        outcome = send(repository, datetime.now(UTC)).text
+    send = {"publish": publish, "publish-hive": publish_hive, "move-lab": move_lab}[args.action]
+    outcome = send(repository, datetime.now(UTC)).text
     print(outcome)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as output:
