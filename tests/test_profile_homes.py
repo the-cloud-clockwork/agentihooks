@@ -397,3 +397,48 @@ def test_two_renders_of_one_profile_side_by_side_both_end_well(
     assert not [home for home in old if home.exists()]
     left = [path for path in (root / homes.HOMES / "rb-role").iterdir() if path.is_dir() and not path.is_symlink()]
     assert len(left) == 2 and homes.current(root, "rb-role") in [path.resolve() for path in left]
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_a_render_goes_on_when_another_removes_the_state_it_was_about_to_copy(
+    world: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = render.render_claude("rb-role")
+    assert first is not None
+    copy = shutil.copy2
+
+    def removed_first(source: Path, target: Path, **options: Any) -> object:
+        if Path(source).name == ".claude.json":
+            Path(source).unlink()
+        return copy(source, target, **options)
+
+    monkeypatch.setattr(render.shutil, "copy2", removed_first)
+
+    second = render.render_claude("rb-role", force=True)
+
+    assert not (first / ".claude.json").exists()
+    assert second is not None and (second / ".claude.json").is_file()
+
+
+@pytest.mark.feature("profile-homes-side-by-side")
+def test_a_render_goes_on_when_another_drops_the_login_link_first(
+    world: dict[str, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = render.render_claude("rb-role")
+    assert first is not None
+    link = first / render.LOGIN_CREDENTIALS
+    link.symlink_to(first)
+    unlink = Path.unlink
+
+    def dropped_first(path: Path, missing_ok: bool = False) -> None:
+        if path.name == render.LOGIN_CREDENTIALS:
+            unlink(path)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", dropped_first)
+
+    assert render.render_claude("rb-role", force=True) is not None
+
+    assert not link.is_symlink()
