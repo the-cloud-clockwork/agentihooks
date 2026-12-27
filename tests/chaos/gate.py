@@ -37,9 +37,9 @@ def back_after_s(report: Mapping[str, Any]) -> float:
     """The seconds from the start of the servers after the cut to the open gate and, in a play with the swarm's
     starters, to the last of them at work."""
     stages = report["stages"]
-    opened = max(float(one["after_s"]) for one in report["streams"].values())
+    opened = [float(one["after_s"]) for one in report["streams"].values()]
     at_work = (report.get("starters") or {}).get("at_work_after_s") or {}
-    return round(stages["started again"] - stages["cut"] + max(opened, *at_work.values()), 1)
+    return round(stages["started again"] - stages["cut"] + max([*opened, *at_work.values()]), 1)
 
 
 def misses(report: Mapping[str, Any]) -> list[str]:
