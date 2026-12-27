@@ -1,0 +1,20 @@
+{
+  "id": "lab-lists-beside-pass",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-test-lists-beside-pass",
+  "behaviour": "The CI lab stores the lists of tests of a new grade on several threads, only for units without a verdict, and the grade is live only once the last of them is stored; a refused list leaves no grade. While a head that needs test units waits, one thread beside the pass reads the dependency manifest it will be graded on, its notes included. A start that needs a manifest still being read waits for that one read, and its units equal those of a start that read it alone. A note is read once and a new one reaches the next read.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler.tick and StoredManifests over scripts.ci_lab.objects.LocalObjects and a git origin fixture, with scripts.ci_lab.lists_ahead.Ahead and scripts.ci_lab.manifest_cache.Storing",
+  "tests": [
+    "tests/ci_lab/test_lists_ahead.py::test_a_start_stores_the_lists_of_its_units_beside_each_other",
+    "tests/ci_lab/test_lists_ahead.py::test_a_grade_is_live_only_once_the_last_list_of_its_units_is_stored",
+    "tests/ci_lab/test_lists_ahead.py::test_a_list_the_store_refuses_leaves_no_grade_and_the_next_start_stores_it",
+    "tests/ci_lab/test_lists_ahead.py::test_a_start_stores_no_list_of_a_unit_that_has_a_verdict",
+    "tests/ci_lab/test_lists_ahead.py::test_a_start_waits_for_the_list_a_thread_still_reads_and_reads_it_no_second_time",
+    "tests/ci_lab/test_lists_ahead.py::test_a_push_to_dev_that_waits_behind_another_has_its_list_read",
+    "tests/ci_lab/test_lists_ahead.py::test_only_the_first_waiting_head_that_needs_test_units_and_names_a_base_is_read_ahead",
+    "tests/ci_lab/test_lists_ahead.py::test_build_reads_the_lists_of_waiting_heads_through_its_expander",
+    "tests/ci_lab/test_manifest_cache.py::test_two_readers_of_one_revision_at_once_parse_it_once_and_a_failed_read_is_tried_again",
+    "tests/ci_lab/test_manifest_cache.py::test_a_note_is_read_from_the_store_once_and_a_new_one_reaches_the_next_read",
+    "tests/ci_lab/test_manifest_cache.py::test_a_read_ahead_goes_on_once_its_search_ends_and_leaves_the_call_after_it_nothing_to_parse"
+  ]
+}

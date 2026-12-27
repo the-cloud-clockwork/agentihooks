@@ -5,6 +5,7 @@ import json
 import threading
 from collections import Counter
 from collections.abc import Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -167,6 +168,88 @@ def test_stored_manifests_keep_the_two_last_used_revisions_of_each_repository(
     assert parses["parsed"] == 4
     assert stored(REPO, ["b"]) == {**SUITE_MANIFEST, "commit": "b"}
     assert parses["parsed"] == 5
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("lab-lists-beside-pass")
+def test_two_readers_of_one_revision_at_once_parse_it_once_and_a_failed_read_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}a.json", packed_file(SUITE_MANIFEST, "a"))
+    stored = scheduler.StoredManifests(objects, unfetched)
+    unpack, reading, release = scheduler.UNPACK, threading.Event(), threading.Event()
+    calls: list[int] = []
+
+    def unpacked(packed: dict[str, Any]) -> dict[str, Any]:
+        calls.append(len(calls))
+        reading.set()
+        release.wait(WAIT_S)
+        if len(calls) == 1:
+            raise OSError("the store went away")
+        return unpack(packed)
+
+    monkeypatch.setattr(scheduler, "UNPACK", unpacked)
+    with ThreadPoolExecutor(2) as pool:
+        first = pool.submit(stored, REPO, ["a"])
+        assert reading.wait(WAIT_S)
+        second = pool.submit(stored, REPO, ["a"])
+        assert wait([second], 0.2).not_done == {second}
+        assert calls == [0]
+        release.set()
+        for reader in (first, second):
+            with pytest.raises(OSError, match="^the store went away$"):
+                reader.result(WAIT_S)
+        again = [pool.submit(stored, REPO, ["a"]) for _ in range(2)]
+        assert [reader.result(WAIT_S) for reader in again] == [{**SUITE_MANIFEST, "commit": "a"}] * 2
+    assert calls == [0, 1]
+
+
+@pytest.mark.feature("lab-lists-beside-pass")
+def test_a_note_is_read_from_the_store_once_and_a_new_one_reaches_the_next_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    objects = LocalObjects(tmp_path / "objects")
+    objects.write_once(f"{manifest_folder(SLUG)}a.json", packed_file(SUITE_MANIFEST, "a"))
+    stored = scheduler.StoredManifests(objects, unfetched)
+    read, names = LocalObjects.read, Counter[str]()
+
+    def counted(store: LocalObjects, path: str) -> bytes:
+        names[path] += 1
+        return read(store, path)
+
+    monkeypatch.setattr(LocalObjects, "read", counted)
+    for path in ("docs/p.md", "docs/q.md"):
+        scheduler.note_outside(objects, REPO, "a", [FIRST_TEST], [path])
+        for _ in range(2):
+            found = stored(REPO, ["a"])
+            assert found is not None
+            assert path in found["tests"][FIRST_TEST]["outside"]
+    assert found["tests"][FIRST_TEST]["outside"] == ["docs/p.md", "docs/q.md"]
+    assert len(names) == 3
+    assert set(names.values()) == {1}
+
+
+@pytest.mark.feature("lab-lists-beside-pass")
+def test_a_read_ahead_goes_on_once_its_search_ends_and_leaves_the_call_after_it_nothing_to_parse(
+    tmp_path: Path, parses: Counter[str]
+) -> None:
+    release = threading.Event()
+
+    def search(slug: str, commits: Sequence[str]) -> tuple[str, bytes]:
+        release.wait(WAIT_S)
+        return "near", packed_file(SUITE_MANIFEST, "near")
+
+    objects = LocalObjects(tmp_path / "objects")
+    stored = scheduler.StoredManifests(objects, manifests.Background(search))
+    with ThreadPoolExecutor(1) as pool:
+        reading = pool.submit(stored.ahead, REPO, ["head", "near"])
+        release.set()
+        reading.result(WAIT_S)
+    assert parses["unpacked"] == 1
+    assert objects.exists(f"{manifest_folder(SLUG)}near.json")
+    assert stored(REPO, ["head", "near"]) == {**SUITE_MANIFEST, "commit": "near"}
+    assert parses["unpacked"] == 1
 
 
 @pytest.mark.feature("lab-manifest-parse-once-per-revision")
