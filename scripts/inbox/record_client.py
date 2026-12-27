@@ -180,9 +180,20 @@ class StoreClient:
         found: dict[str, str] = self._one(("hgetall", (name,), {}))
         return 0, {field: value for field, value in found.items() if _matches(field, match)}
 
+    def hash_page(
+        self, name: str, cursor: int = 0, match: str | None = None, count: int = 100
+    ) -> tuple[int, dict[str, str]]:
+        self.on_records()
+        after, found = self.store.hash_page(name, int(cursor), max(count, 1))
+        return after, {field: value for field, value in found.items() if _matches(field, match)}
+
     def hscan_iter(self, name: str, match: str | None = None, count: int | None = None) -> Iterator[tuple[str, str]]:
-        found: dict[str, str] = self.hscan(name, match=match)[1]
-        return iter(found.items())
+        cursor = 0
+        while True:
+            cursor, found = self.hscan(name, cursor, match=match, count=count)
+            yield from found.items()
+            if not cursor:
+                return
 
     def zscan_iter(self, name: str, match: str | None = None, count: int | None = None) -> Iterator[tuple[str, float]]:
         rows: list[tuple[str, float]] = self._one(("zrange", (name, 0, -1), {"withscores": True}))
