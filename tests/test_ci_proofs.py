@@ -863,13 +863,14 @@ def test_the_tests_verdict_grades_every_leg_record_and_republishes_their_reports
     ],
 )
 def test_the_verdict_starts_after_any_result_of_several_legs_but_only_on_the_good_answer_of_the_one_admission(
-    proof: str, answer: str, legs: int, cancelled: bool, starts: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, proof: str, answer: str, legs: int, cancelled: bool, starts: bool
 ) -> None:
     verdict = _workflow()["jobs"]["tests"]
     assert "uses" not in verdict
     condition = verdict["if"].replace("inputs.proof", repr(proof)).replace("cancelled()", str(cancelled))
     assert "needs.tests-leg" not in condition
-    planned = {"tests-plan.authoritative": answer, "tests-plan.matrix": _matrix(legs) if legs else ""}
+    matrix = _matrix(legs, tmp_path, monkeypatch) if legs else ""
+    planned = {"tests-plan.authoritative": answer, "tests-plan.matrix": matrix}
     assert resolve(condition, planned) is starts
 
 
@@ -903,21 +904,29 @@ def test_a_proof_of_one_path_runs_it_as_its_only_leg_in_the_admitted_job() -> No
     assert one["with"]["command"] == alone.replace('"requested": ""', '"requested": ${{ toJSON(inputs.tests) }}')
 
 
-def _matrix(legs: int) -> str:
-    """The leg matrix the plan writes for this many heavy files."""
+def _matrix(legs: int, folder: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     paths = [f"tests/test_{number}.py" for number in range(legs)]
-    planned = ci_proof_legs.plan(paths, {f"{path}::test_case": 300.0 for path in paths})
-    assert len(planned) == legs
-    return json.dumps({"include": [{"leg": number, "paths": " ".join(leg)} for number, leg in enumerate(planned, 1)]})
+    (folder / "durations").write_text(json.dumps({f"{path}::test_case": 300.0 for path in paths}))
+    monkeypatch.setattr(ci_proof_legs, "DURATIONS", str(folder / "durations"))
+    output = folder / "output"
+    ci_proof_legs.write_plan({"TEST_PATHS": " ".join(paths), "GITHUB_OUTPUT": str(output)})
+    matrix = output.read_text().splitlines()[0].removeprefix("matrix=")
+    assert len(json.loads(matrix)["include"]) == legs
+    return matrix
 
 
 @pytest.mark.feature("one-leg-proof-reports-in-place")
 @pytest.mark.parametrize("legs", [1, 2, 6])
-def test_only_a_planned_leg_that_runs_alone_is_handed_every_requested_path(legs: int) -> None:
+def test_only_a_planned_leg_that_runs_alone_is_handed_every_requested_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, legs: int
+) -> None:
     held = _workflow()["jobs"]["tests-leg"]["steps"][-1]["with"]["context"]
     asked = re.search(r'"requested": \$\{\{ toJSON\((.*)\) \}\}', held)
     assert asked
-    outputs = {"tests-plan.matrix": _matrix(legs), "tests-plan.paths": "tests/test_0.py tests/test_1.py"}
+    outputs = {
+        "tests-plan.matrix": _matrix(legs, tmp_path, monkeypatch),
+        "tests-plan.paths": "tests/test_0.py tests/test_1.py",
+    }
     assert resolve(f"${{{{ {asked[1]} }}}}", outputs) == ("tests/test_0.py tests/test_1.py" if legs == 1 else "")
 
 
