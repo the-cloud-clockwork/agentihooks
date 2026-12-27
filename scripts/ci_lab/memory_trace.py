@@ -39,7 +39,7 @@ def _sizes(folder: Path) -> tuple[int, int] | None:
     text = _text(folder / "smaps_rollup")
     if text is None:
         return None
-    values = {}
+    values: dict[str, int] = {}
     for row in text.splitlines():
         key, _, rest = row.partition(":")
         if key in ("Rss", "Pss"):
