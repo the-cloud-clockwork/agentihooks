@@ -1,0 +1,11 @@
+{
+  "id": "uv-active-later-folder",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3298",
+  "behaviour": "A fresh session proves its installed active uv guard follows later, repeated and subshell directory changes and preserves own project commands.",
+  "seam": "Registered uv-active-later-folder session check",
+  "tests": [
+    "tests/context/test_uv_active_later_folder.py::test_the_installed_guard_session_check_is_registered_and_passes",
+    "tests/context/test_uv_active_later_folder.py::test_the_session_check_rejects_a_guard_that_ignores_directory_changes"
+  ]
+}
