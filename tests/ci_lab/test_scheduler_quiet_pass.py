@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -383,7 +384,10 @@ def test_a_warm_scheduler_grades_every_pass_like_one_rebuilt_from_redis(tmp_path
 
 
 @pytest.mark.feature("lab-scheduler-pass-moves-changed-grades")
-def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(tmp_path: Path) -> None:
+def test_a_warm_scheduler_reaps_supersedes_and_relays_like_one_rebuilt_from_redis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(scheduler, "time", SimpleNamespace(**{**vars(scheduler.time), "monotonic": lambda: 0.0}))
     first, second, third, fourth = (unit(number) for number in range(1, 5))
     plans = {
         HEAD_A: plan({"lint": (first, second)}),
