@@ -13,7 +13,7 @@ from typing import Any
 
 import pytest
 
-from scripts.events import nats
+from scripts.events import nats, nats_scope
 from scripts.events.config import BusConfig
 from scripts.hub import lease, registry, runner
 from tests.events import nats_server
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 
 SWARMS = [f"replay-{index:02d}" for index in range(37)]
 LIMIT_S = 60.0
-PREPARING = 8
+PREPARING = 4
 
 
 def _quiet(reactor: registry.Reactor) -> registry.Reactor:
@@ -35,16 +35,18 @@ def _table(title: str, rows: list[list[str]]) -> str:
     return "\n".join([title, *lines])
 
 
+@pytest.mark.parametrize("servers", [1, 3])
 @pytest.mark.parametrize("write_ms", [0, 20, 50])
-def test_replay(write_ms: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
+def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
     leases: dict[str, float] = {}
     reads: dict[str, dict[str, float]] = defaultdict(dict)
     binds: dict[str, dict[str, float]] = defaultdict(dict)
     rounds: dict[str, int] = defaultdict(int)
     calls: dict[str, list[float]] = defaultdict(list)
     guard = threading.Lock()
-    with nats_server.cluster(tmp_path / "servers") as urls:
-        config = BusConfig(backend="nats", url=urls[0], scoped=True, replicas=3)
+    monkeypatch.setattr(nats_scope, "SCOPED_STATE_BUCKETS", ())
+    with nats_server.cluster(tmp_path / "servers", servers) as urls:
+        config = BusConfig(backend="nats", url=urls[0], scoped=True, replicas=servers)
         old = nats.open_bus(config)
         began = time.monotonic()
         reactors = [_quiet(reactor) for reactor in registry.configured(old)]
@@ -154,7 +156,7 @@ def test_replay(write_ms: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, 
     ]
     said = "\n\n".join(
         [
-            f"REPLAY added write delay {write_ms} ms, {len(names)} readers, {len(SWARMS)} swarms, prepared in "
+            f"REPLAY {servers} servers, added write delay {write_ms} ms, {len(names)} readers, {len(SWARMS)} swarms, prepared in "
             f"{prepared:.0f} s, swarms opened in {opened:.1f} s, closed {closed}",
             _table("per reader, seconds after its lease", rows),
             _table("per swarm, seconds after the lease over all readers", swarms),
