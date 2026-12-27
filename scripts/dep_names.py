@@ -42,6 +42,8 @@ PAIR = re.compile(r"\b(?=(\w+)[./](\w+))")
 DEFINED = re.compile(r"\b(?:def|class)\s+(\w+)")
 ANY_NAME = frozenset({"__dict__", "vars", "getmembers"})
 BY_TEXT = frozenset({"setattr", "getattr", "hasattr", "delattr", "object"})
+BY_KEYWORD = frozenset({"multiple", "configure_mock"})
+REACHES_ALL = ANY_NAME | {"globals", "setattr", "delattr", "exec", "eval", "reload", "patch"}
 KEEPS = BY_TEXT | ANY_NAME | {"cast", "multiple", "reload", "isinstance", "id", "repr", "str", "getsource", "getfile"}
 FILLS = frozenset({"append", "add", "insert", "extend", "update", "setdefault", "appendleft", "put", "put_nowait"})
 PROTOCOL = frozenset(dir(TextIOWrapper)) | frozenset(dir(dict))
@@ -582,10 +584,11 @@ def _made_here(text: str) -> bool:
     return isinstance(value, ast.Constant)
 
 
+@cache
 def looked_up(text: str) -> set[str]:
     """Return the words of a statement, a function or the head of one by which it can look something up on an object:
-    attributes, keywords, a text of one word, a word behind a dot of a longer one and every word of a text it splits.
-    Its other names and its prose look nothing up."""
+    attributes, the keywords of a call of BY_KEYWORD, a text of one word, a word behind a dot of a longer one and every
+    word of a text it splits. Its other names, keywords and its prose look nothing up."""
     held = f"if True:\n{text}" if text[:1].isspace() else text
     for body in (held, f"{held} pass"):
         try:
@@ -595,17 +598,22 @@ def looked_up(text: str) -> set[str]:
         break
     else:
         return set(WORD.findall(text))
+    nodes = list(ast.walk(tree))
+    splits = any(isinstance(node, ast.Attribute) and node.attr == "split" for node in nodes)
+    told = {id(node.value) for node in nodes if isinstance(node, ast.Expr)}
     found: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
+        if id(node) in told and isinstance(node, ast.Constant):
+            continue
         if isinstance(node, ast.Attribute):
             found.add(node.attr)
-        elif isinstance(node, ast.keyword) and node.arg:
-            found.add(node.arg)
+        elif isinstance(node, ast.Call) and _base(node.func, {}).strip(f"{UNKNOWN}.") in BY_KEYWORD:
+            found.update(given.arg for given in node.keywords if given.arg)
         elif isinstance(node, ast.MatchClass):
             found.update(node.kwd_attrs)
         elif isinstance(node, ast.Constant) and isinstance(node.value, str):
             said = words(node.value)
-            found |= said if len(said) == 1 or "split" in text else set(BEHIND_DOT.findall(node.value))
+            found |= said if len(said) == 1 or splits else set(BEHIND_DOT.findall(node.value))
     return found
 
 
@@ -680,7 +688,7 @@ class Names:
 
     def touch(self, path: str, statement: Statement) -> None:
         """Follow the names a statement can change. One that binds none, such as a call, can change what it mentions in
-        its own file, through the functions and classes there too, and every name of the modules it mentions."""
+        its own file, through the functions and classes there too, and what it reaches in the modules its code names."""
         if statement.binds or path not in self.tree:
             self.follow(path, statement.binds)
             return
@@ -692,15 +700,41 @@ class Names:
             statement.text, own - module.imported.keys() - set[str]().union(*(s.binds for s in held))
         )
         homes: set[str] = set()
+        given = set(statement.words)
         for word in said:
             target = self.full(module.imported.get(word, ANYWHERE), path)
             near = {home for part in (word, *target.split(".")) for home in self.homes.get(part, ())}
-            homes |= {home for home in near if (self.same(target, home) if target else self.imports(path, home))}
+            near = {home for home in near if (self.same(target, home) if target else self.imports(path, home))}
+            homes |= near
+            given |= set(target.split(".")) if near else set()
+        whole: set[str] = set() if statement.words.isdisjoint(REACHES_ALL) else set(homes)
+        whole |= {home for home in homes for name in statement.body.loose if self.around(self.full(name, path), home)}
         for name in spelled:
             near = {home for part in name.split(".") for home in self.homes.get(part, ())}
-            homes |= {home for home in near if self.same(name, home) or f".{_dotted(home)}".endswith(f".{name}")}
-        for home in homes - {path}:
-            self.follow(home, set[str]().union(*(found.binds for found in read(self.tree[home]).statements)))
+            whole |= {home for home in near if self.same(name, home) or f".{_dotted(home)}".endswith(f".{name}")}
+        for home in (homes | whole) - {path}:
+            self.follow(home, self.reaches(home, None if home in whole else given))
+
+    def reaches(self, home: str, given: set[str] | None) -> set[str]:
+        """Return the names of a file a call can change that says the given words, through the functions and statements
+        behind them: every one for a call that says none of them or is handed the file, or when code on the way can set
+        a name it does not say."""
+        module = read(self.tree[home])
+        behind: defaultdict[str, set[str]] = defaultdict(set)
+        for found in module.statements:
+            for name in found.binds:
+                behind[name] |= found.words
+        names = set(behind)
+        for unit, body in module.functions.items():
+            behind[unit.split(".")[0]] |= body.words
+        seen, fresh = set[str](), names & given if given is not None else set[str]()
+        while fresh:
+            seen |= fresh
+            said = set[str]().union(*(behind[name] for name in fresh))
+            if not said.isdisjoint(REACHES_ALL):
+                return names
+            fresh = (names & said) - seen
+        return seen or names
 
     @staticmethod
     def mentioned(module: Module, given: frozenset[str]) -> set[str]:

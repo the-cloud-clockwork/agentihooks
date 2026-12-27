@@ -128,6 +128,44 @@ def test_a_module_loaded_by_a_written_name_stands_for_that_module_alone(lines: s
     assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
 
 
+KEPT = (
+    "import os\n\nROWS = []\nAPART = [os]\n\n\ndef add(row):\n    _put(row)\n\n\ndef _put(row):\n    ROWS.append(row)\n"
+    "\n\ndef spare(name, value):\n    globals()[name] = value\n"
+)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("call", "name", "used"),
+    [
+        ("kept.add(LIMIT)", "ROWS", True),
+        ("kept.add(LIMIT)", "APART", False),
+        ("kept.add(LIMIT)", "os", False),
+        ("kept.ROWS.append(LIMIT)", "ROWS", True),
+        ("kept.ROWS.append(LIMIT)", "APART", False),
+        ("kept.spare('APART', LIMIT)", "APART", True),
+        ("fill(kept, LIMIT)", "APART", True),
+        ("setattr(kept, 'APART', LIMIT)", "APART", True),
+        ("vars(kept).update(APART=LIMIT)", "APART", True),
+        ("put(LIMIT)", "ROWS", True),
+        ("put(LIMIT)", "APART", False),
+    ],
+)
+def test_a_bare_call_changes_the_names_it_reaches_in_a_module_and_all_of_one_it_hands_on(
+    call: str, name: str, used: bool
+) -> None:
+    head = "from scripts import kept\nfrom scripts.kept import add as put\nfrom scripts.keeper import fill\n"
+    tree = {
+        "scripts/limits.py": LIMITS,
+        "scripts/kept.py": KEPT,
+        "scripts/keeper.py": "def fill(*given):\n    return given\n",
+        "scripts/fills.py": f"{head}from scripts.limits import LIMIT\n\n{call}\n",
+        "tests/test_table.py": f"from scripts import kept\n\n\ndef test_table():\n    assert kept.{name}\n",
+    }
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_method_body_or_base_counts_as_before() -> None:
     old, reader = BOX.replace("Box:", "Box(Base):"), TREE["tests/test_direct.py"].replace("limits", "box")
@@ -214,10 +252,27 @@ def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(l
         ("    assert Box().size, 'calls box.shrink here'\n", True),
         ("    assert [getattr(Box(), one) for one in 'grow shrink'.split()]\n", True),
         ("    assert [getattr(Box(), one) for one in ('grow', 'shrink')]\n", True),
-        ("    Double(shrink=1)\n", True),
+        ("    assert 'the box can shrink'.splitlines(), Box().size\n", False),
+        ("    'Tell why Box().shrink is not asked.'\n    assert Box().size\n", False),
+        ("    assert sorted([Box().size], shrink=str)\n", False),
+        ("    patch.multiple(Box, shrink=1)\n", True),
+        ("    double.configure_mock(shrink=1)\n", True),
         ("    match Box():\n        case Box(shrink=found):\n            assert found\n", True),
     ],
-    ids=["local", "prose", "parameter", "dotted-text", "split-text", "listed", "keyword", "pattern"],
+    ids=[
+        "local",
+        "prose",
+        "parameter",
+        "dotted-text",
+        "split-text",
+        "listed",
+        "lines",
+        "docstring",
+        "keyword",
+        "patched",
+        "mocked",
+        "pattern",
+    ],
 )
 def test_a_word_spelled_like_an_added_method_is_a_use_only_where_it_can_be_looked_up(lines: str, used: bool) -> None:
     assert _reads_box(SHRINK, f"from scripts.box import Box\n\n\ndef test_direct():\n{lines}") is used
