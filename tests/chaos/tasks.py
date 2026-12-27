@@ -231,7 +231,7 @@ def _beat_report(store: Any, hive: str, runtime: StandIn, stopping: threading.Ev
             store.redis.set(key, json.dumps(report), ex=int(BEAT_S * 4))
         except Exception as exc:
             print(f"chaos tasks: execution report failed ({type(exc).__name__}: {exc})", file=sys.stderr)
-        stopping.wait(BEAT_S / 3)
+        stopping.wait(BEAT_S)
 
 
 def serve(url: str, slug: str, hive: str, journal_path: Path) -> None:
