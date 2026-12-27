@@ -184,6 +184,35 @@ def test_the_stop_of_a_sub_agent_keeps_his_turn(wait: Wait) -> None:
 
 
 @pytest.mark.feature("operator-presence-typed-turn")
+def test_a_prompt_he_types_while_the_stop_runs_keeps_its_new_turn(monkeypatch: pytest.MonkeyPatch, wait: Wait) -> None:
+    launched()
+    submit("Why is the hub slow?")
+
+    def types_again(payload: dict[str, Any]) -> tuple[list[str], str]:
+        operator_mode.observe(SID, "And the disk?", True)
+        return [], ""
+
+    monkeypatch.setattr("hooks.context.swarm_ledger.run", types_again)
+    monkeypatch.setattr(hook_manager, "_EVENT_STARTED", time.monotonic())
+    stop()
+    monkeypatch.setattr("hooks.context.swarm_ledger.run", Mock(return_value=([], "")))
+    wait(181)
+    assert operator_mode.present(SID)
+    assert refusal() == ""
+
+
+@pytest.mark.feature("operator-presence-typed-turn")
+def test_a_turn_that_cannot_be_closed_is_logged_and_the_stop_goes_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    launched()
+    submit("Why is the hub slow?")
+    logged = Mock()
+    monkeypatch.setattr("hooks.common.log", logged)
+    monkeypatch.setattr(operator_mode, "_save", Mock(side_effect=OSError("disk full")))
+    operator_mode.end_turn({"session_id": SID})
+    logged.assert_called_once_with("operator turn not ended", {"error": "disk full"})
+
+
+@pytest.mark.feature("operator-presence-typed-turn")
 def test_a_stop_in_a_session_he_never_typed_in_writes_no_state() -> None:
     stop()
     operator_mode.end_turn({})

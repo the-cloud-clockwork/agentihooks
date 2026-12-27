@@ -2,7 +2,7 @@
   "id": "operator-presence-typed-turn",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-operator-presence",
-  "behaviour": "A prompt the operator typed in a master pane marks him present until that turn ends and opens the question tool and the plan prompt, with no operator on. The turn ends at a stop no check refused, at operator off or at a session start; the stop of a sub agent and an automated prompt leave it open. An inbox, peer, cron, wake or swarm prompt never opens one. A prompt that holds both operator on and operator off switches nothing. A failed save of his words, and a clear before his first prompt, do not make his prompt automated. Ten minutes after he last typed the question tool stays shut, also with operator on, and a ledger that takes no question gives the plain refusal. A worker pane opens only on operator on.",
+  "behaviour": "A prompt the operator typed in a master pane marks him present until that turn ends and opens the question tool and the plan prompt, with no operator on. The turn ends at a stop no check refused, at operator off or at a session start; the stop of a sub agent, an automated prompt and a stop that began before he typed again leave it open. An inbox, peer, cron, wake or swarm prompt never opens one. A prompt that holds both operator on and operator off switches nothing. A failed save of his words, and a clear before his first prompt, do not make his prompt automated. Ten minutes after he last typed the question tool stays shut, also with operator on, and a ledger that takes no question gives the plain refusal. A worker pane opens only on operator on.",
   "seam": "hook_manager.on_user_prompt_submit, on_pre_tool_use with AskUserQuestion, on_permission_request, on_stop and on_session_start, operator_mode.switch and operator_mode.present",
   "tests": [
     "tests/context/test_operator_typed_turn.py::test_a_typed_master_prompt_opens_the_question_tool_on_both_hooks",
@@ -12,6 +12,8 @@
     "tests/context/test_operator_typed_turn.py::test_a_stop_a_condition_refuses_keeps_his_turn",
     "tests/context/test_operator_typed_turn.py::test_a_stop_the_ledger_refuses_keeps_his_turn",
     "tests/context/test_operator_typed_turn.py::test_the_stop_of_a_sub_agent_keeps_his_turn",
+    "tests/context/test_operator_typed_turn.py::test_a_prompt_he_types_while_the_stop_runs_keeps_its_new_turn",
+    "tests/context/test_operator_typed_turn.py::test_a_turn_that_cannot_be_closed_is_logged_and_the_stop_goes_on",
     "tests/context/test_operator_typed_turn.py::test_a_stop_in_a_session_he_never_typed_in_writes_no_state",
     "tests/context/test_operator_typed_turn.py::test_an_automated_prompt_inside_his_turn_leaves_it_open",
     "tests/context/test_operator_typed_turn.py::test_an_automated_prompt_alone_never_marks_him_present",

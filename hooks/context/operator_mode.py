@@ -120,17 +120,21 @@ def observe(session_id: str | None, prompt: str | None, typed: bool, now: float 
     return word
 
 
-def end_turn(payload: dict[str, Any]) -> None:
-    """Close his turn at a stop that was let through; the stop of a sub agent leaves it open."""
+def end_turn(payload: dict[str, Any], began: float | None = None) -> None:
+    """Close his turn at a stop that was let through; the stop of a sub agent leaves it open, and so does a stop that
+    ``began``, on the monotonic clock, before he typed again."""
     from hooks.common import log
     from hooks.context import operator_expiry
 
     session_id = payload.get("session_id")
     if not session_id or payload.get("agent_id") or not _turn_open(_load(session_id)):
         return
+    stopped = time.time() - (0.0 if began is None else time.monotonic() - began)
     try:
         with operator_expiry.state_lock(session_id):
-            _save(session_id, {**_load(session_id), "turn_at": None})
+            state = _load(session_id)
+            if _turn_open(state) and state["turn_at"] <= stopped:
+                _save(session_id, {**state, "turn_at": None})
     except OSError as error:
         log("operator turn not ended", {"error": str(error)})
 
