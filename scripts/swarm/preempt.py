@@ -175,10 +175,10 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
 
     full = {lane: (claimable(lane), holders[lane]) for lane, held, cap in occupancy if cap and held >= cap}
     crowded: list[tuple[str, dict[str, Any], list[AgentRecord]]] = []
+    seated = [a for held in holders.values() for a in held]
     for lane in (lane for lane, held, cap in occupancy if held < cap):
         hives = {task["id"]: seats.placement.crowded(lane, task) for task in doc["tasks"] if _urgent_open(task, lane)}
         if any(hives.values()):
-            seated = [a for held in holders.values() for a in held]
             crowded += [
                 (lane, task, [a for a in seated if (a.hive or ROOT) in hives[task["id"]]])
                 for task in claimable(lane)
@@ -242,20 +242,20 @@ def step(
     snapshot = full if isinstance(full, LaneSnapshot) else LaneSnapshot(full, ())
     back = claim_order.deferred(doc)
     graph, redis = hierarchy.project(doc)[0], store.redis
-    waits = [(lane, task, holders, TEXT) for lane, (ready, holders) in snapshot.full.items() for task in ready]
-    waits += [(lane, task, holders, ROOM_TEXT) for lane, task, holders in snapshot.crowded]
+    waits = [(lane, task, holders, False) for lane, (ready, holders) in snapshot.full.items() for task in ready]
+    waits += [(lane, task, holders, True) for lane, task, holders in snapshot.crowded]
     holding = {a.name for _, holders in snapshot.full.values() for a in holders}
     holding |= {a.name for _, _, holders in snapshot.crowded for a in holders}
     seen, asked = redis.smembers(store.key(slug, WAITING)), hash_pages.picked(redis, store.key(slug, ASKED), holding)
     refused = placement_waits.read(store, slug)
     waiting, actions = set(), []
-    for lane, task, holders, text in waits:
+    for lane, task, holders, crowded in waits:
         if not preferred(task, doc, graph, back):
             continue
         waiting.add(task["id"])
         if task["id"] not in seen or _pending(redis, store.key(slug, EPISODE, task["id"]), now_ms):
             continue
-        if text is TEXT and _refused(refused.get(task["id"]), lane, now_ms):
+        if not crowded and _refused(refused.get(task["id"]), lane, now_ms):
             continue
         victim = _victim(
             [a for a in holders if a.name not in asked and not _recent_victim(slug, store, a.task, now_ms)],
@@ -268,6 +268,7 @@ def step(
         )
         if victim is not None and not placement.probe(lane, task):
             decision = _capture(snapshot, rows[victim.task], task, doc, graph)
+            text = ROOM_TEXT if crowded else TEXT
             asked[victim.name] = json.dumps([task["id"], now_ms])
             redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
             redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
