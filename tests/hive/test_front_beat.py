@@ -1,5 +1,6 @@
 """The beat of the hive that runs the front door renews its lease: first in the store, then in a file on this machine."""
 
+import json
 import threading
 from types import SimpleNamespace
 from typing import Any
@@ -105,6 +106,29 @@ def test_no_lease_is_renewed_while_another_seat_acts_and_the_file_names_it(home:
     assert stand_in.leased_by(home.redis, "sw") == ""
     kept = lease_file.read("sw")
     assert kept and (kept.acting, kept.epoch) == (SECOND.seat, 1)
+
+
+@pytest.mark.feature("front-door-give-back")
+def test_the_home_hive_marks_its_first_and_last_beat_of_an_open_record_only(
+    home: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    at = [100.0]
+    monkeypatch.setattr(stand_in, "time", SimpleNamespace(time=lambda: at[0]))
+    kept = f"{PREFIX}:sw:front-door-home"
+    seated(home.store, on="root")
+    RENEW(home.redis, "root")
+    assert home.redis.get(kept) is None
+    stand_in.open_record(home.redis, "sw", 0, SECOND, "root", "root is silent", NOW)
+    for at[0] in (100.0, 115.0, 130.0):
+        RENEW(home.redis, "root")
+    assert json.loads(home.redis.get(kept)) == {"opened_at": NOW, "first": 100_000, "last": 130_000}
+    assert 0 < home.redis.ttl(kept) <= 240
+    stand_in.renew_lease(home.redis, "sw", "third", 240)
+    assert json.loads(home.redis.get(kept))["last"] == 130_000
+    stand_in.close_record(home.redis, "sw", 1, NOW + 1)
+    stand_in.open_record(home.redis, "sw", 2, SECOND, "root", "root is silent", NOW + 2)
+    RENEW(home.redis, "root")
+    assert json.loads(home.redis.get(kept)) == {"opened_at": NOW + 2, "first": 130_000, "last": 130_000}
 
 
 @pytest.mark.feature("front-door-lease")
