@@ -7,6 +7,8 @@
   "tests": [
     "tests/events/test_nats.py::test_a_new_hub_binds_a_reader_with_unchanged_settings_without_a_write",
     "tests/events/test_nats.py::test_a_new_hub_writes_a_changed_setting_once_and_starts_on_it",
-    "tests/events/test_nats.py::test_a_new_hub_writes_the_second_filter_of_an_old_reader_once"
+    "tests/events/test_nats.py::test_a_new_hub_writes_the_second_filter_of_an_old_reader_once",
+    "tests/events/test_reader_bind_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/events/test_reader_bind_check.py::test_the_check_fails_once_every_bind_writes_or_none_does"
   ]
 }
