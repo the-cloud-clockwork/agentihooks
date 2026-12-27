@@ -5,9 +5,11 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import queued_refusal_told
 from scripts.hive import auth
 from scripts.inbox import cli, outbox
 from scripts.inbox.store import InboxStore, Item
+from scripts.swarm import fresh_proof
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.inbox.test_outbox_missing import Desk
 
@@ -136,3 +138,27 @@ def test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_
 
     assert InboxStore(desk.redis, world="m1").inbox(reader) == [first]
     assert (desk.got(reader), outbox.waiting()) == ([], False)
+
+
+@pytest.mark.feature("inbox-outbox-refused-sender")
+def test_the_registered_check_passes_on_the_replay_as_it_is() -> None:
+    assert fresh_proof.CHECKS["queued-refusal-told"] is queued_refusal_told.told
+    assert queued_refusal_told.told() is True
+
+
+@pytest.mark.feature("inbox-outbox-refused-sender")
+def test_the_check_fails_once_the_sender_is_not_told(monkeypatch: pytest.MonkeyPatch) -> None:
+    def silent(*_: object) -> None:
+        return None
+
+    monkeypatch.setattr(outbox, "_tell_sender", silent)
+    assert queued_refusal_told.told() is False
+
+
+@pytest.mark.feature("inbox-outbox-refused-sender")
+def test_the_check_fails_once_a_repeated_post_reads_one_store_alone(monkeypatch: pytest.MonkeyPatch) -> None:
+    def own_store_alone(store: InboxStore, item_id: str) -> Item:
+        return store.get(item_id)
+
+    monkeypatch.setattr(InboxStore, "locate_anywhere", own_store_alone)
+    assert queued_refusal_told.told() is False

@@ -41,7 +41,7 @@ BUSY_AGE_ENV = "AGENTIHOOKS_LEDGER_OUTBOX_BUSY_MAX_AGE_S"
 DEFAULT_BUSY_AGE = 3600
 QUEUED = (
     "agentihooks msg: Redis is unreachable or busy; the message is queued locally and replays when Redis returns, "
-    "where its address is checked; a refused replay is reported and kept in the skipped outbox"
+    "where its address is checked; a refused replay is told to its sender and kept in the skipped outbox"
 )
 
 
@@ -384,14 +384,15 @@ def _passed_on(store: Any, entry: dict[str, Any]) -> bool:
 
 
 def _reject(store: Any, line: str, entry: dict[str, Any], reason: str, report: Report) -> bool:
-    """Set a refused record aside, a reply only once its sender is told and none that landed before; False while the
-    store cannot take that."""
-    if entry["op"] == "reply":
+    """Set a refused record aside, one of the inbox only once its sender is told and none that landed before; False
+    while the store cannot take that."""
+    if lane(entry) == "redis":
         try:
-            if _landed(store, entry):
+            if entry["op"] in ("send", "reply", "post") and _landed(store, entry):
                 report.already.append(entry["item"])
                 return True
-            _tell_sender(store, entry, reason)
+            if entry["op"] != "post" or store.names.entry(entry["by"]):
+                _tell_sender(store, entry, reason)
         except DuplicateItem:
             pass
         except away():
@@ -413,13 +414,29 @@ def _landed(store: Any, entry: dict[str, Any]) -> bool:
 def _tell_sender(store: Any, entry: dict[str, Any], reason: str) -> None:
     from scripts.inbox.cli import SWARM
 
-    args = entry["args"]
+    what, again, lost = _lost(entry)
     text = (
-        f"Your reply to message {args.get('id')} reached nobody: {reason.split(';')[0]}. It was queued while the message "
-        "store did not answer and is not tried again. If it still matters, send it with agentihooks msg send ADDRESS. "
-        f"Its text:\n{args.get('text')}"
+        f"Your {what}: {reason.split(';')[0]}. It was queued while the message "
+        f"store did not answer and is not tried again. If it still matters, {again}. "
+        f"Its text:\n{lost}"
     )
-    store.send(SWARM, entry["by"], text, item_id=stable_id("reply given up", entry["item"]))
+    told = ("reply given up", entry["item"]) if entry["op"] == "reply" else ("refused on replay", entry["sum"])
+    store.send(SWARM, entry["by"], text, item_id=stable_id(*told))
+
+
+def _lost(entry: dict[str, Any]) -> tuple[str, str, Any]:
+    """What became of a refused record, how its sender does it again, and its text."""
+    args, item = entry["args"], entry["item"]
+    text, send = args.get("text"), "send it with agentihooks msg send ADDRESS"
+    if entry["op"] == "reply":
+        return f"reply to message {args.get('id')} reached nobody", send, text
+    if entry["op"] == "close":
+        words = f"{args.get('kind')} {args.get('detail')}"
+        return f"close of message {item} was refused", f"close it with agentihooks msg close {item}", words
+    if entry["op"] == "say":
+        again = f"send it with agentihooks swarm {args.get('slug')} say"
+        return f"say line to {args.get('to')} was not delivered in full", again, text
+    return f"message to {args.get('address')} reached nobody", send, text
 
 
 def _keep_behind(entry: dict, down: set, held: set) -> bool:
@@ -535,7 +552,7 @@ def post(store, message: Post):
     try:
         found = submit(store, entry, lambda live, queued: apply_post(live, queued["by"], queued))
     except DuplicateItem:
-        return store.get(entry["item"])
+        return store.locate_anywhere(entry["item"])
     return None if isinstance(found, dict) else found
 
 

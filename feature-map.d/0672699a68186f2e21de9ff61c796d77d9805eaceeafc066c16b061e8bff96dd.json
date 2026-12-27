@@ -11,6 +11,9 @@
     "tests/inbox/test_refused_senders.py::test_the_agent_behind_a_refused_post_is_told_and_a_service_that_reads_no_inbox_is_not",
     "tests/inbox/test_refused_senders.py::test_a_send_that_landed_is_never_called_lost_though_its_reader_is_gone_since",
     "tests/inbox/test_refused_senders.py::test_a_store_lost_while_the_sender_is_told_keeps_the_send_for_the_next_replay",
-    "tests/inbox/test_refused_senders.py::test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_writes_no_second"
+    "tests/inbox/test_refused_senders.py::test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_writes_no_second",
+    "tests/inbox/test_refused_senders.py::test_the_registered_check_passes_on_the_replay_as_it_is",
+    "tests/inbox/test_refused_senders.py::test_the_check_fails_once_the_sender_is_not_told",
+    "tests/inbox/test_refused_senders.py::test_the_check_fails_once_a_repeated_post_reads_one_store_alone"
   ]
 }

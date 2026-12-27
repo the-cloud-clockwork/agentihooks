@@ -10105,7 +10105,13 @@ A reply whose message or reader the store does not know waits, since the store m
 counted in `inbox-outbox/inbox-outbox.missing.json`, and meanwhile it holds no other record and new operations go
 straight to the store. When it is given up, its text goes as a plain message to the reader its record names, which a
 reply of the inbox channel does. Otherwise its sender gets one message from `swarm` with the reason and the text, as
-for every reply that is set aside. A reply that already landed, also on another hive, counts as delivered.
+for every reply that is set aside.
+
+The sender of a send, a close, a swarm say line or an agent's post that is set aside gets the same message, once per
+record. A post of a service that reads no inbox, such as the scheduler, is only set aside, and so is a ledger write. A
+send, post or reply that already landed, also on another hive, counts as delivered and tells nobody. Swarm code that
+repeats a send under a fixed id gets its first copy back from whichever hive holds it.
+
 `agentihooks swarm <id> status` prints the queued, retrying and set aside counts while any is nonzero, and
 `status --json` carries them under `outbox`. Inspect and resolve those refusals rather than
 treating them as delivered. The outbox depends on the local disk surviving and having space, and its limit
