@@ -19,6 +19,7 @@ import os
 import shutil
 import tarfile
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from contextlib import ExitStack
 from dataclasses import asdict, dataclass, field
@@ -40,6 +41,10 @@ OPEN = "records"
 KEEPS = "every stream with more than one copy"
 HISTORY = "the stream keeps more than one record a subject and the keeper's steps keep only the newest of each"
 MOST_OWED = 50
+LEFT_OUT = "alert lines left out"
+FOR_GOOD = ("HTTP Error 400", "HTTP Error 413")
+KNOWN = "kept.json"
+UNSEEN = "copies out of sight"
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -144,9 +149,10 @@ class Keeper:
         self.said = dict[str, str]()
         self.failed, self.changed, self.looked = "", False, False
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
-        self.amiss = dict[tuple[str, str], tuple[float, bool]]()
-        self.owed, self.unsent = list[dict[str, Any]](), ""
+        self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
+        self.owed, self.left_out, self.unsent = deque[dict[str, Any]](), 0, ""
         settings.rescue.mkdir(parents=True, exist_ok=True)
+        self.known = self.recalled()
         self.held_gate = self.remembered()
         for name, step in self.unfinished().items():
             self.stop(name, f"the keeper ended in the middle of a repair, after the step {step}")
@@ -198,24 +204,60 @@ class Keeper:
                     journal.write(b"\n")
             journal.write((json.dumps(line) + "\n").encode())
         if self.settings.alert_url and (line.get("alert") or step == "started"):
-            self.owed = [*self.owed, line][-MOST_OWED:]
+            if len(self.owed) == MOST_OWED:
+                self.owed.popleft()
+                self.left_out += 1
+            self.owed.append(line)
         self.tell(line)
 
+    async def post(self, stream: str, step: str, said: Mapping[str, Any]) -> str:
+        title = " ".join(part for part in ("Stream keeper:", step, stream) if part).encode("ascii", "replace").decode()
+        return await asyncio.to_thread(
+            ntfy, self.settings.alert_url, title, json.dumps(said), os.environ, watch.DIRECT.open
+        )
+
     async def deliver(self) -> None:
-        while self.owed:
-            line = self.owed[0]
-            title = " ".join(part for part in ("Stream keeper:", line["step"], line["stream"]) if part)
-            text = json.dumps({key: value for key, value in line.items() if key not in ("stream", "step", "alert")})
-            why = await asyncio.to_thread(ntfy, self.settings.alert_url, title, text, os.environ, watch.DIRECT.open)
-            if why:
+        """Send what the topic is owed, the oldest first. A line the topic does not take stays for a later try; one
+        it refuses for good is written down and left, so it holds no later line back."""
+        while self.owed or self.left_out:
+            count, line = self.left_out, self.owed[0] if self.owed else {}
+            if count:
+                why = await self.post("", LEFT_OUT, {"at": stamp(), "count": count})
+            else:
+                said = {key: value for key, value in line.items() if key not in ("stream", "step", "alert")}
+                why = await self.post(line["stream"], line["step"], said)
+            for_good = not count and any(mark in why for mark in FOR_GOOD)
+            if why and not for_good:
                 if why != self.unsent:
                     self.unsent = why
                     self.note("", "alert not sent", {"why": why, "waiting": len(self.owed)})
                 return
-            self.owed.pop(0)
+            if count:
+                self.left_out -= count
+                self.note("", LEFT_OUT, {"count": count})
+                continue
+            if self.owed and self.owed[0] is line:
+                self.owed.popleft()
+            if for_good:
+                self.note(line["stream"], "alert refused", {"why": why, "of": line["step"]})
         if self.unsent:
             self.unsent = ""
             self.note("", "alerts sent")
+
+    async def sends(self, every: float) -> None:
+        while True:
+            try:
+                await self.deliver()
+            except Exception as error:
+                self.tell({"step": "the alert lines were not sent", "why": repr(error)})
+            await asyncio.sleep(every)
+
+    def recalled(self) -> dict[str, int]:
+        try:
+            found: dict[str, int] = json.loads((self.settings.rescue / KNOWN).read_text())
+        except (FileNotFoundError, ValueError):
+            return {}
+        return found
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
@@ -467,18 +509,33 @@ class Keeper:
         return any(self.settings.rescue.glob(f"*/{STOPPED}"))
 
     def findings(self, view: watch.View, now: float) -> None:
-        found: dict[tuple[str, str], dict[str, Any]] = {("", server): {"server": server} for server in view.silent}
+        """What is amiss beside a stream without a leader, each written down once with its alert after `leaderless_s`,
+        by its step and the server or stream it names. A kept stream that no page shows while a server is silent is
+        remembered, across the keeper's own start too, and named: its every copy may be on the silent servers."""
+        seen = {one.name: one.wanted for one in kept(view)}
+        known = self.known | seen if view.silent else seen
+        if known != self.known:
+            self.known = known
+            (self.settings.rescue / KNOWN).write_text(json.dumps(known))
+        out = list(view.silent)
+        found: dict[tuple[str, str], dict[str, Any]] = {("silent", server): {"server": server} for server in out}
         found |= {
-            (one.name, ""): {"seen": list(one.holders), "wanted": one.wanted, "silent": list(view.silent)}
+            (UNSEEN, one.name): {"seen": list(one.holders), "wanted": one.wanted, "silent": out}
             for one in kept(view)
             if one.leader and len(one.copies) < one.wanted
         }
-        self.amiss = {key: self.amiss.get(key, (now, False)) for key in found}
-        for (stream, server), (since, told) in list(self.amiss.items()):
-            if not told and now - since >= self.settings.leaderless_s:
-                self.amiss[(stream, server)] = (since, True)
-                step = "silent" if server else "copies out of sight"
-                self.note(stream, step, found[(stream, server)] | {"alert": True})
+        found |= {
+            (UNSEEN, name): {"seen": [], "wanted": wanted, "silent": out}
+            for name, wanted in known.items()
+            if name not in view.streams
+        }
+        found |= {("same name in two accounts", name): {} for name in view.twice}
+        self.amiss = {key: self.amiss.get(key, now) for key in found}
+        self.named &= set(found)
+        for (step, name), since in self.amiss.items():
+            if (step, name) not in self.named and now - since >= self.settings.leaderless_s:
+                self.named.add((step, name))
+                self.note("" if step == "silent" else name, step, found[(step, name)] | {"alert": True})
 
     async def home(self, client: Client, view: watch.View) -> None:
         settings = self.settings
@@ -518,7 +575,7 @@ class Keeper:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
         if not down and not stopped and not (settings.rescue / GATE).exists():
             self.settled()
-        if settings.lead_on and not down:
+        if settings.lead_on and not mine:
             await self.home(client, view)
         return outcomes
 
@@ -529,9 +586,9 @@ class Keeper:
         return new
 
 
-async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) -> Client:
+async def connected(keeper: Keeper) -> Client:
     """A connection to the servers, asked for again every second until one takes it."""
-    failed = ""
+    settings, failed = keeper.settings, ""
     while True:
         client = Client()
         try:
@@ -540,33 +597,37 @@ async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) 
         except (NatsError, OSError) as error:
             if repr(error) != failed:
                 failed = repr(error)
-                tell({"step": "no server takes the keeper's connection", "why": failed, "alert": True})
+                keeper.note("", "no server takes the keeper's connection", {"why": failed, "alert": True})
             await asyncio.sleep(AGAIN_S)
 
 
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
     """Look for ever. A look that fails is written down once with its alert and the next one comes all the same: the
-    keeper has to be there when the servers come back."""
+    keeper has to be there when the servers come back. The alert lines leave beside the looks, so a topic that is
+    slow or away holds no look back."""
     keeper = Keeper(settings, tell)
     room = shutil.disk_usage(settings.rescue)
     said: dict[str, Any] = {"look_only": settings.look_only, "keeps": KEEPS}
     said |= {"machine": settings.machine, "rescue": str(settings.rescue)}
     keeper.note("", "started", said | {"rescue_bytes": room.total, "rescue_free": room.free})
-    client = await connected(settings, tell)
+    sending = asyncio.create_task(keeper.sends(settings.tick_s))
     try:
-        while True:
-            try:
-                await keeper.tick(client, time.monotonic())
-                keeper.failed = ""
-            except Exception as error:
-                if repr(error) != keeper.failed:
-                    keeper.failed = repr(error)
-                    keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
-            await keeper.deliver()
-            try:
-                await scheduled_wait(settings.tick_s)
-            except (OSError, ValueError, RuntimeError) as error:
-                tell({"step": "the wait of the scheduler failed", "why": repr(error)})
-                await asyncio.sleep(settings.tick_s)
+        client = await connected(keeper)
+        try:
+            while True:
+                try:
+                    await keeper.tick(client, time.monotonic())
+                    keeper.failed = ""
+                except Exception as error:
+                    if repr(error) != keeper.failed:
+                        keeper.failed = repr(error)
+                        keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
+                try:
+                    await scheduled_wait(settings.tick_s)
+                except (OSError, ValueError, RuntimeError) as error:
+                    tell({"step": "the wait of the scheduler failed", "why": repr(error)})
+                    await asyncio.sleep(settings.tick_s)
+        finally:
+            await client.close()
     finally:
-        await client.close()
+        sending.cancel()

@@ -59,7 +59,7 @@ which must be the release the message servers run.
 |---|---|
 | `streamKeeper.servers` | Each message server as `{name, monitor, store}`; `store` is the folder that holds its `jetstream` or the url of the file server beside it |
 | `streamKeeper.acts` | `false`, the default, only looks |
-| `streamKeeper.alertUrl` | The topic address that takes the line of the keeper's start and its alert lines, empty by default: nothing is sent. `secretEnv` then also carries `NTFY_USER` and `NTFY_PASS` of a login that may write there |
+| `streamKeeper.alertUrl` | The topic address that takes the line of the keeper's start and its alert lines, empty by default: nothing is sent. The lines leave beside the looks, so a topic that is slow or away holds no look back. `secretEnv` then also carries `NTFY_USER` and `NTFY_PASS` of a login that may write there |
 | `streamKeeper.streams` | The streams whose lead belongs on `leadOn`, by default both record streams; it does not narrow what the keeper keeps |
 | `streamKeeper.leadOn` | The server that should lead the streams of `streamKeeper.streams`, none when empty |
 | `streamKeeper.secretEnv` | `AGENTIHOOKS_BUS_CREDENTIALS` of the keeper's own login, by secret reference |
@@ -87,9 +87,13 @@ step.
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
-| `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds; once for as long as it lasts, with the servers seen and `alert` |
+| `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds, or no page shows a stream the keeper kept before while a server is silent, which it remembers across its own start; once for as long as it lasts, with the servers seen and `alert` |
+| `same name in two accounts` | Two accounts hold a stream of this name, so the keeper takes neither for a stream it keeps; once for as long as it lasts, with `alert` |
 | `not begun`, `stopped`, `look failed` | A repair or a look failed; each carries `alert` |
 | `alert not sent`, `alerts sent` | The topic did not take a line, once for each reason, and the lines kept for it have gone out |
+| `alert refused` | The topic refused one line for good, so it is left and the later lines go on |
+| `alert lines left out` | More than fifty lines waited for the topic: it was told how many only this journal holds |
+| `no server takes the keeper's connection` | The keeper asks for its connection again every second; once for each reason, with `alert` |
 
 ## Tests
 

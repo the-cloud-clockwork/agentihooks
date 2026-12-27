@@ -1,5 +1,3 @@
-"""One message to a topic of an ntfy server, with the login of the environment when it names one."""
-
 import base64
 import http.client
 import urllib.request

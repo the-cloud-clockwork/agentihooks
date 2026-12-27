@@ -14,6 +14,7 @@ import pytest
 from scripts import ntfy
 from scripts.stream_keeper import service
 from scripts.stream_keeper.service import Keeper, Settings
+from tests.joined_server import JoinedServer
 from tests.stream_keeper.test_kept_streams import lines
 from tests.stream_keeper.test_service import journal, settings
 
@@ -56,7 +57,7 @@ def topic() -> Iterator[Topic]:
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Answer)
+    server = JoinedServer(("127.0.0.1", 0), Answer)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     found.url = f"http://127.0.0.1:{server.server_address[1]}/anton-drill"
