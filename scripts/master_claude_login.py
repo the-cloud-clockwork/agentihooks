@@ -97,8 +97,7 @@ UNREAD = "record not read"
 FAULT = "pass failed"
 TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
-FORMER = "former-login.json"
-FORMER_KEPT_S = 72 * 3600
+FORMER = "former-login-{at}.json"
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
@@ -229,7 +228,8 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
-        (folder / FORMER).unlink(missing_ok=True)
+        for aside in folder.glob(FORMER.format(at="*")):
+            aside.unlink()
         master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
 
@@ -544,14 +544,10 @@ def way(stored: Mapping[str, str], target: Path) -> str:
 
 def former(stored: Mapping[str, str], number: int) -> bool:
     """Whether slot ``number`` here holds the former login of its slot: one of another account, older by its own
-    dates than the stored one, that no live session on this machine works on. Only a sign in puts another account
-    into a record, so the record is then the login of the slot. A session works on a login until its access ended
-    with no renewal key here."""
-    local = slot_grant(number)
-    if not other_account(stored, home(number)) or not after(stored_grant(stored), local):
-        return False
-    ended = not local.get(RENEWAL) and order(local)[1] <= time.time() * 1000
-    return ended or not in_use(number)
+    dates than the stored one, that no live session on this machine reads and no live holder claimed. Only a sign in
+    puts another account into a record, so the record is then the login of the slot."""
+    left = other_account(stored, home(number)) and after(stored_grant(stored), slot_grant(number))
+    return bool(left) and not in_use(number) and not holders(root(number))
 
 
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
@@ -572,7 +568,8 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
             return found
         if found == TAKE:
             if left:
-                _write(folder / FORMER, {"grant": _grant(target), "account": _read(target / CONFIG).get(ACCOUNT)})
+                kept = {"grant": _grant(target), "account": _read(target / CONFIG).get(ACCOUNT)}
+                _write(folder / FORMER.format(at=time.time_ns()), kept)
             restore(record, target, replace=left)
             return found
         if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):
@@ -697,11 +694,13 @@ def _mirror(number: int, stored: Mapping[str, str]) -> None:
 
 
 def _expire(number: int, found: str, now: float) -> None:
-    """Drop the former login kept aside beside slot ``number`` once the slot holds the login of its record and the
-    time to keep it passed."""
-    aside = root(number) / FORMER
-    if found == CURRENT and aside.is_file() and aside.stat().st_mtime < now - FORMER_KEPT_S:
-        aside.unlink(missing_ok=True)
+    """Drop each former login kept aside beside slot ``number`` once the slot holds the login of its record and the
+    sign in of the kept login ended by its own date, when its renewal key is dead. One saved without that date
+    stays until the slot is removed."""
+    for aside in root(number).glob(FORMER.format(at="*")) if found == CURRENT else ():
+        ends = order(cast("dict[str, object]", _read(aside).get("grant") or {}))[0]
+        if 0 < ends <= now * 1000:
+            aside.unlink(missing_ok=True)
 
 
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:

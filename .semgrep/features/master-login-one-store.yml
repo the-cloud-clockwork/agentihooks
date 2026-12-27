@@ -67,5 +67,5 @@ rules:
         - scripts/master_login_*.py
         - scripts/claude_login.py
         - scripts/routing/**
-        - scripts/hive/**
+        - scripts/hive/master_login_recovery.py
         - '*.test.py'
