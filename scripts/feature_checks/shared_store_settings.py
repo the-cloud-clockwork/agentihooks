@@ -57,8 +57,14 @@ def shared() -> bool:
             with (
                 patch.dict(os.environ, environ, clear=True),
                 patch.object(factory, "open_bus", connect),
-                patch.object(state, "_root", lru_cache(cast(Callable[[BusConfig], Bus], getattr(state, "_root").__wrapped__))),
-                patch.object(scheduler_state, "_bus", lru_cache(cast(Callable[[BusConfig], Bus], getattr(scheduler_state, "_bus").__wrapped__))),
+                patch.object(
+                    state, "_root", lru_cache(cast(Callable[[BusConfig], Bus], getattr(state, "_root").__wrapped__))
+                ),
+                patch.object(
+                    scheduler_state,
+                    "_bus",
+                    lru_cache(cast(Callable[[BusConfig], Bus], getattr(scheduler_state, "_bus").__wrapped__)),
+                ),
                 patch("atexit.register"),
             ):
                 for bucket in BUCKETS:
