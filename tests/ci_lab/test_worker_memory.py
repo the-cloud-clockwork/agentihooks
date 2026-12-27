@@ -634,8 +634,9 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
             deadline = time.monotonic() + 30
             while not _child_of(parent.pid) and time.monotonic() < deadline:
                 time.sleep(0.01)
-            child = _child_of(parent.pid)
-            assert child
+            child = int(
+                (Path("/proc") / str(parent.pid) / "task" / str(parent.pid) / "children").read_text().split()[0]
+            )
             readings = {}
             for pid in (os.getpid(), parent.pid, child):
                 folder = Path("/proc") / str(pid)
@@ -646,7 +647,7 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
                     "wchan": (folder / "wchan").read_text(),
                 }
             measured = sandbox.tree_bytes(parent.pid)
-            assert size <= measured < 2 * size, (moment, measured, readings)
+            assert moment != 0 and size <= measured < 2 * size, (moment, measured, readings)
         finally:
             os.killpg(parent.pid, signal.SIGKILL)
 
