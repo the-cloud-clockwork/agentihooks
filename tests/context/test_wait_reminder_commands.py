@@ -50,6 +50,8 @@ def test_quoted_wait_text_keeps_the_reminder_quiet(redis: Any, command: str) -> 
 
 @pytest.mark.feature("swarm-wait-reminder-real-commands")
 def test_fresh_check_observes_quoted_and_executed_waits() -> None:
+    from scripts.feature_checks.registered import wait_reminder_real_commands
     from scripts.swarm import fresh_proof
 
-    assert fresh_proof.CHECKS["wait-reminder-real-commands"]()
+    assert fresh_proof.CHECKS["wait-reminder-real-commands"] is wait_reminder_real_commands.check
+    assert wait_reminder_real_commands.check()
