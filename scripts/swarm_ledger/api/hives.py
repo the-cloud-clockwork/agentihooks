@@ -80,7 +80,9 @@ def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[A
     for hive in hives:
         hive["live"] = registry.live(hive, now_ms)
         hive["admission_unreadable"] = refused.get(hive["id"], "")
-        sessions = ports.hive().reports.slot_sessions(store.redis, hive["id"]) if hive["live"] else {}
+        sessions: dict[str, Any] | None = (
+            ports.hive().reports.slot_sessions(store.redis, hive["id"]) if hive["live"] else {}
+        )
         hive["name"] = ports.hive().hive_names.called(store.redis, hive)
         hive["agents_at"] = hive["heartbeat_at"]
         hive["agents"] = sum(counted[hive["id"]].values())
