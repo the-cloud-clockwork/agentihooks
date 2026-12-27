@@ -672,9 +672,12 @@ def test_a_smaller_swarm_never_retires_the_acting_seat(play: Round) -> None:
 
 
 @pytest.mark.feature("stand-in-takeover")
-def test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("where", "rule"), [(stand_in, "candidate"), (takeover, "_after_empty")])
+def test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over(
+    monkeypatch: pytest.MonkeyPatch, where: Any, rule: str
+) -> None:
     from scripts.feature_checks import stand_in_takeover
 
     assert stand_in_takeover.main() == 0
-    monkeypatch.setattr(stand_in, "candidate", lambda *_: None)
+    monkeypatch.setattr(where, rule, lambda *_: None)
     assert stand_in_takeover.main() == 1
