@@ -610,6 +610,35 @@ def gained_methods(old: str | None, new: str | None) -> set[str]:
     return gained
 
 
+def _attribute_names(node: ast.Call, called: str) -> tuple[set[str], set[str]]:
+    if called not in {"getattr", "hasattr", "setattr", "delattr", "attrgetter", "methodcaller"}:
+        return set(), set()
+    index = 0 if called in {"attrgetter", "methodcaller"} else 1
+    if len(node.args) <= index:
+        return {"*"}, {"*"}
+    argument = node.args[index]
+    named = words(argument.value) if isinstance(argument, ast.Constant) and isinstance(argument.value, str) else {"*"}
+    observed = called != "getattr" or len(node.args) >= 3 or node.keywords or "*" in named
+    return set(named), set(named) if observed else set()
+
+
+def _catches(node: ast.ExceptHandler) -> bool:
+    unrelated = {
+        "ValueError",
+        "KeyError",
+        "IndexError",
+        "OSError",
+        "RuntimeError",
+        "ImportError",
+        "AssertionError",
+        "StopIteration",
+    }
+    types = list(ast.walk(node.type)) if node.type else []
+    return not types or any(
+        isinstance(part, ast.Attribute) or isinstance(part, ast.Name) and part.id not in unrelated for part in types
+    )
+
+
 @cache
 def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
     held = f"if True:\n{text}" if text[:1].isspace() else text
@@ -625,27 +654,13 @@ def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
     asks: set[str] = set()
     handles = False
     shape = False
-    unrelated = {
-        "ValueError",
-        "KeyError",
-        "IndexError",
-        "OSError",
-        "RuntimeError",
-        "ImportError",
-        "AssertionError",
-        "StopIteration",
-    }
     for node in ast.walk(tree):
         if isinstance(node, ast.Attribute):
             reads.add(node.attr)
         if isinstance(node, ast.MatchClass):
             asks.update(node.kwd_attrs)
         if isinstance(node, ast.ExceptHandler):
-            types = list(ast.walk(node.type)) if node.type else []
-            handles |= not types or any(
-                isinstance(part, ast.Attribute) or isinstance(part, ast.Name) and part.id not in unrelated
-                for part in types
-            )
+            handles |= _catches(node)
         if not isinstance(node, ast.Call):
             continue
         called = (
@@ -663,20 +678,9 @@ def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
                     asks.update(BEHIND_DOT.findall(argument.value))
         handles |= called in {"raises", "suppress"}
         shape |= called in {"signature", "getfullargspec", "getargspec"}
-        if called not in {"getattr", "hasattr", "setattr", "delattr", "attrgetter", "methodcaller"}:
-            continue
-        index = 0 if called in {"attrgetter", "methodcaller"} else 1
-        if len(node.args) <= index:
-            reads.add("*")
-            asks.add("*")
-            continue
-        argument = node.args[index]
-        named = (
-            words(argument.value) if isinstance(argument, ast.Constant) and isinstance(argument.value, str) else {"*"}
-        )
+        named, observed = _attribute_names(node, called)
         reads.update(named)
-        if called != "getattr" or len(node.args) >= 3 or node.keywords or "*" in named:
-            asks.update(named)
+        asks.update(observed)
     if shape or reads.intersection({"__code__", "__defaults__", "__kwdefaults__", "__get__"}):
         asks.update(reads)
     return frozenset(reads), frozenset(asks), handles
@@ -1232,6 +1236,10 @@ class Names:
             ]
             self.used(path, statements, set())
             for name, found in module.functions.items():
+                if self.gained.isdisjoint(found.words) and not any(
+                    WALKS.search(part) or BUILT.search(part) for part in found.texts
+                ):
+                    continue
                 unit = f"{path}::{name}"
                 if any(self.observes(module, part, self.gained) for part in found.texts):
                     self.inspections.add(unit)
