@@ -54,10 +54,19 @@ class World:
         """One beat of hive root, which reports the sessions it runs."""
         self.after(BEAT)
         hive(self.store, "root", self.now.ms)
-        report = {"names": [*names], "panes": {}, "executions": {}, "observed_at": self.now.ms}
-        self.store.redis.set(reports.key("root"), json.dumps({**report, "started_at": started_at}))
+        runs = {"generation": self.front.generation, "reported": self.front.name in names}
+        report = {"names": [*names], "panes": {}, "observed_at": self.now.ms, "started_at": started_at}
+        self.report({**report, "executions": {self.front.execution_id: runs}})
         self.runtime.live |= {*names}
         front_beat.renew(self.store.redis, "root")
+
+    def report(self, report: dict[str, Any]) -> None:
+        self.store.redis.set(reports.key("root"), json.dumps(report))
+
+    def idle_day(self) -> None:
+        """A whole day with no activity of the front door, after which the store holds no sign of life of it."""
+        self.after(idle.BEAT_TTL_S * 1000)
+        self.store.redis.delete(idle.key("sw", "heartbeat", self.front.name))
 
     def back(self) -> None:
         for _ in range(2):
@@ -209,6 +218,43 @@ def test_a_session_whose_hooks_never_reported_since_its_start_does_not_get_the_d
 
 
 @pytest.mark.feature("front-door-give-back")
+def test_a_session_idle_for_a_day_gets_its_duties_back_once_its_own_hive_reports_it_running(world: World) -> None:
+    world.idle_day()
+    assert world.run() == []
+    world.back()
+    assert world.run()
+    assert (world.acting(), world.record().state) == (FRONT, "")
+    assert {seat: len(texts) for seat, texts in world.notes().items()} == {FRONT: 1, SECOND: 1}
+
+
+@pytest.mark.feature("front-door-give-back")
+@pytest.mark.parametrize("beats", [0, 2])
+def test_a_session_idle_for_a_day_on_a_silent_hive_does_not_get_the_duties(world: World, beats: int) -> None:
+    world.idle_day()
+    world.runtime.live.add(world.front.name)
+    for _ in range(beats):
+        world.beat(world.front.name)
+    world.after(5 * MINUTE)
+    assert world.run() == []
+    assert (world.acting(), world.record().state) == (SECOND, stand_in.ACTING)
+
+
+@pytest.mark.feature("front-door-give-back")
+@pytest.mark.parametrize("row", [None, {"reported": False}, {"generation": -1}])
+def test_a_session_idle_for_a_day_that_its_hive_does_not_report_running_does_not_get_the_duties(
+    world: World, row: dict[str, Any] | None
+) -> None:
+    world.idle_day()
+    world.back()
+    report = reports.Reports(world.store.redis).read("root")
+    assert report is not None
+    runs = report["executions"][world.front.execution_id]
+    world.report({**report, "executions": {} if row is None else {world.front.execution_id: {**runs, **row}}})
+    assert world.run() == []
+    assert (world.acting(), world.record().state) == (SECOND, stand_in.ACTING)
+
+
+@pytest.mark.feature("front-door-give-back")
 def test_the_return_waits_while_the_operator_talks_to_master_two(world: World) -> None:
     world.back()
     idle.prompted(world.store.redis, "sw", world.second.name, world.now.ms)
@@ -326,9 +372,14 @@ def test_with_no_record_ever_open_the_step_does_nothing(store: RedisStore) -> No
 
 
 @pytest.mark.feature("front-door-give-back")
-def test_the_live_check_plays_the_return_and_fails_once_one_beat_is_enough(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_live_check_plays_the_return_and_fails_once_one_beat_is_enough_or_an_idle_day_holds_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from scripts.feature_checks import front_door_give_back
 
     assert front_door_give_back.main() == 0
-    monkeypatch.setattr(stand_in, "_home_beats", lambda *_: True)
+    with monkeypatch.context() as broken:
+        broken.setattr(stand_in, "_home_beats", lambda *_: True)
+        assert front_door_give_back.main() == 1
+    monkeypatch.setattr(stand_in, "_runs_at_home", lambda *_: False)
     assert front_door_give_back.main() == 1
