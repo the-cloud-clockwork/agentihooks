@@ -634,8 +634,8 @@ COMMANDS: dict[str, Callable[..., Any]] = {
         get, mget, strlen, setex, psetex, setnx, getdel, incrby, decrby, hset, hsetnx, hincrby, hincrbyfloat, hget, hgetall,
         hkeys, hvals, hlen, hstrlen, hmget, hexists, hdel, rpush, lpush, lrange, lindex, llen, lset, ltrim, lpop, rpop,
         lrem, sadd, srem, smembers, scard, sismember, smismember, zadd, zrem, zcard, zscore, zmscore, zincrby,
-        zrange, zrevrange, zrangebyscore, zrevrangebyscore, zcount, zremrangebyscore, zremrangebyrank, xadd, xlen, xrange,
-        xrevrange, xdel,
+        zrange, zrevrange, zrangebyscore, zrevrangebyscore, zcount, zremrangebyscore, zremrangebyrank, xadd, xlen,
+        xrange, xrevrange, xdel,
     )
 } | {
     "set": put, "type": kind_of, "incr": incrby, "decr": decrby, "unlink": delete, "touch": exists, "time": server_time,
