@@ -32,6 +32,14 @@ PACKAGES = ("site-packages", "dist-packages")
 STARTER = "AGENTIHOOKS_SCHEDULER_STARTER"
 UNIT = "agentihooks-scheduler.service"
 UNIT_ENV = "AGENTIHOOKS_SCHEDULER_UNIT"
+OWN_SETTINGS = frozenset(
+    (
+        "AGENTIHOOKS_SCHEDULER_STATE_BACKEND AGENTIHOOKS_SWARM_OLD_VOLUME AGENTIHOOKS_SWARM_KEY_PREFIX "
+        "REDIS_KEY_PREFIX AGENTIHOOKS_HIVE_ID AGENTIHOOKS_HIVE_NAME AGENTIHOOKS_HIVE_URL "
+        "AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL AGENTIHOOKS_HIVE_WRITE_BOTH AGENTIHOOKS_HIVE_WRITE_LEAD SWARM_HIVE_ID "
+        "AGENTIHOOKS_CONTROLLER_CREDENTIAL LEDGER_CA_FILE LEDGER_CA_PEM WORKTREE_ROOT"
+    ).split()
+)
 
 
 class AlreadyRunning(RuntimeError):
@@ -406,11 +414,19 @@ def installed() -> bool:
     return install_root().resolve() == ROOT.resolve()
 
 
+def service_environ(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the service and its jobs start with: the terminal server's list and the settings only they need, so nothing
+    of the agent whose launch starts it. The swarm passes only where it names the store, for a proof or a scoped bus."""
+    from scripts import herdr_host, proof_own_ledger, runtime_env
+
+    listed = OWN_SETTINGS | runtime_env.STORE_NAMES | proof_own_ledger.NAMES
+    if environ.get("AGENTIHOOKS_BUS_SCOPED") == "1" or runtime_env.proof_names(environ):
+        listed |= {"AGENTIHOOKS_SWARM"}
+    return herdr_host.kept_environ(environ, listed)
+
+
 def _spawn_env(active: Mapping[str, str]) -> dict[str, str]:
-    spawned = {key: value for key, value in active.items() if key != STARTER}
-    if not installed():
-        spawned[STARTER] = str(os.getpid())
-    return spawned
+    return dict(active) if installed() else {**active, STARTER: str(os.getpid())}
 
 
 def _refusal_cleared(refusal: Path, active: Mapping[str, str]) -> bool:
@@ -444,7 +460,7 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
     from scripts.events import config
     from scripts.events.state import backend
 
-    active = dict(os.environ if environ is None else environ)
+    active = service_environ(os.environ if environ is None else environ)
     if backend(active) != "bus" and not (
         active.get(config.STORE_ENV) == "records"
         or (config.on_records(active) and config.store_environ(active).get(config.BACKEND_ENV) == "nats")

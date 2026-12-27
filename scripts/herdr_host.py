@@ -6,7 +6,7 @@ import shlex
 import shutil
 import subprocess
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -89,13 +89,19 @@ KEPT = frozenset(f"{KEPT_BASE} {KEPT_DESKTOP} {KEPT_NETWORK} {KEPT_TOOLS} {KEPT_
 GITHUB_TOKENS = frozenset({"GITHUB_TOKEN", "GH_TOKEN"})
 
 
+def kept_environ(environ: Mapping[str, str], also: frozenset[str] = frozenset()) -> dict[str, str]:
+    """The listed variables, and the ones a caller lists for itself, of a process that outlives the agent whose launch
+    starts it. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the
+    hour."""
+    listed = KEPT | also if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | also | GITHUB_TOKENS
+    return {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
+
+
 def server_environ(environ: dict[str, str]) -> dict[str, str]:
     """Every pane inherits the server's environment, so it holds only what no env file and no launch script gives a
     pane, and nothing of the agent whose launch starts it. A hive pod names no shell, and a pane in sh reads no env
-    file. A GitHub token stays out where the hive's App renews it, since the copy of a launch expires within the hour."""
-    listed = KEPT if environ.get("HIVE_GITHUB_AUTH_MODE") == "app" else KEPT | GITHUB_TOKENS
-    kept = {key: value for key, value in environ.items() if key in listed or key.startswith(KEPT_PREFIX)}
-    return {"SHELL": "/bin/bash", **kept}
+    file."""
+    return {"SHELL": "/bin/bash", **kept_environ(environ)}
 
 
 def ensure_server(environ: dict[str, str], timeout: float = 10.0) -> bool:
