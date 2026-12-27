@@ -9,7 +9,7 @@ import sys
 import threading
 import time
 import xml.etree.ElementTree as ET
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -21,6 +21,7 @@ from coverage import CoverageData
 
 from scripts import ci_budget
 from tests.contracts.ci_tiers.test_workflow import enabled
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -673,8 +674,8 @@ def test_proxy_forwards_headers_uploads_and_backend_status(monkeypatch, method, 
             pass
 
     with (
-        ThreadingHTTPServer(("127.0.0.1", 0), Backend) as backend,
-        ThreadingHTTPServer(("127.0.0.1", 0), module.SonarProxy) as proxy,
+        JoinedServer(("127.0.0.1", 0), Backend) as backend,
+        JoinedServer(("127.0.0.1", 0), module.SonarProxy) as proxy,
     ):
         monkeypatch.setenv("SONAR_HOST_URL", f"http://127.0.0.1:{backend.server_port}")
         monkeypatch.setenv("CF_ACCESS_CLIENT_ID", "fixture")
@@ -736,9 +737,9 @@ def test_proxy_rejects_redirect_without_forwarding_credentials(monkeypatch):
             pass
 
     with (
-        ThreadingHTTPServer(("127.0.0.1", 0), Sink) as sink,
-        ThreadingHTTPServer(("127.0.0.1", 0), Redirect) as backend,
-        ThreadingHTTPServer(("127.0.0.1", 0), module.SonarProxy) as proxy,
+        JoinedServer(("127.0.0.1", 0), Sink) as sink,
+        JoinedServer(("127.0.0.1", 0), Redirect) as backend,
+        JoinedServer(("127.0.0.1", 0), module.SonarProxy) as proxy,
     ):
         monkeypatch.setenv("SONAR_HOST_URL", f"http://127.0.0.1:{backend.server_port}")
         monkeypatch.setenv("CF_ACCESS_CLIENT_ID", "fixture")

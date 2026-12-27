@@ -1,6 +1,8 @@
 import json
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+
+from tests.joined_server import JoinedServer
 
 EVENTS = (
     {"type": "response.created", "response": {"id": "resp-fake"}},
@@ -23,7 +25,7 @@ EVENTS = (
 )
 
 
-class FakeResponses(ThreadingHTTPServer):
+class FakeResponses(JoinedServer):
     def __init__(self):
         super().__init__(("127.0.0.1", 0), _Handler)
         self.requests: list[tuple[str, str, str]] = []

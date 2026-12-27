@@ -21,6 +21,7 @@ from scripts.swarm import expert_lineage, store
 from scripts.swarm.keyspace import ROOT
 from tests.codex_fakes import BAO_TOKEN, BAO_URL
 from tests.hive import member_login
+from tests.joined_server import joined
 from tests.store_double import StoreDouble, StoreServer
 from tests.swarm.test_merge_queue_priority import unlimited_admission as unlimited_admission
 
@@ -350,7 +351,7 @@ def test_a_new_env_file_is_created_private_in_a_new_home(tmp_path, monkeypatch):
 
 @pytest.fixture
 def hive(admin):
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -486,7 +487,7 @@ def test_a_hive_endpoint_off_loopback_needs_tls(admin):
         auth.HiveError,
         match="^a hive endpoint off loopback hands out credentials, so it needs --tls-cert and --tls-key$",
     ):
-        server.make_server(admin, "0.0.0.0", 0)
+        joined(server.make_server(admin, "0.0.0.0", 0))
 
 
 @pytest.mark.parametrize(
@@ -524,7 +525,7 @@ def cert(tmp_path):
 
 
 def test_a_stalled_tls_client_does_not_block_an_https_refresh(admin, cert, tmp_path, monkeypatch, capsys):
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     stalled = socket.create_connection(("localhost", httpd.server_address[1]))
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
@@ -548,7 +549,7 @@ def test_a_stalled_tls_client_does_not_block_an_https_refresh(admin, cert, tmp_p
 
 def test_an_unreadable_tls_certificate_is_refused(admin):
     with pytest.raises(auth.HiveError, match=r"^the TLS certificate or key cannot be loaded \("):
-        server.make_server(admin, "127.0.0.1", 0, ("/missing.pem", "/missing.pem"))
+        joined(server.make_server(admin, "127.0.0.1", 0, ("/missing.pem", "/missing.pem")))
 
 
 def test_refresh_reports_a_body_that_is_not_json(tmp_path, monkeypatch, capsys):

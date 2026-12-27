@@ -10,6 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import auth, server
+from tests.joined_server import joined
 
 
 @pytest.fixture
@@ -24,7 +25,7 @@ def bounded(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 2)
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 30)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     yield httpd.server_address[1]
     httpd.shutdown()
@@ -126,7 +127,7 @@ class _Saturated:
 def test_a_saturated_accept_loop_reaps_well_inside_the_deadline(admin, monkeypatch):
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(socketserver.ThreadingMixIn, "process_request", lambda *_: None)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     try:
         httpd._slots = _Saturated()
         reaps = []
@@ -172,11 +173,12 @@ def test_silent_tls_handshakes_are_dropped_and_a_real_https_refresh_is_served(ad
     monkeypatch.setattr(server, "MAX_HANDLERS", 2)
     monkeypatch.setattr(server, "REQUEST_DEADLINE_S", 1)
     monkeypatch.setattr(server, "REQUEST_TIMEOUT_S", 30)
-    httpd = server.make_server(admin, "localhost", 0, cert)
+    httpd = joined(server.make_server(admin, "localhost", 0, cert))
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     port = httpd.server_address[1]
+    silent: list[socket.socket] = []
     try:
-        silent = [socket.create_connection(("localhost", port), timeout=5) for _ in range(server.MAX_HANDLERS)]
+        silent.extend(socket.create_connection(("localhost", port), timeout=5) for _ in range(server.MAX_HANDLERS))
         time.sleep(0.3)
         body = json.dumps({"ledger_credential": _credential(admin)}).encode()
         trusting = ssl.create_default_context(cafile=cert[0])
@@ -191,8 +193,9 @@ def test_silent_tls_handshakes_are_dropped_and_a_real_https_refresh_is_served(ad
         assert time.monotonic() - started < server.REQUEST_DEADLINE_S + 2
         for conn in silent:
             assert conn.recv(1) == b""
-            conn.close()
     finally:
+        for conn in silent:
+            conn.close()
         httpd.shutdown()
         httpd.server_close()
 
@@ -218,7 +221,7 @@ def _refuse(thread):
 
 def test_a_thread_that_cannot_start_gives_its_slot_back(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 1)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     try:
         monkeypatch.setattr(threading.Thread, "start", _refuse)
         with socket.socket() as request, pytest.raises(RuntimeError):
@@ -228,12 +231,13 @@ def test_a_thread_that_cannot_start_gives_its_slot_back(admin, monkeypatch):
         assert httpd._slots.acquire(blocking=False)
         assert not httpd._admitted
     finally:
+        httpd._threads.clear()
         httpd.server_close()
 
 
 def test_a_served_refresh_gives_its_slot_back(admin, monkeypatch):
     monkeypatch.setattr(server, "MAX_HANDLERS", 1)
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     try:
         assert _refresh(httpd.server_address[1], _credential(admin)) == 200
@@ -255,7 +259,7 @@ class _Undupable(socket.socket):
 
 
 def test_a_request_whose_socket_cannot_be_duplicated_is_closed(admin):
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     try:
         request = _Undupable()
         with pytest.raises(OSError, match="descriptor table full"):
@@ -273,7 +277,7 @@ def test_reaping_continues_when_an_expired_socket_shutdown_raises(admin, monkeyp
     failed.shutdown.side_effect = OSError("socket already closed")
     expired = Mock(spec=socket.socket)
     unexpired = Mock(spec=socket.socket)
-    with server.make_server(admin, "127.0.0.1", 0) as httpd:
+    with joined(server.make_server(admin, "127.0.0.1", 0)) as httpd:
         httpd._open = {1: (9, failed), 2: (10, expired), 3: (11, unexpired)}
 
         httpd.reap()

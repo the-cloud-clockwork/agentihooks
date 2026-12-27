@@ -5,7 +5,6 @@ import time
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
-from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
 from typing import Any
 from urllib.error import HTTPError
@@ -16,6 +15,7 @@ import pytest
 from scripts.swarm_ledger import api, api_service
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import request_metrics as metrics
+from tests.joined_server import JoinedServer
 
 
 @pytest.fixture
@@ -37,7 +37,7 @@ def capture(monkeypatch):
 @pytest.fixture
 def metrics_url(monkeypatch, ledger_port):
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {f"127.0.0.1:{ledger_port}"})
-    with ThreadingHTTPServer(("127.0.0.1", ledger_port), server.Handler) as http:
+    with JoinedServer(("127.0.0.1", ledger_port), server.Handler) as http:
         thread = threading.Thread(target=http.serve_forever)
         thread.start()
         try:

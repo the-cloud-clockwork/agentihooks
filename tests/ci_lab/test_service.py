@@ -11,6 +11,7 @@ import pytest
 from scripts.ci_lab import lease_api, leases, queue, service
 from scripts.ci_lab.capacity import Load, document
 from scripts.ci_lab.units import Unit
+from tests.joined_server import joined
 
 HEAD = "a" * 40
 LONG_HEAD = "b" * 64
@@ -100,7 +101,7 @@ def test_the_scheduler_port_keeps_every_lease_route(routes: service.Routes, jobs
 
 @pytest.mark.feature("lab-scheduler-service")
 def test_the_scheduler_port_serves_its_routes_over_http(routes: service.Routes) -> None:
-    server = service.serve("127.0.0.1", 0, routes)
+    server = joined(service.serve("127.0.0.1", 0, routes))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"

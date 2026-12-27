@@ -12,7 +12,7 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from email.message import Message
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, cast
 
@@ -21,6 +21,7 @@ import yaml
 
 from scripts import ci_executor, ci_runner_trust
 from scripts.ci_executor import authority, fixture
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -1268,7 +1269,7 @@ def test_the_admission_client_answers_a_redirect_without_following_it(monkeypatc
         def log_message(self, format: str, *args: Any) -> None:
             return None
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Members)
+    server = JoinedServer(("127.0.0.1", 0), Members)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     address = (str(server.server_address[0]), int(server.server_address[1]))
 

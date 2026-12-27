@@ -11,6 +11,7 @@ from scripts.ci_lab import metrics as lab_metrics
 from scripts.ci_lab.capacity import Load, document
 from scripts.swarm import cli, lab_capacity, status
 from scripts.swarm.store import RedisStore, SwarmConfig
+from tests.joined_server import joined
 from tests.swarm.test_cli import env as env
 
 NOW = 1_800_000_000_000
@@ -39,7 +40,7 @@ def store() -> RedisStore:
 
 @pytest.fixture
 def lab(monkeypatch: pytest.MonkeyPatch) -> Any:
-    server = lab_metrics.serve("127.0.0.1", 0, lambda: LOAD, lab_metrics.Registry())
+    server = joined(lab_metrics.serve("127.0.0.1", 0, lambda: LOAD, lab_metrics.Registry()))
     monkeypatch.setattr(contract, "METRICS_PORT", server.server_address[1])
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
