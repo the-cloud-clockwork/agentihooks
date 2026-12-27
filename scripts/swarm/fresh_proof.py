@@ -1145,25 +1145,23 @@ class Unregistered(SwarmError):
 def require(redis: Any, slug: str, task: dict[str, Any], kept_s: float = SERVED_TTL_S) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
     loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused. Raises
-    Unregistered when the login may not write the pending list."""
+    Unregistered when the login may not write the pending list.
+    """
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
-    if task.get(FIELD) in CHECKS and passed(redis, slug, task):
+    check = task.get(FIELD) or ""
+    names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
+    if names is not None and check in names and passed(redis, slug, task):
         return ""
     from scripts.swarm import tests_only_proof
 
     if (tests_only := tests_only_proof.require(task, _read)) is not None:
         return tests_only
-    check = task.get(FIELD) or ""
-    if check not in CHECKS:
-        names = served(kept_s) if check else frozenset[str]()
-        if names is None:
-            return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
-        if check not in names:
-            known = ", ".join(sorted(CHECKS))
-            return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
-    if passed(redis, slug, task):
-        return ""
+    if names is None:
+        return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
+    if check not in names:
+        known = ", ".join(sorted(CHECKS))
+        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:

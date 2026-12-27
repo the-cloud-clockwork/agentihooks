@@ -256,15 +256,18 @@ def test_fixture_without_executed_consumers_stays_refused(proof: dict[str, Any],
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("hosted", [False, True])
 def test_registered_passed_receipt_keeps_its_existing_closure(
-    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, hosted: bool
 ) -> None:
     monkeypatch.setattr(fresh_proof, "passed", lambda *args: True)
+    check = "hosted-check" if hosted else next(iter(fresh_proof.CHECKS))
+    monkeypatch.setattr(fresh_proof, "served", lambda *args: frozenset({check}))
     task = {
         "id": "t1",
         "change": "fix",
         "pr_url": f"https://github.com/o/r/commit/{SHA}",
-        fresh_proof.FIELD: next(iter(fresh_proof.CHECKS)),
+        fresh_proof.FIELD: check,
     }
     assert fresh_proof.require(None, "sw", task) == ""
     assert proof["reads"] == []
