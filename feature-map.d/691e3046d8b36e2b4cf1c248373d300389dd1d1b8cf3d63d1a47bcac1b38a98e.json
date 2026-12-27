@@ -10,6 +10,7 @@
     "tests/test_ci_prepush_wall_clock.py::test_a_push_without_a_changed_test_file_gets_no_step_and_reads_no_hold",
     "tests/test_ci_prepush_wall_clock.py::test_a_repository_without_the_marker_check_gets_no_step",
     "tests/test_ci_prepush_wall_clock.py::test_the_step_is_left_out_once_its_hold_is_retired",
-    "tests/test_ci_wall_clock.py::test_a_list_of_files_reads_only_those_and_follows_their_helpers"
+    "tests/test_ci_wall_clock.py::test_a_list_of_files_reads_only_those_and_follows_their_helpers",
+    "tests/test_prepush_wall_clock_check.py::test_the_registered_check_fails_once_the_step_is_gone_or_refuses_none_or_every_test"
   ]
 }
