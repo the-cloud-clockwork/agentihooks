@@ -257,6 +257,81 @@ def test_a_listing_names_the_versions_and_deletes_nothing(github: GitHub, tmp_pa
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_build_tag_listing_keeps_running_images_parts_grace_and_pins(github: GitHub, tmp_path: Path) -> None:
+    github.add(1, "dev-1234567", parts=(2,))
+    github.add(2)
+    github.add(3, "sha-" + "a" * 40)
+    github.add(4, "dev-" + "b" * 40, days=13)
+    github.add(5, "dev-7654321")
+    (tmp_path / "values.yaml").write_text(f"image: ghcr.io/example@{digest(5)}")
+    github.lists = [(running(999), "main"), (running(1, start=20, end=5), "main")]
+
+    assert run(tmp_path, "--include-build-tags", apply=False) == 0
+    assert github.deleted == []
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert [row["digest"] for row in report["candidates"][APP]] == [digest(3)]
+    assert report["candidates"][APP][0]["tags"] == ["sha-" + "a" * 40]
+    assert report["newest_candidate_age_seconds"][APP] == 40 * 86400 - 3
+    assert report["delete"] == {}
+    assert report["protection"] == {
+        "runtime_history_covered": True,
+        "runtime_history_days": 15,
+        "checkout_digests": 1,
+        "antoncore_main_and_open_changes": False,
+        "pod_and_chart_tags": False,
+        "complete": False,
+    }
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize(
+    "tags",
+    [
+        ("dev",),
+        ("release",),
+        ("lab",),
+        ("v1.2.3",),
+        ("tools-1",),
+        ("dev-1234567", "v1.2.3"),
+        ("dev-unrecognized",),
+        ("sha-1234567",),
+    ],
+)
+def test_build_tag_listing_keeps_release_mixed_and_unknown_tags(
+    github: GitHub, tmp_path: Path, tags: tuple[str, ...]
+) -> None:
+    github.add(1, *tags, parts=(2,))
+    github.add(2)
+    assert run(tmp_path, "--include-build-tags", apply=False) == 0
+    assert json.loads((tmp_path / "report.json").read_text())["candidates"][APP] == []
+    assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_build_tag_listing_refuses_apply_before_reading_registry(
+    github: GitHub, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    github.add(1, "dev-1234567")
+    monkeypatch.delenv("READ_TOKEN")
+    monkeypatch.delenv("GITHUB_TOKEN")
+    assert run(tmp_path, "--include-build-tags") == 1
+    assert github.deleted == []
+    assert github.tokens == []
+    assert not (tmp_path / "report.json").exists()
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_build_tag_listing_discloses_missing_runtime_coverage(github: GitHub, tmp_path: Path) -> None:
+    github.add(1, "dev-1234567")
+    github.lists = []
+    assert run(tmp_path, "--include-build-tags", apply=False) == 0
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["protection"]["runtime_history_covered"] is False
+    assert report["protection"]["complete"] is False
+    assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_versions_on_every_page_are_read(github: GitHub, tmp_path: Path) -> None:
     for number in range(100, 350):
         github.add(number, f"t{number}")

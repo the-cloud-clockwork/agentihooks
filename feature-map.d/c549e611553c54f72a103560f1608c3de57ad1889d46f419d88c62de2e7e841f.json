@@ -4,6 +4,10 @@
   "behaviour": "The image cleanup deletes a version only when it has no tag, is older than 14 days, or 45 days for a hive worker image, is no part of a kept image, is written nowhere in this repository and was not run by the cluster. It deletes nothing when the lists of images the cluster ran do not cover 15 days. An image goes before its parts, a part stays while its image stays, and an image stays, with any image above it and all their parts, while the cluster runs one of its parts. The weekly run deletes, and a run by hand only lists unless deletion is asked for.",
   "seam": "scripts.ci_image_cleanup.main against a made up registry, and .github/workflows/image-cleanup.yml",
   "tests": [
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_keeps_running_images_parts_grace_and_pins",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_keeps_release_mixed_and_unknown_tags",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_refuses_apply_before_reading_registry",
+    "tests/test_ci_image_cleanup.py::test_build_tag_listing_discloses_missing_runtime_coverage",
     "tests/test_ci_image_cleanup.py::test_an_untagged_part_of_a_tagged_image_is_kept",
     "tests/test_ci_image_cleanup.py::test_every_tagged_version_stays",
     "tests/test_ci_image_cleanup.py::test_an_image_younger_than_fourteen_days_keeps_its_older_parts",
