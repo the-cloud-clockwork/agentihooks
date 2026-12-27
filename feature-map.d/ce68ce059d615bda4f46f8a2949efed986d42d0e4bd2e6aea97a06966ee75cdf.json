@@ -1,0 +1,14 @@
+{
+  "id": "operator-words-relaunched-session",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-launch-text-not-his-words",
+  "behaviour": "Generated Claude launch arguments are excluded on each process opening, including when a recovery resumes the same conversation. Later genuine text, identical typed copies and resumes without an opening argument are retained. The captured seven day event replay excludes all generated recovery launches and preserves every other stored event.",
+  "seam": "hooks.context.operator_words.typed and heard_prompt with native process launch arguments",
+  "tests": [
+    "tests/context/test_operator_words_relaunch.py::test_a_relaunched_conversation_excludes_its_launch_and_preserves_every_typed_text",
+    "tests/context/test_operator_words_relaunch.py::test_a_resume_without_a_launch_keeps_the_first_words_and_option_values",
+    "tests/context/test_operator_words_relaunch.py::test_a_different_first_prompt_consumes_the_process_opening_before_a_typed_copy_of_the_launch",
+    "tests/context/test_operator_words_relaunch.py::test_a_reused_pid_with_a_new_start_tick_has_a_new_launch",
+    "tests/context/test_operator_words_relaunch.py::test_seven_days_of_filed_events_drop_only_launches"
+  ]
+}
