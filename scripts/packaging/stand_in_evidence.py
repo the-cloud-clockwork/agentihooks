@@ -93,17 +93,19 @@ def _phone(store: RedisStore, slug: str, acting: list[AgentRecord], receipt: str
 
 def launches(store: RedisStore, executions: list[AgentRecord], slug: str, start: int, end: int) -> list[dict[str, Any]]:
     """Each master launched from start to end, with the time its session took the seat."""
-    found = [
-        {"seat": agent.seat or seat_address(slug, MASTER), "name": agent.name, "hive": host(agent), "at": at}
-        for agent in executions
-        if agent.lane == MASTER and start <= (at := agent.launched_at or agent.started_at) <= end
-    ]
-    seated: dict[str, int] = {}
-    for seat in sorted({launch["seat"] for launch in found}):
-        entries = cast(Entries, cast(Any, store.seats).history(seat))
-        for entry in entries:
-            seated.setdefault(entry.get("occupant", ""), entry["at"])
-    return [{**launch, "seated_at": seated.get(launch["name"], launch["at"])} for launch in found]
+    front, found, seated = seat_address(slug, MASTER), list[dict[str, Any]](), dict[str, dict[str, int]]()
+    for agent in executions:
+        at = agent.launched_at or agent.started_at
+        if agent.lane != MASTER or not start <= at <= end:
+            continue
+        seat = agent.seat or front
+        if seat not in seated:
+            seated[seat] = {}
+            for entry in cast(Entries, cast(Any, store.seats).history(seat)):
+                seated[seat].setdefault(entry.get("occupant", ""), entry["at"])
+        taken = seated[seat].get(agent.name, at)
+        found.append({"seat": seat, "name": agent.name, "hive": host(agent), "at": at, "seated_at": taken})
+    return found
 
 
 def slots(expression: str, start: int, end: int) -> list[int]:
