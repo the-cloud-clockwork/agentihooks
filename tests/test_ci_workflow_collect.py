@@ -277,7 +277,8 @@ def test_the_planner_of_a_dev_gate_starts_before_the_restore_and_reads_nothing_i
         "Mint the token that reads the dev count record",
     ]
     assert steps.index(plan) < names.index("Check out the base revision")
-    assert names.index("Collect the head's tests") < steps.index(restore) == names.index("Wait for the test plan") - 1
+    [waiting] = [step for step in _workflow()["jobs"]["split"]["steps"] if "COLLECTION_STEP" in step.get("env", {})]
+    assert steps.index(restore) == names.index(waiting["env"]["COLLECTION_STEP"]) + 1
     assert restore["uses"].startswith("actions/cache/restore@")
     assert restore["with"]["path"] == "~/dep-records"
     assert restore["continue-on-error"] is True
