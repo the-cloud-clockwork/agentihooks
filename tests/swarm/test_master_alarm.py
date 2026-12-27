@@ -4,6 +4,7 @@ from typing import Any
 import pytest
 
 from scripts.doctor.priming import TEMPLATE
+from scripts.feature_checks import master_notice_once
 from scripts.hive import join_report, scope
 from scripts.inbox.store import InboxStore
 from scripts.swarm import fresh_proof, idle, master_alarm, master_start, tick_master
@@ -447,6 +448,7 @@ def test_a_fresh_remote_beat_does_not_change_the_shared_forced_launch_decision(s
 
 @pytest.mark.feature("master-outage-notices")
 def test_the_master_notice_once_session_check_is_registered_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert "master-notice-once" in fresh_proof.CHECKS and fresh_proof.CHECKS["master-notice-once"]()
+    assert fresh_proof.CHECKS["master-notice-once"] is master_notice_once.checked
+    assert master_notice_once.checked()
     monkeypatch.setattr(master_alarm, "run", lambda *args: [])
     assert fresh_proof.CHECKS["master-notice-once"]() is False
