@@ -101,7 +101,8 @@ def test_a_hive_takes_over_the_ceiling_of_the_hub_with_the_admission_it_launches
     finally:
         bus.close()
     assert request.name == rig.store.claimant(SLUG, "t1")
-    assert session_bands.worker_cap(50.0, os.environ) == 20
+    cap = session_bands.worker_cap(50.0, os.environ)
+    assert cap == 20
 
 
 @pytest.mark.feature("launch-slot-refusals")
