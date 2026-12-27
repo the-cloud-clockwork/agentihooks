@@ -5,10 +5,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
-SLUG = "probe"
+SLUG, CODE = "probe", "abcdef"
 NOW_MS = 1_800_000_000_000
 FRONT, SECOND, OPERATOR = f"master@{SLUG}", f"master-2@{SLUG}", "operator"
-MASTERS = {FRONT: f"{SLUG}-master-1", SECOND: f"{SLUG}-master-2"}
+MASTERS = {FRONT: "master@abcdef-0001", SECOND: "master@abcdef-0002"}
 FRONT_ANSWERS = ([FRONT], [OPERATOR, FRONT])
 WANTED = [FRONT_ANSWERS, ([SECOND], [SECOND, OPERATOR]), FRONT_ANSWERS]
 
@@ -55,6 +55,7 @@ def answers() -> list[tuple[list[str], list[str]]]:
         patch.object(record_bell, "publish"),
         patch.object(log, "append"),
     ):
+        store.names.adopt(SLUG, CODE, "", "")
         for seat, name in MASTERS.items():
             store.put_agent(SLUG, AgentRecord(name, MASTER, MASTER, seat=seat, state="working"))
             store.seats.occupy(seat, name, at=1)
