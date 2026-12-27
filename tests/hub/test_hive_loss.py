@@ -388,6 +388,29 @@ def test_a_replaced_pod_of_a_one_pod_hive_is_not_a_loss(
     assert ("lost" in capsys.readouterr().err) is ("hive-lost" in ends.values())
 
 
+@pytest.mark.feature("hive-one-pod-resume")
+@pytest.mark.parametrize("gap_s", [50, 108])
+def test_a_new_pod_as_late_as_a_measured_roll_still_replaces_the_old_one(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], gap_s: int
+) -> None:
+    from scripts.hive import registry
+
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    two_pods(rig, monkeypatch)
+    monkeypatch.setattr(registry, "wall_ms", lambda: rig.clock())
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": T0, registry.WANTED: 1})
+    for pod in ("pod-0", "pod-1"):
+        registry.join(rig.store.redis, "hive-a", pod, T0)
+
+    drive(rig, T0 + gap_s * 1000)
+    assert ended(rig) == []
+    drive(rig, T0 + gap_s * 1000 + 60_000, beating=("hive-a",))
+
+    exits = [call.args[1] for call in rig.loss._emit.call_args_list]
+    assert {event.key: event.data.get("reason") for event in exits} == {"execution-a": None}
+    assert "lost" not in capsys.readouterr().err
+
+
 @pytest.mark.feature("hive-pod-identity")
 def test_a_pod_that_beats_again_within_one_beat_of_its_lapse_keeps_its_executions(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
@@ -428,9 +451,10 @@ def test_a_hive_whose_pods_all_went_quiet_is_lost_at_the_presence_timeout_with_o
     from scripts.hive import presence
 
     two_pods(rig, monkeypatch)
-    drive(rig, T0 + presence.TTL_MS - 1)
+    presence.beat(rig.bus, "hive-a", T0)
+    drive(rig, T0 + 149_999)
     assert ended(rig) == []
-    drive(rig, T0 + presence.TTL_MS)
+    drive(rig, T0 + 150_000)
 
     assert ended(rig) == ["execution-a", "execution-b"]
     assert capsys.readouterr().err.splitlines() == [
