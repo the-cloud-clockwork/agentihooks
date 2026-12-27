@@ -274,7 +274,7 @@ def waves(rows: Sequence[tuple[int, str]]) -> Iterator[list[tuple[int, str]]]:
     for sequence, subject in rows:
         if len(wave) == AT_ONCE or subject in taken:
             yield wave
-            wave, taken = [], set()
+            wave, taken = list[tuple[int, str]](), set[str]()
         wave.append((sequence, subject))
         taken.add(subject)
     if wave:
