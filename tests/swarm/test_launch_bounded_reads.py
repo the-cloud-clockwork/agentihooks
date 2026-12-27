@@ -121,12 +121,33 @@ def test_picked_refuses_a_reply_that_misses_a_named_field() -> None:
 def test_launch_check_reads_pending_checks_and_reports_paged(store: RedisStore) -> None:
     launch_check.begin(store, SLUG, _agent("engineer@1-1", "t1"), 10)
     held = _agent("engineer@1-2", "t2")
+    passed = _agent("engineer@1-3", "t3")
     launch_check.record(store, SLUG, held, {"profile": {"expected": "a", "actual": "b"}}, 20, 5, held=True)
-    launch_check.record(store, SLUG, _agent("engineer@1-3", "t3"), {}, 30, 5)
+    launch_check.record(store, SLUG, passed, {}, 30, 5)
     assert launch_check.pending(store, SLUG) == {"engineer@1-1": {"task": "t1", "at": 10, "relaunch": True}}
     assert sorted(found["agent"] for found in launch_check.reports(store, SLUG)) == ["engineer@1-2", "engineer@1-3"]
-    assert launch_check.judged(store, SLUG) == {"engineer@1-1", "engineer@1-2"}
+    assert launch_check.judged(store, SLUG, [held, passed]) == {"engineer@1-1", "engineer@1-2"}
     assert [finding.subject.split("/")[0] for finding in launch_check.findings(store, SLUG)] == ["profile"]
+
+
+@pytest.mark.feature("swarm-launch-bounded-reads")
+def test_the_judged_agents_are_read_by_their_tasks_and_never_by_a_scan_of_every_report(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held, ended = _agent("engineer@1-2", "t2"), _agent("engineer@1-9", "t9")
+    for agent in (held, ended):
+        launch_check.record(store, SLUG, agent, {"profile": {"expected": "a", "actual": "b"}}, 20, 5, held=True)
+    scanned: list[str] = []
+    client: Any = store.redis
+    plain = client.hscan
+
+    def hscan(name: str, *args: Any, **kwargs: Any) -> Any:
+        scanned.append(name)
+        return plain(name, *args, **kwargs)
+
+    monkeypatch.setattr(client, "hscan", hscan)
+    assert launch_check.judged(store, SLUG, [held, _agent("engineer@1-3", "t3")]) == {"engineer@1-2"}
+    assert not [name for name in scanned if name.endswith("launch-check-reports")]
 
 
 @pytest.mark.feature("swarm-launch-bounded-reads")
