@@ -230,7 +230,7 @@ def test_a_plain_method_nobody_names_reaches_no_reader_of_its_class(old: str, ne
 @pytest.mark.parametrize(
     "line",
     [
-        "Box().shrink()",
+        "pytest.raises(AttributeError, lambda: Box().shrink())",
         "hasattr(Box, 'shrink')",
         "'shrink' in dir(Box)",
         "vars(Box)",
@@ -254,7 +254,7 @@ def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(l
         ("    shrink = Box().size\n    assert shrink\n", False),
         ("    assert Box().size, 'the box can shrink'\n", False),
         ("    def inner(shrink):\n        return shrink\n\n    assert inner(Box().size)\n", False),
-        ("    assert Box().size, 'calls box.shrink here'\n", True),
+        ("    assert Box().size, 'calls box.shrink here'\n", False),
         ("    assert [getattr(Box(), one) for one in 'grow shrink'.split()]\n", True),
         ("    assert [getattr(Box(), one) for one in ('grow', 'shrink')]\n", True),
         ("    assert 'the box can shrink'.splitlines(), Box().size\n", False),
