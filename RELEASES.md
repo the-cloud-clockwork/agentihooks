@@ -2,6 +2,242 @@
 
 One entry per change merged into dev, newest release first. Each entry names its date, merge commit, pull request and author, so a change can be found by date and hash.
 
+## v2.17.1591 · 2026-12-27
+
+### 2026-12-27 · 08d556e9ac7e · direct commit · @Nestor Colt
+
+**Give the rule keeper-writes-of-a-wave-end-together a feature of its own with its test, since the feature map refuses a rule no feature names and dev was red on it, https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52171871836 ; the whole map validates again; mission hives come back by themselves**
+
+This change creates a dedicated feature entry for the keeper-writes-of-a-wave-end-together rule, along with its own test, because the feature map was failing validation when a rule had no associated feature name, which had turned the dev pipeline red (see the linked CI run). With the new feature in place, the entire map validates successfully again, and mission hives resume recovering on their own without manual intervention. This matters because it restores automated self-healing and keeps the validation pipeline healthy going forward.
+
+### 2026-12-27 · cc5d3f80d7f6 · direct commit · @agentihooks hive
+
+**Take the landing of t3282 back whole: it turned dev red and hid a failed launch in the status text; it comes back repaired; task t-services-pin-night-27, reopens #17293**
+
+This change fully reverts the landing of t3282, which had broken the dev branch and masked a failed launch by burying the failure inside status text instead of surfacing it as an error. Rather than cherry-picking fixes, we're taking the whole change back out to restore stability, and it will be reintroduced once properly repaired. This reopens issue #17293 and is tracked under task t-services-pin-night-27, ensuring dev stays green and launch failures are reported clearly going forward.
+
+### 2026-12-27 · 0c7a784d3d2e · direct commit · @agentihooks hive
+
+**Render the tick step catalogue again after the master alarm step gained its needs and feature; red dev round https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52171871836; tasks t3299 and t3300**
+
+This change regenerates the tick step catalogue to reflect the updated master alarm step, which now includes its proper dependency requirements and feature assignment. Previously the catalogue was out of sync, risking incorrect ordering or missing linkage during execution. With this fix, the catalogue accurately represents the alarm step's needs, closing out tasks t3299 and t3300 and resolving the failure seen in the referenced CI run.
+
+### 2026-12-27 · 699134c3cc2d · direct commit · @agentihooks hive
+
+**Generate session check fixture names without a live caller; task t3298, Refs #17294**
+
+This change updates how fixture names are generated for session check tests so they no longer depend on an active caller context, avoiding failures or inconsistent results when tests run without a live session. It's a small but important fix for test reliability, ensuring session check fixtures are created predictably regardless of execution context, which keeps this part of the test suite stable going forward.
+
+### 2026-12-27 · 1699701490a4 · direct commit · @agentihooks hive
+
+**Verify active uv directory changes in fresh sessions; task t3298, Refs #17294**
+
+This change adds test coverage ensuring that when a user changes the active uv (universe/working directory context) during a session, those changes are correctly recognized and reflected when a completely new, fresh session is started afterward. It matters because without this verification, directory context switches could silently fail to persist or propagate properly across sessions, leading to users working against stale or incorrect directory states, which would be confusing and hard to diagnose without this safeguard in place.
+
+### 2026-12-27 · 933871f01d90 · direct commit · @Nestor Colt
+
+**Join the path of the judged file to the key of a kept filter answer, so an allow for one module never answers for another; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52170914727 with 3 failed and 357 passed; task t-filter-answer-key-has-path, closes #17300**
+
+This change fixes a filter-matching bug where a cached allow decision for one module could incorrectly be reused to approve a different module, since the lookup key wasn't tied to the actual file path being judged. Now the path of the file under review is joined into the key for any kept filter answer, ensuring each allow decision is scoped strictly to the module it was issued for. This matters because without it, permissive results could silently leak across modules, weakening the intended isolation of the filtering system; the red CI run flagged 3 failures that this fix addresses.
+
+### 2026-12-27 · ebb86e824069 · direct commit · @Nestor Colt
+
+**Name the kept filter answer per file in the changelog; task t-filter-answer-key-has-path, refs #17300**
+
+This update makes the changelog entry for each retained filter answer reference its specific source file instead of a generic label, so when reviewing history you can immediately see which file a kept answer belongs to. It matters because with multiple files involved, vague entries made it hard to trace which answer applied where; tying the key to its path removes that ambiguity and keeps the changelog trustworthy for audits and debugging.
+
+### 2026-12-27 · beb03d0ef53f · direct commit · @Nestor Colt
+
+**Red first: ask that the same text in two files is judged once for each, with the fresh session check filter-answer-per-file; task t-filter-answer-key-has-path, refs #17300**
+
+I added a failing test (filter-answer-per-file) that asserts when two files contain identical text, the fresh session answer filter still evaluates and judges each file separately rather than reusing a cached verdict from one file for the other. This red-first test exposes a gap where duplicate content could silently skip judgment on the second file, which would let bugs or policy violations slip through unreviewed. It establishes the expected per-path behavior before implementing the fix, keeping work traceable to issue #17300.
+
+### 2026-12-27 · 3022e34fe003 · direct commit · @agentihooks hive
+
+**Judge a remote search before a remote read, so a search keeps the refusal that shows the working form; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52170348894; refs #17299, task t3300**
+
+This change reorders the validation logic so that remote search requests are evaluated before remote read requests. Previously, a search operation could be misclassified and lose the refusal response that displays the working form to the user. By checking for search first, we preserve the correct refusal behavior and ensure the UI continues to show the expected form instead of falling through to the read-path logic incorrectly.
+
+### 2026-12-27 · 8131a4cdbb0b · direct commit · @agentihooks hive
+
+**Match the refusal by its path and list a named dotenv only without a second shell, whose script the interpreter rule already refused before; red run https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52169810129; refs #17299, task t3300**
+
+This change updates the interpreter refusal rule so that it correctly matches a blocked script by its full path rather than by name alone, and ensures a named dotenv file is listed on its own without spawning a redundant secondary shell. This fixes inconsistent behavior where a script the interpreter had already refused once could still slip through due to path mismatches or unnecessary shell invocation, tightening the enforcement around dotenv handling and reducing false negatives in the refusal logic, as verified by the referenced CI run.
+
+### 2026-12-27 · 6cf32c433c19 · direct commit · @agentihooks hive
+
+**Refuse a plain read of a dotenv another machine runs when the remote command stands in quotes, in the reader that already opens it for a remote search, and register the fresh session check remote-read-hides-credentials; closes #17299, task t3300**
+
+This change closes a security gap where a dotenv file being opened for a remote search could still be read in plain text if the remote command was passed in quotes, effectively leaking credentials to a remote machine. The reader now detects this quoted-remote-command case and refuses the plain read, forcing it through the secure path instead. A new session check, remote-read-hides-credentials, has been registered to continually verify this protection holds, addressing issue #17299 and task t3300.
+
+### 2026-12-27 · da0ed7660fc3 · direct commit · @agentihooks hive
+
+**Red tests: a plain read of a dotenv over ssh passes the credential guard when the remote command stands in quotes; refs #17299, task t3300**
+
+This change adds a set of failing (red) tests that expose a credential-guard gap: when a remote command run over SSH is wrapped in quotes, a plain read of a dotenv file slips past the guard that's supposed to catch and block credential exposure. By codifying this scenario in tests first, we document the exact bypass so the fix can be driven against concrete, reproducible cases rather than guesswork, ensuring the guard is later hardened to recognize quoted remote commands and properly protect dotenv contents during SSH operations.
+
+### 2026-12-27 · 30aab6fa4298 · direct commit · @agentihooks hive
+
+**chore: retire alarm tick read exceptions fixed by t3299; five artifacts true, catalogue 0 errors, feature links exist**
+
+This change removes three obsolete exception entries from the alarm tick read exception list now that the underlying issue tracked in t3299 has been fixed. With all five artifacts verified as true, the catalogue showing zero errors, and feature links confirmed to exist, these exclusions are no longer needed. Cleaning them up keeps the exception list accurate and prevents masking future regressions that the removed entries would otherwise silently suppress.
+
+### 2026-12-27 · 5379f58db1bf · direct commit · @agentihooks hive
+
+**fix: declare alarm ledger evidence and preserve outage state (t3299); five step artifacts true; catalogue 0 errors**
+
+This update fixes how alarm ledger evidence is recorded and ensures outage state is properly preserved during the process, closing out issue t3299. All five pipeline step artifacts now report true, confirming each stage completed and validated correctly, and the catalogue check comes back clean with zero errors. This matters because it prevents silent data loss around outage tracking, giving us confidence that alarm history stays accurate and that downstream reporting reflects real system status rather than stale or dropped records.
+
+### 2026-12-27 · 18d35a9889e7 · direct commit · @agentihooks hive
+
+**fix: send master outage notices only without a seated master (t3299), closes #17297**
+
+We fixed an issue where master outage notices were being sent out even when a master was already seated, which created confusing and unnecessary alerts. Now the system checks whether a master is actively seated before triggering the notice, so alerts only go out when there's genuinely no master in place. This reduces noise and ensures outage notifications are meaningful and trustworthy for everyone relying on them.
+
+### 2026-12-27 · d5a64ea707a3 · direct commit · @agentihooks hive
+
+**test: pass the alarm timestamp in outage regression (t3299)**
+
+This update fixes the outage regression test by correctly passing the alarm timestamp value where it was previously missing or incorrect. It's a small but important correction since the test relies on that timestamp to properly validate how outages are detected and handled, ensuring the regression check accurately reflects real alarm timing behavior rather than producing false positives or masking genuine issues in the outage detection logic.
+
+### 2026-12-27 · eadfd138f456 · direct commit · @agentihooks hive
+
+**test: keep fixture lint annotation on its parameter (t3299)**
+
+I moved the lint-disable annotation back onto the parameter it's meant to apply to in the test fixture, rather than leaving it misplaced elsewhere. This matters because the annotation only suppresses the warning when it's attached to the correct target; otherwise the lint rule either fires unnecessarily or fails to suppress the intended case, which can cause confusing noise or false negatives in our test suite's lint checks.
+
+### 2026-12-27 · 4077dec85dc4 · direct commit · @agentihooks hive
+
+**test: format master outage regression and release note (t3299)**
+
+This change simply reformats the existing master outage regression test and its accompanying release note for test t3299, tidying whitespace and structure across three files without altering any actual test logic or behavior. It's a minor housekeeping update to keep the test suite and documentation clean and consistent, making future maintenance and readability easier, with no functional impact on the application.
+
+### 2026-12-27 · 4c670e48e53b · direct commit · @agentihooks hive
+
+**test: reproduce repeated master outage notices (t3299)**
+
+This change adds a regression test that reproduces the issue where master outage notices were being sent repeatedly instead of just once, tracked as ticket t3299. By writing a test that simulates the outage scenario, we can confirm the bug exists before fixing it and ensure it doesn't resurface later. No production code is touched yet, so this is purely groundwork to lock in expected behavior and protect against regressions once the underlying fix is implemented.
+
+### 2026-12-27 · 30552f9493b6 · direct commit · @Nestor Colt
+
+**Read a stream with a history back wave by wave while it is written, so no list of every written record is held; end the other writes of a wave when one fails, in the old steps and the fill too; count only a put the servers never answered as possibly arrived; say with the alert line short of the newest copy when the stream holds fewer records of a subject than its newest copy; and let the records of one subject share one name in a listing; red runs https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52169518821 with 18 failed and 82 passed and https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52169522292 , where the new rule named the bare gathers; mission hives come back by themselves**
+
+This change reworks how a stream with replication history is read, processing it wave by wave as it's written instead of accumulating a full list of every written record, which reduces memory pressure during large replays. When a write within a wave fails, the remaining writes in that same wave are now cancelled, both in legacy steps and in the fill path, avoiding wasted work. Puts are only counted as possibly having arrived when the servers genuinely never responded, tightening correctness of delivery tracking. The alert now explicitly reports when a stream is behind its newest copy in record count, and records belonging to one subject are grouped under a shared name in listings for clarity. Two CI runs are linked showing a red run with 18 failures and 82 passes, caused by a new rule that flagged bare gathers; mission hives recover automatically.
+
+### 2026-12-27 · d5aa07700486 · direct commit · @Nestor Colt
+
+**Red first, for what the reader of landing 7240395f69 found: ask that a stream with a history is read back wave by wave, that the writes of a wave end together when one fails, that only a put the servers never answered may count as arrived, that the keeper says with an alert when the stream holds fewer records of a subject than its newest copy, and that the records of one subject share one name in a listing; mission hives come back by themselves**
+
+This change adds a set of failing-first tests that pin down how a historied stream must behave: reads replay in whole waves rather than record by record, a wave's writes roll back together if any member fails, a put only counts as arrived when the servers genuinely never acknowledged it, the keeper raises an alert when a stream has fewer records for a subject than its newest replica does, and all records for one subject share a single name when listed. It also restores mission hives automatically after restart. Together these tests expose current gaps before the real fixes land, protecting data consistency and operator visibility going forward.
+
+### 2026-12-27 · 926a48757404 · direct commit · @agentihooks hive
+
+**fix: expose history reads and type the check boundaries; t-launch-text-check refs #17298**
+
+This change exposes history reads so prior launch text and check data are properly accessible, and tightens the type boundaries around the check logic to prevent mismatched or invalid data from slipping through. It specifically targets the "t-launch-text-check" flow referenced in issue 17298, ensuring the check runs against correctly typed, reliably retrieved history rather than assumptions that could cause silent errors. Though a small diff, it improves correctness and reliability of this validation path, reducing the risk of subtle bugs during future maintenance.
+
+### 2026-12-27 · 1e9ddb65c513 · direct commit · @agentihooks hive
+
+**feat: register launch text attribution check; t-launch-text-check refs #17298**
+
+This change adds a new automated check that verifies launch text includes proper attribution, registered under the identifier t-launch-text-check as part of work tracked in issue #17298. It matters because it closes a gap where launch announcements could go out without required attribution, helping ensure compliance and consistency across releases without relying on manual review. Since the check is now part of the registered suite, it will run automatically going forward, catching missing attribution early and reducing the risk of publishing non-compliant launch content.
+
+### 2026-12-27 · 0fce82b1b63a · direct commit · @agentihooks hive
+
+**test: cover launch text fresh check; t-launch-text-check refs #17298**
+
+This update adds a small test case that verifies the "launch text" freshness check behaves correctly, referencing issue #17298. It ensures that when launch text is newly created or updated, the system properly recognizes it as fresh rather than stale, preventing potential bugs where outdated content could be mistakenly treated as current. Though minimal in scope—just three added lines—this strengthens test coverage around a specific edge case, reducing the risk of regressions in how launch text validity is determined going forward.
+
+### 2026-12-27 · 859c0da33668 · direct commit · @agentihooks hive
+
+**test: cover launch text fresh check; t-launch-text-check refs #17298**
+
+This update adds test coverage for the launch text freshness check, ensuring that the logic verifying whether launch text is up to date behaves correctly. The diff makes small edits to the existing test file, tightening assertions so regressions in the freshness check logic will be caught early. This matters because it protects against silently broken checks that could let stale launch text slip through unnoticed, giving more confidence in automated validation tied to issue #17298.
+
+### 2026-12-27 · b5133a072f9b · direct commit · @agentihooks hive
+
+**test: cover launch text fresh check; t-launch-text-check refs #17298**
+
+This change adds a new test suite that verifies the "fresh check" logic for launch text, ensuring the system correctly identifies when launch text content is up to date versus stale. It matters because this behavior previously lacked automated coverage, leaving a risk that regressions in how freshness is determined could slip through unnoticed; the added tests lock in expected behavior and make future changes to this logic safer to validate.
+
+### 2026-12-27 · df55434e743e · direct commit · @agentihooks hive
+
+**t3282: use the runtime protocol of the cleanup seam in its fixtures; refs #17293**
+
+This change updates the test fixtures for t3282 to use the runtime protocol of the cleanup seam instead of whatever approach they previously relied on, aligning them with the pattern established elsewhere and referenced in issue #17293. It's a small, targeted fix touching just two lines across two files, ensuring test consistency and reducing the risk of divergence between how cleanup behavior is tested and how it actually runs, which helps keep the test suite reliable and maintainable.
+
+### 2026-12-27 · 46ea291e5e75 · direct commit · @agentihooks hive
+
+**t3282: keep the cleanup probe page fixture within its module bound; refs #17293**
+
+This change scopes the cleanup probe page fixture used in test t3282 to its own module rather than leaving it accessible more broadly, preventing unintended reuse or leakage across unrelated test modules. By tightening the fixture's boundary, we reduce the risk of test interdependency and flaky failures caused by shared state, keeping the cleanup logic isolated and predictable as referenced in issue #17293.
+
+### 2026-12-27 · 3387fce0d376 · direct commit · @agentihooks hive
+
+**t3282: type decoded report parts and exercise split hash pages; refs #17293**
+
+This change adds stronger typing to the decoded report parts used in processing, making the code safer and easier to maintain by catching mismatched data earlier. It also adds exercise coverage for split hash pages, ensuring that reports spanning multiple hash pages are correctly decoded and handled. Together these changes reduce the risk of subtle bugs when reports grow large enough to require pagination, and they make the underlying data structures clearer for anyone extending this code later.
+
+### 2026-12-27 · d8ec969e57de · direct commit · @agentihooks hive
+
+**t3282: scope launch findings within each status operation; refs #17293**
+
+This change fixes an issue where findings generated during a launch could leak across separate status operations, potentially mixing results from unrelated runs. By scoping findings strictly within each status operation, we ensure that results reported are accurate and isolated to the specific launch they belong to. This prevents confusing or incorrect data from appearing in reports and improves the reliability of status tracking across concurrent or sequential operations.
+
+### 2026-12-27 · 6267a5c858c4 · direct commit · @agentihooks hive
+
+**t3282: keep report scope as a named status option; refs #17293**
+
+This change fixes an issue where report scope was being dropped instead of retained as a proper named status option, addressing ticket #17293. By keeping it as a defined option rather than losing it during processing, status handling stays consistent and predictable, preventing downstream errors or unexpected behavior when scope-based filtering is used. The fix is small and targeted, touching only two files, minimizing risk while resolving the underlying inconsistency in how report scope was being recognized and applied.
+
+### 2026-12-27 · cfb52c4a1787 · direct commit · @agentihooks hive
+
+**t3282: collect ended launch reports in bounded pages and scope status reads; closes #17293**
+
+This update changes how we gather reports on completed launches, now pulling them in limited, bounded pages instead of all at once, which prevents memory or performance issues as the number of records grows. It also narrows status reads so each check only looks at the data relevant to its own scope rather than scanning more broadly. Together these changes make reporting more efficient and reliable as usage scales, closing out issue #17293.
+
+### 2026-12-27 · cb8c24627117 · direct commit · @agentihooks hive
+
+**t3282: correct the preserving regression fixtures; refs #17293**
+
+This change fixes the regression test fixtures for the t3282 preserving test case tied to issue #17293. The existing fixtures were incorrect, which could mask real failures or cause false positives when running the test suite. By correcting these fixture files, the regression tests now accurately validate the intended behavior, ensuring the test coverage remains reliable and that future changes are properly checked against correct expected outcomes.
+
+### 2026-12-27 · 6a79c524a965 · direct commit · @agentihooks hive
+
+**t3282: publish launch report retention red proof; refs #17293**
+
+This change publishes the retention red proof for the launch report under t3282, referencing tracking issue #17293. In practical terms, it formally records that a check on the launch report's retention has failed its target, surfacing this as a visible red status rather than leaving it undetected. Though small in size, this addition matters because it keeps the project's quality and compliance tracking honest and up to date, ensuring that known gaps are documented and visible for follow-up rather than silently overlooked.
+
+### 2026-12-27 · 71380ecd9d72 · direct commit · @agentihooks hive
+
+**t3282: keep the report paging proof active; refs #17293**
+
+This change removes an unintended early termination that was stopping the report paging proof from staying active, ensuring it continues running as expected during report generation. Previously, the proof would drop out prematurely, which could cause paging logic to go unverified or behave inconsistently across report pages. Keeping this proof active throughout matters because it guarantees the correctness of pagination handling, reducing the risk of subtle bugs or regressions slipping through in report output, directly addressing the issue tracked in #17293.
+
+### 2026-12-27 · 9a3d4422516e · direct commit · @agentihooks hive
+
+**t3282: align feature markers for report regression cases; refs #17293**
+
+This change cleans up the regression test suite by aligning feature markers across report-related test cases, removing an inconsistency that previously affected two files. It's a small housekeeping fix tied to ticket t3282 and reference #17293, ensuring test metadata stays consistent so the regression reports correctly categorize and track these cases without noise or misclassification in future test runs.
+
+### 2026-12-27 · cd7bc6c7f474 · direct commit · @agentihooks hive
+
+**t3282: register the launch report regression cases; refs #17293**
+
+This change registers the regression test cases for the launch report under ticket t3282, tying them to the related issue #17293. By formally adding these cases to the regression suite, we ensure that the specific bug or behavior previously identified gets automatically checked in future test runs, preventing silent regressions. The diff is small, touching only two files with minor additions and removals, reflecting a focused update to test registration rather than functional code, which helps keep our quality assurance coverage aligned with tracked issues.
+
+### 2026-12-27 · b3a5083bb4dc · direct commit · @agentihooks hive
+
+**t3282: expose ended launch report retention and scoped status gaps; refs #17293**
+
+This update adds visibility into ended launch reports by exposing their retention status and introducing scoped status gaps so you can see where coverage is incomplete for launches that have finished. Previously this information wasn't surfaced, making it harder to spot missing data or retention issues after a launch concluded. With this change, you get clearer insight into both how long completed launch reports are kept and any gaps in their status tracking, improving auditability and troubleshooting for finished launches.
+
+### 2026-12-27 · 8d5810cb0f38 · direct commit · @agentihooks hive
+
+**fix: register the isolated invite join address check; t-invite-ledger-address refs #17292**
+
+This change registers the previously-missing isolated invite join address check, labeled t-invite-ledger-address, closing a gap where invited addresses weren't being validated against the ledger during the join flow. It touches five files to wire the check into the existing registration mechanism and add supporting logic and tests. This matters because without it, invite joins could bypass proper address validation, risking inconsistent ledger state or allowing invalid addresses to participate; registering the check ensures invites are correctly verified going forward.
+
 ## v2.17.1590 · 2026-12-27
 
 ### 2026-12-27 · 88ad8cb18396 · direct commit · @Nestor Colt
