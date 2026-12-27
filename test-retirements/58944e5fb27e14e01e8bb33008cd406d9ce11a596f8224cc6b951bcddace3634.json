@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_a_merge_group_over_the_target_asks_for_twenty_four_unit_shards_of_the_shared_queue_pool": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}

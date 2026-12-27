@@ -19302,6 +19302,16 @@
       "id": "queue-sweep-keeps-merged-group-runs",
       "reason": "No ruleset has a merge queue, so the select step that cancelled older queue runs could never start and is gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3115"
+    },
+    {
+      "id": "queue-shard-ceiling-budget",
+      "reason": "No ruleset has a merge queue, so the queue shard planner and its shard ceiling are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-queue-leftovers"
+    },
+    {
+      "id": "queue-shards-test-step-margin",
+      "reason": "No ruleset has a merge queue, so the queue shard planner and its sizing margin are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-queue-leftovers"
     }
   ]
 }

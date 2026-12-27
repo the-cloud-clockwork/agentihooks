@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_queue_prediction_pins_the_first_shard_files_and_ignores_removed_files": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_cpu_budget.py::test_recorded_balancing_cost_uses_the_requested_cpu_without_changing_units": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}

@@ -82,7 +82,6 @@
 /tests/shard_summary.py @nestorcolt
 /tests/shards.py @nestorcolt
 /scripts/shard_sizing.py @nestorcolt
-/tests/queue_shards.py @nestorcolt
 /tests/test_ci_*.py @nestorcolt
 /tests/test_codeowners.py @nestorcolt
 /tests/swarm_ledger/receipt_mutation_probe.py @nestorcolt

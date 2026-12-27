@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_a_ceiling_sized_queue_plan_must_stay_inside_the_safe_budget[350.0]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}

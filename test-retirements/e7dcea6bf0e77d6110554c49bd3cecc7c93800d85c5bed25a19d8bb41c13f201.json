@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_unknown_cases_use_module_maxima_and_the_global_tail_for_new_modules": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}

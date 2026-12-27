@@ -1183,7 +1183,6 @@
   "tests/observability/test_token_monitor.py": 1,
   "tests/observability/test_trace_flush.py": 7,
   "tests/performance/session_memory/load.py": 2,
-  "tests/queue_shards.py": 1,
   "tests/recall/test_ledger.py": 1,
   "tests/recall/test_search.py": 11,
   "tests/recall/test_store.py": 11,

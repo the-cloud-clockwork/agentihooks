@@ -562,211 +562,17 @@ When no clause holds, the result is the union of `scripts.dep_manifest.invalidat
 
 The manifest lists only the tests of the `dev` commit it was stored for, so `scripts.dep_manifest.invalidated` never names a test module an entry adds. For a `merge_group` head the scheduler therefore also adds one test unit per test module in the entries' changes that the head tree holds and the manifest lists no test of, whether the rule chose a unit set or `FULL`. Each such unit's member is the module's path, and `scripts.ci_lab.expand_tests.unlisted_units` keys it as a broad test: on every file under `hooks/`, `scripts/` and `tests/`, the inputs every test shares, the invocation and the toolchain. `scripts.ci_lab.run_tests.outside` records no manifest files for such a member, so it reports every file the module opens except the inputs the executor treats as shared, a narrower set than the key's. `StoredManifests` keeps a note that names such a module apart from the test records, under the manifest's `unlisted` mapping, and `unlisted_units` adds the noted files to that module's key, so a change to a file the module opened outside those trees and shared inputs, or its removal, rekeys the module's next unit.
 
-## Queue shard sizing
-
-A merge group runs on the `anton-oss` runner pool, the one every other trusted event uses. No admission and no workflow names the separate `anton-oss-queue` pool any more. The merge queue of agentibrain-kernel `dev` follows the same admission.
-
-agentihooks `dev` has no merge queue, so the shard sizing below is unused until one returns. Its numbers describe the `anton-oss-queue` pool of 48 runners; `MAX_SHARDS` in `tests/queue_shards.py` is 28 today, where the table and the plan outcomes below say 40. The queue shard planner, `tests.queue_shards`, never plans more shards than the pool holds, so no shard waits for another shard's runner to free up.
-
-### How the plan is built
-
-No step of the Tests workflow calls the planner any more. A split job that plans a merge group would run these two commands, once per Python version:
-
-```bash
-python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
-python -m tests.queue_shards combine --from-output queue-plan.txt --root . --inputs queue-input
-```
-
-1. The first command prices every collected test from the median of the recent dev durations, drops tests the queue reuses, and starts at 12 shards. It adds one shard at a time until the predicted slowest shard is under `TARGET_SECONDS`, or half the step timeout when that is lower, or until it reaches `MAX_SHARDS`. It writes `queue_312=<legs>` to `queue-plan.txt` and prints `Python 3.12: <n> queue shards, predicted slowest <s>s of <target>s`.
-2. `combine` reads the plan back and grades it against the pool. The `queue_312` output of the `split` job, which the `unit` matrix reads on a merge group, is empty.
-
-| Setting | Value | Where it comes from |
-|---|---|---|
-| `MAX_SHARDS` | 40 | The 48 `maxRunners` of the antoncore `anton-oss-queue` scale set, less `split`, `test-count` and `collect`, the other merge group jobs on that pool, with five runners spare for an overlapping group's planning jobs |
-| `STEP_SECONDS` | 720 | The `timeout-minutes` of the `unit` job's `Run tests` step, 16 minutes, read from `.github/workflows/test.yml` at import, less `SLOW_NODE_SECONDS`, 240 s that no plan may use and that stay free for a slow node; see [Step timeout limits](#step-timeout-limits) |
-| `TARGET_SECONDS` | 195 | The slowest shard the planner sizes for: 15 s under the 210 s acceptance, because merge group runs [40119907157](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119907157) and [40119162144](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/40119162144) after pull request [6707](https://github.com/the-cloud-clockwork/agentihooks/pull/6707) predicted 240 s and 264 s against a slowest `Run tests` step of 239 s and 242 s |
-| Half step timeout | 360 s | The most a plan may predict before `combine` refuses it; also the sizing target when lower than `TARGET_SECONDS` |
-| `SLOWDOWN` | 1.85 | The one margin: factor applied to the predicted slowest shard from median durations, calibrated so the prediction lands within 15 % of the slowest `Run tests` step of ten recorded merge groups |
-| `STARTUP_SECONDS` | 30 | Added to every shard's prediction |
-
-### What combine decides
-
-Every plan that is not refused ends with the line `<n> queue jobs fit one wave of 40 runners; predicted slowest test step <s>s`; a capped plan prints its warnings before it.
-
-| Plan | Outcome | Log line |
-|---|---|---|
-| At most 40 jobs, slowest under 360 s | Runs as one wave | `<n> queue jobs fit one wave of 40 runners; predicted slowest test step <s>s` |
-| At most 40 jobs, slowest at or over 360 s | The step fails and the merge group goes red | `Queue plan exceeds 360s of the step timeout: <s>s` |
-| More than 40 jobs, from `--from-output` with `--root` and `--inputs` | Replanned at 40 shards for every version and written back to `queue-plan.txt` | `::warning::<n> queue jobs exceed the pool of 40; capped at 40 shards` |
-| Capped plan whose slowest shard reaches 720 s | Still runs at 40 shards, with a warning | `::warning::The capped queue plan predicts <s>s, over 720s of the step timeout` |
-| More than 40 jobs from `--plans` | Refused | `<n> queue jobs exceed the pool of 40` |
-
-The capped path caps the total across Python versions, not each version, so two versions share the 40 runners. With 3.12 alone the first command already stops at 40, so a plan that cannot reach 360 s at 40 shards is refused rather than capped. A single test too slow to fit any shard produces that refusal.
-
-### Changing the pool
-
-`MAX_SHARDS` must equal the queue pool `maxRunners` less any queue pool job that runs at the same time as the unit stage. When the antoncore scale set changes, change `MAX_SHARDS` in `tests/queue_shards.py` by pull request in the same window. Raising the pool is an antoncore change and stays with the operator. `tests/test_queue_shards.py` pins the cap: `test_a_fifty_job_queue_plan_is_capped_to_the_forty_shard_queue_pool` plants a 50 job plan and expects `50 queue jobs exceed the pool of 40; capped at 40 shards`.
-
-### Checking a queue shard run
-
-Read the plan from the `split` job log, then list the unit shards and their runner waits:
-
-```bash
-run="<merge group run id>"
-gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$run/attempts/1/jobs" --paginate \
-  --jq '.jobs[] | select(.name | startswith("unit (")) | [.name, .created_at, .started_at, .completed_at] | @tsv'
-```
-
-A shard's runner wait is `started_at` minus `created_at`. Count the shards: more than 40, or start times that fall into two groups minutes apart, means a second wave. The Doctor measure prints the run attempt's queue tier wall time in seconds:
-
-```bash
-agentihooks doctor rig-grade-swarm measure "ci-tier-wall-time/<run id>-<attempt>"
-```
-
-It prints `<finding> <seconds>`, for example `ci-tier-wall-time/39269601765-1 573`. A finding fires when the tier wall time passes 15 minutes, 900 s. A run with no recorded tier wall time is refused with `has no tier wall time`.
-
-### Python 3.12 timing after the version removal
-
-The read only research in [issue 5449](https://github.com/the-cloud-clockwork/agentihooks/issues/5449) measured the last twenty merge group Tests runs available in its 21 October window, after [5289](https://github.com/the-cloud-clockwork/agentihooks/pull/5289) made queue unit shards Python 3.12 only. GitHub records that merge at 2026-10-20T16:52:04Z. The measured runs were created from 2026-10-21 00:45 to 05:01 UTC and all succeeded. This is a dated baseline; the [current planner settings](#how-the-plan-is-built) have changed since it was measured.
-
-For every completed `unit (3.12, n)` job, the research read the `Run tests` step duration, job duration and runner wait (`started_at` minus `created_at`). The split log supplied the shard count and predicted slowest step. At that time the planner started at twelve shards and added shards until its prediction was below 360 seconds, half the 720-second `Run tests` timeout. Its model used `SLOWDOWN = 1.5` and `STARTUP_SECONDS = 30`. These were workflow and planner settings, not command options or environment overrides for the measurement.
-
-All times below are seconds. Margin is `720 - slowest step`; actual/predicted compares the slowest measured test step with the split log prediction. Runner wait is separate from test step time.
-
-| Run | Shards | Slowest shard | Slowest step | Budget margin | Predicted slowest | Actual/predicted | Max wait | Median wait |
-|---|---|---|---|---|---|---|---|---|
-| [39547261885](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39547261885) | 15 | unit (3.12, 4) | 298 | 422 | 354.3 | 0.84 | 59 | 13 |
-| [39546281646](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39546281646) | 15 | unit (3.12, 4) | 280 | 440 | 346.1 | 0.81 | 154 | 13 |
-| [39545438351](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39545438351) | 15 | unit (3.12, 2) | 298 | 422 | 346.4 | 0.86 | 60 | 12 |
-| [39544361559](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39544361559) | 15 | unit (3.12, 5) | 270 | 450 | 346.1 | 0.78 | 661 | 402 |
-| [39543773254](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39543773254) | 13 | unit (3.12, 6) | 299 | 421 | 359.0 | 0.83 | 52 | 14 |
-| [39543667755](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39543667755) | 13 | unit (3.12, 5) | 305 | 415 | 358.8 | 0.85 | 48 | 13 |
-| [39539702444](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39539702444) | 15 | unit (3.12, 15) | 292 | 428 | 356.9 | 0.82 | 153 | 11 |
-| [39539254367](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39539254367) | 15 | unit (3.12, 15) | 290 | 430 | 356.9 | 0.81 | 128 | 25 |
-| [39538738982](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39538738982) | 15 | unit (3.12, 15) | 263 | 457 | 356.9 | 0.74 | 234 | 146 |
-| [39535809203](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39535809203) | 16 | unit (3.12, 14) | 251 | 469 | 343.8 | 0.73 | 271 | 153 |
-| [39535003559](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39535003559) | 16 | unit (3.12, 14) | 262 | 458 | 343.9 | 0.76 | 152 | 149 |
-| [39530900324](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39530900324) | 15 | unit (3.12, 9) | 298 | 422 | 347.7 | 0.86 | 59 | 14 |
-| [39529159214](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39529159214) | 15 | unit (3.12, 13) | 270 | 450 | 359.9 | 0.75 | 59 | 12 |
-| [39528716304](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39528716304) | 16 | unit (3.12, 5) | 274 | 446 | 356.5 | 0.77 | 527 | 244 |
-| [39528560896](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39528560896) | 16 | unit (3.12, 1) | 271 | 449 | 356.3 | 0.76 | 72 | 35 |
-| [39526766219](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39526766219) | 17 | unit (3.12, 16) | 251 | 469 | 343.9 | 0.73 | 801 | 572 |
-| [39526500365](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39526500365) | 17 | unit (3.12, 1) | 245 | 475 | 343.9 | 0.71 | 75 | 13 |
-| [39526251616](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39526251616) | 17 | unit (3.12, 9) | 290 | 430 | 343.8 | 0.84 | 43 | 14 |
-| [39523801715](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39523801715) | 16 | unit (3.12, 7) | 252 | 468 | 357.7 | 0.70 | 178 | 129 |
-| [39523208346](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39523208346) | 16 | unit (3.12, 11) | 293 | 427 | 357.8 | 0.82 | 666 | 606 |
-
-Across all 308 shards, test step time was median 243 seconds, p95 290 seconds and maximum 305 seconds. The slowest was `unit (3.12, 5)` in run 39543667755 at thirteen shards: 415 seconds, about 58 percent, below the step budget and 55 seconds below the planner target. Runner wait was median 19 seconds and maximum 801 seconds; eight of the twenty runs had median waits above 100 seconds. A large step margin therefore does not establish a short queue tier.
-
-**Ruling:** lowering the twelve shard floor would not reduce runners in this sample. Every plan grew to thirteen through seventeen shards because its prediction at twelve exceeded 360 seconds. No CI task was filed to lower the floor. Actual slowest time was 0.70 to 0.86 of predicted, mean 0.79; the research proposed calibration of the prediction model as a follow up. Later calibration is recorded in pull request [5659](https://github.com/the-cloud-clockwork/agentihooks/pull/5659) and the [current planner settings](#how-the-plan-is-built). The historical sample alone does not justify changing today's settings.
-
-#### Repeat the measurement without dispatching runs
-
-Use authenticated `gh` with read access to repository Actions. Select the Tests merge group runs after the relevant merge, fixing an upper cutoff so later runs do not change the sample. This example reconstructs the research window; for a new measurement replace both timestamps and record the cutoff with its run list:
-
-```bash
-gh api --method GET repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs \
-  -f event=merge_group -f created='2026-10-20T16:52:04Z..2026-10-21T05:02:00Z' \
-  -F per_page=20 --jq '.workflow_runs[] | {id, run_attempt, created_at, conclusion, html_url}'
-```
-
-For each returned run, record its attempt and read every jobs page. The following prints the shard, test step seconds, job seconds and runner wait seconds:
-
-```bash
-run="39543667755"
-attempt="1"
-gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate \
-  --jq '.jobs[] | select(.name | startswith("unit (3.12,")) |
-    select(.status == "completed") |
-    . as $job | .steps[] | select(.name == "Run tests") |
-    select(.started_at != null and .completed_at != null) |
-    [$job.name,
-     ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)),
-     (($job.completed_at | fromdateiso8601) - ($job.started_at | fromdateiso8601)),
-     (($job.started_at | fromdateiso8601) - ($job.created_at | fromdateiso8601))] | @tsv'
-split_job="<split job id>"
-gh api --allow-escape-sequences "repos/the-cloud-clockwork/agentihooks/actions/jobs/$split_job/logs" \
-  | rg 'Python 3\.12:'
-```
-
-Take the split job ID from the same jobs response and read its `Python 3.12: N queue shards, predicted slowest Xs of 360s` line; later planners may print a different target. For each run retain the shard count, slowest shard, median step, prediction, maximum and median wait, and subtract the slowest step from the workflow's timeout at that run's commit. Use one recorded attempt consistently; a rerun is a separate observation. Report missing steps, incomplete runs or expired logs as evidence gaps rather than zero durations. If fewer than twenty runs exist after the merge, report that sample size. These commands list runs, jobs and logs; they dispatch and rerun nothing.
-
-### Concurrent merge groups on one pool
-
-The shard cap keeps one merge group inside one wave, but the queue then built up to three entries at a time (`max_entries_to_build` 3) and every group sent its shards to the same `anton-oss-queue` pool. Two groups that reach their unit stage together ask for up to 60 runners, so the later group's shards wait for the earlier group's shards to finish. That wait, not the shard plan, is what pushed merge group tiers over 15 minutes on the night of 19 to 20 October.
-
-Doctor finding `ci-tier-wall-time/39346819295-1` fired on merge group run [39346819295](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39346819295), which took 911 s: 201 s before the unit stage, 599 s in it and 111 s after it. Its 30 shards were created while 27 shards of merge group run 39346300411 were still waiting or running, a demand of 57 on the 30 runners the pool held then. Its shards waited a median 128 s and up to 293 s for a runner.
-
-The cause task read every merge group Tests run from 18:00 to 01:30 UTC through the jobs API: 130 runs, 88 run attempts with unit shards. Each attempt ran 30 unit shards in 80 of 88 cases, plus three other queue jobs (the two `test-count` legs and `split`) that finished before the first shard was created, so no other queue job competed with the unit stage. Attempts are grouped by how many shards of other groups were waiting or running when their own unit stage started:
-
-| Other groups' shards in flight | Attempts | Median shard wait | Worst shard wait, median and max | Unit stage median | Green first attempts over 15 minutes |
-|---|---|---|---|---|---|
-| Under 10, alone | 24 | 18 s | 119 s, 224 s | 373 s | 2 of 17 |
-| 10 to 40, one other group | 42 | 124 s | 266 s, 471 s | 480 s | 9 of 31 |
-| Over 40, two or more groups | 22 | 331 s | 518 s, 713 s | 702 s | 10 of 15 |
-
-Two other ways of counting a group as concurrent, the peak of other shards during its own wait or any other queue job overlapping that wait, move attempts between rows but keep the same rise: the alone median shard wait is 18 s under all three, and two or more groups put 11 of 18 and 14 of 25 green first attempts over 15 minutes.
-
-Across the night 27 to 30 queue runners were busy 57 percent of the time, and 67 percent of all queue job wait minutes (4181 of 6227) passed with 28 or more busy. Demand, waiting plus running, was over 30 for 63 percent of the time, over 60 for 14 percent and peaked at 90. On an idle pool a shard was picked up in a median 19 s. The queue built 17.4 groups an hour, of which 8.4 went green; 64 of the 130 runs were cancelled and used 2333 of the 10058 queue runner minutes. With a median green tier of 788 s for a group alone, one group at a time would serve about 4.6 groups an hour.
-
-The cause is recorded in issue [5037](https://github.com/the-cloud-clockwork/agentihooks/issues/5037). The task was read only: it changed neither the pool nor `MAX_SHARDS`, and wrote the numbers above onto the operator's ledger follow up. The remedy among a bigger pool, one group building at a time, or a shard plan sized to the runners actually free stays with the operator.
-
-To measure overlap for a window, list the merge group runs and then each run's unit shards with their creation and start times:
-
-```bash
-since="2026-10-19T18:00:00Z"
-gh api "repos/the-cloud-clockwork/agentihooks/actions/runs?event=merge_group&created=>=$since&per_page=100" --paginate \
-  --jq '.workflow_runs[] | select(.name == "Tests") | [.id, .run_attempt, .created_at, .conclusion] | @tsv'
-run="<merge group run id>"
-attempt="<attempt>"
-gh api "repos/the-cloud-clockwork/agentihooks/actions/runs/$run/attempts/$attempt/jobs?per_page=100" --paginate \
-  --jq '.jobs[] | select(.name | startswith("unit (")) | [.name, .created_at, .started_at, .completed_at] | @tsv'
-```
-
-For the finding run, the runs listing with `since` set to `2026-10-20T00:10:00Z` prints, among others:
-
-```text
-39346819295	1	2026-10-20T00:18:07Z	success
-39346300411	1	2026-10-20T00:12:53Z	success
-```
-
-and the jobs listing for run `39346819295`, attempt `1`, prints 30 shard rows such as:
-
-```text
-unit (3.12, 2)	2026-10-20T00:21:28Z	2026-10-20T00:23:23Z	2026-10-20T00:28:45Z
-unit (3.11, 5)	2026-10-20T00:21:28Z	2026-10-20T00:21:44Z	2026-10-20T00:25:36Z
-```
-
-That night's groups still ran Python 3.11 and 3.12 legs inside the same 30 shards; 3.11 left CI later.
-
-A group's other shards in flight at its unit start is the number of other groups' unit shards whose `created_at` is before that group's first shard `created_at` and whose `completed_at` is after it. A group whose shards wait over a minute with that number over 10 is sharing the pool with another group; a wait with that number under 10 does not come from another merge group.
-
-The queue pool changed after the finding: antoncore pull request [1036](https://github.com/the-cloud-clockwork/antoncore/pull/1036), merged 21 October, sets `anton-oss-queue` to `minRunners` 12 and `maxRunners` 18 in `values-oss-queue.yaml`; the scale set has since moved to `maxRunners` 48 (antoncore pull request [1245](https://github.com/the-cloud-clockwork/antoncore/pull/1245)), and `MAX_SHARDS` 40 leaves room for `split`, `test-count` and `collect`, the other merge group jobs on that pool. Compare the two before reading a shard wait against the numbers above.
-
-### Troubleshooting queue shard sizing
-
-| Symptom | Cause | Fix |
-|---|---|---|
-| `Queue plan exceeds 360s of the step timeout` | 40 shards cannot bring the slowest shard under half the step timeout, often one slow test or a slow serial group | Split or speed up the slow test file; the planner log names the predicted seconds |
-| Shards wait minutes for a runner while each group plans 40 or fewer | Several merge groups build at once and share the 48 runners; the queue builds up to five entries at a time | Read the runner waits of every group running in the same minutes before changing the plan; see [Concurrent merge groups on one pool](#concurrent-merge-groups-on-one-pool) |
-| More than 40 `unit` jobs in one run | `MAX_SHARDS` no longer matches the pool, or a second Python version was added without the capped path | Compare `MAX_SHARDS` with the antoncore scale set `maxRunners` |
-
-### Delivery evidence
-
-Delivered by pull request [4803](https://github.com/the-cloud-clockwork/agentihooks/pull/4803) for issue [4801](https://github.com/the-cloud-clockwork/agentihooks/issues/4801), which lowered `MAX_SHARDS` from 40 to 30. Before: merge group run [39249741419](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39249741419) planned 40 unit shards on the 30 runner pool, 10 waited for a second wave with runner waits up to 346 s, and the queue tier took 948 s. After: the first successful merge group run started after the merge, [39269601765](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39269601765), ran 30 unit shards in one wave, all started within 63 s, with a 308 s unit stage and a 574 s tier wall. Runner wait was median 29 s and worst 82 s; 8 of 30 shards still waited over 30 s, which overlapping merge groups explain. Later changes on the same planner balanced capped shards by predicted slowest shard ([4884](https://github.com/the-cloud-clockwork/agentihooks/pull/4884)), read the step timeout from the workflow ([5043](https://github.com/the-cloud-clockwork/agentihooks/pull/5043)), dropped Python 3.11 from CI ([5327](https://github.com/the-cloud-clockwork/agentihooks/pull/5327)) and calibrated `SLOWDOWN` ([5659](https://github.com/the-cloud-clockwork/agentihooks/pull/5659)).
-
 ## Step timeout limits
 
-The queue shard planner and the shard budget grade shards against the time their test step may run. Both read that time from one source, the `timeout-minutes` of the step in `.github/workflows/test.yml`, so a timeout change in the workflow moves the planner target and the budget in the same commit.
+The shard budget grades shards against the time their test step may run. It reads that time from the `timeout-minutes` of the step in `.github/workflows/test.yml`, so a timeout change in the workflow moves the budget in the same commit.
 
 | Reader | Job | Step | Timeout today | Limit it sets |
 |---|---|---|---|---|
-| `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 16 minutes | 960 s, of which the planner leaves 240 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
 | `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 16 minutes | 960 s of elapsed test step time |
 
 ### How a limit is read
 
-`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read. `tests.queue_shards` imports it and sets `STEP_SECONDS = step_seconds("unit") - SLOW_NODE_SECONDS` when the module loads, so the planner needs no YAML library.
+`step_seconds(job)` in `tests/shard_budget.py` maps the job to its step name (`STEPS`: `unit` to `Run tests`), takes the workflow text from that job's header on, finds the first step of that name after it, keeps that step's text up to the next step, and returns the step's `timeout-minutes` times 60. A `timeout-minutes` line of a later step is never read.
 
 The reader expects the plain form the workflow uses today:
 
@@ -822,7 +628,6 @@ When shards over budget have different limits, the last line joins them with `or
 
 | Test | Pins |
 |---|---|
-| `test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free` in `tests/test_queue_shards.py` | `STEP_SECONDS` equals the `Run tests` timeout less 240 s |
 | `test_the_default_budget_is_the_run_tests_step_deadline` in `tests/test_shard_budget.py` | A unit shard is graded against the `Run tests` timeout |
 | `test_unit_step_records_elapsed_time_and_preserves_pytest_status` in `tests/test_ci_workflow.py` | The unit step writes `elapsed.json` and keeps pytest's exit status |
 
@@ -832,7 +637,6 @@ When shards over budget have different limits, the last line joins them with `or
 |---|---|---|
 | `split` fails with `IndexError: list index out of range` from `step_seconds` | The `unit` job or its `Run tests` step was renamed | Update `STEPS` in `tests/shard_budget.py` with the new name |
 | `TypeError: 'NoneType' object is not subscriptable` from `step_seconds` | The step's `timeout-minutes` was removed or written as an expression | Keep a plain integer `timeout-minutes` on the step |
-| The queue plans more shards than the step timeout needs | An older planner with a fixed timeout; before pull request 5043 it assumed 420 s while the step allowed 720 s | Merge `origin/dev`; the `split` log prints `of 195s` while the timeout is 16 minutes |
 | `KeyError` from `tests.shard_budget` | An `elapsed.json` names a job other than `unit` | Add the job and its step to `STEPS` |
 
 ### Delivery evidence
@@ -852,7 +656,6 @@ The same planner serves every sharded unit run:
 | Caller | Runs on | What it plans |
 |---|---|---|
 | `--shard N/M` collection, `_shard_files` and `pytest_collection_modifyitems` in `tests/conftest.py` | Each `unit (<python>, <shard>)` job, with `--dist loadgroup` and one worker per usable CPU (`scripts.ci_cpu_quota`), capped on merge groups at the CPU request rounded up; a merge group shard plans with that capped count, every other sharded run with four | Which test files the shard collects and which collected tests it keeps |
-| `tests.queue_shards` | The merge group `split` job | The predicted slowest shard used for [queue shard sizing](#queue-shard-sizing) |
 
 ### How a grouped file is placed
 
@@ -893,7 +696,7 @@ The planner has no setting of its own. Its inputs are:
 | Group membership | Any `pytest.mark.xdist_group(...)` call in a test file, read from source with `ast` |
 | Stored durations | `.test_durations` at the repository root, which each unit job rewrites from the latest dev durations of its Python version (`tests.dev_durations.adopt`: the shared file overlaid with `.test_durations-<version>`) when a dev durations cache exists |
 | Shard count | `--shard N/M`: 20 for the 3.12 unit job, or the queue plan's `total` on merge groups |
-| Workers | `scripts.ci_cpu_quota.request_workers`, the queue runner's CPU request rounded up (2 for 1850 millicores), in `tests/queue_shards.py` and in `tests/conftest.py` for a shard of a queue plan (`QUEUE_SHARDS` set); 4 for every other sharded run and for a plan without a CPU request (`WORKERS`) |
+| Workers | `scripts.ci_cpu_quota.request_workers`, the queue runner's CPU request rounded up (2 for 1850 millicores), in `tests/conftest.py` for a shard with `QUEUE_SHARDS` set; 4 for every other sharded run and for a plan without a CPU request (`WORKERS`) |
 | Source size cost | `SECONDS_PER_SOURCE_BYTE` in `scripts/shard_sizing.py` |
 
 To keep a set of tests together, put them in one file with one group:

@@ -8,75 +8,9 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from scripts.shard_sizing import SLOWDOWN
 from tests import refresh_durations
-from tests.queue_shards import STARTUP_SECONDS
 
 _ROOT = Path(__file__).resolve().parents[1]
-
-
-@pytest.fixture(autouse=True)
-def _versioned_cpu_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("CI_CPU_REQUEST_MILLICORES", raising=False)
-
-
-@pytest.fixture(autouse=True)
-def _a_420_second_step(monkeypatch):
-    from tests import queue_shards
-
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", 420)
-    monkeypatch.setattr(queue_shards, "SLOWDOWN", 1.15)
-    monkeypatch.setattr(queue_shards, "MAX_SHARDS", 40)
-    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
-
-
-def test_the_planner_keeps_four_minutes_of_the_unit_run_tests_step_free():
-    steps = yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]["unit"]["steps"]
-    minutes = next(step for step in steps if step.get("name") == "Run tests")["timeout-minutes"]
-    result = subprocess.run(
-        [sys.executable, "-c", "from tests.queue_shards import STEP_SECONDS; print(STEP_SECONDS)"],
-        cwd=_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    assert result.returncode == 0, result.stderr
-    assert int(result.stdout) == minutes * 60 - 240
-
-
-def test_a_merge_group_over_the_target_asks_for_twenty_four_unit_shards_of_the_shared_queue_pool(
-    tmp_path: Path,
-) -> None:
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "test_parallel.py").write_text("")
-    script = (
-        "import sys; from pathlib import Path; from tests.queue_shards import MAX_SHARDS, matrix;"
-        " root = Path(sys.argv[1]);"
-        " print(len(matrix(root, {'3.12': {f'tests/test_parallel.py::test_{i}': 6.0 for i in range(4000)}})) == MAX_SHARDS)"
-    )
-    result = subprocess.run([sys.executable, "-c", script, str(tmp_path)], cwd=_ROOT, capture_output=True, text=True)
-
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines()[-1] == "True"
-
-
-# Forty merge group runs of 27 October planned at forty shards from one durations snapshot: every even shard carried a
-# 100.0s four worker share and the first shard a 174.2s serial group; each value is a run's slowest Run tests step.
-_RECORDED_EVEN_SHARE = 100.0
-_RECORDED_SERIAL_GROUP = 174.2
-_RECORDED_SLOWEST_SHARDS = [
-    211, 206, 181, 191, 194, 217, 218, 199, 164, 173, 168, 183, 182, 162, 183, 174, 177, 203, 222, 207,
-    210, 196, 197, 225, 210, 244, 199, 204, 182, 175, 195, 199, 212, 196, 219, 371, 200, 209, 200, 254,
-]  # fmt: skip
-
-
-def test_the_planned_slowest_queue_shard_matches_the_recorded_real_slowest_shards():
-    planned = STARTUP_SECONDS + max(SLOWDOWN * _RECORDED_EVEN_SHARE, _RECORDED_SERIAL_GROUP)
-    ratios = sorted(planned / real for real in _RECORDED_SLOWEST_SHARDS)
-
-    assert 0.95 <= ratios[len(ratios) // 2] <= 1.05
-    # Runner speed varies between runs; percentiles drop the one 371s outlier, and planning slow is the safe side.
-    assert 0.85 <= ratios[len(ratios) // 10] and ratios[len(ratios) * 9 // 10] <= 1.2
 
 
 def test_queue_durations_keep_the_median_recent_measurement_and_expire_old_runs(tmp_path, monkeypatch):
@@ -92,62 +26,6 @@ def test_queue_durations_keep_the_median_recent_measurement_and_expire_old_runs(
 
     assert json.loads((tmp_path / ".test_durations-3.12").read_text()) == {"tests/t.py::test_a": 2}
     assert not list(tmp_path.glob(".test_durations-slowest*"))
-
-
-def test_queue_sizing_splits_a_serial_group_until_it_has_half_timeout_margin(tmp_path):
-    from tests.queue_shards import matrix
-
-    path = tmp_path / "tests/test_serial.py"
-    path.parent.mkdir()
-    path.write_text("import pytest\npytestmark = pytest.mark.xdist_group('serial')\n")
-    measured = {f"tests/test_serial.py::test_{i}": 40.0 for i in range(48)}
-    plan = matrix(tmp_path, {"3.12": measured})
-
-    legs = [leg for leg in plan if leg["python-version"] == "3.12"]
-    assert len(legs) == 12
-    assert [leg["shard"] for leg in legs] == list(range(1, 13))
-    assert {leg["total"] for leg in legs} == {12}
-
-
-@pytest.mark.parametrize(("step", "tests", "shards", "target"), [(720, 1920, 21, 195), (300, 1200, 18, 150)])
-def test_queue_sizing_targets_195_seconds_or_half_a_shorter_step_timeout(
-    tmp_path, monkeypatch, step, tests, shards, target
-):
-    from tests import queue_shards
-
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", step)
-    path = tmp_path / "tests/test_parallel.py"
-    path.parent.mkdir()
-    path.write_text("")
-    measured = {f"tests/test_parallel.py::test_{i}": 6.0 for i in range(tests)}
-
-    plan = queue_shards.matrix(tmp_path, {"3.12": measured})
-
-    assert len(plan) == shards
-    assert max(leg["predicted_seconds"] for leg in plan) < target
-
-
-def test_queue_sizing_keeps_independent_worker_groups_parallel(tmp_path):
-    from tests.queue_shards import matrix
-
-    for group in range(4):
-        path = tmp_path / f"tests/test_group_{group}.py"
-        path.parent.mkdir(exist_ok=True)
-        path.write_text(f"import pytest\npytestmark = pytest.mark.xdist_group('group_{group}')\n")
-    measured = {f"tests/test_group_{group}.py::test_{i}": 30.0 for group in range(4) for i in range(12)}
-
-    assert len(matrix(tmp_path, {"3.12": measured})) == 12
-
-
-@pytest.mark.feature("queue-plan-fits-requested-cpu")
-def test_a_single_test_that_cannot_fit_reports_the_queue_budget(tmp_path: Path) -> None:
-    from tests.queue_shards import matrix
-
-    path = tmp_path / "tests/test_slow.py"
-    path.parent.mkdir()
-    path.write_text("")
-    with pytest.raises(SystemExit, match="350s safe budget"):
-        matrix(tmp_path, {"3.12": {"tests/test_slow.py::test_slow": 400.0}})
 
 
 def test_the_unit_command_uses_the_computed_queue_partition(tmp_path: Path) -> None:
@@ -188,266 +66,6 @@ def test_the_unit_command_uses_the_computed_queue_partition(tmp_path: Path) -> N
     )
 
 
-def test_queue_plan_prices_new_cases_and_publishes_one_immutable_partition(tmp_path):
-    import hashlib
-
-    from tests.queue_shards import main
-
-    root = tmp_path / "root"
-    tests = root / "tests"
-    tests.mkdir(parents=True)
-    (tests / "test_old.py").write_text("")
-    (tests / "test_new.py").write_text("")
-    (root / ".test_durations").write_text(json.dumps({"tests/test_old.py::test_old": 40.0}))
-    collection = root / "collected.json"
-    collection.write_text(json.dumps(["tests/test_old.py::test_old", "tests/test_new.py::test_new"]))
-    output = tmp_path / "output"
-
-    main(["--root", str(root), "--collection", str(collection), "--version", "3.12", "--output", str(output)])
-
-    measured = (root / ".test_durations").read_bytes()
-    assert json.loads(measured) == {"tests/test_old.py::test_old": 40.0, "tests/test_new.py::test_new": 40.0}
-    assert (root / "durations.sha256").read_text().strip() == hashlib.sha256(measured).hexdigest()
-    key, value = output.read_text().strip().split("=", 1)
-    assert key == "queue_312"
-    plan = json.loads("[" + value + "]")
-    assert len(plan) == 12
-    assert {leg["python-version"] for leg in plan} == {"3.12"}
-
-
-def test_queue_sizing_uses_the_smallest_count_with_timeout_margin(tmp_path):
-    from tests.queue_shards import matrix
-
-    path = tmp_path / "tests/test_serial.py"
-    path.parent.mkdir()
-    path.write_text("import pytest\npytestmark = pytest.mark.xdist_group('serial')\n")
-    measured = {f"tests/test_serial.py::test_{i}": 90.0 for i in range(13)}
-
-    assert len(matrix(tmp_path, {"3.12": measured})) == 13
-
-
-def test_queue_sizing_skips_counts_whose_even_share_misses_the_target(tmp_path, monkeypatch):
-    from tests import queue_shards
-
-    path = tmp_path / "tests/test_even.py"
-    path.parent.mkdir()
-    path.write_text("")
-    measured = {f"tests/test_even.py::test_{i}": 10.0 for i in range(1200)}
-    monkeypatch.setattr(queue_shards, "TARGET_SECONDS", 240)
-    sized = []
-    predicted = queue_shards._predicted
-    monkeypatch.setattr(
-        queue_shards,
-        "_predicted",
-        lambda durations, count, *rest: sized.append(count) or predicted(durations, count, *rest),
-    )
-
-    plan = queue_shards.matrix(tmp_path, {"3.12": measured})
-
-    assert sized == [20]
-    assert len(plan) == 20
-
-
-def test_queue_sizing_uses_idle_runners_to_finish_serial_work_within_four_minutes(tmp_path, monkeypatch):
-    from tests import queue_shards
-
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", 720)
-    path = tmp_path / "tests/test_serial.py"
-    path.parent.mkdir()
-    path.write_text("import pytest\npytestmark = pytest.mark.xdist_group('serial')\n")
-    measured = {f"tests/test_serial.py::test_{i}": 60.0 for i in range(48)}
-
-    plan = queue_shards.matrix(tmp_path, {"3.12": measured})
-
-    assert len(plan) == 24
-    assert {leg["total"] for leg in plan} == {24}
-    assert all(leg["predicted_seconds"] == pytest.approx(150.0, abs=0.001) for leg in plan)
-
-
-@pytest.mark.parametrize(("seconds", "warned", "shards"), [(70.0, False, 24), (100.0, True, 40)])
-def test_a_capped_plan_over_the_queue_target_warns_in_the_annotations_and_the_job_summary(
-    tmp_path, monkeypatch, capsys, seconds, warned, shards
-):
-    from tests import queue_shards
-
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", 720)
-    summary = tmp_path / "summary.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    path = tmp_path / "tests/test_serial.py"
-    path.parent.mkdir()
-    path.write_text("import pytest\npytestmark = pytest.mark.xdist_group('serial')\n")
-    measured = {f"tests/test_serial.py::test_{i}": seconds for i in range(48)}
-
-    plan = queue_shards.matrix(tmp_path, {"3.12": measured})
-
-    assert {leg["total"] for leg in plan} == {shards}
-    message = "Python 3.12: the shard cap of 40 predicts the slowest queue shard at 230.0s, over the 195s target"
-    out = capsys.readouterr().out
-    if warned:
-        assert f"::warning title=Queue shard pool cannot reach the target::{message}\n" in out
-        assert summary.read_text() == f"{message}\n"
-    else:
-        assert "::warning" not in out
-        assert not summary.exists()
-
-
-def test_unknown_cases_use_module_maxima_and_the_global_tail_for_new_modules(tmp_path):
-    from tests.queue_shards import main
-
-    tests = tmp_path / "tests"
-    tests.mkdir()
-    (tests / "test_old.py").write_text("")
-    (tests / "test_new.py").write_text("")
-    known = {f"tests/test_old.py::test_{i}": 0.2 for i in range(200)}
-    known["tests/test_old.py::test_slow"] = 40.0
-    (tmp_path / ".test_durations").write_text(json.dumps(known))
-    collected = [*known, "tests/test_old.py::test_added", "tests/test_new.py::test_added"]
-    collection = tmp_path / "collected.json"
-    collection.write_text(json.dumps(collected))
-
-    main(
-        [
-            "--root",
-            str(tmp_path),
-            "--collection",
-            str(collection),
-            "--version",
-            "3.12",
-            "--output",
-            str(tmp_path / "out"),
-        ]
-    )
-
-    measured = json.loads((tmp_path / ".test_durations").read_text())
-    assert measured["tests/test_old.py::test_added"] == 40.0
-    assert measured["tests/test_new.py::test_added"] == 0.2
-
-
-def test_combined_queue_plan_refuses_more_jobs_than_the_runner_pool(capsys):
-    import pytest
-
-    from tests.queue_shards import main
-
-    plan = [
-        {"python-version": "3.12", "shard": shard, "total": 40, "predicted_seconds": 150.0} for shard in range(1, 41)
-    ]
-    main(["combine", "--plans", json.dumps(plan[:12])[1:-1], json.dumps(plan[12:])[1:-1]])
-    assert "40 queue jobs fit one wave of 40 runners" in capsys.readouterr().out
-
-    extra = {"python-version": "3.12", "shard": 41, "total": 41, "predicted_seconds": 150.0}
-    with pytest.raises(SystemExit, match="41 queue jobs exceed the pool of 40"):
-        main(["combine", "--plans", json.dumps(plan)[1:-1], json.dumps([extra])[1:-1]])
-
-
-def _overflowing_plan(tmp_path, seconds, total=45, tests=60):
-    root = tmp_path / "root"
-    (root / "tests").mkdir(parents=True)
-    (root / "tests/test_12.py").write_text("")
-    folder = tmp_path / "queue-input" / "3.12"
-    folder.mkdir(parents=True)
-    durations = {f"tests/test_12.py::test_{i}": seconds for i in range(tests)}
-    (folder / ".test_durations").write_text(json.dumps(durations))
-    output = tmp_path / "queue-plan.txt"
-    legs = [
-        {"python-version": "3.12", "shard": s, "total": total, "predicted_seconds": 200.0} for s in range(1, total + 1)
-    ]
-    output.write_text(f"queue_312={json.dumps(legs)[1:-1]}\n")
-    return root, output
-
-
-def test_an_overflowing_queue_plan_is_capped_at_the_runner_pool(tmp_path, capsys):
-    from tests.queue_shards import STEP_SECONDS, main
-
-    root, output = _overflowing_plan(tmp_path, 1.0, total=45)
-
-    main(["combine", "--from-output", str(output), "--root", str(root), "--inputs", str(tmp_path / "queue-input")])
-
-    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    assert set(outputs) == {"queue_312"}
-    plan = json.loads("[" + outputs["queue_312"] + "]")
-    assert [leg["shard"] for leg in plan] == list(range(1, 41))
-    assert {leg["total"] for leg in plan} == {40}
-    assert all(leg["predicted_seconds"] < STEP_SECONDS for leg in plan)
-    out = capsys.readouterr().out
-    assert "45 queue jobs exceed the pool of 40; capped at 40 shards" in out
-    assert "40 queue jobs fit one wave of 40 runners" in out
-
-
-def test_a_fifty_job_queue_plan_is_capped_to_the_forty_shard_queue_pool(tmp_path, capsys):
-    from tests.queue_shards import main
-
-    root, output = _overflowing_plan(tmp_path, 1.0, total=50)
-
-    main(["combine", "--from-output", str(output), "--root", str(root), "--inputs", str(tmp_path / "queue-input")])
-
-    outputs = dict(line.split("=", 1) for line in output.read_text().splitlines())
-    totals = {leg["total"] for leg in json.loads("[" + outputs["queue_312"] + "]")}
-    assert totals == {40}
-    assert "50 queue jobs exceed the pool of 40; capped at 40 shards" in capsys.readouterr().out
-
-
-@pytest.mark.feature("queue-plan-fits-requested-cpu")
-def test_a_capped_queue_plan_over_the_step_timeout_is_rejected(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.queue_shards import main
-
-    summary = tmp_path / "summary.md"
-    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
-    root, output = _overflowing_plan(tmp_path, 400.0)
-    original = output.read_text()
-    with pytest.raises(SystemExit, match="350s safe budget"):
-        main(["combine", "--from-output", str(output), "--root", str(root), "--inputs", str(tmp_path / "queue-input")])
-    assert output.read_text() == original
-    assert "fit one wave" not in capsys.readouterr().out
-    assert not summary.exists()
-
-
-@pytest.mark.feature("queue-plan-fits-requested-cpu")
-def test_a_capped_plan_at_the_step_timeout_is_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests import queue_shards
-
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", 450)
-    root, output = _overflowing_plan(tmp_path, 420.0)
-    with pytest.raises(SystemExit, match="375s safe budget"):
-        queue_shards.main(
-            ["combine", "--from-output", str(output), "--root", str(root), "--inputs", str(tmp_path / "queue-input")]
-        )
-
-
-@pytest.mark.parametrize("seconds", [210.0, 349.9, 350.0, 368.8, 420.0, 500.0])
-@pytest.mark.feature("queue-plan-fits-requested-cpu")
-def test_a_ceiling_sized_queue_plan_must_stay_inside_the_safe_budget(tmp_path: Path, seconds: float) -> None:
-    from tests.queue_shards import MAX_SHARDS, main
-
-    plan = [
-        {"python-version": "3.12", "shard": shard, "total": MAX_SHARDS, "predicted_seconds": seconds}
-        for shard in range(1, MAX_SHARDS + 1)
-    ]
-    output = tmp_path / "queue-plan.txt"
-    contents = f"queue_312={json.dumps(plan)[1:-1]}\n"
-    output.write_text(contents)
-    if seconds >= 350:
-        with pytest.raises(SystemExit, match="350s safe budget"):
-            main(["combine", "--from-output", str(output)])
-    else:
-        main(["combine", "--from-output", str(output)])
-    assert output.read_text() == contents
-
-
-@pytest.mark.parametrize("seconds", [210.0, 349.9, 350.0, 500.0])
-@pytest.mark.feature("queue-plan-fits-requested-cpu")
-def test_an_uncapped_plan_must_stay_inside_the_safe_budget(seconds: float) -> None:
-    from tests.queue_shards import main
-
-    plan = [{"python-version": "3.12", "shard": 1, "total": 1, "predicted_seconds": seconds}]
-    if seconds >= 350:
-        with pytest.raises(SystemExit, match="350s safe budget"):
-            main(["combine", "--plans", json.dumps(plan)[1:-1]])
-    else:
-        main(["combine", "--plans", json.dumps(plan)[1:-1]])
-
-
 def test_merge_group_runs_unit_shards_on_python_312_only() -> None:
     from pathlib import Path
 
@@ -463,23 +81,6 @@ def test_merge_group_runs_unit_shards_on_python_312_only() -> None:
     assert floor == legs["exclude"]
     shard_check = workflow["jobs"]["shard-check"]["strategy"]["matrix"]["python-version"]
     assert shard_check == ["3.12"]
-
-
-def test_queue_prediction_pins_the_first_shard_files_and_ignores_removed_files(tmp_path):
-    from tests.queue_shards import matrix
-
-    (tmp_path / "tests/routing").mkdir(parents=True)
-    (tmp_path / "tests/routing/test_codex_api.py").write_text("")
-    (tmp_path / "tests/test_a.py").write_text("")
-    durations = {
-        **{f"tests/routing/test_codex_api.py::test_pinned_{i}": 100.0 for i in range(8)},
-        "tests/test_gone.py::test_removed": 1000.0,
-        **{f"tests/test_a.py::test_{i}": 1.0 for i in range(9)},
-    }
-
-    plan = matrix(tmp_path, {"3.12": durations}, {"3.12": 2})
-
-    assert {leg["predicted_seconds"] for leg in plan} == {261.4375}
 
 
 def test_queue_capacity_admission_precedes_the_unit_matrix() -> None:
@@ -553,7 +154,6 @@ def test_queue_plan_excludes_reused_work_before_matching_the_unit_split(
     import pytest
 
     from tests import conftest
-    from tests.queue_shards import main, matrix
 
     tests = tmp_path / "tests"
     tests.mkdir()
@@ -566,38 +166,13 @@ def test_queue_plan_excludes_reused_work_before_matching_the_unit_split(
     measured = {**remaining, grouped_node: 9000.0, whole: 9000.0}
     snapshot = tmp_path / ".test_durations"
     snapshot.write_text(json.dumps(measured))
-    collection = tmp_path / "collected.json"
-    collection.write_text(json.dumps(list(measured)))
     reused = tmp_path / "reused.json"
     reused.write_text(json.dumps({"tests": [reused_node], "files": ["tests/test_whole.py"]}))
-    output = tmp_path / "output"
-    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
-
-    main(
-        [
-            "--root",
-            str(tmp_path),
-            "--collection",
-            str(collection),
-            "--version",
-            "3.12",
-            "--output",
-            str(output),
-            "--reused",
-            str(reused),
-        ]
-    )
-
-    plan = json.loads("[" + output.read_text().strip().split("=", 1)[1] + "]")
-    assert len(plan) == 12
-    assert json.loads(snapshot.read_text()) == remaining
-    snapshot.write_text(json.dumps(measured))
     monkeypatch.setenv("CI_REUSED", str(reused))
     config = SimpleNamespace(getoption=lambda name: "1/12", stash=pytest.Stash(), rootpath=tmp_path)
     conftest._shard_files(config)
     assigned = config.stash[conftest.NODE_SHARDS]
     assert set(assigned) == set(remaining)
-    assert plan == matrix(tmp_path, {"3.12": {node: measured[node] for node in assigned}}, cpu_request=1.85)
 
 
 def test_the_collection_deselects_the_reused_tests_before_it_is_uploaded() -> None:
@@ -660,132 +235,11 @@ def _grouped_queue_repo(root: Path) -> dict[str, float]:
     return durations
 
 
-def _priced_partitions(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, list[list[str]]]]:
-    from tests import queue_shards
-
-    priced: list[tuple[int, list[list[str]]]] = []
-    assign = queue_shards.assign_nodes
-
-    def recorded(
-        durations: dict[str, float],
-        shards: int,
-        grouped: set[str] | dict[str, str],
-        workers: int,
-        sizes: dict[str, int] | None = None,
-    ) -> list[list[str]]:
-        parts = assign(durations, shards, grouped, workers, sizes=sizes)
-        priced.append((workers, parts))
-        return parts
-
-    monkeypatch.setattr(queue_shards, "assign_nodes", recorded)
-    return priced
-
-
 def _queue_shard_config(root: Path, shard: str) -> SimpleNamespace:
     def option(name: str) -> str:
         return shard
 
     return SimpleNamespace(getoption=option, stash=pytest.Stash(), rootpath=root)
-
-
-@pytest.mark.feature("queue-shards-balance-wall-seconds")
-@pytest.mark.parametrize(("cpu_request", "workers"), [(1.85, 2), (2.5, 3), (2.0, 2), (None, 4)])
-def test_the_queue_planner_splits_with_the_workers_a_queue_shard_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cpu_request: float | None, workers: int
-) -> None:
-    from tests.queue_shards import matrix
-
-    durations = _grouped_queue_repo(tmp_path)
-    priced = _priced_partitions(monkeypatch)
-
-    matrix(tmp_path, {"3.12": durations}, cpu_request=cpu_request)
-
-    assert priced
-    assert {used for used, _ in priced} == {workers}
-
-
-@pytest.fixture
-def _production_queue_limits(monkeypatch: pytest.MonkeyPatch) -> None:
-    from tests import queue_shards
-
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            "from tests.queue_shards import STEP_SECONDS, MAX_SHARDS; print(STEP_SECONDS, MAX_SHARDS)",
-        ],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    step_seconds, max_shards = map(int, result.stdout.split())
-    monkeypatch.setattr(queue_shards, "STEP_SECONDS", step_seconds)
-    monkeypatch.setattr(queue_shards, "MAX_SHARDS", max_shards)
-
-
-@pytest.mark.usefixtures("_production_queue_limits")
-@pytest.mark.feature("queue-shards-test-step-margin")
-@pytest.mark.parametrize("total_seconds", [15245.9, 15952.0, 18077.4])
-def test_recorded_queue_workloads_fit_the_existing_runner_pool(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, total_seconds: float
-) -> None:
-    from tests.queue_shards import STEP_SECONDS, matrix
-
-    path = tmp_path / "tests/test_recorded.py"
-    path.parent.mkdir()
-    path.write_text("")
-    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
-    priced = _priced_partitions(monkeypatch)
-
-    planned = matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
-
-    assert STEP_SECONDS == 720
-    assert len(planned) == 24
-    assert planned[0]["predicted_seconds"] < 600
-    assert {workers for workers, _ in priced} == {2}
-
-
-@pytest.mark.usefixtures("_production_queue_limits")
-@pytest.mark.feature("queue-shards-test-step-margin")
-@pytest.mark.parametrize(
-    ("total_seconds", "expected_shards"), [(15245.9, 25), (15952.0, 27), (18077.4, 28), (100.0, 12)]
-)
-def test_recorded_queue_workloads_add_capacity_for_runner_variation(
-    tmp_path: Path, total_seconds: float, expected_shards: int
-) -> None:
-    from tests.queue_shards import MAX_SHARDS, matrix
-
-    expected_shards = min(MAX_SHARDS, expected_shards)
-    path = tmp_path / "tests/test_recorded.py"
-    path.parent.mkdir()
-    path.write_text("")
-    measured = {f"tests/test_recorded.py::test_{index}": total_seconds / 4000 for index in range(4000)}
-
-    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
-
-    assert len(planned) == expected_shards
-    assert {entry["total"] for entry in planned} == {expected_shards}
-
-
-@pytest.mark.usefixtures("_production_queue_limits")
-@pytest.mark.feature("queue-shard-ceiling-budget")
-def test_queue_sizing_adds_a_shard_when_twenty_four_exceed_the_safe_budget(tmp_path: Path) -> None:
-    from tests.queue_shards import STEP_SECONDS, matrix
-
-    path = tmp_path / "tests/test_recorded.py"
-    path.parent.mkdir()
-    path.write_text("")
-    measured = {f"tests/test_recorded.py::test_{index}": 26000 / 4000 for index in range(4000)}
-
-    with pytest.raises(SystemExit, match="600s safe budget"):
-        matrix(tmp_path, {"3.12": measured}, {"3.12": 24}, cpu_request=1.85)
-
-    planned = matrix(tmp_path, {"3.12": measured}, cpu_request=1.85)
-
-    assert len(planned) == 28
-    assert {entry["total"] for entry in planned} == {28}
-    assert 0 < planned[0]["predicted_seconds"] < STEP_SECONDS * 5 / 6 * 0.9
 
 
 @pytest.mark.feature("queue-shards-balance-wall-seconds")
@@ -833,52 +287,3 @@ def test_a_queue_shard_partitions_with_the_workers_its_cpu_request_gives(
 
     assert config.stash[conftest.NODE_SHARDS] == shards
     assert "QUEUE_SHARDS" not in os.environ
-
-
-@pytest.mark.feature("queue-shards-balance-wall-seconds")
-def test_the_queue_planner_prices_the_partition_each_queue_shard_runs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests import conftest
-    from tests.queue_shards import matrix
-
-    durations = _grouped_queue_repo(tmp_path)
-    priced = _priced_partitions(monkeypatch)
-    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
-    monkeypatch.setenv("QUEUE_SHARDS", "2")
-    config = _queue_shard_config(tmp_path, "2/2")
-
-    matrix(tmp_path, {"3.12": durations}, {"3.12": 2}, cpu_request=1.85)
-    conftest._shard_files(config)
-
-    assert len(priced) == 1
-    assert config.stash[conftest.NODE_SHARDS] == {
-        node: shard for shard, part in enumerate(priced[0][1]) for node in part
-    }
-
-
-@pytest.mark.feature("queue-shards-balance-wall-seconds")
-def test_the_queue_planner_balances_the_stored_wall_seconds(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    from tests.queue_shards import main, matrix
-
-    wall = {"tests/test_dense.py::t": 10.0, **{f"tests/test_light_{n}.py::t": 10.0 for n in (1, 2, 3)}}
-    for node in wall:
-        path = tmp_path / node.split("::", 1)[0]
-        path.parent.mkdir(exist_ok=True)
-        path.write_text("")
-    snapshot = tmp_path / ".test_durations"
-    snapshot.write_text(json.dumps(wall))
-    collection = tmp_path / "collected.json"
-    collection.write_text(json.dumps(list(wall)))
-    output = tmp_path / "plan"
-    monkeypatch.setenv("CI_CPU_REQUEST_MILLICORES", "1850")
-
-    main(["--root", str(tmp_path), "--collection", str(collection), "--version", "3.12", "--output", str(output)])
-
-    assert json.loads(snapshot.read_text()) == wall
-    assert "Balancing on stored wall seconds for 4 tests with 2 workers per queue shard" in capsys.readouterr().out
-    assert json.loads("[" + output.read_text().strip().split("=", 1)[1] + "]") == matrix(
-        tmp_path, {"3.12": wall}, cpu_request=1.85
-    )

@@ -410,11 +410,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         if ROOT / name in calls
     ]
     found = {str(path.relative_to(ROOT)) for path in calls}
-    allowed = [
-        {*expected, *routing, *shards}
-        for routing in ([], routing_contracts)
-        for shards in ([], ["tests/queue_shards.py"])
-    ]
+    allowed = [{*expected, *routing} for routing in ([], routing_contracts)]
     nearest = min(allowed, key=lambda names: len(names ^ found))
     assert (sorted(nearest - found), sorted(found - nearest)) == ([], []), "names missing, names too many"
     assert {path: count for path, count in calls.items() if count} == {}

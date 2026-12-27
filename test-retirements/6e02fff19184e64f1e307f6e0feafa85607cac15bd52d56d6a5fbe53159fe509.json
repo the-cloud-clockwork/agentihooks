@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_queue_sizing_keeps_independent_worker_groups_parallel": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the queue shard planner this case held."
+  }
+}
