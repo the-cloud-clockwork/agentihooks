@@ -128,10 +128,6 @@ class Entry:
     def timeout(self) -> Signal:
         return Signal(self.scheduler, self.id, "timeout")
 
-    @property
-    def limit_reached(self) -> Signal:
-        return Signal(self.scheduler, self.id, "limit_reached")
-
     def elapsed(self, *, now: float | None = None) -> float:
         now = time.time() if now is None else now
         entry = self.record
