@@ -191,6 +191,8 @@ def test_a_real_hook_goes_on_without_a_package_nats_needs(
             ask()
 
 
+@pytest.mark.feature("hooks-follow-the-records")
+
 def test_a_real_hook_goes_on_beside_a_silent_server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / ".agentihooks"))
     with socket.create_server(("127.0.0.1", 0)) as silent:
@@ -417,6 +419,8 @@ def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
     hook_records._opened.cache_clear()
     bus.close()
 
+
+@pytest.mark.feature("hooks-follow-the-records")
 
 def test_the_next_hooks_skip_a_nats_that_did_not_answer_for_a_while(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
