@@ -365,6 +365,58 @@ def test_latest_snapshot_is_the_newest_of_that_account_however_old(monkeypatch, 
     assert quota_usage.latest_snapshot("absent") is None
 
 
+@pytest.mark.parametrize(
+    "reading, kept",
+    [
+        ({"updated_at": 1_000.0, "account": "main"}, False),
+        ({"updated_at": 1_000.0}, False),
+        ({"updated_at": 1_000.5, "account": "main"}, True),
+        ({"updated_at": 1_000.0, "account": "spare"}, True),
+        ({"updated_at": None, "account": "main"}, True),
+    ],
+)
+def test_a_reading_past_the_week_is_cleared_unless_it_is_the_newest_of_its_account(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reading: dict[str, object], kept: bool
+) -> None:
+    import hooks.context.quota_usage as quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    folder = tmp_path / "quota_usage"
+    folder.mkdir()
+    judged, newest, broken = (folder / f"{name}.json" for name in ("judged", "newest", "broken"))
+    judged.write_text(json.dumps({**reading, "rate_limits": {}}))
+    newest.write_text(json.dumps({"updated_at": 2_000.0, "account": "main", "rate_limits": {}}))
+    broken.write_text("{")
+    quota_usage.clear_ended(1_000.0 + 7 * 86_400 + 0.25, set())
+    assert (judged.exists(), newest.exists(), broken.exists()) == (kept, True, True)
+
+
+def test_a_reading_of_a_registered_session_is_kept_however_old(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import hooks.context.quota_usage as quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    folder = tmp_path / "quota_usage"
+    folder.mkdir()
+    for name in ("quiet_one", "ended"):
+        (folder / f"{name}.json").write_text(json.dumps({"updated_at": 1.0, "rate_limits": {}}))
+    quota_usage.clear_ended(10 * 86_400, {"quiet/one"})
+    assert [path.stem for path in folder.iterdir()] == ["quiet_one"]
+
+
+def test_a_reading_written_again_while_it_is_judged_is_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import hooks.context.quota_usage as quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    path = tmp_path / "quota_usage" / "back.json"
+    path.parent.mkdir()
+    path.write_text(json.dumps({"updated_at": 1.0, "rate_limits": {}}))
+    with quota_usage.one_reading():
+        assert quota_usage.latest_snapshot("main") is None
+        path.write_text(json.dumps({"updated_at": 10 * 86_400, "rate_limits": {}}))
+        quota_usage.clear_ended(10 * 86_400, set())
+    assert path.exists()
+
+
 def test_the_statusline_snapshot_reads_the_session_environment(monkeypatch, tmp_path):
     import hooks.context.quota_usage as quota_usage
 
