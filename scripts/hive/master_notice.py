@@ -19,9 +19,10 @@ def once(*parts: object) -> str:
     return hashlib.sha256(":".join(str(part) for part in parts).encode()).hexdigest()[:12]
 
 
-def send(redis: Any, slug: str, text: str, item_id: str) -> None:
-    """Leave one fyi item at the master seat of ``slug``; an item id the inbox already holds returns after one read,
-    before the inbox send path, and a second send the inbox refuses as a duplicate sends nothing.
+def send(redis: Any, slug: str, text: str, item_id: str, fyi: bool = True) -> None:
+    """Leave one item at the master seat of ``slug``, for information unless ``fyi`` is false; an item id the inbox
+    already holds returns after one read, before the inbox send path, and a second send the inbox refuses as a
+    duplicate sends nothing.
 
     A process that talks Redis as a hive member sends nothing, because the inbox relay refuses a member's item whose
     sender that member does not run, so the item would never reach the master."""
@@ -38,7 +39,7 @@ def send(redis: Any, slug: str, text: str, item_id: str) -> None:
         pass
     try:
         address: str = seat_address(slug, "master")
-        inbox.send(SENDER, address, text, fyi=True, item_id=item_id)
+        inbox.send(SENDER, address, text, fyi=fyi, item_id=item_id)
     except DuplicateItem:
         pass
 
