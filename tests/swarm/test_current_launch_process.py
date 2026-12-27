@@ -86,13 +86,18 @@ def test_local_reopen_records_the_process_it_started(
     )
 
 
-def _reap(hives: Hives) -> Ack:
+def _reap(hives: Hives, reused: bool = False) -> Ack:
     agent = hives.agent
     order = CommandOrder("reap-current", "reap_execution", "sw", agent.name, agent.execution_id, agent.generation)
     with hives.monkeypatch.context() as there:
         there.setenv("SWARM_HIVE_ID", THERE)
         runtime = HerdrRuntime(herdr=lambda args: hives.herdr(args, {}))
-        return Consumer(hives.store.redis, THERE, LocalHerdrRuntime(runtime)).command(order)
+        table = processes()
+        if reused:
+            pid = agent.runtime_target["pid"]
+            table[pid] = replace(table[pid], start_time=table[pid].start_time + 1)
+        local = LocalHerdrRuntime(runtime, table=lambda: table if reused else processes())
+        return Consumer(hives.store.redis, THERE, local).command(order)
 
 
 @pytest.mark.feature("current-launch-process")
@@ -134,19 +139,7 @@ def test_reap_reports_when_it_found_no_process(hives: Hives) -> None:
 
 @pytest.mark.feature("current-launch-process")
 def test_reap_never_ends_a_process_with_a_reused_number(hives: Hives) -> None:
-    agent = hives.agent
-    hives.store.put_agent(
-        "sw",
-        replace(
-            agent,
-            runtime_target={
-                **agent.runtime_target,
-                "pid_start": agent.runtime_target["pid_start"] + 1,
-            },
-        ),
-    )
-
-    ack = _reap(hives)
+    ack = _reap(hives, reused=True)
 
     assert ack.status != DONE
     assert _runs(hives.children[-1])
