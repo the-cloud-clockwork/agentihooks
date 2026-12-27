@@ -281,21 +281,38 @@ class Scheduler:
         self.change(apply, lease=lease)
 
     def timer(
-        self, *, owner: str, payload: str, delay: float | None = None, at: float | None = None, now: float | None = None
+        self,
+        *,
+        owner: str,
+        payload: str,
+        delay: float | None = None,
+        at: float | None = None,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
     ) -> Entry:
+        """A ready timer or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if (delay is None) == (at is None):
             raise ValueError("a timer needs either delay or at")
         if delay is not None and delay < 0:
             raise ValueError("delay must not be negative")
         due = at if at is not None else now + delay
-        return self._new(Schedule("timer", owner, payload, due, delay), now)
+        return self._new(Schedule("timer", owner, payload, due, delay), now, slot)
 
-    def stopwatch(self, *, owner: str, payload: str, limit: float, now: float | None = None) -> Entry:
+    def stopwatch(
+        self,
+        *,
+        owner: str,
+        payload: str,
+        limit: float,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
+    ) -> Entry:
+        """A ready stopwatch or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if limit < 0:
             raise ValueError("limit must not be negative")
-        return self._new(Schedule("stopwatch", owner, payload, now + limit, limit), now)
+        return self._new(Schedule("stopwatch", owner, payload, now + limit, limit), now, slot)
 
     def interval(
         self,
