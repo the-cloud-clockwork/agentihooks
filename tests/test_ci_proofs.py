@@ -287,15 +287,13 @@ def test_focused_proofs_check_out_shallow_unless_they_compare_history() -> None:
     job = jobs["tests-docker"]
     for given in (job["with"]["command"], jobs["tests-leg"]["steps"][-1]["with"]["context"]):
         assert '"history": ${{ toJSON(inputs.full_history) }}' in given
-        assert '"replay": false' in given
     checkout = next(step for step in job["steps"] if step.get("uses") == "actions/checkout@v4")
     assert checkout["with"]["fetch-depth"] == "${{ fromJSON(inputs.context).history && '0' || '1' }}"
     names = [step.get("name") for step in job["steps"]]
     history = job["steps"][names.index("Require explicit test paths") + 1]
     assert history["name"] == "Fetch the history selected tests read"
     assert history["env"]["FULL_HISTORY"] == "${{ fromJSON(inputs.context).history }}"
-    replay = next(step for step in job["steps"] if "GH_TOKEN" in step.get("env", {}))
-    assert (replay["if"], replay["env"]) == ("fromJSON(inputs.context).replay", {"GH_TOKEN": "${{ github.token }}"})
+    assert not [step for step in job["steps"] if "GH_TOKEN" in step.get("env", {})]
     assert jobs["operations-receipts"]["steps"][0]["with"]["fetch-depth"] == 0
     assert jobs["operations-cpu"]["steps"][0]["with"] == {"path": "head"}
 
