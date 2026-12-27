@@ -1288,6 +1288,7 @@ CHECKS: dict[str, Callable[[], bool]] = {
     "brain-server-once-per-home": brain_server_once.lists_brain_once,
     "branch-lanes-checkout-imports": _branch_lanes_checkout,
     "broadcast-record-forgets-ended-session": broadcast_record_ended.forgets,
+    "broadcast-record-forgets-ended-sub-agent": broadcast_record_ended.forgets_sub_agent,
     "browser-build-environment": browser_build.judged,
     "browser-rules-told-once": browser_rules.told_once,
     "bundle-codex-version-checked": bundle_codex_version.refused,

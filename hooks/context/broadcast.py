@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import sys
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -244,9 +245,10 @@ def record_told(session_id: str, context: str, agent_id: str = "") -> None:
 def forget_told(session_id: str) -> None:
     """Drop the record of a session whose context was compacted, so its standing texts go out once more."""
     with _file_lock(_delivery_state_path()):
-        state = _load_delivery_state()
-        if state.pop(session_id, None) is not None:
-            _save_delivery_state(state)
+        for path in (_delivery_state_path(), _ended_state_path()):
+            state = _load_delivery_state(path)
+            if state.pop(session_id, None) is not None:
+                _save_delivery_state(state, path)
 
 
 def _told_lately(record: dict[str, Any], now_ts: float) -> bool:
@@ -261,7 +263,8 @@ def _set_ended_aside(sessions: dict[str, dict[str, Any]]) -> None:
         told, ended, now_ts = _load_delivery_state(), _load_delivery_state(_ended_state_path()), time.time()
         kept: dict[str, dict[str, Any]] = {}
         aside: dict[str, dict[str, Any]] = {}
-        for sid, record in {**ended, **told}.items():
+        for sid in {**ended, **told}:
+            record = {**ended.get(sid, {}), **told.get(sid, {})}
             info = sessions.get(sid)
             if info is None and not _told_lately(record, now_ts):
                 continue
@@ -1050,6 +1053,29 @@ def heartbeat_sessions() -> dict[str, int]:
     return summary
 
 
+def end_sub_agent(payload: dict[str, Any]) -> None:
+    """Close a sub agent that stopped and set aside what it was told; a payload without an agent id ends nothing."""
+    agent_id = payload.get("agent_id", "")
+    if not agent_id or not BROADCAST_ENABLED or sys.platform == "win32":
+        return
+    try:
+        if session_status(agent_id):
+            mark_session_closed(agent_id)
+            heartbeat_sessions()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        log("broadcast sub agent end failed", {"error": str(e)})
+
+
+def _reopen_sub_agent(agent_id: str) -> None:
+    """Register a sub agent again that goes on after its stop, since a stop another hook holds brings no new start."""
+    from hooks.context.account_sessions import agent_pid
+
+    info = session_status(agent_id)
+    if info.get("status") == "closed":
+        cwd, model, account = (info.get(key, "") for key in ("cwd", "model", "account"))
+        register_session(agent_id, agent_pid(), cwd, model, account, supersede=False)
+
+
 def _pid_alive(pid: object) -> bool:
     try:
         os.kill(int(pid), 0)
@@ -1299,6 +1325,8 @@ def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id:
         return None
 
     try:
+        if agent_id:
+            _reopen_sub_agent(agent_id)
         unseen = get_unseen_broadcasts(session_id, claim=claim_unseen)
         msgs = {msg["id"]: msg for msg in unseen}
         for msg in get_pretool_broadcasts(session_id):
