@@ -335,13 +335,14 @@ def test_a_wait_holds_without_a_red_selection_of_a_branch_check(
 
 
 @pytest.mark.feature("run-wait-ends-with-red-selection")
-def test_a_rate_limited_read_of_the_reason_keeps_the_wait(
-    actions: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("refused", [JOBS, NOTES])
+def test_a_rate_limited_read_of_the_selection_keeps_the_wait(
+    actions: dict[str, Any], monkeypatch: pytest.MonkeyPatch, refused: str
 ) -> None:
     actions.update(run=BRANCH_CHECK, jobs=_branch_jobs(RED))
 
     def limited(endpoint: str, caller: str) -> Any:
-        if endpoint == NOTES:
+        if endpoint == refused:
             raise run_wait.RateLimited(endpoint)
         return actions["jobs"] if endpoint == JOBS else actions["run"]
 
