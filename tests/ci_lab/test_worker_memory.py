@@ -642,8 +642,8 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
                 folder = Path("/proc") / str(pid)
                 readings[pid] = {
                     "held": sandbox._held(folder),
-                    "status": (folder / "status").read_text(),
-                    "rollup": (folder / "smaps_rollup").read_text(),
+                    "status": sandbox._sizes(folder / "status"),
+                    "rollup": sandbox._sizes(folder / "smaps_rollup"),
                     "wchan": (folder / "wchan").read_text(),
                 }
             measured = sandbox.tree_bytes(parent.pid)
