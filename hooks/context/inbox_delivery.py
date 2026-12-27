@@ -6,7 +6,7 @@ from hooks.targets import is_codex_memory_thread
 from scripts.inbox import cron_text
 from scripts.inbox.cli import identity
 from scripts.inbox.seen import claim
-from scripts.inbox.store import InboxError, InboxStore, now_ms
+from scripts.inbox.store import InboxError, InboxStore, Item, now_ms
 from scripts.inbox.store import connect as open_inbox
 from scripts.inbox.wake import window_ms
 from scripts.swarm import seat_fence
@@ -80,7 +80,7 @@ def _render(item):
     return f"=== INBOX: message {item.id} from {item.sender} ===\n{item.text}\n{instruction}"
 
 
-def _settlement_context(store, me, held, started, environ):
+def _settlement_context(store: InboxStore, me: str, held: list[Item], started: int, environ: Mapping[str, str]) -> str:
     window = window_ms(environ)
     items = [item for item in held if item.updated_at <= started - window]
     if not items:
