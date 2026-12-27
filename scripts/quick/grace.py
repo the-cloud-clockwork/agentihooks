@@ -44,7 +44,7 @@ def keep(folder: Path, moment: str, words: str = "") -> None:
 
 def keep_word(folder: Path, word: str) -> None:
     """Keep his last keep going or handoff word to the master, with its time."""
-    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]  # pyright: ignore[reportUnknownVariableType]
+    from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     atomic_write(_file(folder, WORD), f"{_now_ms()} {word}")
 
