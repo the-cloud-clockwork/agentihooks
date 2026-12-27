@@ -33,6 +33,25 @@ def _base(status: str) -> str:
             return str(error)
 
 
+def _parkable(commits: int, dirty: bool = False) -> bool:
+    def git(argv: list[str]) -> CompletedProcess[str]:
+        said = {"ls-remote": "", "rev-parse": "head", "rev-list": str(commits), "status": " M work" if dirty else ""}
+        return CompletedProcess(argv, 0, stdout=said.get(argv[1], ""), stderr="")
+
+    with patch.object(stack, "shell", git):
+        try:
+            cast(Any, stack)._pushed(BRANCH)
+        except SwarmError:
+            return False
+    return True
+
+
 def judged() -> bool:
-    """Whether a commit on dev gives the dev base, one dev lacks the branch's own, and no answer refuses the park."""
-    return _base("ahead") == "origin/dev" and _base("diverged") == f"origin/{BRANCH}" and COMMIT in _base("")
+    return (
+        _base("ahead") == "origin/dev"
+        and _base("diverged") == f"origin/{BRANCH}"
+        and COMMIT in _base("")
+        and _parkable(0)
+        and not _parkable(1)
+        and not _parkable(0, dirty=True)
+    )
