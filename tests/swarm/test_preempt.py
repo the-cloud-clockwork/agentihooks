@@ -1,4 +1,5 @@
 import json
+from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
@@ -761,6 +762,117 @@ def test_a_stored_freeze_does_not_mark_the_selected_holder_focused(store: RedisS
         "holder_rank": None,
         "waiting_rank": "urgent",
     }
+
+
+FIX = {"id": "fix", "lane": "ci", "rank": "urgent", "state": "open"}
+
+
+@dataclass
+class Crowd:
+    """A swarm below every cap whose hives a and root are out of room for the urgent ci tasks it is given."""
+
+    store: RedisStore
+    tasks: list[dict[str, Any]]
+    hives: frozenset[str] = frozenset({"a", "root"})
+    probed: list[tuple[str, str]] = field(default_factory=lambda: list[tuple[str, str]]())
+    ordered: list[str] = field(default_factory=lambda: list[str]())
+
+    def at(self, *times: int) -> list[str]:
+        rows = {**ROWS, "t5": {"id": "t5", "rank": "low", "state": "claimed"}, **{t["id"]: t for t in self.tasks}}
+
+        def crowded(lane: str, task: dict[str, Any]) -> frozenset[str]:
+            self.probed.append((lane, task["id"]))
+            return self.hives
+
+        def ready(slug: str, store: Any, rows: Any, doc: Any, lane: str, dispatched: Any) -> list[dict[str, Any]]:
+            self.ordered.append(lane)
+            return [task for task in self.tasks if task["lane"] == lane]
+
+        seats = preempt.Seats(
+            rows, lambda *a: False, lambda *a: True, ready, preempt.Placement(crowded=crowded), lambda *a: None
+        )
+        found = {**doc(), "tasks": list(rows.values())}
+        return [
+            action
+            for now in times
+            for action in preempt.run(SLUG, self.store.config(SLUG), self.store, found, now, seats)
+        ]
+
+
+@pytest.fixture
+def crowd(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Crowd:
+    monkeypatch.setattr(preempt.dispatcher, "claim_key", lambda *args: None)
+    store.update(SLUG, max_eng=9)
+    for name, task, hive in (("e1", "t1", "a"), ("e2", "t2", "a"), ("e5", "t5", "b")):
+        store.put_agent(SLUG, AgentRecord(name, "eng", task, hive=hive))
+    return Crowd(store, [FIX])
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_an_urgent_task_no_hive_has_room_for_asks_the_lowest_holder_on_a_crowded_hive(crowd: Crowd) -> None:
+    assert crowd.at(1) == []
+    (action,) = crowd.at(2)
+    (sent,) = asks(crowd.store, "e2")
+    assert asks(crowd.store, "e1") == asks(crowd.store, "e5") == []
+    assert sent.text == preempt.ROOM_TEXT.format(slug=SLUG, waiting="fix", lane="ci", task="t2")
+    assert "no hive that takes ci work has room for one more agent" in sent.text and "seat is busy" not in sent.text
+    lanes = json.loads(action.split(" decision=", 1)[1])["lanes"]
+    assert lanes["ci"] == {"held": 0, "cap": 1} and lanes["eng"] == {"held": 3, "cap": 9}
+    assert preempt.reservations(crowd.store, SLUG, 3) == {"fix": ("ci", 2)}
+    assert crowd.at(3) == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_holder_with_no_hive_on_record_sits_on_the_root_hive(crowd: Crowd) -> None:
+    crowd.hives = frozenset({"root"})
+    crowd.store.put_agent(SLUG, holder("home", "t9"))
+    crowd.tasks.append({"id": "t9", "lane": "eng", "state": "claimed"})
+    assert len(crowd.at(1, 2)) == 1
+    assert len(asks(crowd.store, "home")) == 1
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+@pytest.mark.parametrize("change", [{"rank": "high"}, {"state": "claimed"}, {"follow_up": True}])
+def test_only_an_open_urgent_task_that_is_not_deferred_frees_hive_room(crowd: Crowd, change: dict[str, Any]) -> None:
+    crowd.tasks = [{**FIX, **change}]
+    assert crowd.at(1, 2, 3) == []
+    assert crowd.probed == [] or "follow_up" in change
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_lane_capped_at_zero_frees_no_hive_room(crowd: Crowd) -> None:
+    crowd.store.update(SLUG, max_ci=0)
+    assert crowd.at(1, 2) == []
+    assert crowd.probed == crowd.ordered == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_task_some_hive_has_room_for_orders_nothing_and_asks_nobody(crowd: Crowd) -> None:
+    crowd.hives = frozenset()
+    assert crowd.at(1, 2) == []
+    assert crowd.probed == [("ci", "fix")] * 2 and crowd.ordered == []
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_full_lane_and_a_crowded_task_ask_two_holders_in_one_pass(crowd: Crowd) -> None:
+    crowd.store.update(SLUG, max_eng=3)
+    crowd.tasks.append({"id": "t6", "lane": "eng", "rank": "urgent", "state": "open"})
+    assert len(crowd.at(1, 2)) == 2
+    assert [len(asks(crowd.store, name)) for name in ("e1", "e2", "e5")] == [0, 1, 1]
+    assert crowd.ordered == ["eng", "ci"] * 2 and set(crowd.probed) == {("ci", "fix")}
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_a_recorded_wait_for_hive_room_does_not_hold_the_ask_back(crowd: Crowd) -> None:
+    refuse(crowd.store, "fix", 1, lane="ci")
+    assert len(crowd.at(1, 2)) == 1
+
+
+@pytest.mark.feature("hub-preemption-hive-room")
+def test_an_asked_holder_of_another_lane_is_not_asked_again(crowd: Crowd) -> None:
+    crowd.at(1, 2, 3)
+    assert len(crowd.at(2 + preempt.VICTIM_MS)) == 1
+    assert [len(asks(crowd.store, name)) for name in ("e1", "e2")] == [1, 1]
 
 
 MINUTE_MS = 60_000
