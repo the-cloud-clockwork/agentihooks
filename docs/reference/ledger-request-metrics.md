@@ -165,7 +165,7 @@ Each observed name appears with both `_wall` and `_cpu` suffixes:
 
 These spans nest. `apply_locked` contains the four transaction substeps and can
 also contain a copy refresh after another process wrote; copy work otherwise
-occurs inside `guard_read`, or before the lock on the first write of a process. Adding enclosing and enclosed times double-counts the same work.
+occurs inside `guard_read`, or before the lock, where a write brings its copy up to date. Adding enclosing and enclosed times double-counts the same work.
 Lock acquisition precedes `apply_locked`; use the wait figures to inspect it.
 
 Process CPU and request CPU have different scopes: the former includes process

@@ -231,12 +231,14 @@ operations to. `Entry.for_write()` hands the writer copy over once. When there
 is none, it builds a fresh copy whose stamp map shares its records with the
 stored state.
 
-The first write of a process finds no writer copy. `apply_ops` then loads the
-ledger and has `Entry.prepare()` make the copy before it takes the ledger's
-locks. Writes that start at once share that one copy, and a write that waits
-while another has the copy out makes none. When another process writes between
-the copy and the lock, the write reads the changed rows into the stored state
-and into the copy under the lock, as every refresh does.
+Before it takes the ledger's locks, `apply_ops` brings the entry this process
+holds up to date, however old it is, and has `Entry.prepare()` make the writer
+copy when there is none, as on the first write of a process. An entry more than
+`CHANGES_KEPT` writes old is loaded whole again, also before the locks. Writes
+that start at once share that one copy, and a write that waits while another has
+the copy out makes none. When another process writes between the copy and the
+lock, the write reads the changed rows into the stored state and into the copy
+under the lock, as every refresh does.
 
 `apply_ops` takes the copy through `Entry.lent()`. A write that raises, such as
 one refused for a revision conflict, gives it back equal to the stored state:

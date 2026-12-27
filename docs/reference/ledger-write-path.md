@@ -123,7 +123,10 @@ refused one took a median of 0.48 s, 1.58 s before, and copied nothing under the
 holds no copy still makes one, but now makes it before it takes the ledger lock. On a synthetic SQLite ledger of 15000
 tasks that write held the lock for a median of 0.30 s, 2.82 s before. A write that publishes a plan no longer copies the
 ledger to be able to undo it: 0.41 s under the lock, 0.48 s before
-([issue 17156](https://github.com/the-cloud-clockwork/agentihooks/issues/17156)).
+([issue 17156](https://github.com/the-cloud-clockwork/agentihooks/issues/17156)). Every write now brings its copy up to
+date before the lock. A copy more than 256 writes old used to be loaded whole again under it, which held the live ledger
+for 22.8 s on 27 December and one agent start for 11.4 s
+([issue 17209](https://github.com/the-cloud-clockwork/agentihooks/issues/17209)).
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
