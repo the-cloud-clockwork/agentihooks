@@ -25,6 +25,10 @@
     "tests/test_ci_image_cleanup.py::test_the_workflow_deletes_weekly_and_by_hand_only_when_asked",
     "tests/test_ci_image_cleanup.py::test_a_read_whose_connection_ends_is_asked_again_and_a_delete_is_not",
     "tests/test_ci_image_cleanup.py::test_an_answer_cut_short_stops_its_package_and_not_the_run",
-    "tests/test_ci_image_cleanup.py::test_a_hive_image_stays_forty_five_days_with_its_parts"
+    "tests/test_ci_image_cleanup.py::test_a_hive_image_stays_forty_five_days_with_its_parts",
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_registered_check_holds_on_the_rule_as_it_is",
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_hive_images_stay_another_time",
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_pinned_image_goes",
+    "tests/feature_checks/test_image_cleanup_keeps_in_use.py::test_the_check_fails_once_a_run_deletes_more_than_its_limit"
   ]
 }
