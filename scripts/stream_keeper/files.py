@@ -50,7 +50,7 @@ def handler(root: Path, token: str) -> type[BaseHTTPRequestHandler]:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-tar")
             self.end_headers()
-            with tarfile.open(fileobj=self.wfile, mode="w|") as out:  # NOSONAR: writes an archive, expands nothing
+            with tarfile.open(fileobj=self.wfile, mode="w|") as out:  # NOSONAR
                 out.add(found, arcname=".", filter=lambda member: member if member.isfile() or member.isdir() else None)
 
         def log_message(self, format: str, *args: object) -> None:
@@ -83,10 +83,7 @@ def fetch(url: str, token: str, account: str, stream: str, into: Path) -> Path:
     target.mkdir(parents=True)
     names = urllib.parse.urlencode({"account": account, "stream": stream})
     asked = urllib.request.Request(f"{url}/copy?{names}", headers={"Authorization": f"Bearer {token}"})
-    with (
-        DIRECT.open(asked, timeout=FETCH_S) as answer,
-        tarfile.open(fileobj=answer, mode="r|") as held,  # NOSONAR: uncompressed, count and size bounded
-    ):
+    with DIRECT.open(asked, timeout=FETCH_S) as answer, tarfile.open(fileobj=answer, mode="r|") as held:  # NOSONAR
         unpack(held, target)
     return target
 
