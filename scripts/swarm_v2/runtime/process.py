@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -73,6 +74,12 @@ def launch_target(pid: object, namespace: str, table: Mapping[int, Process]) -> 
         named = f"{', '.join(missing[:-1])} and {missing[-1]}" if len(missing) > 1 else missing[0]
         raise SwarmError(f"local launch refused: its {named} could not be read")
     return target
+
+
+def record_launch(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> AgentRecord:
+    pid = agent.profile_decision.get("validation", {}).get("pid")
+    target = {**agent.runtime_target, **launch_target(pid, namespace, table)}
+    return replace(agent, runtime_target=target)
 
 
 def resolve(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> Unqualified | int | None:
