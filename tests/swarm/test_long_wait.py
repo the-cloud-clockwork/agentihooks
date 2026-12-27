@@ -16,6 +16,7 @@ from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, long_wait, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.tick.steps import host, report
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
@@ -112,6 +113,13 @@ class Rig:
         self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
         reads = waits.Reads(self.rows, self.inbox, self.pulls.get, self.pulls.get)
         return long_wait.run(long_wait.Pass(self.store, "sw", self.ledger, reads, now))
+
+    def step(self, agents: list[AgentRecord] | None, now: int = NOW) -> list[str]:
+        """One run of the tick step in a pass that stored ``agents``."""
+        self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
+        tick = SimpleNamespace(now_ms=lambda: now, skip_refused=lambda call, *args: call(*args))
+        state = {"store": self.store, "slug": "sw", "ledger": self.ledger, "rows": self.rows, "inbox": self.inbox}
+        return report._long_waits(tick, {**state, "view": self.pulls.get, "agents": agents}.__getitem__)
 
     def asked(self) -> list[str]:
         return [item.text for item in self.inbox.inbox("eng-1@sw")]
@@ -351,6 +359,29 @@ def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Cal
         assert len(held.run(NOW + 20 * MINUTE)) == count // 2
         made[count] = held.asks(NOW + 21 * MINUTE)
     assert made[50][0] == made[2][0] <= MOST_REQUESTS, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize("mode", ["", "enforce"])
+def test_the_step_judges_the_agents_its_pass_listed_and_never_reads_the_registry(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    held = rig(mode)
+    held.crew(50)
+    agents = host.listed(held.store, "sw")
+
+    def refuse(slug: str) -> list[AgentRecord]:
+        raise AssertionError("read the registry again")
+
+    monkeypatch.setattr(held.store, "agents", refuse)
+    assert len(held.step(agents, NOW + 20 * MINUTE)) == 25
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_the_step_reads_the_registry_when_its_pass_stored_no_list(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    held.wait(240, TIME)
+    assert held.step(None) == [f"would free the place of {ME}: it waits until {AWAY}"]
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
