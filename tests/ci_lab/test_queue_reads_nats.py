@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import queue
+from scripts.inbox import store_calls
 from tests.ci_lab.test_queue import found, unit
 from tests.events.nats_server import running
 from tests.inbox.records_backend import opened
@@ -79,6 +80,19 @@ def test_a_hundred_asks_of_an_unchanged_queue_read_one_record_each(client: Any) 
     for _ in range(ASKS):
         assert [name for name, _ in jobs.waiting()] == names
     assert _received(client) - before <= 2 * ASKS
+
+
+@pytest.mark.feature("lab-enqueue-reads-parts-together")
+def test_letting_many_units_in_asks_the_store_a_few_times_and_keeps_their_order(client: Any) -> None:
+    jobs, asked = queue.Queue(client), store_calls.Count()
+    earlier = jobs.enqueue([unit(f"u{number:04}") for number in range(WAITING)], "head", {})
+    more = [unit(f"v{number:04}") for number in range(300)]
+    with store_calls.into(asked):
+        added = jobs.enqueue([unit("u0000"), *more], "head", {})
+    assert added == [f"head:test:{one.key}" for one in more]
+    assert jobs.pending() == earlier + added
+    assert jobs.members("head", "pending") == {*earlier, *added}
+    assert asked.calls <= 12
 
 
 @pytest.mark.feature("lab-queue-reads-changes")
