@@ -15,7 +15,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -150,6 +150,15 @@ def contents(store: Path, files: Mapping[str, str]) -> dict[str, bytes]:
     return {path: found[blob] for path, blob in files.items()}
 
 
+def _running(manifest: Mapping[str, Any], paths: Iterable[str]) -> dict[str, Any]:
+    """Return the manifest with only the tests that ran a unit of one of the files, the only ones whose fingerprints
+    enter a mutant unit."""
+    prefixes = tuple(f"{path}::" for path in paths)
+    units = {index for index, name in enumerate(manifest["units"]) if name.startswith(prefixes)}
+    tests = {test: record for test, record in manifest["tests"].items() if not units.isdisjoint(record["units"])}
+    return {**manifest, "tests": tests}
+
+
 def mutants(
     root: Path, manifest: dict[str, Any], contents: Mapping[str, bytes], since: str, reading: str
 ) -> tuple[list[str], list[Unit]]:
@@ -162,9 +171,10 @@ def mutants(
     if not changes:
         return [], []
     with pass_times.part("fingerprints"):
-        keys = expand_tests.fingerprints(manifest, contents)
+        ran = _running(manifest, changes)
+        keys = expand_tests.fingerprints(ran, contents)
     with pass_times.part("covering"):
-        covering = expand_mutation.covering(root, manifest, keys, changes)
+        covering = expand_mutation.covering(root, ran, keys, changes)
     changed = expand_mutation.changed_tests(root, since, reading)
     with pass_times.part("unlisted tests"):
         keyed = expand_tests.unlisted_test_hashes(manifest, contents)
