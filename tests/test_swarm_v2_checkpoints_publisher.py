@@ -484,6 +484,10 @@ def test_package_case_fixtures_run_on_the_memory_filesystem():
         assert all(path.is_dir() for path in directories)
 
 
+def test_the_durable_root_of_these_tests_is_on_the_memory_filesystem(root: Path) -> None:
+    assert root.parent.stat().st_dev == MEMORY.stat().st_dev
+
+
 TOKEN = "ghp_" + "Z9" * 18
 QUIET = '{"type": "user", "message": "plain"}\n'
 
