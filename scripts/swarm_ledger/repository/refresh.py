@@ -80,20 +80,27 @@ class KeptParts:
         written = {label: self.repository.touched_parts(slug, label) for label in labels}
         generation = min(newest for newest, _ in written.values())
         stale = [key for key in keys if key not in known or self._touched(key, written[known[key][0]][1])]
+        by_row = [key for key in stale if key in known and self._by_row(known[key][1], written[known[key][0]][1])]
         parts = {key: value for key, (_, value) in known.items() if key not in stale}
-        for key in stale:
-            if key in known and written[known[key][0]][1] is not None and isinstance(known[key][1], (dict, list)):
-                part = self.repository.refreshed_part(slug, key, *known[key])
-                if part is not None:
-                    parts[key] = part
-        whole = [key for key in stale if key not in parts]
-        found: dict[str, Any] = self.repository.read(slug, *whole) if whole else {}
-        parts = {key: parts[key] if key in parts else part_of(found, key) for key in keys}
+        parts.update(self._whole(slug, [key for key in stale if key not in by_row]))
+        # after the plain values, so no part is older than the revision returned with it
+        rows = {key: self.repository.refreshed_part(slug, key, *known[key]) for key in by_row}
+        rows.update(self._whole(slug, [key for key, part in rows.items() if part is None]))
+        parts.update(rows)
+        parts = {key: parts[key] for key in keys}
         with self.lock:
             for key, value in parts.items():
                 if key not in self.held or self.held[key][0] <= generation:
                     self.held[key] = generation, value
         return joined(parts)
+
+    def _whole(self, slug: str, keys: list[str]) -> dict[str, Any]:
+        found: dict[str, Any] = self.repository.read(slug, *keys) if keys else {}
+        return {key: part_of(found, key) for key in keys}
+
+    @staticmethod
+    def _by_row(value: Any, changed: set[str] | None) -> bool:
+        return changed is not None and isinstance(value, (dict, list))
 
     @staticmethod
     def _touched(key: str, changed: set[str] | None) -> bool:
