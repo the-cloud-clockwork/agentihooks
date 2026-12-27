@@ -228,3 +228,33 @@ def test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers
         "tests/test_b.py::test_one": ["guards/spare.py"],
         "tests/test_c.py::test_one": [],
     }
+
+
+@pytest.mark.feature("recorder-survives-any-collected-file")
+def test_a_collected_text_file_is_recorded_as_read_and_never_parsed(tmp_path: Path) -> None:
+    files = {
+        "tests/__init__.py": "",
+        "tests/test_failure.txt": (ROOT / "tests/fixtures/queue_retry/test_failure.txt").read_text(),
+        "tests/test_steps.txt": "0123 is no Python\n\n>>> 1 + 1\n2\n",
+        "tests/test_a.py": "def test_one():\n    pass\n",
+    }
+    rows = _rows(tmp_path, files)
+    assert {test: row["escapes"] for test, row in rows.items()} == {
+        "tests/test_a.py::test_one": False,
+        "tests/test_steps.txt::test_steps.txt": False,
+    }
+    assert "tests/test_steps.txt" in rows["tests/test_steps.txt::test_steps.txt"]["files"]
+
+
+@pytest.mark.feature("recorder-survives-any-collected-file")
+def test_a_python_file_that_can_not_be_parsed_marks_only_its_readers(tmp_path: Path) -> None:
+    files = {
+        "tests/__init__.py": "",
+        "tests/kit.py": "from pathlib import Path\nPath(__file__).write_text('0123abc\\n')\n",
+        "tests/test_a.py": "from tests import kit\ndef test_one():\n    assert kit\n",
+        "tests/test_b.py": "def test_one():\n    pass\n",
+    }
+    rows = _rows(tmp_path, files)
+    mark = ["read.unparsed", "tests/kit.py", False]
+    assert mark in rows["tests/test_a.py::test_one"]["reasons"]
+    assert mark not in rows["tests/test_b.py::test_one"].get("reasons", [])
