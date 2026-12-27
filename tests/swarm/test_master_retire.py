@@ -91,9 +91,8 @@ def test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat(
     said = master_retire.hold(store, "sw", replace(master, state="working"), "mismatched account", True, 200)
     assert said == f"asked {master.name} for a handoff before retiring it: mismatched account"
     inbox = InboxStore(store.redis)
-    (ask,) = [item for item in inbox.inbox(seat) if is_ask(item)]
-    assert (ask.state, ask.address) == ("pending", seat)
-    assert [item for item in inbox.inbox(beside) if is_ask(item)] == []
+    held = {address: [item.state for item in inbox.inbox(address) if is_ask(item)] for address in (seat, beside)}
+    assert held == {seat: ["pending"], beside: []}
 
 
 @pytest.mark.feature("master-retire-ask-reaches-the-master")
@@ -103,7 +102,9 @@ def test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_sto
     from scripts.feature_checks import retire_ask_seat
 
     assert retire_ask_seat.main() == 0
-    monkeypatch.setattr(master_retire, "InboxStore", lambda redis, **_: InboxStore(redis))
+    monkeypatch.setattr(
+        master_retire, "InboxStore", lambda redis, **given: InboxStore(redis, **{**given, "keep_seat": False})
+    )
     assert retire_ask_seat.main() == 1
 
 

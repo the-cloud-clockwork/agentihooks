@@ -13,7 +13,7 @@ OK = "the ask for a handoff lies at the master's own seat though a live slave si
 FAIL = "FAIL: the ask for a handoff lies at {found}, not only at the master's seat {seat}"
 
 
-def asked() -> tuple[str, list[str]]:
+def play() -> tuple[str, list[str]]:
     """The master's seat and the seats that hold a pending retire ask once the tick's hold asked a live master with a
     live slave beside it."""
     from scripts.events import state
@@ -54,7 +54,7 @@ def asked() -> tuple[str, list[str]]:
 
 
 def main() -> int:
-    seat, found = asked()
+    seat, found = play()
     if found == [seat]:
         print(OK)
         return 0
