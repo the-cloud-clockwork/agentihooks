@@ -22,11 +22,12 @@ BATCH = [
 
 def copied_before() -> bool:
     """Whether the first write of a process and one whose copy is too old to refresh each copy the ledger once, with the
-    lock free, and a refused plan batch changes nothing and leaves the untouched phase the same object."""
+    lock free, and a refused plan batch changes nothing and leaves the untouched phase the same object. The copy is too
+    old once another store wrote so often that the change log no longer tells what changed since."""
     from scripts.swarm_ledger import storage
-    from scripts.swarm_ledger.repository import entry, sqlite
+    from scripts.swarm_ledger.repository import entry
 
-    copying, kept_changes, held = entry.writing, sqlite.CHANGES_KEPT, cast("list[bool]", [])
+    copying, held, lines = entry.writing, cast("list[bool]", []), 0
     with tempfile.TemporaryDirectory() as home:
         cast(Any, storage.build(Path(home) / "ledger.sqlite3")).create(SLUG, CONTENT, size="swarm")
         repository, other = (cast(Any, storage.build(Path(home) / "ledger.sqlite3")) for _ in range(2))
@@ -35,18 +36,26 @@ def copied_before() -> bool:
             held.append(repository.domain.LOCK.locked())
             return copying(*args)
 
-        entry.writing, sqlite.CHANGES_KEPT = seen, 0
+        def write(writer: Any) -> int:
+            text = f"line {lines}"
+            writer.apply_ops(SLUG, ops=[{"op": "add", "id": text, "thread": "chat", "text": text}], copy_state=False)
+            return lines + 1
+
+        entry.writing = seen
         try:
-            for writer, text in ((repository, "first"), (other, "between"), (repository, "old copy")):
-                writer.apply_ops(SLUG, ops=[{"op": "add", "id": text, "thread": "chat", "text": text}])
+            lines = write(repository)
+            copied = repository.generation(SLUG)
+            while other.touched_parts(SLUG, copied)[1] is not None:
+                lines = write(other)
+            lines = write(repository)
             quiet = repository.current(SLUG).writer["phases"][1]
             _, rejected = repository.apply_ops(SLUG, ops=BATCH)
         finally:
-            entry.writing, sqlite.CHANGES_KEPT = copying, kept_changes
+            entry.writing = copying
         kept = repository.current(SLUG).writer["phases"][1] is quiet
         stored = cast(Any, storage.build(Path(home) / "ledger.sqlite3")).get_document(SLUG)
     undone = [phase["title"] for phase in stored["phases"]] == ["Proof", "Quiet"] and not stored["plans"]
-    return held == [False] * 3 and kept and undone and len(rejected) == len(BATCH) and len(stored["chat"]) == 3
+    return held == [False] * 3 and kept and undone and len(rejected) == len(BATCH) and len(stored["chat"]) == lines
 
 
 def before_lock() -> bool:
