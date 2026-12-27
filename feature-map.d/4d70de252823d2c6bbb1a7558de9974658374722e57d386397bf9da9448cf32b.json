@@ -29,6 +29,7 @@
     "tests/swarm/test_stand_in_round.py::test_a_draining_home_hive_orders_the_front_door_nowhere_while_master_two_can_take_over",
     "tests/swarm/test_stand_in_round.py::test_a_stop_of_the_home_hive_leaves_the_front_door_with_a_recovery_handoff_and_no_order",
     "tests/swarm/test_stand_in_round.py::test_a_smaller_swarm_never_retires_the_acting_seat",
-    "tests/swarm/test_stand_in_round.py::test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over"
+    "tests/swarm/test_stand_in_round.py::test_the_live_check_plays_the_takeover_and_fails_once_nobody_takes_over",
+    "tests/swarm/test_stand_in_round.py::test_a_home_hive_back_before_the_next_front_door_is_seated_gives_the_replaced_one_nothing"
   ]
 }
