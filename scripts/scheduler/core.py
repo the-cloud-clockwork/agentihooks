@@ -31,8 +31,8 @@ ABANDONED_S = 3600
 LEFT_S = 60
 OPEN = ("ready", "active", "pending")
 STANDING = ("cron", "interval")
-FINISHED = ("fired", "cancelled", "stopped")
-ABANDONED = ("ready", *FINISHED, "stale")
+FINISHED = ("fired", "cancelled", "stopped", "stale")
+ABANDONED = ("ready", *FINISHED)
 T = TypeVar("T")
 
 
@@ -384,7 +384,12 @@ class Scheduler:
         pending = entry.get("pending")
         if pending is None:
             _log.warning("scheduler skipped stale pending entry %s: no pending details", entry_id)
-            self.update(entry_id, lambda current: current.__setitem__("state", "stale"), lease=lease)
+
+            def mark_stale(current: dict[str, Any]) -> None:
+                if current["state"] == "pending":
+                    current["state"] = "stale"
+
+            self.update(entry_id, mark_stale, lease=lease)
             return
         event = {
             **entry,
