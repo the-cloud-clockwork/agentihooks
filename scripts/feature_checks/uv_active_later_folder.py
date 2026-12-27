@@ -19,7 +19,7 @@ def _refused(command: str, cwd: Path) -> bool:
 
 
 def follows_later_folders() -> bool:
-    with TemporaryDirectory(prefix=f"{naming.small_slug(os.environ)}-") as temporary:
+    with TemporaryDirectory(prefix=naming.build("engineer", "a1b2c3", 1)) as temporary:
         own, other = (Path(temporary) / name for name in ("own", "other"))
         for project in (own, other):
             project.mkdir()
