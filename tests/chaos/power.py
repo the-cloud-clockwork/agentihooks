@@ -1,10 +1,11 @@
 """The power cut of 26 December 2026, played on throwaway message servers.
 
 `python -m tests.chaos.power --folder FOLDER` starts four servers of the pinned release with the settings of the live
-ones, each under the watch of tests.chaos.disk, writes records to both record streams, ends every server at once in
-the middle of the writes, takes away what each had not synced, starts them again and reports whether every record
-stream leads again and holds every acknowledged record. No machine is touched: a server is a process and its disk a
-folder. Exit 1 when a stream does not come back; the report and every server's log stay in FOLDER.
+ones, each under the watch of tests.chaos.disk, writes records to both record streams and to a store beside them that
+holds three copies as they do, ends every server at once in the middle of the writes, takes away what each had not
+synced, starts them again and reports whether each of these streams leads again and holds every acknowledged record,
+and which stream with more than one copy is left without a leader. No machine is touched: a server is a process and
+its disk a folder. Exit 1 when a stream does not come back; the report and every server's log stay in FOLDER.
 """
 
 import argparse
@@ -34,6 +35,7 @@ from nats.js.errors import NotFoundError
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.stream_keeper import files
+from scripts.stream_keeper import watch as pages
 from tests.chaos import disk
 from tests.chaos.starters import Starters
 from tests.events.nats_server import wait_listening
@@ -43,6 +45,8 @@ SERVERS = tuple(f"{CLUSTER}-{number}" for number in range(4))
 STORE_ROOM = 8 << 30
 MEMORY_GOAL = "2GiB"
 BUCKETS = (BUCKET, LOGIN_BUCKET)
+BESIDE = "beside-the-records"
+STORES = (*BUCKETS, BESIDE)
 KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
 GATE = f"$KV.{BUCKET}._gate"
 OPEN = b"records"
@@ -55,7 +59,7 @@ AFTER = b"after the return"
 WARM = 100
 EVIDENCE, MOST_KEPT = "PROOF_REPORT_DIR", 1 << 20
 TOKEN = "files.token"
-COPIED = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
+COPIED = tuple(("$G", f"KV_{bucket}") for bucket in STORES)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -326,11 +330,12 @@ async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) 
 
 
 async def provision(client: Client, scene: Scene) -> dict[str, Written]:
-    """Both record streams as the swarm makes them, three copies on the scene's servers, then free of a placement as
-    the live ones are; the gate that says the records are open; and in each stream the keys that are written once."""
+    """Both record streams as the swarm makes them and the store beside them that no settings of the keeper name,
+    three copies on the scene's servers, then free of a placement as the live ones are; the gate that says the
+    records are open; and in each stream the keys that are written once."""
     away = [f"!{name}" for number, name in enumerate(SERVERS) if number not in scene.copies]
-    written = {bucket: Written() for bucket in BUCKETS}
-    for bucket in BUCKETS:
+    written = {bucket: Written() for bucket in STORES}
+    for bucket in STORES:
         config = {
             "name": stream(bucket),
             "subjects": [f"$KV.{bucket}.>"],
@@ -412,7 +417,7 @@ async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
     for (machine, age), following in zip(ages, [*ages[1:], ("", 0.0)], strict=True):
         cluster.settle(machine)
         await asyncio.sleep(age - following[1])
-    for bucket in BUCKETS:
+    for bucket in STORES:
         for number in range(WARM):
             await js.publish(f"$KV.{bucket}.warm.{number}", b"2:".ljust(FILL, b"."), timeout=5)
     holders = [cluster.servers[number] for number in cluster.scene.copies]
@@ -422,7 +427,7 @@ async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
 
 
 async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
-    """Wait until both streams hold enough for every copy to have compacted its log, then through the last seconds
+    """Wait until every store holds enough for every copy to have compacted its log, then through the last seconds
     before the cut."""
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
@@ -493,13 +498,13 @@ async def came_back(
     the gate was open, which of its owed records it does not hold, by the name of each list of them, which deleted
     keys it holds again and whether it takes a record."""
     began, found = time.monotonic(), dict[str, Any]()
-    for bucket in BUCKETS:
+    for bucket in STORES:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
         found[stream(bucket)] = {"leader": leader, "led_after_s": since(began)}
     while (said := await gate(client)).split()[:1] != [OPEN.decode()] and time.monotonic() - began < within_s:
         await asyncio.sleep(0.25)
     opened = since(began)
-    for bucket in BUCKETS:
+    for bucket in STORES:
         one = found[stream(bucket)]
         one["after_s"] = opened
         if one["leader"]:
@@ -669,12 +674,12 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         js = client.jetstream()
         writers += [
             asyncio.create_task(write(js, bucket, number, written[bucket]))
-            for bucket in BUCKETS
+            for bucket in STORES
             for number in range(WRITERS)
         ]
         await fill(js, cluster, written)
         stages["written"] = since(began)
-        before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
+        before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in STORES}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
         if starting is not None:
             starting.cut()
@@ -720,6 +725,8 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         if starting is not None:
             report["starters"] = await starting.back(within_s)
             stages["starters back"] = since(began)
+        report["leaderless"] = await asyncio.to_thread(leaderless, cluster)
+        report["back"] = report["back"] and not report["leaderless"]
     except BaseException as error:
         report |= {"ended_by": repr(error), "keeper": journal(folder)}
         report["servers"] = {one.name: one.holds() for one in cluster.servers}
@@ -735,6 +742,11 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         (folder / "report.json").write_text(json.dumps(report, indent=2))
         keep(folder)
     return report
+
+
+def leaderless(cluster: Cluster) -> list[str]:
+    view = pages.read({one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers})
+    return sorted(one.name for one in view.streams.values() if one.wanted > 1 and not one.leader)
 
 
 def since(began: float) -> float:
@@ -792,6 +804,8 @@ def told(report: dict[str, Any]) -> str:
             f"  {name}: lost {report['bytes_not_synced'][name]} bytes not synced, holds {held}, log {one['log']}"
         )
         lines.append(f"    the files that lost most: {report['most_not_synced'][name]}")
+    if report.get("leaderless"):
+        lines.append(f"  with more than one copy and no leader after the way back: {report['leaderless']}")
     if starters := report.get("starters"):
         lines.append(
             f"  the starters: at work after {starters['at_work_after_s']} s; ended before the cut "
