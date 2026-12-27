@@ -17,8 +17,8 @@ def _came_with(name: str, module: Any, own: str, key: str, value: Any) -> bool:
 @contextmanager
 def lent(stand_ins: Mapping[str, Any]) -> Generator[None]:
     """Load these stand ins, and at the end drop them with every module first loaded meanwhile, from its package too: a
-    package that still names a dropped module, or a class it kept from one, hands the next check another copy than an
-    import by name does."""
+    package that still names a dropped module, or a class or function it kept from one, hands the next check another
+    copy than an import by name does."""
     before = sys.modules.copy()
     with patch.dict(sys.modules, stand_ins):
         try:
@@ -27,6 +27,6 @@ def lent(stand_ins: Mapping[str, Any]) -> Generator[None]:
             for name in sys.modules.keys() - before.keys():
                 package, _, own = name.rpartition(".")
                 kept, dropped = vars(sys.modules.get(package, object)), sys.modules[name]
-                gone = [key for key, value in kept.items() if _came_with(name, dropped, own, key, value)]
+                gone = [key for key, value in list(kept.items()) if _came_with(name, dropped, own, key, value)]
                 for key in gone:
                     delattr(sys.modules[package], key)
