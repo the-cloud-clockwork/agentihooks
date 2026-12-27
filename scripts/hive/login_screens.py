@@ -158,7 +158,7 @@ def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = lo
                     print(MOVED.format(name=agent.name, slug=slug, number=number), file=sys.stderr)
             except Exception as exc:
                 print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
-        login.settle(number)
+        login.unnote(number)
 
 
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:

@@ -583,7 +583,7 @@ def moved() -> dict[int, list[str]]:
     return {number: names for number, names in found.items() if names}
 
 
-def settle(number: int) -> None:
+def unnote(number: int) -> None:
     """Drop the note of slot ``number`` once none of its noted sessions holds the slot any more."""
     with _locked(root(number)) as folder:
         names = cast("list[str]", _read(folder / MOVED).get("sessions") or [])
