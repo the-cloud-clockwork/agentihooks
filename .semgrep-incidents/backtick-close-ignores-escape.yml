@@ -1,0 +1,23 @@
+rules:
+  - id: backtick-close-ignores-escape
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The shared substitution reader ended a backtick substitution at the next backtick, escaped or not. Bash ends it
+      only at an unescaped one and runs what an escaped pair inside it holds, so a push to main or a dotenv read nested
+      that way passed the guards. Walk the backticks after the opener and close at the first unescaped one, as
+      backtick_close does.
+    paths:
+      include:
+        - /hooks/
+        - /scripts/
+        - backtick-close-ignores-escape.py
+    pattern-either:
+      - patterns:
+          - pattern: $TICK.search($TEXT, $OPENED.end())
+          - metavariable-regex:
+              metavariable: $TICK
+              regex: ^BACKTICK$
+      - pattern: re.search("`", $TEXT[$OPENED.end():])
+      - pattern: $TEXT.find("`", $OPENED.end())
+      - pattern: $TEXT.index("`", $OPENED.end())
