@@ -1,5 +1,6 @@
 """The gate log, metrics spool and process table: the dispatcher log, the tick ports and the codex admission."""
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -8,7 +9,7 @@ import pytest
 from scripts.gates import log as gate_log
 from scripts.swarm import dispatcher, metrics
 from scripts.swarm_v2.runtime import codex
-from scripts.tick.adapters.fakes import FakeProcesses, fake_tools
+from scripts.tick.adapters.fakes import Call, FakeMetrics, FakeProcesses, fake_tools
 from scripts.tick.adapters.metrics import SpoolMetrics
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports import UndeclaredEffect
@@ -62,6 +63,10 @@ def test_the_gate_log_write_needs_the_metrics_effect_and_a_rescan_needs_none() -
     assert tools.processes.rescan(deadline=DEADLINE) is None
     calls = cast(FakeProcesses, cast(Any, tools.processes).adapter).calls
     assert [(call.operation, call.args, call.deadline) for call in calls] == [("rescan", (), DEADLINE)]
+    metrics_port = FakeMetrics({"log": 1})
+    declared = replace(fake_tools(), metrics=metrics_port).for_effects(frozenset({"metrics"}))
+    assert declared.metrics.log("sw", ["row"], deadline=DEADLINE) == 1
+    assert metrics_port.calls == [Call("log", ("sw", ("row",)), DEADLINE)]
 
 
 @pytest.mark.feature("tick-spawn-metrics-processes")

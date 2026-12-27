@@ -34,6 +34,19 @@ def test_native_rate_limits_render_requested_banner(monkeypatch, tmp_path):
     assert "used" not in banner
 
 
+def test_a_week_that_resets_within_the_hour_names_its_minutes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    import hooks.context.quota_usage as quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    monkeypatch.setattr(quota_usage.time, "time", lambda: 10_000.0)
+    quota_usage.record_rate_limits("session-1", {"seven_day": {"used_percentage": 72, "resets_at": 11_800}})
+
+    banner = quota_usage.quota_banner("session-1")
+
+    assert banner is not None
+    assert banner.splitlines()[-1] == "7D REMAINING: 28% | resets in 30m"
+
+
 def test_stale_native_snapshot_is_not_injected(monkeypatch, tmp_path):
     import hooks.context.quota_usage as quota_usage
 
