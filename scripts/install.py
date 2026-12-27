@@ -1861,10 +1861,6 @@ def _seed_user_env_file() -> list[str]:
     return added
 
 
-# ---------------------------------------------------------------------------
-# The managed block of ~/.bashrc
-# ---------------------------------------------------------------------------
-
 _BASHRC = Path.home() / ".bashrc"
 _BLOCK_START = "# === agentihooks ==="
 _BLOCK_END = "# === end-agentihooks ==="
@@ -1883,6 +1879,8 @@ def _detect_venv() -> Path | None:
     2. ``$VIRTUAL_ENV`` — explicit operator activation.
     3. ``.venv`` beside the repo — the workspace-level
        ``AGENTIHOOKS_ROOT/../.venv`` first, then ``AGENTIHOOKS_ROOT/.venv``.
+       Hooks run under the workspace one; a repo-local one is usually left
+       by ``uv run``, and both can ``import hooks``, so the order decides.
        Candidates that cannot ``import hooks`` are demoted.
     4. ``./.venv`` in cwd — last-resort for plain ``cd repo && python``
        workflows.
@@ -1914,13 +1912,6 @@ def _detect_venv() -> Path | None:
         if python.exists():
             return python
 
-    # 3. Venv beside the repo — WORKSPACE level first, then repo level. The
-    #    workspace venv is the one the fleet installs into and the one hooks
-    #    actually run under; a repo-local .venv is usually incidental (`uv run`
-    #    creates one), and letting it win means dependencies are installed
-    #    into an interpreter no hook ever executes. The probe
-    #    alone cannot separate them — both can `import hooks` — so the order is
-    #    load-bearing and the probe only demotes a candidate that is unusable.
     tier3 = [Path(base) / ".venv" / "bin" / "python" for base in (AGENTIHOOKS_ROOT.parent, AGENTIHOOKS_ROOT)]
     existing = [c for c in tier3 if c.exists()]
     for candidate in existing:
