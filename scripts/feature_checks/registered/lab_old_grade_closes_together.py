@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
-from functools import partial
 from threading import Barrier, BrokenBarrierError, Lock
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
@@ -42,7 +41,7 @@ class _Checks:
                 self.active -= 1
 
 
-def check() -> bool:
+def closed_together() -> bool:
     from scripts.ci_lab import scheduler
     from scripts.ci_lab.checks import Output
 
@@ -59,21 +58,28 @@ def check() -> bool:
         flags=scheduler.Flags(),
         outputs={},
         skipped=[],
-        gates={"lint": [], "format": []},
+        gates={gate: [gate] for gate in ("lint", "format")},
+        units={gate: scheduler.Slot("static", gate, [gate]) for gate in ("lint", "format")},
         superseded=True,
         posted={gate: ["queued", None] for gate in ids},
         runs=ids.copy(),
     )
     poster = _Checks(ids)
-    engine = Mock(spec=scheduler.Scheduler)
-    engine.held = defaultdict[str, int](int)
-    engine.ports = Mock(checks=Mock(return_value=poster))
-    engine._output.return_value = Output("closed", "", (), state.run, state.grader, "")
-    probe = cast(scheduler.Scheduler, engine)
-    engine._post_old.side_effect = partial(scheduler.Scheduler._post_old, probe)
+
+    class Probe(scheduler.Scheduler):
+        def __init__(self) -> None:
+            self.held = defaultdict(int)
+            self.ports = cast(scheduler.Ports, Mock(checks=Mock(return_value=poster)))
+
+        def _output(self, state: scheduler.State, check: str, status: str) -> Output:
+            return Output("closed", "", (), state.run, state.grader, "")
+
+        def close(self, state: scheduler.State) -> None:
+            self._post(state, 1000)
+            self._post(state, 2000)
+
     try:
-        scheduler.Scheduler._post(probe, state, 1000)
-        scheduler.Scheduler._post(probe, state, 2000)
+        Probe().close(state)
     except BrokenBarrierError:
         return False
     return (
@@ -82,3 +88,6 @@ def check() -> bool:
         and poster.seeded == ids == state.runs
         and state.posted == {gate: ["completed", "cancelled"] for gate in ids}
     )
+
+
+check = closed_together
