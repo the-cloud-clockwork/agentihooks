@@ -1,5 +1,6 @@
 """Live check that the hooks of the installed build keep a planted made up dotenv out of every content search over its
-folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused."""
+folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused. A second check shows
+that they refuse a recursive search another machine runs."""
 
 import json
 import os
@@ -15,6 +16,16 @@ CODE = "NEEDLE in code"
 PLANTED = "NEEDLE=made-up-value"
 SEARCHES = ("grep -rn NEEDLE .", "find . -type f | xargs grep -n NEEDLE", "git grep --no-index -n NEEDLE .")
 REFUSAL = "Exclude credential files from the search"
+REMOTE_SEARCHES = (
+    "docker exec web grep -rn NEEDLE /srv/app",
+    "kubectl exec pod -- grep -rn NEEDLE /srv/app",
+    "ssh host 'grep -rn NEEDLE /srv/app'",
+)
+REMOTE_WAYS = (
+    "docker exec web find /srv/app -type f -name '*.py' -exec grep -n NEEDLE {} +",
+    "kubectl logs pod | grep -n NEEDLE",
+)
+REMOTE_REFUSAL = "searching files on another machine"
 
 
 def asked(place: Path, tool: str, given: dict[str, str], mode: str) -> tuple[dict[str, str], str]:
@@ -59,3 +70,16 @@ def hides_credentials() -> bool:
         refused = pool.submit(asked, place, "Grep", grep, "default")
         shell = all(CODE in line.result() and PLANTED not in line.result() for line in lines)
         return shell and "!{.env," in narrowed.result()[0].get("glob", "") and REFUSAL in refused.result()[1]
+
+
+def refuses_remote_searches() -> bool:
+    """Whether the hooks refuse a recursive search in a container, a pod and over ssh, and let the form they show and a
+    read of the logs through unchanged."""
+    with TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
+        place = Path(folder) / "project"
+        place.mkdir()
+        refused = [pool.submit(asked, place, "Bash", {"command": search}, "default") for search in REMOTE_SEARCHES]
+        passed = {way: pool.submit(asked, place, "Bash", {"command": way}, "default") for way in REMOTE_WAYS}
+        return all(REMOTE_REFUSAL in search.result()[1] for search in refused) and all(
+            answer.result() == ({"command": way}, "") for way, answer in passed.items()
+        )

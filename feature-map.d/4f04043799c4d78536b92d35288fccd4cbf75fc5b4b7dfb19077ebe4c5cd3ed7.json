@@ -10,6 +10,8 @@
     "tests/test_credential_guard_remote_search.py::test_every_way_to_another_machine_is_judged",
     "tests/test_credential_guard_remote_search.py::test_a_remote_search_inside_quotes_a_script_or_a_loop_is_refused",
     "tests/test_credential_guard_remote_search.py::test_logs_named_files_and_pipes_into_grep_still_pass",
-    "tests/test_credential_guard_remote_search.py::test_the_form_the_refusal_shows_passes_and_prints_no_credential_line"
+    "tests/test_credential_guard_remote_search.py::test_the_form_the_refusal_shows_passes_and_prints_no_credential_line",
+    "tests/test_remote_search_check.py::test_the_registered_check_sees_the_hooks_refuse_remote_searches",
+    "tests/test_remote_search_check.py::test_the_registered_check_fails_once_all_searches_pass_or_all_are_refused"
   ]
 }
