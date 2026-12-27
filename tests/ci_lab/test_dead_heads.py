@@ -156,15 +156,16 @@ def test_a_slow_listing_holds_no_pass_and_never_judges_a_head_that_came_after_it
 
 
 @pytest.mark.feature("lab-dead-heads-go-within-minutes")
-def test_a_pass_retires_two_dead_heads_at_most_from_one_listing(lab: Lab) -> None:
-    heads = [f"{number:040x}" for number in range(1, 6)]
+@pytest.mark.parametrize(("count", "retired"), [(5, [2, 2, 1, 0]), (10, [4, 4, 2, 0])])
+def test_the_dead_heads_of_one_listing_go_in_three_passes(lab: Lab, count: int, retired: list[int]) -> None:
+    heads = [f"{number:040x}" for number in range(1, count + 1)]
     run, wanted = lab({head: plan({"lint": (unit(number),)}) for number, head in enumerate(heads, 1)})
     _pushed(run, *heads)
-    for number in range(len(heads)):
+    for number in range(count):
         run.tick(START + number)
     assert _heads(run) == set(heads)
     passes = [_until(run, FIRST_ROUND), *(run.tick(FIRST_ROUND + number) for number in range(1, 4))]
-    assert [_retired(actions) for actions in passes] == [2, 2, 1, 0]
+    assert [_retired(actions) for actions in passes] == retired
     assert wanted.asked == [REPO]
 
 
