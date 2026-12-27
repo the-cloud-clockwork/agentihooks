@@ -15,8 +15,7 @@ from typing import Any
 import pytest
 
 from hooks.mcp import _session
-from hooks.mcp._library import LIBRARY
-from scripts.profiles import doctrine
+from hooks.mcp._library import LIBRARY, OWN_HOME
 from tests.mcp_homes import caller, reply, skill, write_home
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
@@ -200,8 +199,7 @@ async def _skills_served(target: str, home: Path) -> set[str]:
     """The skills the server lists to a session of this harness whose own home variable names the home."""
     from fastmcp.utilities.tests import asgi_client
 
-    variable = dict(zip(TARGETS, doctrine.HOMES, strict=True))[target]
-    headers = {_session.header(_session.TARGET): target, _session.header(variable): str(home)}
+    headers = {_session.header(_session.TARGET): target, _session.header(OWN_HOME[target]): str(home)}
     LIBRARY.refresh()
     async with asgi_client(_server(), headers=headers, cache=False) as client:
         listed = [str(found.uri) for found in await client.list_resources()]
