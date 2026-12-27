@@ -22,6 +22,10 @@ VAULT = {"OPENBAO_URL": "http://127.0.0.1:1", "OPENBAO_TOKEN": "probe"}
 COPY = ["invite", "probe", "--like", "probe"]
 
 
+def _identity(_redis: Any, label: str) -> tuple[str, str]:
+    return label, label
+
+
 def _asked(argv: list[str], settings: dict[str, str]) -> "Request | None":
     """The request the command hands to the builder, or None when it refuses."""
     from scripts.hive import cli, invite
@@ -36,7 +40,7 @@ def _asked(argv: list[str], settings: dict[str, str]) -> "Request | None":
     with (
         patch.dict(os.environ, {**VAULT, **settings}, clear=True),
         patch.object(cli, "redis_client", lambda: None),
-        patch.object(invite, "identity", lambda _redis, label: (label, label)),
+        patch.object(invite, "identity", _identity),
         patch.object(invite, "invite", build),
         redirect_stdout(quiet),
         redirect_stderr(quiet),
