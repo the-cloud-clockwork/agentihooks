@@ -9,9 +9,9 @@ on:
         type: choice
         required: true
         default: tests
-        options: [tests, tests-docker, coverage-carry, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
+        options: [tests, tests-docker, coverage-carry, coverage-loss, mutation, queue-evidence, semgrep, type-gate, worker-image, swarm-image, brain-smoke, helm-kind, github-access, operations-cpu, operations-receipts, mutation-stats, executor-recipes, lab-plants, planner-sandbox, mutation-gate]
       base:
-        description: Base revision for mutation, mutation gate or Semgrep scope, or the dev commit the lab plants are cut from
+        description: Base for mutation, Semgrep or lab plants; for coverage-loss, the commit before the landing (default is its parent)
         required: true
         default: origin/dev
       tests:
@@ -44,7 +44,7 @@ on:
         required: false
         default: false
       head:
-        description: Commit of dev the mutation gate grades; empty grades the commit the run starts on
+        description: Dev commit for mutation gate, or the landing whose files coverage-loss reports; empty uses the run's head
         type: string
         required: false
         default: ''
@@ -615,6 +615,49 @@ jobs:
       pool: batch
       recipe: job
       command: '{"job": "proofs/focused-tests", "minutes": 15, "paths": "tests/coverage_carry_replay.py", "leg": null, "existing": ${{ toJSON(inputs.existing_only) }}, "history": true, "browser": ${{ toJSON(inputs.browser) }}, "replay": true}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  coverage-loss-plan:
+    if: inputs.proof == 'coverage-loss' && github.ref == 'refs/heads/dev'
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: light
+      recipe: job
+      command: '{"job": "proofs/coverage-loss", "minutes": 10, "mode": "plan", "landing": ${{ toJSON(inputs.head || github.sha) }}, "before": ${{ toJSON(inputs.base) }}}'
+    secrets:
+      TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
+      TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
+
+  coverage-loss-head:
+    name: coverage loss head ${{ matrix.leg }}
+    needs: coverage-loss-plan
+    if: inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' && needs.coverage-loss-plan.outputs.scope == 'selected'
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-batch' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.coverage-loss-plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: ./.github/jobs/proofs/focused-tests
+        with:
+          context: '{"paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false, "coverage": ${{ toJSON(matrix.leg) }}}'
+
+  coverage-loss-report:
+    if: ${{ !cancelled() && inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' }}
+    needs: [coverage-loss-plan, coverage-loss-head]
+    uses: the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main
+    with:
+      pool: standard
+      recipe: job
+      command: '{"job": "proofs/coverage-loss", "minutes": 15, "mode": "report"}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

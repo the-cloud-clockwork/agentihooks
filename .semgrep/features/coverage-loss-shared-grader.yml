@@ -1,0 +1,9 @@
+rules:
+  - id: coverage-loss-shared-grader
+    languages: [python]
+    severity: ERROR
+    message: The optional coverage proof must use coverage_ratchet._grade so the measured base, renames, changed tests and history stay identical to the gate.
+    paths:
+      include:
+        - scripts/ci_coverage_loss.py
+    pattern: grade(...)

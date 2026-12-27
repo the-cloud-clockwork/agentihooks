@@ -126,7 +126,19 @@ runs:
         isolated_package=$(HOME="$proof_home" timeout --kill-after=5s 15s python -c 'import playwright; print(playwright.__file__)')
         [[ "$package" == "$isolated_package" ]] || { echo '::error::Isolated proof HOME imports a different Playwright package.'; exit 1; }
         HOME="$proof_home" timeout --kill-after=5s 30s bash .github/actions/browser-cache/verify.sh
+    - name: Measure every test of the dev head for the optional coverage proof
+      if: fromJSON(inputs.context).coverage > 0
+      shell: bash -e {0}
+      env:
+        COVERAGE_SHARD: ${{ fromJSON(inputs.context).coverage }}
+      run: |
+        echo "PYTEST_ADDOPTS=--cov=hooks --cov=scripts --cov-report= --cov-config=$GITHUB_WORKSPACE/.github/coverage/coverage.ini --cov-context=test -p tests.browser_coverage -p tests.dep_inputs --shard $COVERAGE_SHARD/20 --reruns 2 --timeout=60 --timeout-method=thread" >> "$GITHUB_ENV"
+        echo "NODE_OPTIONS=--require $GITHUB_WORKSPACE/tests/node_capture.cjs" >> "$GITHUB_ENV"
+        echo "JS_COVERAGE_DIR=$GITHUB_WORKSPACE/js-coverage" >> "$GITHUB_ENV"
+        echo "DEP_INPUTS_DIR=$GITHUB_WORKSPACE/dep-inputs" >> "$GITHUB_ENV"
     - name: Run selected tests
+      id: tests
+      continue-on-error: ${{ fromJSON(inputs.context).coverage > 0 }}
       shell: bash -e {0}
       env:
         PYTHONUNBUFFERED: '1'
@@ -141,6 +153,23 @@ runs:
         python -m pytest "${paths[@]}" -v -n "$workers" --dist loadgroup -p tests.flake_ledger --tb=short 2>&1 | tee "$log" || status=$?
         python -m scripts.ci_proof_outcome "$log" || status=1
         exit "$status"
+    - name: Keep a complete head shard measurement
+      if: fromJSON(inputs.context).coverage > 0 && steps.tests.outcome == 'success'
+      shell: bash -e {0}
+      env:
+        COVERAGE_SHARD: ${{ fromJSON(inputs.context).coverage }}
+      run: |
+        mkdir -p coverage-loss
+        python -m tests.coverage_summary --out coverage-loss/executed-lines.json .coverage
+        python -m scripts.ci_coverage_loss stamp --shard "$COVERAGE_SHARD" --out coverage-loss
+    - name: Retain the optional proof's head measurement
+      if: always() && fromJSON(inputs.context).coverage > 0
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-loss-head-${{ fromJSON(inputs.context).coverage }}
+        path: coverage-loss/
+        if-no-files-found: ignore
+        retention-days: 7
     - name: Retain nested proof reports
       if: always()
       uses: ./.github/actions/retry-upload
