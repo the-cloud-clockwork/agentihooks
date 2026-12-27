@@ -253,12 +253,37 @@ def test_a_home_that_does_not_name_the_brain_keeps_the_direct_one(brain: dict[st
 
 
 @pytest.mark.feature("brain-server-once-per-home")
-def test_copilot_names_no_home_to_the_shared_server_and_keeps_the_direct_brain(
+def test_copilot_names_its_role_home_and_leaves_out_the_served_direct_brain(
     brain: dict[str, Path], serve: Serve
 ) -> None:
-    serve("on")
+    from hooks.mcp import _session
+    from hooks.mcp._library import OWN_HOME
 
-    assert _servers("copilot")["agentibrain"]["url"] == DIRECT["url"]
+    serve("on")
+    home = _home("copilot")
+    servers = _servers("copilot", home)
+
+    assert servers["agentihooks"]["headers"][_session.header(OWN_HOME["copilot"])] == str(home)
+    assert "agentibrain" not in servers
+
+
+@pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("policy", [{"tools": ["brain_feed"]}, {"tools": []}, {"excludeTools": ["brain_feed"]}])
+def test_copilot_keeps_an_explicit_direct_brain_filter(
+    brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
+) -> None:
+    serve("on")
+    _write(
+        brain["profiles"] / "dc-base" / ".claude" / ".mcp.json",
+        json.dumps({"mcpServers": {"agentibrain": {**DIRECT, **policy}}}),
+    )
+    _commit(brain["bundle"], "filter the direct brain")
+
+    direct = _servers("copilot")["agentibrain"]
+
+    assert direct["url"] == DIRECT["url"]
+    for key, value in policy.items():
+        assert direct[key] == value
 
 
 @pytest.mark.feature("brain-server-once-per-home")

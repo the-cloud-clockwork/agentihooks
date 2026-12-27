@@ -14,6 +14,7 @@
     "tests/test_mcp_disclosure.py::test_a_bundle_layer_overrides_what_the_package_serves",
     "tests/test_mcp_disclosure.py::test_a_skill_that_holds_a_link_is_left_out",
     "tests/test_mcp_disclosure.py::test_an_installed_home_is_served_the_skills_the_installer_wrote_for_it",
-    "tests/test_mcp_disclosure.py::test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder"
+    "tests/test_mcp_disclosure.py::test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder",
+    "tests/test_mcp_disclosure.py::test_a_copilot_role_reads_its_documents_and_skills_with_its_rendered_headers"
   ]
 }

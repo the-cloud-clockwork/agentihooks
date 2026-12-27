@@ -239,6 +239,39 @@ async def test_a_rendered_home_is_never_served_a_skill_of_the_shared_folder(
     assert "swarm-engineer" not in await _skills_served(target, home)
 
 
+@pytest.mark.feature("mcp-disclosure-resources")
+async def test_a_copilot_role_reads_its_documents_and_skills_with_its_rendered_headers(
+    doctrine_world: dict[str, Path],
+) -> None:
+    from fastmcp.utilities.tests import asgi_client
+
+    from scripts.profiles import render
+
+    disclose(doctrine_world["profiles"])
+    home = render.render_copilot("engineer")
+    assert home is not None
+    for mode in ("first", "forced", "stale"):
+        if mode == "forced":
+            home = render.render_copilot("engineer", force=True)
+        elif mode == "stale":
+            assert home is not None
+            path = home / "mcp-config.json"
+            config = json.loads(path.read_text())
+            config["mcpServers"]["agentihooks"]["headers"].pop(_session.header(OWN_HOME["copilot"]))
+            path.write_text(json.dumps(config))
+            home = render.render_copilot("engineer")
+        assert home is not None
+        headers = json.loads((home / "mcp-config.json").read_text())["mcpServers"]["agentihooks"]["headers"]
+        assert headers[_session.header(OWN_HOME["copilot"])] == str(home)
+        LIBRARY.refresh()
+        async with asgi_client(_server(), headers=headers, cache=False) as client:
+            document = await _read(client, "doctrine://docs/rule/pkg-rule")
+            own_skill = await _read(client, "skill://swarm-engineer/SKILL.md")
+        assert "PACKAGE RULE MARKER" in document.text
+        assert own_skill.text == (home / "skills" / "swarm-engineer" / "SKILL.md").read_text()
+        assert render.render_copilot("engineer") is None
+
+
 @pytest.mark.feature("mcp-disclosure-prompts")
 async def test_a_prompt_carries_its_document_and_the_template_links(home: Path) -> None:
     async with caller(_server(), home) as client:
