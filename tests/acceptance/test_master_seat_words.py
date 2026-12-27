@@ -763,8 +763,6 @@ def test_a_live_master_never_leaves_while_his_unsent_text_stands_in_its_input_li
     assert pane.leaves(reason) == expected
 
 
-@BOTH
-@pytest.mark.feature("master-unsent-text-holds")
 def test_the_300_seconds_start_again_when_his_text_goes_away_unsent(pane: Pane) -> None:
     pane.shows("")
     pane.enter("working")
@@ -775,22 +773,39 @@ def test_the_300_seconds_start_again_when_his_text_goes_away_unsent(pane: Pane) 
     assert pane.pane_stop() == STAYS
     pane.clock.seconds += 600
     assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 39
     pane.shows("")
+    pane.clock.seconds += 1
+    assert pane.pane_stop() == STAYS
     pane.clock.seconds += 299
     assert pane.pane_stop() == STAYS
     pane.clock.seconds += 2
     assert pane.pane_stop() == GOES
 
 
-@BOTH
-@pytest.mark.feature("master-unsent-text-holds")
 def test_text_he_writes_before_his_first_message_holds_too(pane: Pane) -> None:
     pane.shows("Keep going")
     pane.enter("working")
     pane.answers()
     assert pane.pane_stop() == STAYS
     pane.shows("")
+    assert pane.pane_stop() == STAYS
     pane.clock.seconds += 301
+    assert pane.pane_stop() == GOES
+
+
+@BOTH
+@pytest.mark.feature("master-unsent-text-holds")
+def test_a_handoff_word_seen_before_he_sent_it_still_counts_from_when_he_sent_it(pane: Pane) -> None:
+    pane.enter("working")
+    pane.shows("handoff now")
+    assert pane.pane_stop() == STAYS
+    pane.types("handoff now")
+    pane.shows("")
+    pane.answers()
+    pane.clock.seconds += 60
+    assert pane.pane_stop() == STAYS
+    pane.clock.seconds += 241
     assert pane.pane_stop() == GOES
 
 

@@ -430,12 +430,12 @@ def test_keep_going_lifts_the_context_limit_and_restarts_the_300_seconds(
     assert keep_going.held("s1")
 
 
-def _writes(monkeypatch: pytest.MonkeyPatch, pid: int) -> None:
+def _writes(monkeypatch: pytest.MonkeyPatch, pid: int, line: str = "Keep going") -> None:
     """The operator writes into the pane of the master, whose session runs as ``pid``, and sends nothing."""
     import subprocess
 
     rule = "─" * 40
-    done = subprocess.CompletedProcess([], 0, f"{rule}\n❯ Keep going\n{rule}\n", "")
+    done = subprocess.CompletedProcess([], 0, f"{rule}\n❯ {line}\n{rule}\n", "")
     monkeypatch.setenv("HERDR_PANE_ID", "w1:p1")
     monkeypatch.setattr("scripts.herdr_host.binary", lambda: "/bin/herdr")
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: pid)
@@ -456,6 +456,24 @@ def test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text(
     rig.elsewhere()
     assert _held(rig, AT + 299_999)
     assert not _held(rig, AT + 300_000)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
+def test_the_hive_tells_a_tick_on_another_machine_when_his_unsent_text_went_away(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+    _writes(monkeypatch, os.getpid())
+    typed_time.resend(rig.redis)
+    _writes(monkeypatch, os.getpid(), "")
+    for later in (39_000, 54_000):
+        rig.clock.ms = AT + later
+        typed_time.resend(rig.redis)
+    rig.elsewhere()
+    assert _held(rig, AT + 338_999)
+    assert not _held(rig, AT + 339_000)
 
 
 @pytest.mark.feature("master-unsent-text-holds")
