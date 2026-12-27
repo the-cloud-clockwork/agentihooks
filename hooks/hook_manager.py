@@ -315,7 +315,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
 
     session_event()
     operator_mode.reset(payload)
-    rules_refresh.compacted(payload)
+    rules_refresh.started(payload)
     master_question.start(payload)
     keep_going.compacted(payload)  # pyright: ignore[reportUnknownArgumentType]
     _run_start_conditions(payload)
