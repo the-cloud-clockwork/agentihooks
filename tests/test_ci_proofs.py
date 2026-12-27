@@ -750,6 +750,7 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
     held = "fromJSON(inputs.context).leg"
     assert uploads == {
         "Retain the optional proof's head measurement": f"coverage-loss-head-${{{{ {held} }}}}",
+        "Publish the reports of the only leg as the reports of the proof": REPORT_ARTIFACT,
         "Retain nested proof reports": (
             f"${{{{ {held} && format('proof-reports-leg-{{0}}-attempt-{{1}}', {held}, github.run_attempt) "
             "|| 'proof-reports' }}"
