@@ -17,7 +17,7 @@ from scripts.swarm import idle, master_move, master_start, progress_email, seat_
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm.tick import tick
 from scripts.swarm_v2 import lease_file, master_scale, masters, stand_in, takeover
-from tests.swarm.test_master_hive_failover import hive, seated
+from tests.swarm.test_master_hive_failover import LAUNCH, hive, seated
 from tests.swarm.test_master_recovery import patient_steps as patient_steps
 from tests.swarm.test_tick import FakeRuntime, store, tasks  # noqa: F401
 
@@ -415,6 +415,16 @@ def leaves(play: Round, master: AgentRecord) -> None:
     play.beat()
 
 
+def succeeds(play: Round, before: AgentRecord, state: str = "working") -> AgentRecord:
+    """The next session of a seat, launched now on the same hive; its hooks report nothing yet."""
+    name, at = play.store.next_name("sw", MASTER), play.now.ms
+    place = {"hive": before.hive, "runtime_target": before.runtime_target, "started_at": at, "launched_at": at}
+    new = AgentRecord(name, MASTER, before.task, seat=before.seat, state=state, **{**LAUNCH, **place})
+    agent = play.store.start_execution("sw", new, before.execution_id)
+    play.store.seats.occupy(before.seat, name, 1)
+    return agent
+
+
 def third_master(play: Round) -> None:
     play.beating.add("third")
     masters.MasterSeats(play.store.redis).set_count("sw", 3)
@@ -444,12 +454,15 @@ def test_the_duties_pass_on_once_the_seat_of_the_stand_in_stood_empty_past_the_g
     assert play.fail_over() == []
     assert (play.acting(), relieved(play)) == (SECOND, [])
     play.after(2 * SECOND_MS)
-    assert f"{THIRD} acts as front door after {SECOND}, whose seat stood empty for 301 seconds" in play.fail_over()
+    assert f"{THIRD} acts as front door after {SECOND}, whose seat stood empty past the grace" in play.fail_over()
     assert (play.acting(), play.record().hive, play.record().home) == (THIRD, "third", "root")
+    assert not [item for item in play.open_mail(FRONT) if item.ref.startswith(stand_in.NOTE)]
+    succeeds(play, play.second)
     for _ in range(3):
-        assert (play.where(sent.id), len(play.told(THIRD)), len(relieved(play))) == (THIRD, 1, 1)
         play.after(MINUTE)
-        assert play.fail_over() == []
+        play.fail_over()
+        assert (play.where(sent.id), len(play.told(THIRD)), len(relieved(play))) == (THIRD, 1, 1)
+    assert (play.acting(), play.record().epoch) == (THIRD, 2)
     assert [line["seat"] for line in stand_in.history(play.store.redis, "sw")] == [SECOND, THIRD]
     assert play.open_mail("operator") == []
     play.nothing_moved()
@@ -459,7 +472,8 @@ def test_the_duties_pass_on_once_the_seat_of_the_stand_in_stood_empty_past_the_g
 def test_a_successor_inside_the_grace_keeps_the_duties_and_its_own_leave_counts_anew(play: Round) -> None:
     emptied(play)
     play.after(200 * SECOND_MS)
-    successor = play.sit("master-2", "spare")
+    successor = succeeds(play, play.second)
+    play.on["spare"].append(successor)
     for _ in range(3):
         play.after(200 * SECOND_MS)
         assert play.fail_over() == []
@@ -475,14 +489,16 @@ def test_a_successor_inside_the_grace_keeps_the_duties_and_its_own_leave_counts_
 
 
 @pytest.mark.feature("stand-in-takeover")
-def test_a_front_door_back_at_the_same_moment_gets_the_duties_and_nobody_else(play: Round) -> None:
+@pytest.mark.parametrize("before", [0, 7])
+def test_a_front_door_back_at_the_same_moment_gets_the_duties_and_nobody_else(play: Round, before: int) -> None:
     emptied(play)
-    play.after(288 * SECOND_MS)
+    play.after((301 - before) * SECOND_MS)
     play.beating.add("root")
-    play.after(7 * SECOND_MS)
-    play.after(7 * SECOND_MS)
+    play.after(before * SECOND_MS)
     assert play.fail_over() == []
     assert play.acting() == SECOND
+    play.after(10 * SECOND_MS)
+    assert play.fail_over() == []
     stand_in.give_back("sw", play.store.config("sw"), play.store, play.runtime, play.now.ms)
     play.one_acts()
     assert (play.acting(), play.record().state) == (FRONT, "")
@@ -494,26 +510,36 @@ def test_a_front_door_back_at_the_same_moment_gets_the_duties_and_nobody_else(pl
 @pytest.mark.feature("stand-in-takeover")
 @pytest.mark.parametrize("state", ["starting", "working"])
 def test_successors_that_die_at_launch_do_not_hold_the_duties_for_ever(play: Round, state: str) -> None:
-    def launch() -> AgentRecord:
-        at = play.now.ms
-        agent = replace(seated(play.store, "master-2", on="spare", started_at=at, launched_at=at), state=state)
-        play.store.put_agent("sw", agent)
-        return agent
-
     emptied(play)
+    tried = play.second
     for _ in range(2):
-        tried = launch()
+        tried = succeeds(play, tried, state)
         play.after(149 * SECOND_MS)
         assert play.fail_over() == []
         play.store.put_agent("sw", replace(tried, state="finished"))
-    inside = launch()
+    inside = succeeds(play, tried, state)
     play.after(4 * SECOND_MS)
     assert play.fail_over() == []
     assert play.acting() == SECOND
     play.store.put_agent("sw", replace(inside, state="finished"))
-    launch()
+    succeeds(play, inside, state)
     assert play.fail_over()
     assert play.acting() == THIRD
+
+
+@pytest.mark.feature("stand-in-takeover")
+@pytest.mark.parametrize(("state", "acting"), [("starting", THIRD), ("working", SECOND)])
+def test_a_successor_with_silent_hooks_holds_the_duties_past_its_deadline_only_when_it_works(
+    play: Round, state: str, acting: str
+) -> None:
+    emptied(play)
+    silent = succeeds(play, play.second, state)
+    play.after(301 * SECOND_MS)
+    names = [agent.name for agent in (*play.on["spare"], silent)]
+    report = {"names": names, "panes": {}, "executions": {}, "observed_at": play.now.ms, "started_at": LAUNCHED - 1}
+    play.store.redis.set(reports.key("spare"), json.dumps(report))
+    play.fail_over()
+    assert play.acting() == acting
 
 
 @pytest.mark.feature("stand-in-takeover")
@@ -571,6 +597,8 @@ def test_a_pass_on_from_an_empty_seat_cut_after_any_write_is_finished_by_the_nex
     play.fail_over()
     stand_in.take_mail(play.store, "sw")
     assert play.where(sent.id) == THIRD
+    succeeds(play, play.second)
+    play.fail_over()
     assert (len(play.told(THIRD)), len(relieved(play)), play.record().epoch) == (1, 1, 2)
 
 

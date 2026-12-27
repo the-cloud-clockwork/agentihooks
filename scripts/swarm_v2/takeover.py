@@ -23,7 +23,7 @@ PASSED = (
     "{seat} acts as front door of swarm {slug} since {at}, no longer you. Leave the front door's duties to it: its "
     "crons, the progress email, page chat and the answers to the operator's items."
 )
-GONE, EMPTY = "whose hive is gone", "whose seat stood empty for {seconds} seconds"
+GONE, EMPTY = "whose hive is gone", "whose seat stood empty past the grace"
 
 
 class Switch(NamedTuple):
@@ -99,10 +99,7 @@ def _go_on(
             return Switch([], both)
         to = stand_in.candidate(store, config, now_ms)
     else:
-        empty_ms = _stood_empty(slug, config, store, record, runtime, now_ms)
-        to, why = None, EMPTY.format(seconds=empty_ms // 1000)
-        if empty_ms and not stand_in.front_is_back(store, slug, record, runtime, now_ms):
-            to = stand_in.candidate(store, config, now_ms, record.seat)
+        to, why = _after_empty(slug, config, store, record, runtime, now_ms), EMPTY
         if to is None:
             return Switch(_tell(slug, store), fronts)
     if to:
@@ -143,30 +140,40 @@ def _left_silent(slug: str, config: SwarmConfig, store: RedisStore, record: stan
     return silent_ms(store, config, host(last) if last else record.hive, now_ms) > 0
 
 
+def _after_empty(
+    slug: str, config: SwarmConfig, store: RedisStore, record: stand_in.StandIn, runtime: Any, now_ms: int
+) -> stand_in.Candidate | None:
+    """Who takes over from an acting seat that had no working master for longer than the grace; None while one works or
+    may still come up there, while the front door is back at home, and when no other master is live."""
+    if not _stood_empty(slug, config, store, record, runtime, now_ms):
+        return None
+    if stand_in.front_is_back(store, slug, record, runtime, now_ms):
+        return None
+    return stand_in.candidate(store, config, now_ms, record.seat)
+
+
 def _stood_empty(
     slug: str, config: SwarmConfig, store: RedisStore, record: stand_in.StandIn, runtime: Any, now_ms: int
-) -> int:
-    """Milliseconds the acting seat has had no working master, once past the grace, else 0. A master works once its hooks
-    reported, a sign kept for one day. One at launch holds the seat only when that launch began inside the grace, so
-    launches that die one after another do not."""
-    from scripts.swarm import idle, master_start, operator_grace
+) -> bool:
+    """Whether the acting seat had no working master for longer than the grace. A master works once its hooks reported,
+    or past its launch deadline once its hive reports it. Until that deadline a launch holds the seat, but only one that
+    began inside the grace, so launches that die one after another do not."""
+    from scripts.swarm import master_start, operator_grace
 
     seated = [agent for agent in store.agents(slug) if agent.seat == record.seat and agent.lane == MASTER]
     left = [agent for agent in seated if agent.state == FINISHED]
     launches = [(agent, agent.launched_at or agent.started_at) for agent in seated if agent.state != FINISHED]
+    starting = [at for agent, at in launches if now_ms - at < master_start.deadline_ms(agent)]
     works = any(
-        master_start.beat_at(store, slug, agent) >= at or now_ms - at >= idle.BEAT_TTL_S * 1000
+        master_start.beat_at(store, slug, agent) >= at or (at not in starting and stand_in.runs(store, agent, now_ms))
         for agent, at in launches
     )
     live = runtime.live_names() if left and not works else set[str]()
     if works or any(operator_grace.sits(store, slug, agent, agent.name in live, now_ms) for agent in left):
         stand_in.seat_works(store.redis, slug)
-        return 0
-    since = stand_in.empty_since(store.redis, slug, record, now_ms)
-    ends = since + config.master_move_grace * 1000
-    if now_ms <= ends or any(at <= ends for _, at in launches):
-        return 0
-    return now_ms - since
+        return False
+    ends = stand_in.empty_since(store.redis, slug, record, now_ms) + config.master_move_grace * 1000
+    return now_ms > ends and not any(at <= ends for at in starting)
 
 
 def _talks(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, now_ms: int) -> bool:
@@ -198,8 +205,9 @@ def _beats(store: RedisStore, hive: str, now_ms: int) -> bool:
 
 
 def _tell(slug: str, store: RedisStore) -> list[str]:
-    """Tell the acting master its duties once, by an id fixed by the first of the epochs it acts in without a break, and
-    the stand in before it that they went on, so its next session does not follow the older note."""
+    """Tell the acting master its duties once, by an id fixed by the first of the epochs it acts in without a break. The
+    next master in the seat that acted before it is told once that they went on, so it does not follow the older note;
+    while that seat is empty its mail would reach the front door."""
     from scripts.inbox.outbox import stable_id
     from scripts.inbox.store import DuplicateItem, InboxStore
 
@@ -219,7 +227,7 @@ def _tell(slug: str, store: RedisStore) -> list[str]:
         text = TAKEN.format(slug=slug, at=at, reason=record.reason, front=front)
         inbox.send(stand_in.TAKER, record.seat, text, ref=ref, item_id=stable_id("stand-in", slug, epoch, record.seat))
         told.append(f"told {record.seat} that it acts as front door")
-    if before in ("", front):
+    if before in ("", front) or inbox.pool.empty(slug, before):
         return told
     with suppress(DuplicateItem):
         text = PASSED.format(seat=record.seat, slug=slug, at=at)
