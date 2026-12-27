@@ -418,7 +418,7 @@ default `agentihooks`). Each field holds:
 |---|---|
 | `at` | When the tick sent the ask, in epoch milliseconds; the deadline is `at` plus `AGENTIHOOKS_MASTER_RETIRE_HANDOFF_MINUTES` |
 | `reason` | Why the tick retires the master, such as `its launch check failed on model` or `the swarm is stopping` |
-| `item` | The id of the ask item, sent from `swarm` to the master with ref `master-retire-handoff:<at>`; each ask has its own ref, so the master's seen marks never close a later ask as already shown |
+| `item` | The id of the ask item, sent from `swarm` to the master with ref `master-retire-handoff:<at>`; each ask has its own ref, so the master's seen marks never close a later ask as already shown. The ask stays at the master's own seat while a live slave sits beside it, unlike the swarm's other items for a master seat, because only that master can write its handoff |
 | `world` | The inbox the ask was written to: the hive member whose keys hold the master's inbox, or empty for the controller's own inbox |
 
 Every tick that would retire the master reads its request:
