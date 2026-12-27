@@ -2798,7 +2798,8 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    A head whose action is `closed` is not admitted or held: intake ends the work of its lane, as
    described below.
 2. Each head waits in its lane (repository, branch and class) for the quiet window, 30 seconds by
-   default; a newer head of the lane restarts it and a hotfix waits for none. A push to `dev`
+   default; a newer head of the lane restarts it and a hotfix waits for none. A newer push to `dev` keeps the
+   start of the window of the push it replaces, since a push at every pass would else keep `dev` ungraded. A push to `dev`
    also waits while the lab grades an earlier one, whose pending mutation units its wait ends, and all
    its pending units once it is four hours old. While a pull request
    head that is no plant waits out its window and its class is not paused, each pass asks ahead for

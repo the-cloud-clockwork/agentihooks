@@ -1183,12 +1183,13 @@ class Scheduler:
 
     @pass_times.step("hold")
     def _hold(self, request: GradeRequest, lane: str, ref: str, now_ms: int) -> str:
-        """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, and the
-        held head arriving again with a grade ref keeps its window and takes that ref, while a gate of the held head
-        that names another base, or none, replaces it, unless it is the scheduler's own regrade. A request that names a
-        pull request first drops the waiting notice of its head, and a request that names none, as a signed notice does,
-        is not held while a pull request of its head waits or a grade of its head on a resolved merge is live: the pull
-        request grades that head on its merge."""
+        """Hold a head and its grade ref in its lane's quiet window; a new head of the lane restarts the window, but a
+        newer push to dev keeps the start of the window of the push it replaces, so pushes that come in at every pass
+        do not hold dev ungraded. The held head arriving again with a grade ref keeps its window and takes that ref,
+        while a gate of the held head that names another base, or none, replaces it, unless it is the scheduler's own
+        regrade. A request that names a pull request first drops the waiting notice of its head, and a request that
+        names none, as a signed notice does, is not held while a pull request of its head waits or a grade of its head
+        on a resolved merge is live: the pull request grades that head on its merge."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
@@ -1201,7 +1202,9 @@ class Scheduler:
             if ref:
                 self.client.hset(WAITING, name, json.dumps({**waiting, "ref": ref}))
             return f"holding {request.head}"
-        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": now_ms}
+        dev_push = lane == DEV and request.tier == Priority.PROMOTION
+        since = waiting["since"] if waiting is not None and dev_push else now_ms
+        waiting = {"request": asdict(request), "lane": lane, "ref": ref, "since": since}
         self.client.hset(WAITING, name, json.dumps(waiting))
         return f"received {request.head} on {lane}"
 
