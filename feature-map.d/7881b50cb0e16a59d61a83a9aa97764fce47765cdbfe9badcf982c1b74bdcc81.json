@@ -49,6 +49,9 @@
     "tests/ci_lab/test_expand_tests.py::test_a_folder_a_test_listed_rekeys_it_only_when_it_holds_other_names",
     "tests/test_dep_ahead.py::test_the_words_of_a_text_are_its_runs_of_word_characters",
     "tests/test_dep_names.py::test_a_wide_change_names_the_same_tests_under_every_hash_seed",
-    "tests/test_dep_names.py::test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first"
+    "tests/test_dep_names.py::test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first",
+    "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_sees_every_file_named",
+    "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_fails_once_the_limit_cuts_inside_a_wave",
+    "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_fails_once_a_name_of_the_circle_is_told_no"
   ]
 }
