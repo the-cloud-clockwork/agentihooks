@@ -13,6 +13,7 @@ LISTED = "inbox,names"
 INBOX, NAMES, PLAIN = "AGENTIHOOKS-probe-inbox", "KV_names", "KV_routing"
 STORES = {INBOX: "swarm.probe.state.inbox.>", NAMES: "$KV.names.>", PLAIN: "$KV.routing.>"}
 NOT_CLUSTERED = 10074
+OTHER_STREAM = 10060
 THREE, ONE_DOWN, ALONE = (3, 3), (3, 2), (1, 1)
 
 
@@ -43,6 +44,11 @@ class _Server:
         )
 
     async def publish(self, subject: str, data: bytes, timeout: float, headers: dict[str, str] | None) -> Any:
+        from nats.js.api import Header
+        from nats.js.errors import APIError
+
+        if Header.EXPECTED_STREAM in (headers or {}):
+            raise APIError(code=400, err_code=OTHER_STREAM, description="expected stream does not match")
         self.landed += 1
         return SimpleNamespace(seq=self.landed)
 

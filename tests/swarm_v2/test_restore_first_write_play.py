@@ -7,11 +7,15 @@ from pathlib import Path
 
 import nats
 import pytest
-from nats.js.errors import NoStreamResponseError
+from nats.js.errors import NoStreamResponseError, NotFoundError
 
+from hooks.memory import archive
 from tests.events import nats_server
+from tests.swarm_v2 import test_restored_store_copies as copies
 
 pytestmark = pytest.mark.unit
+store = copies.store
+copy = copies.copy
 ROUNDS_S = 25.0
 
 
@@ -35,8 +39,10 @@ async def _played(url: str, again: bool, most: int) -> tuple[Counter[str], list[
         tries = 0
         while True:
             try:
-                await js.publish(f"late.{name}.one", b"x")
+                await js.publish(f"late.{name}.one", b"x", timeout=2)
                 break
+            except TimeoutError:
+                seen[f"timed out {side} after {tries} refusals"] += 1
             except NoStreamResponseError:
                 tries += 1
                 await asyncio.sleep(0)
@@ -47,7 +53,14 @@ async def _played(url: str, again: bool, most: int) -> tuple[Counter[str], list[
                 f"{name} leader {leader} client on {here}: {tries} refusals in "
                 f"{(time.monotonic() - started) * 1000:.2f} ms, last_seq {info.state.last_seq}"
             )
-        await js.delete_stream(name)
+        while True:
+            try:
+                await js.delete_stream(name)
+                break
+            except NotFoundError:
+                break
+            except TimeoutError:
+                seen["delete timed out"] += 1
     await client.close()
     return seen, refused
 
@@ -66,3 +79,29 @@ def test_interest_held_back(tmp_path: Path, again: bool) -> None:
     with nats_server.cluster(tmp_path / "cluster", 2, late="late.") as servers:
         seen, refused = asyncio.run(_played(servers[0], again, 12))
     pytest.fail(f"{dict(seen)}\n" + "\n".join(refused[:15]))
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize("size", [2, 3])
+@pytest.mark.parametrize("attempt", range(20))
+def test_restore_again(
+    copy: str, store: archive.ObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, attempt: int
+) -> None:
+    copies.test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new_stream(
+        copy, store, tmp_path, monkeypatch, size
+    )
+
+
+@pytest.mark.timeout(180)
+@pytest.mark.parametrize("attempt", range(20))
+def test_the_gate_test_again(
+    copy: str,
+    store: archive.ObjectStore,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    attempt: int,
+) -> None:
+    copies.test_a_listed_store_is_restored_with_one_copy_and_a_line_into_a_cluster_of_two_servers(
+        copy, store, tmp_path, monkeypatch, capsys
+    )
