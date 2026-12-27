@@ -96,6 +96,23 @@ def reading(engine: Engine, consumer: Redelivering) -> scheduler.Scheduler:
 
 
 @pytest.mark.feature("lab-gate-head-grade")
+def test_a_full_gate_posts_its_first_check_in_the_pass_that_takes_its_head_in(engine: Engine, origin: Origin) -> None:
+    repo = origin[0]
+    promoted, head = released(repo)
+    engine.quiet_ms = 500
+    consumer = Redelivering([recorded(f"file://{repo}", head_sha=head)])
+    lab = reading(engine, consumer)
+    lab.tick(1000)
+    [run] = engine.runs()
+    grade = lab.grade(run)
+    assert grade is not None
+    assert (grade.head, grade.base, grade.started_ms) == (head, promoted, 1000)
+    assert engine.client.hgetall(scheduler.WAITING) == {}
+    assert engine.poster.posts
+    assert all(delivery.acked for delivery in consumer.deliveries)
+
+
+@pytest.mark.feature("lab-gate-head-grade")
 @pytest.mark.parametrize(("step", "stored"), [("_hold", 0), ("confirm", 1)])
 def test_a_scheduler_that_ends_before_it_stores_a_gate_head_leaves_the_event_to_its_successor(
     engine: Engine, origin: Origin, monkeypatch: pytest.MonkeyPatch, step: str, stored: int
@@ -129,11 +146,10 @@ def test_a_gate_event_that_comes_twice_makes_one_waiting_entry_and_one_grade(eng
     consumer = Redelivering([recorded(f"file://{repo}", head_sha=head) for _ in range(2)])
     lab = reading(engine, consumer)
     lab.tick(1000)
-    assert engine.client.hlen(scheduler.WAITING) == 1
+    assert engine.client.hgetall(scheduler.WAITING) == {}
     lab.tick(2000)
     consumer.deliveries.append(recorded(f"file://{repo}", head_sha=head))
-    lab.tick(3000)
-    assert any(line.startswith("already graded ") for line in lab.tick(4000))
+    assert any(line.startswith("already graded ") for line in lab.tick(3000))
     assert len(engine.runs()) == 1
     assert engine.client.hgetall(scheduler.WAITING) == {}
     assert all(delivery.acked for delivery in consumer.deliveries)
@@ -337,17 +353,18 @@ def test_a_gate_head_waits_beside_a_pull_request_or_notice_of_the_same_head(
 
 
 @pytest.mark.feature("lab-gate-head-grade")
-def test_a_scheduler_restarted_in_the_quiet_window_builds_the_same_gate_grade(engine: Engine, origin: Origin) -> None:
+def test_a_scheduler_restarted_after_intake_keeps_the_same_gate_grade(engine: Engine, origin: Origin) -> None:
     repo = origin[0]
     promoted, head = released(repo)
     engine.quiet_ms = 500
     lab, inbox = engine.start()
     inbox.pending.append(gate(repo, head))
     lab.tick(1000)
-    assert engine.runs() == []
+    [started] = engine.runs()
     again, _ = engine.start()
     again.tick(2000)
     [run] = engine.runs()
+    assert run == started
     grade = again.grade(run)
     assert grade is not None
     assert (grade.base, grade.gates["mutation"]) == (promoted, [])
