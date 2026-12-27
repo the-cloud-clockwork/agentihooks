@@ -45,6 +45,7 @@ LANE_USERS = {
     "swarm-node-image.yml",
     "hive-worker.yml",
     "lost-runner.yml",
+    "ci-charts.yml",
     "ci-lab-image.yml",
     "changelog.yml",
     "lab-check.yml:post",
