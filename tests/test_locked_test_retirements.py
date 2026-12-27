@@ -263,6 +263,61 @@ def test_a_call_two_retired_assertions_share_leaves_once(tmp_path: Path, capsys:
 
 
 @pytest.mark.feature("locked-assertion-retirement")
+def test_the_calls_of_a_successor_never_stand_in_for_a_dropped_call(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    text = GUARD.replace("    assert code\n", "    str(command)\n    assert str(code)\n")
+    base = _tree(tmp_path / "base", text)
+    head = _tree(tmp_path / "head", GUARD.replace("    assert code\n", "    assert str(code) > '0'\n"))
+    _retire(head, _record(_new_text(head, BLOCKS, COMMAND), text=_new_text(base, BLOCKS, COMMAND)))
+    code, out = _grade(base, head, capsys)
+    assert code == 1
+    assert f"::error::The locked test {BLOCKS} has 2 calls, the base locks 3.\n" in out
+
+
+@pytest.mark.feature("locked-assertion-retirement")
+@pytest.mark.parametrize(
+    "planted,message",
+    [
+        ("def test_new(code):\n    str(code)\n    assert code > 0\n", "has 1 cases, the base locks 2."),
+        (
+            "@pytest.mark.parametrize('code', [1, 2])\ndef test_new(code):\n    assert code > 0\n",
+            "has 0 calls, the base locks 1.",
+        ),
+        ("@pytest.mark.parametrize('code', [1, 2])\ndef test_new(code):\n    str(code)\n    assert code > 0\n", ""),
+    ],
+    ids=["case dropped", "call dropped", "both kept"],
+)
+def test_a_test_retired_whole_leaves_its_cases_and_calls_to_the_successor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], planted: str, message: str
+) -> None:
+    old = "\n\n@pytest.mark.parametrize('code', [1, 2])\ndef test_old(code):\n    str(code)\n    assert code\n"
+    base = _tree(tmp_path / "base", GUARD + old)
+    head = _tree(tmp_path / "head", f"{GUARD}\n\n{planted}")
+    key = f"{LOCKED}::test_new"
+    _retire(head, _record(_new_text(head, key), f"{LOCKED}::test_old"), key=key)
+    code, out = _grade(base, head, capsys)
+    assert code == (1 if message else 0)
+    assert [line for line in out.splitlines() if line.startswith("::error::The locked")] == (
+        [f"::error::The locked test {key} {message}"] if message else []
+    )
+
+
+@pytest.mark.feature("locked-assertion-retirement")
+def test_a_successor_the_manifest_does_not_record_is_refused(
+    base: Path, changed: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _retire(changed, _record(_new_text(changed, BLOCKS, COMMAND)))
+    path = changed / locked_tests.MANIFEST
+    manifest = json.loads(path.read_text())
+    manifest[BLOCKS].update(assertions=1, texts=[COMMAND])
+    path.write_text(json.dumps(manifest))
+    code, out = _grade(base, changed, capsys)
+    assert code == 1
+    assert f"drops or changes the locked assertion texts of {BLOCKS}.\n" in out
+
+
+@pytest.mark.feature("locked-assertion-retirement")
 def test_writing_the_manifest_keeps_its_entries(changed: Path) -> None:
     records = [_record(_new_text(changed, BLOCKS, COMMAND))]
     _retire(changed, *records)
