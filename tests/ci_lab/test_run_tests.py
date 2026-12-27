@@ -339,9 +339,11 @@ def test_a_green_batch_stores_durations_coverage_and_files_opened_outside_its_ma
 
 @pytest.mark.feature("lab-long-recorded-text")
 @pytest.mark.parametrize("word", ["hidden", "word "])
-def test_a_batch_keeps_its_verdict_and_real_file_when_a_test_handles_an_overlong_text(tmp_path: Path, word: str) -> None:
+def test_a_batch_keeps_its_verdict_and_real_file_when_a_test_handles_an_overlong_text(
+    tmp_path: Path, word: str
+) -> None:
     node = "tests/test_long_text.py::test_long_text"
-    source = f'''from pathlib import Path
+    source = f"""from pathlib import Path
 
 
 def test_long_text():
@@ -350,7 +352,7 @@ def test_long_text():
     except OSError:
         pass
     assert Path("data/real.txt").read_text() == "real"
-'''
+"""
     tree = _tree(tmp_path / "tree", {"tests/test_long_text.py": source, "data/real.txt": "real"})
     lab = _lab(tmp_path, _manifest({node: []}), {})
 
