@@ -2368,7 +2368,11 @@ def test_the_review_keyword_check_fails_once_the_guard_misses_a_form_or_refuses_
 
 @pytest.mark.feature("codex-pump-bound-thread")
 def test_the_bound_thread_check_passes_for_the_installed_pump() -> None:
-    assert fresh_proof.CHECKS["codex-pump-bound-thread"]()
+    from scripts.feature_checks.registered import codex_pump_bound_thread
+    from scripts.swarm import fresh_checks
+
+    assert fresh_proof.CHECKS["codex-pump-bound-thread"] is codex_pump_bound_thread.check
+    assert fresh_checks.codex_pump_bound_thread()
 
 
 @pytest.mark.feature("codex-pump-bound-thread")
