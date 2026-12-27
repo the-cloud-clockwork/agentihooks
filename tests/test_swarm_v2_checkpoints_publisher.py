@@ -17,7 +17,7 @@ EVIDENCE = Path(__file__).parents[1] / "evidence" / "SV2-CKP-04"
 
 
 @pytest.fixture
-def root(memory_path):
+def root(memory_path: Path) -> Path:
     return memory_path / "durable"
 
 
