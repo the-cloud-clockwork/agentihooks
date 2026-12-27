@@ -46,6 +46,10 @@ UNREAD = (
     "R={repo} git -C $R {call}",
     "for r in a b; do git -C $r {call}; done",
     "git -C ../on-* {call}",
+    "git -C {home}/on-[d]ev {call}",
+    "git -C {home}/on-{{dev,main}} {call}",
+    "git -C ~- {call}",
+    "git -C ~+ {call}",
     "git --git-dir $UNSET_HERE/.git {call}",
     "git --git-dir=$(pwd)/.git {call}",
 )
@@ -176,7 +180,13 @@ def test_a_push_naming_the_git_folder_of_a_linked_worktree_is_graded_there(home:
 @pytest.mark.feature("git-guards-read-any-folder-form")
 def test_a_push_from_a_bare_repository_is_not_graded(home: Path) -> None:
     _git(home, "init", "-q", "--bare", "bare.git")
-    _push(f"git --git-dir {home}/bare.git push origin HEAD", home / "on-dev")
+    _push(f"git --git-dir {home}/bare.git push origin HEAD", home / "on-main")
+
+
+@pytest.mark.feature("git-guards-read-any-folder-form")
+def test_a_git_folder_too_long_to_read_leaves_the_next_push_checked(home: Path) -> None:
+    with pytest.raises(BlockAction, match=f"HEAD in {home}/on-main has not passed"):
+        _push(f"git --git-dir {home}/{'a' * 256}/.git push; git push origin HEAD", home / "on-main")
 
 
 @pytest.mark.feature("git-guards-read-any-folder-form")

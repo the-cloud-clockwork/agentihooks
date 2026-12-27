@@ -16,6 +16,7 @@ __all__ = [
     "_QUOTED",
     "_SHELLS",
     "_SHELL_FLAG",
+    "_SUBSTITUTIONS",
     "_UNMASK",
     "_WORD",
     "_command",

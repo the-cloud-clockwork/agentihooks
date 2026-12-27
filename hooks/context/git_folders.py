@@ -6,14 +6,13 @@ import re
 from collections.abc import Sequence
 from pathlib import Path
 
-from hooks.context.hidden_commands import _joined, _resolved
+from hooks.context.hidden_commands import filled
 from hooks.context.shell_commands import _GLOBAL_VALUES, _SUBSTITUTIONS, _options
 from hooks.hook_manager import BlockAction
 
 _CUT = "$?"
 _PWD = re.compile(r"\$(?:PWD\b|\{PWD\})")
-_QUOTED_SCRIPT = re.compile(r"'([^']*)'")
-_UNREAD = re.compile(r"[$`*?]|\{\}")
+_UNREAD = re.compile(r"[$`*?\[{]|^~")
 _FOLDERS = frozenset({"-C", "--git-dir"})
 
 
@@ -36,8 +35,7 @@ def option_values(options: Sequence[str]) -> list[tuple[str, str]]:
 def readings(command: str) -> list[str]:
     """Return the command with the variables it sets filled in, those of a quoted script too, then once for each depth
     of command substitution with those cut to one word, so the words after an unquoted one stay in its command."""
-    filled = _resolved(_joined(command))
-    found = [_QUOTED_SCRIPT.sub(lambda script: f"'{_resolved(script[1])}'", filled)]
+    found = [filled(command)]
     while (cut := _SUBSTITUTIONS.sub(_CUT, found[-1])) != found[-1]:
         found.append(cut)
     return found

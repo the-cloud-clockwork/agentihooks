@@ -76,7 +76,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/git_folders.py` | Support of `branch_guard` and `prepush_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/github_endpoint.py` | Support of `master_coding` | Takes the mark of `master_coding` | works |
-| `hooks/context/hidden_commands.py` | Support of `local_test_guard` and `master_coding` | Takes the mark of `local_test_guard` | works |
+| `hooks/context/hidden_commands.py` | Support of `local_test_guard`, `master_coding` and `git_folders` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
 | `hooks/context/inbox_delivery.py` | Delivers inbox messages to the session they are addressed to | Seen in 344 sessions, last on 24 December | works |
 | `hooks/context/injection_budget.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |

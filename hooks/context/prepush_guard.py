@@ -137,6 +137,8 @@ def _folder(cwd: Path, folders: list[str]) -> Path:
 def _checkout(folder: Path, git_dir: Path | None) -> Path | None:
     if git_dir is None:
         return _toplevel(folder)
+    if not os.path.exists(git_dir):
+        return None
     link = git_dir / "gitdir"
     if link.is_file():
         return Path(git_dir, link.read_text().strip()).parent
