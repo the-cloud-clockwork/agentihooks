@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
-from threading import Event
+from threading import Event, Thread, current_thread
+from typing import Any
 
 import pytest
 
@@ -134,3 +135,38 @@ def test_a_late_step_in_one_swarm_does_not_hold_the_same_step_in_another() -> No
     assert other.runs == [1]
     assert again == engine.StepRecord(late.name, 0.0, late.budget_s, held=True)
     assert late.runs == [1]
+
+
+@pytest.mark.feature("swarm-tick-step-overlap-hold")
+@pytest.mark.parametrize(("budget_s", "outcome"), [(30.0, engine.OK), (0.1, engine.LATE)])
+def test_a_run_that_ended_does_not_hold_the_next_one_while_its_timing_write_waits(
+    budget_s: float, outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    step = BlockingStep("overlap writing step", budget_s=budget_s)
+    writing, written = Event(), Event()
+    workers: list[Thread] = []
+
+    def write(store: Any, slug: str, row: dict[str, Any], nested: object = ()) -> None:
+        if row["step"] == step.name:
+            workers.append(current_thread())
+            writing.set()
+            written.wait(30.0)
+
+    monkeypatch.setattr(timing, "append_step", write)
+    if outcome == engine.OK:
+        step.release.set()
+    with timing.tick("overlap writing swarm", object()):
+        try:
+            first = engine.run_step(step, _ctx())
+            step.release.set()
+            assert writing.wait(30.0)
+            assert workers[0].is_alive()
+            step.budget_s = 30.0
+            second = engine.run_step(step, _ctx())
+        finally:
+            step.release.set()
+            written.set()
+            for worker in [*workers, engine._RUNNING[("overlap writing swarm", step.name)]]:
+                worker.join(30.0)
+    assert (first.outcome, second.outcome) == (outcome, engine.OK)
+    assert step.runs == [1, 2]
