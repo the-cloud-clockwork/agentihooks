@@ -115,7 +115,10 @@ def _checked(report: Any) -> dict[str, Any]:
     slots = cast(dict[str, Any], report)
     if any(type(count) is not int for slot, count in slots.items() if slot != "_executions"):
         raise TypeError("the count of a slot is no number")
-    for ids in slots.get("_executions", {}).values():
+    executions: object = slots.get("_executions", {})
+    if not isinstance(executions, dict):
+        raise TypeError("the executions are no object")
+    for ids in cast(dict[str, object], executions).values():
         if not isinstance(ids, list) or not all(isinstance(each, str) for each in cast(list[object], ids)):
             raise TypeError("the executions of a slot are no list of names")
     return slots
