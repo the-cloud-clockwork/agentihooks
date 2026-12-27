@@ -9074,7 +9074,8 @@ before ranks existed included, counts as `normal`. `next` is accepted as an alia
 rank; it puts a task first in the queue until someone changes its rank again.
 
 A rank acts inside a swarm lane (see [Swarm lanes](#swarm-lanes)): it orders the tasks of the lane and moves none to
-another. Only `urgent` tasks go ahead of the lane shares.
+another. An `urgent` task goes ahead of the lane shares, except a follow up that nothing the operator said lifts; see
+[Offer order](hives.md#offer-order).
 
 The tick orders claimable tasks highest rank first. Within a rank, a task with a longer critical path goes first:
 the longest chain of open tasks waiting on it. One exception: an S task that unblocks another open task (one whose
@@ -9124,8 +9125,8 @@ the role lane that says which kind of agent claims the task. The first of these 
 A follow up task is filed with no value of its own.
 
 Set it with `swarm_lane=N` on `task set` and `phase set`, with `--swarm-lane N` on `task add` and `phase add`, or with
-the lane pick on a task row of the ledger page. Only the operator and a master may set it; any other author is refused and proposes the
-change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
+the lane pick on a task row of the ledger page. Only the operator and a master may set it; any other author is refused
+and proposes the change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
 
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).

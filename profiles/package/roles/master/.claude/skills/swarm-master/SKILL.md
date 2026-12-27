@@ -132,8 +132,8 @@ nothing ready lends its share, and no agent is stopped for a share.
   `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`. The
   agents of the lane and your successor read it.
 - Then move the phase:
-  `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`. Its tasks follow, later ones too, except a task with a
-  lane of its own: `agentihooks api --slug <slug> --as <name> task set <id> swarm_lane=2`
+  `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`.
+  Its tasks follow, later ones too, except a task with a lane of its own: `agentihooks api --slug <slug> --as <name> task set <id> swarm_lane=2`
   moves that one.
 - Never move work to dodge an operator focus without his words. His focus holds
   only the lanes where it covers open work, so a move out of them lifts his hold.
