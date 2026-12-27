@@ -5929,13 +5929,15 @@
       "id": "tick-finished-step-ends-at-lane-expiry",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2893",
-      "behaviour": "When a tick lane expires, the pass engine ends every submitted step whose run already finished through the normal apply path with its real result, before it records any step cut or skipped: a step that finished inside its lane but was collected only after the lane ended keeps its outcome, its writes are applied and a dependent in a lane that has not expired runs. A step still running at the lane end is recorded cut, its writes are never applied and that dependent is dropped. Recording a step cut at a lane end without checking that its run is still going is the Semgrep incident cut-finished-step-at-lane-expiry.",
+      "behaviour": "When a tick lane expires, the pass engine ends every submitted step whose run already finished through the normal apply path with its real result, before it records any step cut or skipped: a step that finished inside its lane but was collected only after the lane ended keeps its outcome, its writes are applied and a dependent in a lane that has not expired runs. The work result is published and its runner released before timing persistence: a blocked or failed timing record cannot turn completed work into a cut or replace its work error. A step still running at the lane end is recorded cut, its writes are never applied and that dependent is dropped. Recording a step cut at a lane end without checking that its run is still going is the Semgrep incident cut-finished-step-at-lane-expiry.",
       "seam": "tick.engine.run_graph in a parallel pass with appliers and a finished callback; semgrep incident rule cut-finished-step-at-lane-expiry",
       "tests": [
         "tests/tick/test_lane_expiry_collect.py::test_a_step_still_running_at_its_lane_expiry_is_recorded_cut_with_its_writes_and_dependent_dropped",
         "tests/tick/test_lane_expiry_collect.py::test_a_step_that_finished_before_its_lane_expired_but_was_collected_after_keeps_its_result",
         "tests/tick/test_lane_expiry_collect.py::test_completed_work_and_its_dependent_finish_while_its_timing_record_is_blocked",
-        "tests/tick/test_lane_expiry_collect.py::test_a_failed_timing_record_preserves_the_work_result_or_its_original_error"
+        "tests/tick/test_lane_expiry_collect.py::test_a_failed_timing_record_preserves_the_work_result_or_its_original_error",
+        "tests/swarm/test_tick_completed_before_record_check.py::test_the_fresh_check_plays_blocked_records_real_cuts_and_recording_failures",
+        "tests/swarm/test_tick_completed_before_record_check.py::test_the_fresh_check_rejects_work_results_published_after_the_timing_record"
       ]
     },
     {
