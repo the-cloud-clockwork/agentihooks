@@ -11,25 +11,21 @@ rules:
               - pattern: |
                   reached(..., away=$AWAY, ...)
           - pattern-not:
-              pattern-either:
-                - pattern: |
-                    $WAIT.reached(..., away=gate_wait.unanswered, ...)
-                - pattern: |
-                    reached(..., away=gate_wait.unanswered, ...)
-                - pattern: |
-                    $WAIT.reached(..., away=unanswered, ...)
-                - pattern: |
-                    reached(..., away=unanswered, ...)
+              metavariable-pattern:
+                metavariable: $AWAY
+                patterns:
+                  - pattern-either:
+                      - pattern: gate_wait.unanswered
+                      - pattern: unanswered
           - pattern-not:
-              patterns:
-                - pattern-either:
-                    - pattern: |
-                        $WAIT.reached(..., away=lambda $E: isinstance($E, $KIND), ...)
-                    - pattern: |
-                        reached(..., away=lambda $E: isinstance($E, $KIND), ...)
-                - metavariable-regex:
-                    metavariable: $KIND
-                    regex: (^|\.)HiveAway$
+              metavariable-pattern:
+                metavariable: $AWAY
+                patterns:
+                  - pattern: |
+                      lambda $E: isinstance($E, $KIND)
+                  - metavariable-regex:
+                      metavariable: $KIND
+                      regex: (^|\.)HiveAway$
       - patterns:
           - pattern-either:
               - pattern: |

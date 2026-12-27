@@ -19,10 +19,10 @@ def waits_on_every_error_of_the_address(ledger: Any) -> Any:
 
 
 def calls_every_error_away(request: Any) -> Any:
-    # ruleid: wait-takes-every-error-for-away
     try:
         return urllib.request.urlopen(request)
     except (urllib.error.URLError, OSError) as exc:
+        # ruleid: wait-takes-every-error-for-away
         raise auth.HiveAway("the hive is unreachable") from exc
 
 
@@ -37,18 +37,18 @@ def waits_on_every_exception(ledger: Any) -> Any:
 
 
 def calls_every_error_away_without_naming_it(request: Any) -> Any:
-    # ruleid: wait-takes-every-error-for-away
     try:
         return urllib.request.urlopen(request)
     except OSError:
+        # ruleid: wait-takes-every-error-for-away
         raise auth.HiveAway("the hive is unreachable")
 
 
 def calls_every_error_away_under_an_imported_name(request: Any) -> Any:
-    # ruleid: wait-takes-every-error-for-away
     try:
         return urllib.request.urlopen(request)
     except OSError as exc:
+        # ruleid: wait-takes-every-error-for-away
         raise HiveAway("the hive is unreachable") from exc
 
 
@@ -86,10 +86,10 @@ def waits_on_a_named_predicate(ledger: Any) -> Any:
 
 
 def calls_every_exception_away(request: Any) -> Any:
-    # ruleid: wait-takes-every-error-for-away
     try:
         return urllib.request.urlopen(request)
     except Exception as exc:
+        # ruleid: wait-takes-every-error-for-away
         raise auth.HiveAway("the hive is unreachable") from exc
 
 
