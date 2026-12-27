@@ -113,8 +113,20 @@ def test_dispatch_seat_runs_when_another_step_holds_the_placement_worker_past_th
 
 
 @pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
-@pytest.mark.parametrize("reap_ends", [True, False], ids=["queued past the lane", "reap cut"])
-def test_expert_seats_runs_after_the_lane_ended(monkeypatch: pytest.MonkeyPatch, reap_ends: bool) -> None:
+def test_every_placing_step_of_the_tick_is_kept() -> None:
+    placing = [step for step in registry.steps() if getattr(step, "placing", False)]
+
+    assert "expert seats" in {step.name for step in placing}
+    assert [step.name for step in placing if not getattr(step, "kept", False)] == []
+
+
+@pytest.mark.feature("kept-placing-steps-first-on-the-placement-worker")
+@pytest.mark.parametrize(
+    ("worker_held_s", "reap_ends"), [(1.0, True), (0.0, False)], ids=["queued past the lane", "reap cut"]
+)
+def test_expert_seats_runs_after_the_lane_ended(
+    monkeypatch: pytest.MonkeyPatch, worker_held_s: float, reap_ends: bool
+) -> None:
     named = {step.name: step for step in registry.steps()}
     master, reap, expert = (named[name] for name in ("tick master", "reap", "expert seats"))
     release = Event()
@@ -124,7 +136,7 @@ def test_expert_seats_runs_after_the_lane_ended(monkeypatch: pytest.MonkeyPatch,
             release.wait(10.0)
         return Result()
 
-    monkeypatch.setitem(master.__dict__, "run", _sleeping(1.0 if reap_ends else 0.0))
+    monkeypatch.setitem(master.__dict__, "run", _sleeping(worker_held_s))
     monkeypatch.setitem(reap.__dict__, "run", reaps)
     monkeypatch.setitem(expert.__dict__, "run", lambda ctx: Result())
     try:
