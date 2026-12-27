@@ -1320,7 +1320,8 @@
       "behaviour": "The credential guard judges executable dollar and backtick command substitutions in unquoted heredoc bodies like stages, refusing credential reads and preserving recursive tree scans. Quoted delimiters keep their bodies literal for ordinary consumers. Literal body commands, process substitution text, escaped substitution markers and safe substitutions pass. A backtick substitution ends only at an unescaped backtick, so a read nested behind an escaped one is refused at any level. Existing shell consumer checks still apply.",
       "seam": "hooks.context.credential_guard.decide and evaluate on Bash heredoc payloads",
       "rules": [
-        "credential-guard-heredoc-substitution"
+        "credential-guard-heredoc-substitution",
+        "backtick-close-ignores-escape"
       ],
       "tests": [
         "tests/test_credential_guard.py::test_an_unquoted_heredoc_credential_substitution_is_refused",

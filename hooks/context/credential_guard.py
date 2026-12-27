@@ -232,6 +232,7 @@ STAGE_DELIM = re.compile(r"(?<!\|)\|(?!\|)")
 SUBSTITUTION_OPEN = re.compile(r"\$\(|<\(|`")
 BODY_SUBSTITUTION_OPEN = re.compile(r"\\.|\$\(|`", re.S)
 BACKTICK = re.compile("`")
+BACKTICK_ESCAPE = re.compile(r"\\([`$\\])")
 FIRST_CLOSE = re.compile(r"[^()]*\)")
 PAREN_OPENERS = ("$(", "<(")
 NESTED_OPENS = ("(", "'", '"', "`")
@@ -322,11 +323,29 @@ def paren_close(text: str, start: int) -> int | None:
     return None
 
 
+def is_escaped(text: str, index: int) -> bool:
+    """Whether an odd run of backslashes stands right before the character at index."""
+    start = index
+    while start and text[start - 1] == "\\":
+        start -= 1
+    return (index - start) % 2 == 1
+
+
+def backtick_close(text: str, start: int) -> int | None:
+    """Index of the unescaped backtick closing the one at start; an escaped one pairs only with an escaped next one."""
+    literal = is_escaped(text, start)
+    for tick in BACKTICK.finditer(text, start + 1):
+        if is_escaped(text, tick.start()) == literal:
+            return tick.start()
+        if literal:
+            return None
+    return None
+
+
 def substitution_close(text: str, opened: re.Match[str]) -> int | None:
-    """Index closing the substitution an opener starts: its balanced parenthesis, else its first one, or next backtick."""
+    """Index closing the substitution an opener starts: its balanced parenthesis, else its first one, or its backtick."""
     if opened.group() == "`":
-        close = BACKTICK.search(text, opened.end())
-        return close.start() if close else None
+        return backtick_close(text, opened.start())
     if opened.group() not in PAREN_OPENERS:
         return None
     balanced = paren_close(text, opened.end())
@@ -337,7 +356,7 @@ def substitution_close(text: str, opened: re.Match[str]) -> int | None:
 
 
 def substitutions(text: str, opener: re.Pattern[str] = SUBSTITUTION_OPEN) -> list[str]:
-    """The body of each outermost command or process substitution in the text, read to its close."""
+    """The body of each outermost command or process substitution in the text, read to its close as bash reads it."""
     bodies: list[str] = []
     end = 0
     for opened in opener.finditer(text):
@@ -345,7 +364,9 @@ def substitutions(text: str, opener: re.Pattern[str] = SUBSTITUTION_OPEN) -> lis
             continue
         close = substitution_close(text, opened)
         if close is not None:
-            bodies.append(text[opened.end() : close])
+            body = text[opened.end() : close]
+            runs = opened.group() == "`" and not is_escaped(text, opened.start())
+            bodies.append(BACKTICK_ESCAPE.sub(r"\1", body) if runs else body)
             end = close + 1
     return bodies
 
