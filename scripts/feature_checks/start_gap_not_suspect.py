@@ -1,6 +1,7 @@
 """Live check that the installed tick leaves an agent whose harness is on record and whose launch time is not yet
 starting until its start limit, and marks it suspect past that limit, asked over a stand in store."""
 
+from types import SimpleNamespace
 from typing import Any
 
 from scripts.swarm import naming, tick
@@ -23,13 +24,6 @@ class Store:
         self.states.append(agent.state)
 
 
-class Silent:
-    """A runtime that answers for no agent."""
-
-    def observe(self, agent: AgentRecord) -> PaneObservation:
-        return PaneObservation("unknown")
-
-
 def _marked(after_ms: int) -> bool:
     """Whether a tick look ``after_ms`` past the admission writes the agent down as suspect."""
     agent = AgentRecord(
@@ -43,7 +37,8 @@ def _marked(after_ms: int) -> bool:
         started_at=ADMITTED_AT,
     )
     store = Store()
-    tick._watch_remote(SLUG, store, None, Silent(), {}, agent, ADMITTED_AT + after_ms)
+    silent = SimpleNamespace(observe=lambda _agent: PaneObservation("unknown"))
+    tick._watch_remote(SLUG, store, None, silent, {}, agent, ADMITTED_AT + after_ms)
     return tick.SUSPECT in store.states
 
 
