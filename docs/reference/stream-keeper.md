@@ -76,7 +76,7 @@ step.
 | Line | Meaning |
 |---|---|
 | `started` | The keeper began: `look_only`, its streams, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
-| `first look` | The leader of each kept stream and the servers that gave no page, once after each start |
+| `first look` | The leader of each kept stream and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
 | `would repair` | Look only: the stream is due |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
