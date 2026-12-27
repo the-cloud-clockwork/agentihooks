@@ -751,8 +751,8 @@ live master on `master@<id>` that is working, or still starting with its own hoo
 - The swarm's `master-critical` Redis record holds when the seat lost its master, when it turned critical and the last
   ten forced starts. `swarm status` shows a `master critical` finding and `status --json` carries the record as
   `master_critical`; the ledger page's swarm health panel lists the finding from the status each tick pass publishes.
-- A critical broadcast reaches every session on the master hive, and the ledger's front door `seat` alert is raised on
-  entry. The ledger keeps one open alert per source, so from the pass after a failed start an open seat alert that
+- The ledger's front door `seat` alert delivers the critical notice through the inbox on entry. The ledger keeps
+  one open alert per source, so from the pass after a failed start an open seat alert that
   says something else is closed and one naming the failure reason raised; a repeat of the same reason leaves that
   alert open as it is.
 - The pass forces `agentihooks swarm <id> master up --replace` in a detached runner, through the pass's own
@@ -761,7 +761,7 @@ live master on `master@<id>` that is working, or still starting with its own hoo
   per five minutes, and none while a front door master launched inside its start deadline may still bind.
 - The runner records each start's outcome with its time and exit status: started, or failed with the command's last
   output line or launch error; a runner that cannot start fails its start in the same pass. A failed start, or one
-  whose master has not bound by the next retry, raises the critical broadcast again with that reason. The pass and
+  whose master has not bound by the next retry, puts that reason on the next seat alert. The pass and
   the runner read and write the record under one Redis lock per swarm, and a late runner never overwrites an outcome
   the pass already recorded. No ledger call runs under that lock: the pass reads the ledger before taking it and
   writes the seat alerts, read from the ledger's alerts alone, after releasing it. A runner whose record Redis or the

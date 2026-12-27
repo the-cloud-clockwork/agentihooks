@@ -206,8 +206,8 @@ def test_a_master_placement_refusal_for_thirty_minutes_puts_the_swarm_critical_a
     assert report.get("master_critical", {}).get("since") == START
     assert report.get("master_critical", {}).get("critical_at") == CRITICAL_AT
     assert [found["subject"] for found in critical_findings(report)] == ["sw"]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical"]
-    assert "no bound master for 30 minutes" in watched.alerts.raised[0][1]
+    assert watched.alerts.raised == []
+    assert "no bound master for 30 minutes" in watched.seats.raised[0]
     assert watched.seats.raised == [master_critical.CRITICAL.format(slug="sw", minutes=30)]
 
 
@@ -231,10 +231,12 @@ def test_the_forced_master_up_starts_a_master_the_placement_refusal_cannot_block
     report = watched.report()
     assert report.get("master_critical") == {}
     assert critical_findings(report) == []
-    assert watched.alerts.cleared == ["alert-1"]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical", "resolved"]
-    assert launched.master in watched.alerts.raised[-1][1]
-    assert watched.seats.closed == [("seat-1", watched.alerts.raised[-1][1])]
+    assert watched.alerts.cleared == []
+    assert watched.alerts.raised == []
+    assert launched.master in watched.seats.closed[-1][1]
+    assert watched.seats.closed == [
+        ("seat-1", f"Swarm sw is out of critical mode: master {launched.master} bound the front door seat.")
+    ]
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -268,8 +270,7 @@ def test_a_refused_forced_start_is_recorded_with_its_reason_and_time_and_raises_
     assert attempts == [
         {"at": CRITICAL_AT, "outcome": "failed", "reason": REFUSED, "ended_at": START + 31 * MINUTE, "code": 1}
     ]
-    assert [severity for severity, _ in watched.alerts.raised] == ["critical", "critical"]
-    assert REFUSED in watched.alerts.raised[-1][1]
+    assert watched.alerts.raised == []
     assert any(REFUSED in line for line in critical_findings(watched.report())[0]["evidence"])
 
 
@@ -342,13 +343,12 @@ def test_the_swarm_turns_critical_at_its_threshold_and_forces_master_up(
         RAISED,
     ]
     assert forced.calls == [("sw", START + 2 * MINUTE)]
-    assert alerts.raised == [("critical", text)]
-    assert alerts.options == [{"source": "swarm"}]
+    assert alerts.raised == []
+    assert alerts.options == []
     assert ledger.raised == [text]
     assert master_critical.read(store, "sw") == {
         "since": START,
         "critical_at": START + 2 * MINUTE,
-        "alert": "alert-1",
         "attempts": [{"at": START + 2 * MINUTE, "outcome": "", "reason": ""}],
     }
 
@@ -362,7 +362,7 @@ def test_the_critical_alert_counts_the_minutes_since_the_outage_began(
     watch(store, began, Forced())
     watch(store, began + 30 * MINUTE, Forced())
 
-    assert alerts.raised == [("critical", master_critical.CRITICAL.format(slug="sw", minutes=30))]
+    assert alerts.raised == []
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -406,11 +406,8 @@ def test_a_forced_start_with_no_bound_master_by_the_retry_counts_as_failed(
         {"at": at, "outcome": "failed", "reason": reason, "ended_at": retry, **({} if code is None else {"code": 0})},
         {"at": retry, "outcome": "", "reason": ""},
     ]
-    assert alerts.raised[-1] == (
-        "critical",
-        master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason),
-    )
-    assert alerts.cleared == ["alert-1"]
+    assert alerts.raised == []
+    assert alerts.cleared == []
 
 
 @pytest.mark.feature("master-fallback-reboot-hardening")
@@ -572,10 +569,7 @@ def test_a_runner_that_cannot_start_fails_its_forced_start_in_the_same_pass(
     assert master_critical.read(store, "sw")["attempts"] == [
         {"at": CRITICAL_AT, "outcome": "failed", "reason": reason, "ended_at": CRITICAL_AT}
     ]
-    assert alerts.raised[-1] == (
-        "critical",
-        master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason),
-    )
+    assert alerts.raised == []
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -723,8 +717,8 @@ def test_a_live_working_front_door_master_ends_critical_mode(
 
     assert watch(store, at + MINUTE, Forced(), {name}, ledger) == [cleared, "closed the seat alert seat-1 of swarm sw"]
     assert master_critical.read(store, "sw") == {}
-    assert alerts.cleared == ["alert-1"]
-    assert alerts.raised[-1] == ("resolved", cleared)
+    assert alerts.cleared == []
+    assert alerts.raised == []
     assert ledger.closed == [("seat-1", cleared)]
 
 
@@ -775,7 +769,7 @@ def test_a_swarm_that_is_not_running_leaves_critical_mode_and_is_never_forced(
     ]
     assert forced.calls == [("sw", at)]
     assert master_critical.read(store, "sw") == {}
-    assert alerts.raised[-1] == ("resolved", cleared)
+    assert alerts.raised == []
 
 
 @pytest.mark.feature("swarm-master-critical")
@@ -897,10 +891,10 @@ def test_a_forced_start_ending_records_its_outcome(
     assert attempt == {"at": at, "outcome": outcome, "reason": reason, "ended_at": at + MINUTE, "code": code}
     if code:
         assert line == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {reason}"
-        assert alerts.raised[-1][1] == master_critical.STILL.format(slug="sw", at="1970-01-01 00:30Z", reason=reason)
+        assert alerts.raised == []
     else:
         assert line == "forced master up of swarm sw at 1970-01-01 00:30Z started a master"
-        assert len(alerts.raised) == 1
+        assert alerts.raised == []
     assert master_critical.findings(store, "sw", at + MINUTE)[0].evidence[1] == (
         f"Last forced master up at 1970-01-01 00:30Z: {outcome}" + (f": {reason}" if reason else "")
     )
@@ -934,16 +928,20 @@ def test_a_forced_start_ending_after_its_critical_state_cleared_writes_nothing(
     assert alerts.raised == []
 
 
-def test_a_broadcast_the_host_did_not_take_leaves_nothing_to_clear(
+def test_a_legacy_critical_broadcast_is_retired_without_replacing_it(
     store: RedisStore,  # noqa: F811
     alerts: Alerts,
 ) -> None:
-    alerts.ids = False
     at = critical(store, Forced())
-    master_critical.ended(store, "sw", at, 1, "boom", at + MINUTE)
+    state = master_critical.read(store, "sw")
+    state["alert"] = "legacy-critical"
+    store.redis.set(store.key("sw", master_critical.KEY), json.dumps(state))
 
-    assert master_critical.read(store, "sw")["alert"] is None
-    assert alerts.cleared == []
+    watch(store, at + MINUTE, Forced())
+
+    assert "alert" not in master_critical.read(store, "sw")
+    assert alerts.cleared == ["legacy-critical"]
+    assert alerts.raised == []
 
 
 @pytest.mark.feature("swarm-master-critical")
