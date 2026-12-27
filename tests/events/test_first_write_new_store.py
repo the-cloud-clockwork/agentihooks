@@ -260,12 +260,22 @@ def test_a_store_nobody_listens_for_is_still_opened_after_a_while(monkeypatch: p
 
 @pytest.mark.timeout(600)
 @pytest.mark.feature("new-store-takes-its-first-write")
-def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(tmp_path: Path) -> None:
+@pytest.mark.parametrize("opening_s", [None, 0.02], ids=["normal", "short-ask"])
+def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(
+    tmp_path: Path, opening_s: float | None
+) -> None:
     failures: list[str] = []
     attempts = 2001
 
     def written(bus: nats.NatsBus, name: str, key: str) -> int:
-        return bus.state(name).create(key, b"x")
+        timeout = bus._js._timeout
+        try:
+            if opening_s is not None:
+                bus._js._timeout = opening_s
+            store = bus.state(name)
+        finally:
+            bus._js._timeout = timeout
+        return store.create(key, b"x")
 
     with (
         nats_server.cluster(tmp_path / "cluster") as servers,
