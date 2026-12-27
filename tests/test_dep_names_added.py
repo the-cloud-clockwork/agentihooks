@@ -13,6 +13,7 @@ def _readers(
     imports: str = "",
     old_source: str = "",
     broken: bool = False,
+    catch_unit: str = "caller",
 ) -> set[str]:
     old = old_source or "class Box:\n    value = 1\n"
     if signature:
