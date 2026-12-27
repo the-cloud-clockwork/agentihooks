@@ -10,6 +10,8 @@
     "tests/swarm/test_publish_repositories.py::test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout",
     "tests/swarm/test_publish_repositories.py::test_a_checkout_of_another_owner_is_never_taken",
     "tests/swarm/test_publish_repositories.py::test_a_workflow_folder_keeps_the_swarm_repository_and_earlier_branch",
-    "tests/swarm/test_publish_repositories.py::test_a_full_repository_declaration_wins_over_the_swarm_folder"
+    "tests/swarm/test_publish_repositories.py::test_a_full_repository_declaration_wins_over_the_swarm_folder",
+    "tests/swarm/test_prepare_own_repository_check.py::test_registered_repository_check_passes_and_removes_its_fixtures",
+    "tests/swarm/test_prepare_own_repository_check.py::test_repository_check_rejects_broken_selection"
   ]
 }
