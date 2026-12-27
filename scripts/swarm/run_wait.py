@@ -17,6 +17,10 @@ RUN_URL = re.compile(r"https://github\.com/([^/]+/[^/]+)/actions/runs/([0-9]+)")
 JOB_FAILURES = ("failure", "timed_out", "cancelled")
 JOB_PAGE = 100
 PROOFS = ".github/workflows/proofs.yml"
+TESTS = ".github/workflows/test.yml"
+SELECTION = "select"
+SELECTION_FAILURES = ("failure", "timed_out")
+EXIT_NOTE = "Process completed with exit code"
 TYPE_GATE = "branch-type-gate"
 STATIC_JOBS = ("branch-dead-code", "branch-own-rules")
 HOLD_STEP = "Hold the landing on a new finding"
@@ -209,6 +213,32 @@ def static_findings(target: str, caller: str) -> tuple[str, list[tuple[str, str]
     return (held[0]["head_sha"], _findings(repo, held, caller)) if held else ("", [])
 
 
+def _red_selection(repo: str, number: str, caller: str, run: dict[str, Any]) -> str:
+    """Why the Tests ``run`` a branch started by hand is red while it still goes: its test selection failed, with the
+    reason the job annotated. '' for a run of dev, any other workflow, and a selection not failed or not readable."""
+    started = run.get("event") == "workflow_dispatch" and str(run.get("path")).startswith(TESTS)
+    if not started or run.get("head_branch") == "dev" or run.get("status") == "completed":
+        return ""
+    try:
+        listed = read(f"repos/{repo}/actions/runs/{number}/jobs?per_page={JOB_PAGE}", caller)
+    except Unreachable:
+        return ""
+    jobs: list[dict[str, Any]] = listed.get("jobs", [])
+    failed = [job for job in jobs if job.get("name") == SELECTION and job.get("conclusion") in SELECTION_FAILURES]
+    if not failed:
+        return ""
+    red = "its test selection failed while other jobs still run"
+    try:
+        notes = _api(f"repos/{repo}/check-runs/{failed[0]['id']}/annotations?per_page={JOB_PAGE}", caller)
+        errors = [note["message"] for note in notes if note.get("annotation_level") == "failure"]
+    except RateLimited:
+        raise
+    except (Unreachable, KeyError, TypeError, AttributeError):
+        errors = []
+    reasons = [text for text in errors if not text.startswith(EXIT_NOTE)]
+    return f"{red}: {' | '.join(reasons)}" if reasons else f"{red}; its reason could not be read"
+
+
 def _held_by(repo: str, held: list[dict[str, Any]], caller: str) -> str:
     if not held:
         return ""
@@ -233,6 +263,11 @@ def run_resolution(target: str, held: dict[str, Any] | None = None, caller: str 
         return f"{outcome}, missing; GitHub has no such run" if "HTTP 404" in str(error) else ""
     if held is not None:
         _keep_suite(held, run)
+    try:
+        if red := _red_selection(repo, number, caller, run):
+            return f"{outcome}, now red; {red}"
+    except RateLimited:
+        return ""
     static: list[dict[str, Any]] = []
     if run.get("conclusion") != "success" and str(run.get("path")).startswith(PROOFS):
         run, static = _proof_result(repo, number, caller, run)

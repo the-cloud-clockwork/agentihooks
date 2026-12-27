@@ -97,6 +97,7 @@ UNREAD = "record not read"
 FAULT = "pass failed"
 TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
+FORMER = "former-login-{at}.json"
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
@@ -227,6 +228,8 @@ def remove(number: int, bao: openbao_kv.OpenBao | None) -> str:
         if bao is not None:
             openbao_kv.merge(bao, creds(number), {}, RECORD_KEYS)
         shutil.rmtree(folder / "claude")
+        for aside in folder.glob(FORMER.format(at="*")):
+            aside.unlink()
         master_login_provenance.clear(folder, int(_read(folder / OWNER).get("epoch", 0)))
     return found
 
@@ -539,10 +542,19 @@ def way(stored: Mapping[str, str], target: Path) -> str:
     return CURRENT
 
 
+def former(stored: Mapping[str, str], number: int) -> bool:
+    """Whether slot ``number`` here holds the former login of its slot: one of another account, older by its own
+    dates than the stored one, that no live session on this machine reads and no live holder claimed. Only a sign in
+    puts another account into a record, so the record is then the login of the slot."""
+    left = other_account(stored, home(number)) and after(stored_grant(stored), slot_grant(number))
+    return bool(left) and not in_use(number) and not holders(root(number))
+
+
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
     """Bring slot ``number`` of this machine and its record in OpenBao to one login, also under live holders, and
     name the way taken; ``read`` only names it. A slot with no login file here, or no store, stays as it is, and a
-    record that could not be read changes nothing."""
+    record that could not be read changes nothing. The former login of the slot is kept aside before the stored one
+    replaces it."""
     bao, target = openbao_kv.from_env(environ), home(number)
     if bao is None or _private(target) is None:
         return CURRENT
@@ -550,11 +562,15 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
         record = stored(bao, number)
         if not record and master_login_provenance.read(folder)["recovery_store_result"] == "failed":
             return UNREAD
-        found = way(record, target)
+        left = former(record, number)
+        found = TAKE if left else way(record, target)
         if read or found in (CURRENT, OTHER):
             return found
         if found == TAKE:
-            restore(record, target)
+            if left:
+                kept = {"grant": _grant(target), "account": _read(target / CONFIG).get(ACCOUNT)}
+                _write(folder / FORMER.format(at=time.time_ns()), kept)
+            restore(record, target, replace=left)
             return found
         if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):
             return found
@@ -677,6 +693,16 @@ def _mirror(number: int, stored: Mapping[str, str]) -> None:
         _write(root(number) / MARK, {"login": found})
 
 
+def _expire(number: int, found: str, now: float) -> None:
+    """Drop each former login kept aside beside slot ``number`` once the slot holds the login of its record and the
+    sign in of the kept login ended by its own date, when its renewal key is dead. One saved without that date
+    stays until the slot is removed."""
+    for aside in root(number).glob(FORMER.format(at="*")) if found == CURRENT else ():
+        ends = order(cast("dict[str, object]", _read(aside).get("grant") or {}))[0]
+        if 0 < ends <= now * 1000:
+            aside.unlink(missing_ok=True)
+
+
 def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> str:
     """One pass of the machine's keeper over slot ``number``, in use or not: sync it and keep the mark of its record
     beside the slot; where the stored login is about to end, take its renewal for one request of this pass, at the
@@ -693,6 +719,7 @@ def tend(environ: Mapping[str, str], number: int, now: float | None = None) -> s
         return found
     record = stored(bao, number)
     _mirror(number, record)
+    _expire(number, found, clock())
     full = stored_grant(record)
     ahead = RENEW_AHEAD_S if record.get("renewer") == machine() else TAKEOVER_AHEAD_S
     idle = not renews() or not full or marked(record) or _grant(target) != _wanted(record)
@@ -763,9 +790,10 @@ def publish(
     return not refusals
 
 
-def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> bool:
+def restore(stored: Mapping[str, str], target: Path, force: bool = False, replace: bool = False) -> bool:
     """Write the stored login into ``target`` as this machine holds it. A local login that is another one and no
-    older stays, forced or not."""
+    older stays, forced or not, and so does a login of another account unless ``replace``, which the sync passes
+    for the former login of the slot once it is kept aside."""
     if not stored.get("grant"):
         master_login_provenance.recovery(target.parent, "missing", forced=force)
         return False
@@ -775,7 +803,7 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False) -> boo
     if grant == local:
         master_login_provenance.recovery(target.parent, "identical", epoch, generation, expires, force)
         return False
-    if _keeps(local, full) or other_account(stored, target):
+    if _keeps(local, full) or (not replace and other_account(stored, target)):
         master_login_provenance.recovery(target.parent, "local_newer", epoch, generation, expires, force)
         return False
     try:

@@ -14,12 +14,27 @@ SECTION = "CI-MANIFESTO#2.1"
 HOMES = {"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}
 
 
-def _home(root: Path, triggers: list[str], digest: str = "Fix in a worktree.") -> Path:
+def _home(root: Path, triggers: list[str], digest: str = "Fix in a worktree.", body: str = "") -> Path:
     section = {"digest": digest, "triggers": triggers, "enforcements": [], "assets": {}}
     quiet = {"digest": "Never told.", "triggers": [], "enforcements": [], "assets": {}}
-    record = {"home": str(root), "docs": [], "sidecar": {"sections": {SECTION: section, "rule/quiet": quiet}}}
-    (root / "doctrine").mkdir(parents=True)
+    docs = [
+        {
+            "id": SECTION,
+            "group": "CI-MANIFESTO",
+            "description": "2.1",
+            "place": "demand",
+            "file": "doctrine/docs/000.md",
+        }
+    ]
+    record = {
+        "home": str(root),
+        "docs": docs if body else [],
+        "sidecar": {"sections": {SECTION: section, "rule/quiet": quiet}},
+    }
+    (root / "doctrine" / "docs").mkdir(parents=True)
     (root / "doctrine" / "index.json").write_text(json.dumps(record))
+    if body:
+        (root / "doctrine" / "docs" / "000.md").write_text(body)
     return root
 
 
@@ -137,3 +152,25 @@ def test_a_home_without_a_readable_sidecar_tells_nothing(home: Path, content: st
 def test_the_digests_stay_out_of_the_enforcement_list() -> None:
     assert enforcement.list_enforcements() == []
     assert enforcement.get_session_start_enforcements("s1") is None
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_the_first_matching_call_tells_the_section_whole(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    body = "## 2.1 Fast lane\n\nFix in a worktree, commit, build locally, then push to dev.\n"
+    root = _home(tmp_path / "whole", ["bash.kubectl"], body=body)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    told = _call()
+    assert f"{SECTION}: Fix in a worktree." in told
+    assert body.strip() in told
+
+
+@pytest.mark.feature("doctrine-trigger-digest")
+def test_a_section_past_the_limit_tells_only_its_digest(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.context import doctrine_triggers
+
+    body = "x" * (doctrine_triggers.WHOLE_LIMIT + 1)
+    root = _home(tmp_path / "long", ["bash.kubectl"], body=body)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(root))
+    told = _call()
+    assert f"agentihooks doctrine read '{SECTION}' --home {root}" in told
+    assert body not in told

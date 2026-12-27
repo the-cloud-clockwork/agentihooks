@@ -50,11 +50,24 @@ def test_the_checksum_is_the_one_a_server_writes_beside_its_metadata(tmp_path: P
     assert alone.checksum(STREAM, meta.read_bytes()) == meta.with_name("meta.sum").read_text()
 
 
+async def leads(url: str) -> int:
+    """The number of the server that leads the stream. Its store holds every acknowledged write; a follower's can
+    lack the last ones, since two of three servers acknowledge a write."""
+    client = await nats.connect(url)
+    try:
+        group = (await client.jetstream().stream_info(STREAM)).cluster
+        assert group is not None and group.leader
+        return int(group.leader.rsplit("-", 1)[1])
+    finally:
+        await client.close()
+
+
 def test_a_copy_of_one_of_three_is_read_by_a_lone_server_with_the_sequence_of_every_subject(tmp_path: Path) -> None:
     with cluster(tmp_path / "three") as urls:
         last = asyncio.run(filled(urls[0], 3))
+        leader = asyncio.run(leads(urls[0]))
 
-    copy = alone.secure(tmp_path / "three" / "stores" / "store-1", tmp_path / "copy", "$G", STREAM)
+    copy = alone.secure(tmp_path / "three" / "stores" / f"store-{leader}", tmp_path / "copy", "$G", STREAM)
 
     assert json.loads((copy / "jetstream" / "$G" / "streams" / STREAM / "meta.inf").read_text())["num_replicas"] == 1
     assert not list(copy.rglob(alone.STATE_FILE))

@@ -1,0 +1,18 @@
+{
+  "id": "swarm-park-after-landing",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-park-after-landing",
+  "behaviour": "A task can park when dev contains its clean rebased head despite its old remote branch differing, or when its worktree is gone and its recorded landing is verified on dev; unpublished commits, dirty task worktrees and no open dependency still refuse parking.",
+  "seam": "The swarm park CLI and its shared pushed check against real Git history",
+  "tests": [
+    "tests/swarm/test_park_landed.py::test_park_accepts_a_rebased_head_on_dev_with_an_old_remote_branch",
+    "tests/swarm/test_park_landed.py::test_the_shared_push_check_accepts_dev_when_the_old_remote_branch_differs",
+    "tests/swarm/test_park_landed.py::test_park_still_refuses_a_commit_neither_the_branch_nor_dev_contains",
+    "tests/swarm/test_park_landed.py::test_park_still_refuses_dirty_work_after_the_head_landed",
+    "tests/swarm/test_park_landed.py::test_park_still_refuses_without_an_open_dependency_after_landing",
+    "tests/swarm/test_park_landed.py::test_park_accepts_a_recorded_dev_landing_after_the_worktree_and_branch_are_removed",
+    "tests/swarm/test_park_landed.py::test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_elsewhere",
+    "tests/swarm/test_park_landed.py::test_a_missing_worktree_requires_a_verified_landing_on_dev",
+    "tests/swarm/test_park_landed.py::test_a_detached_task_worktree_never_counts_as_absent"
+  ]
+}

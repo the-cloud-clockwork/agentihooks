@@ -1,0 +1,16 @@
+{
+  "id": "run-wait-ends-with-red-selection",
+  "origin": "regression",
+  "behaviour": "A swarm wait on a Tests run started by hand on a branch other than dev ends red as soon as its test selection failed, with the reason the selection gave, while the other jobs of the run finish on their own. A selection still going, green or cancelled, a run of dev and any other workflow keep the wait as before.",
+  "seam": "scripts.swarm.run_wait.run_resolution",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-check-ends-with-selection",
+  "tests": [
+    "tests/swarm/test_run_wait.py::test_a_wait_on_a_branch_check_ends_red_with_the_reason_of_its_selection",
+    "tests/swarm/test_run_wait.py::test_a_red_selection_whose_reason_cannot_be_read_is_still_red",
+    "tests/swarm/test_run_wait.py::test_a_wait_holds_without_a_red_selection_of_a_branch_check",
+    "tests/swarm/test_run_wait.py::test_a_rate_limited_read_of_the_selection_keeps_the_wait",
+    "tests/swarm/test_run_wait.py::test_a_finished_branch_check_ends_with_its_own_conclusion",
+    "tests/swarm/test_selection_wait_check.py::test_the_registered_check_sees_the_wait_end_with_its_selection",
+    "tests/swarm/test_selection_wait_check.py::test_the_registered_check_fails_once_the_wait_holds_or_ends_whatever_the_selection_says"
+  ]
+}

@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import subprocess
 import threading
@@ -42,7 +43,13 @@ def _folder(path: Path) -> Path:
 
 
 def _settled(builds: mutation_build.Builds) -> None:
-    builds.pool.submit(lambda: None).result(STALL_S)
+    builds.pool.submit(lambda: None).result()
+
+
+@pytest.fixture
+def untimed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep a slow preparation from printing its seconds, so exact output never depends on the machine."""
+    monkeypatch.setattr(pass_times, "SLOW_S", math.inf)
 
 
 @pytest.mark.wall_clock
@@ -257,7 +264,7 @@ def test_a_head_that_changes_no_code_is_graded_on_its_first_look_without_a_manif
 
 
 @pytest.mark.feature("lab-nothing-to-mutate-at-once")
-@pytest.mark.usefixtures("staticless")
+@pytest.mark.usefixtures("staticless", "untimed")
 def test_a_head_that_changes_no_function_mutants_come_from_ends_its_build_before_the_manifest_search(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

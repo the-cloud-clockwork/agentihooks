@@ -52,22 +52,28 @@ class Shell:
         self.calls, self.remote, self.issues, self.fail = [], HEAD, json.dumps({"has_issues": True}), ()
         self.status, self.top, self.origin, self.probe = "", TOP, "git@github.com:O/r.git", ""
 
-    def __call__(self, argv):
+    def __call__(self, argv: list[str]) -> subprocess.CompletedProcess[str]:
         self.calls.append(argv)
-        code = 1 if tuple(argv[:3]) in self.fail else 0
-        out = {
-            ("git", "remote", "get-url"): self.origin,
-            ("git", "rev-parse", "--show-toplevel"): self.top,
-            ("git", "rev-parse", "--path-format=absolute"): "/home/me/dev/repo/.git",
-            ("bash", str(stack.WT_SCRIPT), "root"): ROOT,
-            ("git", "status", "--porcelain"): self.status,
-        }.get(tuple(argv[:3])) or {
-            ("git", "rev-parse"): HEAD,
-            ("git", "ls-remote"): self.probe + (f"{self.remote}\trefs/heads/{argv[-1]}" if self.remote else ""),
-            ("git", "merge-base"): BASE,
-            ("git", "rev-list"): "3",
-            ("gh", "api"): self.issues,
-        }.get(tuple(argv[:2]), "")
+        code = int(
+            tuple(argv[:3]) in self.fail or (argv[:3] == ["git", "merge-base", "--is-ancestor"] and argv[-1] != HEAD)
+        )
+        out = dict[tuple[str, ...], str](
+            {
+                ("git", "remote", "get-url"): self.origin,
+                ("git", "rev-parse", "--show-toplevel"): self.top,
+                ("git", "rev-parse", "--path-format=absolute"): "/home/me/dev/repo/.git",
+                ("bash", str(stack.WT_SCRIPT), "root"): ROOT,
+                ("git", "status", "--porcelain"): self.status,
+            }
+        ).get(tuple(argv[:3])) or dict[tuple[str, ...], str](
+            {
+                ("git", "rev-parse"): HEAD,
+                ("git", "ls-remote"): self.probe + (f"{self.remote}\trefs/heads/{argv[-1]}" if self.remote else ""),
+                ("git", "merge-base"): BASE,
+                ("git", "rev-list"): "3",
+                ("gh", "api"): self.issues,
+            }
+        ).get(tuple(argv[:2]), "")
         return subprocess.CompletedProcess(argv, code, stdout=out + "\n", stderr=" boom\n" if code else "")
 
     def comments(self):
@@ -186,16 +192,20 @@ def test_park_refuses_a_task_without_a_recorded_branch(parked, capsys):
     _refused(parked, capsys, "the task records no branch; push it and run swarm branch before parking")
 
 
-def test_park_refuses_a_branch_missing_from_origin(parked, capsys):
+def test_park_refuses_a_branch_missing_from_origin(parked: Parked, capsys: pytest.CaptureFixture[str]) -> None:
     parked[3].remote = ""
     _refused(parked, capsys, "branch eng-t1 is not on origin; push it first with git push -u origin eng-t1")
-    assert parked[3].calls == [["git", "ls-remote", "--heads", "origin", "eng-t1"]]
+    assert parked[3].calls == [
+        ["git", "ls-remote", "--heads", "origin", "eng-t1"],
+        ["git", "rev-parse", "HEAD"],
+        ["git", "rev-list", "--count", "origin/dev..HEAD"],
+    ]
 
 
-def test_park_refuses_a_branch_with_unpushed_commits(parked, capsys):
+def test_park_refuses_a_branch_with_unpushed_commits(parked: Parked, capsys: pytest.CaptureFixture[str]) -> None:
     parked[3].remote = "c" * 40
     _refused(parked, capsys, "the worktree holds commits origin lacks; push eng-t1 first")
-    assert parked[3].calls[-1] == ["git", "rev-parse", "HEAD"]
+    assert parked[3].calls[-1] == ["git", "rev-list", "--count", "origin/dev..HEAD"]
 
 
 def test_park_accepts_a_synced_branch_beside_a_same_named_diffcheck_branch(parked, capsys):

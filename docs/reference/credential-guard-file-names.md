@@ -46,6 +46,31 @@ template: `.env.example` stays readable.
   if the tool input contains a credential file name under the same rule, and
   lets it through otherwise.
 
+## Searches over a folder
+
+A content search can open a credential file no word of the command names. The
+guard keeps the lines of such a file out of the output in two ways.
+
+- **The search is narrowed.** On Claude Code in bypass mode the guard adds
+  excludes to the call, after the caller's own filters, and the search runs. It
+  does so for the Grep tool, `grep` with a recursive flag, a folder or a shell
+  glob, `rg`, `git grep`, and `grep` fed by `find` or `xargs`.
+- **The search is refused.** Everywhere else, and for `ag`, `ack` and an `rg`
+  over files a shell glob or `xargs` names, the guard scans the folder. It
+  refuses the search when a credential file is there that the caller's own
+  filters let in, or when the folder holds too many files to scan. The refusal
+  names the excludes for each tool, and a search that carries them passes.
+
+A narrowed search also leaves out templates named `.env.<suffix>`, such as
+`.env.example`; search or read those by path. Searches that print only file
+names or counts run unchanged, and so does the Glob tool.
+
+Three cases stay open. Where the call can not be changed, a search of a file held
+in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed shell search does not leave out shell startup
+and history files or `.aws/credentials`, because Claude Code reads an exclude
+that names one as a file operand. A search inside a container or over `ssh` runs
+unchanged unless it names a credential file or a home directory.
+
 ## What is refused
 
 ```bash

@@ -31,7 +31,7 @@ RETIRES = (
     "prune-credentials",
     "settle-stores",
 )
-START_PAUSE_CAP_S = 10.0
+SERVER_FAILED = 500
 ON_REDIS = (
     "this process names a Redis for the swarm's keys, and hives work on NATS records only. Move the keys with release "
     "2.17.1581, the last one that carries the move command (python -m scripts.inbox.records_move), then set "
@@ -124,9 +124,9 @@ def _post(url: str, path: str, body: dict, action: str, environ: Mapping[str, st
             reason = json.load(exc)["error"]
         except (ValueError, KeyError, TypeError):
             reason = f"HTTP {exc.code}"
-        raise auth.HiveError(reason) from exc
+        raise (auth.HiveAway if exc.code >= SERVER_FAILED else auth.HiveError)(reason) from exc
     except (urllib.error.URLError, OSError) as exc:
-        raise auth.HiveError(f"the hive at {url} is unreachable ({exc})") from exc
+        raise auth.HiveAway(f"the hive at {url} is unreachable ({exc})") from exc
     except ValueError as exc:
         raise auth.HiveError(f"the hive at {url} answered with a body that is not JSON") from exc
 
@@ -493,27 +493,11 @@ def _open_hive_buckets(signer: "Signer | None") -> None:
 
 
 def _reached_redis() -> "StoreClient":
-    """Reach Redis at start, retrying with a capped backoff while it refuses inside the controller's Redis grace
-    window, so a Redis restart ends the hive endpoint no sooner than it would end the controller."""
-    from scripts.storage.errors import LoginRefused, StoreGone, StoreSilent
-    from scripts.swarm import redis_grace
+    """Reach the swarm's records at start, asking again for as long as they stay away, so the hive endpoint is back
+    with their open gate and not after a restart pause; a refused login ends it at once."""
+    from scripts.swarm import gate_wait
 
-    deadline = time.monotonic() + redis_grace.grace_seconds(os.environ)
-    pause = 1.0
-    while True:
-        try:
-            return redis_client()
-        except LoginRefused:
-            raise
-        except (StoreGone, StoreSilent) as exc:
-            if time.monotonic() >= deadline:
-                raise
-            print(
-                f"hive serve: Redis refused, retrying after {pause:.0f}s inside the Redis grace window: {exc}",
-                file=sys.stderr,
-            )
-            time.sleep(pause)
-            pause = min(pause * 2, START_PAUSE_CAP_S)
+    return gate_wait.reached(redis_client, "hive serve")
 
 
 def _sections(text: str) -> tuple[str, ...]:
@@ -570,6 +554,11 @@ def _parser() -> argparse.ArgumentParser:
     created.add_argument("--dry-run", action="store_true", help="Print every step and file, and write nothing")
     joined = sub.add_parser("join", help="Join this host with one invite file from hive invite")
     joined.add_argument("invite", type=Path, help="private member invite file shared with Kubernetes workers")
+    joined.add_argument(
+        "--wait",
+        action="store_true",
+        help="ask again for as long as the hive endpoint or its store is away, as a worker that starts does",
+    )
     sub.add_parser("refresh", help="Mint a new bus credential for this hive through its hive endpoint")
     sub.add_parser("revoke", help="End a member's ledger credential and bus credential").add_argument("id")
     ended = sub.add_parser("end-logins", help="End a member's earlier bus logins without retiring it")
@@ -951,10 +940,8 @@ def _run(args: argparse.Namespace) -> int:
         elif args.command in ("invite", "create", "scope", "move"):
             print({"invite": _invite, "create": _create, "scope": _scope, "move": _move}[args.command](args))
         elif args.command in ("join", "refresh"):
-            from scripts.hive import join
-
             with refresh_lock(os.environ):
-                member_id = join.enroll(args.invite, os.environ) if args.command == "join" else refresh_env(os.environ)
+                member_id = _joined(args) if args.command == "join" else refresh_env(os.environ)
             action = "joined" if args.command == "join" else "refreshed the credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
         elif args.command in RETIRES:
@@ -986,22 +973,25 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
-def _issued_controller(holder: str) -> str:
-    """Issue the controller credential, retrying one tick apart while Redis refuses inside the controller's Redis grace
-    window, so a Redis outage at controller start ends the container no sooner than it would end the controller."""
-    from scripts.swarm import lease, redis_grace
-    from scripts.swarm.store import store_errors
+def _joined(args: argparse.Namespace) -> str:
+    """Join with the invite; told to wait, ask again for as long as the hive endpoint or its store is away, so a
+    worker that starts beside an endpoint still waiting for the swarm's records is back with it."""
+    from functools import partial
 
-    deadline = time.monotonic() + redis_grace.grace_seconds(os.environ)
-    while True:
-        try:
-            return auth.issue_controller(redis_client(), holder)
-        except store_errors() as exc:
-            refused = exc
-        if time.monotonic() >= deadline:
-            raise refused
-        print(
-            f"hive controller: Redis refused, retrying after one tick inside the Redis grace window: {refused}",
-            file=sys.stderr,
-        )
-        time.sleep(lease.tick_ms() / 1000)
+    from scripts.hive import join
+    from scripts.swarm import gate_wait
+
+    enroll = partial(join.enroll, args.invite, os.environ)
+    if not args.wait:
+        return enroll()
+    return gate_wait.reached(enroll, "hive join", away=lambda error: isinstance(error, auth.HiveAway))
+
+
+def _issued_controller(holder: str) -> str:
+    """Issue the controller credential, asking again for as long as the swarm's records stay away and answering the
+    container's live probe meanwhile, so the controller is back with their open gate and not after a restart pause."""
+    from scripts.swarm import gate_wait
+    from scripts.swarm_v2 import control_service
+
+    with control_service.starting(os.environ):
+        return gate_wait.reached(lambda: auth.issue_controller(redis_client(), holder), "hive controller")

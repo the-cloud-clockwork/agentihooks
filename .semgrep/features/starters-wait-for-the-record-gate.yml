@@ -1,0 +1,16 @@
+rules:
+  - id: starters-wait-for-the-record-gate
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A start that gives up when the grace window ends is started again after a pause that grows to five minutes, and
+      stays away that long after the records are back. On 26 December 2026 hubs, hive join and hives waited out such
+      pauses after a power cut. Wait with scripts.swarm.gate_wait.reached, which asks for as long as the records stay
+      away and goes on with the open gate.
+    paths:
+      include:
+        - /scripts/**
+        - starters-wait-for-the-record-gate.test.py
+    pattern-either:
+      - pattern: $CLOCK(...) + redis_grace.grace_seconds(...)
+      - pattern: $CLOCK(...) + grace_seconds(...)

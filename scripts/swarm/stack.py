@@ -38,14 +38,23 @@ def _out(argv: list[str], refused: str) -> str:
     return done.stdout.strip()
 
 
-def _pushed(branch):
+def _published(git: list[str], remote: str) -> bool | None:
+    head = _out([*git, "rev-parse", "HEAD"], "cannot read the worktree head")
+    if remote and (remote == head or shell([*git, "merge-base", "--is-ancestor", "HEAD", remote]).returncode == 0):
+        return True
+    if _out([*git, "rev-list", "--count", "origin/dev..HEAD"], "cannot count the worktree commits") == "0":
+        return False
+    return None
+
+
+def _pushed(branch: str) -> None:
     if not branch:
         raise SwarmError("the task records no branch; push it and run swarm branch before parking")
     listed = shell(["git", "ls-remote", "--heads", "origin", branch]).stdout.splitlines()
     remote = [line.split()[0] for line in listed if line.endswith(f"\trefs/heads/{branch}")]
-    if not remote:
-        raise SwarmError(f"branch {branch} is not on origin; push it first with git push -u origin {branch}")
-    if remote[0] != _out(["git", "rev-parse", "HEAD"], "cannot read the worktree head"):
+    if _published(["git"], remote[0] if remote else "") is None:
+        if not remote:
+            raise SwarmError(f"branch {branch} is not on origin; push it first with git push -u origin {branch}")
         raise SwarmError(f"the worktree holds commits origin lacks; push {branch} first")
     if _out(["git", "status", "--porcelain"], "cannot inspect the worktree"):
         raise SwarmError(f"the worktree holds uncommitted changes; commit them and push {branch} first")
@@ -72,9 +81,8 @@ def pushed(root: Path, recorded: str = "") -> bool:
     remote_name = remote_name or "origin"
     listed = shell([*git, "ls-remote", "--heads", remote_name, branch]).stdout.splitlines()
     remote = [line.split()[0] for line in listed if line.endswith(f"\trefs/heads/{branch}")]
-    if remote and shell([*git, "merge-base", "--is-ancestor", "HEAD", remote[0]]).returncode == 0:
-        return True
-    if remote or _out([*git, "rev-list", "--count", "origin/dev..HEAD"], "cannot count the worktree commits") != "0":
+    published = _published(git, remote[0] if remote else "")
+    if published is None:
         target = branch if branch == local else f"HEAD:{branch}"
         raise Unpushed(
             f"the worktree {root} holds commits origin lacks; "
@@ -82,7 +90,7 @@ def pushed(root: Path, recorded: str = "") -> bool:
             branch,
             remote[0] if remote else "origin/dev",
         )
-    return False
+    return published
 
 
 def worktree() -> str:
@@ -337,14 +345,25 @@ def _ledger_note(open_):
     return "Parked on its branch until every open dependency is done. The next engineer restacks it onto dev and finishes it."
 
 
-def park(store, slug: str, agent, text: str, ledger) -> dict:
+def _park_worktree(row: dict[str, Any], agent: AgentRecord) -> str:
+    if row.get("pr_url"):
+        from scripts.swarm import publish
+
+        if publish.existing(Path.cwd(), row, agent) is None and _merged_into_dev(row):
+            return ""
+    _pushed(str(row.get("branch") or ""))
+    return worktree()
+
+
+def park(
+    store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient
+) -> tuple[dict[str, Any], str]:
     state = pass_state(ledger, slug)
     rows = {t["id"]: t for t in state["tasks"]}
     row = rows.get(agent.task) or {}
     if ledger_kinds.read_only(row):
         return park_read_only(store, slug, agent, text, ledger, rows), ""
-    _pushed(row.get("branch"))
-    top = worktree()
+    top = _park_worktree(row, agent)
     _issue_ready(row)
     open_ = _open_dependencies(row, rows)
     found = handoff_check.problems(text, Resolver(slug, store.redis, ledger.item))

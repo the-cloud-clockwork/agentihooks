@@ -33,6 +33,7 @@ async def read_stream(js: Any, desired: str, legacy: str) -> str:
     return name
 
 
+@nats_replicas.opening
 async def existing_stream(js: Any, desired: str, legacy: str) -> str:
     name, info = await _stream_in_use(js, desired, legacy)
     if info is not None:

@@ -3,10 +3,15 @@
 import asyncio
 import sys
 import time
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from functools import wraps
+from typing import Any
 
 from nats.errors import Error as NatsError
+from nats.errors import NoRespondersError
+from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
 from nats.js.api import Header, StreamConfig, StreamInfo
 from nats.js.errors import APIError, NoStreamResponseError
@@ -42,6 +47,27 @@ def _new(info: StreamInfo) -> bool:
     )
 
 
+class Refused(NoAnswer):
+    """A request without an answer because the server refused this login its subject."""
+
+
+def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, Any, T]]:
+    @wraps(ask)
+    async def opened(*args: P.args, **kwargs: P.kwargs) -> T:
+        async with asyncio.timeout(HEARD_S + ASKED_S):
+            while True:
+                try:
+                    return await ask(*args, **kwargs)
+                except Refused:
+                    raise
+                except (TimeoutError, NoRespondersError, APIError) as error:
+                    if isinstance(error, APIError) and error.code != 503:
+                        raise
+                    await asyncio.sleep(AGAIN_S)
+
+    return opened
+
+
 async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
     """Return the stream, a new one of a cluster only once the connected server passes a write on to its leader, or
     once HEARD_S and the ask then under way are over.
@@ -65,6 +91,12 @@ async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
     return info
 
 
+@opening
+async def ready(js: JetStreamContext, name: str) -> StreamInfo:
+    return await heard(js, await js.stream_info(name))
+
+
+@opening
 async def create(
     js: JetStreamContext, replicas: int, name: str, config: StreamConfig, new_replicas: int = 1
 ) -> StreamInfo:

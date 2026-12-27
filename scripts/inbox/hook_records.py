@@ -22,7 +22,7 @@ from scripts.events.tls_first import remember as _remember
 from scripts.inbox.record_client import BUCKET, GATE, LOGIN_BUCKET, StoreClient
 from scripts.inbox.record_store import Answering, as_redis
 from scripts.inbox.records import Record, Step
-from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
+from scripts.storage.errors import NoSettings, NotPermitted, StoreError, StoreGone, StoreSilent
 
 if TYPE_CHECKING:
     from scripts.events.config import BusConfig
@@ -155,7 +155,7 @@ def open_briefly() -> Brief:
 
     environ = store_environ()
     if environ.get(BACKEND_ENV) != "nats":
-        raise StoreGone(NO_NATS)
+        raise NoSettings(NO_NATS)
     url = environ.get(URL_ENV) or ""
     login = f"{url} {environ.get(CREDENTIALS_ENV) or ''}"
     if url in _unanswered or _recently(url):
