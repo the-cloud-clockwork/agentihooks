@@ -18,6 +18,7 @@ CASES = [
     ("e1b47d1c44", "scripts/swarm/reboot.py", 145),
     ("a0683f8aaa", "scripts/hub/inbox_wake.py", 156),
     ("de4ced4f0c", "scripts/tick/quota_path.py", 49),
+    ("69f9dbb235", "scripts/hive/orders.py", 574),
 ]
 
 
