@@ -149,6 +149,73 @@ def test_a_command_beside_an_install_loses_no_entry(
     assert changed(state)
 
 
+def _old_record(machine: Any) -> bytes:
+    """The record of one Codex install, with the Claude install in the flat shape from before Codex."""
+    _install(machine, "codex")
+    state = json.loads(machine.STATE_JSON.read_text())
+    state["targets"]["global"] |= {"path": "/old/.claude", "profile": "engineer"}
+    machine.STATE_JSON.write_text(json.dumps(state))
+    return machine.STATE_JSON.read_bytes()
+
+
+@pytest.mark.feature("install-record-reader-writes-nothing")
+@pytest.mark.parametrize(
+    ("words", "told"),
+    [
+        (("--query",), "engineer (global)\ncodex: engineer (global)\n"),
+        (("--list-profiles",), "  engineer ("),
+        (("link-profile", "list"), "inked profiles"),
+    ],
+)
+def test_a_command_that_only_reads_leaves_an_old_record_alone(
+    words: tuple[str, ...],
+    told: str,
+    machine: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    old = _old_record(machine)
+    _command(machine, monkeypatch, *words)
+    assert told in capsys.readouterr().out
+    assert machine.STATE_JSON.read_bytes() == old
+
+
+@pytest.mark.feature("install-record-reader-writes-nothing")
+def test_a_reader_of_an_old_record_beside_an_install_loses_no_entry(
+    machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _old_record(machine)
+    project = tmp_path / "project"
+    project.mkdir()
+    arguments = argparse.Namespace(path=str(project), profile="engineer")
+    beside = threading.Thread(target=machine.install_project, args=(arguments,), daemon=True)
+    migrate = machine._migrate_targets_shape
+
+    def migrate_then_let_the_install_finish(state: dict[str, Any]) -> bool:
+        changed = migrate(state)
+        if beside.ident is None:
+            beside.start()
+            beside.join(30)
+        return changed
+
+    monkeypatch.setattr(machine, "_migrate_targets_shape", migrate_then_let_the_install_finish)
+    machine.query_active_profile()
+
+    assert not beside.is_alive()
+    assert str(project.resolve()) in json.loads(machine.STATE_JSON.read_text())["targets"]["projects"]
+
+
+@pytest.mark.feature("install-record-reader-writes-nothing")
+def test_an_install_writes_an_old_record_in_the_new_shape(machine: Any, tmp_path: Path) -> None:
+    _old_record(machine)
+    project = tmp_path / "project"
+    project.mkdir()
+    machine.install_project(argparse.Namespace(path=str(project), profile="engineer"))
+    records = json.loads(machine.STATE_JSON.read_text())["targets"]["global"]
+    assert records.keys() == {"claude", "codex"}
+    assert records["claude"] == {"path": "/old/.claude", "profile": "engineer"}
+
+
 @pytest.fixture
 def forced(machine: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """A forced init of Codex from the command line, without the steps that reach the network or a service."""

@@ -1,0 +1,10 @@
+{
+  "id": "front-page-commands-exist",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-install-record-lock-and-page",
+  "behaviour": "The front page of the docs names only commands the agentihooks command line has: its parser accepts every agentihooks line in the shell examples of the page.",
+  "seam": "the parser scripts.install.main builds, against the bash blocks of index.md",
+  "tests": [
+    "tests/test_front_page_commands.py::test_the_command_line_accepts_every_command_of_the_front_page"
+  ]
+}
