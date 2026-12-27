@@ -11,6 +11,7 @@ from typing import Any
 
 from nats.errors import Error as NatsError
 from nats.errors import NoRespondersError
+from nats.errors import TimeoutError as NoAnswer
 from nats.js import JetStreamContext
 from nats.js.api import Header, StreamConfig, StreamInfo
 from nats.js.errors import APIError, NoStreamResponseError
@@ -46,6 +47,10 @@ def _new(info: StreamInfo) -> bool:
     )
 
 
+class Refused(NoAnswer):
+    """A request without an answer because the server refused this login its subject."""
+
+
 def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any, Any, T]]:
     @wraps(ask)
     async def opened(*args: P.args, **kwargs: P.kwargs) -> T:
@@ -53,6 +58,8 @@ def opening[**P, T](ask: Callable[P, Awaitable[T]]) -> Callable[P, Coroutine[Any
             while True:
                 try:
                     return await ask(*args, **kwargs)
+                except Refused:
+                    raise
                 except (TimeoutError, NoRespondersError, APIError) as error:
                     if isinstance(error, APIError) and error.code != 503:
                         raise
