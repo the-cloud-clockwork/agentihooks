@@ -67,6 +67,7 @@ class RecordPlaces:
         self.kept_s = kept_s
         self.lock = Lock()
         self.found: dict[str, dict[str, tuple[float, str]]] = {}
+        self.stored: dict[str, str] = {}
 
     def get(self, slug: str, commits: Sequence[str]) -> str | None:
         """Return the place kept for the first of the commits that has one, or None."""
@@ -76,14 +77,17 @@ class RecordPlaces:
             self.found[slug] = kept
             return next((kept[commit][1] for commit in commits if commit in kept), None)
 
-    def keep(self, slug: str, base: str, commit: str) -> None:
-        """Keep the commit as the place a search from the base found."""
+    def keep(self, slug: str, base: str, commit: str, before: str | None) -> None:
+        """Keep the commit as the place a search from the base found, unless another manifest than it was stored since
+        the search began, when the last one stored was `before`."""
         with self.lock:
-            self.found.setdefault(slug, {})[base] = (self.clock(), commit)
+            if self.stored.get(slug) in (before, commit):
+                self.found.setdefault(slug, {})[base] = (self.clock(), commit)
 
-    def forget(self, slug: str) -> None:
-        """Drop every place of the repository, one of whose nearer manifests is stored now."""
+    def forget(self, slug: str, commit: str) -> None:
+        """Drop every place of the repository, whose commit's nearer manifest is stored now."""
         with self.lock:
+            self.stored[slug] = commit
             self.found.pop(slug, None)
 
 
@@ -143,7 +147,7 @@ def located(
         found = None
     if found is not None and found[1] and found[0] in ahead:
         objects.write_once(f"{folder}{found[0]}.json", found[1])
-        places.forget(slug)
+        places.forget(slug, found[0])
         return found
     return None if stored is None else (commits[stored], None)
 
@@ -165,9 +169,10 @@ def _placed(
             failed.append(error)
             raise
 
+    before = places.stored.get(slug)
     found = located(objects, asked, slug, commits, places)
     if found is not None and not failed:
-        places.keep(slug, commits[0], found[0])
+        places.keep(slug, commits[0], found[0], before)
     return found
 
 
