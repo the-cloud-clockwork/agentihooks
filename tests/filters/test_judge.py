@@ -260,6 +260,25 @@ def test_fields_limit_the_pieces_a_filter_reads(filters_dir, judge):
     assert len(fake.calls[0]["questions"]) == 2
 
 
+@pytest.mark.feature("judge-filter-send-back-reset")
+@pytest.mark.parametrize("field", ["case", "evidence"])
+def test_a_clean_judge_pass_resets_consecutive_send_backs(
+    field: str, filters_dir: Path, judge: Callable[..., Judge], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_FILTER_CACHE_TTL_S", "0")
+    (filters_dir / "pre-judge-reset.filter.yaml").write_text(
+        f"mode: classifier\naction: send-back\nmax_rounds: 1\nfields: [{field}]\n"
+    )
+    tool_input = _input("the cache keeps one entry", case=BIASED)
+    judge(rules={"pre-judge-reset.filter.yaml": lambda text: True})
+    assert check("judge", tool_input).decision == "deny"
+    judge()
+    assert check("judge", tool_input).decision == "allow"
+    judge(rules={"pre-judge-reset.filter.yaml": lambda text: True})
+    assert check("judge", tool_input).decision == "deny"
+    assert check("judge", tool_input).decision == "allow"
+
+
 def test_fields_must_be_a_list_of_names():
     assert schema.parse({"fields": ["evidence"]}).fields == ("evidence",)
     with pytest.raises(schema.FilterSchemaError, match="fields"):
