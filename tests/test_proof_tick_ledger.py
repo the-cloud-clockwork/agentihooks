@@ -139,6 +139,19 @@ def test_a_tick_of_every_other_swarm_opens_the_live_ledger(
 
 
 @pytest.mark.feature("proof-tick-own-ledger")
+def test_every_proof_of_one_store_ticks_on_the_ledger_folder_the_tick_names(
+    tmp_path: Path, ticked: Callable[..., list[dict[str, Any]]]
+) -> None:
+    folder = str(tmp_path / "own-ledger")
+    store = _store(tmp_path, (PROOF, True), ("proof-323133-t1749-2", True))
+    seen = ticked(HOST, store, {**LIVE, "LEDGER_DIR": folder})
+    assert len(seen) == 4
+    assert {(look["folder"], look["hosted"], look["database"], look["writer"]) for look in seen} == {
+        (folder, "", None, "refused")
+    }
+
+
+@pytest.mark.feature("proof-tick-own-ledger")
 def test_a_store_that_also_holds_a_real_swarm_ticks_on_the_live_ledger(
     tmp_path: Path, ticked: Callable[..., list[dict[str, Any]]]
 ) -> None:
