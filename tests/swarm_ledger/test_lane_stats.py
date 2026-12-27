@@ -6,8 +6,6 @@ import pytest
 
 from tests.swarm_ledger.ledger_page import chromium, ledger_state, shell_html, show
 
-pytestmark = pytest.mark.feature("swarm-lane-metrics")
-
 INTENT = "Ship the page of the lanes"
 DOC: dict[str, Any] = {
     "title": "Lanes",
@@ -52,6 +50,7 @@ def column(browser: Any, swarm: dict[str, Any] | None) -> list[list[Any]]:
 
 
 @pytest.mark.browser
+@pytest.mark.feature("swarm-lane-metrics")
 def test_each_lane_shows_its_tasks_and_its_agents_against_its_share_after_in_pr(browser: Any) -> None:
     rows = column(browser, {**SWARM, "swarm_lanes": LANES})
     at = [row[0] for row in rows].index("In PR")
@@ -67,6 +66,7 @@ def test_each_lane_shows_its_tasks_and_its_agents_against_its_share_after_in_pr(
 
 @pytest.mark.browser
 @pytest.mark.parametrize("swarm", [None, SWARM], ids=["no swarm", "a status from before the lanes"])
+@pytest.mark.feature("swarm-lane-metrics")
 def test_without_lane_figures_the_rows_count_the_tasks_of_the_document(
     browser: Any, swarm: dict[str, Any] | None
 ) -> None:
@@ -76,6 +76,7 @@ def test_without_lane_figures_the_rows_count_the_tasks_of_the_document(
 
 
 @pytest.mark.browser
+@pytest.mark.feature("swarm-lane-metrics")
 def test_a_lane_row_moves_by_its_grip(browser: Any) -> None:
     tab = browser.new_page(viewport={"width": 1920, "height": 1080})
     show(tab, shell_html(), ledger=ledger_state(DOC))
