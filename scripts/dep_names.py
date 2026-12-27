@@ -1475,7 +1475,7 @@ class Names:
                 )
             ):
                 continue
-            module = read(text)
+            module = self.module(path)
             aliases = {
                 alias
                 for alias, origin in _method_context(text)[0].items()
@@ -1517,7 +1517,15 @@ class Names:
                 ):
                     continue
                 if aliases.isdisjoint(found.words) and not any(
-                    self.tells(module, part, self.gained) or SHAPE.search(part) for part in found.texts
+                    self.tells(
+                        module,
+                        part,
+                        found.words if len(found.texts) == 1 else words(part),
+                        self.gained,
+                        bool(WALKS.search(part) or BUILT.search(part)),
+                    )
+                    or SHAPE.search(part)
+                    for part in found.texts
                 ):
                     continue
                 unit = f"{path}::{name}"
@@ -1541,7 +1549,7 @@ class Names:
         if "*" in asks or not methods.isdisjoint(asks):
             return True
         if WALKS.search(text):
-            return Names.tells(module, text, set())
+            return Names.tells(module, text, words(text), set(), True)
         return False
 
     @staticmethod
@@ -1587,7 +1595,7 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         path, _, name = unit.partition("::")
         if path not in names.tree:
             return False, False, False, False
-        module = read(names.tree[path])
+        module = names.module(path)
         if name == dep_manifest.MODULE:
             texts = tuple(found.text for found in module.statements if not found.imports)
         else:
