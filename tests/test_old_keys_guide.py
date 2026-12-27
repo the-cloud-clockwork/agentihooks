@@ -161,7 +161,7 @@ def test_the_names_of_the_keys_that_stay_as_they_were_are_printed(
 ) -> None:
     store = Store({"a:mode": Kept("string", "new"), "a:same": Kept("string", "same")})
     _bring(monkeypatch, store, {"a:mode": Kept("string", "old"), "a:same": Kept("string", "same")}, "--apply")
-    assert '"kept as they were since": ["a:mode"]' in capsys.readouterr().out
+    assert '"left as they were": ["a:mode"]' in capsys.readouterr().out
 
 
 @pytest.mark.feature("old-keys-join-an-open-store")

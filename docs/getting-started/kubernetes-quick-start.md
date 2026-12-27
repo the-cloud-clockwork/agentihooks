@@ -128,7 +128,7 @@ Releases 2.17.1583 to 2.17.1585 opened an empty store without a word when Argo C
 the keys are not on redis, where a move to records starts
 ```
 
-Two questions show the state. It is this one when the claim exists and the second command prints `never moved`:
+Two commands show whether an install is in this state. It is when the first one finds the volume claim and the second one prints `never moved`:
 
 ```bash
 kubectl -n agentihooks get pvc data-agentihooks-swarm-redis-0
@@ -145,7 +145,7 @@ The steps below add the old keys and keep what was written since. Do not get pas
    kubectl -n agentihooks wait pod -l 'app.kubernetes.io/instance=agentihooks-swarm,app.kubernetes.io/component in (ledger,controller,hub)' --for=delete --timeout=6m
    ```
 
-2. Start one pod with a Redis on the old volume and the image of release 2.17.1581 beside it. The labels let it through the chart's network policy. When your older values named another Redis image, use that one. A NATS of your own needs its address, and its login as `AGENTIHOOKS_BUS_CREDENTIALS` from its Secret:
+2. Start one pod with a Redis on a copy of the old volume, which is mounted for reading only, and the image of release 2.17.1581 beside it. The labels let it through the chart's network policy. When your older values named another Redis image, use that one. For a NATS of your own change the address. One that signs its users also needs an entry in `env` such as `{name: AGENTIHOOKS_BUS_CREDENTIALS, valueFrom: {secretKeyRef: {name: <secret>, key: <key>}}}`:
 
    ```bash
    kubectl -n agentihooks apply -f - <<'POD'
@@ -157,6 +157,12 @@ The steps below add the old keys and keep what was written since. Do not get pas
    spec:
      restartPolicy: Never
      securityContext: {fsGroup: 999}
+     initContainers:
+       - name: copy
+         image: redis:7-alpine
+         command: [sh, -c, "cd /old; for f in appendonlydir *.aof *.rdb; do [ ! -e $f ] || cp -R $f /data/ || exit 1; done"]
+         securityContext: {runAsUser: 999, runAsGroup: 999}
+         volumeMounts: [{name: old, mountPath: /old, readOnly: true}, {name: data, mountPath: /data}]
      containers:
        - name: redis
          image: redis:7-alpine
@@ -171,13 +177,15 @@ The steps below add the old keys and keep what was written since. Do not get pas
            - {name: AGENTIHOOKS_BUS, value: nats}
            - {name: AGENTIHOOKS_BUS_URL, value: "nats://agentihooks-swarm-nats:4222"}
      volumes:
-       - name: data
+       - name: old
          persistentVolumeClaim: {claimName: data-agentihooks-swarm-redis-0}
+       - name: data
+         emptyDir: {}
    POD
    kubectl -n agentihooks wait pod/old-keys --for=condition=Ready --timeout=5m
    ```
 
-3. Save this script. It runs on the move command's own code and only reads the old Redis. While it works it holds the store, so a process you forgot to stop is refused:
+3. Save this script. It runs on the move command's own code. While it works it holds the store, so a process you forgot to stop is refused:
 
    ```bash
    cat > bring-old-keys.py <<'SCRIPT'
@@ -196,7 +204,6 @@ The steps below add the old keys and keep what was written since. Do not get pas
 
 
    def joined(key, old, new):
-       """What the store holds under key afterwards: the newer value wins, and nothing it holds is dropped."""
        if new is None:
            return old
        if old.kind != new.kind:
@@ -210,20 +217,24 @@ The steps below add the old keys and keep what was written since. Do not get pas
        return new
 
 
+   def marks(page):
+       return {key: value.mark() for key, value in page.items()}
+
+
    def bring(old, new):
-       have, kept = new.keys(), []
-       for page in itertools.batched(sorted(old.keys()), move.PAGE):
-           was = move.read_page(old.redis, page)
-           both = [key for key in was if key in have]
-           now = move.read_page(new.redis, both) if both else {}
-           want = {key: joined(key, value, now.get(key)) for key, value in was.items()}
-           kept += [key for key in both if want[key] == now.get(key) and want[key].value != was[key].value]
-           if changed := {key: value for key, value in want.items() if value != now.get(key)}:
+       in_store, left = new.keys(), []
+       for keys in itertools.batched(sorted(old.keys()), move.PAGE):
+           old_page = move.read_page(old.redis, keys)
+           on_both = [key for key in old_page if key in in_store]
+           new_page = move.read_page(new.redis, on_both) if on_both else {}
+           result = {key: joined(key, value, new_page.get(key)) for key, value in old_page.items()}
+           changed = {key: value for key, value in result.items() if value != new_page.get(key)}
+           left += [key for key in on_both if key not in changed and result[key].value != old_page[key].value]
+           if changed:
                new.write(changed)
-               stored = {key: value.mark() for key, value in move.read_page(new.redis, changed).items()}
-               if wrong := move._differ({key: value.mark() for key, value in changed.items()}, stored, new.now_ms()):
+               if wrong := move._differ(marks(changed), marks(move.read_page(new.redis, changed)), new.now_ms()):
                    raise move.MoveError(f"{len(wrong)} keys of the store differ from what was written")
-       return kept
+       return left
 
 
    redis, records = redis_client(), move.open_records()
@@ -231,17 +242,18 @@ The steps below add the old keys and keep what was written since. Do not get pas
    gate = records.get("_gate").value
    if gate not in (OPEN, HELD) or records.get("_rights").value:
        sys.exit("nothing to bring over: the store is not open, or its keys were moved already")
-   there, here = old.keys(), new.keys()
-   print(json.dumps({"old keys": len(there), "keys in the store": len(here), "on both": len(there & here)}))
+   old_keys, new_keys = old.keys(), new.keys()
+   counts = {"old keys": len(old_keys), "keys in the store": len(new_keys), "on both": len(old_keys & new_keys)}
+   print(json.dumps(counts))
    if "--apply" in sys.argv:
        move._turn(records, gate, HELD)
        try:
            time.sleep(move.SETTLE_S)
-           kept = bring(old, new)
+           left = bring(old, new)
            move._stop_writes(redis, records, HELD)
        finally:
            move._turn(records, HELD, OPEN)
-       print(json.dumps({"keys in the store now": len(new.keys()), "kept as they were since": kept}))
+       print(json.dumps({"keys in the store now": len(new.keys()), "left as they were": left}))
    SCRIPT
    ```
 
@@ -252,9 +264,9 @@ The steps below add the old keys and keep what was written since. Do not get pas
    kubectl -n agentihooks exec -i old-keys -c move -- python - --apply < bring-old-keys.py
    ```
 
-   A key only the old Redis holds is added with the time it ends. Where both sides hold a set, a hash or a sorted set, the members the store lacks are added. Any other key both hold keeps the value written since, and its name is printed; a counter keeps the higher number. Every key is read back and compared. When the script stops with an error, the store keeps all it had and the script can be run again.
+   A key only the old Redis holds is added with the time it ends. Where both sides hold a set, a hash or a sorted set, the members the store lacks are added. Any other key both hold keeps the value written since, and its name is printed when the old value differs; a counter keeps the higher number. A key or a member deleted since comes back, such as a hive you removed: remove it again afterwards. Every key is read back and compared. When the script stops with an error, the store keeps all it had: run it again before you go on.
 
-5. Remove the pod, start the services with the counts of your values and turn automated sync on again:
+5. Remove the pod, start the services again and turn automated sync back on. The counts are the defaults of the chart; use yours when your values set others:
 
    ```bash
    kubectl -n agentihooks delete pod old-keys
@@ -262,7 +274,7 @@ The steps below add the old keys and keep what was written since. Do not get pas
    kubectl -n agentihooks scale statefulset/agentihooks-swarm-ledger deployment/agentihooks-swarm-controller --replicas=1
    ```
 
-The question from above now prints `moved`, and the script does nothing when it is run again. The old volume claim stays where it is.
+The second command from above now prints `moved`, and the script does nothing when it is run again. The old volume claim stays where it is.
 
 ## Verify
 
