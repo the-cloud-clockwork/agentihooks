@@ -31,6 +31,7 @@ from scripts.swarm import (
     effort_range,
     expert_launch,
     host_budget,
+    lane_lines,
     launches,
     live_binding,
     master_pin,
@@ -930,6 +931,7 @@ class HerdrRuntime:
 
         transport = codex.transport(config, agent)
         task = {**task, "harness": agent, **({"transport": transport} if transport else {})}
+        task |= lane_lines.for_seat(config, lane)
         text = timing.call(
             prompt.build,
             config.slug,

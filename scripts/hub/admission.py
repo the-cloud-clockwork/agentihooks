@@ -351,6 +351,7 @@ class Admission:
                 return {hive_admission.HELD: full}
             timer.mark("full")
             heads = self._aside(partial(self._heads, slug, row))
+            view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
         if admitted is None:

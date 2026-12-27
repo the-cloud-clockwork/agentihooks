@@ -35,6 +35,9 @@ def _hive_client(sent):
                 return {"data": {}}
             return {"data": {"token": f"minted for {self.credentials['X-Ledger-Agent']}"}}
 
+        def snapshot(self, slug: str) -> dict[str, list[object]]:
+            return {"tasks": [], "phases": []}
+
     return HiveClient
 
 
