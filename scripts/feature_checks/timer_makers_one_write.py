@@ -16,7 +16,8 @@ def written_at_once() -> bool:
     from scripts.events.memory import MemoryBus
     from scripts.host_guard import sync
     from scripts.routing import login_schedule
-    from scripts.scheduler.core import OPEN, Scheduler
+    from scripts.scheduler import commands
+    from scripts.scheduler.core import Scheduler
     from scripts.swarm import scheduled_tick
     from scripts.swarm_v2.herdr import operator_setup
 
@@ -34,6 +35,6 @@ def written_at_once() -> bool:
             login_schedule.reconcile()
             scheduled_tick.ensure(scheduler)
             operator_setup.schedule(Path(name), scheduler)
-    rows = [row for row in scheduler.records() if row["state"] in OPEN]
-    running = [row for row in rows if row["state"] == "active" and len(row["slots"]) == 1]
+    rows = [*commands.entries(scheduler, "cron"), *commands.entries(scheduler, "interval")]
+    running = [row for row in rows if row["state"] == "active" and len(row["targets"]) == 1]
     return len(rows) == len(running) == TIMERS and not later.called
