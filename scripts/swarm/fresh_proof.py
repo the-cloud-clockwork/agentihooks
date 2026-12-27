@@ -46,6 +46,7 @@ PULL_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/pull/(\d+)$")
 COMMIT_RE = re.compile(r"^https://github\.com/([^/]+/[^/]+)/commit/([0-9a-f]{40})$")
 REMOTE_RE = re.compile(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$")
 REFLOG_RE = re.compile(r"\{(\d+)\}")
+SHA_RE = re.compile(r"[0-9a-f]{40}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
 UNANSWERED = (
@@ -62,6 +63,7 @@ class Runtime:
     repo: str
     revision: str
     published_ms: int
+    history: Path | None = None
 
 
 def delivery_week_median() -> bool:
@@ -976,12 +978,28 @@ def _git(source: Path, args: list[str], run: Runner) -> str:
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
+def _installed(source: Path) -> Runtime | None:
+    """The runtime of the package a hive image installed, by the full commit its build wrote: live since the pod
+    started, with its history in this hive's own clone."""
+    named = [path.read_text().strip() for path in source.glob("agentihooks-*.dist-info/commit")]
+    if len(named) != 1 or not SHA_RE.fullmatch(named[0]):
+        return None
+    from scripts.hive import daemon
+    from scripts.swarm_v2.runtime import process
+
+    started = process.started_ms()
+    clone = Path(daemon.local_checkout(f"github.com/{PACKAGE}"))
+    return Runtime(PACKAGE, named[0], started, clone) if started else None
+
+
 def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | None:
     """The repository, revision and go live moment of the agentihooks source this process runs from."""
     revision = _git(source, ["rev-parse", "HEAD"], run)
+    if not revision:
+        return _installed(source)
     moved = REFLOG_RE.search(_git(source, ["reflog", "-1", "--date=unix", "--format=%gd", "HEAD"], run))
     remote = REMOTE_RE.search(_git(source, ["remote", "get-url", "origin"], run))
-    if not (revision and moved and remote):
+    if not (moved and remote):
         return None
     return Runtime(remote.group(1).lower(), revision, int(moved.group(1)) * 1000)
 
@@ -989,6 +1007,7 @@ def runtime(source: Path = SOURCE, run: Runner = subprocess.run) -> Runtime | No
 def contains(source: Path, found: Runtime, pr_url: str, run: Runner = subprocess.run) -> bool:
     """Whether the runtime revision holds the fix: the landed commit its url names, not reverted since, or a pull
     request's squash merge into dev, with more commits whose subject ends with its number than reverts of them."""
+    source = found.history or source
     if commit := COMMIT_RE.match(pr_url or ""):
         if commit.group(1).lower() != found.repo:
             return False

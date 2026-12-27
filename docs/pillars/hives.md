@@ -5812,6 +5812,13 @@ line of `deploy/worker/start.sh` names only `PATH`, `NPM_CONFIG_PREFIX` and `AGE
 `hive-container.env` does not carry it. Adding it to either would stop the updates. The fresh session check
 `hive-image-claude-names-opus` fails while the shipped claude does not hold the name `claude-opus-5-6`.
 
+**Commit of the image.** The build writes the full commit it was built from, the build argument `AGENTIHOOKS_REF`, to
+the file `commit` in the `agentihooks-*.dist-info` folder of `/opt/venv`. A session start on a hive has no checkout
+beside its installed package, so it reads that file to know which landed fixes it runs, takes the start of the pod as
+the moment they went live and looks the landing up in the hive's own clone below `HIVE_REPO_ROOT`. An image built by
+hand holds a branch name there and proves no fix. The fresh session check `hive-image-names-commit` fails on a hive
+whose image names no commit of its clone.
+
 **Publishing the port.** The chart names the container port `ssh` and creates no Service for it. Publish it from the
 deployment overlay, for example with a LoadBalancer on a LAN address:
 
