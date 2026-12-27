@@ -313,3 +313,47 @@ def test_the_doctor_is_told_once_across_later_agents(store):  # noqa: F811
         agent(store, runtime, name)
         assert master_alarm.run("sw", store, runtime, "") == [f"told {name} the master is down"]
     assert len(mail(store, DOCTOR_MASTER)) == 1
+
+
+@pytest.mark.feature("master-outage-notices")
+def test_a_backend_master_prevents_three_front_door_refusals_from_announcing_an_outage(store: RedisStore) -> None:  # noqa: F811
+    runtime, ledger = FakeRuntime(), tasks()
+    doctored(store)
+    agent(store, runtime, ENGINEER)
+    backend = AgentRecord("master@a1b2c3-0002", MASTER, MASTER, state="working", seat="master-2@sw")
+    store.put_agent("sw", backend)
+    runtime.live.add(backend.name)
+    for at in (1, 2, 3):
+        tick_master.run("sw", store, ledger, runtime, at, lambda: [], {})
+        master_start.failed(store, "sw", BROKEN, at)
+        assert master_alarm.error(store, "sw", 0) == BROKEN
+        master_alarm.run("sw", store, runtime, "")
+    tick_master.run("sw", store, ledger, runtime, 4, lambda: [], {})
+    assert notices(store, ENGINEER) == []
+    back = master_alarm.BACK.format(slug="sw")
+    assert all(text != back for _, text in mail(store, ENGINEER))
+    assert any(BROKEN in text for _, text in mail(store, DOCTOR_MASTER))
+    assert all(text != back for _, text in mail(store, DOCTOR_MASTER))
+
+
+@pytest.mark.feature("master-outage-notices")
+def test_a_real_outage_returns_once_only_to_its_down_recipients(store: RedisStore) -> None:  # noqa: F811
+    runtime, ledger = FakeRuntime(), tasks()
+    doctored(store)
+    agent(store, runtime, ENGINEER)
+    for at in (1, 2, 3):
+        master_start.failed(store, "sw", BROKEN, at)
+        master_alarm.run("sw", store, runtime, "")
+    late = "engineer@a1b2c3-0003"
+    agent(store, runtime, late)
+    backend = AgentRecord("master@a1b2c3-0002", MASTER, MASTER, state="working", seat="master-2@sw")
+    store.put_agent("sw", backend)
+    runtime.live.add(backend.name)
+    for at in (4, 5, 6):
+        tick_master.run("sw", store, ledger, runtime, at, lambda: [], {})
+    back = master_alarm.BACK.format(slug="sw")
+    assert len(notices(store, ENGINEER)) == 1
+    assert [text for _, text in mail(store, ENGINEER)].count(back) == 1
+    assert [text for _, text in mail(store, DOCTOR_MASTER)].count(back) == 1
+    assert mail(store, late) == []
+    assert master_alarm.read(store, "sw") == {}

@@ -12,6 +12,7 @@ import secrets
 import shutil
 import socket
 import subprocess
+import sys
 import time
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -204,7 +205,8 @@ async def rows(client: Client, stream: str) -> list[tuple[int, str]]:
 
 
 async def listed(js: JetStreamContext, stream: str, policy: DeliverPolicy) -> list[tuple[int, str]]:
-    """The sequence and the subject of every record the policy names, in the order the server sends them."""
+    """The sequence and the subject of every record the policy names, in the order the server sends them; the
+    records of one subject share one name, so a long list stays small."""
     found = list[tuple[int, str]]()
     reader = await js.subscribe(
         ">",
@@ -223,7 +225,7 @@ async def listed(js: JetStreamContext, stream: str, policy: DeliverPolicy) -> li
                 if await all_sent(reader, len(found)):
                     break
                 raise
-            found.append((one.metadata.sequence.stream, one.subject))
+            found.append((one.metadata.sequence.stream, sys.intern(one.subject)))
             if one.metadata.num_pending == 0:
                 break
     finally:

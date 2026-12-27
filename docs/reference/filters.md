@@ -204,8 +204,9 @@ A filter never blocks work because it broke:
 ## Answer cache
 
 Classifier answers are cached in `~/.agentihooks/classifier/answers.json`, keyed
-by a hash of the intent, question, finding text, reason, enclosing lines and the
-configured model set (`AGENTIHOOKS_CLASSIFIER_MODELS`). Entries expire after
+by a hash of the intent, question, finding text, reason, enclosing lines, the
+configured model set (`AGENTIHOOKS_CLASSIFIER_MODELS`) and the path of the judged
+file, so an answer for one file never answers for another. Entries expire after
 `AGENTIHOOKS_FILTER_CACHE_TTL_S` seconds (default seven days). A run asks only
 the uncached findings and skips the classifier when every finding is cached, so
 changing the intent or question asks again.

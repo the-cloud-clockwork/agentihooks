@@ -5,6 +5,9 @@
   "behaviour": "A machine joined by an invite saves the ledger address under the name the ledger client reads and keeps it through a later refresh.",
   "seam": "Hive join command written settings consumed by ledger_link.base",
   "tests": [
-    "tests/hive/test_join.py::test_an_invite_address_reaches_the_ledger_client"
-  ]
+    "tests/hive/test_join.py::test_an_invite_address_reaches_the_ledger_client",
+    "tests/hive/test_invite_ledger_check.py::test_the_registered_check_reads_the_joined_ledger_address",
+    "tests/hive/test_invite_ledger_check.py::test_the_check_is_red_on_the_commit_before_the_address_repair"
+  ],
+  "live_check": ["python", "-m", "scripts.feature_checks.invite_ledger_address"]
 }

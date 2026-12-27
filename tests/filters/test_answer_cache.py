@@ -1,4 +1,7 @@
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -54,6 +57,20 @@ def test_a_cached_no_answer_lets_the_repeat_through_without_asking(filters_dir, 
     assert len(fake.calls) == 1
     assert second.contexts == []
     assert second.block is None
+
+
+@pytest.mark.feature("filter-answer-per-file")
+def test_a_call_without_a_path_is_judged_and_keeps_its_answer(filters_dir: Path, stub: Callable[..., Any]) -> None:
+    _install(filters_dir)
+    fake = stub(yes=True)
+    call = _write_call("waiting on task flt1")
+    del call["tool_input"]["file_path"]
+    first = conditions.pre_effect(call)
+    second = conditions.pre_effect(call)
+    assert [asked["state"]["path"] for asked in fake.calls] == [""]
+    assert first is not None and second is not None
+    assert second.contexts == first.contexts
+    assert second.contexts == ['[condition pre-write-ids.filter.yaml]\nfilter flagged:\n- "task flt1": names a task id']
 
 
 def test_a_repeat_asks_only_the_uncached_findings(filters_dir, stub):

@@ -1,0 +1,14 @@
+{
+  "id": "filter-answer-per-file",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-filter-answer-key-has-path",
+  "behaviour": "A kept filter answer holds only for the file it was judged for: the same text in two files is judged once for each, whichever comes first, so an exception for one module never opens another. The same file with the same text takes its kept answer, and a call that names no path is judged and keeps its answer.",
+  "seam": "hooks.filters.runner.confirm through hooks.context.conditions.pre_effect with the shipped ledger filter, hooks.classifier.answer_cache.key, and the fresh session check filter-answer-per-file",
+  "tests": [
+    "tests/filters/test_ui_slop.py::test_the_same_text_in_a_page_module_never_takes_the_answer_of_another_module",
+    "tests/filters/test_answer_cache.py::test_a_call_without_a_path_is_judged_and_keeps_its_answer",
+    "tests/test_filter_answer_per_file_check.py::test_the_check_passes_on_the_code_a_session_runs",
+    "tests/test_filter_answer_per_file_check.py::test_the_check_fails_when_the_key_forgets_the_file",
+    "tests/test_filter_answer_per_file_check.py::test_the_check_fails_when_no_answer_is_kept"
+  ]
+}

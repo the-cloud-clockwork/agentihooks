@@ -8,7 +8,7 @@ import pytest
 from nats.aio.client import Client
 
 from scripts.events.nats import KV_HISTORY
-from scripts.stream_keeper import mend, service, watch
+from scripts.stream_keeper import alone, mend, service, watch
 from scripts.stream_keeper.service import Keeper
 from tests.events.nats_server import running
 from tests.stream_keeper.test_kept_streams import lines, stream, view
@@ -142,8 +142,10 @@ async def holding(url: str, *records: tuple[str, bytes]) -> Client:
     return client
 
 
-def written(done: mend.HistoryMended) -> list[tuple[str, int]]:
-    return [(subject, sequence) for subject, sequence, _, _ in done.written]
+async def bodies(client: Client, name: str, subject: str) -> list[bytes]:
+    """The records the stream holds of the subject, oldest first."""
+    held = [sequence for sequence, found in await alone.rows(client, name) if found == subject]
+    return [(await mend.at(client, name, sequence)).data for sequence in held]
 
 
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
@@ -159,15 +161,17 @@ def test_the_keeper_gives_a_stream_made_anew_every_record_of_the_newest_copy_but
         try:
             done = await keeper.written_back_history(live, copy, name, mend.Floor(0, 1), False)
 
-            assert written(done) == [(ONE, 2), (ONE, 3)] and (done.owed, done.raced) == (2, set())
-            held = await mend.last(live, name, gate)
-            assert held is not None and held.data == service.HELD
+            assert (done.owed, done.written, done.raced, done.short) == (2, 2, set(), {})
+            assert await bodies(live, name, ONE) == [b"v1", b"v2"]
+            assert await bodies(live, name, gate) == [service.HELD]
         finally:
             await copy.close()
             await live.close()
 
     with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
         asyncio.run(scene(copy_url, live_url))
+
+    assert not (tmp_path / "rescue" / "journal.jsonl").exists()
 
 
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
@@ -177,26 +181,59 @@ def test_the_keeper_gives_a_kept_stream_what_the_newest_copy_holds_above_it_and_
     keeper = Keeper(replace(settings(tmp_path), mends_history=True))
     name = keeper.settings.gate_stream
 
-    async def lost(client: Client, stream: str, done: mend.HistoryMended) -> list[str]:
-        return [f"{ONE}@4"]
+    async def lost(client: Client, stream: str, done: list[tuple[str, int, str, bool]]) -> list[str]:
+        return [f"{subject}@{sequence}" for subject, sequence, _, _ in done]
 
     async def scene(copy_url: str, live_url: str) -> None:
         early = [(ONE, b"v1"), (TWO, b"w1")]
-        copy = await holding(copy_url, *early, (ONE, b"v2"), (TWO, b"w2"))
+        copy = await holding(copy_url, *early, (ONE, b"v2"), (TWO, b"w2"), (ONE, b"v3"))
         live = await holding(live_url, *early, (TWO, b"raced"))
         try:
+            monkeypatch.setattr(mend, "missing_history", lost)
+            with pytest.raises(service.CannotFinish, match="1 records written back do not read back") as stopped:
+                await keeper.written_back_history(live, copy, name, mend.Floor(2), True)
+            assert f"{ONE}@4" in str(stopped.value)
+            assert await bodies(live, name, ONE) == [b"v1", b"v2"]
+            monkeypatch.undo()
+
             done = await keeper.written_back_history(live, copy, name, mend.Floor(2), True)
 
-            assert written(done) == [(ONE, 4)] and (done.owed, done.raced) == (1, {TWO})
-            newest = await mend.last(live, name, TWO)
-            assert newest is not None and newest.data == b"raced"
-
-            monkeypatch.setattr(mend, "missing_history", lost)
-            with pytest.raises(service.CannotFinish, match="1 records written back do not read back the same"):
-                await keeper.written_back_history(live, copy, name, mend.Floor(2), True)
+            assert (done.owed, done.written, done.raced, done.short) == (0, 0, {ONE, TWO}, {})
+            assert await bodies(live, name, TWO) == [b"w1", b"raced"]
         finally:
             await copy.close()
             await live.close()
 
     with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
         asyncio.run(scene(copy_url, live_url))
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_record_the_leading_copy_lost_below_a_newer_one_of_its_subject_is_told_with_an_alert_and_not_written(
+    tmp_path: Path,
+) -> None:
+    keeper = Keeper(replace(settings(tmp_path), mends_history=True))
+    name = keeper.settings.gate_stream
+
+    async def scene(copy_url: str, live_url: str) -> None:
+        both = [(ONE, b"v1"), (ONE, b"v2"), (TWO, b"w1"), (ONE, b"v3")]
+        copy = await holding(copy_url, *both, (TWO, b"w2"))
+        live = await holding(live_url, *both)
+        try:
+            await live.jetstream().delete_msg(name, 2)
+
+            done = await keeper.written_back_history(live, copy, name, mend.Floor(4), True)
+
+            assert (done.owed, done.written, done.raced, done.short) == (1, 1, set(), {ONE: 1})
+            assert await bodies(live, name, ONE) == [b"v1", b"v3"]
+            assert await bodies(live, name, TWO) == [b"w1", b"w2"]
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+    assert journal(tmp_path) == [(name, "short of the newest copy")]
+    told = lines(tmp_path)[0]
+    assert (told["records"], told["subjects"], told["first"], told["alert"]) == (1, 1, [ONE], True)

@@ -3,19 +3,35 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      Writing back a stream with a history can still leave a record that did not truly arrive, since a wave is sent
-      with asyncio.gather and a write that is refused or unanswered is not known until it is read back. Read back
-      every record of a stream with a history in the same function that writes it back.
+      Writing back a wave of a stream with a history can still leave a record that did not truly arrive, since a
+      write that is refused or unanswered is not known until it is read back. Read back every wave in the function
+      that writes it, and stop on a record that does not read back.
     paths:
       include:
         - /scripts/stream_keeper/**
         - keeper-reads-back-what-it-wrote.test.py
     patterns:
-      - pattern: await mend.write_history(...)
+      - pattern: await mend.write_wave(...)
       - pattern-not-inside: |
-          async def $FUNC(...):
-              ...
-              await mend.write_history(...)
-              ...
-              await mend.missing_history(...)
+          $WRITTEN = await mend.write_wave(...)
+          ...
+          $LOST = await mend.missing_history(..., $WRITTEN)
+          ...
+          if $LOST:
+              raise $ERROR(...)
+  - id: keeper-writes-of-a-wave-end-together
+    languages: [python]
+    severity: ERROR
+    message: >-
+      asyncio.gather passes on the first failure and lets the other writes of the wave go on, so records still land
+      after the keeper has stopped a repair. Send the writes of a wave through mend.together, which ends the others
+      before it passes the failure on.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-reads-back-what-it-wrote.test.py
+    patterns:
+      - pattern: asyncio.gather(...)
+      - pattern-not-inside: |
+          async def together(...):
               ...
