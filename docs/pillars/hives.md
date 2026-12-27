@@ -2068,7 +2068,8 @@ hive look lost.
 All message store calls of one beat share a limit of 12 seconds. When the store goes silent, the beat ends, the hive
 logs `hive presence beat ended` with the reason, and the next beat starts 15 seconds after the last one started, over a
 new connection and for the swarms the hive already knew. A beat is not repeated inside its 15 seconds. A hive whose
-store stays silent for 150 seconds counts as lost.
+store stays silent past the 45 seconds loses its claims not yet started to other hives, and past 150 seconds the hub ends
+its running executions as lost.
 
 ### Offer order
 
