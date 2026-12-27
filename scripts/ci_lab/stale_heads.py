@@ -85,7 +85,7 @@ class OpenHeads:
         self.auth = auth
         self.branches = branches
 
-    def __call__(self, repo: str) -> frozenset[str]:
+    def __call__(self, repo: str, looked: frozenset[str]) -> frozenset[str]:
         """Return the heads the repository still wants graded. The listings are read until two readings in a row
         name the same heads, since a pull request closed between two pages moves a later one out of a single
         reading. The branches are read once, after them, since git answers every branch at one time and thousands of
@@ -108,6 +108,11 @@ def plain(origin: Mapping[str, Any]) -> bool:
 def repositories(origins: Origins) -> list[str]:
     """Return, in order, the repositories with a live pull request grade that has no grade ref."""
     return sorted({origin["repo"] for origin in origins.values() if plain(origin)})
+
+
+def looked_at(origins: Origins, repo: str) -> frozenset[str]:
+    """Return the heads of a repository's live pull request grades that have no grade ref."""
+    return frozenset(origin["head"] for origin in origins.values() if plain(origin) and origin["repo"] == repo)
 
 
 def stale(origins: Origins, wanted: Mapping[str, frozenset[str]]) -> dict[str, tuple[str, str]]:

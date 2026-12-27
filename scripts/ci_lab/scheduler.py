@@ -453,9 +453,9 @@ class Ports:
     """The scheduler's outside world: heads in, plans, check runs out per repository, the heads marked hotfix, the
     worker pods whose deletion cost follows their leases, the test merge GitHub built for a pull request, when the
     service holds one, the git bundle of a graded commit a worker asks for, when the service holds one, the
-    listing of the heads a repository still wants graded, when the service holds one, which raises an OSError when
-    it cannot name them all, the ask for a pull request's test merge ahead of its read, which answers nothing,
-    the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
+    listing that tells which of the heads named a repository still wants graded, when the service holds one, which
+    raises an OSError when it cannot tell, the ask for a pull request's test merge ahead of its read, which answers
+    nothing, the reader of a repository's open pull requests and their commit dates, when the service holds one, that a
     reconciliation lists to take in a head no webhook event reached the lab with, and the reader of what the node
     cache loads for a refused head, when the service holds one."""
 
@@ -464,7 +464,7 @@ class Ports:
     checks: Callable[[str], Poster]
     hotfixes: Callable[[], frozenset[str]]
     pods: Pods = unmanaged
-    wanted: Callable[[str], frozenset[str]] | None = None
+    wanted: Callable[[str, frozenset[str]], frozenset[str]] | None = None
     merges: Callable[[str, int, str], tuple[str, str] | None] = no_merges
     bundle: Callable[[str], bytes | None] | None = None
     ahead: Callable[[str, int, str], None] = unasked

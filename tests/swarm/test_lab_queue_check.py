@@ -7,8 +7,9 @@ from unittest.mock import patch
 
 import pytest
 
-from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler
+from scripts.ci_lab import merged_retirement, old_grades, queue, ref_listing, retired_checks, scheduler, stale_heads
 from scripts.feature_checks import (
+    lab_branch_heads,
     lab_enqueue_reads,
     lab_newer_push,
     lab_old_grades,
@@ -93,6 +94,24 @@ def test_the_start_check_fails_once_the_branches_are_not_read_or_a_gone_head_sta
         assert not check()
     with patch.object(scheduler.stale_heads, "stale", return_value={}):
         assert not check()
+
+
+@pytest.mark.feature("lab-old-head-branches-first")
+def test_the_branch_heads_check_fails_once_the_pull_requests_are_always_read_or_the_branches_never_again() -> None:
+    check = lab_branch_heads.asked_before_pulls
+    assert fresh_proof.CHECKS["lab-old-head-branches-first"] is check
+    assert check()
+
+    def always(port: stale_heads.OpenHeads, repo: str, looked: frozenset[str]) -> frozenset[str]:
+        return stale_heads._settled(repo, port.auth(repo)) | port.branches(repo)
+
+    def once(port: stale_heads.OpenHeads, repo: str, looked: frozenset[str]) -> frozenset[str]:
+        held = port.branches(repo)
+        return held if looked <= held else held | stale_heads._settled(repo, port.auth(repo))
+
+    for reading in (always, once):
+        with patch.object(stale_heads.OpenHeads, "__call__", reading):
+            assert not check()
 
 
 @pytest.mark.feature("lab-first-pass-reads-new-heads-first")

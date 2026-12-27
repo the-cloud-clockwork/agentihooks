@@ -64,9 +64,9 @@ def test_the_first_pass_reads_new_heads_before_any_old_grade_and_lists_the_wante
         order.append("grade")
         return document(client, key)
 
-    def list_wanted(repo: str) -> frozenset[str]:
+    def list_wanted(repo: str, looked: frozenset[str]) -> frozenset[str]:
         order.append("wanted heads")
-        return listing(repo)
+        return listing(repo, looked)
 
     monkeypatch.setattr(run.lab.inbox, "heads", read_heads)
     monkeypatch.setattr(scheduler, "stored_grade", read_document)

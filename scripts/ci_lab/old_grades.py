@@ -134,7 +134,7 @@ class Sweep:
         heads: dict[str, frozenset[str]] = {}
         for repo in stale_heads.repositories(looked):
             try:
-                heads[repo] = wanted(repo)
+                heads[repo] = wanted(repo, stale_heads.looked_at(looked, repo))
             except OSError as error:
                 actions.append(f"cannot list the wanted heads of {repo}: {error}")
         gone = stale_heads.stale(looked, heads)

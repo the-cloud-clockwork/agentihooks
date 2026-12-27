@@ -24,7 +24,7 @@ def in_parts_after_new_heads() -> bool:
         order.append("new heads")
         return []
 
-    def wanted(repo: str) -> frozenset[str]:
+    def wanted(repo: str, looked: frozenset[str]) -> frozenset[str]:
         order.append("wanted heads")
         return frozenset()
 

@@ -1,0 +1,14 @@
+{
+  "id": "lab-old-head-branches-first",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-old-head-branches-first",
+  "behaviour": "The look at old grades of a restarted CI lab scheduler lists the branches of a repository with git first and asks GitHub for no pull request when they hold every head it looks at. A head no branch holds is looked for in the open pull requests and plant branches, read until two readings agree, and then in the branches listed again, so a head that became a branch meanwhile keeps its grade; a branch listing git refuses at either time ends no grade of that repository.",
+  "seam": "scripts.ci_lab.stale_heads.OpenHeads over a branch listing fake and a fake GitHub",
+  "tests": [
+    "tests/ci_lab/test_scheduler_stale_heads.py::test_heads_the_branches_hold_ask_github_for_no_pull_request",
+    "tests/ci_lab/test_scheduler_stale_heads.py::test_a_head_no_branch_holds_is_looked_for_among_the_pull_requests_and_the_branches_again",
+    "tests/ci_lab/test_scheduler_stale_heads.py::test_a_head_that_becomes_a_branch_while_the_pull_requests_are_read_is_wanted",
+    "tests/ci_lab/test_scheduler_stale_heads.py::test_a_second_branch_listing_git_refuses_raises_instead_of_naming_fewer_heads",
+    "tests/swarm/test_lab_queue_check.py::test_the_branch_heads_check_fails_once_the_pull_requests_are_always_read_or_the_branches_never_again"
+  ]
+}

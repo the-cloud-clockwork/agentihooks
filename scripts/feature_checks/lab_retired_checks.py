@@ -28,7 +28,7 @@ def ended() -> bool:
     def poster(repo: str) -> _Posts:
         return posts
 
-    def wanted(repo: str) -> frozenset[str]:
+    def wanted(repo: str, looked: frozenset[str]) -> frozenset[str]:
         return frozenset()
 
     ports = SimpleNamespace(checks=poster, wanted=wanted)

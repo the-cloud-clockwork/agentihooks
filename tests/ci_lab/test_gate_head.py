@@ -363,7 +363,7 @@ def test_a_restart_keeps_a_gate_grade_whose_head_is_no_open_pull_request(engine:
     [run] = engine.runs()
     again, _ = engine.start()
 
-    def nothing_wanted(repo: str) -> frozenset[str]:
+    def nothing_wanted(repo: str, looked: frozenset[str]) -> frozenset[str]:
         return frozenset()
 
     again.ports = replace(again.ports, wanted=nothing_wanted)
