@@ -1,6 +1,7 @@
 """Read who acts as front door of a swarm, and what reached whom, from the shared store of any hive. Reads only: it
 sends nothing, stops nothing and writes nothing to the store. Every time is in milliseconds."""
 
+import re
 import time
 from pathlib import Path
 from typing import Any, cast
@@ -16,6 +17,7 @@ from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import masters, stand_in
 
 TAKEN = ("delivered", "read")
+DUTY_SEAT = re.compile(rf"({MASTER}|{SLAVE})(-\d+)?@.+")
 LOOK_BACK_MS = 24 * 3600 * 1000
 Entries = list[dict[str, Any]]
 
@@ -31,9 +33,10 @@ def add(record: dict[str, Any], phase: str, store: RedisStore, phone: str = "") 
     record[phase] = found
     if phase == "after":
         start = int(record["before"]["at"]) if record.get("before") else now_ms
-        executions = store.execution_registry.records(slug)
+        occupancies = _occupancies(store, slug)
+        executions = _sessions(store, slug, occupancies, start, now_ms)
         record["history"] = stand_in.history(store.redis, slug)
-        record["launches"] = launches(store, executions, slug, start, now_ms)
+        record["launches"] = launches(occupancies, executions, slug, start, now_ms)
         record["crons"], record["unnamed_crons"] = crons(store, slug, executions, start, now_ms)
     return found
 
@@ -58,6 +61,25 @@ def reading(store: RedisStore, slug: str, now_ms: int, phone: str = "") -> dict[
     }
 
 
+def _occupancies(store: RedisStore, slug: str) -> dict[str, Entries]:
+    """Who took each master and slave seat of the swarm, and when, oldest first."""
+    taken = {seat for seat in store.seats.swarm_seats(slug) if DUTY_SEAT.fullmatch(seat)}
+    seats = sorted(taken | {seat_address(slug, MASTER), seat_address(slug, SLAVE)})
+    return {seat: cast(Entries, cast(Any, store.seats).history(seat)) for seat in seats}
+
+
+def _sessions(store: RedisStore, slug: str, occupancies: dict[str, Entries], start: int, end: int) -> list[AgentRecord]:
+    """The sessions that sat in a master or slave seat between start and end, ended ones too, and every session that is
+    not archived. The archive holds each session the swarm ever had, so it is never listed."""
+    names: set[str] = set()
+    for entries in occupancies.values():
+        names |= {entry["occupant"] for entry in entries if start <= entry["at"] <= end}
+        names |= {entry["occupant"] for entry in [entry for entry in entries if entry["at"] < start][-1:]}
+    registry = store.execution_registry
+    found = {agent.execution_id: agent for agent in (*registry.newest(slug, sorted(names)), *registry.live(slug))}
+    return sorted(found.values(), key=lambda agent: (agent.seat, agent.generation))
+
+
 def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
     """A session that has not ended, on a hive that beats and whose newer reports still name it."""
     beat = registry.show(store.redis, host(agent)) if host(agent) else None
@@ -76,8 +98,8 @@ def _mail(store: RedisStore, slug: str) -> dict[str, Any] | None:
     sent, due, by = progress_email.sent_at(kept), progress_email.due_at(kept), progress_email.sent_by(kept)
     sender = None
     if by is not None:
-        hives = {agent.name: host(agent) for agent in store.execution_registry.records(slug)}
-        sender = {"seat": by["seat"], "name": by["agent"], "hive": hives.get(by["agent"], "")}
+        sessions = store.execution_registry.newest(slug, [by["agent"]])
+        sender = {"seat": by["seat"], "name": by["agent"], "hive": host(sessions[0]) if sessions else ""}
     return {"sent_at": sent and int(sent * 1000), "due_at": due and int(due * 1000), "sender": sender}
 
 
@@ -91,7 +113,9 @@ def _phone(store: RedisStore, slug: str, acting: list[AgentRecord], receipt: str
     return {"seat": agent.seat, "hive": host(agent), "receipt": receipt, "talks": talks}
 
 
-def launches(store: RedisStore, executions: list[AgentRecord], slug: str, start: int, end: int) -> list[dict[str, Any]]:
+def launches(
+    occupancies: dict[str, Entries], executions: list[AgentRecord], slug: str, start: int, end: int
+) -> list[dict[str, Any]]:
     """Each master launched from start to end, with the time its session took the seat."""
     front, found, seated = seat_address(slug, MASTER), list[dict[str, Any]](), dict[str, dict[str, int]]()
     for agent in executions:
@@ -101,7 +125,7 @@ def launches(store: RedisStore, executions: list[AgentRecord], slug: str, start:
         seat = agent.seat or front
         if seat not in seated:
             seated[seat] = {}
-            for entry in cast(Entries, cast(Any, store.seats).history(seat)):
+            for entry in occupancies.get(seat, []):
                 seated[seat].setdefault(entry.get("occupant", ""), entry["at"])
         taken = seated[seat].get(agent.name, at)
         found.append({"seat": seat, "name": agent.name, "hive": host(agent), "at": at, "seated_at": taken})
