@@ -2,7 +2,7 @@
 plan batch copies the ledger or leaves a change."""
 
 import copy
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -34,4 +34,16 @@ def test_the_check_fails_once_a_refused_plan_batch_is_copied_whole_or_not_undone
         return copy.deepcopy(leaf[0]) if fault == "copied" else leaf[0]
 
     monkeypatch.setattr(mutation, "restored", restored)
+    assert ledger_copy_before_lock.copied_before() is False
+
+
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
+def test_the_check_fails_once_an_old_copy_is_read_again_under_the_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    prepare = cast(Any, sqlite.SQLiteLedgerRepository)._prepare
+
+    def first_only(self: Any, slug: str) -> None:
+        if self._cache.get(self._key(slug)) is None:
+            prepare(self, slug)
+
+    monkeypatch.setattr(sqlite.SQLiteLedgerRepository, "_prepare", first_only)
     assert ledger_copy_before_lock.copied_before() is False

@@ -1,0 +1,13 @@
+{
+  "id": "ledger-write-refreshes-copy-before-lock",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-agent-start-rush",
+  "behaviour": "A ledger write brings the copy its process holds up to date before it takes the ledger lock, whatever the age of that copy, so no other writer and no agent start waits while a whole ledger is read. A write beside one of the same process that has the copy out makes no whole copy, and no write of another process is lost.",
+  "seam": "scripts.swarm_ledger.repository.sqlite.SQLiteLedgerRepository._prepare, called by apply_ops, and the fresh session check ledger-copy-before-lock",
+  "tests": [
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_copy_older_than_the_last_writes_is_renewed_before_the_lock",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_a_write_beside_one_that_has_the_copy_out_makes_no_whole_copy",
+    "tests/swarm_ledger/test_copy_before_lock.py::test_an_old_copy_a_reader_loaded_is_made_whole_before_the_lock",
+    "tests/swarm/test_ledger_copy_before_lock_check.py::test_the_check_fails_once_an_old_copy_is_read_again_under_the_lock"
+  ]
+}

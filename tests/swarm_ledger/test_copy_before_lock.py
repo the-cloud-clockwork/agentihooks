@@ -208,3 +208,56 @@ def test_a_reader_that_loads_a_write_first_leaves_the_copy_of_that_write(
     entry = STAMPS.cached(repo)
     assert entry.writer == entry.state
     assert [message["text"] for message in entry.state["chat"]] == ["hello"]
+
+
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
+@pytest.mark.parametrize("behind", [1, 3])
+def test_a_copy_older_than_the_last_writes_is_renewed_before_the_lock(
+    repo: Any, monkeypatch: pytest.MonkeyPatch, behind: int
+) -> None:
+    monkeypatch.setattr(sqlite, "CHANGES_KEPT", 2)
+    other = STORE(repo.path)
+    for index in range(behind):
+        other.apply_ops("ledger", ops=[{**CHAT, "id": f"other-{index}", "text": f"other {index}"}])
+    held = Held(monkeypatch, repo)
+    renewed: list[int] = []
+    document = sqlite.document
+    monkeypatch.setattr(sqlite, "document", lambda *args: renewed.append(held.holder) or document(*args))
+    repo.apply_ops("ledger", ops=[SECOND])
+    assert renewed == [0]
+    stored = STORE(repo.path).get_document("ledger")
+    assert [message["text"] for message in stored["chat"]] == [*(f"other {index}" for index in range(behind)), "again"]
+    assert stored == repo.get_document("ledger") == STAMPS.cached(repo).writer
+
+
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
+def test_an_old_copy_a_reader_loaded_is_made_whole_before_the_lock(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    reader = STORE(repo.path)
+    assert reader.current("ledger").writer is None
+    repo.apply_ops("ledger", ops=[CHAT])
+    held = Held(monkeypatch, reader)
+    whole: list[int] = []
+    real = entry_module.writing
+    monkeypatch.setattr(entry_module, "writing", lambda *args: whole.append(held.holder) or real(*args))
+    reader.apply_ops("ledger", ops=[SECOND])
+    assert whole == [0]
+    assert [message["text"] for message in reader.current("ledger").state["chat"]] == ["hello", "again"]
+
+
+@pytest.mark.feature("ledger-write-refreshes-copy-before-lock")
+def test_a_write_beside_one_that_has_the_copy_out_makes_no_whole_copy(
+    repo: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    whole: list[object] = []
+    real, drop = entry_module.writing, sqlite.artifact_files.drop
+
+    def committed(slug: str, names: Any) -> None:
+        repo._prepare("ledger")
+        drop(slug, names)
+
+    monkeypatch.setattr(entry_module, "writing", lambda *args: whole.append(args) or real(*args))
+    monkeypatch.setattr(sqlite.artifact_files, "drop", committed)
+    repo.apply_ops("ledger", ops=[CHAT])
+    repo.apply_ops("ledger", ops=[SECOND])
+    assert whole == []
+    assert STAMPS.cached(repo).writer == STORE(repo.path).get_document("ledger")
