@@ -93,9 +93,9 @@ class Keeper:
         self.held_gate: mend.Record | None = None
         settings.rescue.mkdir(parents=True, exist_ok=True)
 
-    def note(self, stream: str, step: str, **said: Any) -> None:
+    def note(self, stream: str, step: str, said: Mapping[str, Any] | None = None) -> None:
         """One line of the journal, also handed to `tell`."""
-        line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "stream": stream, "step": step, **said}
+        line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "stream": stream, "step": step, **(said or {})}
         with (self.settings.rescue / "journal.jsonl").open("a") as journal:
             journal.write(json.dumps(line) + "\n")
         self.tell(line)
@@ -168,11 +168,11 @@ class Keeper:
         settings, began = self.settings, time.monotonic()
         outcome = Outcome(stream.name, stamp())
         folder = settings.rescue / stream.name / outcome.began
-        self.note(stream.name, "seen", copies=[asdict(one) for one in stream.copies])
+        self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies]})
         if stream.name != settings.gate_stream:
             await self.hold(client)
         copies = await asyncio.to_thread(self.secure, stream, folder)
-        self.note(stream.name, "secured", folder=str(folder), servers=sorted(copies))
+        self.note(stream.name, "secured", {"folder": str(folder), "servers": sorted(copies)})
         with ExitStack() as running:
             readers = dict[str, Client]()
             helds = dict[str, alone.Held]()
@@ -188,10 +188,10 @@ class Keeper:
                     }
                 wanted = mend.newest(helds)
                 top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
-                self.note(stream.name, "read", copies=outcome.copies, subjects=len(wanted))
+                self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
                 led = await lead.lead(client, settings.monitors, stream)
                 outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
-                self.note(stream.name, "led", leader=led.leader, taken_out=led.taken_out, kept=led.kept)
+                self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
                 stands = [
                     one.server
                     for one in stream.copies
@@ -226,7 +226,7 @@ class Keeper:
         self.note(
             stream.name,
             "mended",
-            **{key: value for key, value in asdict(outcome).items() if key not in ("stream", "copies")},
+            {key: value for key, value in asdict(outcome).items() if key not in ("stream", "copies")},
         )
         return outcome
 
@@ -263,15 +263,15 @@ class Keeper:
             except (CannotFinish, mend.Refused, alone.NotACopy, NatsError, OSError) as error:
                 (settings.rescue / stream.name).mkdir(parents=True, exist_ok=True)
                 (settings.rescue / stream.name / STOPPED).write_text(json.dumps({"at": stamp(), "why": repr(error)}))
-                self.note(stream.name, "stopped", why=repr(error), alert=True)
+                self.note(stream.name, "stopped", {"why": repr(error), "alert": True})
         if due and len(outcomes) == len(due) and not any(self.stopped(name) for name in settings.streams):
             opened = await self.open(client, None)
-            self.note(settings.gate_stream, "opened" if opened else "left held", alert=not opened)
+            self.note(settings.gate_stream, "opened" if opened else "left held", {"alert": not opened})
         if not down and settings.lead_on:
             for name in settings.streams:
                 if name in view.streams and view.streams[name].leader not in ("", settings.lead_on):
                     if await lead.hand(client, settings.monitors, name, settings.lead_on):
-                        self.note(name, "lead handed", leader=settings.lead_on)
+                        self.note(name, "lead handed", {"leader": settings.lead_on})
         return outcomes
 
 
