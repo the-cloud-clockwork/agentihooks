@@ -62,6 +62,22 @@ def _told(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch, h
     return capsys.readouterr().out
 
 
+def _heard_after(
+    machine: Any,
+    world: dict[str, Path],
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    home: Path,
+    text: str,
+) -> bool:
+    """Whether s1 is told of a refresh, after the shared rules were set to *text*; "" leaves them as they are."""
+    if text:
+        (world["bundle"] / ".claude" / "CLAUDE.md").write_text(text)
+        _commit(world["bundle"], "rules changed")
+    _refresh(machine)
+    return "=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, home)
+
+
 @pytest.mark.feature("profile-reload-notice")
 def test_a_disclosed_home_gets_a_short_notice(disclosed: Path) -> None:
     notice = rules_refresh.home_rules(disclosed)
@@ -136,10 +152,35 @@ def test_a_session_is_told_of_each_content_of_its_home_once(
 
 
 @pytest.mark.feature("profile-reload-notice")
+@pytest.mark.parametrize("source", ["startup", "clear", "fork", "compact", "resume"])
+def test_a_session_is_not_told_of_the_text_it_started_on(
+    machine: Any,
+    disclosed: Path,
+    doctrine_world: dict[str, Path],
+    server: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    source: str,
+) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    first = (doctrine_world["bundle"] / ".claude" / "CLAUDE.md").read_text()
+    hook_manager.on_session_start({"session_id": "s1", "source": source})
+    heard = [_heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, "")]
+    for text in (first.replace("ICON", "ICON CHANGED"), "", first):
+        heard.append(_heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, text))
+
+    assert heard == [False, True, False, True]
+
+
+@pytest.mark.feature("profile-reload-notice")
 @pytest.mark.parametrize(("source", "again"), [("compact", True), ("resume", False)])
 def test_a_compacted_session_is_told_again(
     machine: Any,
     disclosed: Path,
+    doctrine_world: dict[str, Path],
     server: list[str],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -150,12 +191,33 @@ def test_a_compacted_session_is_told_again(
 
     monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
-    _refresh(machine)
-    assert "=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed)
+    first = (doctrine_world["bundle"] / ".claude" / "CLAUDE.md").read_text()
+    hook_manager.on_session_start({"session_id": "s1", "source": "startup"})
+    changed = first.replace("ICON", "ICON CHANGED")
+    assert _heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, changed)
     hook_manager.on_session_start({"session_id": "s1", "source": source})
-    _refresh(machine)
 
-    assert ("=== PROFILE RELOADED ===" in _told(capsys, monkeypatch, disclosed)) is again
+    assert _heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, "") is again
+    assert _heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, first.replace("ICON", "ICON TWICE"))
+
+
+@pytest.mark.feature("profile-reload-notice")
+def test_a_start_on_an_unreadable_home_goes_on_and_the_next_refresh_is_told(
+    machine: Any,
+    disclosed: Path,
+    doctrine_world: dict[str, Path],
+    server: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from hooks import hook_manager
+
+    monkeypatch.setattr("hooks.context.broadcast._load_sessions", lambda: {"s1": {"status": "alive"}})
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
+    (disclosed / "doctrine" / "docs").rename(disclosed / "doctrine" / "gone")
+    hook_manager.on_session_start({"session_id": "s1", "source": "startup"})
+
+    assert _heard_after(machine, doctrine_world, capsys, monkeypatch, disclosed, "")
 
 
 @pytest.mark.feature("profile-reload-notice")
