@@ -256,6 +256,7 @@ class DepInputs:
         self.parsed = {}
         self.closures = {}
         self.imports: dict[str, set[str]] = {}
+        self.testing: str | None = None
         self.placed: dict[str, tuple[int, set[str], dict[str, tuple[str, ...]]]] = {}
         self.preloaded: set[str] = set()
         self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str], list[str]]] = {}
@@ -538,6 +539,8 @@ class DepInputs:
                 with suppress(OSError):
                     path = placed(path, folder)
             self.read(path, args[1], frame)
+        elif event == "exec":
+            self.ran(args[0].co_filename)
         elif event in LISTINGS:
             self.listed(args[0], sys._getframe(1))
         elif event in ESCAPES and (self.current is not self.shared or self.collecting):
@@ -565,17 +568,24 @@ class DepInputs:
                 self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
             if available is None and not opened.startswith(self.roots + self.machine) and self.file(opened):
                 self.mark("read.outside", frame)
-            if opened.endswith(".py") and test is self.shared and not self.apart(opened):
+            if opened.endswith(".py") and test is self.shared and not self.lies_outside(opened):
                 return
             self.record(opened, frame)
 
-    def apart(self, opened: str) -> bool:
+    def ran(self, filename: str) -> None:
+        """Count a file outside the trees whose code runs as an import of the module that is collected or tested, since
+        it can leave sys.modules before the imports are followed."""
+        owner = self.collecting or self.testing
+        if owner and filename.startswith(self.root) and outside(relative := filename[len(self.root) :]):
+            self.imports.setdefault(owner.removeprefix(self.root), set()).add(relative)
+
+    def lies_outside(self, opened: str) -> bool:
         return any(map(outside, self.kept({opened}).values()))
 
     def record(self, opened: str, frame: FrameType | None) -> None:
         """Count a path as an input of the module whose top level code reads it, or of the test or fixture that runs."""
         owner = None
-        if opened.startswith(self.roots) and (not opened.endswith((".py", ".pyc")) or self.apart(opened)):
+        if opened.startswith(self.roots) and (not opened.endswith((".py", ".pyc")) or self.lies_outside(opened)):
             owner = self.importing(frame)
         if owner is not None:
             self.collections.setdefault(owner, [set(), set()])[0].add(opened)
@@ -692,7 +702,7 @@ class DepInputs:
             names = imported_names(text, Path(path).parent.parts)
             parts = [name.split(".") for name in names]
             named = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}
-            places = [name.replace(".", "/") for name in named]
+            places = {name.replace(".", "/") for name in named | plugin_names(text)}
             files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
             self.parsed[path] = (
                 named,
@@ -825,9 +835,11 @@ class DepInputs:
         log = self.logs.setdefault(item.nodeid, self.children / f"{os.getpid()}-{len(self.logs)}")
         self.child_log = log
         self.register(log)
+        self.testing = item.nodeid.split("::", 1)[0]
         try:
             yield
         finally:
+            self.testing = None
             self.child_log = self.children / f"{os.getpid()}-shared"
             self.register(self.child_log)
             test, self.current = self.current, self.shared

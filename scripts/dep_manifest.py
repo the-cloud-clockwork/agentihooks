@@ -502,8 +502,9 @@ def _global(path: str) -> bool:
 def _edited_outside(path: str, old: str | None, new: str | None) -> bool:
     """Whether a change edits a Python file in a folder outside the trees, whose readers a record can name. One added or
     removed can move an import or a listing no record tells."""
-    named = path.endswith(".py") and "/" in path and not path.startswith((*MEASURED, "tests/", "."))
-    return named and old is not None and new is not None
+    if old is None or new is None:
+        return False
+    return path.endswith(".py") and "/" in path and not path.startswith((*MEASURED, "tests/", "."))
 
 
 def _reruns_every_test(path: str) -> bool:

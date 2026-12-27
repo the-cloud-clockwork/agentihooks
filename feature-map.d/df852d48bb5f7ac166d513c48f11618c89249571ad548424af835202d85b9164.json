@@ -1,7 +1,7 @@
 {
   "id": "planner-names-outside-python-readers",
   "origin": "inventory",
-  "behaviour": "A gate whose diff edits a Python file outside hooks, scripts and tests, such as a role guard, runs again only the tests of the modules recorded to read it, those of every module without a whole report and every test with an escape mark. The record names, per test module, the files of that kind it reaches by import: at the top, inside a test, through a helper or another such file, and after the module left sys.modules. Text a helper reads from such a file while it loads counts for each of its importers. A file no test is recorded to read, one that was added or removed, one at the root of the repository, and a record that names no imports run every test again.",
+  "behaviour": "A gate whose diff edits a Python file outside hooks, scripts and tests, such as a role guard, runs again only the tests of the modules recorded to read it, those of every module without a whole report and every test with an escape mark. The record names, per test module, the files of that kind it reaches by import: at the top, inside a test, through a helper or another such file, as a plugin a conftest names, by a bare name, and after the module left sys.modules. Text a helper reads from such a file while it loads counts for each of its importers. A file no test is recorded to read, one that was added or removed, one at the root of the repository, and a record that names no imports run every test again.",
   "seam": "scripts.dep_manifest invalidated, global_change, build and merge, and a nested pytest session under tests.dep_inputs",
   "tests": [
     "tests/ci/test_dep_outside.py::test_a_changed_guard_names_only_its_readers",
@@ -12,6 +12,8 @@
     "tests/ci/test_dep_outside.py::test_the_manifest_keeps_the_imports_of_each_module_and_null_without_a_whole_report",
     "tests/ci/test_dep_outside.py::test_the_early_answer_leaves_a_changed_guard_to_the_record",
     "tests/ci/test_dep_outside.py::test_a_report_names_the_outside_files_its_module_imports_and_no_other",
+    "tests/ci/test_dep_outside.py::test_a_plugin_a_conftest_names_counts_for_every_module_below_it",
+    "tests/ci/test_dep_outside.py::test_a_file_imported_by_its_bare_name_and_dropped_in_a_teardown_is_named",
     "tests/ci/test_dep_outside.py::test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers"
   ]
 }
