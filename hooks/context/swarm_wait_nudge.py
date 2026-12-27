@@ -38,6 +38,8 @@ WAITED_READ = "waited-run-read"
 
 
 def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
+    from hooks.context._strip import without_unrun_waits
+
     if tool_name in NATIVE_WAITS:
         return True
     if tool_name == "write_stdin":
@@ -45,7 +47,7 @@ def is_wait(tool_name: str | None, tool_input: dict[str, Any]) -> bool:
     if tool_name not in WAIT_TOOLS:
         return False
     command = str(tool_input.get("command"))
-    return any(SHELL_WAIT_RE.search(text) for text in (command, *_nested_commands(command)))
+    return any(SHELL_WAIT_RE.search(without_unrun_waits(text)) for text in (command, *_nested_commands(command)))
 
 
 def _nested_commands(program: str) -> list[str]:
