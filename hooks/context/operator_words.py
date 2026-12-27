@@ -122,7 +122,7 @@ def _settings() -> Mapping[str, str] | None:
         saved = store_environ()
     except StoreError:
         return None
-    return saved if saved.get(BACKEND_ENV) else None
+    return saved if saved.get(BACKEND_ENV) == "nats" else None
 
 
 def _shared() -> Any:

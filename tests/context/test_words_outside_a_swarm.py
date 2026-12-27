@@ -223,9 +223,13 @@ def test_a_session_with_no_bus_shares_through_the_saved_settings_of_the_root_hiv
 
 @pytest.mark.feature("words-outside-a-swarm-shared")
 @pytest.mark.usefixtures("no_bus")
+@pytest.mark.parametrize("settings", ["", "AGENTIHOOKS_BUS=memory\n"])
 def test_words_wait_on_the_machine_while_no_bus_is_known(
-    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, settings: str
 ) -> None:
+    saved = Path.home() / ".agentihooks" / "root-bus" / "bus.env"
+    saved.parent.mkdir(parents=True)
+    saved.write_text(settings)
     started()
     _said(TYPED)
     reached = memory.open_bus(memory.BusConfig()).state(operator_words.BUCKET)
