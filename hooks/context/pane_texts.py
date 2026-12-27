@@ -57,7 +57,8 @@ def _sent(command: str) -> list[tuple[str, str]]:
 
 def remember(payload: dict[str, Any]) -> None:
     """Keep each text the shell command of this tool call sends into a pane."""
-    command = str((payload.get("tool_input") or {}).get("command") or "")
+    tool_input: dict[str, Any] = payload.get("tool_input") or {}
+    command = str(tool_input.get("command") or "")
     if "herdr" in command:
         for pane, text in _sent(command):
             keep(_known(pane, command), _known(text, command))
@@ -68,7 +69,7 @@ def keep(pane: str, text: str) -> None:
     kept = _bare(text)
     if not kept or (UNKNOWN in kept and len(kept.replace(UNKNOWN, "")) < LEAST_KNOWN):
         return
-    entry = {"text": kept, "pane": pane if _PANE.fullmatch(pane) else "", "at": time.time(), "read": []}
+    entry: dict[str, Any] = {"text": kept, "pane": pane if _PANE.fullmatch(pane) else "", "at": time.time(), "read": []}
 
     def add(state: dict[str, Any]) -> None:
         state["sent"] = [*_live(state), entry][-KEPT:]
