@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -458,6 +459,21 @@ def test_a_master_terminated_before_the_restart_stays_ended_while_the_cut_off_en
     assert set(_local(store)) == {eng.name}
     assert not deliberate_exit.recorded(store, "sw", master.name)
     assert [a.name for a in runtime.resumed] == [eng.name]
+
+
+@pytest.mark.feature("swarm-reboot-leaves-terminated-ended")
+def test_the_restart_check_refuses_a_boot_pass_that_never_asks_for_the_terminate_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import reboot_terminated
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["reboot-leaves-terminated-ended"] is reboot_terminated.stays_ended
+    assert reboot_terminated.stays_ended()
+
+    monkeypatch.setattr(reboot, "deliberate_exit", SimpleNamespace(recorded=lambda *_given: False))
+
+    assert not reboot_terminated.stays_ended()
 
 
 def test_a_planned_record_taken_with_the_last_automatic_snapshot_wins(store, rebooted):
