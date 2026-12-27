@@ -3,6 +3,7 @@ store over a server held in memory."""
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -44,6 +45,12 @@ class _Server:
         if subject not in self.held:
             raise NotFoundError(err_code=10037)
         return self.held[subject]
+
+    async def stream_info(self, name: str) -> SimpleNamespace:
+        """The stream as a claim of a running swarm finds it, made a day ago by another process."""
+        config = SimpleNamespace(name=name, subjects=[f"$KV.{name.removeprefix('KV_')}.>"])
+        made = datetime.now(UTC) - timedelta(days=1)
+        return SimpleNamespace(config=config, cluster=None, created=made, did_create=False)
 
     def naming(self, bucket: str, since: float) -> None:
         """Names no refusal, since this server refuses nothing."""

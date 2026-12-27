@@ -266,6 +266,100 @@ def test_a_wait_on_a_run_still_going_holds_without_a_finished_type_gate(
     assert tick.end() == []
 
 
+BRANCH_CHECK = {
+    "status": "in_progress",
+    "conclusion": None,
+    "path": ".github/workflows/test.yml",
+    "event": "workflow_dispatch",
+    "head_branch": "ci-1",
+}
+RED = {"status": "completed", "conclusion": "failure"}
+NO_BASE = "No measured dev push Tests run for the base, and no ancestor has one, so no test shard starts."
+SELECTION_NOTES = [
+    {"path": ".github", "annotation_level": "failure", "title": "", "message": "Process completed with exit code 1."},
+    {"path": ".github", "annotation_level": "warning", "title": "", "message": "a runner warning"},
+    {"path": ".github", "annotation_level": "failure", "title": "", "message": NO_BASE},
+]
+SELECTION_RED = f"checks on {RUN}, now red; its test selection failed while other jobs still run"
+
+
+def _branch_jobs(selection: dict[str, Any]) -> dict[str, Any]:
+    return {"jobs": [{"name": "type-gate (3.12)", "id": 7, **RUNNING}, {"name": "select", "id": 8, **selection}]}
+
+
+@pytest.mark.feature("run-wait-ends-with-red-selection")
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out"])
+def test_a_wait_on_a_branch_check_ends_red_with_the_reason_of_its_selection(
+    tick: Any,  # noqa: F811
+    actions: dict[str, Any],
+    conclusion: str,
+) -> None:
+    actions.update(run=BRANCH_CHECK, jobs=_branch_jobs({**RED, "conclusion": conclusion}), notes=SELECTION_NOTES)
+    hold_run(tick)
+    assert tick.end() == [f"ended the wait of {ME}: {SELECTION_RED}: {NO_BASE}"]
+    assert idle.wait(tick.store.redis, "sw", ME) is None
+
+
+@pytest.mark.feature("run-wait-ends-with-red-selection")
+@pytest.mark.parametrize(("notes", "code"), [(SELECTION_NOTES, 1), (SELECTION_NOTES[:2], 0)])
+def test_a_red_selection_whose_reason_cannot_be_read_is_still_red(
+    actions: dict[str, Any], notes: list[dict[str, Any]], code: int
+) -> None:
+    actions.update(run=BRANCH_CHECK, jobs=_branch_jobs(RED), notes=notes, notes_code=code)
+    assert run_wait.run_resolution(RUN) == f"{SELECTION_RED}; its reason could not be read"
+
+
+@pytest.mark.feature("run-wait-ends-with-red-selection")
+@pytest.mark.parametrize(
+    ("run_read", "selection", "code"),
+    [
+        (BRANCH_CHECK, RUNNING, 0),
+        (BRANCH_CHECK, PASSED, 0),
+        (BRANCH_CHECK, {**RED, "conclusion": "cancelled"}, 0),
+        (BRANCH_CHECK, RED, 1),
+        ({**BRANCH_CHECK, "head_branch": "dev"}, RED, 0),
+        ({**BRANCH_CHECK, "event": "push"}, RED, 0),
+        ({**BRANCH_CHECK, "path": ".github/workflows/semgrep.yml"}, RED, 0),
+    ],
+)
+def test_a_wait_holds_without_a_red_selection_of_a_branch_check(
+    tick: Any,  # noqa: F811
+    actions: dict[str, Any],
+    run_read: dict[str, Any],
+    selection: dict[str, Any],
+    code: int,
+) -> None:
+    actions.update(run=run_read, jobs=_branch_jobs(selection), jobs_code=code, notes=SELECTION_NOTES)
+    hold_run(tick)
+    assert tick.end() == []
+
+
+@pytest.mark.feature("run-wait-ends-with-red-selection")
+@pytest.mark.parametrize("refused", [JOBS, NOTES])
+def test_a_rate_limited_read_of_the_selection_keeps_the_wait(
+    actions: dict[str, Any], monkeypatch: pytest.MonkeyPatch, refused: str
+) -> None:
+    actions.update(run=BRANCH_CHECK, jobs=_branch_jobs(RED))
+
+    def limited(endpoint: str, caller: str) -> Any:
+        if endpoint == refused:
+            raise run_wait.RateLimited(endpoint)
+        return actions["jobs"] if endpoint == JOBS else actions["run"]
+
+    monkeypatch.setattr(run_wait, "_api", limited)
+    assert run_wait.run_resolution(RUN) == ""
+
+
+@pytest.mark.feature("run-wait-ends-with-red-selection")
+def test_a_finished_branch_check_ends_with_its_own_conclusion(actions: dict[str, Any]) -> None:
+    actions.update(run={**BRANCH_CHECK, **PASSED}, jobs=_branch_jobs(PASSED))
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, now green"
+
+    actions.update(run={**BRANCH_CHECK, **RED}, jobs=_branch_jobs(RED))
+    red = "now red; the run concluded failure; failed jobs: select failure"
+    assert run_wait.run_resolution(RUN) == f"checks on {RUN}, {red}"
+
+
 def test_an_unreachable_github_keeps_the_run_wait(tick, actions):  # noqa: F811
     actions["code"], actions["stderr"] = 1, b"HTTP 502: Bad Gateway"
     hold_run(tick)

@@ -25,6 +25,7 @@ from scripts.storage.errors import (
     Changed,
     LockFailed,
     LockLost,
+    NoSettings,
     NotPermitted,
     StoreError,
     StoreGone,
@@ -57,7 +58,7 @@ def open_records() -> Answering:
     environ = store_environ()
     config = BusConfig.from_environ(environ)
     if config.backend != "nats":
-        raise StoreGone(NO_NATS)
+        raise NoSettings(NO_NATS)
     state: Any = import_module("scripts.events.state")
     records = Answering(state._root(replace(config, scoped=False)), BUCKET, LOGIN_BUCKET)
     if creates_store(environ):

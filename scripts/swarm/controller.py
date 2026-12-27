@@ -754,19 +754,14 @@ def _finishing(
     return led
 
 
-def _reached(outage: redis_grace.Outage) -> RedisStore:
-    """Connect at startup, retrying one tick apart while Redis refuses inside the grace window."""
-    while True:
-        try:
-            store = connect()
-        except Unreachable as exc:
-            if not outage.tolerated():
-                raise
-            print(f"controller: {exc}; retrying after one tick inside the Redis grace window", file=sys.stderr)
-            _tick_wait(lease.tick_ms() / 1000)
-            continue
-        outage.ended()
-        return store
+def _reached(environ: Mapping[str, str]) -> RedisStore:
+    """Connect at startup, asking again for as long as the store stays away and answering the live probe meanwhile, so
+    the controller is back with the open gate of the swarm's records and not after a restart pause."""
+    from scripts.swarm import gate_wait
+    from scripts.swarm_v2 import control_service
+
+    with control_service.starting(environ):
+        return gate_wait.reached(connect, "controller", _tick_wait)
 
 
 def _started[T](
@@ -969,8 +964,8 @@ def main(argv: list[str]) -> int:
 
     operator_env.fill(os.environ)
     operator_env.classifier(os.environ)
+    store = _reached(os.environ)
     outage = redis_grace.Outage.from_environ()
-    store = _reached(outage)
     service, lock = None, None
     bus = open_controller_bus(os.environ)
     DRAINING.clear()

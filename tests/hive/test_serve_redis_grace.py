@@ -27,7 +27,7 @@ def _args() -> argparse.Namespace:
 
 def _world(monkeypatch: pytest.MonkeyPatch, refusals: int) -> tuple[list[float], _Server]:
     from scripts.storage import errors
-    from scripts.swarm import redis_grace
+    from scripts.swarm import gate_wait, redis_grace
 
     monkeypatch.delenv(redis_grace.GRACE_ENV, raising=False)
     now, slept, asked, made = [0.0], [], [0], _Server()
@@ -42,7 +42,7 @@ def _world(monkeypatch: pytest.MonkeyPatch, refusals: int) -> tuple[list[float],
             raise errors.StoreGone(REFUSED)
         return "redis"
 
-    monkeypatch.setattr(cli, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
+    monkeypatch.setattr(gate_wait, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=sleep))
     monkeypatch.setattr(cli, "redis_client", client)
     monkeypatch.setattr(cli.auth, "settle_masters", lambda redis, environ: None)
     monkeypatch.setattr(cli, "_signer", lambda: None)
@@ -58,17 +58,28 @@ def test_hive_serve_rides_out_redis_refusing_its_start_inside_the_grace_window(
     slept, made = _world(monkeypatch, refusals=3)
     assert cli._serve(_args()) == 0
     assert (slept, made.served) == ([1.0, 2.0, 4.0], 1)
-    assert capsys.readouterr().err.count(f"inside the Redis grace window: {REFUSED}\n") == 3
+    said = capsys.readouterr().err.splitlines()
+    assert [line.startswith("hive serve: ") and line.endswith(REFUSED) for line in said[:3]] == [True] * 3
 
 
-@pytest.mark.feature("controller-lead-rides-out-redis-restart")
-def test_hive_serve_ends_as_before_once_redis_refuses_past_the_grace_window(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.feature("starters-wait-for-the-record-gate")
+def test_hive_serve_waits_for_as_long_as_the_records_stay_away(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.swarm import gate_wait, redis_grace
+
+    slept, made = _world(monkeypatch, refusals=200)
+    assert cli._serve(_args()) == 0
+    assert max(slept) == gate_wait.PAUSE_CAP_S
+    assert sum(slept) > 5 * redis_grace.DEFAULT_GRACE_S
+    assert made.served == 1
+
+
+def test_hive_serve_ends_at_once_on_a_refused_login(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.storage import errors
-    from scripts.swarm import redis_grace
 
-    slept, made = _world(monkeypatch, refusals=1_000)
-    with pytest.raises(errors.StoreGone, match=REFUSED):
+    slept, made = _world(monkeypatch, refusals=0)
+    monkeypatch.setattr(
+        cli, "redis_client", lambda: (_ for _ in ()).throw(errors.LoginRefused("the login was refused"))
+    )
+    with pytest.raises(errors.LoginRefused):
         cli._serve(_args())
-    assert max(slept) == cli.START_PAUSE_CAP_S
-    assert sum(slept) - slept[-1] < redis_grace.DEFAULT_GRACE_S <= sum(slept)
-    assert made.served == 0
+    assert (slept, made.served) == ([], 0)

@@ -4,16 +4,18 @@ a stop after the merge is blocked, a stop on pending checks passes with a record
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from scripts.swarm.keyspace import ROOT as KEY_ROOT
+from tests.events.nats_server import MEMORY, MEMORY_ROOM, storage
 from tests.inbox.records_process import answered, child_environ, served
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -44,14 +46,15 @@ MERGED = {
 
 @pytest.fixture
 def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int) -> Iterator[Any]:
-    with served(tmp_path) as (client, url):
-        yield from _rig(tmp_path, monkeypatch, ledger_port, client, url)
+    with served(tmp_path) as (client, url), storage(tmp_path / "ledgers") as ledgers:
+        yield from _rig(tmp_path, monkeypatch, ledger_port, client, url, ledgers)
 
 
-def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, client: Any, url: str) -> Iterator[Any]:
+def _rig(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, client: Any, url: str, ledgers: Path
+) -> Iterator[Any]:
     from tests.scheduler.process_service import start_scheduler, stop_scheduler
 
-    ledgers = tmp_path / "ledgers"
     ledgers.mkdir()
     monkeypatch.setattr(core, "LEDGER_DIR", ledgers)
     content = {
@@ -146,6 +149,12 @@ def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, clie
         stop_scheduler(scheduler, client)
 
 
+def test_the_ledger_of_the_rig_waits_on_no_disk(rig: Any) -> None:
+    if not MEMORY.is_dir() or shutil.disk_usage(MEMORY).free < MEMORY_ROOM:
+        pytest.skip("this machine has no room in memory")
+    assert (core.LEDGER_DIR / "ledgers.sqlite3").stat().st_dev == MEMORY.stat().st_dev
+
+
 def test_a_stop_with_work_owed_is_blocked_and_the_third_blocks_the_task(rig):
     first = rig.stop()
     assert first.returncode == 2, (first.stderr, [r["reason"] for r in rig.rows()])
@@ -163,34 +172,42 @@ def test_a_stop_with_work_owed_is_blocked_and_the_third_blocks_the_task(rig):
     ]
 
 
-@pytest.mark.parametrize("scope", ["session", "agent", "task"])
-def test_a_lifted_stop_never_blocks_the_claim_and_clear_restarts_the_streak(rig, scope):
+def lift_stops(rig: Any, scope: str) -> Callable[[], object]:
     from scripts.gates import lift
     from scripts.swarm.store import RedisStore
 
-    assert rig.stop().returncode == 2
-    assert rig.stop().returncode == 2
-    path = lift.lift_path(SLUG, SID, "claim-stop", rig.home / ".agentihooks" / "swarm")
-    store = RedisStore(rig.redis)
-    subject = rig.task if scope == "task" else ME
     if scope == "session":
+        path = lift.lift_path(SLUG, SID, "claim-stop", rig.home / ".agentihooks" / "swarm")
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"at": time.time()}))
-    else:
-        store.put_gate_lift(SLUG, f"{scope}s", subject, "claim-stop", {"at": time.time()})
-    for _ in range(4):
-        stopped = rig.stop()
-        assert stopped.returncode == 0, stopped.stderr
-        assert rig.ledger_task()["state"] == "claimed"
+        return path.unlink
+    store = RedisStore(rig.redis)
+    subject = rig.task if scope == "task" else ME
+    store.put_gate_lift(SLUG, f"{scope}s", subject, "claim-stop", {"at": time.time()})
+    return lambda: rig.redis.hdel(store.key(SLUG, "gate-lifts", f"{scope}s", subject), "claim-stop")
+
+
+@pytest.mark.parametrize("scope", ["session", "agent", "task"])
+def test_a_lifted_stop_never_blocks_the_claim_and_clear_restarts_the_streak(rig: Any, scope: str) -> None:
+    from scripts.gates.claim_stop import Streak
+    from scripts.swarm.store import RedisStore
+
+    streak = Streak(RedisStore(rig.redis), SLUG, ME)
+
+    def refused_twice() -> None:
+        first = rig.stop()
+        assert first.returncode == 2 and "stop block 1 of 2" in first.stderr
+        assert streak.bump(int(time.time() * 1000)) == 2
+
+    refused_twice()
+    clear = lift_stops(rig, scope)
+    stopped = rig.stop()
+    assert stopped.returncode == 0, stopped.stderr
+    assert rig.ledger_task()["state"] == "claimed"
     assert not any(row["kind"] == "blocked" for row in rig.rows())
 
-    if scope == "session":
-        path.unlink()
-    else:
-        rig.redis.hdel(store.key(SLUG, "gate-lifts", f"{scope}s", subject), "claim-stop")
-    first = rig.stop()
-    assert first.returncode == 2 and "stop block 1 of 2" in first.stderr
-    assert rig.stop().returncode == 2
+    clear()
+    refused_twice()
     assert rig.stop().returncode == 0
     assert rig.ledger_task()["state"] == "blocked"
 

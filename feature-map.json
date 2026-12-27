@@ -1783,6 +1783,9 @@
         "doctor-reader-walks-the-acceptance-report"
       ],
       "tests": [
+        "tests/feature_checks/test_lab_wait_kinds.py::test_the_registered_check_proves_the_installed_wait_finding",
+        "tests/feature_checks/test_lab_wait_kinds.py::test_the_check_refuses_an_omitted_grading_kind_or_an_unwanted_wait",
+        "tests/feature_checks/test_lab_wait_kinds.py::test_the_check_refuses_a_suppressed_doctor_finding",
         "tests/doctor/test_lab.py::test_an_unreachable_lab_is_one_finding_measured_from_its_last_good_read",
         "tests/doctor/test_lab.py::test_a_fresh_reading_behind_the_limit_is_a_finding_and_at_the_limit_is_not",
         "tests/doctor/test_lab.py::test_wanted_pull_request_and_backfill_waits_do_not_raise_lab_behind",
@@ -2817,14 +2820,13 @@
       "id": "controller-standby-rides-out-redis-outage",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-critic-standby-redis-outage",
-      "behaviour": "A standby controller replica stands by through a Redis outage for as long as it lasts, since a standby holds no lock and runs no passes and the pass loop's Redis grace window therefore does not end it: a Redis error while it takes the replica lock, names the leader or waits behind the held lock is logged and tried again after one stand by poll, waiting on the local clock when Redis refuses the scheduler timer, so the standby never exits into restart back off and takes the lead once Redis answers and the leader's lock is gone. A controller whose replica lock release Redis refuses at shutdown logs it, leaves the lock to lapse, and still closes its bus and restores its signal handlers. At controller start the hive controller command retries the controller credential one tick apart while Redis refuses inside the controller's Redis grace window, so a short Redis or DNS outage no longer ends a restarted replica before the controller runs.",
+      "behaviour": "A standby controller replica stands by through a Redis outage for as long as it lasts, since a standby holds no lock and runs no passes and the pass loop's Redis grace window therefore does not end it: a Redis error while it takes the replica lock, names the leader or waits behind the held lock is logged and tried again after one stand by poll, waiting on the local clock when Redis refuses the scheduler timer, so the standby never exits into restart back off and takes the lead once Redis answers and the leader's lock is gone. A controller whose replica lock release Redis refuses at shutdown logs it, leaves the lock to lapse, and still closes its bus and restores its signal handlers. At controller start the hive controller command asks again for the controller credential while Redis refuses, for as long as it stays away (feature starters-wait-for-the-record-gate), so a Redis or DNS outage no longer ends a restarted replica before the controller runs.",
       "seam": "controller._lead and the stand by attempt it repeats, waiting through controller._tick_wait, the replica lock release in controller.main, and the credential issue of the hive controller command the controller container runs before the controller",
       "tests": [
         "tests/swarm/test_controller_replica.py::test_a_standby_stands_by_through_a_redis_outage_and_takes_the_lead_after_it",
         "tests/swarm/test_controller_replica.py::test_a_standby_started_inside_a_redis_outage_waits_on_the_local_clock",
         "tests/swarm/test_controller_replica.py::test_controller_run_finishes_its_shutdown_when_redis_refuses_the_lock_release",
-        "tests/swarm_ledger/test_controller_credential.py::test_the_hive_controller_command_rides_out_redis_refusing_at_controller_start",
-        "tests/swarm_ledger/test_controller_credential.py::test_the_hive_controller_command_fails_once_redis_refuses_past_the_grace_window"
+        "tests/swarm_ledger/test_controller_credential.py::test_the_hive_controller_command_rides_out_redis_refusing_at_controller_start"
       ],
       "rules": [
         "controller-standby-unguarded-redis-call"

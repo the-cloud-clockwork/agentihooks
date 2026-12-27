@@ -417,6 +417,22 @@ def _launched(arguments: list[str], name: str, session: str, prompt: str) -> boo
     return not session or _opening(name, session)
 
 
+def _launch_opening(name: str, session: str, prompt: str) -> bool:
+    from hooks.context import account_sessions
+
+    try:
+        arguments = _arguments()
+        if "--" not in arguments:
+            return False
+        pid = account_sessions.agent_pid()
+        started = (account_sessions._PROC / str(pid) / "stat").read_text().rpartition(")")[2].split()[19]
+        opening = _opening(name, f"process:{session}:{pid}:{started}")
+        return opening and arguments[arguments.index("--") + 1 :] == [prompt]
+    except (OSError, ValueError, IndexError) as error:
+        log("operator launch not identified", {"error": str(error)})
+        return False
+
+
 def _his_outside(env: Mapping[str, str], name: str, session: str = "", prompt: str | None = None) -> bool:
     """Whether he typed this prompt, or gave an answer when there is none, in a session with no swarm. A doubt keeps
     the words on this machine and never loses them."""
@@ -436,7 +452,9 @@ def heard_prompt(
     if not name or not is_operator_prompt(prompt, slug):
         return False
     now = time.time() if now is None else now
-    if slug and not seated and _opening(name, session):
+    opening = slug and not seated and _opening(name, session)
+    launched = slug and _launch_opening(name, session, prompt)
+    if opening or launched:
         return False
     return record(name, prompt, now, slug, share=not slug and _his_outside(env, name, session, prompt))
 
