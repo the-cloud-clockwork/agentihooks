@@ -161,6 +161,23 @@ def test_waiting_answer_serialization_is_attributed_and_leaves_every_unit_in_the
 
 
 @pytest.mark.feature("lab-scheduler-memory-attribution")
+def test_a_new_step_never_inherits_a_high_reading_taken_before_it_started() -> None:
+    now = [0.0]
+    held = [memory_trace.Reading(2200 * MIB, 0, 2200 * MIB)]
+    trace = memory_trace.Trace(lambda: held[0], lambda: now[0])
+    with trace.watching("pass") as work:
+        held[0] = memory_trace.Reading(500 * MIB, 0, 500 * MIB)
+        now[0] = 0.01
+        with trace.part("next step"):
+            trace.sample()
+        now[0] = 0.11
+        trace.sample()
+    line = trace.line(work)
+    assert "next step: not sampled" in line
+    assert "next step: parent 2200 MiB" not in line
+
+
+@pytest.mark.feature("lab-scheduler-memory-attribution")
 def test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold() -> None:
     trace = memory_trace.Trace(lambda: None)
     with trace.watching("pass") as work, trace.part("advance"):

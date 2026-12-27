@@ -11,6 +11,7 @@
     "tests/ci_lab/test_memory_trace.py::test_a_read_follows_children_of_every_thread_and_counts_shared_pages_once",
     "tests/ci_lab/test_memory_trace.py::test_existing_pass_lines_include_step_memory_without_changing_their_seconds",
     "tests/ci_lab/test_memory_trace.py::test_waiting_answer_serialization_is_attributed_and_leaves_every_unit_in_the_reply",
-    "tests/ci_lab/test_memory_trace.py::test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold"
+    "tests/ci_lab/test_memory_trace.py::test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold",
+    "tests/ci_lab/test_memory_trace.py::test_a_new_step_never_inherits_a_high_reading_taken_before_it_started"
   ]
 }
