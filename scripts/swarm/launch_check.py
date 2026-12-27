@@ -253,10 +253,10 @@ def reports(store: RedisStore, slug: str) -> list[dict[str, Any]]:
     return agent_reads.shared(store.redis, slug, read, "launch-check-reports")
 
 
-def judged(store: RedisStore, slug: str) -> set[str]:
-    reports = (
-        json.loads(raw) for raw in hash_pages.fields(store.redis, store.key(slug, "launch-check-reports")).values()
-    )
+def judged(store: RedisStore, slug: str, agents: Sequence[AgentRecord]) -> set[str]:
+    tasks = [agent.task for agent in agents]
+    held = hash_pages.picked(store.redis, store.key(slug, "launch-check-reports"), tasks).values()
+    reports = (json.loads(raw) for raw in held)
     return set(pending(store, slug)) | {found["agent"] for found in reports if found.get("held")}
 
 

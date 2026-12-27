@@ -46,6 +46,8 @@ def as_redis() -> Generator[None, None, None]:
         raise NotPermitted(str(error)) from error
     except BusTimeout as error:
         raise StoreSilent(f"nats did not answer: {error}") from error
+    except TimeoutError as error:
+        raise StoreSilent(f"nats timed out: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
         raise StoreGone(f"nats is unreachable: {error}") from error
 

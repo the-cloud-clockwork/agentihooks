@@ -35,6 +35,7 @@ BATCH_LIMIT = 1000
 GATE = "_gate"
 TOGETHER = 500
 NAMED = 8
+LISTED = 400
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
 FEW_BYTES = 1024 * 1024
@@ -447,12 +448,24 @@ class Records:
         The server that answers may lag. With beside, a record that is written after the ones below root in the same
         batch, a consumer's answer is asked for again until it holds beside at revision or later. Read by name, a
         page counts only from a server that holds what the leader held when the read began, which is no less."""
-        found = self._run(self._below(f"{root}.>" if root else ">", beside, revision))
+        wanted = f"{root}.>" if root else ">"
+        found = self._run(self._below(wanted, beside, revision))
+        if found is None:
+            found = self._listed(self._prefix + wanted)
+            found.pop(self._prefix + beside, None)
         return {
             subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
+
+    def _listed(self, wanted: str) -> dict[str, nats_batch.Last]:
+        """The last message of each subject that matches wanted, read by name: the names in one call, then LISTED of
+        them a call. Each call has the loop's limit for itself, so a long listing costs time and never one limit."""
+        found: dict[str, nats_batch.Last] = {}
+        for page in batched(self._run(self._subjects(wanted)), LISTED):
+            found |= self._run(self._by_name([*page]))
+        return found
 
     def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
         """The records below the stored name root written after the sequence after, a dropped one with no value, as a
@@ -471,10 +484,10 @@ class Records:
         found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
         return found if upto >= least and not left else None
 
-    async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
-        """A reader that asks the leader lists the names there and reads them by name: one request for all below wanted
-        has its server load the block of each record inside one hold of the stream. One that believes the leader for a
-        while, a hook, has no second request for it and asks for them in one answer."""
+    async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last] | None:
+        """A reader that asks the leader lists the names there and reads them by name, for which this answers None: one
+        request for all below wanted has its server load the block of each record inside one hold of the stream. One
+        that believes the leader for a while, a hook, has no second request for it and asks for them in one answer."""
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
         if self._believed_s:
             leader = asyncio.ensure_future(self._newest())
@@ -483,9 +496,7 @@ class Records:
                 found.pop(self._prefix + beside, None)
                 return found
         if not self._by_consumer:
-            found = await self._by_name(await self._subjects(self._prefix + wanted))
-            found.pop(self._prefix + beside, None)
-            return found
+            return None
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
             mark = found.pop(self._prefix + beside, None) if beside else None
@@ -496,7 +507,8 @@ class Records:
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         """The headers of every record held below the stored name root, none that is held all along left out."""
-        found = self._run(self._headers(f"{self._prefix}{root}.>"))
+        wanted = f"{self._prefix}{root}.>"
+        found = self._run(self._headers(wanted)) if self._by_consumer else self._listed(wanted)
         return {
             subject.removeprefix(self._prefix): last.headers
             for subject, last in found.items()
@@ -514,8 +526,6 @@ class Records:
         return mark
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
-        if not self._by_consumer:
-            return await self._by_name(await self._subjects(wanted))
         mark = await self._mark()
         found, held = await asyncio.gather(
             nats_batch.headers_up_to(self._bus._js, self._stream, [wanted], mark), self._subjects(wanted)
