@@ -7,10 +7,12 @@ messages this command gave their seven days in that time sooner, and no other.
 import argparse
 import collections
 import json
+import time
 from importlib import import_module
+from itertools import batched
 from typing import Any
 
-from scripts.inbox.store import CLOSED, CLOSED_LIFE_S, ENDING, ITEM_KEYS, ROW_BATCH, InboxStore, now_ms
+from scripts.inbox.store import CLOSED, CLOSED_LIFE_S, ENDING, ITEM_KEYS, InboxStore, now_ms
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.sooner import Sooner, add_options, chosen
 
@@ -24,14 +26,16 @@ MARKED = "closed over 7 days ago and given 7 days in that time"
 SOONER = "made to end sooner"
 CHANGED = "changed meanwhile, run it again"
 SWEEP_AFTER_MS = 5000
+PAGE = 100
+PAUSE_S = 0.5
 
 
 def _worlds(redis: Any) -> dict[str, list[str]]:
     """Every item id per hive member whose keys hold it, '' for the controller's own."""
     found: dict[str, list[str]] = {}
-    for key in redis.scan_iter(match=f"{ROOT}:*inbox:item:*", count=1000):
-        namespace, _, item_id = str(key).partition(":inbox:item:")
-        if namespace == ROOT or namespace.startswith(f"{ROOT}:hive:"):
+    for root in (ROOT, f"{ROOT}:hive:*"):
+        for key in redis.key_names(f"{root}:inbox:item:*"):
+            namespace, _, item_id = str(key).partition(":inbox:item:")
             found.setdefault(namespace.removeprefix(ROOT).removeprefix(":hive:"), []).append(item_id)
     return found
 
@@ -105,15 +109,17 @@ def run(redis: Any, apply: bool, now: int, undo: bool = False, sooner: Sooner | 
     wanted, done = (MARKED, SOONER) if sooner else (ENDS, TAKEN) if undo else (OLD, SET)
     cases = (*((MARKED,) if sooner else ()), OLD, RECENT, ENDS, OPEN)
     counts: collections.Counter[str] = collections.Counter()
-    for world, ids in sorted(_worlds(redis).items()):
+    pages = [(world, page) for world, ids in sorted(_worlds(redis).items()) for page in batched(ids, PAGE)]
+    for number, (world, page) in enumerate(pages):
+        if number:
+            time.sleep(PAUSE_S)
         inbox = InboxStore(redis, world=world)
-        for start in range(0, len(ids), ROW_BATCH):
-            found, picked = _read(inbox, ids[start : start + ROW_BATCH], now, wanted, sooner)
-            counts += found
-            if apply and picked:
-                written = _write(inbox, list(picked), now, wanted, sooner)
-                counts[done] += written
-                counts[CHANGED] += len(picked) - written
+        found, picked = _read(inbox, [*page], now, wanted, sooner)
+        counts += found
+        if apply and picked:
+            written = _write(inbox, list(picked), now, wanted, sooner)
+            counts[done] += written
+            counts[CHANGED] += len(picked) - written
     return {case: counts[case] for case in (*cases, *((done, CHANGED) if apply else ()))}
 
 

@@ -108,6 +108,8 @@ class RecordReader(Protocol):
 
     def notes(self, root: str) -> dict[str, dict[str, str]]: ...
 
+    def matching(self, wanted: str) -> list[str]: ...
+
     def verify(self, step: "Step", keys: list[str]) -> None: ...
 
     def commit(self, step: "Step") -> None: ...
@@ -593,8 +595,11 @@ class Records:
 
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
-        root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
-        subjects = self._run(self._subjects(f"{root}>"))
+        return self.matching(f"{key_of(*parts)}.>" if parts else ">")
+
+    def matching(self, wanted: str) -> list[str]:
+        """The keys a NATS wildcard of stored names holds, one dropped a short while ago too."""
+        subjects = self._run(self._subjects(self._prefix + wanted))
         checks = f"{self._prefix}{CHECKS}."
         return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
 

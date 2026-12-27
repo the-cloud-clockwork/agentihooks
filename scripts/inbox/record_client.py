@@ -171,6 +171,11 @@ class StoreClient:
         self.on_records()
         return 0, self.store.scan(match or "*", _type)
 
+    def key_names(self, pattern: str) -> list[str]:
+        """The keys below a pattern that ends in :*, by name alone, for a caller that lists many and reads them itself."""
+        self.on_records()
+        return self.store.key_names(pattern)
+
     def hscan(self, name: str, cursor: int = 0, match: str | None = None, count: int | None = None) -> Any:
         found: dict[str, str] = self._one(("hgetall", (name,), {}))
         return 0, {field: value for field, value in found.items() if _matches(field, match)}

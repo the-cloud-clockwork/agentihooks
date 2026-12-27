@@ -73,3 +73,6 @@ class Stores:
         if WILDCARD.search(pattern.split(":", 1)[0]):
             return [key for store in dict.fromkeys((self._main, self._logins)) for key in store.scan(pattern, kind)]
         return self._store([pattern]).scan(pattern, kind)
+
+    def key_names(self, pattern: str) -> list[str]:
+        return self._store([pattern]).key_names(pattern)

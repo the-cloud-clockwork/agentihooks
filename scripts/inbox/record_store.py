@@ -99,6 +99,10 @@ class Answering(Records):
         with as_redis():
             return super().notes(root)
 
+    def matching(self, wanted: str) -> list[str]:
+        with as_redis():
+            return super().matching(wanted)
+
     def now_ms(self) -> int:
         with as_redis():
             return super().now_ms()
@@ -490,6 +494,12 @@ class RecordStore:
             if matches(key) and _lives(notes, now) and kind in (None, notes.get(KIND)):
                 found_keys.append(key)
         return found_keys
+
+    def key_names(self, pattern: str) -> list[str]:
+        """The keys below a pattern that ends in :*, listed without a read of any record, so one that ended a moment ago
+        may still be named. Any other * stands for one whole segment."""
+        above = ".".join("*" if part == "*" else key_of(part) for part in pattern.removesuffix(":*").split(":"))
+        return [":".join(parts_of(name)[1:]) for name in self.records.matching(f"{HEADS}.{above}.>")]
 
 
 def _lives(notes: Mapping[str, str], now: int) -> bool:
