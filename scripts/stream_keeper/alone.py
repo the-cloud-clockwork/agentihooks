@@ -139,11 +139,13 @@ def stand_alone(store: Path) -> list[str]:
 
 @dataclass(frozen=True)
 class Held:
-    """What one copy holds of a stream: its first and last sequence and the sequence of the record of every subject."""
+    """What one copy holds of a stream: its first and last sequence, the sequence of the record of every subject,
+    and the stream's own count of messages, 0 when a caller builds one without it."""
 
     first: int
     last: int
     subjects: dict[str, int]
+    messages: int = 0
 
 
 @contextmanager
@@ -213,7 +215,7 @@ async def held(client: Client, stream: str) -> Held:
                     break
         finally:
             await reader.unsubscribe()
-    return Held(state.first_seq, state.last_seq, subjects)
+    return Held(state.first_seq, state.last_seq, subjects, state.messages)
 
 
 async def all_sent(reader: JetStreamContext.PushSubscription, read: int) -> bool:

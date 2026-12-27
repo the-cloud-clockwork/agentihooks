@@ -11,7 +11,7 @@ import asyncio
 import base64
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -204,4 +204,114 @@ async def missing(
                 lost.append(subject)
         elif shown != sequence and not floor.newer(shown) and subject not in done.ended:
             lost.append(subject)
+    return lost
+
+
+async def shown(client: Client, stream: str, subject: str) -> int:
+    """The sequence the subject shows now, 0 when it holds nothing."""
+    try:
+        found = await ask(client, f"STREAM.MSG.GET.{stream}", {"last_by_subj": subject})
+    except Refused as error:
+        if gone(error):
+            return 0
+        raise
+    return int(found["message"]["seq"])
+
+
+async def after(client: Client, stream: str, sequence: int) -> tuple[Record, int] | None:
+    """The first record at or above `sequence`, of any subject, with its own sequence; none when the stream holds
+    nothing from there on."""
+    try:
+        found = await ask(client, f"STREAM.MSG.GET.{stream}", {"seq": sequence, "next_by_subj": ">"})
+    except Refused as error:
+        if gone(error):
+            return None
+        raise
+    message = found["message"]
+    return record(message), int(message["seq"])
+
+
+async def tail(client: Client, stream: str, start: int) -> list[tuple[Record, int]]:
+    """Every record of the stream from `start` on, read one after the other, in the order of their sequences."""
+    found, at = list[tuple[Record, int]](), start
+    while (one := await after(client, stream, at)) is not None:
+        found.append(one)
+        at = one[1] + 1
+    return found
+
+
+@dataclass
+class HistoryMended:
+    """What writing back a stream with a history did: every record written, with its subject, new sequence, digest
+    and whether it was written with a lifetime."""
+
+    written: list[tuple[str, int, str, bool]] = field(default_factory=list)
+
+
+async def write_history(
+    live: Client,
+    stream: str,
+    records: Sequence[tuple[Record, int]],
+    held: Mapping[str, int],
+    raced: set[str],
+    tries: int,
+    pause_s: float,
+) -> HistoryMended:
+    """Write back, in the order of their sequences, every record a stream with a history lacks above its floor, from
+    the newest secured copy. A subject a write after the stream's return has reached is left alone from there on and
+    added to `raced`. Sent in waves of at most `AT_ONCE` records that never hold two records of one subject, so the
+    order inside a subject is kept by its expected sequence and the order across subjects by the order they are
+    asked for on the one connection."""
+    done, last = HistoryMended(), dict(held)
+
+    async def one(record: Record, sequence: int) -> None:
+        subject = record.subject
+        if subject in raced:
+            return
+        expected = last.get(subject, 0)
+        for left in range(tries - 1, -1, -1):
+            try:
+                now = await put(live, record, expected)
+            except Refused:
+                if not left:
+                    raise
+                await asyncio.sleep(pause_s)
+                continue
+            if now:
+                last[subject] = now
+                done.written.append((subject, now, record.digest, TTL in record.headers))
+                return
+            current = await shown(live, stream, subject)
+            if current > expected:
+                raced.add(subject)
+                return
+            expected = current
+        raise Refused(f"{subject}: not written back after {tries} tries")
+
+    at = 0
+    while at < len(records):
+        wave, taken = list[tuple[Record, int]](), set[str]()
+        while at < len(records) and len(wave) < AT_ONCE and records[at][0].subject not in taken:
+            wave.append(records[at])
+            taken.add(records[at][0].subject)
+            at += 1
+        await asyncio.gather(*(one(record, sequence) for record, sequence in wave))
+    return done
+
+
+async def missing_history(client: Client, stream: str, done: HistoryMended) -> list[str]:
+    """Read back every record written: its digest at its new sequence must match what was sent. A record that is
+    not there is missing, unless it was written with a lifetime that may have ended since."""
+    lost = list[str]()
+    for subject, sequence, digest, lapsing in done.written:
+        try:
+            held = await at(client, stream, sequence)
+        except Refused as error:
+            if gone(error):
+                if not lapsing:
+                    lost.append(f"{subject}@{sequence}")
+                continue
+            raise
+        if held.digest != digest:
+            lost.append(f"{subject}@{sequence}")
     return lost

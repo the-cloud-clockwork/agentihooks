@@ -39,6 +39,23 @@ the copies stay in the rescue folder, the gate stays held, and the journal says
 where it stopped. Nothing is tried again for that stream until `stopped.json` is
 removed from the stream's rescue folder.
 
+## A stream that keeps a history
+
+Step 5 keeps, for every subject, only the record with the highest sequence: whole
+for a stream whose own settings keep one record a subject, but not for one that
+keeps more, such as the events stream. Such a stream, read from its settings on
+the servers' pages, is refused by default: the keeper writes it down once as
+`refused` with its alert, starts no repair of it and opens the gate without it.
+
+Settings that carry `mends_history` mend such a stream instead. The keeper finds
+the secured copy with the highest last sequence, reads every record it holds
+above the floor from its lone server, one at a time in the order of their
+sequences, and writes each one back to the leading stream in the same order; a
+subject a write after the stream's return has already reached is left alone from
+there on and named as raced. Every record written back is then read back by its
+new sequence, so a write that did not truly arrive is caught before the gate
+opens.
+
 ## Look only
 
 A keeper whose settings carry `look_only` changes nothing. It holds no gate,
@@ -59,6 +76,7 @@ which must be the release the message servers run.
 |---|---|
 | `streamKeeper.servers` | Each message server as `{name, monitor, store}`; `store` is the folder that holds its `jetstream` or the url of the file server beside it |
 | `streamKeeper.acts` | `false`, the default, only looks |
+| `streamKeeper.mendsHistory` | `false`, the default; mends a stream that keeps a history instead of refusing it |
 | `streamKeeper.alertUrl` | The topic address that takes the line of the keeper's start and its alert lines, empty by default: nothing is sent. The lines leave beside the looks, so a topic that is slow or away holds no look back. `secretEnv` then also carries `NTFY_USER` and `NTFY_PASS` of a login that may write there |
 | `streamKeeper.streams` | The streams whose lead belongs on `leadOn`, by default both record streams; it does not narrow what the keeper keeps |
 | `streamKeeper.leadOn` | The server that should lead the streams of `streamKeeper.streams`, none when empty |
@@ -82,9 +100,9 @@ step.
 | `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
 | `first look` | The leader of each kept stream, the kept streams that keep a history as `history`, and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
 | `would repair` | Look only: the stream is due |
-| `would refuse` | Look only: the stream is due and keeps a history, so a keeper that acts would refuse it; carries `alert` |
-| `refused` | The stream is due and keeps more than one record a subject by its own settings: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert` |
-| `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair |
+| `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert` |
+| `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert` |
+| `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries how many records were read from the newest copy above the floor and the name of that copy |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
 | `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds, or no page shows a stream the keeper kept before while a server is silent, which it remembers across its own start; once for as long as it lasts, with the servers seen and `alert` |

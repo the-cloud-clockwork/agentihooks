@@ -333,10 +333,12 @@ githubWebhook:
 # [{name, monitor, store}]. It only looks and writes down what it would repair until acts is true. secretEnv carries
 # AGENTIHOOKS_BUS_CREDENTIALS of its own login; tokenSecret holds what the file servers ask for. alertUrl is the topic
 # address that takes the line of its start and its alert lines, none when empty; secretEnv then also carries
-# NTFY_USER and NTFY_PASS of a login that may write there.
+# NTFY_USER and NTFY_PASS of a login that may write there. mendsHistory lets it also mend a stream whose own settings
+# keep more than one record a subject, writing back every record above its floor instead of refusing it.
 streamKeeper:
   enabled: false
   acts: false
+  mendsHistory: false
   alertUrl: ""
   servers: []
   streams: [KV_swarm-records, KV_swarm-login-records]
