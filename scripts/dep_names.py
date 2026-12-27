@@ -690,7 +690,11 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
     if not source:
         return {}, frozenset()
     module = read(source)
-    return module.imported, frozenset[str]().union(*(found.binds for found in module.statements))
+    aliases = dict(module.imported)
+    for name, origin in re.findall(r"(?m)^\s*(\w+)\s*=\s*([\w.]+)\s*$", source):
+        first, _, tail = origin.partition(".")
+        aliases[name] = ".".join(filter(None, (aliases.get(first, first), tail)))
+    return aliases, frozenset[str]().union(*(found.binds for found in module.statements))
 
 
 def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
