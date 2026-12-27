@@ -595,34 +595,40 @@ def changed_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     return changed
 
 
-def gained_methods(old: str | None, new: str | None) -> set[str]:
+def gained_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     if old is None or new is None:
-        return set()
+        return {}
     rest, after = _methods(new)
-    gained: set[str] = set()
+    _, before = _methods(old)
+    gained: dict[str, set[str]] = {}
     for name, methods in changed_methods(old, new).items():
         other = words(" ".join(rest.get(name, [])))
         if {"__getattr__", "__getattribute__"}.intersection(other):
             continue
-        for method in methods & after.get(name, {}).keys():
-            if method not in other and not any("property" in words(head) for head in after[name][method]):
-                gained.add(method)
+        gained[name] = {
+            method
+            for method in methods & after.get(name, {}).keys()
+            if method not in other
+            and not any(
+                "property" in words(head) for head in [*after[name][method], *before.get(name, {}).get(method, [])]
+            )
+        }
     return gained
 
 
 def _attribute_names(node: ast.Call, called: str) -> tuple[set[str], set[str]]:
-    if called not in {"getattr", "hasattr", "setattr", "delattr", "attrgetter", "methodcaller"}:
+    if called not in {"getattr", "getattr_static", "hasattr", "setattr", "delattr", "attrgetter", "methodcaller"}:
         return set(), set()
     index = 0 if called in {"attrgetter", "methodcaller"} else 1
     if len(node.args) <= index:
         return {"*"}, {"*"}
     argument = node.args[index]
     named = words(argument.value) if isinstance(argument, ast.Constant) and isinstance(argument.value, str) else {"*"}
-    observed = called != "getattr" or len(node.args) >= 3 or node.keywords or "*" in named
+    observed = called not in {"getattr", "getattr_static"} or len(node.args) >= 3 or node.keywords or "*" in named
     return set(named), set(named) if observed else set()
 
 
-def _catches(node: ast.ExceptHandler) -> bool:
+def _catches(node: ast.ExceptHandler, shadowed: frozenset[str]) -> bool:
     unrelated = {
         "ValueError",
         "KeyError",
@@ -635,7 +641,10 @@ def _catches(node: ast.ExceptHandler) -> bool:
     }
     types = list(ast.walk(node.type)) if node.type else []
     return not types or any(
-        isinstance(part, ast.Attribute) or isinstance(part, ast.Name) and part.id not in unrelated for part in types
+        isinstance(part, ast.Attribute)
+        or isinstance(part, ast.Name)
+        and (part.id not in unrelated or part.id in shadowed)
+        for part in types
     )
 
 
@@ -650,30 +659,39 @@ def _method_tree(text: str) -> ast.Module | None:
 
 
 @cache
-def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
+def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
+    if not source:
+        return {}, frozenset()
+    module = read(source)
+    return module.imported, frozenset().union(*(found.binds for found in module.statements))
+
+
+def _method_attributes(nodes: list[ast.AST]) -> tuple[set[str], set[str]]:
+    called = {id(node.func) for node in nodes if isinstance(node, ast.Call)}
+    reads = {node.attr for node in nodes if isinstance(node, ast.Attribute)}
+    asks = {node.attr for node in nodes if isinstance(node, ast.Attribute) and id(node) not in called}
+    return reads, asks
+
+
+@cache
+def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset[str], bool]:
     tree = _method_tree(text)
     if tree is None:
         return frozenset({"*"}), frozenset({"*"}), True
-    reads: set[str] = set()
-    asks: set[str] = set()
+    imported, shadowed = _method_context(source)
+    shadowed |= frozenset(_bound(ast.walk(tree)))
+    nodes = list(ast.walk(tree))
+    reads, asks = _method_attributes(nodes)
     handles = False
     shape = False
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            reads.add(node.attr)
+    for node in nodes:
         if isinstance(node, ast.MatchClass):
             asks.update(node.kwd_attrs)
         if isinstance(node, ast.ExceptHandler):
-            handles |= _catches(node)
+            handles |= _catches(node, shadowed)
         if not isinstance(node, ast.Call):
             continue
-        called = (
-            node.func.id
-            if isinstance(node.func, ast.Name)
-            else node.func.attr
-            if isinstance(node.func, ast.Attribute)
-            else ""
-        )
+        called = _base(node.func, imported).strip(f"{UNKNOWN}.").rsplit(".", 1)[-1]
         if called in BY_KEYWORD:
             asks.update(given.arg for given in node.keywords if given.arg)
         if called in {"patch", "object"}:
@@ -682,6 +700,8 @@ def method_facts(text: str) -> tuple[frozenset[str], frozenset[str], bool]:
                     asks.update(BEHIND_DOT.findall(argument.value))
         handles |= called in {"raises", "suppress"}
         shape |= called in {"signature", "getfullargspec", "getargspec"}
+        if called in {"getmembers", "getmembers_static", "getattr_static", "vars", "dir"}:
+            asks.add("*")
         named, observed = _attribute_names(node, called)
         reads.update(named)
         asks.update(observed)
@@ -1200,8 +1220,8 @@ class Names:
             if methods and self.shared(path, name, methods):
                 self.follow(path, {name})
             else:
-                self.methods |= methods - gained
-                self.gained |= methods & gained
+                self.methods |= methods - gained.get(name, set())
+                self.gained |= methods & gained.get(name, set())
         bodies = dep_manifest.changed_units(old, new) - listed.keys() if old is not None else set[str]()
         self.follow(path, {unit.split(".")[0] for unit in bodies if f"{path}::{unit}" in self.loading})
 
@@ -1229,35 +1249,64 @@ class Names:
     def gained_reached(self) -> None:
         named = set[str]().union(*(self.named[method] for method in self.gained))
         for path, text in self.tree.items():
-            if path not in named and not WALKS.search(text) and not BUILT.search(text):
+            if (
+                path not in named
+                and not WALKS.search(text)
+                and not BUILT.search(text)
+                and not re.search(
+                    r"\b(?:getattr|hasattr|getattr_static|getmembers|getmembers_static|signature|suppress|raises)\b",
+                    text,
+                )
+            ):
                 continue
             module = read(text)
+            aliases = {
+                alias
+                for alias, origin in module.imported.items()
+                if origin.rsplit(".", 1)[-1]
+                in {
+                    "getattr",
+                    "hasattr",
+                    "getattr_static",
+                    "getmembers",
+                    "getmembers_static",
+                    "signature",
+                    "vars",
+                    "dir",
+                    "attrgetter",
+                    "methodcaller",
+                }
+            }
             statements = [
                 found
                 for found in module.statements
                 if not found.imports
-                and (self.observes(module, found.text, self.gained) or self.accesses(found.text, self.gained))
+                and (
+                    self.observes(module, found.text, self.gained, text) or self.accesses(found.text, self.gained, text)
+                )
             ]
             self.used(path, statements, set())
             for name, found in module.functions.items():
-                if self.gained.isdisjoint(found.words) and not any(
-                    WALKS.search(part) or BUILT.search(part) for part in found.texts
+                if (
+                    self.gained.isdisjoint(found.words)
+                    and aliases.isdisjoint(found.words)
+                    and not any(WALKS.search(part) or BUILT.search(part) for part in found.texts)
                 ):
                     continue
                 unit = f"{path}::{name}"
-                if any(self.observes(module, part, self.gained) for part in found.texts):
+                if any(self.observes(module, part, self.gained, text) for part in found.texts):
                     self.inspections.add(unit)
-                if any(self.accesses(part, self.gained) for part in found.texts):
+                if any(self.accesses(part, self.gained, text) for part in found.texts):
                     self.lookups.add(unit)
 
     @staticmethod
-    def accesses(text: str, methods: set[str]) -> bool:
-        reads, _, _ = method_facts(text)
+    def accesses(text: str, methods: set[str], source: str = "") -> bool:
+        reads, _, _ = method_facts(text, source)
         return "*" in reads or not methods.isdisjoint(reads)
 
     @staticmethod
-    def observes(module: Module, text: str, methods: set[str]) -> bool:
-        _, asks, _ = method_facts(text)
+    def observes(module: Module, text: str, methods: set[str], source: str = "") -> bool:
+        _, asks, _ = method_facts(text, source)
         if "*" in asks or not methods.isdisjoint(asks):
             return True
         if WALKS.search(text):
@@ -1315,7 +1364,10 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
             found = module.functions.get(name)
             texts = found.texts if found else ()
         reached = f"{path}::{name}"
-        caught = any(re.search(r"\b(?:except|raises|suppress)\b", text) and method_facts(text)[2] for text in texts)
+        caught = any(
+            re.search(r"\b(?:except|raises|suppress)\b", text) and method_facts(text, names.tree[path])[2]
+            for text in texts
+        )
         return reached in names.lookups, reached in names.inspections, caught
 
     indexed = [flags(unit) for unit in manifest["units"]]
@@ -1347,9 +1399,9 @@ def readers(
             if path.endswith(".py") and path.startswith(dep_manifest.MEASURED):
                 names.change(path, old, new)
         names.spread()
+        extra = method_readers(manifest, names)
     except SyntaxError:
         return set(tests)
-    extra = method_readers(manifest, names)
     used = {index for index, unit in enumerate(units) if unit in names.units}
     folders = tuple(path.removesuffix("conftest.py") for path in names.tests if path.endswith("/conftest.py"))
     return {

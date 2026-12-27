@@ -5,14 +5,22 @@ import pytest
 from scripts import dep_names
 
 
-def _readers(reader: str, caught: str = "", *, signature: bool = False) -> set[str]:
-    old = "class Box:\n    pass\n"
+def _readers(
+    reader: str,
+    caught: str = "",
+    *,
+    signature: bool = False,
+    imports: str = "",
+    old_source: str = "",
+    broken: bool = False,
+) -> set[str]:
+    old = old_source or "class Box:\n    pass\n"
     if signature:
         old = "class Box:\n    def key(self):\n        return 1\n"
     new = "class Box:\n    def key(self, value):\n        return value\n"
     tree = {
         "scripts/box.py": new,
-        "scripts/use.py": f"def lookup(box):\n    {reader}\n",
+        "scripts/use.py": f"{imports}\ndef lookup(box):\n    {reader}\n",
         "scripts/catch.py": caught or "def caller(call):\n    return call()\n",
         "tests/test_client.py": "def test_one():\n    pass\n\ndef test_two():\n    pass\n",
     }
@@ -24,6 +32,10 @@ def _readers(reader: str, caught: str = "", *, signature: bool = False) -> set[s
             "tests/test_client.py::test_two|run": {"units": [0]},
         },
     }
+    if broken:
+        tree["scripts/broken.py"] = "def incomplete("
+        manifest["units"].append("scripts/broken.py::incomplete")
+        manifest["tests"]["tests/test_client.py::test_one|run"]["units"].append(2)
     return dep_names.readers(manifest, [("scripts/box.py", old, new)], tree)
 
 
@@ -71,3 +83,51 @@ def test_a_plain_local_or_keyword_named_key_does_not_lookup_a_method(reader: str
 )
 def test_class_inspection_keeps_the_tests_that_executed_it(reader: str) -> None:
     assert _readers(reader) == {"tests/test_client.py::test_one|run", "tests/test_client.py::test_two|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("imports", "reader"),
+    [
+        ("from builtins import getattr as get", "return get(box, 'key', None)"),
+        ("from inspect import getattr_static as get", "return get(box, 'key', None)"),
+        ("from inspect import getmembers as members", "return members(box)"),
+    ],
+)
+def test_aliased_inspection_keeps_its_executed_tests(imports: str, reader: str) -> None:
+    assert _readers(reader, imports=imports) == {
+        "tests/test_client.py::test_one|run",
+        "tests/test_client.py::test_two|run",
+    }
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "imports", ["from contextlib import suppress as ignore", "from pytest import raises as ignore"]
+)
+def test_aliased_error_context_in_an_executed_helper_keeps_the_lookup(imports: str) -> None:
+    caught = f"{imports}\ndef caller(call):\n    with ignore(AttributeError):\n        return call()\n"
+    assert _readers("return box.key()", caught) == {"tests/test_client.py::test_one|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_property_replaced_by_a_method_keeps_descriptor_observers() -> None:
+    old = "class Box:\n    @property\n    def key(self):\n        return 1\n"
+    assert _readers("return callable(box.key)", old_source=old) == {
+        "tests/test_client.py::test_one|run",
+        "tests/test_client.py::test_two|run",
+    }
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_recorded_file_that_no_longer_parses_keeps_every_test() -> None:
+    assert _readers("return box.key()", broken=True) == {
+        "tests/test_client.py::test_one|run",
+        "tests/test_client.py::test_two|run",
+    }
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_shadowed_unrelated_error_name_keeps_the_lookup() -> None:
+    caught = "ValueError = AttributeError\ndef caller(call):\n    try:\n        return call()\n    except ValueError:\n        return None\n"
+    assert _readers("return box.key()", caught) == {"tests/test_client.py::test_one|run"}
