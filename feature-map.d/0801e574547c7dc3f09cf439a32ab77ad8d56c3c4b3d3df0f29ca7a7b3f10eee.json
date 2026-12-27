@@ -1,7 +1,7 @@
 {
   "id": "enforcement-told-once",
   "origin": "inventory",
-  "behaviour": "Each enforcement is told once at session start and once after each compaction, never on a tool call or prompt cadence: after the session start delivery later tool calls, post tool calls and prompts carry none of them; a PreCompact or a compact start clears the session's told IDs, so the compact start, or the next prompt or tool call, tells every enforcement once more; an enforcement with a tool matcher is told on its first matching call and once more on its first matching call after each compaction; a sub agent is told every enforcement once at SubagentStart, its told IDs keyed by session and agent id, forgotten at its SubagentStop and with every other sub agent of the session at SessionEnd, so many sub agents never evict a long lived parent's told IDs; and an ID is marked told only when its whole banner is in the pre tool context that went out, so a banner the context budget left out or shortened is told on the next call. The cadence field is still accepted and stored but schedules nothing.",
+  "behaviour": "Each enforcement is told once at session start and once after each compaction, never on a tool call or prompt cadence: after the session start delivery later tool calls, post tool calls and prompts carry none of them; a PreCompact or a compact start clears the session's told IDs, so the compact start, or the next prompt or tool call, tells every enforcement once more; an enforcement with a tool matcher is told on its first matching call and once more on its first matching call after each compaction; a sub agent is told every enforcement once at SubagentStart, its told IDs keyed by session and agent id, forgotten at its SubagentStop and with every other sub agent of the session at SessionEnd, so many sub agents never evict a long lived parent's told IDs; and an ID is marked told only when its whole banner is in the pre tool context that went out, so a banner the context budget left out or shortened is told on the next call. The cadence field is still accepted and stored but schedules nothing. In Claude Code a session that is resumed after it ended is told only the enforcements that are new or whose text changed since it was told, because the resumed conversation still holds the others; a start that is no resume, a session compacted since, another session id and a harness not seen to keep hook text get them all.",
   "seam": "hooks.context.enforcement.get_session_start_enforcements, hooks.context.enforcement.get_pretool_enforcements, hooks.context.enforcement.get_posttool_enforcements, hooks.context.enforcement.get_user_prompt_enforcements, hooks.hook_manager.on_pre_compact, hooks.context.enforcement.inject_at_start, hooks.context.enforcement.pretool_blocks, hooks.context.enforcement.claim_told, hooks.hook_manager.on_subagent_start, hooks.context.enforcement.forget_sub_agent, hooks.context.enforcement.reset_session_delivery, hooks.hook_manager.on_subagent_stop",
   "tests": [
     "tests/test_enforcement.py::TestToldOnce::test_a_rule_told_at_start_never_repeats_on_tool_calls_or_prompts",
@@ -12,6 +12,12 @@
     "tests/test_enforcement.py::TestToldOnce::test_a_banner_the_budget_left_out_is_told_on_the_next_call",
     "tests/test_enforcement.py::TestToldOnce::test_a_stopping_sub_agent_forgets_only_its_own_told_ids",
     "tests/test_enforcement.py::TestToldOnce::test_session_end_forgets_the_session_and_every_sub_agent_of_it",
-    "tests/test_enforcement.py::TestToldOnce::test_a_parent_stays_told_through_many_sub_agent_starts_and_stops"
+    "tests/test_enforcement.py::TestToldOnce::test_a_parent_stays_told_through_many_sub_agent_starts_and_stops",
+    "tests/test_enforcement.py::TestResume::test_a_resume_after_the_session_ended_tells_nothing_it_still_holds",
+    "tests/test_enforcement.py::TestResume::test_a_resume_tells_a_new_and_an_edited_rule_only",
+    "tests/test_enforcement.py::TestResume::test_any_other_start_tells_every_rule",
+    "tests/test_enforcement.py::TestResume::test_a_compaction_forgets_what_a_resume_could_bring_back",
+    "tests/test_enforcement.py::TestResume::test_a_resume_never_reads_the_record_of_another_session",
+    "tests/test_enforcement.py::TestResume::test_a_harness_not_seen_to_keep_hook_text_on_resume_is_told_again"
   ]
 }

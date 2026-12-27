@@ -936,7 +936,6 @@ class TestToldOnce:
         assert ("first rule" in first) != ("first rule" in rest)
 
 
-@pytest.mark.feature("enforcement-told-once")
 class TestResume:
     @pytest.fixture(autouse=True)
     def told(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
@@ -955,6 +954,7 @@ class TestResume:
         reset_session_delivery(session_id, with_agents=True)
         inject_at_start({"session_id": session_id, "source": source})
 
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_resume_after_the_session_ended_tells_nothing_it_still_holds(self, told: list[str]) -> None:
         from hooks.context.enforcement import add_enforcement, get_pretool_enforcements, inject_at_start
 
@@ -965,6 +965,7 @@ class TestResume:
         assert len(told) == 1
         assert get_pretool_enforcements("back") is None
 
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_resume_tells_a_new_and_an_edited_rule_only(self, told: list[str], tmp_path: Path) -> None:
         from hooks.context.enforcement import add_enforcement, inject_at_start
 
@@ -982,6 +983,7 @@ class TestResume:
         assert len(told) == 2
 
     @pytest.mark.parametrize("source", ["startup", "clear", "compact"])
+    @pytest.mark.feature("enforcement-told-once")
     def test_any_other_start_tells_every_rule(self, told: list[str], source: str) -> None:
         from hooks.context.enforcement import add_enforcement, inject_at_start
 
@@ -990,6 +992,7 @@ class TestResume:
         self._end_and_start(source)
         assert len(told) == 2
 
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_compaction_forgets_what_a_resume_could_bring_back(
         self, told: list[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1001,6 +1004,7 @@ class TestResume:
         self._end_and_start("resume")
         assert len(told) == 2
 
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_resume_never_reads_the_record_of_another_session(self, told: list[str]) -> None:
         from hooks.context.enforcement import add_enforcement, inject_at_start
 
@@ -1010,6 +1014,7 @@ class TestResume:
         assert len(told) == 2
 
     @pytest.mark.parametrize("target", ["codex", "copilot"])
+    @pytest.mark.feature("enforcement-told-once")
     def test_a_harness_not_seen_to_keep_hook_text_on_resume_is_told_again(
         self, told: list[str], target: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
