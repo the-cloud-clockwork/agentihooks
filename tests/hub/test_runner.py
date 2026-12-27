@@ -244,8 +244,9 @@ def test_a_hub_without_the_lease_binds_no_reader_of_a_swarm(clock: Clock, monkey
     scoped = memory.open_bus(BusConfig(scoped=True), clock=clock)
     scoped.for_swarm("rig")
     reactors = [registry.Reactor("timers", "swarm.*.task.>", Recorder(), singleton=True)]
-    one, two = hub(scoped, reactors, "a", clock), hub(scoped, reactors, "b", clock)
-    assert one.run_once(batch=10, timeout_ms=100) == {"timers": []}
+    other = lease.Lease(scoped.state(lease.BUCKET), "reactor.timers", "a", 100, clock)
+    assert other.acquire()
+    standby = hub(scoped, reactors, "b", clock)
     bound: list[str] = []
     bind = scope.ScopedLog.consumer
 
@@ -254,10 +255,10 @@ def test_a_hub_without_the_lease_binds_no_reader_of_a_swarm(clock: Clock, monkey
         return bind(self, durable, subject, policy)
 
     monkeypatch.setattr(scope.ScopedLog, "consumer", binding)
-    assert two.run_once(batch=10, timeout_ms=100) == {"timers": ["standby"]}
+    assert standby.run_once(batch=10, timeout_ms=100) == {"timers": ["standby"]}
     assert bound == []
-    one.stop()
-    assert two.run_once(batch=10, timeout_ms=100) == {"timers": []}
+    assert other.release()
+    assert standby.run_once(batch=10, timeout_ms=100) == {"timers": []}
     assert bound == ["hub-timers"]
 
 
