@@ -165,6 +165,8 @@ def _invite(args: argparse.Namespace) -> str:
         ledger_ca.served(),
         bus_url=args.bus_url,
     )
+    if args.lan:
+        request = invite.on_lan(request, os.environ)
     if signer_path := member_swarms.signer_path(os.environ):
         request = replace(
             request,
@@ -534,6 +536,12 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--like", help="OpenBao record of another hive to copy addresses and the ledger CA from")
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
+    invited.add_argument(
+        "--lan",
+        action="store_true",
+        help="the new hive is on the cluster LAN: take the hive endpoint and ledger address from "
+        "AGENTIHOOKS_HIVE_LAN_URL and AGENTIHOOKS_HIVE_LAN_LEDGER_URL",
+    )
     invited.add_argument(
         "--bus-url",
         help="NATS address the new hive reaches; copied from --like, else the hub signer record, when omitted",

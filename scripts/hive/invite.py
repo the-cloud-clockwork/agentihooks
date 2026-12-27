@@ -1,8 +1,8 @@
 """agentihooks hive invite: mint a hive member and write its credential into the OpenBao record a hive mounts."""
 
 import subprocess
-from collections.abc import Callable
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, TypeGuard
 
 import yaml
@@ -18,6 +18,8 @@ SWARM_URL = "swarm_url"
 CA_PEM = "ca_pem"
 HIVE_URL = "AGENTIHOOKS_HIVE_URL"
 HIVE_ID = "AGENTIHOOKS_HIVE_ID"
+LAN_URL_ENV = "AGENTIHOOKS_HIVE_LAN_URL"
+LAN_LEDGER_ENV = "AGENTIHOOKS_HIVE_LAN_LEDGER_URL"
 SIGNER_URL = "url"
 HIVE_TOKEN_PATH = "k8s/agentihooks-hive-openbao"
 HIVE_TOKEN_FIELD = "token"
@@ -46,6 +48,16 @@ class Request:
 
 def default_path(label: str) -> str:
     return f"k8s/agentihooks-hive-{label}"
+
+
+def on_lan(request: Request, environ: Mapping[str, str]) -> Request:
+    url = request.url or environ.get(LAN_URL_ENV)
+    swarm_url = request.swarm_url or environ.get(LAN_LEDGER_ENV)
+    if not url:
+        raise auth.HiveError(f"a LAN invite needs {LAN_URL_ENV} or --url")
+    if not swarm_url:
+        raise auth.HiveError(f"a LAN invite needs {LAN_LEDGER_ENV} or --swarm-url")
+    return replace(request, url=url, swarm_url=swarm_url)
 
 
 def identity(redis: "StoreClient", label: str) -> tuple[str, str]:

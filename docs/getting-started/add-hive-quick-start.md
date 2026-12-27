@@ -28,6 +28,16 @@ agentihooks hive invite hive-jr63 \
 
 `hive invite` mints a hive member named `hive-jr63` and writes its invite into the OpenBao record `secret/k8s/agentihooks-hive-hive-jr63` under the key `credential`, and prints `invited hive member <member id> as hive-jr63`; the member id is the hive id. `--like <record>` copies the endpoint, the bus address and the ledger CA from another hive's record instead. Inviting the same label again replaces the member and revokes the previous one.
 
+A machine that reaches only the cluster LAN needs LAN addresses in its invite. Set them once on the hub, then invite with `--lan`:
+
+```bash
+export AGENTIHOOKS_HIVE_LAN_URL=https://swarm-lan.example.internal:8770
+export AGENTIHOOKS_HIVE_LAN_LEDGER_URL=https://swarm-lan.example.internal:8765
+agentihooks hive invite hive-jr63 --lan --like k8s/agentihooks-hive-hive-ab23
+```
+
+Use a host name the endpoint and ledger certificates carry. Without `--lan` the invite keeps the addresses of `--url` or `--like`, for example a tailnet address. `--lan` leaves the bus address alone: pass `--bus-url` when the copied one is not reachable from the LAN.
+
 The invite carries the member's ledger credential. Move it only through your secret manager, keep the file mode 600, never source it and never paste it.
 
 ## Join a machine
