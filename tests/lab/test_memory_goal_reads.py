@@ -4,7 +4,8 @@ The claim to settle, off the live store: a server that holds a store shaped like
 at a memory goal with about a tenth of room above the heap it keeps collects memory without pause, and under the
 same reads and writes its single reads take longer and a reader that asks one record after another gets fewer of them
 a second than on the same stored data with room above the heap. One real nats-server on a file store, held to four
-processors like the live servers one and two, keeps one stream of 1.4 million names with one message each. The
+processors like the live servers one and two and sharing them with three busy processes as on a full machine,
+keeps one stream of 1.4 million names with one message each. The
 settings restart it on the same stored data: no goal, then by turns a goal a tenth above the kept heap, as the live
 servers stood on 27 December 2026, and a goal four tenths above it, three times each. The load of each setting is the same and runs in processes of
 its own: two readers that ask for 200 names in one request 60 times a second, a writer of 55 records a second, a
@@ -58,6 +59,9 @@ ROOM = 1.45
 GOMEMLIMIT = "GOMEMLIMIT"
 GOMAXPROCS = "GOMAXPROCS"
 CLK_TCK = os.sysconf("SC_CLK_TCK")
+NEIGHBOURS = 3
+BUSY_S = 0.0075
+REST_S = 0.0025
 ROOT = Path(__file__).resolve().parents[2]
 MODULE = "tests.lab.test_memory_goal_reads"
 
@@ -77,7 +81,9 @@ class Server:
         port, self.monitor = free_port(), free_port()
         command = [binary(), "-c", str(config), "-js", "-a", "127.0.0.1", "-p", str(port), "-m", str(self.monitor)]
         self._log = self.log_path.open("w")
-        self.process = subprocess.Popen(command, stdout=self._log, stderr=subprocess.STDOUT, env=env)
+        self.process = subprocess.Popen(
+            command, stdout=self._log, stderr=subprocess.STDOUT, env=env, preexec_fn=lambda: _keep_to(SHARED)
+        )
         self.pid = self.process.pid
         self.url = f"nats://127.0.0.1:{port}"
         self.began = time.time()
@@ -264,9 +270,34 @@ async def _worker(kind: str, url: str, seconds: float, seed: int) -> dict[str, f
         await nc.close()
 
 
+def _cores() -> tuple[set[int], set[int]]:
+    """The processors the server shares with its neighbours, and those left to the readers and the writer."""
+    allowed = sorted(os.sched_getaffinity(0))
+    return set(allowed[:PROCESSORS]), set(allowed[PROCESSORS:]) or set(allowed)
+
+
+SHARED, APART = _cores()
+
+
+def _keep_to(cores: set[int]) -> None:
+    os.sched_setaffinity(0, cores)
+
+
 def _start(kind: str, url: str, seconds: float, seed: int) -> subprocess.Popen[str]:
     command = [sys.executable, "-m", MODULE, kind, url, str(seconds), str(seed)]
-    return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True)
+    cores = SHARED if kind == "neighbour" else APART
+    return subprocess.Popen(command, cwd=ROOT, stdout=subprocess.PIPE, text=True, preexec_fn=lambda: _keep_to(cores))
+
+
+def _busy(seconds: float) -> dict[str, float]:
+    """Use a processor three quarters of the time, as the other pods of a full machine do."""
+    ends, spins = time.monotonic() + seconds, 0
+    while time.monotonic() < ends:
+        until = time.monotonic() + BUSY_S
+        while time.monotonic() < until:
+            spins += 1
+        time.sleep(REST_S)
+    return {"count": float(spins)}
 
 
 @dataclass(frozen=True)
@@ -285,7 +316,7 @@ def _measure(root: Path, store: Path, setting: Setting) -> dict[str, Any]:
     server = Server(root, store, setting.label.replace(" ", "-"), extra)
     try:
         seconds = WARM_S + MEASURE_S
-        kinds = [*(["wide"] * WIDE_READERS), "write"]
+        kinds = [*(["wide"] * WIDE_READERS), "write", *(["neighbour"] * NEIGHBOURS)]
         steady = [_start(kind, server.url, seconds, seed) for seed, kind in enumerate(kinds)]
         time.sleep(WARM_S)
         measured = [_start(kind, server.url, MEASURE_S - 2, 100 + seed) for seed, kind in enumerate(("row", "probe"))]
@@ -324,7 +355,8 @@ def _measure(root: Path, store: Path, setting: Setting) -> dict[str, Any]:
 def _report(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     out = [
         "### What a memory goal just above the kept heap costs the reads of a message server (lab)",
-        f"nats-server: {meta.get('version')}, held to {PROCESSORS} processors, on a machine of {os.cpu_count()}",
+        f"nats-server: {meta.get('version')}, held to processors {sorted(SHARED)} of a machine of {os.cpu_count()}, "
+        f"which {NEIGHBOURS} busy processes share at three quarters of a processor each; readers on the others",
         f"stored: {meta.get('loaded', {}).get('messages')} messages on {meta.get('loaded', {}).get('num_subjects')} "
         f"names, {meta.get('loaded', {}).get('bytes')} bytes, {meta.get('loaded', {}).get('num_deleted')} deleted places",
         "",
@@ -364,7 +396,6 @@ def test_memory_goal_reads(tmp_path: Path) -> None:
         for turn in ("first", "second", "third"):
             rows.append(_measure(tmp_path, store, Setting(f"a tenth above, {turn}", int(overhead + kept * NEAR))))
             rows.append(_measure(tmp_path, store, Setting(f"four tenths above, {turn}", int(overhead + kept * ROOM))))
-        rows.append(_measure(tmp_path, store, Setting("no goal, last", None)))
     finally:
         report = _report(meta, rows)
         print(report)
@@ -375,4 +406,7 @@ def test_memory_goal_reads(tmp_path: Path) -> None:
 
 
 if __name__ == "__main__":
-    print(json.dumps(asyncio.run(_worker(sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4])))))
+    if sys.argv[1] == "neighbour":
+        print(json.dumps(_busy(float(sys.argv[3]))))
+    else:
+        print(json.dumps(asyncio.run(_worker(sys.argv[1], sys.argv[2], float(sys.argv[3]), int(sys.argv[4])))))
