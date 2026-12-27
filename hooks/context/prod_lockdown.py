@@ -231,6 +231,10 @@ def _check_pr_merge(line: str, cwd: str, bypass: bool) -> None:
         ) from None
     if base in {"main", "master", "v1"}:
         raise BlockAction("BLOCKED [gh pr merge to main/master/v1]: CI alone promotes dev into protected branches.")
+    from hooks.context import landing_stop
+
+    if base == "dev" and "--disable-auto" not in line and (held := landing_stop.merge(url)):
+        raise BlockAction(held)
     if bypass:
         return
     try:
