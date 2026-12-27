@@ -9,7 +9,6 @@ import pytest
 from scripts import dep_manifest
 from scripts.ci_lab import expand_tests, leases, queue, scheduler
 from scripts.ci_lab.digests import Toolchain
-from scripts.ci_lab.manifest_cache import Storing
 from scripts.ci_lab.objects import ROOT, LocalObjects, manifest_folder, unit_path
 from scripts.ci_lab.units import Unit
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, SLUG, TREE, Run, key
@@ -118,8 +117,8 @@ def test_a_lease_reads_the_stored_manifest_of_a_test_unit_only(tmp_path: Path) -
     test = Unit("test", key("test", 1), ("tests/test_a.py::test_a",), '{"tests": {}}')
     static = Unit("static", key("static", 2), ("lint",), "static text")
     bare = Unit("test", key("test", 3), ("tests/test_b.py::test_b",))
-    assert Storing(objects).keep([test, static, bare]) == 2
-    assert Storing(objects).keep([test]) == 0
+    assert scheduler.keep_manifests(objects, [test, static, bare]) == 2
+    assert scheduler.keep_manifests(objects, [test]) == 0
     assert objects.keys(ROOT) == sorted(unit_path(unit.kind, unit.key, "manifest") for unit in (test, static))
     assert [scheduler.stored_manifest(objects, unit) for unit in (test, static, bare)] == ['{"tests": {}}', "", ""]
     assert leases.unstored(test) == ""
@@ -132,5 +131,5 @@ def test_a_lease_reads_the_stored_manifest_of_a_mutant_unit(tmp_path: Path) -> N
     mutant = Unit("mutant", key("mutant", 4), ("scripts.alpha.x_first__mutmut_1",), traced)
     bare = Unit("mutant", key("mutant", 5), ("scripts.alpha.x_second__mutmut_1",))
     stats = Unit("stats", key("stats", 6), ("tests/test_alpha.py",), "stats text")
-    assert Storing(objects).keep([mutant, bare, stats]) == 2
+    assert scheduler.keep_manifests(objects, [mutant, bare, stats]) == 2
     assert [scheduler.stored_manifest(objects, unit) for unit in (mutant, bare, stats)] == [traced, "", ""]

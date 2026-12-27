@@ -221,13 +221,14 @@ def test_a_note_is_read_from_the_store_once_and_a_new_one_reaches_the_next_read(
         return read(store, path)
 
     monkeypatch.setattr(LocalObjects, "read", counted)
+    outside: list[str] = []
     for path in ("docs/p.md", "docs/q.md"):
         scheduler.note_outside(objects, REPO, "a", [FIRST_TEST], [path])
+        outside.append(path)
         for _ in range(2):
             found = stored(REPO, ["a"])
             assert found is not None
-            assert path in found["tests"][FIRST_TEST]["outside"]
-    assert found["tests"][FIRST_TEST]["outside"] == ["docs/p.md", "docs/q.md"]
+            assert found["tests"][FIRST_TEST]["outside"] == outside
     assert len(names) == 3
     assert set(names.values()) == {1}
 

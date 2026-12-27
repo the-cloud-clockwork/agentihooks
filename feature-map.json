@@ -945,7 +945,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-manifest-restore-redis-flood",
       "behaviour": "No lab grade state or job hash carries a test batch manifest, so their size does not grow with a batch's dependency records; a grade state stored with slot manifests reads and saves without them, and scheduler startup reads and rewrites no stored grade or job.",
-      "seam": "Scheduler grade start, state parse and save, Scheduler construction, Queue enqueue, manifest_cache.Storing and stored_manifest",
+      "seam": "Scheduler grade start, state parse and save, Scheduler construction, Queue enqueue, keep_manifests and stored_manifest",
       "tests": [
         "tests/ci_lab/test_manifest_records.py::test_a_started_grade_keeps_its_batch_manifest_out_of_redis_and_its_lease_carries_it",
         "tests/ci_lab/test_manifest_records.py::test_a_scheduler_start_rewrites_no_stored_grade_or_job",

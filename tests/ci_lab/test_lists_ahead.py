@@ -236,6 +236,29 @@ def test_only_the_first_waiting_head_that_needs_test_units_and_names_a_base_is_r
     Ahead()([first])
 
 
+@pytest.mark.feature("lab-lists-beside-pass")
+def test_a_read_that_cannot_be_prepared_is_logged_and_not_tried_again_for_its_base(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    from scripts.ci_lab.lists_ahead import Ahead
+
+    suite = _suite(tmp_path, DELIVERY["lab"])
+    asked: list[str] = []
+
+    def reader(request: Any) -> Callable[[], object]:
+        asked.append(request.base)
+        raise OSError("no room for the mirror")
+
+    ahead = Ahead(reader)
+    request = suite.request(Priority.PROMOTION)
+    for _ in range(2):
+        ahead([request])
+    assert asked == [suite.base]
+    assert caplog.messages == [f"cannot read the manifest of {suite.head} ahead: OSError"]
+    ahead([replace(request, base=suite.seed)])
+    assert asked == [suite.base, suite.seed]
+
+
 def _folder(path: Path) -> Path:
     path.mkdir()
     return path

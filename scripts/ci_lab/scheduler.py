@@ -100,7 +100,7 @@ from scripts.ci_lab.inbox import BATCH, FETCH_MS, BusInbox, Head, Inbox
 from scripts.ci_lab.intake import RECONCILE, GradeRequest, admit, named, served, serves
 from scripts.ci_lab.leases import Leases, ReapHold, release, solo
 from scripts.ci_lab.lists_ahead import Ahead, settled
-from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, Storing, located, merged, packed, shared_values
+from scripts.ci_lab.manifest_cache import NOTES, Bases, Note, Notes, keep_manifests, located, packed, shared_values
 from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
@@ -171,6 +171,7 @@ __all__ = [
     "build",
     "fold",
     "frame",
+    "keep_manifests",
     "listen",
     "main",
     "no_merges",
@@ -892,7 +893,6 @@ class Scheduler:
         self.image: Callable[[], str] = str
         self.builds = mutation_build.Builds()
         self.reach = reach.Reach()
-        self.lists = Storing(objects)
         self.lists_ahead = Ahead()
         self.counting: Beside | None = None
         self._old = old_grades.Sweep(
@@ -1639,7 +1639,6 @@ class Scheduler:
             if existing.required != list(plan.required):
                 carried = self._replace_frame(existing)
             run = f"{run}-{now_ms}"
-        self.lists.begin(unit for unit in placed if verdicts(unit.kind, unit.key) is None)
         carried.update(self._supersede(request, lane))
         carried.update(self._replace_others(request))
         carried = self.queue.held(carried)
@@ -1683,7 +1682,7 @@ class Scheduler:
                 state.units.update({ref: replace(source.units[ref]) for ref in source.gates[gate]})
                 continue
             state.gates[gate] = [self._place(state, unit, verdicts, carried, misses) for unit in units]
-        self.lists.keep(misses)
+        keep_manifests(self.objects, misses)
         origin = _origin(state.tier, state.repo, state.head, state.ref)
 
         def stored(pipe: Any) -> None:
@@ -2145,9 +2144,7 @@ class StoredManifests:
         if file is not None and isinstance(self.fetch, Background):
             self.fetch.let_go(slug, commit)
         base = self.bases(slug, commit, partial(self._unpacked, f"{folder}{commit}.json", file))
-        if file is not None:
-            return {**base}
-        return merged(base, self.notes(self.objects, f"{folder}{NOTES}{base['commit']}/"))
+        return {**base} if file is not None else self.notes(self.objects, base, f"{folder}{NOTES}{base['commit']}/")
 
     def packed(self, repo: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
         """Return the manifest file a call would read, not parsed, with its notes, or None when no commit has one."""

@@ -3937,10 +3937,9 @@ never folds green on an empty unit job.
 
 A test batch's manifest, the dependency records of its tests, lives in the object store at
 `lab/test/<digest>/manifest.json` beside its verdict, written once when a grade start holds the batch
-for a job. `manifest_cache.Storing` writes them on `STORERS` (6) threads, only for units without a verdict, from the
-moment the start knows the grade is new. The start waits for each one before it stores the grade, so no job is leased
-without its manifest, and `keep_manifests` in the line of a slow pass counts that wait alone. A refused write ends the
-start with no grade. Neither the grade state nor the job hash carries it, so neither grows with a
+for a job. `manifest_cache.keep_manifests` writes them `STORERS` (6) at a time, only for the units the grade holds, and
+returns once all are stored. The grade is stored after that, so no job is leased without its manifest, and a refused
+write ends the start with no grade. Neither the grade state nor the job hash carries it, so neither grows with a
 batch's records, and the lease path reads it from there into the lease reply. Scheduler startup
 reads and rewrites no stored grade or job.
 

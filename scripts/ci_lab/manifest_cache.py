@@ -2,7 +2,6 @@
 
 `Bases` keeps the last used revisions of each repository, so a manifest is parsed once however many heads expand on it.
 A kept manifest is shared by every expansion and never written to: `merged` puts the notes of one read into a copy.
-`Storing` writes the batch manifests of a new grade's units beside the pass.
 """
 
 import json
@@ -24,7 +23,7 @@ __all__ = [
     "Manifest",
     "Note",
     "Notes",
-    "Storing",
+    "keep_manifests",
     "located",
     "merged",
     "notes",
@@ -59,11 +58,11 @@ class Bases:
             if commit in kept:
                 kept[commit] = kept.pop(commit)
                 return kept[commit]
-            under_way = self.loading.get(key)
-            if under_way is None:
-                loaded = self.loading[key] = Future[Manifest]()
+            loaded = Future[Manifest]()
+            under_way = self.loading.setdefault(key, loaded)
+            if under_way is loaded:
                 self._make_room(slug)
-        if under_way is not None:
+        if under_way is not loaded:
             return under_way.result()
         try:
             manifest = load()
@@ -111,8 +110,8 @@ class Notes:
         self.read: dict[str, dict[str, Note]] = {}
         self.lock = Lock()
 
-    def __call__(self, objects: Objects, folder: str) -> list[Note]:
-        """Return every note stored under the folder."""
+    def __call__(self, objects: Objects, base: Manifest, folder: str) -> Manifest:
+        """Return a copy of the manifest with every note stored under the folder merged into it."""
         with self.lock:
             held = self.read[folder] = self.read.pop(folder, {})
             while len(self.read) > FOLDERS:
@@ -121,7 +120,7 @@ class Notes:
         for name in names:
             if name not in held:
                 held[name] = json.loads(objects.read(name))
-        return [held[name] for name in names]
+        return merged(base, [held[name] for name in names])
 
 
 def merged(base: Manifest, found: Iterable[Note]) -> Manifest:
@@ -140,34 +139,17 @@ def merged(base: Manifest, found: Iterable[Note]) -> Manifest:
     return {**base, "tests": records, **({UNLISTED: unlisted} if unlisted else {})}
 
 
-class Storing:
-    """The manifests units carry, on their way under their unit keys into the object store, `STORERS` at a time beside
-    the pass, so each job's lease reads its own there and no store record holds it."""
+@step("keep_manifests")
+def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
+    """Store the batch manifest of each unit that carries one under its unit key in the object store, once, so its
+    job's lease reads it there and no store record holds it, `STORERS` at a time; return how many this call wrote once
+    all are stored, or raise the error of the first that failed."""
 
-    def __init__(self, objects: Objects) -> None:
-        self.objects = objects
-        self.pool = ThreadPoolExecutor(STORERS)
-        self.begun: dict[str, Future[bool]] = {}
+    def keep(unit: Unit) -> bool:
+        return objects.write_once(unit_path(unit.kind, unit.key, "manifest"), unit.manifest.encode())
 
-    def begin(self, units: Iterable[Unit]) -> None:
-        """Begin to store the manifest of each unit that carries one. A manifest stays as first written, so only units
-        a new grade is about to hold may be named."""
-        self.begun = {path: each for path, each in self.begun.items() if not each.done()}
-        self._send(units)
-
-    @step("keep_manifests")
-    def keep(self, units: Iterable[Unit]) -> int:
-        """Return once the manifest of each unit that carries one is stored, with how many of them this store wrote, or
-        raise the error of the first that failed."""
-        return sum([self.begun.pop(path).result() for path in self._send(units)])
-
-    def _send(self, units: Iterable[Unit]) -> list[str]:
-        """Hand the manifests not on their way to the threads and return the path of each manifest, named once."""
-        manifests = {unit_path(unit.kind, unit.key, "manifest"): unit.manifest for unit in units if unit.manifest}
-        for path, manifest in manifests.items():
-            if path not in self.begun:
-                self.begun[path] = self.pool.submit(self.objects.write_once, path, manifest.encode())
-        return list(manifests)
+    with ThreadPoolExecutor(STORERS) as pool:
+        return sum(pool.map(keep, [unit for unit in units if unit.manifest]))
 
 
 def located(
