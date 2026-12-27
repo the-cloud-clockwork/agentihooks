@@ -1,5 +1,5 @@
-"""Live check that a hub claim fetches no more ledger rows for a long discussed phase or for the stamps of other tasks.
-It writes throwaway SQLite ledgers in a child whose home is a temporary folder and that knows no
+"""Live check that a hub claim fetches no more ledger rows for a long discussed phase, for the stamps of other tasks or
+for a long event log. It writes throwaway SQLite ledgers in a child whose home is a temporary folder and that knows no
 ledger database."""
 
 import os
@@ -76,6 +76,12 @@ def stamped(document: dict[str, Any]) -> None:
     stamps.update({f"tasks/t9/field{index}": {"at": 5, "rev": 1, "by": "boss"} for index in range(MANY)})
 
 
+def logged(document: dict[str, Any]) -> None:
+    quiet(document)
+    said = {"at": 5, "rev": 1, "by": "boss", "kind": "message added", "target": "chat"}
+    document["_meta"]["events"] = [{**said, "text": f"word {index}"} for index in range(MANY)]
+
+
 def fetched(folder: Path, grow: Callable[[dict[str, Any]], None]) -> int | None:
     """How many rows a claim fetches from a ledger that grow changed, None when the claim is not stored."""
     from scripts.swarm_ledger import storage
@@ -87,6 +93,7 @@ def fetched(folder: Path, grow: Callable[[dict[str, Any]], None]) -> int | None:
     grow(document)
     repository.import_document(SLUG, document, replace=True)
     repository.apply_ops(SLUG, ops=[{"op": "add", "id": "settle", "thread": "chat", "text": "settle"}])
+    repository.current(SLUG)
     with repository.connect() as connection, connection:
         counted = Counted(connection)
         written = task_write.update(repository, counted, SLUG, CLAIM, None)
@@ -96,7 +103,7 @@ def fetched(folder: Path, grow: Callable[[dict[str, Any]], None]) -> int | None:
 
 def steady() -> bool:
     with tempfile.TemporaryDirectory() as home:
-        counts = [fetched(Path(home), grow) for grow in (quiet, discussed, stamped)]
+        counts = [fetched(Path(home), grow) for grow in (quiet, discussed, stamped, logged)]
     return counts[0] is not None and len(set(counts)) == 1
 
 
