@@ -38,7 +38,7 @@ def grace(moment: str, payload: Mapping[str, Any]) -> None:
     else:
         folder = "" if moment == kept.ANSWERED and payload.get("agent_id") else member.master_folder(os.environ)
     if folder:
-        kept.keep(Path(folder), moment)
+        kept.keep(Path(folder), moment, str(payload.get("prompt") or ""))
 
 
 def _typed_to(payload: Mapping[str, Any]) -> str:
