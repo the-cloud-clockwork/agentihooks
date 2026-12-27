@@ -109,7 +109,9 @@ def test_a_member_write_keeps_every_other_member_and_the_member_order(
     writer.apply_ops(SLUG, ops=[{"op": "join", "id": f"j{name}", "by": name} for name in ("first", "second")])
     held = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
     asked.clear()
-    writer.apply_ops(SLUG, ops=[{"op": "join", "id": "j3", "by": "third"}, {"op": "leave", "id": "l2", "by": "second"}])
+    writer.apply_ops(
+        SLUG, ops=[{"op": "join", "id": "j3", "by": "third"}, {"op": "ack", "id": "a2", "by": "second", "rev": 2}]
+    )
     found = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
     assert asked == []
     assert found["first"] is held["first"]
@@ -130,6 +132,18 @@ def test_a_part_that_lost_a_row_is_shown_without_it(
     found = refresh.read_kept(repository, SLUG, "chat")
     assert found["chat"] == writer.read(SLUG, "chat")["chat"]
     assert shown(repository) == fresh(repository, monkeypatch)
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_member_who_left_is_gone_from_the_kept_members(ledger: tuple[SQLiteLedgerRepository, list[str]]) -> None:
+    repository, _ = ledger
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[{"op": "join", "id": f"j{name}", "by": name} for name in ("first", "second")])
+    assert list(refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]) == ["first", "second"]
+    writer.apply_ops(SLUG, ops=[{"op": "leave", "id": "l1", "by": "first"}])
+    found = refresh.read_kept(repository, SLUG, "_meta.members")["_meta"]["members"]
+    assert found == writer.read(SLUG, "_meta.members")["_meta"]["members"]
+    assert list(found) == ["second"]
 
 
 @pytest.mark.feature("ledger-page-parts-by-row")

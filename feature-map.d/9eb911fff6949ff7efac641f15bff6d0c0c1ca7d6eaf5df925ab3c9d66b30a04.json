@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm_ledger/test_kept_parts.py::test_a_member_write_keeps_every_other_member_and_the_member_order",
     "tests/swarm_ledger/test_kept_parts.py::test_a_part_that_lost_a_row_is_shown_without_it",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_member_who_left_is_gone_from_the_kept_members",
     "tests/swarm_ledger/test_kept_parts.py::test_a_part_the_change_log_names_no_row_of_is_read_whole"
   ]
 }
