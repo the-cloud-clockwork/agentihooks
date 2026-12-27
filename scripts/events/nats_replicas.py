@@ -39,7 +39,7 @@ async def heard(js: JetStreamContext, info: StreamInfo) -> StreamInfo:
     The answer to a create can overtake the interest in the subjects, which arrives in their order, and a write in that
     gap is refused. The write asked with names another stream, so the leader refuses it and stores nothing. A login that
     may not write the subject gets no answer, which ends the wait."""
-    if not getattr(info, "did_create", False) or info.cluster is None or not info.config.subjects:
+    if getattr(info, "did_create", None) is not True or info.cluster is None or not info.config.subjects:
         return info
     subject = info.config.subjects[-1].replace("*", "heard").replace(">", f"{CHECKS}.heard")
     stop = time.monotonic() + HEARD_S
