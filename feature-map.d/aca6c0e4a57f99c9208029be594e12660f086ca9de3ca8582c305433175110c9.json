@@ -9,6 +9,9 @@
     "tests/test_serena_router.py::test_a_cache_of_the_limit_is_kept",
     "tests/test_serena_router.py::test_a_running_backend_keeps_its_cache_until_its_next_start",
     "tests/test_serena_router.py::test_a_cache_behind_a_link_is_left_alone",
-    "tests/test_serena_router.py::test_a_cache_that_cannot_be_removed_is_logged_and_the_backend_starts"
+    "tests/test_serena_router.py::test_a_cache_that_cannot_be_removed_is_logged_and_the_backend_starts",
+    "tests/test_serena_cache_limit_check.py::test_the_registered_check_passes_on_the_router_as_it_is",
+    "tests/test_serena_cache_limit_check.py::test_the_check_fails_once_an_oversized_cache_is_kept",
+    "tests/test_serena_cache_limit_check.py::test_the_check_fails_once_a_small_cache_is_cleared"
   ]
 }
