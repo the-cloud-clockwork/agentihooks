@@ -201,7 +201,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--capacity", type=int, default=4)
     parser.add_argument("--offer-s", type=float, default=1.5)
     parser.add_argument("--warmup-s", type=float, default=20)
-    parser.add_argument("--window-s", type=float, default=120)
+    parser.add_argument("--window-s", type=float, default=180)
     parser.add_argument("--outage-s", type=float, default=3)
     parser.add_argument("--drain-s", type=float, default=120)
     args = parser.parse_args(argv)

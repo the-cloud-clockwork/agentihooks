@@ -2068,7 +2068,7 @@ hive look lost.
 All message store calls of one beat share a limit of 12 seconds. When the store goes silent, the beat ends, the hive
 logs `hive presence beat ended` with the reason, and the next beat starts 15 seconds after the last one started, over a
 new connection and for the swarms the hive already knew. A beat is not repeated inside its 15 seconds. A hive whose
-store stays silent past the 45 seconds still counts as lost.
+store stays silent for 150 seconds counts as lost.
 
 ### Offer order
 
@@ -3025,7 +3025,7 @@ semgrep --test --config .semgrep-incidents/hive-saved-account-route-unchecked.ym
 The hub's `hive-loss` reactor keeps an index of every started execution, by hive. A hive counts as lost when both of
 these hold:
 
-- its presence has expired;
+- its last beat is 150 seconds old, which leaves a rolled hive the time its new pod needs to beat;
 - this hub has watched presence for a full 45 seconds with no gap longer than one beat;
 - its swarm's config engine is `events`, and this hub has seen it on `events` for a full 45 seconds.
 
@@ -3038,9 +3038,9 @@ The hub then publishes `execution.exited` with reason `hive-lost` for each of th
 running. The `lifecycle` reactor releases each one and reopens its task, which raises the claim generation, so another
 hive can pull the next offer.
 
-A spoke also ignores a claim or launch held by a hive that is no longer present. Every five minutes, the `reconciler`
-reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends any execution
-that a hive reports gone. An execution on a lost hive ends with reason `lost`.
+A spoke also ignores a claim or launch held by a hive whose presence expired, 45 seconds after its last beat. Every
+five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
+any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`.
 
 #### A hive of two pods
 
@@ -3050,11 +3050,12 @@ apart. A pod goes by its host name. With the switch on:
 - every ask, launch acknowledgement and `execution.started` of a hive names its pod, and the agent record keeps it;
 - a pod beats its own presence key beside the hive's, and the hive's names the pod that beat last. When a pod's key
   has expired and stayed so for one beat while another pod keeps the hive beating, the hub ends only that pod's
-  executions, about 60 seconds after its last beat. A hive with no beat at all is lost after 45 seconds, as before;
+  executions, about 60 seconds after its last beat. A hive with no beat at all is lost as a whole after 150
+  seconds, and no pod of it is ended before;
 - in a hive that wants one pod and has only one other live, a quiet pod was replaced by the one that beats. The hub
   ends its executions without a reason, so it orders a resume for each agent that may have one, and the new pod
   reopens them once the old pod has had no heartbeat for 90 seconds. An agent that handed off is not resumed. A pod of
-  a pair never resumes the agent of the other one. When the new pod first beats more than 45 seconds after the last
+  a pair never resumes the agent of the other one. When the new pod first beats more than 150 seconds after the last
   beat of the old one, the hive was lost and a fresh agent takes the task;
 - the hive record keeps each pod's release, and the hub refuses only the pod that runs an older one than itself;
 - the hive's ten second thread refreshes its pod's heartbeat too, so a launch that holds the beat does not make the
@@ -3097,7 +3098,7 @@ The drill proves the path above on a live swarm by removing a hive without warni
    `agentihooks swarm <slug> status` shows its agents on claimed tasks. Note each task and its claimant.
 2. Kill the hive's pod with no drain or handoff: `kubectl -n <namespace> delete pod <hive pod> --grace-period=0 --force`.
    Record the time.
-3. Within one presence window plus one poll, the hub prints its lost hive line naming every execution of that hive.
+3. Within 150 seconds plus one poll, the hub prints its lost hive line naming every execution of that hive.
    Record the line with its time.
 4. Each named task reopens with a raised claim generation, and another seat claims it from the next offer. Record
    each reopen and reclaim time from the task's ledger history.

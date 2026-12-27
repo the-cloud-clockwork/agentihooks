@@ -231,7 +231,7 @@ agentihooks swarm <slug> set engine=events
 4. **Claim and launch.** The spoke records its claim in the hive buckets and launches the agent. It publishes
    `execution.started` with the claim, the task generation, the hive and the pane, then acknowledges the offer.
 5. **Lease.** The claim has no timer of its own. It holds for as long as the hive's presence keeps beating. When the
-   presence expires, the hub treats the hive as lost and ends the claim.
+   hive has not beaten for 150 seconds, the hub treats it as lost and ends the claim.
 6. **Redelivery.**
    - An offer that is not acknowledged within 30 seconds comes back, up to 5 deliveries.
    - An offer a hive may not take, pinned to another hive or needing a capability it lacks, goes back to the queue

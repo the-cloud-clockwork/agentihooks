@@ -894,11 +894,11 @@ def test_the_default_registry_reconciler_uses_the_hub_clock(rig, monkeypatch):
     assert rig.bus.state(reconciler.BUCKET).get(reconciler.COMPLETED).value == b"1000000"
 
 
-def _stop_reporting(rig, expires_ms):
+def _stop_reporting(rig, lost_ms):
     from scripts.hive import presence, reports
 
     rig.store.redis.delete(reports.key("hive"))
-    presence.beat(rig.bus, "hive", expires_ms - presence.TTL_MS)
+    presence.beat(rig.bus, "hive", lost_ms - presence.HIVE_LOST_MS)
 
 
 def test_an_execution_on_a_hive_whose_presence_expired_is_settled_once_as_lost(rig):
@@ -914,6 +914,13 @@ def test_an_execution_on_a_hive_whose_presence_expired_is_settled_once_as_lost(r
     assert (lost.id, lost.type, lost.time, lost.cause) == ("lost:started", "execution.exited", 1_000_000, "started")
     assert lost.data == {**rig.event.data, "reason": "lost"}
     assert rig.store.agents("rig") == []
+
+
+def test_an_execution_on_a_hive_quiet_for_less_than_the_lost_wait_is_kept(rig):
+    _stop_reporting(rig, rig.clock() + 1)
+    rig.react.poll()
+    assert rig.returned == []
+    assert rig.row["state"] == "claimed"
 
 
 def test_a_hive_that_reports_again_keeps_its_live_executions(rig):

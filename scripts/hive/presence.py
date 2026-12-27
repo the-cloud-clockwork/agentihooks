@@ -8,6 +8,8 @@ from scripts.scheduler import process_interval
 
 BUCKET = "hive-presence"
 TTL_MS = 45_000
+HIVE_LOST_MS = 150_000
+ROLL_MS = HIVE_LOST_MS - TTL_MS
 BEAT_SECONDS = 15
 BEAT_LIMIT_S = 12.0
 CLOSE_LIMIT_S = 2.0
