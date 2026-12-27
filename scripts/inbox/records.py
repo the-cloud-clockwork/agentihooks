@@ -294,15 +294,18 @@ class Records:
         """A page of named keys goes in one request. The gate is asked for with every page, because an answer that holds
         nothing does not say how far its server is. What an answer had no room for is asked for again. A login that may
         not ask for such an answer reads key by key, so not of one moment. One key is asked of the leader, unless the
-        leader is believed for a while."""
+        leader is believed for a while. One read has no more pages in line than a connection has places, so a read that
+        comes later waits for a few of them and not for all."""
         if not self._direct or (len(keys) <= 1 and not self._believed_s):
             return await self._from_leader(keys), len(keys) <= 1
 
         leader = asyncio.ensure_future(self._newest())
+        line = asyncio.Semaphore(ROOM if named <= NAMED else ANSWERS)
 
         async def answer(page: list[str]) -> tuple[dict[str, nats_batch.Last], int, int]:
             subjects = [*{self._prefix + key: None for key in (*page, GATE)}]
-            return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
+            async with line:
+                return await self._caught_up(Few(subjects) if named <= NAMED else subjects, leader)
 
         pages = [[*page] for page in batched(keys, named)]
         newest, answers = await asyncio.gather(leader, asyncio.gather(*map(answer, pages)))
