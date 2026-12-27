@@ -591,7 +591,7 @@ agentihooks `dev` has no merge queue, so the shard sizing below is unused until 
 
 ### How the plan is built
 
-No step of the Tests workflow calls the planner any more. Its two commands run once per Python version (3.12 today):
+No step of the Tests workflow calls the planner any more. A split job that plans a merge group would run these two commands, once per Python version:
 
 ```bash
 python -m tests.queue_shards --root . --collection collected.json --version "$PYTHON_VERSION" --reused reused.json --output queue-plan.txt
