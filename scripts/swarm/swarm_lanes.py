@@ -14,7 +14,7 @@ URGENT = "urgent"
 def work_lanes(doc: dict[str, Any]) -> dict[str, int]:
     """The lane of every unfinished task, a lane 1 task taking the lane of the task that waits on it, 2 before 3."""
     rows = {task["id"]: task for task in doc.get("tasks", []) if task.get("state") != "done"}
-    own = {task_id: ledger_swarm_lane.effective(task, doc) for task_id, task in rows.items()}
+    own = ledger_swarm_lane.effective_all(rows.values(), doc)
     waiting: dict[str, int] = {}
     for lane in (3, 2):
         seeds = [task_id for task_id, found in own.items() if found == lane]
