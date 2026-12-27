@@ -3,7 +3,7 @@
 import json
 import time
 from bisect import bisect_right
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass
 from functools import partial
 from itertools import batched
@@ -123,6 +123,13 @@ def _head(head: str, state: str) -> str:
     return _key("head", head, state)
 
 
+def _parts(heads: Set[str]) -> list[tuple[str, str]]:
+    """The reads ahead of jobs of these heads: the waiting order, and the head's waiting set when there is one head. A
+    read names every job of its pipeline, so with more heads it would ask each set for the jobs of the others."""
+    waiting = [("smismember", _head(head, "pending")) for head in heads]
+    return [("zmscore", _key("pending")), *(waiting if len(heads) == 1 else ())]
+
+
 def _decode(job: str, record: Mapping[str, str]) -> Job | None:
     """Return the job a record holds, or None when the record is gone."""
     if not record:
@@ -238,8 +245,7 @@ class Queue:
             keys = [_job(job), _key("pending"), _key("seq"), _head(head, "pending"), _head(head, "done")]
             self._enqueue(keys=keys, args=[job, head, rank, lag, *fields], client=pipe)
 
-        parts = (("zmscore", _key("pending")), ("smismember", _head(head, "pending")))
-        return self._in_steps("enqueue", [*named], one, transaction=False, ahead=parts)
+        return self._in_steps("enqueue", [*named], one, transaction=False, ahead=_parts({head}))
 
     def supersede(self, head: str) -> list[str]:
         """Remove the head's pending jobs; its leased jobs run to completion."""
@@ -254,16 +260,19 @@ class Queue:
 
     def _dropped(self, head: str, jobs: Sequence[str]) -> list[str]:
         keys = [_key("pending"), _head(head, "pending")]
-        return self._in_steps(
-            "drop", jobs, lambda job, pipe: self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
-        )
+
+        def one(job: str, pipe: Any) -> None:
+            self._drop(keys=[_job(job), *keys], args=[job], client=pipe)
+
+        return self._in_steps("drop", jobs, one, ahead=_parts({head}))
 
     def retire(self, jobs: Sequence[str]) -> list[str]:
         def one(job: str, pipe: Any) -> None:
             keys = [_job(job), _key("pending"), _head(job.partition(":")[0], "pending")]
             self._retire(keys=keys, args=[job], client=pipe)
 
-        return self._in_steps("retire", sorted(set(jobs)), one)
+        heads = {job.partition(":")[0] for job in jobs}
+        return self._in_steps("retire", sorted(set(jobs)), one, ahead=_parts(heads))
 
     def retain(self, jobs: Sequence[str]) -> None:
         self._in_steps("retain", jobs, lambda job, pipe: pipe.hdel(_job(job), "retired"))

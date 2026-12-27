@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import queue
+from scripts.events.bus import StateConflict
 from scripts.inbox import store_calls
 from scripts.inbox.records import Records, Step
 from tests.ci_lab.test_queue import found, unit
@@ -126,17 +127,22 @@ def test_a_unit_another_scheduler_leases_before_the_write_keeps_its_lease(
 ) -> None:
     jobs, second = queue.Queue(client), queue.Queue(client)
     names = jobs.enqueue([unit(f"u{number:04}") for number in range(WAITING)], "head", {})
-    raced, commit, tries = found(jobs, names[7]), Records.commit, list[bool]()
+    raced, commit = found(jobs, names[7]), Records.commit
+    claims, refused = list[bool](), list[StateConflict]()
 
     def late(records: Records, step: Step) -> None:
-        tries.append(True)
-        if len(tries) == 1:
+        if not claims:
+            claims.append(True)
             assert second.claim(raced, "w", "tok", 100, 50)
-        commit(records, step)
+        try:
+            commit(records, step)
+        except StateConflict as error:
+            refused.append(error)
+            raise
 
     monkeypatch.setattr(Records, "commit", late)
     gone = _left(jobs, call)
-    assert len(tries) > 2
+    assert len(refused) == 1
     assert sorted(gone) == [name for name in names if name != raced.id]
     assert jobs.pending() == []
     assert jobs.leased() == [raced.id]

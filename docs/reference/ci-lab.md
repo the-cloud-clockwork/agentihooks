@@ -2724,7 +2724,7 @@ Inside `admit`, which lets waiting units into the queue, `demand`, `order`, `rec
 that tell the free slots, `offers` the old offers of workers removed and the rest read, `own image` the scheduler's image
 asked of its pod, `held grades` the grades read, `enqueue` the units written and `keep` the grades stored. `queue write` is the time the store takes for the writes of units, wherever a pass makes them, so `enqueue` less
 its writes is the wait for the turn and the preparation. The parts of the waiting order and of
-the head's waiting set that the units belong to are read together ahead of their writes, 398 units a write. `demote` moves the units of a merged group back. `places`
+the head's waiting set that the units belong to are read together ahead of their writes, 398 units a write, when units are let in and when they are taken out. `demote` moves the units of a merged group back. `places`
 holds `pending names`, `leased names` and `checked records`.
 
 `settled` asks for each live grade whether it has anything to advance (`Queue.stand`). The pass reads the pending order
