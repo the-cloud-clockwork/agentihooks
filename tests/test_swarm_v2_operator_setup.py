@@ -1281,7 +1281,7 @@ def test_the_scheduled_setup_never_takes_openbao_settings_from_the_runner_shell(
 def test_a_refused_setup_before_the_hive_transport_alerts_the_swarms_of_the_machine_redis(tmp_path, monkeypatch):
     ledger, made = Ledger(), alarm_store(["hive-a", "hive-b"])
     monkeypatch.setattr(operator_setup, "LedgerClient", lambda: ledger)
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: made.redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: made.redis)
     message = f"operator terminal setup refused: {MISSING_BAO}"
 
     assert run_main(["setup"], {}, Who(), tmp_path / "home") == (1, "", message + "\n")
@@ -1297,7 +1297,7 @@ def test_an_unreachable_machine_redis_leaves_a_refusal_in_the_journal_only(tmp_p
 
     errors = {"redis": RedisConnectionError("gone"), "socket": OSError("no socket"), "swarm": SwarmError("refused")}
 
-    def unreachable():
+    def unreachable(environ: object = None) -> None:
         raise errors[kind]
 
     def refuse():
