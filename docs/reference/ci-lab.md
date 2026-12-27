@@ -234,6 +234,8 @@ from its source file. A linked `walks` folder or facts file is never adopted. An
 generation, a symlinked store or mirror, and a mirror in which git cannot read the object of every
 ref, as after a pack was cut short, are never adopted. Foreign directories and symlink
 targets are preserved. A force-deleted Pod's generation is reclaimed when its successor starts.
+A generation is marked invalid before it is deleted and loses its owner mark last, so the next start removes
+what a killed deletion left and takes nothing from it.
 A scheduler that ends on a failed local git call marks its generation invalid, so the next start has
 an empty mirror. A failed `git ls-remote`, as in a GitHub outage, keeps it, and so does a failed
 `git fetch` unless `git fsck --connectivity-only` then finds an object missing.
