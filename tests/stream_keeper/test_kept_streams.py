@@ -11,7 +11,6 @@ from scripts.stream_keeper import lead, mend, service, watch
 from scripts.stream_keeper.service import Keeper, Settings
 from tests.stream_keeper.test_service import GATE_WAS, Answers, journal, looks, settings
 
-FEATURE = "keeper-finds-its-streams-from-the-servers"
 SERVERS = ("nats-1", "nats-2", "nats-3")
 HELD = mend.Record(GATE_WAS.subject, {}, service.HELD + b" since 20261227T030000Z")
 
@@ -30,7 +29,7 @@ def lines(tmp_path: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in (tmp_path / "rescue" / "journal.jsonl").read_text().splitlines()]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_the_keeper_repairs_every_stream_with_more_than_one_copy_whatever_its_settings_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -62,7 +61,7 @@ def test_the_keeper_repairs_every_stream_with_more_than_one_copy_whatever_its_se
     assert journal(tmp_path) == [("KV_swarm-records", "opened")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_keeper_that_only_looks_names_every_such_stream_at_its_first_look_and_when_it_would_repair_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -78,7 +77,7 @@ def test_a_keeper_that_only_looks_names_every_such_stream_at_its_first_look_and_
     assert journal(tmp_path) == [("KV_hub-leases", "would repair")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_stream_that_gains_its_second_copy_between_two_looks_is_kept_from_that_look_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -101,7 +100,7 @@ def test_settings_that_name_no_streams_are_read_and_name_none(tmp_path: Path) ->
     assert Settings.load(tmp_path / "bare.json") == replace(named, streams=())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_silent_server_and_a_led_stream_with_a_copy_out_of_sight_are_written_down_once_with_their_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -138,7 +137,7 @@ def test_the_lead_is_handed_only_for_the_streams_the_settings_name(
     assert journal(tmp_path) == [("KV_kept", "lead handed")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_stopped_stream_the_settings_do_not_name_keeps_the_gate_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -158,7 +157,7 @@ def test_a_stopped_stream_the_settings_do_not_name_keeps_the_gate_held(
     assert journal(tmp_path) == [("KV_hub-leases", "stopped")]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_repair_of_a_stream_the_settings_do_not_name_that_the_keeper_ended_in_is_stopped_at_its_start(
     tmp_path: Path,
 ) -> None:

@@ -9,16 +9,14 @@ from tests.chaos.test_whole_gate import with_starters
 
 pytestmark = pytest.mark.unit
 
-FEATURE = "keeper-finds-its-streams-from-the-servers"
 
-
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_the_play_holds_a_store_beside_the_record_stores_that_is_copied_and_kept_as_they_are() -> None:
     assert power.STORES == (*power.BUCKETS, power.BESIDE) and power.BESIDE not in power.BUCKETS
     assert power.COPIED == tuple(("$G", power.stream(store)) for store in power.STORES)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_a_stream_with_more_than_one_copy_and_no_leader_after_the_way_back_is_a_miss_by_its_name() -> None:
     assert gate.misses(with_starters() | {"leaderless": []}) == []
     assert gate.misses(with_starters() | {"leaderless": ["KV_hub-leases", "KV_hives"]}) == [
