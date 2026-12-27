@@ -37,7 +37,7 @@ WORKFLOWS = ".github/workflows/"
 TESTS = f"{WORKFLOWS}test.yml"
 SESSION = ".github/coverage/coverage.ini"
 EXAMPLES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
-UNIT_JOBS = ("unit", "unit-rerun", "unit-selected", "split", "collect")
+UNIT_JOBS = ("unit", "unit-rerun", "split", "collect")
 DECIDING_JOBS = {"admission", "queue-order", "lab-authority", "reuse"}
 NAMED = re.compile(r"\.github/[\w.-][\w./-]*")
 WHOLE = re.compile(r'(?<!== ")\.github/?(?![\w./-])')
