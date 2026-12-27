@@ -345,17 +345,22 @@ def test_respawn_seat_refills_a_numbered_seat_only_once_its_master_is_gone(
 
 
 @pytest.mark.feature("killed-master-wakes-its-slave")
-@pytest.mark.parametrize("fault", ["", "never judged", "always judged", "silent hive believed"])
+@pytest.mark.parametrize("pods_named", ["", "false", "true"])
+@pytest.mark.parametrize("fault", ["", "never judged", "always judged", "silent hive believed", "named pods ignored"])
 def test_the_registered_check_fails_once_a_killed_master_wakes_nobody(
-    monkeypatch: pytest.MonkeyPatch, fault: str
+    monkeypatch: pytest.MonkeyPatch, fault: str, pods_named: str
 ) -> None:
     from scripts.feature_checks import killed_master_wakes
+    from scripts.hive import pod_identity
     from scripts.swarm import fresh_proof, master_start
 
+    monkeypatch.setenv(pod_identity.SETTING, pods_named)
     if fault == "never judged":
         monkeypatch.setattr(master_start, "killed", lambda *_given: False)
     elif fault == "always judged":
         monkeypatch.setattr(master_start, "killed", lambda *_given: True)
+    elif fault == "named pods ignored":
+        monkeypatch.setattr(pod_identity, "enabled", lambda *_given: False)
     elif fault:
         monkeypatch.setattr(reports.Reports, "leaves_out", lambda *_given: True)
     assert fresh_proof.CHECKS["killed-master-wakes-its-slave"] is killed_master_wakes.woken
