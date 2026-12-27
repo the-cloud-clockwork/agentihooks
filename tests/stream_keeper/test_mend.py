@@ -27,6 +27,12 @@ async def written(url: str, *records: tuple[str, bytes, dict[str, str] | None]) 
     return client
 
 
+async def shown(live: Client, subject: str) -> mend.Record:
+    found = await mend.last(live, STREAM, subject)
+    assert found is not None
+    return found
+
+
 def test_what_the_copies_hold_newer_is_written_back_and_a_write_after_the_return_is_left_alone(tmp_path: Path) -> None:
     async def scene(copy_url: str, live_url: str) -> None:
         early = [(K1, b"first", None), (K2, b"second", None)]
@@ -42,12 +48,10 @@ def test_what_the_copies_hold_newer_is_written_back_and_a_write_after_the_return
             done = await mend.write_back(live, {"new": copy}, STREAM, lack)
 
             assert sorted(done.written) == [K1, K3] and done.raced == []
-            assert (await mend.last(live, STREAM, K1)).digest == mend.Record(K1, {}, b"third").digest
-            assert (await mend.last(live, STREAM, K3)).digest == mend.Record(
-                K3, {"KV-Operation": "DEL"}, b"fourth"
-            ).digest
-            assert (await mend.last(live, STREAM, K3)).headers["KV-Operation"] == "DEL"
-            assert (await mend.last(live, STREAM, K2)).data == b"after the return"
+            assert (await shown(live, K1)).digest == mend.Record(K1, {}, b"third").digest
+            assert (await shown(live, K3)).digest == mend.Record(K3, {"KV-Operation": "DEL"}, b"fourth").digest
+            assert (await shown(live, K3)).headers["KV-Operation"] == "DEL"
+            assert (await shown(live, K2)).data == b"after the return"
             assert (
                 await mend.missing(live, STREAM, wanted, await alone.held(live, STREAM), floor, done, frozenset()) == []
             )
@@ -68,7 +72,7 @@ def test_a_record_another_write_came_before_is_not_overwritten_and_a_lost_one_is
             done = await mend.write_back(live, {"new": copy}, STREAM, {K1: (1, "new", 0)})
 
             assert done.raced == [K1] and done.written == {}
-            assert (await mend.last(live, STREAM, K1)).data == b"raced"
+            assert (await shown(live, K1)).data == b"raced"
             now = await alone.held(live, STREAM)
             assert await mend.missing(live, STREAM, wanted, now, floor, done, frozenset()) == [K2]
             assert await mend.missing(live, STREAM, wanted, now, floor, done, frozenset({K2})) == []

@@ -15,6 +15,9 @@ from typing import Any
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 PAGE_S = 5.0
 
+Said = dict[str, Any]
+Reading = tuple[str, dict[tuple[str, str], Said], dict[str, Said]]
+
 
 @dataclass(frozen=True)
 class Copy:
@@ -54,78 +57,88 @@ class View:
     """One reading of every server: the streams by name, the server that leads the metadata, and the servers whose
     page did not answer."""
 
-    streams: Mapping[str, Stream] = field(default_factory=dict)
+    streams: Mapping[str, Stream] = field(default_factory=dict[str, Stream])
     meta_leader: str = ""
     silent: tuple[str, ...] = ()
 
 
-def page(monitor: str, path: str) -> Any:
+def page(monitor: str, path: str) -> Said:
     with DIRECT.open(f"{monitor}{path}", timeout=PAGE_S) as answer:
-        return json.load(answer)
+        found: Said = json.load(answer)
+    return found
 
 
-def of_server(monitor: str) -> tuple[str, dict[tuple[str, str], dict[str, Any]], dict[str, dict[str, Any]]]:
+def group_of(held: Said) -> Said:
+    found: Said = held.get("cluster") or {}
+    return found
+
+
+def of_server(monitor: str) -> Reading:
     """The metadata leader a server names, what it holds of each stream by account and name, and its raft groups."""
     held = page(monitor, "/jsz?accounts=true&streams=true&config=true")
-    streams = {
-        (account["name"], one["name"]): one
-        for account in held.get("account_details") or []
-        for one in account.get("stream_detail") or []
-    }
-    groups = dict[str, dict[str, Any]]()
-    for account in {account for account, _ in streams}:
-        found = page(monitor, f"/raftz?acc={urllib.parse.quote(account)}")
-        groups |= found.get(account) or {}
-    return (held.get("meta_cluster") or {}).get("leader", ""), streams, groups
+    accounts: list[Said] = held.get("account_details") or []
+    streams = dict[tuple[str, str], Said]()
+    for account in accounts:
+        details: list[Said] = account.get("stream_detail") or []
+        for one in details:
+            streams[(str(account["name"]), str(one["name"]))] = one
+    groups = dict[str, Said]()
+    for name in sorted({account for account, _ in streams}):
+        found: dict[str, Said] = page(monitor, f"/raftz?acc={urllib.parse.quote(name)}").get(name) or {}
+        groups |= found
+    meta: Said = held.get("meta_cluster") or {}
+    return str(meta.get("leader", "")), streams, groups
 
 
-def copy_of(server: str, held: dict[str, Any], groups: dict[str, dict[str, Any]]) -> Copy:
-    state, group = held["state"], groups.get((held.get("cluster") or {}).get("raft_group", ""), {})
+def copy_of(server: str, held: Said, groups: Mapping[str, Said]) -> Copy:
+    state: Said = held["state"]
+    group = groups.get(str(group_of(held).get("raft_group", "")), {})
     return Copy(
         server,
-        state["messages"],
-        state["first_seq"],
-        state["last_seq"],
+        int(state["messages"]),
+        int(state["first_seq"]),
+        int(state["last_seq"]),
         bool(group.get("paused")),
         int(group.get("applied", 0)),
         int(group.get("committed", 0)),
     )
 
 
-def joined(
-    readings: Mapping[str, tuple[str, dict[tuple[str, str], dict[str, Any]], dict[str, dict[str, Any]]]],
-) -> View:
-    """One view of what every answering server said. A stream is led when the server it names as leader says so
+def stream_of(account: str, name: str, holders: list[Copy], said: Mapping[str, Said]) -> Stream:
+    """One stream as the servers that hold it describe it. It is led when the server it names as leader says so
     itself; a copy is late when the leader says it is not current."""
-    copies, said = dict[tuple[str, str], list[Copy]](), dict[tuple[str, str], dict[str, dict[str, Any]]]()
+    leader = next((server for server, held in said.items() if group_of(held).get("leader") == server), "")
+    first = next(iter(said.values()))
+    others: list[Said] = (group_of(said[leader]).get("replicas") or []) if leader else []
+    config: Said = first.get("config") or {}
+    return Stream(
+        name,
+        account,
+        str(group_of(first).get("raft_group", "")),
+        int(config.get("num_replicas", len(holders))),
+        tuple(sorted(holders, key=lambda one: one.server)),
+        leader,
+        tuple(sorted(str(one["name"]) for one in others if not one.get("current") or one.get("offline"))),
+    )
+
+
+def joined(readings: Mapping[str, Reading]) -> View:
+    """One view of what every answering server said."""
+    copies, said = dict[tuple[str, str], list[Copy]](), dict[tuple[str, str], dict[str, Said]]()
     for server, (_, streams, groups) in readings.items():
         for key, held in streams.items():
             copies.setdefault(key, []).append(copy_of(server, held, groups))
             said.setdefault(key, {})[server] = held
-    found = dict[str, Stream]()
-    for (account, name), holders in copies.items():
-        by_server = said[(account, name)]
-        leader = next(
-            (server for server, held in by_server.items() if (held.get("cluster") or {}).get("leader") == server), ""
-        )
-        first = next(iter(by_server.values()))
-        others = (by_server[leader].get("cluster") or {}).get("replicas") or [] if leader else []
-        found[name] = Stream(
-            name,
-            account,
-            (first.get("cluster") or {}).get("raft_group", ""),
-            int((first.get("config") or {}).get("num_replicas", len(holders))),
-            tuple(sorted(holders, key=lambda one: one.server)),
-            leader,
-            tuple(sorted(one["name"] for one in others if not one.get("current") or one.get("offline"))),
-        )
+    found = {
+        name: stream_of(account, name, holders, said[(account, name)]) for (account, name), holders in copies.items()
+    }
     leaders = {leader for leader, _, _ in readings.values() if leader}
     return View(found, leaders.pop() if len(leaders) == 1 else "")
 
 
 def read(monitors: Mapping[str, str]) -> View:
     """Read every server's pages; a server that does not answer is named silent and left out."""
-    readings, silent = {}, []
+    readings, silent = dict[str, Reading](), list[str]()
     for server, monitor in monitors.items():
         try:
             readings[server] = of_server(monitor)

@@ -12,13 +12,14 @@ import shutil
 import socket
 import subprocess
 import time
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
+from nats.js import JetStreamContext
 from nats.js.api import DeliverPolicy
 
 WORD = (1 << 64) - 1
@@ -144,7 +145,7 @@ class Held:
 
 
 @contextmanager
-def opened(store: Path, binary: str, account: str = "$G") -> Iterator[str]:
+def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
     """Run a lone server on the folder that holds a copy's `jetstream` and yield its url; the server ends with the
     block. `account` is the one account whose streams it serves when the copy is not of the default account."""
     with socket.socket() as probe:
@@ -183,7 +184,7 @@ def opened(store: Path, binary: str, account: str = "$G") -> Iterator[str]:
 
 async def held(client: Client, stream: str) -> Held:
     """The record of every subject the stream holds, read without their bodies."""
-    js = client.jetstream(timeout=QUIET_S)
+    js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
     subjects = dict[str, int]()
     if state.messages:
