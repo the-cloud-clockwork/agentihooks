@@ -105,6 +105,11 @@ spec:
           ports:
             - name: join
               containerPort: {{ $join.port }}
+          startupProbe:
+            tcpSocket:
+              port: join
+            periodSeconds: 5
+            failureThreshold: 17280
           readinessProbe:
             tcpSocket:
               port: join

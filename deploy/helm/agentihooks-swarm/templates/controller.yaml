@@ -239,22 +239,19 @@ spec:
             - python
             - -c
             - |
-              import os, ssl, time, urllib.request
-              from scripts.inbox.old_volume import OldKeys
+              import os, ssl, urllib.request
+              from scripts.swarm import gate_wait
               from scripts.swarm.store import connect
-              for _ in range(120):
-                  try:
-                      connect()
-                      context = ssl.create_default_context(cadata=os.environ.get("LEDGER_CA_PEM") or None)
-                      urllib.request.urlopen(os.environ["LEDGER_URL"] + "/healthz", timeout=2, context=context).read()
-                      break
-                  except Exception as exc:
-                      if isinstance(exc.__cause__, OldKeys):
-                          raise SystemExit(str(exc.__cause__)) from None
-                      print(f"waiting for the swarm's store and the ledger: {exc}", flush=True)
-                      time.sleep(2)
-              else:
-                  raise SystemExit("the swarm's store or the ledger never came up")
+
+              def ledger():
+                  context = ssl.create_default_context(cadata=os.environ.get("LEDGER_CA_PEM") or None)
+                  urllib.request.urlopen(os.environ["LEDGER_URL"] + "/healthz", timeout=2, context=context).read()
+
+              try:
+                  gate_wait.reached(connect, "controller start")
+              except Exception as exc:
+                  raise SystemExit(str(exc.__cause__ or exc)) from None
+              gate_wait.reached(ledger, "controller start", away=lambda error: isinstance(error, OSError))
           env:
             {{- include "swarm.env" (dict "root" . "opens" true) | nindent 12 }}
             {{- with $oldVolume }}
