@@ -565,7 +565,7 @@ class DepInputs:
                 and not WRITTEN.issuperset(missing.values())
                 and not extending(frame)
             ):
-                self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
+                self.record(os.path.join(os.path.dirname(opened), ""), frame)
             if available is None and not opened.startswith(self.roots + self.machine) and self.file(opened):
                 self.mark("read.outside", frame)
             if opened.endswith(".py") and test is self.shared and not self.lies_outside(opened):
@@ -882,7 +882,13 @@ class DepInputs:
         return found
 
     def relative(self, opened: set[str], checked: dict[str, bool] | None = None) -> list[str]:
-        return sorted({relative for full, relative in self.kept(opened).items() if self.file(full, checked)})
+        return sorted(
+            {
+                relative
+                for full, relative in self.kept(opened).items()
+                if full.endswith(os.sep) and "\0" not in full or self.file(full, checked)
+            }
+        )
 
     def line(self, test: str, shared: set[str], checked: dict[str, bool] | None = None) -> str:
         opened, reasons = self.tests[test]
