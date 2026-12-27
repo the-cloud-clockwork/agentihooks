@@ -5,7 +5,6 @@ the wait. The agent is idle only when the pane reads idle, the heartbeat does no
 """
 
 import json
-from itertools import chain
 from typing import Any
 
 from scripts.swarm import agent_reads
@@ -154,20 +153,20 @@ def stored_waits(redis: Any, slug: str, resolved: Resolved) -> dict[str, dict[st
         return {}
     aliases = NameRegistry(redis).aliases_each(list(dict.fromkeys(current for current, _ in resolved.values())))
     hives = [f"{scope.root(hive)}:swarm" for hive in scope.joined(redis)]
-    keys = {
-        name: [
-            key(slug, "wait-history", candidate, source)
-            for candidate in (*aliases[current], current)
-            for source in dict.fromkeys((PREFIX, prefix, *hives))
-        ]
+    keys = [
+        (name, key(slug, "wait-history", candidate, source))
         for name, (current, prefix) in resolved.items()
-    }
+        for candidate in (*aliases[current], current)
+        for source in dict.fromkeys((PREFIX, prefix, *hives))
+    ]
     with redis.pipeline(transaction=False) as pipe:
-        for one in chain.from_iterable(keys.values()):
+        for _, one in keys:
             pipe.hgetall(one)
         found: list[dict[str, str]] = pipe.execute()
-    read = iter(found)
-    return {name: dict(chain.from_iterable(next(read).items() for _ in own)) for name, own in keys.items()}
+    stored: dict[str, dict[str, str]] = {name: {} for name in resolved}
+    for (name, _), held in zip(keys, found, strict=True):
+        stored[name].update(held)
+    return stored
 
 
 def declare_wait(redis, slug, name, until, reason, at, on=None):

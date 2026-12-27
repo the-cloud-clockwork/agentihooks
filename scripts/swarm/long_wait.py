@@ -143,8 +143,7 @@ def _waiting(
 
 
 def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int, str]:
-    """When the wait of an agent began and why it is long; its ``stored`` waits count only when the wait alone is
-    not."""
+    """When the wait of an agent began and why it is long, judged with its ``stored`` waits when it alone is not."""
     start = int(wait["at"])
     if reason := why(wait, start, work.now_ms):
         return start, reason
@@ -169,8 +168,8 @@ def _log(work: Pass, agent: AgentRecord, reason: str) -> list[str]:
 
 
 def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str, raw: str | None) -> list[str]:
-    """Hang the agent's task on a waiting task, the one its record ``raw`` names, and ask for its handoff, once for
-    each waiting task."""
+    """Hang the agent's task on the waiting task its record ``raw`` names, or a new one, and ask once for its
+    handoff."""
     record = json.loads(raw) if raw else _record(agent, wait)
     rows, waiting = work.reads.rows, record["waiting"]
     if rows.get(waiting, {}).get("state") == "done":
