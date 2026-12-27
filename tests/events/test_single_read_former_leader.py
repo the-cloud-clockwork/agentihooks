@@ -12,10 +12,11 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import nats as nats_py
 import pytest
 from nats.errors import Error as NatsError
 
-from scripts.events import nats
+from scripts.events import nats, nats_batch
 from scripts.events.config import BusConfig
 from scripts.inbox.records import Records, Write
 from tests.events import nats_server
@@ -25,8 +26,17 @@ STREAM, SUBJECT = f"KV_{BUCKET}", f"$KV.{BUCKET}.{KEY}"
 SERVERS = 4
 WRITE_EACH_S = 0.02
 FREEZES_S = (1, 3, 5, 7, 9, 12)
-ROUNDS, TARGETED = 6, 8
+ROUNDS, TARGETED, CONNECTIONS = 6, 8, 40
 SETTLE_S = 60
+
+
+async def _connected(url: str) -> list[Any]:
+    """Streams of CONNECTIONS connections, as many as the processes of a live server hold, each its own."""
+    return [(await nats_py.connect(url)).jetstream() for _ in range(CONNECTIONS)]
+
+
+async def _disconnected(streams: list[Any]) -> None:
+    await asyncio.gather(*(js._nc.close() for js in streams))
 
 
 class Cluster:
@@ -37,6 +47,15 @@ class Cluster:
             for at, url in enumerate(servers)
         }
         self.records = {name: Records(bus, BUCKET) for name, bus in self.buses.items()}
+        self.streams = {
+            f"{nats_server.CLUSTER}-{at}": self.buses[f"{nats_server.CLUSTER}-{at}"]._loop.run(_connected(url))
+            for at, url in enumerate(servers)
+        }
+
+    def close(self) -> None:
+        for name, bus in self.buses.items():
+            bus._loop.run(_disconnected(self.streams[name]))
+            bus.close()
 
     def leader(self, through: str, not_led_by: str = "") -> str:
         """The leader once it names itself and, unless one server is frozen, each other server holds what it does."""
@@ -54,8 +73,8 @@ class Cluster:
 
 
 class Traffic:
-    """Reads KEY on each server at a fixed pace, whether earlier reads were answered or not, while one writer replaces
-    it. An answer is old when a later write was confirmed before the read began."""
+    """Reads KEY over every connection, one read after another with each_s between them, while one writer replaces it.
+    An answer is old when a later write was confirmed before the read began."""
 
     def __init__(self, cluster: Cluster, writer: str, each_s: float) -> None:
         self.cluster, self.writer, self.each_s = cluster, writer, each_s
@@ -64,22 +83,25 @@ class Traffic:
         self.marks = (0, 0)
         self.done = threading.Event()
 
-    async def _read(self, name: str) -> None:
+    async def _read(self, name: str, js: Any) -> None:
         confirmed, since = self.confirmed, time.monotonic()
         try:
-            found = (await self.cluster.records[name]._last_all([KEY]))[0][0]
+            found = (await nats_batch.one_by_one(js, STREAM, [SUBJECT]))[0]
             said = "old" if found is None or found.seq < confirmed else "right"
         except (NatsError, asyncio.TimeoutError) as error:
             said = type(error).__name__
         self.rows.append((name, since, time.monotonic() - since, said, confirmed))
 
-    async def _reads(self, name: str) -> None:
-        reads, due = set[asyncio.Task[None]](), time.monotonic()
+    async def _one_after_another(self, name: str, js: Any, first_s: float) -> None:
+        await asyncio.sleep(first_s)
         while not self.done.is_set():
-            reads.add(asyncio.create_task(self._read(name)))
-            due += self.each_s
-            await asyncio.sleep(max(0.0, due - time.monotonic()))
-        await asyncio.gather(*reads)
+            await self._read(name, js)
+            await asyncio.sleep(self.each_s)
+
+    async def _reads(self, name: str) -> None:
+        streams = self.cluster.streams[name]
+        firsts = [self.each_s * at / len(streams) for at in range(len(streams))]
+        await asyncio.gather(*(self._one_after_another(name, js, first) for js, first in zip(streams, firsts)))
 
     async def _writes(self) -> None:
         js = self.cluster.buses[self.writer]._js
@@ -116,8 +138,7 @@ def cluster(tmp_path: Path) -> Any:
         next(iter(found.records.values())).provision(replicas=3)
         next(iter(found.records.values())).load({KEY: Write(b"x"), "other": Write(b"x")})
         yield found
-        for bus in found.buses.values():
-            bus.close()
+        found.close()
 
 
 def _report(row: dict[str, Any]) -> None:
@@ -164,7 +185,7 @@ def test_a_single_read_that_waits_at_a_frozen_leader(cluster: Cluster, waited_s:
 
 
 @pytest.mark.timeout(280)
-@pytest.mark.parametrize("each_s", (0.02, 0.1))
+@pytest.mark.parametrize("each_s", (0.1, 0.7))
 @pytest.mark.parametrize("freeze_s", FREEZES_S, ids=lambda one: f"{one}s")
 def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(
     cluster: Cluster, freeze_s: int, each_s: float
