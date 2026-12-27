@@ -9034,6 +9034,18 @@ change as a follow up. A set is stamped and recorded as a `swarm lane set` event
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).
 
+The metrics column of the ledger page shows a row for each lane, such as `14 tasks · 5 of 6 agents`, with the intent line
+of the lane as its hover text:
+
+| Figure | What it counts |
+|---|---|
+| Tasks | The unfinished tasks in scope that work in the lane. |
+| Agents | The live engineer, CI, planner and review agents whose task works in the lane. |
+| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or an open task no unfinished task holds back. |
+
+The figures come with each published swarm status, as `swarm_lanes`. Without them a row counts the tasks of the ledger
+by the lane they carry and names no agents.
+
 ## Focus
 
 **Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task of the [swarm lanes](#swarm-lane) where it covers open work, and the other lanes keep running; any other focus only orders claims. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.
