@@ -170,6 +170,7 @@ class Launch:
 
 APP_SERVER = "app_server"
 SPAWN = "AGENTIHOOKS_SWARM_SPAWN"
+CLAIM_FENCE = "AGENTIHOOKS_CLAIM_FENCE"
 PREDECESSOR = "AGENTIHOOKS_PREDECESSOR_SESSION"
 LAUNCHER_PIN = "AGENTIHOOKS_SWARM_LAUNCHER=$$ "
 SWARM_IDENTITY = (
@@ -178,7 +179,7 @@ SWARM_IDENTITY = (
     "AGENTIHOOKS_SWARM_TASK",
     "AGENTIHOOKS_SWARM_AUTONOMY",
     "AGENTIHOOKS_SWARM_LAUNCHER",
-    "AGENTIHOOKS_CLAIM_FENCE",
+    CLAIM_FENCE,
     brain_binding.VARIABLE,
     effort_range.VARIABLE,
 )
@@ -217,9 +218,10 @@ def _swarm_exports(environ: dict[str, str]) -> str:
         "AGENTIHOOKS_SWARM",
         "AGENTIHOOKS_SWARM_LANE",
         "AGENTIHOOKS_SWARM_TASK",
+        "AGENTIHOOKS_SWARM_REPO",
         "AGENTIHOOKS_COMPACT_LIMIT",
         "AGENTIHOOKS_LEDGER_AGENT_TOKEN",
-        "AGENTIHOOKS_CLAIM_FENCE",
+        CLAIM_FENCE,
         "AGENTIHOOKS_BUS",
         "AGENTIHOOKS_BUS_URL",
         "AGENTIHOOKS_BUS_BIND",
@@ -240,7 +242,8 @@ def _swarm_exports(environ: dict[str, str]) -> str:
     exports["AGENTIHOOKS_LANGFUSE_ENABLED"] = "1"
     pin = "unset SWARM_SECRET\nexport AGENTIHOOKS_SWARM_LAUNCHER=$$\n"
     lines = "".join(f"export {key}={shlex.quote(value)}\n" for key, value in exports.items())
-    return lines + proof_own_ledger.launcher_lines(environ) + pin
+    stale = "" if CLAIM_FENCE in exports else f"unset {CLAIM_FENCE}\n"
+    return lines + stale + proof_own_ledger.launcher_lines(environ) + pin
 
 
 def _quick_exports(environ: dict[str, str]) -> str:
@@ -259,8 +262,9 @@ def _access_export() -> str:
 
 
 def _launch_environ(environ: dict[str, str], name: str, handoff: bool) -> dict[str, str]:
-    keeps = environ.get(SPAWN) == "1" or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
-    dropped = {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
+    spawned = environ.get(SPAWN) == "1"
+    keeps = spawned or handoff or name == environ.get("AGENTIHOOKS_AGENT_NAME")
+    dropped = {SPAWN, CLAIM_FENCE} if spawned else {SPAWN} if keeps else {SPAWN, *SWARM_IDENTITY}
     launch_env = {key: value for key, value in environ.items() if key not in dropped}
     files = operator_env.values(environ) if launch_env.get("AGENTIHOOKS_SWARM") else {}
     if gateway := files.get("MCP_KEY_GATEWAY"):
@@ -1229,7 +1233,8 @@ def main(
         prompt = Path(args.prompt_file).expanduser().read_text(encoding="utf-8") if args.prompt_file else args.prompt
         name = args.name or f"s-{time.strftime('%y%m%d-%H%M%S')}"
         active_env = _launch_environ(_with_predecessor(active_env, args.handoff), name, args.handoff)
-        active_env.update({"AGENTIHOOKS_CLAIM_FENCE": args.claim_fence} if args.claim_fence else {})
+        if args.claim_fence:
+            active_env[CLAIM_FENCE] = json.dumps({**json.loads(args.claim_fence), "name": name})
         claude_args = args.claude_args[1:] if args.claude_args[:1] == ["--"] else args.claude_args
         exclude = ""
         rotation_default = args.agent or ("claude" if _flag_value(claude_args, ("--route",)) == "claude-ai" else "")

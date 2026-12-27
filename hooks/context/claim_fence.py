@@ -16,7 +16,7 @@ from scripts.events.bus import calls_within
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.tls_first import opened
-from scripts.swarm.naming import master_lane
+from scripts.swarm.naming import lane_of
 
 VARIABLE = "AGENTIHOOKS_CLAIM_FENCE"
 SWARM = "AGENTIHOOKS_SWARM"
@@ -25,7 +25,8 @@ ATTEMPTS = 3
 DELAY = 0.2
 BOUND = 1.0
 CACHE_SECONDS = 5.0
-REVOKED = "Claim ownership changed; this agent is ending."
+CLAIM_LANES = ("eng", "ci", "review", "plan")
+REVOKED = "Claim ownership of {name} changed; this agent is ending."
 
 
 def terminate(pid: int) -> None:
@@ -127,7 +128,8 @@ def check(payload: dict[str, Any]) -> str | None:
     raw = os.environ.get(VARIABLE)
     if not raw or not os.environ.get(SWARM) or payload.get("hook_event_name") == "SessionEnd":
         return None
-    if master_lane(os.environ.get("AGENTIHOOKS_AGENT_NAME", "")) or fresh(raw):
+    name = os.environ.get("AGENTIHOOKS_AGENT_NAME", "")
+    if lane_of(name) not in CLAIM_LANES or fresh(raw):
         return None
     held = bounded(raw)
     if held:
@@ -137,7 +139,7 @@ def check(payload: dict[str, Any]) -> str | None:
     if held is not False:
         return None
     terminate(agent_pid())
-    return REVOKED
+    return REVOKED.format(name=json.loads(raw).get("name") or name)
 
 
 def enforce(payload: dict[str, Any]) -> None:

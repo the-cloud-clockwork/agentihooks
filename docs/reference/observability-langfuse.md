@@ -274,7 +274,7 @@ environment from the AgentiHooks env files
 - When the files hold neither name for a key, that key is left as inherited.
 
 With the Anton env files below, every app-server Codex session exports to
-`agent-swarm` whatever the herdr server carries:
+`agent-swarm` whatever its launching environment carries:
 
 ```bash
 # ~/.agentihooks/langfuse.env
@@ -345,7 +345,7 @@ they open the watched swarm's project.
 | Symptom | Cause | Action |
 |---|---|---|
 | Accepted cursor, trace 404 in `agent-swarm`, app-server Codex session started before #4903 | Inherited `LANGFUSE_*` pair for another project | The trace stays in that project. Sessions launched since #4903 pin the env file pair. |
-| Accepted cursor, trace 404 in `agent-swarm`, Claude or Codex terminal session | A `LANGFUSE_*` or `OTEL_LANGFUSE_*` pair for another project in the launching environment | Unset the pair, or set the swarm's pair under the `OTEL_` names, in the environment that starts the herdr server or the launcher, then relaunch the session. |
+| Accepted cursor, trace 404 in `agent-swarm`, Claude or Codex terminal session | A `LANGFUSE_*` or `OTEL_LANGFUSE_*` pair for another project in the launching environment | Unset the pair, or set the swarm's pair under the `OTEL_` names, in the environment that starts the launcher, then relaunch the session. A herdr server started since 27 December 2026 carries no `LANGFUSE_*` or `OTEL_LANGFUSE_*` name; an older one keeps its pair until it restarts. |
 | App-server Codex session still exports elsewhere after #4903 | The env files hold no key pair, so the inherited pair is kept | Put the swarm's pair in `~/.agentihooks/.env` or a companion `*.env` file; step 3 shows the project it opens. |
 | Step 3 prints another project for the env file pair | The env files hold another project's keys | Replace them with the swarm project's pair; new launches pick them up. |
 | `KeyError` from the step 3 snippet | The env files hold no `OTEL_LANGFUSE_*` or `LANGFUSE_*` key | Add the pair to an env file. |
