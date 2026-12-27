@@ -1,0 +1,14 @@
+{
+  "id": "serena-router-clears-oversized-cache",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3260",
+  "behaviour": "Before the Serena router starts a backend it removes the checkout's symbol cache when its files take more than 128 MB together, because Serena loads the whole cache with every old tree in it. A cache up to that size, the cache of a running backend, the project settings beside it and a cache behind a link stay, and a cache that cannot be removed is logged while the backend starts.",
+  "seam": "hooks.serena_router.pool.Pool.get with a real child process as the backend",
+  "tests": [
+    "tests/test_serena_router.py::test_an_oversized_cache_is_gone_before_the_backend_starts",
+    "tests/test_serena_router.py::test_a_cache_of_the_limit_is_kept",
+    "tests/test_serena_router.py::test_a_running_backend_keeps_its_cache_until_its_next_start",
+    "tests/test_serena_router.py::test_a_cache_behind_a_link_is_left_alone",
+    "tests/test_serena_router.py::test_a_cache_that_cannot_be_removed_is_logged_and_the_backend_starts"
+  ]
+}
