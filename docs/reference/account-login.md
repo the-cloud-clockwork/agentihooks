@@ -128,6 +128,11 @@ one is refused, then refuses the start if none passes. A slave uses its master's
 slot or waits. Every start keeps its five minute launch deadline, including the
 inner launch reserve.
 
+The fresh session check `master-start-keeps-five-minutes` asks the installed
+launcher for the normal master, slave and Codex deadlines. It captures the launch
+call in an isolated folder without starting a session, and checks the five minute
+outer deadline, the inner reserve and each harness's route timeout.
+
 The explicit login command creates a stored login. The
 [renewal command](#sign-in-again-while-sessions-run) and the
 [hourly login clock](#renewal-by-the-clock) sign an existing slot in again when
