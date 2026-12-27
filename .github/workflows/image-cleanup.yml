@@ -10,7 +10,11 @@ on:
         type: boolean
         default: false
       build_tags:
-        description: Include old build tags in the nondeleting listing
+        description: Include old build tags with complete image references
+        type: boolean
+        default: false
+      reviewed_builds:
+        description: Confirm the prior nondeleting build listing was reviewed
         type: boolean
         default: false
       image_references:
@@ -58,6 +62,7 @@ jobs:
           APPLY: ${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}
           INCLUDE_BUILD_TAGS: ${{ inputs.build_tags && 'yes' || '' }}
           IMAGE_REFERENCES: ${{ inputs.image_references }}
+          REVIEWED_BUILDS: ${{ inputs.reviewed_builds && 'yes' || '' }}
         run: |
           args=()
           if [[ -n "$INCLUDE_BUILD_TAGS" ]]; then
@@ -66,6 +71,9 @@ jobs:
           if [[ -n "$IMAGE_REFERENCES" ]]; then
             printf '%s' "$IMAGE_REFERENCES" > image-references.json
             args+=(--image-references image-references.json)
+          fi
+          if [[ -n "$REVIEWED_BUILDS" ]]; then
+            args+=(--build-listing-reviewed)
           fi
           python -m scripts.ci_image_cleanup "${args[@]}" ${APPLY:+--apply}
       - name: Keep the list

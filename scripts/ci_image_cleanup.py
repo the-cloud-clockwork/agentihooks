@@ -103,7 +103,7 @@ def gh(path: str) -> bytes:
     return subprocess.run(["gh", "api", path], env=environment, capture_output=True, check=True, timeout=120).stdout
 
 
-def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
+def repository_heads() -> dict[str, str]:
     root = f"repos/{ORG}/antoncore"
     snapshots = {"main": json.loads(gh(f"{root}/git/ref/heads/main"))["object"]["sha"]}
     page = 1
@@ -113,8 +113,13 @@ def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
             snapshots[f"pull/{row['number']}"] = row["head"]["sha"]
             snapshots[f"pull/{row['number']}/base"] = row["base"]["sha"]
         if len(rows) < 100:
-            break
+            return snapshots
         page += 1
+
+
+def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
+    root = f"repos/{ORG}/antoncore"
+    snapshots = repository_heads()
     blobs: set[str] = set()
     for commit in set(snapshots.values()):
         tree = json.loads(gh(f"{root}/git/trees/{commit}?recursive=1"))
@@ -152,6 +157,8 @@ def chart_references(lists: list[dict[str, Any]], now: datetime) -> set[str]:
         raise RuntimeError("chart image inventory is stale")
     if not {"pods", "charts", "unread_charts"} <= latest.keys() or latest["unread_charts"]:
         raise RuntimeError("rendered chart image inventory is incomplete")
+    if any(not isinstance(latest[key], list) for key in ("pods", "charts")):
+        raise RuntimeError("rendered chart references are malformed")
     images: list[Any] = latest["pods"] + latest["charts"]
     if not latest["charts"] or any(not isinstance(ref, str) or not ref.strip() for ref in images):
         raise RuntimeError("rendered chart image references are empty or malformed")
@@ -165,8 +172,10 @@ def live_references(path: Path, now: datetime) -> set[str]:
         raise RuntimeError("live image references are stale or have no valid observation time")
     if not {"pods", "workloads", "runner_sets"} <= set(row["sources"]):
         raise RuntimeError("live image references omit a required source")
+    if not isinstance(row["images"], list):
+        raise RuntimeError("live image references are malformed")
     images: list[Any] = row["images"]
-    if not isinstance(images, list) or not images or any(not isinstance(ref, str) or not ref.strip() for ref in images):
+    if not images or any(not isinstance(ref, str) or not ref.strip() for ref in images):
         raise RuntimeError("live image references are empty or malformed")
     return set(images)
 
@@ -204,7 +213,8 @@ def written(root: Path) -> set[str]:
 
 
 class Packages:
-    def __init__(self, reader: str, writer: str) -> None:
+    def __init__(self, reader: str, writer: str, *, include_build_tags: bool = False) -> None:
+        self.include_build_tags = include_build_tags
         self.reader = {"Authorization": f"Bearer {reader}", "Accept": "application/vnd.github+json"}
         self.writer = {**self.reader, "Authorization": f"Bearer {writer}"}
         self.basic = base64.b64encode(f"token:{reader}".encode()).decode()
@@ -242,7 +252,8 @@ class Packages:
 
     def delete(self, package: str, version: Version) -> bool:
         url = f"{self.url(package)}/versions/{version.id}"
-        if json.loads(fetch(url, self.reader))["metadata"]["container"]["tags"]:
+        tags = tuple(json.loads(fetch(url, self.reader))["metadata"]["container"]["tags"])
+        if tags and not (self.include_build_tags and has_only_build_tags(tags) and set(tags) == set(version.tags)):
             return False
         fetch(url, self.writer, "DELETE")
         return True
@@ -405,6 +416,12 @@ def listing(
         else {row.package: [version.digest for version in row.delete] for row in reports},
         "candidates": candidates,
         "newest_candidate_age_seconds": newest,
+        "build_candidate_count": sum(bool(version.tags) for row in reports for version in row.delete),
+        "newest_build_candidate_age_seconds": int(
+            (now - max(version.created for row in reports for version in row.delete if version.tags)).total_seconds()
+        )
+        if any(version.tags for row in reports for version in row.delete)
+        else None,
         "protection": {
             "runtime_history_covered": covered,
             "runtime_history_days": COVER.days,
@@ -424,8 +441,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true")
     parser.add_argument("--include-build-tags", action="store_true", help="Include old build tags in the listing")
     parser.add_argument("--image-references", type=Path, help="Fresh complete pod, workload and runner set inventory")
+    parser.add_argument(
+        "--build-listing-reviewed", action="store_true", help="Confirm the prior build listing was reviewed"
+    )
     args = parser.parse_args(argv)
-    if args.include_build_tags and args.apply:
+    if args.include_build_tags and args.apply and not (args.image_references and args.build_listing_reviewed):
         print(
             "::error::build-tag deletion is disabled until antoncore main and open-change pins are protected and the listing is reviewed"
         )
@@ -438,7 +458,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::{level}::the lists of images the cluster ran do not cover fifteen days, so nothing may be deleted")
         if args.apply:
             return 1
-    pins = written(args.root)
+    checkout_pins = written(args.root)
+    pins = set(checkout_pins)
     references: set[str] = set()
     protected_tags: set[str] = set()
     snapshots: dict[str, str] = {}
@@ -451,7 +472,9 @@ def main(argv: list[str] | None = None) -> int:
             print(f"::error::image reference inventory is incomplete; nothing is deleted: {error}")
             return 1
     in_use = {digest for row in lists for digest in row["digests"]} | pins
-    packages = Packages(os.environ["READ_TOKEN"], os.environ["GITHUB_TOKEN"])
+    packages = Packages(
+        os.environ["READ_TOKEN"], os.environ["GITHUB_TOKEN"], include_build_tags=args.include_build_tags
+    )
     reports: list[Report] = []
     failed = 0
     for package in PACKAGES:
@@ -470,7 +493,8 @@ def main(argv: list[str] | None = None) -> int:
         except FAILURES as error:
             failed += 1
             print(f"::error::{package} was not read, nothing is deleted from it: {error}")
-    report = listing(reports, now, covered, pins, args.include_build_tags)
+    report = listing(reports, now, covered, checkout_pins, args.include_build_tags)
+    report["observed_at"] = now.isoformat()
     report["candidate_count"] = sum(len(row.delete) for row in reports)
     if snapshots:
         report["protection"].update(
@@ -480,6 +504,8 @@ def main(argv: list[str] | None = None) -> int:
                 "complete": covered and not failed and len(reports) == len(PACKAGES),
                 "repository_snapshots": snapshots,
                 "live_references": sorted(references),
+                "live_inventory_observed_at": json.loads(args.image_references.read_text())["observed_at"],
+                "chart_inventory_observed_at": max(row["to"] for row in lists),
                 "protected_build_tags": sorted(protected_tags),
             }
         )
@@ -487,7 +513,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.include_build_tags:
         status = "complete" if report["protection"]["complete"] else "incomplete"
         text = (
-            f"Build-tag protection inventory: {status}. Build-tag deletion is disabled pending listing review.\n\n"
+            f"Build-tag protection inventory: {status}. Deletion requires a reviewed listing and complete sources.\n\n"
             + text
         )
     print(text)
@@ -496,6 +522,18 @@ def main(argv: list[str] | None = None) -> int:
             file.write(text)
     args.report.write_text(json.dumps(report, indent=1))
     if args.apply:
+        if args.include_build_tags and not report["protection"]["complete"]:
+            print("::error::build-tag protection is incomplete; nothing is deleted")
+            return 1
+        if args.include_build_tags:
+            try:
+                if repository_heads() != snapshots:
+                    raise RuntimeError("antoncore main or open changes moved during the listing")
+                live_references(args.image_references, datetime.now(UTC))
+                chart_references(lists, datetime.now(UTC))
+            except (*FAILURES, subprocess.SubprocessError) as error:
+                print(f"::error::protection changed before deletion; nothing is deleted: {error}")
+                return 1
         gone, refused = delete(packages, reports, args.budget)
         failed += refused
         print(f"deleted {gone} versions, {refused} refused")

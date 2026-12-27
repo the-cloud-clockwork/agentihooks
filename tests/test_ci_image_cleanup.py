@@ -726,5 +726,10 @@ def test_build_cleanup_keeps_in_use_tags_and_release_retags(
         return set(), set(), {"main": "main-head"}
 
     monkeypatch.setattr(cleanup, "repository_pins", pins)
-    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs)) == 0
+
+    def heads() -> dict[str, str]:
+        return {"main": "main-head"}
+
+    monkeypatch.setattr(cleanup, "repository_heads", heads)
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), "--build-listing-reviewed") == 0
     assert github.deleted == ([] if retagged else [3, 4])
