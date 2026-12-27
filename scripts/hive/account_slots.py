@@ -29,7 +29,7 @@ LOGIN_KINDS = ("subscription", "interactive")
 NO_SLOT = "No account slot available"
 UNANSWERED = "Account slot admission failed"
 LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort")
-LAUNCH_PLACEMENT = ("overlays", "profile_decision")
+LAUNCH_PLACEMENT = ("overlays", "profile_decision", "launch_timings")
 
 
 class Unavailable(RuntimeError):

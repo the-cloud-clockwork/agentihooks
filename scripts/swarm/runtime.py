@@ -20,6 +20,7 @@ from typing import Any
 
 from scripts import agent_choice, front_door_route, master_claude_login, proof_own_ledger
 from scripts.handoff import envelope
+from scripts.hive import launch_steps
 from scripts.init_agent import PREDECESSOR
 from scripts.profiles import binding, plugins
 from scripts.routing import native_login
@@ -877,6 +878,7 @@ class HerdrRuntime:
         saved = relaunch or profile_choice.transfer(task)
         self._quota_refresh(environ, bool(task.get("admitted_execution_id")) and not saved)
         decision = self._profile_decision(config, lane, task, saved, relaunch, environ)
+        launch_steps.mark("profile")
         profile = decision.profile
         requested = "claude" if plugins.claude_only(profile) else _set(chosen.get("agent"))
         want = affinity.desired(config) if lane == MASTER else _set(chosen.get("agent"))
@@ -932,6 +934,7 @@ class HerdrRuntime:
         transport = codex.transport(config, agent)
         task = {**task, "harness": agent, **({"transport": transport} if transport else {})}
         task |= lane_lines.for_seat(config, lane)
+        launch_steps.mark("harness")
         text = timing.call(
             prompt.build,
             config.slug,
@@ -950,6 +953,7 @@ class HerdrRuntime:
         argv += title
         argv += codex.arguments(config, agent, task)
         argv += _pinned(decision.overlays, decision.bundle_revision)
+        launch_steps.mark("prompt")
         if saved.get("model"):
             picked = model_pick.ModelPick(
                 saved["model"],
@@ -981,6 +985,7 @@ class HerdrRuntime:
             if agent == "claude"
             else _codex_planner(environ, daemon.local_checkout(config.repo))
         )
+        launch_steps.mark("model")
         front = slave_seats.launch_front(config.slug, lane, task.get("seat", ""))
         login = bool(forced)
         repick = route_kind != "interactive" and (hasattr(self, "_quota_accounts") or (admitted and quota_transfer))
@@ -995,6 +1000,7 @@ class HerdrRuntime:
         if repick:
             account, routed = self._route_account(agent, saved, task["id"], lane, admitted)
             route = ["--route", routed.name]
+        launch_steps.mark("account")
         with self._seat_returned_on_failure(account, lane, agent):
             placed = self._account_launch(
                 config,
@@ -1230,6 +1236,7 @@ class HerdrRuntime:
                 raise SpawnError(str(exc), "unavailable") from exc
         from scripts.swarm.launch_evidence import Attempt
 
+        launch_steps.launched("login")
         launched_at = int(time.time() * 1000)
         attempt = Attempt(self.home / config.slug, name, task_id, agent, launched_at)
         load_at_launch = list(os.getloadavg())
@@ -1258,6 +1265,7 @@ class HerdrRuntime:
         except subprocess.TimeoutExpired as exc:
             pane = self._failed_launch(attempt, exc.stdout, exc.stderr, f"init-agent timed out for {name}")
             raise SpawnError(f"init-agent timed out for {name}", "ambiguous", pane, harness=agent) from exc
+        launch_steps.mark("init-agent")
         timings = {
             "launched_at": launched_at,
             "returned_at": int(time.time() * 1000),

@@ -11,7 +11,7 @@ from scripts.events.bus import Bus, Delivery, StateConflict
 from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_events, headroom, pod_identity, presence
+from scripts.hive import account_slots, admission, execution_events, headroom, launch_steps, pod_identity, presence
 from scripts.hive.lane_places import Places
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
 from scripts.swarm_v2.runtime.base import NamedRuntime, SpawnRequest, Status
@@ -175,6 +175,7 @@ class Spoke:
         self.checked = 0
         self._previous = None
         self._claimed_seen: tuple[int, int] | None = None
+        self._timed: tuple[str, launch_steps.Steps] | None = None
         self._others: dict[str, int] = {}
         self._root_only = False
         self._left_to: frozenset[str] | None = None
@@ -437,18 +438,23 @@ class Spoke:
             return "busy"
         mark = {"owner": self.config.hive, **pod_identity.own(), "state": "claimed", "at": self.clock()}
         value = json.dumps(mark).encode()
+        steps = launch_steps.Steps()
+        self._timed = (key, steps)
         try:
             revision = claims.update(key, value, entry.revision) if entry else claims.create(key, value)
         except StateConflict:
             delivery.nak(self.config.policy.ack_wait_ms)
             return "busy"
+        steps.mark("claim")
         try:
             pending_revision = self._reserve(delivery)
         except Exception:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise
+        steps.mark("reserve")
         try:
-            spawned = self._spawn(event, key, revision, heartbeat)
+            with launch_steps.on(steps):
+                spawned = self._spawn(event, key, revision, heartbeat)
         except (admission.Unanswered, admission.Held) as unsettled:
             self._hand_back(delivery, unsettled)
             return self._unsettled(unsettled, pending_revision)
@@ -501,8 +507,11 @@ class Spoke:
         pass withdraws once that admission claims the task; an ask still unanswered keeps the offer pending for the
         next poll, a held answer returns it and a refusal withdraws it."""
         key = claim_key(event)
+        steps = self._timed[1] if self._timed and self._timed[0] == key else launch_steps.Steps()
+        steps.mark("again")
         try:
-            spawned = self._spawn(event, key, revision, heartbeat)
+            with launch_steps.on(steps):
+                spawned = self._spawn(event, key, revision, heartbeat)
         except (admission.Unanswered, admission.Held) as unsettled:
             return self._unsettled(unsettled, pending_revision)
         except Exception as error:
@@ -557,12 +566,15 @@ class Spoke:
         claims = self.bus.state("spoke-work")
         try:
             request = self.tasks.request(event)
+            launch_steps.mark("request")
             if request is not None:
                 execution_id = request.task["execution_id"]
                 generation = request.task["execution_generation"]
                 task_generation = request.task["claim_generation"]
             heartbeat.check()
+            launch_steps.mark("beat")
         except Exception as error:
+            launch_steps.mark("unanswered")
             asked = isinstance(error, admission.Unanswered)
             owner = {"owner": self.config.hive, **pod_identity.own()}
             unsettled = {"state": ASKED, **owner} if asked else {"state": "ready"}
@@ -574,8 +586,10 @@ class Spoke:
         if self.config.room_at_launch and (refused := admission.refusal(self._room(False, request.name))):
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             raise SpawnUnavailable(f"spawn refused: {refused}", "")
+        launch_steps.mark("room")
         intent = {"state": "launching", "owner": self.config.hive, **pod_identity.own(), "name": request.name}
         revision = claims.update(key, json.dumps(intent).encode(), revision)
+        launch_steps.mark("intent")
         request = replace(
             request,
             task={
@@ -585,7 +599,9 @@ class Spoke:
             },
         )
         execution_events.prepare(self.bus, event.swarm, request.name, generation)
+        launch_steps.mark("prepare")
         outcome = self.runtime.spawn(request)
+        timed = launch_steps.report(event.swarm, event.key, request.name, self.config.hive, outcome.ok)
         if not outcome.ok:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""
@@ -630,6 +646,8 @@ class Spoke:
             declared = launch_check.declared(launch["profile"], overlays)
             launch["overlays"] = overlays
             launch["profile_decision"] = {**placed.profile_decision, launch_check.HOST_OVERLAYS: declared}
+        if timed:
+            launch["launch_timings"] = timed
         claims.update(
             key,
             json.dumps(

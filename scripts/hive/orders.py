@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from scripts import mcp_daemon, serena_router_daemon
-from scripts.hive import dispatch, parts, placement, pod_identity, pod_owner, pod_room, registry
+from scripts.hive import dispatch, launch_steps, parts, placement, pod_identity, pod_owner, pod_room, registry
 from scripts.scheduler.process_interval import Interval
 from scripts.swarm import expert_lineage, launch_check, lease, model_pick, overlays, prompt, reaper
 from scripts.swarm.execution import relaunched_at
@@ -713,6 +713,7 @@ class Consumer:
         return order.slot
 
     def launch(self, order: Start, agent: AgentRecord, task: dict[str, Any]) -> Ack | None:
+        launch_steps.mark("read")
         config = self.store.config(order.slug)
         chosen = {**config.lanes.get(order.lane, {}), "agent": order.harness, "role": order.profile}
         config = replace(config, repo=task.get(ORIGIN) or config.repo, lanes={**config.lanes, order.lane: chosen})
@@ -736,14 +737,20 @@ class Consumer:
             "overlays": list(worn),
         }
         lease.require_epoch(self.store, order.slug, order.epoch)
+        launch_steps.mark("config")
         if task.get("workspace"):
             task["workspace"] = str(ledger_workspace.materialize(order.slug, order.task, task.get(SEEDS) or {}))
+        launch_steps.mark("workspace")
         if not serena_router_daemon.ensure():
             return Ack("failed", {}, "serena")
+        launch_steps.mark("serena")
         mcp_daemon.ensure()
+        launch_steps.mark("mcp")
         if self.store.redis.hexists(self.orders.receipt(order), "retired"):
             return Ack("failed", {}, "retired")
+        launch_steps.mark("order")
         outcome = self.runtime.spawn(SpawnRequest(config, order.lane, agent.name, task))
+        timed = launch_steps.report(order.slug, order.task, agent.name, self.hive, outcome.ok)
         if not outcome.ok:
             return self._failed_spawn(order, agent, outcome)
         placed = outcome.value
@@ -776,7 +783,7 @@ class Consumer:
                 launch_check.HOST_OVERLAYS: launch_check.declared(order.profile, placed.overlays),
             },
             "launched_at": placed.launched_at,
-            "launch_timings": placed.launch_timings,
+            "launch_timings": {**placed.launch_timings, **timed},
             "overlays": list(placed.overlays),
             **({"remote_control": placed.remote_control} if placed.remote_control else {}),
             **pod_identity.own(),

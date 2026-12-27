@@ -1132,6 +1132,8 @@ class Admission:
         launch = request["launch"]
         decision = {field: launch[field] for field in account_slots.LAUNCH_DECISION}
         placed = {field: launch[field] for field in account_slots.LAUNCH_PLACEMENT if field in launch}
+        if timings := placed.get("launch_timings"):
+            placed["launch_timings"] = {**occupant.launch_timings, **timings}
         if pod := pod_identity.named(request):
             placed[pod_identity.FIELD] = pod
         if not self.store.execution_registry.set_launch(slug, occupant.execution_id, {**decision, **placed}):

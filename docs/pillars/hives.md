@@ -2446,6 +2446,40 @@ record store:
 ran beside it. `rest` names those made after the last mark. The ledger's own requests count too, because the hub runs
 the ledger code in its process. One request can send more than one message to the message servers.
 
+#### Launch step times
+
+Every launch on a hive prints one line in the hive's log, on standard error, once its launch command has run:
+
+```text
+hive: launch swarm=<slug> task=<task id> agent=<name> hive=<hive> launched after <n> ms claim=<ms> reserve=<ms> admit=<ms> ... login=<ms> then init-agent=<ms> bind=<ms>
+```
+
+`launched after` counts from the hive's claim on the offer to the start of the launch command, and the marks before
+`then` add up to it. A failed launch says `failed after` with the whole time. Each mark is the milliseconds since the
+mark before it:
+
+| Mark | Time spent on |
+|---|---|
+| `claim`, `reserve` | Claiming the offer on the bus and reserving it for this hive |
+| `unanswered`, `again` | An admission the hub did not answer in time, then the wait until the spoke's next poll asks again, launches of its hive's other lanes included |
+| `admit` | The hub's admission |
+| `config`, `workspace` | Reading the swarm's settings and writing the task's work folder |
+| `serena`, `mcp` | Making sure the Serena router and the MCP daemon run |
+| `request`, `beat` | What is left of the admitted request, then the hive's heartbeat check |
+| `room` | Measuring the hive's room again |
+| `intent`, `prepare` | Recording the launch on the claim and preparing the execution's events |
+| `profile` | The quota rows and the choice of the profile |
+| `harness`, `prompt`, `model`, `account` | Choosing the harness, writing the prompt, choosing the model and the account |
+| `login` | The epoch and login checks right before the launch command |
+| `init-agent`, `bind` | The launch command itself, then binding the session it started |
+
+A start the controller placed runs in its own process. Its line starts with `boot`, from the claim to that process,
+and `read`, the reads of the order, and has `order`, the last look at the order, in place of the marks of the bus.
+
+The agent record keeps the same total as `claim_to_launch_ms` in its `launch_timings`. A lane launch sends it in the
+launch report the hive already sends, so the timing asks the hub, the store and the ledger nothing more. A session
+reopened by a resume order prints no line.
+
 #### One read and one write for a claim
 
 With the swarm's keys in NATS records an admission asks for all the records a step needs in one request and stores what
@@ -4417,7 +4451,7 @@ When the hive acknowledges a launch as `live`, the acknowledgement's execution c
 |---|---|
 | `profile_decision.host_overlays` | The overlays the hive can render for the start's profile: every overlay the profile chain declares that resolves on the hive, then the worn overlays of the launch, without duplicates. |
 | `launched_at` | The session start time the hive recorded, in milliseconds. |
-| `launch_timings` | The launch timings the hive recorded for the session. |
+| `launch_timings` | The launch timings the hive recorded for the session, with the total of its [launch step times](#launch-step-times). |
 | `overlays` | The worn overlays of the launch. |
 
 The controller stores these fields on the execution record when it collects the acknowledgement, and the agent

@@ -12,7 +12,7 @@ from dataclasses import replace
 from functools import partial
 from typing import Any
 
-from scripts.hive import account_slots, pod_owner, registry
+from scripts.hive import account_slots, launch_steps, pod_owner, registry
 from scripts.hive.orders import POD, Consumer, Orders, Start
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import lease
@@ -88,6 +88,7 @@ def launch(start: Start, pod: str) -> "subprocess.Popen[bytes]":
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
+        env={**os.environ, launch_steps.CLAIMED_ENV: str(launch_steps.clock())},
     )
     _RUNNING[:] = [*(running for running in _RUNNING if running.poll() is None), process]
     return process
@@ -151,6 +152,9 @@ def run(hive: str, slug: str, task: str, execution: str, pod: str) -> None:
     from scripts.hive.daemon import with_hosted_secret
     from scripts.swarm import store as swarm_store
 
+    claimed = os.environ.pop(launch_steps.CLAIMED_ENV, "")
+    steps = launch_steps.Steps(int(claimed) if claimed else None)
+    steps.mark("boot")
     redis: Any = swarm_store.redis_client()
     try:
         start = placed(RedisStore(redis), slug).get(task)
@@ -158,7 +162,8 @@ def run(hive: str, slug: str, task: str, execution: str, pod: str) -> None:
             return
         consumer = Consumer.local(redis, hive)
         consumer.pod = pod
-        with_hosted_secret(hive, partial(consumer.begin, start))
+        with launch_steps.on(steps):
+            with_hosted_secret(hive, partial(consumer.begin, start))
     finally:
         redis.close()
 
