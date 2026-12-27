@@ -2731,7 +2731,7 @@ the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ..
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. The line ends with the seconds that stand in no
 step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the look at the
-old grades that ends each pass until it is through, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
+old grades that ends each pass until it is through and the rounds over the live ones after it, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
@@ -3188,7 +3188,7 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
 - A restarted scheduler retires the stale grades it finds live, after it read its new heads. The
   same `Sweep` runs at the end of each pass over the grades that were live before the first one:
   eight a pass, or a tenth of them when that is more, the grades of one head together, so it looks
-  at each once and is through within ten passes. A grade started later is not looked at. For each repository
+  at each once and is through within ten passes. A grade started later is left to the rounds below. For each repository
   with a pull request grade in the part that has no grade ref, `scripts.ci_lab.stale_heads.OpenHeads`
   first reads the head of every branch, from one `git ls-remote` of the branches: git answers them
   all at one time, and the `refs/pull/*/head` refs, which a closed pull request keeps, are not
@@ -3209,8 +3209,17 @@ The lab also ends the work of pull request heads nobody wants graded any more, i
   a `next` link leaves the GitHub API, five readings never agree, the App token is refused, a
   row cannot be read or git cannot list the branches in 30 seconds, the listing raises an `OSError`: the part
   retires nothing of that repository and prints `cannot list the wanted heads of <repo>`, and its
-  grades are not looked at again. A head pushed with a signed notice and no pull request keeps its grade
+  grades wait for the rounds below. A head pushed with a signed notice and no pull request keeps its grade
   through a restart while a branch still names it.
+- A running scheduler looks at its live grades again in rounds. A push of an agent is a head with no
+  branch, so a newer push of the same branch is a new lane and supersedes nothing. Once the look above
+  is through, a round begins every three minutes (`ROUND_MS`): it names the live pull request class
+  grades with no grade ref and lists the wanted heads of each of their repositories once, on a
+  thread beside the pass. The first pass after that listing ended, and those that follow, retire the grades whose
+  head it does not name, two a pass (`ROUND_PER_PASS`), with the same lines as above, until the next
+  round lists again. A grade that came after the listing began is not judged by it, a running unit
+  ends, and a listing that fails retires nothing and is asked again in the next round. Dev pushes, gate
+  heads, hotfixes and merge groups are never looked at.
 
 Known limits: a rerequested check run and a signed notice name no lane, so such a head still has
 its own lane, its sha, until its pull request delivers it, but a grade on a resolved merge
