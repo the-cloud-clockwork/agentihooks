@@ -83,8 +83,12 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         return master_fill.run(slug, config, store, runtime, doc, now_ms)
     agents = [a for a in store.agents(slug) if a.state != "finished"]
     want = wanted(found, agents) if found else stepped(config.masters_step, agents)
-    acting = stand_in.current(store.redis, slug).seat
-    want = next((index for index in range(want + 1, seats.count(slug) + 1) if _address(slug, index) == acting), want)
+    live = runtime.live_names()
+    acting = {
+        stand_in.current(store.redis, slug).seat,
+        masters.lead_of(slug, [a.seat or _address(slug, 1) for a in agents if a.lane == MASTER and a.name in live]),
+    }
+    want = next((index for index in range(seats.count(slug), want, -1) if _address(slug, index) in acting), want)
     actions = _resize(slug, store, doc, agents, seats.count(slug), want, now_ms)
     count = seats.count(slug)
     actions += _post_owed(slug, store, doc, agents, count, now_ms)

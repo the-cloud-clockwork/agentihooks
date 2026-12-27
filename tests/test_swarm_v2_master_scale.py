@@ -250,7 +250,7 @@ def test_a_shrink_spares_the_only_live_master_without_the_front_door(swarm: Any,
     if lead_state == "absent":
         store.drop_agent(SLUG, LEAD_NAME)
     elif lead_state == "finished":
-        store.put_agent(SLUG, replace(store.agent(SLUG, LEAD_NAME), state="finished"))
+        store.put_agent(SLUG, replace(store.agents_named(SLUG, [LEAD_NAME])[0], state="finished"))
 
     run(store, runtime, NOW + MINUTE)
     run(store, runtime, NOW + MINUTE + HOLD)
