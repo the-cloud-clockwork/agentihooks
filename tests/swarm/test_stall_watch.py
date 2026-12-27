@@ -1193,7 +1193,7 @@ def _refused_escalation() -> Swarm:
 @pytest.mark.feature("stall-alert-logged-and-retried")
 def test_an_accepted_stall_alert_leaves_one_line_and_is_never_sent_again(capsys: pytest.CaptureFixture[str]) -> None:
     """The line names the swarm and the task only, never the address or the credentials of the alert."""
-    swarm = Swarm(GREEN, environ={stall_watch.NTFY_USER: "alerts", stall_watch.NTFY_PASS: "pw"})
+    swarm = Swarm(GREEN, environ={"NTFY_USER": "alerts", "NTFY_PASS": "pw"})
     swarm.tick(START)
     swarm.tick(START + 10 * MINUTE)
     assert capsys.readouterr().out == ""

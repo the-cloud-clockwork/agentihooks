@@ -45,6 +45,7 @@ class Stream:
     copies: tuple[Copy, ...]
     leader: str = ""
     late: tuple[str, ...] = ()
+    history: bool = False
 
     @property
     def holders(self) -> tuple[str, ...]:
@@ -117,6 +118,7 @@ def stream_of(account: str, name: str, holders: list[Copy], said: Mapping[str, S
         tuple(sorted(holders, key=lambda one: one.server)),
         leader,
         tuple(sorted(str(one["name"]) for one in others if not one.get("current") or one.get("offline"))),
+        int(config.get("max_msgs_per_subject", -1)) != 1,
     )
 
 

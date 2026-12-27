@@ -31,12 +31,15 @@ from nats.errors import Error as NatsError
 
 from scripts.events.config import URL_ENV, BusConfig
 from scripts.events.nats import auth_options
+from scripts.ntfy import ntfy
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.stream_keeper import alone, files, lead, mend, watch
 
 HELD = b"held by the stream keeper"
 OPEN = "records"
 KEEPS = "every stream with more than one copy"
+HISTORY = "the stream keeps more than one record a subject and the keeper's steps keep only the newest of each"
+MOST_OWED = 50
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -55,7 +58,8 @@ class Settings:
     """`stores` names for every server the folder that holds its `jetstream`, or the url of the file server beside it,
     which then wants the token of `token_file`; `lead_on` the server that should lead the streams `streams` names,
     none when empty. What the keeper keeps is every stream with more than one copy, whatever `streams` names. A
-    keeper with `look_only` writes down what it would repair and changes nothing."""
+    keeper with `look_only` writes down what it would repair and changes nothing. `alert_url` is the topic address
+    that takes the line of its start and its alert lines, none when empty."""
 
     url: str
     monitors: Mapping[str, str]
@@ -71,6 +75,7 @@ class Settings:
     token_file: str = ""
     look_only: bool = False
     machine: str = ""
+    alert_url: str = ""
     befores: Mapping[str, str] = field(default_factory=dict[str, str])
     connect: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
@@ -140,6 +145,7 @@ class Keeper:
         self.failed, self.changed, self.looked = "", False, False
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss = dict[tuple[str, str], tuple[float, bool]]()
+        self.owed, self.unsent = list[dict[str, Any]](), ""
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.held_gate = self.remembered()
         for name, step in self.unfinished().items():
@@ -191,7 +197,25 @@ class Keeper:
                 if journal.read(1) != b"\n":
                     journal.write(b"\n")
             journal.write((json.dumps(line) + "\n").encode())
+        if self.settings.alert_url and (line.get("alert") or step == "started"):
+            self.owed = [*self.owed, line][-MOST_OWED:]
         self.tell(line)
+
+    async def deliver(self) -> None:
+        while self.owed:
+            line = self.owed[0]
+            title = " ".join(part for part in ("Stream keeper:", line["step"], line["stream"]) if part)
+            text = json.dumps({key: value for key, value in line.items() if key not in ("stream", "step", "alert")})
+            why = await asyncio.to_thread(ntfy, self.settings.alert_url, title, text, os.environ, watch.DIRECT.open)
+            if why:
+                if why != self.unsent:
+                    self.unsent = why
+                    self.note("", "alert not sent", {"why": why, "waiting": len(self.owed)})
+                return
+            self.owed.pop(0)
+        if self.unsent:
+            self.unsent = ""
+            self.note("", "alerts sent")
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
@@ -421,7 +445,11 @@ class Keeper:
 
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
-        it stops the stream."""
+        it stops the stream. A stream that keeps a history is refused: the steps would drop its older records."""
+        if stream.history:
+            if self.told_once(stream.name, "refused"):
+                self.note(stream.name, "refused", {"why": HISTORY, "alert": True})
+            return None
         self.changed = False
         try:
             outcome = await self.repair(client, stream)
@@ -467,20 +495,23 @@ class Keeper:
         if not self.looked:
             self.looked = True
             leaders = {one.name: one.leader for one in kept(view)}
-            self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent)})
+            history = [one.name for one in kept(view) if one.history]
+            self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent), "history": history})
         self.findings(view, now)
         down, due = self.due(view, now)
         if settings.look_only:
             for stream in due:
-                if self.told_once(stream.name, "would repair"):
-                    seen = {"copies": [asdict(one) for one in stream.copies], "alert": True}
-                    self.note(stream.name, "would repair", seen)
+                step = "would refuse" if stream.history else "would repair"
+                if self.told_once(stream.name, step):
+                    seen: dict[str, Any] = {"copies": [asdict(one) for one in stream.copies], "alert": True}
+                    self.note(stream.name, step, seen | ({"why": HISTORY} if stream.history else {}))
             return []
         if down:
             self.settled_at.clear()
         outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
         stopped = self.halted()
-        if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
+        mine = [one for one in down if not one.history]
+        if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(mine) and not stopped:
             if await self.open(client):
                 self.note(settings.gate_stream, "opened")
             else:
@@ -531,6 +562,7 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
                 if repr(error) != keeper.failed:
                     keeper.failed = repr(error)
                     keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
+            await keeper.deliver()
             try:
                 await scheduled_wait(settings.tick_s)
             except (OSError, ValueError, RuntimeError) as error:

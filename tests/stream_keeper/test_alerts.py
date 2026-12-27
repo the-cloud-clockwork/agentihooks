@@ -55,7 +55,7 @@ def topic() -> Iterator[Topic]:
     finally:
         server.shutdown()
         server.server_close()
-        thread.join(5)
+        thread.join(10)
 
 
 def told(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, url: str) -> Settings:
