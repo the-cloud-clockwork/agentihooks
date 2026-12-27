@@ -144,7 +144,7 @@ def unpack(held: tarfile.TarFile, target: Path) -> None:
         count, size = count + 1, size + member.size
         if count > MOST_FILES or size > MOST_BYTES:
             raise TooMuch(f"more than {MOST_FILES} files or {MOST_BYTES} bytes")
-        held.extractall(target, members=[member], filter="data")
+        held.extractall(target, members=[member], filter="data")  # NOSONAR
     if not whole:
         raise Cut("the copy was cut off or its files changed while they were read")
 
