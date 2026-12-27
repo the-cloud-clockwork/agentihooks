@@ -7,7 +7,7 @@ import threading
 import time
 import weakref
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, nullcontext, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -680,9 +680,14 @@ class SQLiteLedgerRepository:
         return (None, None) if paths is None else writer_copy.refreshed(connection, slug, cached, paths)
 
     def _remember(self, slug: str, entry: Entry) -> None:
+        """Cache entry over an older one, or over one of its generation that a reader loaded with no writer copy."""
         with self._guard:
             current = self._cache.get(self._key(slug))
-            if current is None or current.generation < entry.generation:
+            if (
+                current is None
+                or current.generation < entry.generation
+                or (current.generation == entry.generation and current.unready and entry.writer is not None)
+            ):
                 self._cache[self._key(slug)] = entry
 
     def forget(self) -> int:
@@ -860,6 +865,13 @@ class SQLiteLedgerRepository:
             stored, events = fetched(connection, slug, (["tasks"],))
         return row[0], meta, assembled(slug, stored, events).get("tasks") or []
 
+    def _prepare(self, slug: str) -> None:
+        """Load the ledger and make the writer copy of its next write, unless this process holds one or a write has it
+        out; called before that write takes the ledger lock."""
+        cached: Entry | None = self._cache.get(self._key(slug))
+        if cached is None or cached.unready:
+            self.current(slug).prepare()
+
     def apply_ops(
         self,
         slug: str,
@@ -872,14 +884,15 @@ class SQLiteLedgerRepository:
         from . import mutation
 
         self._adopt(slug)
-        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection:
+        self._prepare(slug)
+        with request_metrics.locked(self.domain.LOCK.ledger(slug)), self.connect() as connection, ExitStack() as loan:
             with connection:
                 request_metrics.begin_ledger(connection, slug, BEGIN_IMMEDIATE)
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
-                    with entry.lent() as state:
-                        rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
-                        written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
+                    state = loan.enter_context(entry.lent())
+                    rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
+                    written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
             artifact_files.drop(slug, ctx.unstored)
             media_files.drop(slug, ctx.unstored)
             self._remember(slug, written)

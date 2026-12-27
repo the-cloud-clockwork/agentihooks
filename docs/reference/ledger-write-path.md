@@ -120,7 +120,10 @@ revision conflict costs a retry, and the refused write used up the writer's priv
 27 December a refused write gives the copy back: on the content of a 91 MB ledger in a SQLite store the write after a
 refused one took a median of 0.48 s, 1.58 s before, and copied nothing under the ledger lock, 0.93 s before
 ([issue 17118](https://github.com/the-cloud-clockwork/agentihooks/issues/17118)). The first write of a process that
-holds no copy still makes one.
+holds no copy still makes one, since the same day before it takes the ledger lock. On a synthetic SQLite ledger of 15000
+tasks that write held the lock for a median of 0.30 s, 2.82 s before. A write that publishes a plan no longer copies the
+ledger to be able to undo it: 0.41 s under the lock, 0.48 s before
+([issue 17156](https://github.com/the-cloud-clockwork/agentihooks/issues/17156)).
 
 `agentihooks ledger time-writes` reports the whole process time of such a write. It cannot split it, because a request
 the writer answers records no substep; the probe scripts on the issue do.
