@@ -19,7 +19,7 @@ class Processes:
         self.table: dict[int, Any] = {11: SimpleNamespace(pid=11, start_time=1, state="S")}
         self.ended: list[int] = []
 
-    def retire_process(self, agent: AgentRecord, pid: int | None, homes: tuple, start: int) -> bool:
+    def retire_process(self, agent: AgentRecord, pid: int | None, homes: tuple[Any, ...], start: int) -> bool:
         found = self.table.get(pid) if pid is not None else None
         if found is None or found.start_time != start or agent.name != NAME:
             return False
@@ -29,7 +29,9 @@ class Processes:
 
 
 def _reopened(running: Processes) -> Any:
-    store, runtime = MagicMock(), MagicMock()
+    store: Any = MagicMock()
+    runtime: Any = MagicMock()
+    ledger: Any = MagicMock()
     store.config.return_value = SimpleNamespace(state="running")
     store.start_execution.side_effect = lambda _slug, agent: agent
     placed = Placed("w0:p2", "claude", launched_at=2, profile_decision={"validation": {"pid": 22}})
@@ -62,7 +64,7 @@ def _reopened(running: Processes) -> Any:
         patch("hooks.proc.processes", side_effect=lambda: running.table),
         patch.object(process, "local_namespace", return_value=NAMESPACE),
     ):
-        if not dead_resume.reopen(SLUG, store, MagicMock(), runtime, first, 2):
+        if not dead_resume.reopen(SLUG, store, ledger, runtime, first, 2):
             return None
     if not store.put_agent.called:
         return None
@@ -76,7 +78,8 @@ def follows_process() -> bool:
     if reopened is None or reopened.runtime_target != current:
         return False
     local = LocalHerdrRuntime(running, namespace=lambda: NAMESPACE, table=lambda: running.table)
-    consumer: Any = Consumer(MagicMock(), HIVE, local)
+    connection: Any = MagicMock()
+    consumer: Any = Consumer(connection, HIVE, local)
     first = {**current, "pid": 11, "pid_start": 1}
     consumer.store.redis.hget.return_value = Ack("live", first, execution={"pane_id": "w0:p1"}).encode()
     order = CommandOrder("probe-reap", "reap_execution", SLUG, NAME, reopened.execution_id, reopened.generation)

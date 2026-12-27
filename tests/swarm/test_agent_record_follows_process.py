@@ -3,6 +3,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import agent_record_follows_process
 from scripts.hive import orders
 from scripts.swarm import fresh_proof, spawn_counts
 
@@ -29,4 +30,5 @@ def test_registered_check_observes_reopening_and_truthful_reap(monkeypatch: pyte
     elif fault == "empty":
         monkeypatch.setattr(orders.Consumer, "reap_execution", empty_done)
 
+    assert agent_record_follows_process.follows_process() is not bool(fault)
     assert fresh_proof._observe("agent-record-follows-process") is not bool(fault)
