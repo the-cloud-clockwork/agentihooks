@@ -22,7 +22,7 @@ def test_the_settings_are_read_from_a_file_and_the_journal_is_kept_in_the_rescue
     told = list[dict[str, object]]()
     keeper = Keeper(settings(tmp_path), told.append)
 
-    keeper.note("KV_kept", "seen", copies=2)
+    keeper.note("KV_kept", "seen", {"copies": 2})
 
     assert keeper.settings.streams == ("KV_kept",) and keeper.settings.rescue == tmp_path / "rescue"
     assert (keeper.settings.leaderless_s, keeper.settings.gate_subject) == (3, "$KV.swarm-records._gate")
