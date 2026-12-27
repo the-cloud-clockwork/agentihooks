@@ -1,0 +1,11 @@
+{
+  "id": "lab-dev-push-window-keeps-its-start",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-idle-slots-queued-units",
+  "behaviour": "A newer push to dev that replaces the push waiting on the dev lane of the CI lab keeps the start of that push's quiet window, so the newest push is graded once the window of the first one ends, although every scheduler pass takes in another push. On every other lane a newer head restarts the window.",
+  "seam": "scripts.ci_lab.scheduler.Scheduler._hold through Scheduler.tick over its fakes: the waiting hash and the live grades",
+  "tests": [
+    "tests/ci_lab/test_scheduler_push_lane.py::test_a_newer_push_to_dev_starts_at_the_end_of_the_window_of_the_push_it_replaces",
+    "tests/ci_lab/test_scheduler_push_lane.py::test_the_newest_push_to_dev_is_graded_although_every_pass_takes_in_another"
+  ]
+}

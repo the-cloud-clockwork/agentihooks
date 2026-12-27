@@ -152,6 +152,32 @@ def test_a_newer_push_to_dev_waits_for_the_dev_grade_before_it_and_the_newest_go
     assert run.engine.queue.pending() == [scheduler.job_id(HEAD_C, third)]
 
 
+@pytest.mark.feature("lab-dev-push-window-keeps-its-start")
+def test_a_newer_push_to_dev_starts_at_the_end_of_the_window_of_the_push_it_replaces(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})}, quiet_ms=500)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1400)
+    run.tick(1499)
+    assert run.grades() == []
+    run.tick(1500)
+    assert [grade.head for grade in run.grades()] == [HEAD_B]
+
+
+@pytest.mark.feature("lab-dev-push-window-keeps-its-start")
+def test_the_newest_push_to_dev_is_graded_although_every_pass_takes_in_another(lab: Callable[..., Run]) -> None:
+    run = lab({head: plan({"lint": (unit(1),)}) for head in (HEAD_A, HEAD_B, HEAD_C)}, quiet_ms=500)
+    _pushed(run, HEAD_A)
+    run.tick(1000)
+    _pushed(run, HEAD_B)
+    run.tick(1400)
+    _pushed(run, HEAD_C)
+    run.tick(1800)
+    assert [grade.head for grade in run.grades()] == [HEAD_C]
+    assert run.lab.client.hgetall(scheduler.WAITING) == {}
+
+
 @pytest.mark.feature("lab-newer-push-ends-mutation")
 def test_a_newer_push_to_dev_ends_the_pending_mutation_units_before_it_and_is_graded_on_the_next_pass(
     lab: Callable[..., Run],
