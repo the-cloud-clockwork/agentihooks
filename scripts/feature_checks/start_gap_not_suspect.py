@@ -2,13 +2,32 @@
 starting until its start limit, and marks it suspect past that limit, asked over a stand in store."""
 
 from typing import Any
-from unittest.mock import MagicMock
 
 from scripts.swarm import naming, tick
 from scripts.swarm.pane import PaneObservation
 from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord
 
 SLUG, HIVE, ADMITTED_AT = "probe", "probe-hive", 1_000
+
+
+class Store:
+    """Keeps the state of every agent record written to it."""
+
+    def __init__(self) -> None:
+        self.states: list[str] = []
+
+    def refresh(self, *claim: Any) -> None:
+        return None
+
+    def put_agent(self, slug: str, agent: AgentRecord) -> None:
+        self.states.append(agent.state)
+
+
+class Silent:
+    """A runtime that answers for no agent."""
+
+    def observe(self, agent: AgentRecord) -> PaneObservation:
+        return PaneObservation("unknown")
 
 
 def _marked(after_ms: int) -> bool:
@@ -23,11 +42,9 @@ def _marked(after_ms: int) -> bool:
         transport=APP_SERVER_TRANSPORT,
         started_at=ADMITTED_AT,
     )
-    store: Any = MagicMock()
-    runtime: Any = MagicMock()
-    runtime.observe.return_value = PaneObservation("unknown")
-    tick._watch_remote(SLUG, store, MagicMock(), runtime, {}, agent, ADMITTED_AT + after_ms)
-    return any(call.args[1].state == tick.SUSPECT for call in store.put_agent.call_args_list)
+    store = Store()
+    tick._watch_remote(SLUG, store, None, Silent(), {}, agent, ADMITTED_AT + after_ms)
+    return tick.SUSPECT in store.states
 
 
 def spared() -> bool:
