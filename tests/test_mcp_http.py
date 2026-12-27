@@ -141,15 +141,17 @@ async def test_two_callers_on_one_server_read_their_own_homes(url: str, tmp_path
 async def test_a_harness_is_answered_from_its_own_home_and_never_from_one_it_inherited(
     url: str, tmp_path: Path
 ) -> None:
-    claude, codex = (_home(tmp_path / name, f"home of {name}") for name in ("claude", "codex"))
-    both = {HOME: str(claude), "x-agentihooks-codex-home": str(codex)}
+    headers = {"claude": HOME, "codex": "x-agentihooks-codex-home", "copilot": "x-agentihooks-copilot-home"}
+    homes = {target: str(_home(tmp_path / target, f"home of {target}")) for target in headers}
+    every = {headers[target]: home for target, home in homes.items()}
 
-    async def read(headers: dict[str, str]) -> Any:
-        return await _call(url, "doctrine_read", {"id": "rule/one"}, headers)
+    async def read(sent: dict[str, str]) -> Any:
+        return await _call(url, "doctrine_read", {"id": "rule/one"}, sent)
 
-    for target, home in (("claude", claude), ("codex", codex)):
-        assert (await read({**both, "x-agentihooks-target": target}))["home"] == str(home)
-    assert (await read({HOME: str(claude), "x-agentihooks-target": "codex"}))["success"] is False
+    for target, home in homes.items():
+        assert (await read({**every, "x-agentihooks-target": target}))["home"] == home
+    for target in ("codex", "copilot"):
+        assert (await read({HOME: homes["claude"], "x-agentihooks-target": target}))["success"] is False
 
 
 @pytest.mark.feature("mcp-http-caller-identity")

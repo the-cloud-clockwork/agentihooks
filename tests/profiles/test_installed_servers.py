@@ -21,6 +21,7 @@ from tests.test_profile_render import world as world
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 CLAUDE, CODEX = "x-agentihooks-claude-config-dir", "x-agentihooks-codex-home"
+COPILOT = "x-agentihooks-copilot-home"
 
 
 @pytest.fixture(autouse=True)
@@ -41,6 +42,8 @@ def _names_the_installed_home(target: str) -> bool:
     shared = _servers(target)["agentihooks"]
     if target == "claude":
         return shared["headers"][CLAUDE] == f"${{CLAUDE_CONFIG_DIR:-{Path.home() / '.claude'}}}"
+    if target == "copilot":
+        return shared["headers"] == {"x-agentihooks-target": target, COPILOT: str(Path.home() / ".copilot")}
     fixed, own = shared["http_headers"], shared["env_http_headers"]
     return (fixed[CODEX], own[CODEX]) == (str(Path.home() / ".codex"), "CODEX_HOME")
 
@@ -58,7 +61,7 @@ def _put(target: str, name: str, entry: dict[str, Any]) -> None:
 
 
 @pytest.mark.feature("brain-server-installed-home")
-@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 def test_an_install_names_its_home_and_leaves_the_direct_brain_out(
     machine: Any, brain: dict[str, Path], serve: Serve, target: str
 ) -> None:
@@ -74,7 +77,7 @@ def test_an_install_names_its_home_and_leaves_the_direct_brain_out(
 
 
 @pytest.mark.feature("brain-server-installed-home")
-@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 @pytest.mark.parametrize("mode", ["away", "down"])
 def test_the_direct_brain_is_back_at_the_next_install_after_the_proxy_went_away(
     machine: Any, brain: dict[str, Path], serve: Serve, target: str, mode: str
@@ -89,7 +92,7 @@ def test_the_direct_brain_is_back_at_the_next_install_after_the_proxy_went_away(
 
 
 @pytest.mark.feature("brain-server-installed-home")
-@pytest.mark.parametrize("target", ["claude", "codex"])
+@pytest.mark.parametrize("target", ["claude", "codex", "copilot"])
 def test_a_chain_that_does_not_name_the_brain_keeps_the_direct_one(
     machine: Any, brain: dict[str, Path], serve: Serve, target: str
 ) -> None:
@@ -128,13 +131,19 @@ def test_an_install_that_lost_its_record_knows_its_entry_that_names_the_home(
 
 
 @pytest.mark.feature("brain-server-installed-home")
-def test_copilot_names_no_home_and_keeps_the_direct_brain(machine: Any, brain: dict[str, Path], serve: Serve) -> None:
+def test_copilot_names_its_home_and_keeps_a_filtered_direct_brain(
+    machine: Any, brain: dict[str, Path], serve: Serve
+) -> None:
+    spec = {**DIRECT, "disabled_tools": ["brain_ingest"]}
+    (brain["profiles"] / "dc-base" / ".claude" / ".mcp.json").write_text(
+        json.dumps({"mcpServers": {"agentibrain": spec}})
+    )
+    _commit(brain["bundle"], "filter the brain")
     serve("on")
     _install(machine, "copilot")
 
-    servers = _servers("copilot")
-    assert servers["agentibrain"]["url"] == DIRECT["url"]
-    assert set(servers["agentihooks"]["headers"]) == {"x-agentihooks-target"}
+    assert _servers("copilot")["agentibrain"]["excludeTools"] == ["brain_ingest"]
+    assert _names_the_installed_home("copilot")
 
 
 @pytest.mark.feature("brain-server-installed-home")
