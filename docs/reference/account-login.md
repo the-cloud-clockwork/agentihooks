@@ -184,8 +184,19 @@ master login slot 1 (operatoratexample_com): publish, read only; here 3f9a1c0b77
 
 Exit 1 with the way `not published` means the record could not be written, and
 with `another account, left alone` that the slot here and its record hold logins
-of two accounts: neither replaces the other, and only a sign in with
+of two accounts and the one here is no older, or a session of this machine still
+works on it: it stays, it is never published, and only a sign in with
 `agentihooks claude login --master --slot N` puts another account into a record.
+
+A slot that holds the former login of its slot follows its record: a login of
+another account that is older by its own dates than the stored one is replaced
+by the stored login, way `take`, also by the keeper of a cluster pod, which holds
+it without the renewal key. The former login is first kept aside, whole, in the
+private file `former-login.json` beside the slot; the keeper drops that file once
+the slot holds the login of its record and 72 hours passed, and
+`agentihooks claude login --remove N` removes it with the slot. While a session
+of this machine reads the slot, the login here is replaced only once its access
+ended with no renewal key here, so no session that works changes its account.
 Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
 a record that could not be read ends it with `record not read`, exit 1, and no
 change. `--read` needs `--sync`, `--sync` needs `--master`, and a slot outside

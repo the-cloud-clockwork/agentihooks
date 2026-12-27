@@ -882,6 +882,7 @@ def _without_renewal(grant: dict[str, object]) -> dict[str, object]:
     return {key: value for key, value in grant.items() if key != "refreshToken"}
 
 
+@pytest.mark.feature("master-login-former-login-kept-aside")
 @pytest.mark.parametrize("former", [OLD, FORMER], ids=["an older access", "an earlier sign in renewed later"])
 def test_a_slot_left_on_the_former_login_of_another_account_takes_the_newer_stored_login_and_keeps_the_old_one_aside(
     monkeypatch: pytest.MonkeyPatch, former: dict[str, object]
@@ -902,6 +903,7 @@ def test_a_slot_left_on_the_former_login_of_another_account_takes_the_newer_stor
     assert (store.grant(), store.writes) == (FAR, 0)
 
 
+@pytest.mark.feature("master-login-former-login-kept-aside")
 @pytest.mark.parametrize(
     ("here", "way"),
     [
@@ -923,6 +925,7 @@ def test_under_a_live_session_the_stored_login_of_another_account_is_taken_only_
     assert (login.root(1) / "former-login.json").is_file() == (way == "take")
 
 
+@pytest.mark.feature("master-login-former-login-kept-aside")
 @pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
 def test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_another_account_to_its_record(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], told: tuple[str, str]
@@ -941,6 +944,7 @@ def test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_a
     assert (asked, store.claims, store.writes) == ([], 0, 0)
 
 
+@pytest.mark.feature("master-login-former-login-kept-aside")
 def test_the_keeper_drops_the_login_kept_aside_once_the_slot_holds_its_record_and_the_time_to_keep_it_passed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -960,6 +964,7 @@ def test_the_keeper_drops_the_login_kept_aside_once_the_slot_holds_its_record_an
     assert not aside.exists()
 
 
+@pytest.mark.feature("master-login-former-login-kept-aside")
 def test_removing_a_slot_removes_the_login_kept_aside_beside_it(monkeypatch: pytest.MonkeyPatch) -> None:
     _stored_of_another_account(monkeypatch)
     _slot(OLD)

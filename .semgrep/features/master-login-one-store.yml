@@ -50,3 +50,22 @@ rules:
         - scripts/routing/**
         - scripts/hive/**
         - '*.test.py'
+  - id: feature-master-login-former-login-kept-aside
+    languages: [python]
+    severity: ERROR
+    message: A login of another account in a slot is replaced only by sync of scripts.master_claude_login, for the former login of the slot and after it was kept aside. A restore with replace anywhere else swaps the account of a slot with nothing kept, and a guard on the account alone left hive three on a login of 6 December 2026.
+    patterns:
+      - pattern-either:
+          - pattern: restore(..., replace=$REPLACE, ...)
+          - pattern: $LOGIN.restore(..., replace=$REPLACE, ...)
+      - pattern-not-inside: |
+          def sync(...):
+              ...
+    paths:
+      include:
+        - scripts/master_claude_login.py
+        - scripts/master_login_*.py
+        - scripts/claude_login.py
+        - scripts/routing/**
+        - scripts/hive/**
+        - '*.test.py'

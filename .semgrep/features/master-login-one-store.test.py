@@ -38,3 +38,23 @@ def renewal(bao: object, number: int) -> None:
 def codex_refresh(bao: object, path: str, entries: dict[str, str]) -> None:
     # ok: feature-master-login-one-writer
     openbao_kv.merge(bao, path, entries)
+
+
+def launch_swaps_the_account(stored: dict[str, str], target: object) -> None:
+    # ruleid: feature-master-login-former-login-kept-aside
+    restore(stored, target, replace=True)
+
+
+def recovery_swaps_the_account(stored: dict[str, str], target: object) -> None:
+    # ruleid: feature-master-login-former-login-kept-aside
+    login.restore(stored, target, force=True, replace=True)
+
+
+def sync(stored: dict[str, str], target: object, left: bool) -> None:
+    # ok: feature-master-login-former-login-kept-aside
+    restore(stored, target, replace=left)
+
+
+def launch_restores(stored: dict[str, str], target: object) -> None:
+    # ok: feature-master-login-former-login-kept-aside
+    restore(stored, target, force=True)
