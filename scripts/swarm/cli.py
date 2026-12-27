@@ -1639,7 +1639,7 @@ def cmd_status(store: Any, args: Any) -> None:
         lambda: live_agents(store.agents(args.slug), HerdrRuntime()),
         lambda: section_lines("hive admission", lambda: hive_admission(store, config.slug)["lines"]),
         lambda: hive_names.by_id(store.redis),
-        lambda: store.launches(args.slug),
+        lambda: (store.launches(args.slug), launch_check.reports(store, args.slug)),
     ]
     (doc, view), *rest = at_once(lambda: with_view(store, args.slug, ledger.state), *([] if args.json else plain))
     if args.json:
@@ -1647,8 +1647,7 @@ def cmd_status(store: Any, args: Any) -> None:
         return
     events, agents, admission_lines, named, _ = rest
     tasks = doc["tasks"]
-    with launch_check.showing(agents):
-        found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
+    found = findings(store, args.slug, config, tasks, events, view, doc.get("_meta", {}).get("stamps"))
     print(
         f"{naming.swarm_name(config.code) or '-'}  {config.slug}  {config.state}  eng {config.max_eng}  ci {config.max_ci}  plan {config.max_plan}  review {config.max_review}  max agents {config.max_agents}  masters step {config.masters_step}  scaling {config.scaling}  focus weight {config.focus_weight}  lane weights {lane_settings.shown(config.lane_weights)}  effort {config.effort_min} to {config.effort_max}  master model {model_pick.master_model(config, 'claude')}  repo {config.repo}{lane_settings.intent_text(config.lane_intents)}"
     )
@@ -1702,7 +1701,7 @@ def cmd_status(store: Any, args: Any) -> None:
     sys.stdout.write(join_report.text(store.redis, agents))
     for r in store.restored(args.slug):
         print(f"restored  {r['name']}  {r['outcome']}  {r['reason']}")
-    for launch in launch_check.reports(store, args.slug, agents):
+    for launch in launch_check.reports(store, args.slug):
         print(f"launch  {launch['agent']}  {launch['state']}  {launch['elapsed_ms']}ms")
         for field, values in launch["misses"].items():
             mode = "report only" if field in launch_check.REPORT_ONLY else "enforced"

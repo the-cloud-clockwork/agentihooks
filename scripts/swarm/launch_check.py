@@ -7,9 +7,7 @@ import hashlib
 import json
 import re
 import time
-from collections.abc import Iterator, Sequence
-from contextlib import contextmanager
-from contextvars import ContextVar
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -17,14 +15,10 @@ from typing import Any
 from hooks.context import profile_chain
 from scripts.hive import join_report
 from scripts.swarm import agent_reads, hash_pages, live_binding, naming
-from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import AgentRecord, RedisStore
 
 DEADLINE_MS = 60 * 1000
-REPORT_KEEP_MS = 24 * 60 * 60_000
-REPORT_BATCH = 100
-_SHOWN = ContextVar[Sequence[AgentRecord] | None]("launch-report-agents", default=None)
 STAMP = ".agentihooks-render.json"
 HOST_OVERLAYS = "host_overlays"
 HUB = "hub"
@@ -251,51 +245,12 @@ def report(store: RedisStore, slug: str, task: str) -> dict:
     return json.loads(raw) if raw else {}
 
 
-def cleanup(store: RedisStore, slug: str, at: int) -> list[str]:
-    key = store.key(slug, "launch-check-reports")
-    progress = store.key(slug, "launch-check-reports-cursor")
-    scan = getattr(store.redis, "hash_page", store.redis.hscan)
-    cursor, rows = scan(key, int(store.redis.get(progress) or 0), count=REPORT_BATCH)
-    live = {agent.task for agent in store.agents(slug) if agent.state not in TERMINAL_STATES}
-    gone = {}
-    for task, raw in rows.items():
-        found = json.loads(raw)
-        expired = not found.get("held") and at - found["at"] >= REPORT_KEEP_MS
-        if found["task"] not in live or expired:
-            gone[task] = raw
-
-    def remove(pipe: Any) -> int:
-        current = pipe.hmget(key, list(gone))
-        names = [name for name, raw in zip(gone, current, strict=True) if raw == gone[name]]
-        pipe.multi()
-        if names:
-            pipe.hdel(key, *names)
-        return len(names)
-
-    removed = store.redis.transaction(remove, key, value_from_callable=True) if gone else 0
-    store.redis.set(progress, cursor)
-    return [f"collected {removed} launch check reports"] if removed else []
-
-
-@contextmanager
-def showing(agents: Sequence[AgentRecord]) -> Iterator[None]:
-    token = _SHOWN.set(agents)
-    try:
-        yield
-    finally:
-        _SHOWN.reset(token)
-
-
-def reports(store: RedisStore, slug: str, agents: Sequence[AgentRecord] | None = None) -> list[dict[str, Any]]:
-    tasks = None if agents is None else sorted({agent.task for agent in agents})
-
+def reports(store: RedisStore, slug: str) -> list[dict[str, Any]]:
     def read() -> list[dict[str, Any]]:
-        key = store.key(slug, "launch-check-reports")
-        held = hash_pages.fields(store.redis, key) if tasks is None else hash_pages.picked(store.redis, key, tasks)
+        held = hash_pages.fields(store.redis, store.key(slug, "launch-check-reports"))
         return [json.loads(raw) for raw in held.values()]
 
-    kind = "launch-check-reports" if tasks is None else f"launch-check-reports:{json.dumps(tasks)}"
-    return agent_reads.shared(store.redis, slug, read, kind)
+    return agent_reads.shared(store.redis, slug, read, "launch-check-reports")
 
 
 def judged(store: RedisStore, slug: str, agents: Sequence[AgentRecord]) -> set[str]:
@@ -322,12 +277,9 @@ def told(found: dict, outcome: str) -> str:
     return f"The master failed its launch check within a minute on {fields}. {OUTCOMES[outcome]}"
 
 
-def findings(store: RedisStore, slug: str, agents: Sequence[AgentRecord] | None = None) -> list[Finding]:
+def findings(store: RedisStore, slug: str) -> list[Finding]:
     groups: dict[str, dict] = {}
-    selected = _SHOWN.get()
-    for found in sorted(
-        reports(store, slug, agents if selected is None else selected), key=lambda report: report["at"], reverse=True
-    ):
+    for found in sorted(reports(store, slug), key=lambda report: report["at"], reverse=True):
         for field, values in found["misses"].items():
             if field in REPORT_ONLY:
                 continue

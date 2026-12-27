@@ -6173,7 +6173,7 @@
     {
       "id": "swarm-launch-check",
       "origin": "inventory",
-      "behaviour": "Each launch is checked for join, seat, profile, settings and overlays by its deadline; each miss is named, a failed launch is retired and relaunched once, and a master failure is posted to the ledger. Existing cleanup removes reports of ended tasks and expired reports in bounded pages, preserving current held launches.",
+      "behaviour": "Each launch is checked for join, seat, profile, settings and overlays by its deadline; each miss is named, a failed launch is retired and relaunched once, and a master failure is posted to the ledger.",
       "seam": "scripts.swarm.launch_check and its tick pass",
       "tests": [
         "tests/swarm/test_launch_check.py::test_a_clean_launch_passes",
@@ -6183,11 +6183,7 @@
         "tests/swarm/test_launch_check.py::test_wrong_profile_variable_is_named",
         "tests/swarm/test_launch_check.py::test_missing_hooks_or_wrong_model_or_effort_is_named_settings",
         "tests/swarm/test_launch_check.py::test_a_launch_missing_a_declared_overlay_fails_the_check",
-        "tests/swarm/test_launch_check.py::test_a_launch_missing_a_worn_overlay_fails_the_check",
-        "tests/swarm/test_launch_report_retention.py::test_held_launch_keeps_its_report_and_is_judged",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_drops_the_report_once_its_task_has_no_current_agent",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_preserves_live_and_held_tasks_even_after_an_older_agent_ended",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_expires_old_reports_at_the_central_retention_age"
+        "tests/swarm/test_launch_check.py::test_a_launch_missing_a_worn_overlay_fails_the_check"
       ]
     },
     {
@@ -7595,7 +7591,7 @@
       "id": "swarm-launch-bounded-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-bounded-reads-launch",
-      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures. The tick judges the agents it lists from their own launch check reports, read by task in one keyed read, never from a scan of every report. Status reads only displayed task reports; cleanup uses bounded live record hash pages.",
+      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures. The tick judges the agents it lists from their own launch check reports, read by task in one keyed read, never from a scan of every report.",
       "seam": "hash_pages.fields and hash_pages.picked through each launch path reader on a store that refuses a whole hash read",
       "tests": [
         "tests/swarm/test_launch_bounded_reads.py::test_fields_reads_every_field_across_pages",
@@ -7613,11 +7609,7 @@
         "tests/swarm/test_launch_bounded_reads.py::test_dispatch_seat_wake_reads_sent_triggers_by_id",
         "tests/swarm/test_launch_bounded_reads.py::test_dispatch_seat_departed_seat_holds_only_sent_triggers",
         "tests/swarm/test_launch_bounded_reads.py::test_picked_refuses_a_reply_that_misses_a_named_field",
-        "tests/swarm/test_launch_bounded_reads.py::test_failed_panes_report_pages_the_launches_hash",
-        "tests/inbox/test_hash_pages.py::test_hash_pages_bound_live_record_values_and_finish_after_empty_pages",
-        "tests/inbox/test_hash_pages.py::test_hash_scan_iterator_follows_empty_pages_and_applies_match",
-        "tests/inbox/test_hash_pages.py::test_hash_pages_preserve_long_fields_and_overflow_values",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_drains_the_backlog_in_pages_and_keeps_moving_past_live_tasks"
+        "tests/swarm/test_launch_bounded_reads.py::test_failed_panes_report_pages_the_launches_hash"
       ]
     },
     {

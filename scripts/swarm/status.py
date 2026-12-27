@@ -229,7 +229,7 @@ def gather_findings(
         lambda: retire_watch.findings(store, slug),
         lambda: stall_watch.findings(store, slug),
         lambda: drain_watch.findings(store, slug, limits, now_ms()),
-        lambda: launch_check.findings(store, slug, live_agents(agents, HerdrRuntime())),
+        lambda: launch_check.findings(store, slug),
         lambda: spawn_stall.findings(store, slug),
         lambda: harness_pin.findings(store, slug, now_ms()),
         lambda: step_starvation.findings(store, slug, now_ms()),
@@ -529,9 +529,6 @@ def status_report(
     read = agent_reads(store, slug, visible)
     hive_named = hive_names.by_id(store.redis)
     quota_decision = capacity.shown(capacity.read(store, slug), config, plan_cap_floor.open_plans(tasks))
-    if found is None:
-        with launch_check.showing(visible):
-            found = findings(store, slug, config, tasks, events, view, stamps)
     return {
         "config": {
             **config.__dict__,
@@ -565,8 +562,8 @@ def status_report(
         "swarm_lanes": lane_rows(state, config, visible),
         "task_revisions": lifecycle.live_revisions(stamps, tasks),
         "spawns": store.spawns(slug),
-        "findings": found,
-        "launch_checks": launch_check.reports(store, slug, visible),
+        "findings": found if found is not None else findings(store, slug, config, tasks, events, view, stamps),
+        "launch_checks": launch_check.reports(store, slug),
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),
         "restored": store.restored(slug),

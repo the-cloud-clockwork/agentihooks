@@ -294,20 +294,14 @@ def test_status_keeps_a_hub_admitted_agent_on_a_remote_hive_without_a_runtime_ta
     assert {agent.name for agent in store.agents("sw")} == set(names)
 
 
-def test_status_raises_a_base_miss_as_a_finding(store: RedisStore) -> None:
-    from types import SimpleNamespace
-    from typing import cast
-
+def test_status_raises_a_base_miss_as_a_finding(store):
     from scripts.swarm import launch_check
-    from scripts.tick.steps.claims import Runtime
 
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
-    store.put_agent("sw", agent)
     found = {"base": {"expected": "package:engineer", "actual": "engineer"}}
     saved = launch_check.record(store, "sw", agent, found, 10, 60_000)
-    runtime = cast(Runtime, SimpleNamespace(live_names=lambda: {agent.name}))
-    report = status.status_report(store, "sw", {"tasks": []}, runtime=runtime)
+    report = status.status_report(store, "sw", {"tasks": []})
     assert report["launch_checks"] == [saved]
     assert [f["id"].split("/")[1] for f in report["findings"]] == ["base"]
     assert report["findings"][0]["evidence"][0] == "agents engineer@a1b2c3-0001"
