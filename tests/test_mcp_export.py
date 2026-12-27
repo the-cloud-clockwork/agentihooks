@@ -12,7 +12,7 @@ import pytest
 from scripts import mcp_client
 from scripts.profiles import certify
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-registration-export")]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,6 +36,7 @@ def _exported(env: dict[str, str]) -> dict[str, Any]:
     return json.loads(done.stdout)
 
 
+@pytest.mark.feature("mcp-registration-export")
 async def test_a_client_given_only_the_printed_text_is_served_by_the_real_server(tmp_path: Path) -> None:
     env = _env(tmp_path)
     with certify.serving(env, tmp_path / "server.log") as (port, _pid):
@@ -47,6 +48,7 @@ async def test_a_client_given_only_the_printed_text_is_served_by_the_real_server
     assert json.loads(reply)["success"] is True
 
 
+@pytest.mark.feature("mcp-registration-export")
 @pytest.mark.parametrize(
     ("settings", "kind", "url"),
     [
