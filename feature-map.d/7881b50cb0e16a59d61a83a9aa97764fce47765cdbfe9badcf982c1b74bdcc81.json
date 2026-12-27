@@ -46,6 +46,7 @@
     "tests/swarm/test_gate_reuse_marks_check.py::test_the_registered_check_fails_once_the_reader_is_missed_or_every_test_reruns",
     "tests/ci_lab/test_expand_tests.py::test_code_that_runs_while_modules_load_rekeys_every_test_of_a_record_that_names_it",
     "tests/test_dep_names.py::test_a_listed_folder_reruns_its_test_only_when_it_holds_other_names",
-    "tests/ci_lab/test_expand_tests.py::test_a_folder_a_test_listed_rekeys_it_only_when_it_holds_other_names"
+    "tests/ci_lab/test_expand_tests.py::test_a_folder_a_test_listed_rekeys_it_only_when_it_holds_other_names",
+    "tests/test_dep_ahead.py::test_the_words_of_a_text_are_its_runs_of_word_characters"
   ]
 }
