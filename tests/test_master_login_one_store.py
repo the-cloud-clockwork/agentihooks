@@ -936,7 +936,7 @@ def test_under_a_live_session_of_the_machine_the_login_of_another_account_stays_
     _stored_of_another_account(monkeypatch)
     target = _slot(here)
     _used(monkeypatch, not claimed)
-    monkeypatch.setattr(login, "holders", lambda folder: {"master@rig-1": 1} if claimed else {})
+    monkeypatch.setattr(login, "holders", lambda folder: {"engineer@rig-1": 1} if claimed else {})
     assert login.sync({}, 1) == "another account, left alone"
     assert _held(target) == here
     assert _kept_aside() == []
@@ -1014,6 +1014,44 @@ def test_removing_a_slot_removes_the_login_kept_aside_beside_it(monkeypatch: pyt
     assert len(_kept_aside()) == 1
     assert login.remove(1, None) == "otheratexample_com"
     assert _kept_aside() == []
+
+
+SEATS = {"master@rig-1": 1, "slave@rig-1": 2}
+
+
+@pytest.mark.parametrize(
+    ("here", "held", "used", "moves"),
+    [
+        (_without_renewal(OLD), SEATS, 1, True),
+        (_without_renewal(EARLIER), SEATS, 1, False),
+        (OLD, SEATS, 1, False),
+        (EARLIER, SEATS, 1, False),
+        (_without_renewal(OLD), {**SEATS, "engineer@rig-1": 3}, 1, False),
+        (_without_renewal(OLD), SEATS, 2, False),
+    ],
+    ids=[
+        "ended with no renewal key",
+        "a session that still works",
+        "ended with its renewal key",
+        "working with its renewal key",
+        "a worker holds the slot too",
+        "not the slot the masters use now",
+    ],
+)
+def test_masters_and_slaves_whose_login_ended_for_good_take_the_stored_login_of_another_account_and_are_noted(
+    monkeypatch: pytest.MonkeyPatch, here: dict[str, object], held: dict[str, int], used: int, moves: bool
+) -> None:
+    _stored_of_another_account(monkeypatch)
+    target = _slot(here)
+    _used(monkeypatch, True)
+    monkeypatch.setattr(login, "holders", lambda folder: held)
+    login.keep_current({"slot": used, "account": "otheratexample_com"})
+    assert login.sync({}, 1) == ("take" if moves else "another account, left alone")
+    assert _held(target) == (_without_renewal(FAR) if moves else here)
+    assert len(_kept_aside()) == int(moves)
+    assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
+    login.settled(1)
+    assert login.moved() == {}
 
 
 @pytest.mark.feature("master-login-one-store")
