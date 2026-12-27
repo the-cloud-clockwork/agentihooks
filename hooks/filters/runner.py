@@ -40,8 +40,7 @@ def _applies(spec: schema.FilterSpec, tool_input: dict) -> bool:
 def find(spec: schema.FilterSpec, pieces: list[extract.Piece], payload: dict | None = None) -> list[Finding]:
     payload = payload or {}
     if spec.mode == "classifier":
-        units = extract.units(payload.get("tool_name"), pieces)
-        return [Finding(p.where, 0, len(p.text), p.text, "whole text", p.text) for p in units if p.text]
+        return [Finding(p.where, 0, len(p.text), p.text, "whole text", p.text) for p in pieces if p.text]
     named = scripts.resolve(payload.get("cwd")) if any(f.script for f in spec.finders) else {}
     path = extract.target_path(payload.get("tool_input") or {})
     tool = payload.get("tool_name", "")
@@ -250,6 +249,8 @@ def run(entry: dict, step: str, payload: dict) -> dict:
     pieces = extract.pieces(payload.get("tool_name"), tool_input)
     if spec.fields:
         pieces = [piece for piece in pieces if piece.where[0] in spec.fields]
+    if spec.mode == "classifier":
+        pieces = extract.units(payload.get("tool_name"), pieces)
     findings = find(spec, pieces, payload)
     try:
         confirmed = confirm(entry, spec, payload, findings) if findings else []
