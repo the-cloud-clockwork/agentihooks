@@ -676,8 +676,10 @@ def _catches(node: ast.ExceptHandler, shadowed: frozenset[str]) -> bool:
 
 
 def _method_tree(text: str) -> ast.Module | None:
+    text = text.expandtabs()
+    indent = " " * (len(text) - len(text.lstrip(" ")) + 4)
     held = f"if True:\n{text}" if text[:1].isspace() else text
-    for source in (held, f"{held} pass"):
+    for source in (held, f"{held}\n{indent}pass"):
         try:
             return ast.parse(source)
         except SyntaxError:
@@ -1483,6 +1485,12 @@ class Names:
                 found
                 for found in module.statements
                 if not found.imports
+                and (
+                    not self.gained.isdisjoint(found.words)
+                    or not aliases.isdisjoint(found.words)
+                    or WALKS.search(found.text)
+                    or BUILT.search(found.text)
+                )
                 and (
                     self.observes(module, found.text, self.gained, text) or self.accesses(found.text, self.gained, text)
                 )

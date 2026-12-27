@@ -163,3 +163,20 @@ def test_error_assertion_helpers_keep_the_method_lookup(called: str) -> None:
 def test_a_recorded_context_manager_exit_keeps_the_method_lookup() -> None:
     caught = "class Guard:\n    def __exit__(self, kind, error, traceback):\n        return True\n"
     assert _readers("return box.key()", caught, catch_unit="Guard.__exit__") == {"tests/test_client.py::test_one|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_commented_fixture_header_is_not_a_wildcard_method_lookup() -> None:
+    old = "class Box:\n    value = 1\n"
+    new = old + "    def key(self):\n        return 1\n"
+    tree = {
+        "scripts/box.py": new,
+        "tests/conftest.py": "import pytest\n@pytest.fixture(autouse=True)\ndef guard():\n    # fixture header\n    yield\ndef local(key):\n    return key\n",
+        "tests/test_client.py": "def test_one():\n    pass\n",
+    }
+    manifest: dict[str, Any] = {
+        "units": [],
+        "loading": [],
+        "tests": {"tests/test_client.py::test_one|run": {"units": []}},
+    }
+    assert dep_names.readers(manifest, [("scripts/box.py", old, new)], tree) == set()
