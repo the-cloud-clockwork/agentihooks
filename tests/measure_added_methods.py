@@ -1,3 +1,4 @@
+import faulthandler
 import json
 import subprocess
 import sys
@@ -165,6 +166,7 @@ def audit() -> None:
 
 
 def replay() -> None:
+    faulthandler.dump_traceback_later(180, repeat=True)
     root = Path.cwd()
     print("Downloading historical dependency record", flush=True)
     blob = subprocess.check_output(
