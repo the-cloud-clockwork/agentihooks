@@ -20,12 +20,12 @@ _HEREDOCS = Query(_BASH, "(heredoc_redirect (heredoc_start) @start (heredoc_body
 
 
 _TEXT_RUNNERS = SCRIPT_RUNNERS | {"ssh", "tmux", "screen", "herdr", "watch", "trap"}
-_QUOTED_TEXT = frozenset({"string", "raw_string", "ansi_c_string", "heredoc_body"})
+_QUOTED_TEXT = frozenset({"string", "raw_string", "ansi_c_string", "heredoc_body", "comment"})
 _SUBSTITUTIONS = frozenset({"command_substitution", "process_substitution"})
 _FEEDS = frozenset({"command", "pipeline", "redirected_statement"})
 _NOT_WORDS = frozenset({"variable_assignment", "file_redirect", "herestring_redirect", "heredoc_redirect"})
 _SETS = {"variable_assignment": "name", "for_statement": "variable"}
-_LOOP_WORD = re.compile(rb"\b(for|while|until|done|do)\b")
+_LOOP_WORD = re.compile(rb"\b(?:for|while|until|done|do)\b|\$\(")
 
 
 def _without_heredocs(command: str) -> str:
@@ -65,8 +65,8 @@ def _substitution_lines(body: bytes) -> bytes:
 
 
 def without_unrun_loops(command: str) -> str:
-    """The command with the loop words of each quoted text and heredoc that no shell runs marked, so they open and close
-    no loop. A command that does not parse stays as it is."""
+    """The command with the loop words and the ``$(`` of each quoted text, comment and heredoc that no shell runs marked,
+    so they open and close no loop and run nothing. A command that does not parse stays as it is."""
     source = command.encode("utf-8", "surrogatepass")
     root = Parser(_BASH).parse(source).root_node
     if root.has_error:
@@ -94,7 +94,7 @@ def _marked(node: Node, run: str, *, text: bool, runs: bool) -> bytes:
 
 
 def _words_marked(piece: bytes, unrun: bool) -> bytes:
-    return _LOOP_WORD.sub(rb"\1_", piece) if unrun else piece
+    return _LOOP_WORD.sub(rb"\g<0>_", piece) if unrun else piece
 
 
 def _live_lines(body: Node) -> bytes:
