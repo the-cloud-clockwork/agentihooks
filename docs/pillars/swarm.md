@@ -5908,7 +5908,7 @@ decisions until recovery (see [Outage holds and recovery](#outage-holds-and-reco
 | Step | Declares a name, a group, a lane, a budget, an interval, the steps it `needs`, and the domains it `reads` and `writes`. A step reads the pass state through a view and returns its writes; it never changes shared pass state in place. |
 | Registry | `scripts.tick.registry` holds every step. It refuses duplicate names, unknown or cyclic needs, a budget that is not a finite positive number, a negative interval, and two steps that write the same domain, or where one reads a domain the other writes, with no need between them, whether they share a lane or not. |
 | Group run | `scripts.tick.engine.run_group` runs one group. Each step runs in its own daemon thread under a copied context and a child deadline of its budget. |
-| Step record | Every step run ends as `ok`, `late` (it ran past its budget, or was left running), `failed` (it raised) or `held` (its previous run is still alive, so no new thread starts). A late or failed step never stops the next one. |
+| Step record | Every step run ends as `ok`, `late` (it ran past its budget, or was left running), `failed` (it raised) or `held` (its previous run has not ended, so no new thread starts). A late or failed step never stops the next one. |
 
 A value a held or late writer never stored raises `Left` when a later step reads it from the pass box, and the tick
 raises the held error at the group's site, so a pass never continues on a value no step produced. The pass state

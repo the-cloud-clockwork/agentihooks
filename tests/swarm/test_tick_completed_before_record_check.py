@@ -36,3 +36,11 @@ def test_the_fresh_check_rejects_work_results_published_after_the_timing_record(
 
     monkeypatch.setattr(engine, "_record", deferred)
     assert not tick_completed_before_record.completed()
+
+
+@pytest.mark.feature("swarm-tick-step-overlap-hold")
+def test_the_fresh_check_rejects_a_next_pass_held_by_a_run_that_only_writes_its_timing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(engine, "_working", lambda worker: worker is not None and worker.is_alive())
+    assert not tick_completed_before_record.completed()
