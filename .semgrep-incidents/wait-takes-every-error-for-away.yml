@@ -10,22 +10,9 @@ rules:
                   $WAIT.reached(..., away=$AWAY, ...)
               - pattern: |
                   reached(..., away=$AWAY, ...)
-          - pattern-not:
-              metavariable-pattern:
-                metavariable: $AWAY
-                patterns:
-                  - pattern-either:
-                      - pattern: gate_wait.unanswered
-                      - pattern: unanswered
-          - pattern-not:
-              metavariable-pattern:
-                metavariable: $AWAY
-                patterns:
-                  - pattern: |
-                      lambda $E: isinstance($E, $KIND)
-                  - metavariable-regex:
-                      metavariable: $KIND
-                      regex: (^|\.)HiveAway$
+          - metavariable-regex:
+              metavariable: $AWAY
+              regex: '^(?!(?:gate_wait\.)?unanswered$)(?!lambda [A-Za-z_]\w*: isinstance\([A-Za-z_]\w*, [\w.]*HiveAway\)$).*$'
       - patterns:
           - pattern-either:
               - pattern: |
