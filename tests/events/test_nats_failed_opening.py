@@ -17,7 +17,7 @@ from scripts.swarm import fresh_proof
 from . import nats_server
 
 FEATURE = "failed-bus-opening-closes-client"
-pytestmark = [pytest.mark.unit, pytest.mark.feature(FEATURE)]
+pytestmark = pytest.mark.unit
 SETTLED_S = 5
 FIRST = ConnectionAbortedError("the setup after the connection failed")
 
@@ -51,6 +51,7 @@ def _bus_threads() -> set[threading.Thread]:
     return {thread for thread in threading.enumerate() if thread.name == "agentihooks-nats-bus"}
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_an_opening_that_fails_after_the_connection_leaves_no_connection(
     server: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -71,6 +72,7 @@ def test_an_opening_that_fails_after_the_connection_leaves_no_connection(
     assert _bus_threads() == before
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_an_opening_cut_by_the_deadline_its_calls_share_leaves_no_connection(
     server: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -86,6 +88,7 @@ def test_an_opening_cut_by_the_deadline_its_calls_share_leaves_no_connection(
     assert _connections(monitoring, 0) == 0
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_a_bus_that_opens_keeps_its_connection_until_it_is_closed(server: tuple[str, str]) -> None:
     url, monitoring = server
     opened = nats.open_bus(BusConfig(backend="nats", url=url))
@@ -100,6 +103,7 @@ async def _never_ends() -> None:
     await nats.asyncio.Event().wait()
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 @pytest.mark.parametrize(
     "close", [AsyncMock(side_effect=OSError("close refused")), _never_ends], ids=["close fails", "close never ends"]
 )
@@ -118,11 +122,13 @@ def test_the_first_error_is_raised_in_time_when_the_close_fails_or_hangs(
     assert _bus_threads() == before
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_the_fresh_session_check_passes_and_is_registered() -> None:
     assert fresh_proof.CHECKS[FEATURE] is bus_open_failure.no_connection_left
     assert bus_open_failure.no_connection_left()
 
 
+@pytest.mark.feature("failed-bus-opening-closes-client")
 def test_the_fresh_session_check_fails_once_the_client_stays_open(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(bus_open_failure, "LIMIT_S", 0.3)
     monkeypatch.setattr(nats.Client, "close", AsyncMock())
