@@ -26,12 +26,37 @@ def settle(inbox: "InboxStore", name: str, seat: str, exit_text: str, worlds: "_
     while none is spawned yet. worlds is the sweep's pass, which skips a world whose Redis stops answering."""
     seat = seat or _next_slave_seat(inbox, name)
     inbox.seats.record_exit(name, seat, exit_text)
+    held = inbox.seats.known_seat(name)
     if worlds is None:
+        mail = OpenMail()
         for world in inbox.worlds():
-            _settle_world(world, name, seat, exit_text)
+            _settle_world(world, name, held, seat, exit_text, mail)
         return
     for world in list(worlds.up):
-        worlds.run(world, lambda w: _settle_world(w, name, seat, exit_text))
+        worlds.run(world, lambda w: _settle_world(w, name, held, seat, exit_text, worlds.mail))
+
+
+class OpenMail:
+    """The open mail of agents that left and of their seats, read together in each inbox before they are settled one
+    after another. A successor the settling passes mail to is read again, as it may have left too."""
+
+    def __init__(self) -> None:
+        self._read: "dict[tuple[str, str], list[Item]]" = {}
+
+    def read_ahead(self, inbox: "InboxStore", addresses: "Iterable[str]", quiet: "Iterable[str]" = ()) -> None:
+        """quiet are addresses this inbox just answered it holds no open mail at."""
+        found: dict[str, list[Item]] = {address: [] for address in quiet}
+        found |= inbox.open_items_of([address for address in addresses if address not in found])
+        self._read |= {(inbox.world, address): items for address, items in found.items()}
+
+    def at(self, inbox: "InboxStore", address: str) -> "list[Item]":
+        key = (inbox.world, address)
+        if key not in self._read:
+            self._read[key] = inbox.open_items_of([address])[address]
+        return self._read[key]
+
+    def passed_to(self, address: str) -> None:
+        self._read = {key: items for key, items in self._read.items() if key[1] != address}
 
 
 def _next_slave_seat(inbox: "InboxStore", name: str) -> str:
@@ -62,52 +87,52 @@ def _slave_seat_closed(store: "RedisStore", seat: str) -> str:
     return ""
 
 
-def _settle_world(inbox: "InboxStore", name: str, seat: str, exit_text: str) -> None:
-    from scripts.inbox.store import CLOSED
+def _settle_world(inbox: "InboxStore", name: str, held: str, seat: str, exit_text: str, mail: OpenMail) -> None:
+    """held is the seat name left, '' for none."""
     from scripts.swarm.naming import NameRegistry
 
+    own = mail.at(inbox, name)
+    if not own and not (held and mail.at(inbox, held)):
+        return
     names = NameRegistry(inbox.redis)
-    successor = names.successor(name) if names.entry(name).get("type") == "master" else ""
-    if names.entry(name).get("type") == "master":
-        _return_pool_mail(inbox, name, exit_text)
-    for item in inbox.open_items(name):
-        if item.state in CLOSED:
-            continue
+    master = names.entry(name).get("type") == "master"
+    successor = names.successor(name) if master else ""
+    if master and held:
+        _return_pool_mail(inbox, name, held, exit_text, mail)
+    for item in own:
         if ended := _life_notice_end(item, name, exit_text):
             inbox.settle(item.id, item.sender, "done", ended)
         elif successor:
             inbox.redirect(item.id, BY, successor, f"{name} {exit_text}; passed to {successor}, its successor", name)
+            mail.passed_to(successor)
         elif seat and _task_continues(inbox, item, seat):
             inbox.redirect(item.id, BY, seat, f"{name} {exit_text}; moved to {seat} for its next occupant", name)
-        elif names.entry(name).get("type") == "master":
+        elif master:
             continue
         else:
             reason = f"cancelled: {name} {exit_text} before closing it"
             _end_told(inbox, item, reason, _told(item, name, exit_text), name)
-    if names.entry(name).get("type") != "master":
-        _settle_taken_seat_mail(inbox, name, exit_text, bool(seat))
+    if held and not master:
+        _settle_taken_seat_mail(inbox, name, held, exit_text, bool(seat), mail)
 
 
-def _return_pool_mail(inbox: "InboxStore", name: str, exit_text: str) -> None:
+def _return_pool_mail(inbox: "InboxStore", name: str, held: str, exit_text: str, mail: OpenMail) -> None:
     """Give back the seat mail a gone master held, but end the hive hand off order that was meant for its life."""
     from scripts.hive import handoff_order
 
-    held = inbox.seats.known_seat(name)
-    if held:
-        for item in inbox.open_items(held):
-            if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
-                inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
-            else:
-                inbox.return_to_pool(item.id, held, name)
+    for item in mail.at(inbox, held):
+        if handoff_order.is_order(item) and _takers(inbox, [item])[item.id] in ("", name):
+            inbox.settle(item.id, item.sender, "done", _life_notice_end(item, name, exit_text))
+        else:
+            inbox.return_to_pool(item.id, held, name)
 
 
-def _settle_taken_seat_mail(inbox: "InboxStore", name: str, exit_text: str, goes_on: bool) -> None:
-    held = inbox.seats.known_seat(name)
-    if not held:
-        return
-    items = inbox.open_items(held)
+def _settle_taken_seat_mail(
+    inbox: "InboxStore", name: str, held: str, exit_text: str, goes_on: bool, mail: OpenMail
+) -> None:
+    items = mail.at(inbox, held)
     takers = _takers(inbox, (item for item in items if item.state != "pending"))
-    occupancies = inbox.seats.history(held) if SLAVE_SEAT.fullmatch(held) else []
+    occupancies = inbox.seats.history(held) if items and SLAVE_SEAT.fullmatch(held) else []
     for item in items:
         if item.state != "pending":
             if takers[item.id] == name:
@@ -310,12 +335,15 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
     pending = gone
     for _ in range(len(gone)):
         names = [name for name, _ in pending]
-        quiets = [q for world in list(worlds.up) if (q := worlds.run(world, lambda w: w.quiet(names))) is not None]
-        quiet = set.intersection(*quiets) if quiets else set()
+        quiets = {w: q for w in list(worlds.up) if (q := worlds.run(w, lambda w: w.quiet(names))) is not None}
+        quiet = set.intersection(*quiets.values()) if quiets else set()
         due = [(name, seat) for name, seat in pending if not (outcomes[name] and name in quiet)]
         if not due:
             break
         pending = [entry for entry in pending if entry not in due]
+        leaving = [address for entry in due for address in entry]
+        for world, found in quiets.items():
+            worlds.run(world, lambda w: worlds.mail.read_ahead(w, leaving, found))
         for name, seat in due:
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
             settle(inbox, name, goes_to, exit_text, worlds)
@@ -428,9 +456,10 @@ def _gone_exit(seat: str, state: str | None, outcome: dict) -> tuple[str, str]:
 class _WorldPass:
     """The inbox worlds a sweep pass still reaches; a world whose Redis times out or drops leaves the pass."""
 
-    def __init__(self, worlds: list["InboxStore"]):
+    def __init__(self, worlds: list["InboxStore"]) -> None:
         self.up = list(worlds)
         self.skipped: list[str] = []
+        self.mail = OpenMail()
 
     def run[T](self, world: "InboxStore", function: "Callable[[InboxStore], T]") -> T | None:
         from scripts.storage.errors import StoreGone, StoreSilent

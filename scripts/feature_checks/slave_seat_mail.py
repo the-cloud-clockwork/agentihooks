@@ -19,13 +19,13 @@ def _settled(state: str, cron: bool = False) -> tuple[list[str], int]:
 
     item = Item("probe", "swarm", SEAT, "read the live figures", "delivered", 1, 1, scheduler_cron=cron)
 
-    def open_items(address: str) -> list[Item]:
-        return [item] if address == SEAT else []
+    def open_items_of(addresses: list[str]) -> dict[str, list[Item]]:
+        return {address: [item] if address == SEAT else [] for address in addresses}
 
     inbox: Any = MagicMock()
     inbox.worlds.return_value = [inbox]
     inbox.seats.known_seat.return_value = SEAT
-    inbox.open_items.side_effect = open_items
+    inbox.open_items_of.side_effect = open_items_of
     inbox.histories.return_value = {item.id: [{"by": NAME, "state": "delivered"}]}
     with (
         patch.object(naming, "NameRegistry") as names,

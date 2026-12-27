@@ -474,7 +474,28 @@ class InboxStore:
                 return sorted(self._listed(item_ids, address), key=_order)
 
     def open_items(self, address: str) -> list[Item]:
-        items = self._listed(self._open_ids(address), address)
+        return self._still_open(address, self._listed(self._open_ids(address), address))
+
+    def open_items_of(self, addresses: list[str]) -> dict[str, list[Item]]:
+        """open_items of each address, read together; only one whose open index is not current is read alone."""
+        wanted = list(dict.fromkeys(addresses))
+        with self.redis.pipeline(transaction=False) as pipe:
+            for address in wanted:
+                pipe.sismember(self.key("open-indexed"), address)
+                pipe.get(self.key("open-size", address))
+                pipe.zcard(self.key("address", address))
+                pipe.zrange(self.key("open", address), 0, -1)
+            rows = iter(pipe.execute())
+        listed: dict[str, list[str]] = {
+            address: opened
+            if _index_current(indexed, size, total) or not (total or opened)
+            else self._open_ids(address)
+            for address, indexed, size, total, opened in zip(wanted, rows, rows, rows, rows, strict=True)
+        }
+        found = {item.id: item for item in self._listed_at({i: a for a, ids in listed.items() for i in ids})}
+        return {a: self._still_open(a, [found[i] for i in ids if i in found]) for a, ids in listed.items()}
+
+    def _still_open(self, address: str, items: list[Item]) -> list[Item]:
         closed = [item.id for item in items if item.state in CLOSED]
         if closed:
             self.redis.zrem(self.key("open", address), *closed)
