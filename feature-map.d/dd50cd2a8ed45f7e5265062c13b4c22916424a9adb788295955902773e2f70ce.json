@@ -1,0 +1,12 @@
+{
+  "id": "prepare-worktree-of-the-task",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3264",
+  "behaviour": "Swarm prepare makes the worktree under the name of the agent it runs for, whatever agent name or session the environment holds. A task that lists no repositories is prepared, published and blocked in the checkouts its territory entries name with their first word, else in the one its recorded branch, pull request or issue names, else in the swarm repository; a checkout of another owner than the swarm repository is never taken.",
+  "seam": "scripts.swarm.publish.prepare with the package's wt.sh, scripts.swarm.publish.publishing_root and task_worktrees",
+  "tests": [
+    "tests/swarm/test_publish_repositories.py::test_prepare_names_the_worktree_after_its_agent_whatever_the_environment_holds",
+    "tests/swarm/test_publish_repositories.py::test_a_task_without_repositories_works_in_the_checkout_it_names",
+    "tests/swarm/test_publish_repositories.py::test_a_checkout_of_another_owner_is_never_taken"
+  ]
+}
