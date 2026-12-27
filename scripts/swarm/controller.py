@@ -20,6 +20,7 @@ from scripts.events.config import BACKEND_ENV, BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.state import unavailable
 from scripts.gates import intent
+from scripts.inbox import tenure
 from scripts.scheduler.process_timer import wait as scheduled_wait
 from scripts.swarm import (
     holder_pod,
@@ -95,11 +96,12 @@ class FencedRuntime:
         return self.runtime.live_names() if shared is None else shared.live_names(self.runtime.live_names)
 
     def _changing(self, operation: Any, *args: Any, **kwargs: Any) -> Any:
-        try:
-            return operation(*args, **kwargs)
-        finally:
-            if (shared := _pass_processes()) is not None:
-                shared.forget_names()
+        with tenure.write():
+            try:
+                return operation(*args, **kwargs)
+            finally:
+                if (shared := _pass_processes()) is not None:
+                    shared.forget_names()
 
     def _mode_refusal(self) -> str:
         if self.deployment == LOCAL:

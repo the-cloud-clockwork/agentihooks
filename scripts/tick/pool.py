@@ -6,12 +6,14 @@ from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from contextvars import ContextVar, copy_context
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from threading import BoundedSemaphore, Event, Lock, Thread, Timer, local
 from time import monotonic
 from types import MappingProxyType
 from typing import IO, TypeVar
 
+from scripts.inbox import tenure
 from scripts.tick.deadline import Deadline
 
 __all__ = [
@@ -348,28 +350,40 @@ class HostLock:
         return path
 
     def __enter__(self) -> "HostLock":
-        """Block until no other holder on the host has the lock, then take it."""
+        """Block until no other holder on the host has the lock, then take it. A tick step the pass gave up meanwhile
+        frees it at once and ends with ``tenure.GivenUp``."""
         handle = self._file().open("a")
         try:
             fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
         except BaseException:
             handle.close()
             raise
-        stack: list[IO[str]] = getattr(self._held, "stack", [])
-        self._held.stack = [*stack, handle]
         with self._counting:
             self._count += 1
+        free = partial(self._free, handle)
+        if (run := tenure.CURRENT.get()) is not None:
+            run.take(free)
+        stack: list[Callable[[], None]] = getattr(self._held, "stack", [])
+        self._held.stack = [*stack, free]
         return self
 
     def __exit__(self, *exc: object) -> None:
-        """Release the lock taken last in this thread."""
-        handle: IO[str] = self._held.stack.pop()
+        """Release the lock taken last in this thread, unless the pass freed it when it gave the step up."""
+        free: Callable[[], None] = self._held.stack.pop()
+        if (run := tenure.CURRENT.get()) is not None:
+            run.left(free)
+        free()
+
+    def _free(self, handle: IO[str]) -> None:
+        """Release the lock ``handle`` holds, from any thread, once."""
         with self._counting:
+            if handle.closed:
+                return
             self._count -= 1
-        try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-        finally:
-            handle.close()
+            try:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
 
     def locked(self) -> bool:
         """Return whether a thread of this process holds the lock."""
