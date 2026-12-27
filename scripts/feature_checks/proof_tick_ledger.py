@@ -23,7 +23,6 @@ def _store(slug: str) -> Any:
     from scripts.swarm.store import SwarmConfig
 
     store: Any = MagicMock()
-    store.slugs.return_value = [slug]
     store.config.return_value = SwarmConfig(slug, "", 0, 0, scratch=True)
     store.redis.exists.return_value = 0
     return store
@@ -62,7 +61,7 @@ def _settings(command: Callable[[Any, str], None], folder: Path, slug: str, name
         patch.object(cli, "_reconcile_services"),
         patch.object(sys, "setswitchinterval"),
         patch.object(tick_stop, "run", begins),
-        patch.object(authority_context, "for_tick", lambda store: nullcontext(store.slugs())),
+        patch.object(authority_context, "for_tick", return_value=nullcontext([slug])),
         patch.object(operator_env, "classifier"),
         patch.object(documentation_session, "schedule_retry"),
         patch.object(herdr_gc, "run", return_value=[]),

@@ -897,7 +897,7 @@ def cmd_swarm_tick(store: RedisStore, args: argparse.Namespace) -> None:
         print(action)
 
 
-def _tick_host(store: RedisStore, started: float) -> None:
+def _tick_host(store: Any, started: float) -> None:
     from scripts import operator_env
     from scripts.swarm_ledger import authority_context
 
