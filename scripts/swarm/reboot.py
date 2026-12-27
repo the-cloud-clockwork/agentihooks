@@ -15,7 +15,7 @@ from scripts.handoff import transfers
 from scripts.hive import reports
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, dead_resume, operator_grace, resume, snapshot
+from scripts.swarm import commands, dead_resume, deliberate_exit, operator_grace, resume, snapshot
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
 
 RECORD = "reboot.json"
@@ -150,7 +150,8 @@ def boot_pass(
 def _boot_pass(
     slug: str, store: RedisStore, ledger: Any, runtime: Any, now_ms: int, current: str | None = None
 ) -> list[str]:
-    """On the first tick of a new boot, reopen each recorded local agent that lost its process.
+    """On the first tick of a new boot, reopen each recorded local agent that lost its process; one terminated on purpose
+    is left to the reap, which finishes its end.
 
     The boot counts as handled once the herdr server answered, so a failed start retries on the next tick."""
     current = boot_id() if current is None else current
@@ -160,7 +161,13 @@ def _boot_pass(
         return []
     wanted, live = recorded(store, slug, seen), runtime.live_names()
     lost = [
-        a for a in store.agents(slug) if a.name in wanted and a.name not in live and a.state != "finished" and local(a)
+        a
+        for a in store.agents(slug)
+        if a.name in wanted
+        and a.name not in live
+        and a.state != "finished"
+        and local(a)
+        and not deliberate_exit.recorded(store, slug, a.name)
     ]
     if seen is None or not lost or store.config(slug).state in {"stopped", "stopping"}:
         store.redis.set(key, current)
