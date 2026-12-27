@@ -12,6 +12,7 @@ from tests.swarm.test_stand_in_round import store as store
 pytestmark = [pytest.mark.unit, pytest.mark.feature("front-seat-empty-passes-duties")]
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_an_empty_front_on_a_beating_hive_passes_duties_once_after_the_configured_grace(play: Round) -> None:
     play.store.update("sw", master_move_grace=17)
     question = play.open_mail(FRONT)
@@ -36,6 +37,7 @@ def test_an_empty_front_on_a_beating_hive_passes_duties_once_after_the_configure
     play.nothing_moved()
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_one_launch_without_a_hook_passes_the_duties_at_its_deadline(play: Round) -> None:
     leaves(play, play.front)
     launched = succeeds(play, play.front, "starting")
@@ -52,6 +54,7 @@ def test_one_launch_without_a_hook_passes_the_duties_at_its_deadline(play: Round
 
 
 @pytest.mark.parametrize("wait", [30_000, 120_000, 300_000])
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_a_first_hook_before_or_at_the_takeover_keeps_the_front_duties(play: Round, wait: int) -> None:
     leaves(play, play.front)
     play.fail_over()
@@ -65,6 +68,7 @@ def test_a_first_hook_before_or_at_the_takeover_keeps_the_front_duties(play: Rou
     assert play.told(SECOND) == []
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_the_first_returning_hook_returns_the_duties_without_waiting_for_a_second_hive_beat(play: Round) -> None:
     leaves(play, play.front)
     play.fail_over()
@@ -80,6 +84,7 @@ def test_the_first_returning_hook_returns_the_duties_without_waiting_for_a_secon
     assert len(stand_in.history(play.store.redis, "sw")) == 2
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_a_handoff_inside_the_grace_resets_the_next_empty_interval(play: Round) -> None:
     leaves(play, play.front)
     play.fail_over()
@@ -98,6 +103,7 @@ def test_a_handoff_inside_the_grace_resets_the_next_empty_interval(play: Round) 
     assert play.acting() == SECOND
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_with_no_second_live_master_the_automation_fallback_starts_after_the_same_grace(play: Round) -> None:
     leaves(play, play.front)
     leaves(play, play.second)
@@ -124,6 +130,7 @@ def test_with_no_second_live_master_the_automation_fallback_starts_after_the_sam
     assert play.record().epoch == 0
 
 
+@pytest.mark.feature("front-seat-empty-passes-duties")
 def test_a_master_report_without_its_first_hook_does_not_hide_the_failed_launch(play: Round) -> None:
     leaves(play, play.front)
     launched = succeeds(play, play.front, "starting")
