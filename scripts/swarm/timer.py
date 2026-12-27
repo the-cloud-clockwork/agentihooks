@@ -407,7 +407,7 @@ def worktree_run(unit_dir: Path, units: str = "swarm timer units") -> str:
     return f"this run comes from the git worktree {running}, so it leaves the shared {units} in {unit_dir} alone"
 
 
-def _foreign_run(unit_dir):
+def _foreign_run(unit_dir: Path) -> str:
     from scripts.targets._common import _install_module
 
     if refusal := worktree_run(unit_dir):
