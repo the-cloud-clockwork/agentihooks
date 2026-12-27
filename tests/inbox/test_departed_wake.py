@@ -4,7 +4,7 @@ import pytest
 
 from scripts.inbox import exits, wake
 from scripts.inbox.store import InboxStore
-from tests.inbox.test_wake import AGENTS, MASTER_NAME, W, FakeHerdr, FakeLedger, sent_at
+from tests.inbox.test_wake import AGENTS, MASTER_NAME, FakeHerdr, FakeLedger, W, sent_at
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.feature("departed-mail-quiet")
@@ -17,6 +17,7 @@ def inbox() -> InboxStore:
 
 @pytest.mark.parametrize("address", ["sw-eng-1", "eng-1@sw"])
 @pytest.mark.parametrize("previous_raise", [False, True])
+@pytest.mark.feature("departed-mail-quiet")
 def test_departure_before_the_raise_leaves_mail_for_the_sweep(
     inbox: InboxStore, address: str, previous_raise: bool
 ) -> None:
@@ -39,6 +40,7 @@ def test_departure_before_the_raise_leaves_mail_for_the_sweep(
     assert inbox.history(item.id) == history
 
 
+@pytest.mark.feature("departed-mail-quiet")
 def test_a_departed_reader_missing_from_the_snapshot_is_not_raised(inbox: InboxStore) -> None:
     inbox.seats.occupy("eng-1@sw", "sw-eng-1", 1)
     item = inbox.send("sender", "sw-eng-1", "finish the work")
@@ -47,6 +49,7 @@ def test_a_departed_reader_missing_from_the_snapshot_is_not_raised(inbox: InboxS
     assert inbox.get(item.id).state == "pending"
 
 
+@pytest.mark.feature("departed-mail-quiet")
 def test_a_seat_rebound_before_the_raise_waits_for_its_successor(inbox: InboxStore) -> None:
     inbox.seats.occupy("eng-1@sw", "sw-eng-1", 1)
     item = inbox.send("sender", "eng-1@sw", "finish the work")
@@ -63,6 +66,7 @@ def test_a_seat_rebound_before_the_raise_waits_for_its_successor(inbox: InboxSto
 
 
 @pytest.mark.parametrize("successor", [False, True])
+@pytest.mark.feature("departed-mail-quiet")
 def test_held_actionable_mail_reaches_its_successor_or_returns_to_its_sender(
     inbox: InboxStore, successor: bool
 ) -> None:
@@ -84,6 +88,7 @@ def test_held_actionable_mail_reaches_its_successor_or_returns_to_its_sender(
 
 
 @pytest.mark.parametrize("successor", [False, True])
+@pytest.mark.feature("departed-mail-quiet")
 def test_departed_readers_information_ends_without_another_message(inbox: InboxStore, successor: bool) -> None:
     inbox.seats.occupy("eng-1@sw", "sw-eng-1", 1)
     item = inbox.send("sender", "sw-eng-1", "seen, thank you", fyi=True)
@@ -93,6 +98,7 @@ def test_departed_readers_information_ends_without_another_message(inbox: InboxS
 
 
 @pytest.mark.parametrize("address", ["sw-eng-1", "operator-desk"])
+@pytest.mark.feature("departed-mail-quiet")
 def test_live_and_external_readers_keep_the_existing_escalation(
     inbox: InboxStore, monkeypatch: pytest.MonkeyPatch, address: str
 ) -> None:
