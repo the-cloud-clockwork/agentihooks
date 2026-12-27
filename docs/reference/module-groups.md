@@ -213,7 +213,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Snapshot, restore and reboot recovery
 
-- `scripts/swarm`: `checkpoints`, `reboot`, `restore_parts`, `snapshot`, `snapshot_job`
+- `scripts/swarm`: `checkpoints`, `reboot`, `restart_check`, `restore_parts`, `snapshot`, `snapshot_job`
 
 ### Agent launch and runtime
 

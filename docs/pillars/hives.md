@@ -4336,6 +4336,24 @@ get one note each, the operator none. The return waits while the operator talks 
 email is in flight. A pass that was cut is finished by the next one. When the home hive goes silent before the close, the
 stand in acts on and its mail moves back to it.
 
+#### After the workstation restarted
+
+The tick step `restart check` (`scripts/swarm/restart_check.py`) runs every ten minutes and keeps when the home hive was
+last seen. A report whose process 1 started after that sight is a restart: of the computer, or of the container when the
+home hive runs in one. A silent hive, a restart of the hive service alone and a clock corrected by less than the machine
+has run are none.
+
+Twenty minutes after the hive is back it reads what failed and files it as one troubleshoot task, `restart-<hive>-<minute
+of the start>`, never twice for one restart:
+
+- an agent of that hive that began before the restart, is in no report since, and neither ended nor waits for a decision;
+- a stand in that still does the front door's duties, or a front door seat with no working master;
+- a standing seat cron with a slot while the machine was away, at most three hours back, and no firing;
+- a status mail whose check came after the last sight and that has not left fifteen minutes later.
+
+When everything came back it only says so in the tick log. A second restart before that reading waits another twenty
+minutes. The check launches nothing, sends nothing and asks nobody.
+
 #### Master move code preload
 
 The `master move fail over` step runs in the tick's `observe` group with a waiting budget floor of two seconds

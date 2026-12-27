@@ -58,6 +58,7 @@ TODAY = {
         "doc items map",
         "progress heads",
         "long waits",
+        "restart check",
         "master loop",
         "hive rollout halt",
         "deliver pending scope",

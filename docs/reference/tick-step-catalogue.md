@@ -96,6 +96,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | progress checks | wrapper events | slow | 2 | 60 | tick view | none | none |
 | progress heads | wrapper events | slow | 2 | 60 | tick view | source_control | tick-progress-heads |
 | quiet pass | wrapper events | tick | 2 | 60 | none | none | none |
+| restart check | wrapper events | slow | 20 | 600 | none | ledger | workstation-restart-check |
 | stall watch | wrapper events | tick | 18 | 60 | live agents, tick view | none | none |
 | waits end | wrapper events | tick | 3 | 60 | tick view | none | none |
 | hive drain notice | wrapper health | slow | 2 | 120 | none | coordination | hive-stop-drain-notice |

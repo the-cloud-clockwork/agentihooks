@@ -168,6 +168,7 @@ FLOORS: dict[str, Timing] = {
     "stand in mail": Timing(LIGHT_S, CRITICAL_S),
     "front door give back": Timing(LIGHT_S, CRITICAL_S),
     "long waits": Timing(LIGHT_S, CRITICAL_S),
+    "restart check": Timing(20.0, SLOW_S),
 }
 
 

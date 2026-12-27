@@ -19,6 +19,7 @@ from scripts.swarm import (
     overrun,
     ready,
     reaper,
+    restart_check,
     stall_watch,
     tick_heartbeat,
     timing,
@@ -495,5 +496,28 @@ registry.register(
         lane=Lane("slow"),
         effects=frozenset({"inbox", "ledger"}),
         feature="tick-long-waits",
+    )
+)
+
+
+def _restart_check(cli: Any, get: Get) -> list[str]:
+    """Return what the pass read of the last restart of the front door's home machine."""
+    found: list[str] = cli.skip_refused(
+        restart_check.run, get("slug"), get("config"), get("store"), get("ledger"), cli.now_ms()
+    )
+    return found
+
+
+registry.register(
+    CallStep(
+        "restart check",
+        "wrapper events",
+        held(_restart_check),
+        needs=frozenset(),
+        reads=CONFIGURED,
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"ledger"}),
+        feature="workstation-restart-check",
     )
 )

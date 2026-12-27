@@ -98,6 +98,9 @@
    "hive-roll",
    "running"
   ],
+  "restart check": [
+   "running"
+  ],
   "review pass": [
    "running"
   ],
