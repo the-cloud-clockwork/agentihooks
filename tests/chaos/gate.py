@@ -92,9 +92,7 @@ def misses(report: Mapping[str, Any]) -> list[str]:
     ]
     if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
         found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
-    if tasks_found := report.get("tasks"):
-        found += tasks.misses(tasks_found)
-    return found
+    return found + tasks.misses(report.get("tasks") or {})
 
 
 def played(folder: Path, scene: power.Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
