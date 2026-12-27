@@ -126,7 +126,7 @@ PROTECTED_PR_BASES = frozenset({"main", "master", "v1"})
 
 
 _BRANCH_PATTERN = re.compile(
-        r"\bgit\s+branch\s+(?!(-[aAvVlLrRdD]|--list|--all|--verbose|--delete|--remotes|--sort|--contains|--merged|--no-merged|-m|-M|--move|--copy|-c|-C|--set-upstream-to|--unset-upstream|--edit-description|--format|--show-current))\S+"
+    r"\bgit\s+branch\s+(?!(-[aAvVlLrRdD]|--list|--all|--verbose|--delete|--remotes|--sort|--contains|--merged|--no-merged|-m|-M|--move|--copy|-c|-C|--set-upstream-to|--unset-upstream|--edit-description|--format|--show-current))\S+"
 )
 _SWITCH_PATTERN = re.compile(r"\bgit\s+(switch|checkout)(?=\s)([^|&;\n]*)")
 _LONG_CREATE_FLAG = r"--(?:cr|force-|or)[a-z-]*(?:=.*)?"
