@@ -1,3 +1,4 @@
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -336,9 +337,12 @@ def _snapshot(run: Run) -> dict[str, Any]:
 
 
 def _tick(warm: Run, rebuilt: Run, at: int) -> list[str]:
+    def lines(run: Run) -> list[str]:
+        return [re.sub(r" in \d+\.\d+ s$", "", action) for action in run.tick(at)]
+
     _rebuild(rebuilt)
-    actions = warm.tick(at)
-    assert rebuilt.tick(at) == actions
+    actions = lines(warm)
+    assert lines(rebuilt) == actions
     assert _snapshot(warm) == _snapshot(rebuilt)
     return actions
 
