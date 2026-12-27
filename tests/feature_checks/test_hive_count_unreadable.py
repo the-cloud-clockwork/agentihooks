@@ -19,7 +19,10 @@ def test_the_check_needs_the_count_the_last_list_and_the_line(monkeypatch: pytes
 
     if fault == "raises":
         monkeypatch.setattr(agent_lists, "BROKEN", ())
-    elif fault == "counts zero":
+        with pytest.raises(ValueError):
+            fresh_proof.CHECKS[CHECK]()
+        return
+    if fault == "counts zero":
         monkeypatch.setattr(agent_lists, "unlisted", nothing)
     elif fault == "forgets the last list":
         monkeypatch.setattr(agent_lists, "_keep", nothing)

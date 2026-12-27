@@ -20,9 +20,11 @@ _SAID: dict[str, dict[str, str]] = {}
 
 @dataclass(frozen=True)
 class Listed:
-    """The agents of each swarm that has a list, read now or kept, and the error of each swarm that has none."""
+    """The agents of each swarm that has a list, read now or kept, with the error of each swarm whose list is kept and of
+    each that has none."""
 
     rows: dict[str, list[AgentRecord]] = field(default_factory=dict[str, list[AgentRecord]])
+    kept: dict[str, str] = field(default_factory=dict[str, str])
     unread: dict[str, str] = field(default_factory=dict[str, str])
 
     @property
@@ -44,7 +46,7 @@ def everywhere(slugs: Iterable[str], read: Callable[[str], list[AgentRecord]]) -
             if kept is None:
                 found.unread[slug] = error
                 continue
-            found.rows[slug] = list(kept)
+            found.rows[slug], found.kept[slug] = list(kept), error
             live = sum(agent.state not in ENDED for agent in kept)
             say(slug, "", f"the {live} live agents of its last good list", error)
         else:
@@ -58,16 +60,20 @@ def _keep(slug: str, agents: list[AgentRecord]) -> None:
 
 
 def unlisted(redis: Any, hive: str, found: Listed, full: int) -> int:
-    """How many agents ``hive`` counts for the swarms ``found`` has no list of: the processes it reports beside the
-    agents listed, or ``full`` when it reports none at all."""
+    """How many agents ``hive`` counts beside the listed ones while a list cannot be read: the processes it reports
+    that no listed agent claims, which also finds the agents started after a kept list was read. When it reports none
+    at all, ``full`` for a swarm with no list and nothing beside a kept one."""
     from scripts.hive import registry
 
-    if not found.unread:
+    if not found.unread and not found.kept:
         return 0
     raw: str | None = redis.get(f"{registry.key(hive)}:sessions")
-    count = full if raw is None else _unclaimed(json.loads(raw), found.agents)
-    used = f"all {count} places" if raw is None else f"the {count} processes beside the listed agents"
-    for slug, error in found.unread.items():
+    if raw is None:
+        count, used = full if found.unread else 0, f"all {full} places"
+    else:
+        count = _unclaimed(json.loads(raw), found.agents)
+        used = f"the {count} processes beside the listed agents"
+    for slug, error in {**found.unread, **(found.kept if count else {})}.items():
         say(slug, hive, f"{used} of hive {hive}", error)
     return count
 

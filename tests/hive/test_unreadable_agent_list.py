@@ -197,6 +197,8 @@ def test_a_workstation_slot_is_claimed_below_the_cap_beside_an_unreadable_list(
     write_hive(setup, id=root, ui="yes", max_agents=bound)
     if listed_before:
         assert local_slots.held(setup.store, root, setup.config.slug, "healthy") == 1
+    else:
+        reports_processes(setup.store, root, broken.executions)
     broken.breaks()
 
     mine = setup.store.next_name(setup.config.slug, "eng")
@@ -259,3 +261,44 @@ def test_the_hub_admits_a_healthy_swarm_below_the_cap_beside_an_unreadable_list(
     assert admitted is not None
     assert admitted.get("held") == (None if starts else f"2 of {cap} agents on the hive")
     assert (rig.store.claimant(HUB_SLUG, "t1") is not None) is starts
+
+
+@pytest.mark.feature("hive-count-past-unreadable-list")
+@pytest.mark.usefixtures("elsewhere")
+def test_agents_started_after_the_last_good_read_count_on_the_hive_and_its_lanes(
+    setup: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_hive(setup, max_agents=3)
+    broken = Broken(setup.store)
+    count = lanes.HiveCount(setup.store, HIVE)
+    broken.works(HIVE)
+    assert on_hive(setup.store, HIVE)["agents"] == 1
+    for _ in range(2):
+        broken.works(HIVE)
+    reports_processes(setup.store, HIVE, broken.executions)
+    broken.breaks()
+
+    assert on_hive(setup.store, HIVE)["agents"] == 3
+    found = count.left(None)
+    assert found is not None
+    assert (found.other, found.detail) == (0, "3 of 3 agents on the hive")
+    assert any(
+        f" 2 processes beside the listed agents of hive {HIVE}" in line for line in broken.said(capsys.readouterr().err)
+    )
+
+
+@pytest.mark.feature("hive-count-past-unreadable-list")
+def test_the_hub_counts_agents_started_after_the_last_good_read_against_the_cap(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, "hive-a", ["max-agents=2"])
+    broken = Broken(rig.store)
+    broken.works("hive-a")
+    assert rig.admitter._full("hive-a", 0) == ""
+    broken.works("hive-a")
+    reports_processes(rig.store, "hive-a", broken.executions)
+    broken.breaks()
+
+    assert rig.admitter.admit(HUB_SLUG, ask()) == {"held": "2 of 2 agents on the hive"}
