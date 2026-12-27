@@ -42,6 +42,7 @@ GATE = f"$KV.{BUCKET}._gate"
 OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
+MOST_NAMED = 4
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -215,12 +216,13 @@ class Cluster:
             if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
-    def cut(self) -> dict[str, int]:
-        """End every server at once and take away what each had not synced; the bytes each server lost."""
+    def cut(self) -> dict[str, dict[str, int]]:
+        """End every server at once and take away what each had not synced; the bytes each file of each server
+        lost."""
         for pid in [one.pid() for one in self.servers]:
             os.kill(pid, signal.SIGKILL)
         self.end()
-        return {one.name: sum(disk.cut(one.data, one.journal).values()) for one in self.servers}
+        return {one.name: disk.cut(one.data, one.journal) for one in self.servers}
 
 
 @dataclass
@@ -528,6 +530,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for number in range(WRITERS)
         ]
         await fill(js, cluster, written)
+        before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in BUCKETS}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
         cut_at, lost = time.monotonic(), cluster.cut()
         for writer in writers:
@@ -541,7 +544,13 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "scene": scene.name,
             "sync": scene.sync or "the server's default",
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
-            "bytes_not_synced": lost,
+            "refused": {stream(bucket): one.refused for bucket, one in written.items()},
+            "led_before_the_cut": before,
+            "bytes_not_synced": {name: sum(files.values()) for name, files in lost.items()},
+            "most_not_synced": {
+                name: dict(sorted(files.items(), key=lambda item: -item[1])[:MOST_NAMED])
+                for name, files in lost.items()
+            },
             "streams": streams,
             "gate": said,
             "keeper": journal(folder),
@@ -570,12 +579,17 @@ def told(report: dict[str, Any]) -> str:
             if one["leader"]
             else f"no leader after {one['after_s']} s"
         )
-        lines.append(f"  {name}: {state}, {len(one.get('lost', []))} acknowledged records lost")
+        took = (
+            f"{report['acknowledged'][name]} writes acknowledged and {report['refused'][name]} refused before the cut,"
+            f" led then by {report['led_before_the_cut'][name] or 'nobody'}"
+        )
+        lines.append(f"  {name}: {state}, {len(one.get('lost', []))} acknowledged records lost, {took}")
     for name, one in report["servers"].items():
         held = {key: value for key, value in one.items() if key.startswith("KV_")}
         lines.append(
             f"  {name}: lost {report['bytes_not_synced'][name]} bytes not synced, holds {held}, log {one['log']}"
         )
+        lines.append(f"    the files that lost most: {report['most_not_synced'][name]}")
     return "\n".join(lines)
 
 
