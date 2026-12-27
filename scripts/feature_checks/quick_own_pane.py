@@ -10,7 +10,6 @@ from collections.abc import Generator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import patch
 
 from hooks.proc import Process
@@ -59,7 +58,9 @@ class Computer:
         del self.live[session.process.pid]
         return False
 
-    def run(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+    def run(
+        self, command: list[str], *, capture_output: bool, check: bool, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             return subprocess.CompletedProcess(command, terminate_agent.main(command[3:]))
 
