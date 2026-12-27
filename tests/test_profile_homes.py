@@ -218,10 +218,7 @@ def test_retire_removes_a_home_once_the_launch_grace_has_passed(root: Path, monk
     assert not home.exists()
 
 
-SIDE_BY_SIDE = "profile-homes-side-by-side"
-
-
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 def test_collect_passes_over_a_home_that_vanished_after_the_listing(
     root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -238,7 +235,7 @@ def test_collect_passes_over_a_home_that_vanished_after_the_listing(
     assert live.is_dir() and kept.is_dir() and not old.exists() and not gone.exists()
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 @pytest.mark.parametrize("held", [True, False])
 def test_retire_passes_over_a_home_that_vanished_after_the_listing(
     root: Path, monkeypatch: pytest.MonkeyPatch, held: bool
@@ -256,7 +253,7 @@ def test_retire_passes_over_a_home_that_vanished_after_the_listing(
     assert other.is_dir() is held
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 @pytest.mark.parametrize("cleanup", ["collect", "retire"])
 @pytest.mark.parametrize("moment", ["before", "during"])
 def test_a_delete_another_render_shares_still_ends_with_the_home_gone(
@@ -289,7 +286,7 @@ def test_a_delete_another_render_shares_still_ends_with_the_home_gone(
     assert not old.exists()
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 @pytest.mark.parametrize("step", ["look", "delete", "copy"])
 def test_the_cleanup_still_raises_any_other_error(root: Path, monkeypatch: pytest.MonkeyPatch, step: str) -> None:
     old = homes.fresh(root, "eng", {"n": 1})
@@ -323,7 +320,7 @@ def test_the_cleanup_still_raises_any_other_error(root: Path, monkeypatch: pytes
     assert old.is_dir()
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 @pytest.mark.parametrize("moment", ["before", "during"])
 def test_adoption_passes_over_a_rollout_that_vanished(root: Path, monkeypatch: pytest.MonkeyPatch, moment: str) -> None:
     home = homes.fresh(root, "eng", {})
@@ -354,7 +351,7 @@ def test_adoption_passes_over_a_rollout_that_vanished(root: Path, monkeypatch: p
     assert stable.read_text() == "adopted by the other render"
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 def test_promote_accepts_the_named_link_another_first_render_made(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = homes.fresh(root, "eng", {})
     link = Path.symlink_to
@@ -371,7 +368,7 @@ def test_promote_accepts_the_named_link_another_first_render_made(root: Path, mo
     assert (root / "eng").resolve() == home.resolve()
 
 
-@pytest.mark.feature(SIDE_BY_SIDE)
+@pytest.mark.feature("profile-homes-side-by-side")
 def test_two_renders_of_one_profile_side_by_side_both_end_well(
     world: dict[str, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
