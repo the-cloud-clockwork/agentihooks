@@ -29,7 +29,7 @@ from typing import Any
 
 from scripts.swarm import capacity
 from scripts.swarm.store import AgentRecord
-from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
+from scripts.swarm_v2.runtime.base import Capability, Outcome, Recovery, SpawnRequest, Status
 from tests.chaos.journal import Journal, now_ms
 
 LANE = "eng"
@@ -152,7 +152,7 @@ class StandIn:
     on it for real, as a production runtime's would on the agent it placed."""
 
     backend = "chaos-tasks"
-    capabilities: frozenset[str] = frozenset()
+    capabilities: frozenset[Capability] = frozenset()
 
     def __init__(self, journal: Journal) -> None:
         self.journal = journal

@@ -33,6 +33,7 @@ AIM_MS = int(AIM_S * 1000)
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
+    from hooks.context import context_recycle
     from scripts.events import memory
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
@@ -46,6 +47,7 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(reconciler.BusConfig, "from_environ", lambda: SimpleNamespace(backend="nats"))
     monkeypatch.setattr(reconciler, "open_bus", lambda _: bus)
     monkeypatch.setattr(bus, "close", lambda: None)
+    monkeypatch.setattr(context_recycle, "_used", lambda session: 240_000)
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", max_eng=1, max_ci=0, engine="events", repo_origin="/hive/repo"))
     name = store.next_name(SLUG, "eng")
@@ -56,7 +58,15 @@ def rig(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     )
     store.seats.occupy(admitted.seat, name, LAUNCHED)
     agent = replace(
-        admitted, state="working", harness="chaos", profile="engineer", pane_id="stand-in:pane", launched_at=LAUNCHED
+        admitted,
+        state="working",
+        harness="chaos",
+        profile="engineer",
+        account="a",
+        pane_id="stand-in:pane",
+        launched_at=LAUNCHED,
+        conversation_id="conversation",
+        idle_ticks=5,
     )
     store.put_agent(SLUG, agent)
     row = {"id": "task", "state": "claimed", "claimed_by": name, "claim_generation": 7, "done": False}
