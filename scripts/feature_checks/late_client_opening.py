@@ -15,7 +15,8 @@ def _tried(usual_s: float) -> list[bool]:
     from scripts.events import tls_first
     from scripts.events.config import BusConfig
 
-    now, tried = [0.0], list[bool]()
+    now = [0.0]
+    tried: list[bool] = []
 
     def open_bus(config: BusConfig) -> None:
         tried.append(config.tls_first)
