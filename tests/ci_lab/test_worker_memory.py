@@ -627,14 +627,21 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
     os.mkfifo(gate)
     spawns = "\n".join(
         (
-            "import os, sys, threading",
+            "import ctypes, os, sys, threading",
             "blocks = [b'x' * int(sys.argv[1])]",
             "def grow():",
             "    sys.stdin.buffer.read(1)",
             "    blocks.append(b'x' * 1024**2)",
             "    print('grown', flush=True)",
+            "    sys.stdin.buffer.read(1)",
             "threading.Thread(target=grow, daemon=True).start()",
-            "os.posix_spawn('/bin/true', ['true'], {}, file_actions=[(os.POSIX_SPAWN_OPEN, 0, sys.argv[2], os.O_RDONLY, 0)])",
+            "libc = ctypes.CDLL(None)",
+            "actions = ctypes.create_string_buffer(1024)",
+            "assert libc.posix_spawn_file_actions_init(actions) == 0",
+            "assert libc.posix_spawn_file_actions_addopen(actions, 0, os.fsencode(sys.argv[2]), os.O_RDONLY, 0) == 0",
+            "argv = (ctypes.c_char_p * 2)(b'true', None)",
+            "env = (ctypes.c_char_p * 1)(None)",
+            "assert libc.posix_spawn(ctypes.byref(ctypes.c_int()), b'/bin/true', actions, None, argv, env) == 0",
         )
     )
     with subprocess.Popen(
@@ -667,6 +674,27 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
             monkeypatch.setattr(sandbox, "_held", across_growth)
             measured = sandbox.tree_bytes(parent.pid)
             assert size <= measured < 2 * size, (moment, measured, readings)
+        finally:
+            os.killpg(parent.pid, signal.SIGKILL)
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_real_overrun_in_independent_children_still_counts() -> None:
+    from scripts.ci_lab import sandbox
+
+    size = 256 * 1024**2
+    forks = (
+        "import os, sys, time; child = os.fork(); "
+        "block = b'x' * (int(sys.argv[1]) + (1024**2 if child == 0 else 0)); "
+        "os.write(1, b'.'); time.sleep(30)"
+    )
+    with subprocess.Popen(
+        [sys.executable, "-c", forks, str(size)], stdout=subprocess.PIPE, start_new_session=True
+    ) as parent:
+        try:
+            assert parent.stdout is not None
+            assert parent.stdout.read(2) == b".."
+            assert sandbox.tree_bytes(parent.pid) >= 2 * size
         finally:
             os.killpg(parent.pid, signal.SIGKILL)
 
