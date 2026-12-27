@@ -2,7 +2,7 @@
   "id": "ops-tune-close-names-commit",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-commit-word-for-ops-tasks",
-  "behaviour": "The opening prompt and the stop gate tell an ops or tune task whose work landed on dev to close with the link of its commit, beside the command and output of its proof. The texts of the other kinds and the refusal after a merged pull request keep their words.",
+  "behaviour": "The opening prompt and the stop gate tell an ops or tune task whose work landed on dev to close with the link of its commit, beside the command and output of its proof. The opening prompts of the other kinds and the refusal after a merged pull request keep their words.",
   "seam": "scripts.swarm.prompt.build and scripts.gates.claim_stop.refusal through ledger_kinds.ON_DEV",
   "tests": [
     "tests/swarm/test_landed_close_words.py::test_the_closing_step_of_the_prompt_names_the_commit_beside_the_command_and_output",

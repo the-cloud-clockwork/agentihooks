@@ -195,7 +195,7 @@ def test_a_stop_with_the_required_gate_green_and_another_job_red_passes_on_its_w
     assert decision.reason.startswith(f"checks failed on {URL}: Gate — Required. Fix")
 
 
-def test_each_refusal_names_the_one_command_that_clears_it():
+def test_each_refusal_names_the_one_command_that_clears_it() -> None:
     task, block = {"id": "t1", "pr_url": URL}, f'agentihooks swarm {SLUG} block "<why>"'
     assert refusal("merged", SLUG, task, MERGED) == (
         f"your pull request {URL} merged: close the task now with agentihooks swarm {SLUG} done --pr {URL}"
@@ -209,7 +209,9 @@ def test_each_refusal_names_the_one_command_that_clears_it():
         f"checks passed on {URL}: merge it, then run agentihooks swarm {SLUG} done --pr {URL}"
     )
     assert refusal("idle", SLUG, {"id": "t1"}, None) == (
-        f"you hold task t1 with no open pull request and no wait. Name the wait: agentihooks swarm {SLUG} wait --on "
+        f"you hold task t1 with no open pull request and no wait. Close it once proven: agentihooks swarm {SLUG} done. "
+        "Work landed on dev also gives --commit <full GitHub link of the commit on dev>, "
+        f"whose message names the task or its issue. Name the wait: agentihooks swarm {SLUG} wait --on "
         "checks <pr or Actions run url> | reply <inbox item> | task <id>, or a bare wait of at most 60 minutes; or block with "
         f"{block}"
     )
