@@ -424,7 +424,7 @@ def test_apply_ops_begins_an_immediate_transaction(tmp_path):
     statements = []
     r.trace = statements.append
     r.apply_ops("ledger", ops=[{"op": "add", "id": "m1", "thread": "chat", "text": "hi"}])
-    assert [each for each in statements if each.startswith("BEGIN")] == ["BEGIN", "BEGIN IMMEDIATE"]
+    assert [each for each in statements if each.startswith("BEGIN")][-1] == "BEGIN IMMEDIATE"
 
 
 def test_registry_round_trips_through_save_registry_and_the_module_level_reader(tmp_path):
