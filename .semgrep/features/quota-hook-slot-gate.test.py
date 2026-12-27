@@ -28,14 +28,14 @@ gate = reservation.slot_gate("claude", environ)
 line = 100 - reservation.WORKER_WEEK_LEFT
 
 
-# ruleid: feature-quota-hook-slot-gate
+# ruleid: feature-quota-live-slot-gate
 def main(argv: list[str] | None = None) -> int:
     rows = _claude(False, 60) + _codex(100)
     print(rows)
     return 0
 
 
-# ok: feature-quota-hook-slot-gate
+# ok: feature-quota-live-slot-gate
 def main(argv: list[str] | None = None) -> int:
     rows = _claude(False, 60) + _codex(100)
     gates = {harness: reservation.slot_gate(harness, environ) for harness in HARNESSES}
