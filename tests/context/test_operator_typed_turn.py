@@ -41,7 +41,7 @@ def pane(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from tests.store_double import StoreDouble
 
     redis = StoreDouble()
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: redis)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda *_: redis)
     monkeypatch.setattr("scripts.scheduler.service.ensure_running", lambda: True)
     monkeypatch.setattr(hook_manager, "_swarm_heartbeat", Mock())
     monkeypatch.setattr(conditions, "stop_block", Mock(return_value=None))
