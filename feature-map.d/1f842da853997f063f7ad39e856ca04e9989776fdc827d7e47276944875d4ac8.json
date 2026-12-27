@@ -1,0 +1,19 @@
+{
+  "id": "power-cut-gate-wiring",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The power-cut job of the Tests workflow runs the power cut action on the full check dispatched on dev, never softened by continue-on-error, and promotion-ready and promote need it and require its success, so no release goes out without it green. The action plays five cuts in a row through the gate module and keeps every play's report and logs. The fresh session check power-cut-gate-held reads the same from the workflows and fails once the job, its action step, its plays or one of the two success clauses is skipped, weakened or removed. The test file that holds this is a locked test.",
+  "seam": "tests/chaos/test_power_cut_gate.py reading .github/workflows/test.yml and .github/actions/power-cut/action.yml, scripts.feature_checks.power_cut_gate.held and scripts.locked_tests",
+  "semgrep_rule": "power-cut-gate-held-before-main",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.power_cut_gate"
+  ],
+  "tests": [
+    "tests/chaos/test_power_cut_gate.py::test_the_full_check_before_main_plays_the_power_cut_and_no_release_goes_out_without_it_green",
+    "tests/chaos/test_power_cut_gate.py::test_the_action_plays_five_cuts_in_a_row_through_the_gate_module_and_keeps_every_play",
+    "tests/chaos/test_power_cut_gate.py::test_the_fresh_session_check_holds_on_the_workflows_as_they_are",
+    "tests/chaos/test_power_cut_gate.py::test_the_fresh_session_check_fails_once_the_gate_is_skipped_weakened_or_removed"
+  ]
+}

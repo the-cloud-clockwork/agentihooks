@@ -115,6 +115,27 @@ separate load comparison.
 cannot authorize promotion even if `Gate — Required` is green. `main` retains
 its last promoted tree while ordinary pull requests keep merging into `dev`.
 
+## Power cut gate at promotion
+
+The Tests workflow runs the `power-cut` job on the gate's dispatched run on
+`dev`, and `promotion-ready` and `promote` require it to succeed. The job runs the
+`.github/actions/power-cut` composite action, which runs
+`python -m tests.chaos.gate --plays 5`. Each play starts four throwaway
+`nats-server` processes with the settings of the live message servers, writes to
+both record streams, ends every process at once in the middle of the writes,
+takes away what each had not synced and starts them again. A play counts once
+both record streams ended without a leader, at most three cuts a play. The stream
+keeper then has to bring both back: every copy secured before a stream leads, no
+acknowledged record lost, no deleted key back, a new record taken, and the gate
+of the swarm opened as its last step, within ten minutes of the servers' start.
+The job fails on any play that falls short and names the slowest play in its
+`power-cut` artifact, which also holds every play's report and logs. No machine
+is switched off: a server is a process and its disk a folder.
+
+`tests/chaos/test_power_cut_gate.py` holds what the gate asks and how the job is
+wired. It is a locked test: `scripts.locked_tests` refuses a change that deletes
+it, skips it or lowers what it asserts.
+
 ## Tick scale gate at promotion
 
 The Tests workflow runs the `tick-scale` job on the gate's dispatched run on

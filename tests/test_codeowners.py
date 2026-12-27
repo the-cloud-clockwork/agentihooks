@@ -68,6 +68,7 @@ def test_workflows_run_gate_modules() -> None:
         "scripts/ci_mutation/regrade.py",
         "scripts/ci_lab_smoke.py",
         "tests/tick_scale/gate.py",
+        "tests/chaos/gate.py",
     } <= set(_workflow_modules())
 
 

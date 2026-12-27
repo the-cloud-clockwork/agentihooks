@@ -33,6 +33,7 @@ IMAGES = {
 MOVED = {
     "feature-suite",
     "hierarchy-cpu",
+    "power-cut",
     "tick-scale",
     "tick-pattern-tree",
     "sonar-after-unit",
