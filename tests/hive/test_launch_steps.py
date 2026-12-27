@@ -91,7 +91,7 @@ def test_an_ask_the_hub_left_unanswered_counts_from_the_first_claim(
     assert rig.spoke.poll() == "started"
 
     [line] = lines(capsys)
-    assert "launched after 40085 ms claim=0 reserve=0 unanswered=10000 again=30000 request=50 " in line
+    assert "launched after 40085 ms claim=0 reserve=0 unanswered=10000 wait=30000 request=50 " in line
 
 
 @pytest.mark.feature("hive-launch-step-timing")
@@ -109,6 +109,18 @@ def test_a_failed_launch_prints_its_steps_and_reports_no_total(
     assert " hive=hive-a failed after 4035 ms claim=0 " in line
     assert line.endswith(" profile=30 login=5 then init-agent=4000 bind=0")
     rig.tasks.launched.assert_not_called()
+
+
+@pytest.mark.feature("hive-launch-step-timing")
+def test_a_launch_that_raises_prints_its_steps_too(
+    rig: SimpleNamespace, clock: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rig.runtime.spawn.side_effect = after(clock, 70, KeyError("profile"))
+
+    assert rig.spoke.poll() == "retry"
+
+    [line] = lines(capsys)
+    assert line.endswith(" failed after 70 ms claim=0 reserve=0 request=0 beat=0 room=0 intent=0 prepare=0 bind=70")
 
 
 @pytest.mark.feature("hive-launch-step-timing")
@@ -248,7 +260,10 @@ def test_a_placed_start_carries_the_time_of_its_claim_into_its_own_process(
     monkeypatch.setenv("AGENTIHOOKS_HIVE_ID", "host")
     monkeypatch.setattr(starts, "_RUNNING", [])
     monkeypatch.setattr(starts.subprocess, "Popen", popen)
-    starts.launch(place(setup), "pod-a")
+    place(setup)
+    claimer = starts.Claimer(setup.store, None, "host", "pod-a")
+    monkeypatch.setattr(claimer, "_claimed", after(clock, 6_000, True))
+    claimer.claim_placed()
 
     assert begun["env"][launch_steps.CLAIMED_ENV] == "1000"
     assert begun["env"]["AGENTIHOOKS_HIVE_ID"] == "host"

@@ -2448,20 +2448,21 @@ the ledger code in its process. One request can send more than one message to th
 
 #### Launch step times
 
-Every launch on a hive prints one line in the hive's log, on standard error, once its launch command has run:
+Every launch on a hive prints one line in the hive's log, on standard error, when it ends, live or failed:
 
 ```text
 hive: launch swarm=<slug> task=<task id> agent=<name> hive=<hive> launched after <n> ms claim=<ms> reserve=<ms> admit=<ms> ... login=<ms> then init-agent=<ms> bind=<ms>
 ```
 
 `launched after` counts from the hive's claim on the offer to the start of the launch command, and the marks before
-`then` add up to it. A failed launch says `failed after` with the whole time. Each mark is the milliseconds since the
-mark before it:
+`then` add up to it. A failed launch says `failed after` with the whole time. A hive that restarted before the hub
+answered counts from its next ask, since the claim's time is kept in the process. Each mark is the milliseconds since
+the mark before it:
 
 | Mark | Time spent on |
 |---|---|
 | `claim`, `reserve` | Claiming the offer on the bus and reserving it for this hive |
-| `unanswered`, `again` | An admission the hub did not answer in time, then the wait until the spoke's next poll asks again, launches of its hive's other lanes included |
+| `unanswered`, `wait` | An admission the hub did not answer in time, then the wait until the spoke's next poll asks again, launches of its hive's other lanes included |
 | `admit` | The hub's admission |
 | `config`, `workspace` | Reading the swarm's settings and writing the task's work folder |
 | `serena`, `mcp` | Making sure the Serena router and the MCP daemon run |
@@ -2473,8 +2474,9 @@ mark before it:
 | `login` | The epoch and login checks right before the launch command |
 | `init-agent`, `bind` | The launch command itself, then binding the session it started |
 
-A start the controller placed runs in its own process. Its line starts with `boot`, from the claim to that process,
-and `read`, the reads of the order, and has `order`, the last look at the order, in place of the marks of the bus.
+A start the controller placed runs in its own process. Its line starts with `boot`, from the ask that claims
+the start to that process, and `read`, the reads of the order. Its `config` includes the epoch check, and `order`, the
+last look at the order, stands in place of the marks of the bus.
 
 The agent record keeps the same total as `claim_to_launch_ms` in its `launch_timings`. A lane launch sends it in the
 launch report the hive already sends, so the timing asks the hub, the store and the ledger nothing more. A session

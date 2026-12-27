@@ -508,7 +508,7 @@ class Spoke:
         next poll, a held answer returns it and a refusal withdraws it."""
         key = claim_key(event)
         steps = self._timed[1] if self._timed and self._timed[0] == key else launch_steps.Steps()
-        steps.mark("again")
+        steps.mark("wait")
         try:
             with launch_steps.on(steps):
                 spawned = self._spawn(event, key, revision, heartbeat)
@@ -574,8 +574,9 @@ class Spoke:
             heartbeat.check()
             launch_steps.mark("beat")
         except Exception as error:
-            launch_steps.mark("unanswered")
             asked = isinstance(error, admission.Unanswered)
+            if asked:
+                launch_steps.mark("unanswered")
             owner = {"owner": self.config.hive, **pod_identity.own()}
             unsettled = {"state": ASKED, **owner} if asked else {"state": "ready"}
             claims.update(key, json.dumps(unsettled).encode(), revision)
@@ -600,8 +601,7 @@ class Spoke:
         )
         execution_events.prepare(self.bus, event.swarm, request.name, generation)
         launch_steps.mark("prepare")
-        outcome = self.runtime.spawn(request)
-        timed = launch_steps.report(event.swarm, event.key, request.name, self.config.hive, outcome.ok)
+        outcome, timed = launch_steps.spawn(self.runtime, request, self.config.hive)
         if not outcome.ok:
             claims.update(key, json.dumps({"state": "ready"}).encode(), revision)
             harness = outcome.value.get("harness", "") if isinstance(outcome.value, dict) else ""

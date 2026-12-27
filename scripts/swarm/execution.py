@@ -26,16 +26,7 @@ LAUNCH_BINDING = (
     "launch_timings",
     "overlays",
 )
-LAUNCH_DECISION = (
-    "harness",
-    "profile",
-    "account",
-    "model",
-    "effort",
-    "overlays",
-    "profile_decision",
-    "launch_timings",
-)
+LAUNCH_DECISION = ("harness", "profile", "account", "model", "effort", "overlays", "profile_decision", "launch_timings")
 LAUNCH_RECORD = ("pane_id", "member", "launched_at", "conversation_id", "overlays")
 RELAUNCH_RECORD = (
     *LAUNCH_RECORD,

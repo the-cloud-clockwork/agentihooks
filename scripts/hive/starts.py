@@ -88,7 +88,7 @@ def launch(start: Start, pod: str) -> "subprocess.Popen[bytes]":
         ],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
-        env={**os.environ, launch_steps.CLAIMED_ENV: str(launch_steps.clock())},
+        env={**os.environ, launch_steps.CLAIMED_ENV: str(launch_steps.claimed())},
     )
     _RUNNING[:] = [*(running for running in _RUNNING if running.poll() is None), process]
     return process
@@ -126,8 +126,9 @@ class Claimer:
                 continue
             if process is None and self.orders.left(start, now):
                 continue
-            if self._claimed(start):
-                self._begun[key] = (self.begin(start), now)
+            with launch_steps.on(launch_steps.Steps()):
+                if self._claimed(start):
+                    self._begun[key] = (self.begin(start), now)
 
     def _claimed(self, start: Start) -> bool:
         request = {

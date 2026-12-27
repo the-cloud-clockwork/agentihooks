@@ -749,8 +749,8 @@ class Consumer:
         if self.store.redis.hexists(self.orders.receipt(order), "retired"):
             return Ack("failed", {}, "retired")
         launch_steps.mark("order")
-        outcome = self.runtime.spawn(SpawnRequest(config, order.lane, agent.name, task))
-        timed = launch_steps.report(order.slug, order.task, agent.name, self.hive, outcome.ok)
+        request = SpawnRequest(config, order.lane, agent.name, task)
+        outcome, timed = launch_steps.spawn(self.runtime, request, self.hive)
         if not outcome.ok:
             return self._failed_spawn(order, agent, outcome)
         placed = outcome.value

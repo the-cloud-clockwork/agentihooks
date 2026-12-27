@@ -6,6 +6,10 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest
 
 CLAIMED_ENV = "AGENTIHOOKS_START_CLAIMED_MS"
 TOTAL = "claim_to_launch_ms"
@@ -67,14 +71,29 @@ def launched(step: str) -> None:
         steps.launched(step)
 
 
+def claimed() -> int:
+    """When the running launch was claimed, or now when none is timed."""
+    steps = CURRENT.get()
+    return steps.claimed if steps else clock()
+
+
 def report(swarm: str, task: str, agent: str, hive: str, live: bool) -> dict[str, int]:
     """Prints the line of the running launch and returns its total for the agent's launch timings; none of both when
     no launch is timed or a live one never named its launch command, and no total for a failed one."""
     steps = CURRENT.get()
-    if steps is None:
-        return {}
-    steps.mark("bind")
-    if live and steps.total is None:
+    if steps is None or (live and steps.total is None):
         return {}
     print(f"hive: launch swarm={swarm} task={task} agent={agent} hive={hive} {steps.line(live)}", file=sys.stderr)
     return {TOTAL: steps.total} if live and steps.total is not None else {}
+
+
+def spawn(runtime: Any, request: "SpawnRequest", hive: str) -> "tuple[Outcome, dict[str, int]]":
+    """The outcome of the runtime's spawn and the total to record; the line is printed however the spawn ends."""
+    live = False
+    try:
+        outcome: Outcome = runtime.spawn(request)
+        live = outcome.ok
+    finally:
+        mark("bind")
+        timed = report(request.config.slug, request.task.get("id", ""), request.name, hive, live)
+    return outcome, timed
