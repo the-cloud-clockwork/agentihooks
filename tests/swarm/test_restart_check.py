@@ -237,3 +237,20 @@ def test_a_filing_the_ledger_refused_is_tried_again_and_a_cut_pass_files_no_seco
         desk.check()
     assert "filed" in desk.check()[0]
     assert len(desk.ledger.tasks) == 1
+
+
+@pytest.mark.feature("workstation-restart-check")
+def test_the_live_check_refuses_a_restart_nobody_reads_and_a_title_the_ledger_refuses(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import restart_filed
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["restart-files-what-failed"] is restart_filed.files_once
+    assert restart_filed.files_once()
+    with monkeypatch.context() as at:
+        at.setattr(restart_check, "failures", lambda *_given: [])
+        assert not restart_filed.files_once()
+    monkeypatch.setattr(restart_check, "_day", restart_check._clock)
+    with pytest.raises(ValueError, match="clock time"):
+        restart_filed.files_once()
