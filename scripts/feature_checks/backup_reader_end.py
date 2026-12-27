@@ -33,7 +33,7 @@ async def _read(answers: Sequence[Any]) -> list[int]:
 
     counted = LAST - FIRST + 1
     consumer = {"name": "reader", "num_pending": counted, "delivered": {"consumer_seq": 0}}
-    stream = {"state": {"last_seq": LAST}, "cluster": {"leader": "leader", "replicas": []}}
+    stream: dict[str, Any] = {"state": {"last_seq": LAST}, "cluster": {"leader": "leader", "replicas": []}}
 
     async def request(subject: str, payload: bytes, timeout: float) -> Any:
         return SimpleNamespace(data=json.dumps(stream if ".STREAM.INFO." in subject else consumer))
