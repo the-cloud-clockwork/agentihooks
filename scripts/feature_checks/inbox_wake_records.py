@@ -14,7 +14,7 @@ def ended() -> bool:
     from scripts.hub import inbox_wake
     from scripts.inbox.store import Item
 
-    swarm = naming.space("agentihooks", "323133")
+    swarm = cast(Any, naming).space("agentihooks", "323133")
     seat = f"{naming.seat_label('eng', 1)}@{swarm}"
     items = {key: Item(key, "sender", seat, "request", "pending", 1, 1) for key in ("closed", "open")}
     inbox: Any = MagicMock()

@@ -34,8 +34,4 @@ class WakeRecords:
             nats_batch.page_from(self.native._js, STREAM, f"{PREFIX}>", self._after, limit)
         )
         self._after = after or 1
-        entries = []
-        for subject in rows:
-            if entry := self.state.get(subject.removeprefix(PREFIX)):
-                entries.append(entry)
-        return entries
+        return [entry for subject in rows if (entry := self.state.get(subject.removeprefix(PREFIX))) is not None]
