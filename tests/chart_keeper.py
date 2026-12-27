@@ -64,6 +64,7 @@ def pod_problems(chart: str, text: str) -> list[str]:
     login = {"secretKeyRef": {"name": "keeper", "key": "credentials"}}
     wanted: dict[str, Any] = {"AGENTIHOOKS_BUS": "nats", "AGENTIHOOKS_BUS_URL": "nats://swarm-nats:4222"}
     wanted["AGENTIHOOKS_BUS_CREDENTIALS"] = login
+    wanted["AGENTIHOOKS_KEEPER_MACHINE"] = {"fieldRef": {"fieldPath": "spec.nodeName"}}
     volumes = {one["name"]: one for one in pod["volumes"]}
     found = []
     if (held["spec"]["replicas"], len(pod["containers"])) != (1, 1):

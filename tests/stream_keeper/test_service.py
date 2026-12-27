@@ -91,11 +91,14 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     monkeypatch.setattr(service, "scheduled_wait", wait)
 
     with pytest.raises(Ended):
-        asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01), told.append))
+        asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01, machine="worker-9"), told.append))
 
     assert asked == ["nats://127.0.0.1:1"] * 2 and waits == [0.01] * 3 and len(looks) == 3 and closed == [True]
-    assert told[0] == {"step": "started", "look_only": False, "streams": ["KV_kept"]}
-    assert journal(tmp_path) == [("", "look failed")]
+    started = told[0]
+    assert (started["step"], started["look_only"], started["streams"]) == ("started", False, ["KV_kept"])
+    assert (started["machine"], started["rescue"]) == ("worker-9", str(tmp_path / "rescue"))
+    assert cast(int, started["rescue_bytes"]) >= cast(int, started["rescue_free"]) > 0
+    assert journal(tmp_path) == [("", "started"), ("", "look failed")]
 
 
 GATE_WAS = mend.Record("$KV.swarm-records._gate", {}, b"records since the start")
@@ -430,5 +433,8 @@ def test_settings_that_name_no_address_take_the_address_and_the_login_of_the_swa
 
     assert signed.url == "tls://bus.example:4222" and signed.connect["user_jwt_cb"]() == b"a.b.c"
     assert Settings.load(tmp_path / "settings.json", environ) == named and named.connect == {}
+    assert Settings.load(tmp_path / "bare.json", {**environ, "AGENTIHOOKS_KEEPER_MACHINE": "worker-9"}).machine == (
+        "worker-9"
+    )
     with pytest.raises(ValueError, match="AGENTIHOOKS_BUS_URL"):
         Settings.load(tmp_path / "bare.json", {})
