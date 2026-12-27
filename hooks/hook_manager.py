@@ -2566,11 +2566,12 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
     last_msg = payload.get("last_assistant_message", "")
     log("Subagent stopped", {"agent_id": agent_id})
-    from hooks.context.enforcement import forget_sub_agent
+    from hooks.context import broadcast, enforcement
     from hooks.lifecycle import helpers
 
     helpers.end(payload)
-    forget_sub_agent(payload)
+    enforcement.forget_sub_agent(payload)
+    broadcast.end_sub_agent(payload)
 
     try:
         from hooks.config import BRAIN_WRITER_ENABLED
@@ -2594,10 +2595,8 @@ def on_subagent_stop(payload: dict[str, Any]) -> None:
         from hooks.context.branch_guard import clear_branch_signal, clear_pr_signal
         from hooks.context.prod_lockdown import clear_bypass, clear_release_signal
 
-        clear_bypass(agent_id)
-        clear_release_signal(agent_id)
-        clear_branch_signal(agent_id)
-        clear_pr_signal(agent_id)
+        for clear in (clear_bypass, clear_release_signal, clear_branch_signal, clear_pr_signal):
+            clear(agent_id)
     except Exception:
         pass
 
