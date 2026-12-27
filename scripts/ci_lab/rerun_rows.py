@@ -51,6 +51,7 @@ def ended(objects: Objects, job: Job) -> None:
         objects.remove(failed_path(job.id))
 
 
+@step("drop units")
 def dropped(queue: Queue, objects: Objects, head: str, drop: Callable[[str], list[str]]) -> list[str]:
     """Drop the head's pending jobs through drop, a queue drop or supersede, and remove the kept flake rows of each
     dropped test job that ran again, so a fresh job under its id never reads them; return the dropped jobs."""

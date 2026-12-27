@@ -2731,7 +2731,8 @@ the longest first: `pass took 98.2 s: release 71.0 s in 1, start 64.3 s in 5, ..
 calls. A step's seconds include the steps it calls, so the steps add up to more than the pass, and work on a thread
 beside the pass is not counted. Steps under 0.1 seconds are left out. The line ends with the seconds that stand in no
 step, `; 1.2 s in no step`, from 0.1 seconds on: the pass less its outermost steps. `sweep` names the look at the
-old grades that ends each pass until it is through, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
+old grades that ends each pass until it is through, `cancel checks` the open checks of a retired grade ended,
+`drop units` the waiting units of a head dropped, `replay`, `overtake` and `retire merged` the work on merged groups and overtaken dev grades, `loads` the
 package loads asked, `expiry` the closed grades given an expiry, `live` the list of the live grades and `print` the
 printing of the actions. Inside `test_units`, and inside
 `fingerprints` of the mutation units, `source hashes`, `loaded code`, `test imports` and `test digests` name the parts of
@@ -3093,7 +3094,8 @@ dropped, unless another live grade of any repository grades that head, since a j
 each runs to completion, or, once its lease expires, is requeued and lost as the lost retries
 allow. Before the document is deleted `retired_checks.cancel` completes each check run the grade opened and left open
 as `cancelled`, with the reason as its text. A completed check run keeps its verdict, and a check another live grade
-of the head feeds is not touched. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
+of the head feeds is not touched. The first check ends alone, and the others end together, `OLD_GRADE_CLOSES` at a
+time; after a refusal of the first that is not an answer of invalid none of them is tried. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
 and the grade is retired all the same. No evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
 repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
