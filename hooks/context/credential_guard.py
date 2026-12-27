@@ -365,8 +365,8 @@ def substitutions(text: str, opener: re.Pattern[str] = SUBSTITUTION_OPEN) -> lis
         close = substitution_close(text, opened)
         if close is not None:
             body = text[opened.end() : close]
-            runs = opened.group() == "`" and not is_escaped(text, opened.start())
-            bodies.append(BACKTICK_ESCAPE.sub(r"\1", body) if runs else body)
+            unescape = opened.group() == "`" and not is_escaped(text, opened.start())
+            bodies.append(BACKTICK_ESCAPE.sub(r"\1", body) if unescape else body)
             end = close + 1
     return bodies
 

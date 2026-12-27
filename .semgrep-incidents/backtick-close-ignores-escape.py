@@ -19,6 +19,11 @@ def finds_any_backtick(text: str, opened: re.Match[str]) -> int:
     return text.find("`", opened.end())
 
 
+def indexes_any_backtick(text: str, opened: re.Match[str]) -> int:
+    # ruleid: backtick-close-ignores-escape
+    return text.index("`", opened.end())
+
+
 def closes_at_an_unescaped_backtick(text: str, opened: re.Match[str]) -> int | None:
     # ok: backtick-close-ignores-escape
     for tick in BACKTICK.finditer(text, opened.end()):

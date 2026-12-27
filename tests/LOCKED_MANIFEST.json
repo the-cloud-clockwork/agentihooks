@@ -1181,10 +1181,10 @@
    "c8255937adffc2e6"
   ]
  },
- "tests/test_credential_guard.py::test_a_credential_read_after_escaped_literal_backticks_stays_refused": {
+ "tests/test_credential_guard.py::test_a_credential_read_beside_escaped_literal_backticks_is_refused": {
   "assertions": 2,
   "calls": 4,
-  "cases": 1,
+  "cases": 3,
   "texts": [
    "41f1fcd984f7eef3",
    "c8255937adffc2e6"
