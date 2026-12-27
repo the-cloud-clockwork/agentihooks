@@ -616,7 +616,8 @@ def _child_of(parent: int) -> bool:
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
-def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(tmp_path: Path) -> None:
+@pytest.mark.parametrize("moment", range(50))
+def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(tmp_path: Path, moment: int) -> None:
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
@@ -631,8 +632,19 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
             deadline = time.monotonic() + 30
             while not _child_of(parent.pid) and time.monotonic() < deadline:
                 time.sleep(0.01)
-            assert _child_of(parent.pid)
-            assert size <= sandbox.tree_bytes(parent.pid) < 2 * size
+            child = _child_of(parent.pid)
+            assert child
+            readings = {}
+            for pid in (os.getpid(), parent.pid, child):
+                folder = Path("/proc") / str(pid)
+                readings[pid] = {
+                    "held": sandbox._held(folder),
+                    "status": (folder / "status").read_text(),
+                    "rollup": (folder / "smaps_rollup").read_text(),
+                    "wchan": (folder / "wchan").read_text(),
+                }
+            measured = sandbox.tree_bytes(parent.pid)
+            assert size <= measured < 2 * size, (moment, measured, readings)
         finally:
             os.killpg(parent.pid, signal.SIGKILL)
 
