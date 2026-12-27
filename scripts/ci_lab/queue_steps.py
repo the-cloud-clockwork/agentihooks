@@ -191,7 +191,7 @@ def finish(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
 
 def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
     key, leased, pending, seq, running, waiting, done = keys
-    job, now_ms, requeues, lost, retention_ms, full = args
+    job, now_ms, requeues, lost, retention_ms, full, rank, lag = args
     expires = redis.zscore(leased, job)
     if expires is None or expires > now_ms:
         return ""
@@ -209,6 +209,10 @@ def reap(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> str:
         redis.hincrby(key, "attempts", 1)
         charge = {} if crashed else {"memory_bytes": max(int(held.get("memory_bytes", 0)), full)}
         redis.hset(key, mapping={"state": "pending", "worker": "", "token": "", **charge})
+        if rank is not None and rank != int(held.get("rank", RANKS)):
+            redis.hset(key, mapping={"rank": rank, "lag": lag})
+            if not lag:
+                redis.hdel(key, "lag")
         _again(redis, key, pending, seq, job, ahead=FRONT)
         _moved(redis, running, waiting, job)
         redis.persist(key)

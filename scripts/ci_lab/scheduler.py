@@ -657,11 +657,16 @@ def _spare(tier: int, kind: str) -> bool:
     return tier < Priority.QUEUE and kind in MUTATION_KINDS
 
 
+def _rank(job: str, tier: int) -> int:
+    """Return the class a grade of the tier queues a job in: backfill for a spare unit, the tier's class otherwise."""
+    return int(Priority.BACKFILL) if _spare(tier, job.split(":")[1]) else tier
+
+
 def _load_class(job: str, tier: int) -> str:
     """Return the class a queue job loads under, given the most urgent tier of the live grades holding it: backfill
     for a spare unit, so it raises neither the pull request wait nor the slots the worker autoscaler wants, and the
     tier's class otherwise."""
-    return CLASSES[Priority.BACKFILL] if _spare(tier, job.split(":")[1]) else CLASSES[tier]
+    return CLASSES[_rank(job, tier)]
 
 
 def _verdict(slots: Sequence[Slot]) -> str | None:
@@ -925,13 +930,19 @@ class Scheduler:
         merge group or dev push grade needs too goes into the class of that grade."""
         if self._deferred:
             return []
-        wanted: dict[str, int] = {}
-        for grade in self._contributions(sorted(self.client.smembers(LIVE))):
-            if grade.tier >= Priority.QUEUE:
-                wanted |= {job: min(grade.tier, wanted.get(job, grade.tier)) for job in grade.jobs}
-        moved = self.queue.defer(wanted)
+        moved = self.queue.defer(self._ranks())
         self._deferred = True
         return [f"moved {len(moved)} waiting mutation units of pull requests behind dev"] if moved else []
+
+    def _ranks(self) -> dict[str, int]:
+        """Return the most urgent class of the live grades holding each queue job, a mutation unit of a hotfix or pull
+        request grade counting in the backfill class."""
+        ranks: dict[str, int] = {}
+        for grade in self._contributions(sorted(self.client.smembers(LIVE))):
+            for job in grade.jobs:
+                rank = _rank(job, grade.tier)
+                ranks[job] = min(rank, ranks.get(job, rank))
+        return ranks
 
     def grade(self, run: str) -> State | None:
         """Return a grade's state, or None for an unknown run."""
@@ -1758,16 +1769,18 @@ class Scheduler:
 
     @pass_times.step("reap")
     def _reap(self, now_ms: int) -> list[str]:
-        """Once the hold is over, requeue each expired lease while the lost retries allow, else mark its unit lost,
-        counting either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose
-        last lease it reaped."""
+        """Once the hold is over, requeue each expired lease while the lost retries allow, in the most urgent class of
+        the live grades holding its unit now, or its own when none does, else mark its unit lost, counting
+        either, name the crash reason its worker recorded, and clear the deletion cost of a worker pod whose last lease
+        it reaped."""
         actions: list[str] = []
-        if not self.reap_hold.over(now_ms):
+        if not self.reap_hold.over(now_ms) or not (ended := self.queue.expired(now_ms)):
             return actions
-        for expired in self.queue.expired(now_ms):
+        ranks, lost, retention_ms = self._ranks(), self.settings.retries.lost, self.settings.retention_ms
+        for expired in ended:
             job = self.queue.job(expired)
             if job is not None and (
-                state := self.queue.reap(job, now_ms, self.settings.retries.lost, self.settings.retention_ms)
+                state := self.queue.reap(job, now_ms, lost, retention_ms, rank=ranks.get(expired, job.rank))
             ):
                 self.registry.inc(REAPED[state])
                 actions += job.reaped(state)

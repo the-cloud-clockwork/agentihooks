@@ -2868,8 +2868,12 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class
-   that was not reaped, except a release gate's or a promotion's, and reaped jobs keep their reap order. A retried job takes a fresh sequence
-   number and goes to the back of its class. Both keep the demote mark, so a merged head's job goes back
+   that was not reaped, except a release gate's or a promotion's, and reaped jobs keep their reap order. Its class is the
+   most urgent one of the live grades that need it when the pass requeues it, a mutation unit of a
+   hotfix or pull request grade counting as backfill, so one that a dev push needs too comes back in
+   the class of dev; a job no live grade needs keeps its class. A retried job takes a fresh sequence
+   number and goes to the back of its class. Both keep the demote mark while their
+   class stays, so a merged head's job goes back
    behind every live merge group's. A job
    that settles, `done` when its worker completes it or `lost` when reaping gives up, keeps its job
    hash and its head's done set for `Settings.retention_ms`

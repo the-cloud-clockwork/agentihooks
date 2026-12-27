@@ -524,11 +524,14 @@ class Queue:
         worker renews meanwhile stays."""
         return int(self._prune(keys=[_key("offers")], args=[since_ms]))
 
-    def reap(self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS) -> str:
+    def reap(
+        self, job: Job, now_ms: int, requeues: int, retention_ms: int = RETENTION_MS, rank: int | None = None
+    ) -> str:
         """Requeue an expired lease at the front of its class, FRONT ahead of every job that was not reaped but behind
         those of a release gate, while attempts remain, its record kept with no expiry, else mark it lost, its record and its head's done set
         expiring retention_ms later; empty when it no longer expired. A requeued job whose attempt posted no crash
-        reason, as one killed for memory does not, takes the largest charge of any kind."""
+        reason, as one killed for memory does not, takes the largest charge of any kind. One given a rank other than its
+        own moves to that class in the same step, with the lag of the class in place of its own."""
         keys = [
             _job(job.id),
             _key("leased"),
@@ -539,7 +542,8 @@ class Queue:
             _head(job.head, "done"),
         ]
         full = max(resources.MEMORY.values())
-        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, full]))
+        lag = 0 if rank is None else _lag(job.unit, rank, False)
+        return str(self._reap(keys=keys, args=[job.id, now_ms, requeues, LOST, retention_ms, full, rank, lag]))
 
     def retry(self, job: Job) -> bool:
         """Move a finished job back to pending with one more attempt, its record kept with no expiry and the finished
