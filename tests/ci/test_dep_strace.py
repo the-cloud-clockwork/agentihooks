@@ -1,5 +1,7 @@
 """A test that starts a program under the system call tracer is reused only when its whole tree was followed."""
 
+import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +10,10 @@ import pytest
 from scripts import dep_manifest
 from tests.ci.test_dep_children import recorded
 
+TRACER = pytest.mark.skipif(
+    os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted" and shutil.which("strace") is None,
+    reason="only the image of our own runners holds strace",
+)
 BASH = "PYTHON = sys.executable\ndef bash(code, *words, **options):\n    start('bash', '-c', code, *words, **options)\n"
 FOLLOWED = {
     "word": ("bash('cat word.txt')", ["word.txt"]),
@@ -64,6 +70,7 @@ def row(root: Path, body: str, **environment: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("dep-traced-program-reads")
+@TRACER
 def test_a_changed_file_that_only_the_started_shell_reads_makes_the_test_run_again(tmp_path: Path) -> None:
     (tmp_path / "planted.txt").write_text("x")
     found = row(tmp_path, "bash('cat planted.txt')")
@@ -75,6 +82,7 @@ def test_a_changed_file_that_only_the_started_shell_reads_makes_the_test_run_aga
 
 
 @pytest.mark.feature("dep-traced-program-reads")
+@TRACER
 def test_a_followed_start_names_what_its_tree_read_and_carries_no_mark(tmp_path: Path) -> None:
     root = tmp_path / "repository"
     for folder in (root / "pkg", root / "pages", tmp_path / "scratch"):
@@ -92,6 +100,7 @@ def test_a_followed_start_names_what_its_tree_read_and_carries_no_mark(tmp_path:
 
 
 @pytest.mark.feature("dep-traced-program-reads")
+@TRACER
 def test_a_start_whose_inputs_are_not_proven_keeps_the_mark_and_names_the_cause(tmp_path: Path) -> None:
     root = tmp_path / "repository"
     (root / ".git").mkdir(parents=True)
@@ -106,6 +115,7 @@ def test_a_start_whose_inputs_are_not_proven_keeps_the_mark_and_names_the_cause(
 
 
 @pytest.mark.feature("dep-traced-program-reads")
+@TRACER
 def test_a_followed_start_keeps_its_words_output_status_and_process(tmp_path: Path) -> None:
     body = (
         "code = 'echo $$ \"$0\"; echo wrong >&2; exit 7'\n"
@@ -120,6 +130,7 @@ def test_a_followed_start_keeps_its_words_output_status_and_process(tmp_path: Pa
 
 
 @pytest.mark.feature("dep-traced-program-reads")
+@TRACER
 def test_a_program_left_behind_holds_no_pipe_and_keeps_the_mark_until_it_ends(tmp_path: Path) -> None:
     body = (
         "code = 'sleep 60 > /dev/null 2>&1 & echo $!'\n"
@@ -137,6 +148,20 @@ def test_a_program_left_behind_holds_no_pipe_and_keeps_the_mark_until_it_ends(tm
     assert recorded(tmp_path / "kept", kept)["test_one"]["reasons"] == [
         ["subprocess.Popen:running", "test_sample.py", False]
     ]
+
+
+@pytest.mark.feature("dep-traced-program-reads")
+@TRACER
+def test_no_ended_tracer_stays_behind_after_the_programs_it_followed(tmp_path: Path) -> None:
+    body = (
+        "from pathlib import Path\n    import time\n    for _ in range(5):\n        bash('exit 0')\n"
+        "    def left():\n        found = []\n        for status in Path('/proc').glob('[0-9]*/stat'):\n"
+        "            try:\n                text = status.read_text()\n            except OSError:\n                continue\n"
+        "            found += [text] if '(strace) Z' in text else []\n        return found\n"
+        "    limit = time.monotonic() + 10\n"
+        "    while left() and time.monotonic() < limit:\n        time.sleep(0.05)\n    assert left() == []"
+    )
+    row(tmp_path, body)
 
 
 @pytest.mark.feature("dep-traced-program-reads")

@@ -10,6 +10,7 @@
     "tests/ci/test_dep_strace.py::test_a_start_whose_inputs_are_not_proven_keeps_the_mark_and_names_the_cause",
     "tests/ci/test_dep_strace.py::test_a_followed_start_keeps_its_words_output_status_and_process",
     "tests/ci/test_dep_strace.py::test_a_program_left_behind_holds_no_pipe_and_keeps_the_mark_until_it_ends",
+    "tests/ci/test_dep_strace.py::test_no_ended_tracer_stays_behind_after_the_programs_it_followed",
     "tests/ci/test_dep_strace.py::test_a_machine_without_the_tracer_keeps_the_mark",
     "tests/ci/test_dep_strace.py::test_the_reader_of_a_trace_takes_each_line_for_what_it_tells",
     "tests/ci/test_dep_strace.py::test_a_trace_is_whole_only_once_every_process_it_names_ended"

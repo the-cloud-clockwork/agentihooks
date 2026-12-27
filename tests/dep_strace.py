@@ -45,7 +45,7 @@ LINKS = {"symlink", "symlinkat"}
 ABSENT = {"ENOENT", "ENOTDIR"}
 SYSTEM = ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib32/", "/lib64/", "/etc/")
 CALLS = ",".join(["%file", "fchdir", "connect", *sorted(f"?{name}" for name in STARTS | UNPROVEN)])
-OPTIONS = ("-f", "-q", "-y", "-s", "1", "-e", "signal=none", "-e", f"trace={CALLS}")
+OPTIONS = ("-f", "-q", "-y", "-s", "1", "-e", f"trace={CALLS}")
 UNFINISHED = " <unfinished ...>"
 RESUMED = re.compile(r"<\.\.\. \w+ resumed>")
 CALL = re.compile(r"(\w+)\((.*)\)\s+= (\?|-?\w+)(?:<((?:[^\\>]|\\.)*)>)?(?:\(deleted\))?(?: (E\w+))?(?: \(.*\))?$")
