@@ -99,7 +99,7 @@ def test_a_dev_push_type_check_a_branch_asks_for_takes_the_lead(jobs: queue.Queu
 
     assert ask(jobs, "push", TYPE_GATE) == []
 
-    assert jobs.pending() == names(("push", TYPE_GATE), ("branch", SCAN))
+    assert [job for job, _ in jobs.waiting()] == names(("push", TYPE_GATE), ("branch", SCAN))
 
 
 @pytest.mark.feature("lab-type-check-leases-ahead")

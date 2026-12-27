@@ -229,8 +229,9 @@ def test_a_pull_request_grade_queues_its_mutation_units_behind_every_unit_of_a_m
     order[3:3] = pushed
     assert run.engine.queue.pending() == order
     linted, later, grouped = order[:3]
-    assert [job for job, _ in run.engine.queue.waiting()] == [grouped, *pushed, linted, later, *order[5:]]
-    assert [grant.job for grant in run.lease(slots=4)] == [grouped, *pushed, linted]
+    leased = [linted, grouped, *pushed, later] if hotfix else [grouped, *pushed, linted, later]
+    assert [job for job, _ in run.engine.queue.waiting()] == [*leased, *order[5:]]
+    assert [grant.job for grant in run.lease(slots=4)] == leased[:4]
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
@@ -262,9 +263,10 @@ def test_a_waiting_mutation_unit_a_dev_push_needs_too_moves_into_the_class_of_de
     run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
     run.tick(1000)
     jobs = run.engine.queue
+    waited = [scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)]
+    assert jobs.retire(waited) == sorted(waited)
     for head, item in ((HEAD_A, shared), (HEAD_B, own)):
         jobs.enqueue([item], head, {}, rank=Priority.PULL_REQUEST)
-    waited = [scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)]
     assert [job.rank for name in waited if (job := jobs.job(name))] == [Priority.PULL_REQUEST] * 2
 
     run.engine._deferred = False  # pyright: ignore[reportPrivateUsage]

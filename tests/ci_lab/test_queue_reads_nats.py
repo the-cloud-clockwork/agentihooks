@@ -117,7 +117,7 @@ def test_the_kept_queue_equals_a_fresh_read_after_every_change_of_another_writer
                 assert writer.claim(found(writer, name), "w", "tok", 100, 50)
                 assert writer.finish(found(writer, name), "tok", "passed")
                 assert writer.retry(found(writer, name))
-        fresh = [(job, found(writer, job)) for job in writer.client.zrange(f"{queue.PREFIX}pending", 0, -1)]
+        fresh = [(job, found(writer, job)) for job, _ in queue.Queue(client).waiting()]
         assert _walk(kept) == fresh
 
 
