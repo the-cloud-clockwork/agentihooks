@@ -48,6 +48,7 @@ def test_a_login_that_may_not_read_member_labels_still_reads_every_other_name(
         raise refusal(member_id)
 
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "hive-credentials")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     monkeypatch.setattr(auth, "member", refused)
     assert hive_names.by_id(client) == {CODED: "hive-jr63", PLAIN: "unnamed hive"}
 
@@ -61,6 +62,7 @@ def test_a_login_that_may_not_read_the_hives_gets_no_name_and_no_error(
         raise refusal("hives")
 
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "hive-credentials")
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     with monkeypatch.context() as patched:
         patched.setattr(registry, "show", refused)
         assert hive_names.by_id(client) == {CODED: "unnamed hive", PLAIN: "unnamed hive"}
