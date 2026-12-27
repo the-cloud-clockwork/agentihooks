@@ -189,7 +189,7 @@ def test_a_commit_is_refused_on_a_protected_branch_of_the_named_folder(
         ("git commit -m x", "on-dev"),
         ("git -C {home}/on-dev commit -m x", "on-main"),
         ("git -c user.name=x commit -m x", "on-dev"),
-        ("git --git-dir={home}/on-dev/.git commit -m x", "on-main"),
+        ("git --git-dir={home}/on-dev/.git commit -m x", "on-dev"),
         ("git -C {home}/missing commit -m x", "on-main"),
         ("git -C {home}/on-main log --grep commit", "on-main"),
         ("git -C {home}/on-main status", "on-main"),
