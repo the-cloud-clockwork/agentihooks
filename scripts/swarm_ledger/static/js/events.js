@@ -15,7 +15,7 @@ const latest = { swarm: null };
 export const TABLE_PARTS = 4;
 export const SWARM_PARTS = ["config", "tasks", "agents", "quota", "doctor", "findings", "handoffs", "recovery",
   "context", "commands", "terminals", "executions", "lifecycle", "last_tick", "last_tick_activity", "top_bottleneck",
-  "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission"];
+  "overlays_available", "gate_modes", "master_affinity", "done_today", "compact_limit", "admission", "swarm_lanes"];
 
 function reconnected() {
   resume();

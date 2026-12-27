@@ -1,7 +1,7 @@
 import { ACTIVE_MS } from "./config.js";
 import { $, h, span, when } from "./dom.js";
 import { place, same } from "./render_cycle.js";
-import { inScope, sourceOf } from "./state.js";
+import { inScope, sourceOf, swarmLane } from "./state.js";
 import { closedLeft, doc, meta } from "./sync.js";
 import { bottleneckStat, statGrip, statKey } from "./notices.js";
 import { inboxPending, swarm } from "./swarm.js";
@@ -79,6 +79,16 @@ function labStat(lab) {
     h("dd", {}, h("ul", { class: "lab-list" }, ...lines, ...failed)));
 }
 
+function laneRows(row, tasks) {
+  const found = swarm && swarm.swarm_lanes;
+  const left = found ? [] : tasks.filter((t) => !t.done && t.state !== "done").map((t) => swarmLane(t, doc.phases));
+  return [1, 2, 3].map((lane) => {
+    const { tasks: count, agents, share, intent } = found ? found[lane] : { tasks: left.filter((other) => other === lane).length };
+    const seats = found ? ` · ${agents} of ${share} agents` : "";
+    return row(`Lane ${lane}`, `${count} ${count === 1 ? "task" : "tasks"}${seats}`, undefined, intent || undefined);
+  });
+}
+
 export function renderStats() {
   const phases = inScope(doc.phases), ups = inScope(doc.followups), tasks = inScope(doc.tasks);
   const total = phases.length + closedLeft("phases"), done = phases.filter((p) => p.done).length + closedLeft("phases");
@@ -93,7 +103,7 @@ export function renderStats() {
   const last = (meta.events || []).reduce((m, e) => Math.max(m, e.at || 0), 0);
   const pct = total ? Math.round(100 * done / total) : 0;
   const next = phases.find((p) => !p.done), counts = (swarm && swarm.tasks) || {}, figure = (value) => (swarm ? String(value || 0) : "—");
-  const row = (label, value, extra) => h("div", { class: "stat", title: label === "Time left" ? timeLeftInputs(calc) : undefined, style: gap && label === "Time left" ? "grid-template-columns:75px minmax(0,1fr)" : "", "data-stat": statKey(label) }, h("dt", {}, statGrip(label), label), h("dd", {}, value, extra));
+  const row = (label, value, extra, title) => h("div", { class: "stat", title: label === "Time left" ? timeLeftInputs(calc) : title, style: gap && label === "Time left" ? "grid-template-columns:75px minmax(0,1fr)" : "", "data-stat": statKey(label) }, h("dt", {}, statGrip(label), label), h("dd", {}, value, extra));
   const box = $("stats"), shown = new Map([...box.children].map((el) => [el.outerHTML, el]));
   place(box, [row("Started", started ? when(started) : "—"),
     row("Elapsed", elapsed === null ? "—" : span(elapsed)),
@@ -107,6 +117,7 @@ export function renderStats() {
     row("Claimed", figure(counts.claimed)),
     row("Blocked", figure(counts.blocked)),
     row("In PR", figure(counts.pr)),
+    ...laneRows(row, tasks),
     row("Done today", figure(swarm && swarm.done_today)),
     row("Next phase", next ? next.id : "—"),
     ...(out ? [row("Out of scope", String(out))] : []),
