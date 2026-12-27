@@ -27,6 +27,7 @@ import nats
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
+from nats.js.errors import NotFoundError
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from tests.chaos import disk
@@ -43,6 +44,7 @@ OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
+GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -310,6 +312,9 @@ async def provision(client: Client, scene: Scene) -> dict[str, Written]:
         for number in range(COLD):
             await client.request(f"$KV.{bucket}.cold.{number}", b"1:".ljust(FILL, b"."), timeout=5)
             written[bucket].note(f"cold.{number}", 1)
+        for number in range(GONE):
+            await client.request(f"$KV.{bucket}.gone.{number}", b"1:".ljust(FILL, b"."), timeout=5)
+            await client.request(f"$KV.{bucket}.gone.{number}", b"", timeout=5, headers={DELETED: "DEL", ENDS: "1s"})
     await client.request(GATE, OPEN, timeout=5)
     return written
 
@@ -398,10 +403,27 @@ async def gate(client: Client) -> str:
     return (held.data or b"").decode()
 
 
+async def revived(client: Client, bucket: str) -> list[str]:
+    """The keys deleted long before the cut that hold a value again."""
+    js, back = client.jetstream(timeout=5), list[str]()
+    for number in range(GONE):
+        try:
+            held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.gone.{number}")
+        except NotFoundError:
+            continue
+        except (NatsError, OSError) as error:
+            back.append(f"gone.{number}: {type(error).__name__}")
+            continue
+        if DELETED not in (held.headers or {}):
+            back.append(f"gone.{number}")
+    return back
+
+
 async def came_back(
     client: Client, scene: Scene, written: dict[str, Written], cut_at: float, within_s: float
 ) -> dict[str, Any]:
-    """Whether each record stream leads again within the time with the gate open, and which owed records it lost."""
+    """Whether each record stream leads again within the time with the gate open, which owed records it lost and
+    which deleted keys it holds again."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in BUCKETS:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
@@ -413,8 +435,19 @@ async def came_back(
         one["after_s"] = round(time.monotonic() - began, 1)
         if one["leader"]:
             one["lost"] = await missing(client, bucket, written[bucket].owed(cut_at, scene.loss_s))
+            one["revived"] = await revived(client, bucket)
     found["gate"] = said
     return found
+
+
+def way(name: str, leader: str, lines: list[dict[str, Any]]) -> str:
+    """By which way the stream came back, read from the keeper's journal."""
+    took = [line for line in lines if line["stream"] == name and line["step"] == "led" and line["taken_out"]]
+    if not leader:
+        return "not back"
+    if not took:
+        return "by itself"
+    return "by the keeper, its records kept" if took[-1]["kept"] else "by the keeper, made anew"
 
 
 def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
@@ -440,9 +473,15 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
 
 
 def journal(folder: Path) -> list[dict[str, Any]]:
-    found = folder / "rescue" / "journal.jsonl"
-    lines = [json.loads(line) for line in found.read_text().splitlines()] if found.exists() else []
-    return [{key: value for key, value in line.items() if key != "copies"} for line in lines]
+    """The lines of the keeper's journal without the copies they list; a line that was cut off is left out."""
+    found, lines = folder / "rescue" / "journal.jsonl", list[dict[str, Any]]()
+    for line in found.read_text().splitlines() if found.exists() else []:
+        try:
+            said: dict[str, Any] = json.loads(line)
+        except ValueError:
+            continue
+        lines.append({key: value for key, value in said.items() if key != "copies"})
+    return lines
 
 
 async def paced(js: JetStreamContext, rate: float, seconds: float) -> dict[str, Any]:
@@ -556,8 +595,10 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "keeper": journal(folder),
             "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
         }
+        for name, one in streams.items():
+            one["way"] = way(name, one["leader"], report["keeper"])
         report["back"] = said.split()[:1] == [OPEN.decode()] and all(
-            one["leader"] and not one.get("lost") for one in streams.values()
+            one["leader"] and not one.get("lost") and not one.get("revived") for one in streams.values()
         )
     finally:
         for writer in writers:
@@ -583,7 +624,8 @@ def told(report: dict[str, Any]) -> str:
             f"{report['acknowledged'][name]} writes acknowledged and {report['refused'][name]} refused before the cut,"
             f" led then by {report['led_before_the_cut'][name] or 'nobody'}"
         )
-        lines.append(f"  {name}: {state}, {len(one.get('lost', []))} acknowledged records lost, {took}")
+        kept = f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('revived', []))} deleted keys back"
+        lines.append(f"  {name}: {state}, {one['way']}, {kept}, {took}")
     for name, one in report["servers"].items():
         held = {key: value for key, value in one.items() if key.startswith("KV_")}
         lines.append(
