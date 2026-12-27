@@ -408,6 +408,172 @@ def test_a_stand_in_that_recycles_on_a_live_hive_keeps_the_duties(play: Round) -
     assert (play.acting(), play.record().epoch) == (SECOND, 1)
 
 
+def leaves(play: Round, master: AgentRecord) -> None:
+    """The master hands off and its session ends, on a hive that goes on beating."""
+    play.store.put_agent("sw", replace(master, state="finished"))
+    play.on[master.hive] = [agent for agent in play.on[master.hive] if agent.name != master.name]
+    play.beat()
+
+
+def third_master(play: Round) -> None:
+    play.beating.add("third")
+    masters.MasterSeats(play.store.redis).set_count("sw", 3)
+    play.sit("master-3", "third")
+    play.beat()
+
+
+def emptied(play: Round) -> None:
+    """Master two stands in and left its seat, and the tick saw the empty seat once. Master three is live."""
+    third_master(play)
+    gone(play)
+    play.fail_over()
+    leaves(play, play.second)
+    assert play.fail_over() == []
+    assert (play.acting(), play.record().epoch) == (SECOND, 1)
+
+
+def relieved(play: Round) -> list[str]:
+    return [item.text for item in play.open_mail(SECOND) if f"{THIRD} acts as front door" in item.text]
+
+
+@pytest.mark.feature("stand-in-takeover")
+def test_the_duties_pass_on_once_the_seat_of_the_stand_in_stood_empty_past_the_grace(play: Round) -> None:
+    sent = InboxStore(play.store.redis, keep_seat=True).send("operator", FRONT, "how far along")
+    emptied(play)
+    play.after(299 * SECOND_MS)
+    assert play.fail_over() == []
+    assert (play.acting(), relieved(play)) == (SECOND, [])
+    play.after(2 * SECOND_MS)
+    assert f"{THIRD} acts as front door after {SECOND}, whose seat stood empty for 301 seconds" in play.fail_over()
+    assert (play.acting(), play.record().hive, play.record().home) == (THIRD, "third", "root")
+    for _ in range(3):
+        assert (play.where(sent.id), len(play.told(THIRD)), len(relieved(play))) == (THIRD, 1, 1)
+        play.after(MINUTE)
+        assert play.fail_over() == []
+    assert [line["seat"] for line in stand_in.history(play.store.redis, "sw")] == [SECOND, THIRD]
+    assert play.open_mail("operator") == []
+    play.nothing_moved()
+
+
+@pytest.mark.feature("stand-in-takeover")
+def test_a_successor_inside_the_grace_keeps_the_duties_and_its_own_leave_counts_anew(play: Round) -> None:
+    emptied(play)
+    play.after(200 * SECOND_MS)
+    successor = play.sit("master-2", "spare")
+    for _ in range(3):
+        play.after(200 * SECOND_MS)
+        assert play.fail_over() == []
+    assert (play.acting(), play.record().epoch) == (SECOND, 1)
+    leaves(play, successor)
+    assert play.fail_over() == []
+    play.after(299 * SECOND_MS)
+    assert play.fail_over() == []
+    assert (play.acting(), play.record().epoch) == (SECOND, 1)
+    play.after(2 * SECOND_MS)
+    assert play.fail_over()
+    assert play.acting() == THIRD
+
+
+@pytest.mark.feature("stand-in-takeover")
+def test_a_front_door_back_at_the_same_moment_gets_the_duties_and_nobody_else(play: Round) -> None:
+    emptied(play)
+    play.after(288 * SECOND_MS)
+    play.beating.add("root")
+    play.after(7 * SECOND_MS)
+    play.after(7 * SECOND_MS)
+    assert play.fail_over() == []
+    assert play.acting() == SECOND
+    stand_in.give_back("sw", play.store.config("sw"), play.store, play.runtime, play.now.ms)
+    play.one_acts()
+    assert (play.acting(), play.record().state) == (FRONT, "")
+    assert [line["seat"] for line in stand_in.history(play.store.redis, "sw")] == [SECOND, FRONT]
+    play.fail_over()
+    assert (play.acting(), play.told(THIRD), relieved(play)) == (FRONT, [], [])
+
+
+@pytest.mark.feature("stand-in-takeover")
+@pytest.mark.parametrize("state", ["starting", "working"])
+def test_successors_that_die_at_launch_do_not_hold_the_duties_for_ever(play: Round, state: str) -> None:
+    def launch() -> AgentRecord:
+        at = play.now.ms
+        agent = replace(seated(play.store, "master-2", on="spare", started_at=at, launched_at=at), state=state)
+        play.store.put_agent("sw", agent)
+        return agent
+
+    emptied(play)
+    for _ in range(3):
+        play.after(99 * SECOND_MS)
+        tried = launch()
+        assert play.fail_over() == []
+        play.store.put_agent("sw", replace(tried, state="finished"))
+    inside = launch()
+    play.after(4 * SECOND_MS)
+    assert play.fail_over() == []
+    assert play.acting() == SECOND
+    play.store.put_agent("sw", replace(inside, state="finished"))
+    launch()
+    assert play.fail_over()
+    assert play.acting() == THIRD
+
+
+@pytest.mark.feature("stand-in-takeover")
+def test_a_stand_in_the_operator_still_talks_to_after_its_handoff_keeps_the_duties(play: Round) -> None:
+    third_master(play)
+    gone(play)
+    play.fail_over()
+    left = replace(play.second, state="finished")
+    play.store.put_agent("sw", left)
+    play.fail_over()
+    for _ in range(7):
+        idle.prompted(play.store.redis, "sw", left.name, play.now.ms)
+        assert play.fail_over() == []
+        assert play.acting() == SECOND
+        play.after(MINUTE)
+    leaves(play, left)
+    assert play.fail_over() == []
+    play.after(301 * SECOND_MS)
+    assert play.fail_over()
+    assert play.acting() == THIRD
+
+
+@pytest.mark.feature("stand-in-takeover")
+def test_an_empty_stand_in_seat_with_no_other_master_stays_open_for_its_successor(play: Round) -> None:
+    gone(play)
+    play.fail_over()
+    leaves(play, play.second)
+    for _ in range(3):
+        assert play.fail_over() == []
+        play.after(301 * SECOND_MS)
+    assert (play.acting(), play.record().epoch) == (SECOND, 1)
+    play.nothing_moved()
+
+
+@pytest.mark.feature("stand-in-takeover")
+@pytest.mark.parametrize("cut", ["pass_on", "take_mail"])
+def test_a_pass_on_from_an_empty_seat_cut_after_any_write_is_finished_by_the_next_pass(
+    play: Round, monkeypatch: pytest.MonkeyPatch, cut: str
+) -> None:
+    sent = InboxStore(play.store.redis, keep_seat=True).send("operator", FRONT, "how far along")
+    emptied(play)
+    play.after(301 * SECOND_MS)
+    real = getattr(stand_in, cut)
+
+    def dies(*args: Any) -> Any:
+        real(*args)
+        play.one_acts()
+        raise RuntimeError("cut")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(stand_in, cut, dies)
+        with pytest.raises(RuntimeError, match="cut"):
+            play.fail_over()
+    assert play.acting() == THIRD
+    play.fail_over()
+    stand_in.take_mail(play.store, "sw")
+    assert play.where(sent.id) == THIRD
+    assert (len(play.told(THIRD)), len(relieved(play)), play.record().epoch) == (1, 1, 2)
+
+
 @pytest.mark.feature("stand-in-takeover")
 def test_a_stopped_return_tells_the_acting_master_nothing_again(play: Round) -> None:
     gone(play)
