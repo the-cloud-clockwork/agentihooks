@@ -29,6 +29,9 @@
     "tests/swarm/test_limit_expert.py::test_an_expert_agent_whose_prompt_quotes_his_order_is_on_the_limit_before_the_deadline",
     "tests/swarm/test_limit_expert.py::test_an_expert_session_whose_command_quotes_his_order_is_on_the_limit_before_the_deadline",
     "tests/swarm/test_limit_expert.py::test_an_expert_start_succeeds_and_says_so_when_the_limits_cannot_be_saved",
-    "tests/swarm/test_limit_expert.py::test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts"
+    "tests/swarm/test_limit_expert.py::test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts",
+    "tests/swarm/test_limit_expert.py::test_another_mission_never_opens_the_swarm_builders",
+    "tests/swarm/test_limit_expert.py::test_an_ended_named_expert_closes_builders_until_another_starts_on_the_order",
+    "tests/swarm/test_limit_expert.py::test_a_plain_expert_subagent_is_not_a_running_lineage"
   ]
 }
