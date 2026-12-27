@@ -495,6 +495,7 @@ Each refusal prints `hive root-bus refused: <message>` and exits 1:
 | `the hub refused the root hive credential in <path> (<error type>: <error>)` | The connect check failed: NATS is unreachable at the record's `url`, or the server rejects the credential | Fix the address or the server's operator trust and rerun. The files stay written and the service is not restarted |
 | `agentihooks executable not found` | The hive unit needs the `agentihooks` command on `PATH` | Install agentihooks for the user, then rerun. The files stay written and the service is not restarted |
 | `wrote <path>, but the hive user service did not restart`, with or without `(<error>)` | `systemctl --user` failed or is missing | Read `systemctl --user status agentihooks-hive`, fix it, then `systemctl --user restart agentihooks-hive` |
+| The same line after `this run comes from the git worktree <path>, so it leaves the shared hive units in <folder> alone` | The command ran from a linked git worktree, which never changes the services of the machine | Rerun it from the main checkout or the installed package. The files stay written and the service is not restarted |
 
 ## Ticks started by swarm commands
 

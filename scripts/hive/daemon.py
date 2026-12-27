@@ -619,6 +619,9 @@ def install(
     if not binary:
         raise registry.HiveError("agentihooks executable not found")
     unit_dir = unit_dir or Path.home() / ".config" / "systemd" / "user"
+    if refusal := timer.worktree_run(unit_dir, "hive units"):
+        print(refusal, file=sys.stderr)
+        return False
     unit_dir.mkdir(parents=True, exist_ok=True)
     writer = "agentihooks-ledger-writer.service"
     units = {UNIT: unit(binary), writer: timer.units(binary)[writer]}
