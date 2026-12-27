@@ -27,13 +27,14 @@ def none_left() -> Iterator[None]:
 
 @contextmanager
 def closing() -> Iterator[None]:
-    """Close every NATS bus opened in the block at its end, also one whose opener raised after it connected."""
+    """Close every NATS bus opened in the block at its end, also one the lab dropped when a bucket was missing."""
     open_bus = nats.open_bus
     with ExitStack() as opened, pytest.MonkeyPatch.context() as patched:
 
         def recorded(config: BusConfig) -> nats.NatsBus:
             bus = open_bus(config)
             opened.callback(bus.close)
+            assert bus._loop.thread in _open_clients(), "none_left does not see an open client"
             return bus
 
         patched.setattr(nats, "open_bus", recorded)
