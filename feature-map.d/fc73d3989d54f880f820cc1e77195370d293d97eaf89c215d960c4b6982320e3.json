@@ -2,11 +2,14 @@
   "id": "test-planner-names-its-seconds",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-planner-step-seconds",
-  "behaviour": "The test planner prints on its error stream the seconds of each of its steps, then the seconds of the whole and the processors it saw, with their limit when there is one. Each step runs from the end of the one before, so the steps add up to the whole. The plan and the lines on standard output stay as they are, and a search for a record outside the planner prints none of it.",
+  "behaviour": "The test planner prints on its error stream the seconds of each of its steps, then the seconds of the whole and the processors it saw, with their limit when there is one. Each step runs from the end of the one before, so the steps add up to the whole; the job listing of a run and the wait for the download of its record are two of them. The plan and the lines on standard output stay as they are, and a search for a record outside the planner prints none of it.",
   "seam": "scripts.ci_test_plan.main and its log lines",
   "tests": [
     "tests/test_ci_test_plan.py::test_the_planner_prints_the_seconds_of_each_step_and_they_add_up_to_the_whole",
     "tests/test_ci_test_plan.py::test_a_plan_without_a_record_prints_the_steps_it_took_and_no_limit_where_there_is_none",
-    "tests/test_ci_test_plan.py::test_a_record_that_cannot_be_unpacked_counts_its_seconds_as_unpacking"
+    "tests/test_ci_test_plan.py::test_a_record_that_cannot_be_unpacked_counts_its_seconds_as_unpacking",
+    "tests/swarm/test_planner_record_wait_check.py::test_the_registered_check_sees_the_listing_and_the_download_as_two_steps",
+    "tests/swarm/test_planner_record_wait_check.py::test_the_registered_check_fails_once_one_step_counts_both",
+    "tests/swarm/test_planner_record_wait_check.py::test_the_registered_check_fails_once_a_damaged_record_passes"
   ]
 }
