@@ -117,6 +117,22 @@ def test_unreadable_active_sync_keeps_its_parse_error(workspace: tuple[Path, Pat
         check_venv_guard(_bash(command, project))
 
 
+@pytest.mark.feature("venv-active-after-cd")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'uv run "--active" pytest',
+        "uv run '--active' pytest",
+        'uv sync "--active"',
+        "uv sync '--active'",
+    ],
+)
+def test_quoted_active_flags_keep_their_refusal(workspace: tuple[Path, Path, Path], command: str) -> None:
+    _, _, project = workspace
+    with pytest.raises(BlockAction, match="not this project's own .venv"):
+        check_venv_guard(_bash(command, project))
+
+
 def _git(*args: str) -> None:
     subprocess.run(["git", *args], check=True, capture_output=True)
 
