@@ -1,3 +1,4 @@
+import http.client
 import io
 import ssl
 import urllib.error
@@ -112,6 +113,8 @@ def test_the_hive_endpoint_is_away_when_it_does_not_answer_or_its_store_does_not
     "failure",
     [
         urllib.error.URLError(ssl.SSLCertVerificationError(1, "certificate verify failed")),
+        urllib.error.URLError(ssl.SSLError(1, "[SSL: WRONG_VERSION_NUMBER] wrong version number (_ssl.c:1000)")),
+        http.client.InvalidURL("nonnumeric port: 'port'"),
         urllib.error.URLError("unknown url type: htps"),
     ],
 )
