@@ -23,9 +23,9 @@ from tests.events import nats_server
 BUCKET, KEY = "single-read-proof", "hot"
 STREAM, SUBJECT = f"KV_{BUCKET}", f"$KV.{BUCKET}.{KEY}"
 SERVERS = 4
-READ_EACH_S, WRITE_EACH_S = 0.005, 0.02
+WRITE_EACH_S = 0.02
 FREEZES_S = (1, 3, 5, 7, 9, 12)
-ROUNDS, TARGETED = 3, 8
+ROUNDS, TARGETED = 6, 8
 SETTLE_S = 60
 
 
@@ -57,8 +57,8 @@ class Traffic:
     """Reads KEY on each server at a fixed pace, whether earlier reads were answered or not, while one writer replaces
     it. An answer is old when a later write was confirmed before the read began."""
 
-    def __init__(self, cluster: Cluster, writer: str) -> None:
-        self.cluster, self.writer = cluster, writer
+    def __init__(self, cluster: Cluster, writer: str, each_s: float) -> None:
+        self.cluster, self.writer, self.each_s = cluster, writer, each_s
         self.confirmed = 0
         self.rows = list[tuple[str, float, float, str, int]]()
         self.marks = (0, 0)
@@ -77,7 +77,7 @@ class Traffic:
         reads, due = set[asyncio.Task[None]](), time.monotonic()
         while not self.done.is_set():
             reads.add(asyncio.create_task(self._read(name)))
-            due += READ_EACH_S
+            due += self.each_s
             await asyncio.sleep(max(0.0, due - time.monotonic()))
         await asyncio.gather(*reads)
 
@@ -164,13 +164,16 @@ def test_a_single_read_that_waits_at_a_frozen_leader(cluster: Cluster, waited_s:
 
 
 @pytest.mark.timeout(280)
+@pytest.mark.parametrize("each_s", (0.02, 0.1))
 @pytest.mark.parametrize("freeze_s", FREEZES_S, ids=lambda one: f"{one}s")
-def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(cluster: Cluster, freeze_s: int) -> None:
+def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(
+    cluster: Cluster, freeze_s: int, each_s: float
+) -> None:
     names = list(cluster.pids)
     for number in range(ROUNDS):
         old = cluster.leader(names[0])
         writer = next(name for name in names if name != old)
-        traffic = Traffic(cluster, writer)
+        traffic = Traffic(cluster, writer, each_s)
         began, woke = traffic.run(old, freeze_s)
         stale = [row for row in traffic.rows if row[3] == "old"]
         _report(
@@ -191,7 +194,9 @@ def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(cluster: Clust
                     if row[0] == old and began < row[1] < woke and row[4] > traffic.marks[0]
                 ),
                 "old_elsewhere": sum(row[0] != old for row in stale),
-                "old_reads_as_seconds": round(len(stale) * READ_EACH_S, 3),
+                "each_s": each_s,
+                "old": len(stale),
+                "old_reads_as_seconds": round(len(stale) * each_s, 3),
                 "old_asked_after_wake": sum(row[1] >= woke for row in stale),
                 "old_last_asked_after_wake_s": round(max((row[1] - woke for row in stale), default=0), 3),
                 "old_answered_in_under_1s": sum(row[2] < 1 for row in stale),
