@@ -577,7 +577,8 @@ Wall clock markers: 1 files, 1 elapsed bounds, 1 problems
 ::error::tests/new/test_speed.py:6: test_speed requires pytest.mark.wall_clock
 ```
 
-Mark the test, commit and run the check again. One file takes under a second, the whole folder over a minute. A changed
+Mark the test, commit and run the check again. Most files take a few hundredths of a second and the slowest, measured on
+27 December, took two seconds; the whole folder takes over a minute. A changed
 helper can make a test the push leaves alone need the mark; only the lint job, which still reads the whole folder, finds
 that. The stage is left out of a push that adds or changes no Python file under `tests` and of a repository without
 `scripts/ci_wall_clock.py`.
