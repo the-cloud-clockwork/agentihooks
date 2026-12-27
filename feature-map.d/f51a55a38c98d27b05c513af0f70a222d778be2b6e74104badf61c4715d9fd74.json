@@ -1,0 +1,11 @@
+{
+  "id": "keeper-ends-the-writes-of-a-wave-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The keeper sends the writes of one wave side by side, started in their order. When one of them fails, the others are ended before the failure is passed on, so no record still lands after the keeper has stopped a repair. The old steps, the steps for a stream with a history and the fill all send their waves this way.",
+  "seam": "scripts.stream_keeper.mend.together",
+  "semgrep_rule": "keeper-writes-of-a-wave-end-together",
+  "tests": [
+    "tests/stream_keeper/test_mend_history.py::test_the_writes_of_one_wave_end_together_when_one_of_them_fails"
+  ]
+}

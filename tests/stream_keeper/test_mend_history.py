@@ -323,7 +323,7 @@ def test_a_subject_that_refuses_every_put_at_the_sequence_it_shows_stops_the_wri
     assert live.puts == 3
 
 
-@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+@pytest.mark.feature("keeper-ends-the-writes-of-a-wave-together")
 def test_the_writes_of_one_wave_end_together_when_one_of_them_fails() -> None:
     landed = list[str]()
 
