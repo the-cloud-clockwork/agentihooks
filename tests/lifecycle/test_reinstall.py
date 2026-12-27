@@ -47,7 +47,10 @@ def scheduler(monkeypatch):
 @pytest.fixture
 def home(tmp_path, monkeypatch):
     from hooks import config
+    from scripts.swarm.store import RedisStore
+    from tests.store_double import StoreDouble
 
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: RedisStore(StoreDouble()))
     monkeypatch.setattr(config, "AGENTIHOOKS_HOME", tmp_path / "ah-home")
     return tmp_path / "ah-home"
 
@@ -116,14 +119,14 @@ def test_an_explicit_notify_override_wins_over_the_swarm_env(scheduler, monkeypa
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
-def test_an_init_run_without_a_swarm_notifies_the_operator(scheduler, monkeypatch):
+def test_an_init_run_without_a_swarm_stores_no_address(scheduler, monkeypatch):
     from hooks.lifecycle import reinstall
 
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_REINSTALL_NOTIFY", raising=False)
     reinstall.install_timer("/venv/bin/python", "/opt/agentihooks")
     [entry_id] = reinstall.scheduled(scheduler)
-    assert json.loads(scheduler.get(entry_id).record["payload"])["notify"] == "operator"
+    assert json.loads(scheduler.get(entry_id).record["payload"])["notify"] == ""
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
@@ -533,7 +536,7 @@ def test_a_failed_init_is_named_in_the_log_with_its_tokens_hidden(
 def test_send_notice_runs_the_msg_send_command_as_the_sweep_identity(monkeypatch):
     from hooks.lifecycle import reinstall
 
-    ran = Mock()
+    ran = Mock(return_value=Mock(returncode=0))
     monkeypatch.setattr(reinstall.subprocess, "run", ran)
     reinstall.send_notice("master@rig-grade-swarm", "left /x untouched")
     args, kwargs = ran.call_args

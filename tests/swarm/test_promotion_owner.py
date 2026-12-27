@@ -327,6 +327,22 @@ def test_handover_records_the_previous_owner_and_retains_earlier_history(linked)
     assert promotion_owner.history("/repo", store.redis) == {WATCHED, DOCTOR}
 
 
+@pytest.mark.feature("checkout-stuck-reaches-master")
+def test_the_running_swarm_of_a_repository_is_read_without_a_write(linked: tuple[RedisStore, SchemaLedger]) -> None:
+    from scripts.swarm import promotion_owner
+
+    store, _ = linked
+    record = promotion_owner.key("/repo")
+    assert promotion_owner.owner("/repo", store) == WATCHED
+    assert promotion_owner.owner("/other", store) == ""
+    assert store.redis.hgetall(record) == {}
+    store.redis.hset(record, "owner", DOCTOR)
+    assert promotion_owner.owner("/repo", store) == DOCTOR
+    for slug in (WATCHED, DOCTOR):
+        store.update(slug, state="stopped")
+    assert promotion_owner.owner("/repo", store) == ""
+
+
 def test_newer_local_checkpoint_survives_an_older_shared_checkpoint(linked, monkeypatch):
     from scripts.swarm import promotion_owner
 
