@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
+from scripts.swarm_ledger import ledger_kinds
 from scripts.tick import registry
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.tools import Tools
@@ -77,8 +78,9 @@ def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
         comments: dict[str, dict[str, str]] = task.get("pending_comments") or {}
         if not pending and not comments:
             continue
-        if task.get("state") == "pr" and task.get("pr_url"):
-            found = view(task["pr_url"])
+        url: str = task.get("pr_url") or ""
+        if task.get("state") == "pr" and url and not ledger_kinds.COMMIT_LINK.fullmatch(url):
+            found = view(url)
             if found is None or found.running or found.checks_pending:
                 continue
         if line := _settled_scope(tools, deadline, task, pending, comments):

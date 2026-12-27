@@ -68,11 +68,23 @@ PLAN_CRITERIA = {
 }
 DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
+LIFTS = {
+    "added_scope": (
+        "Work outside the task or the phase is lifted by a comment on the task that starts with In scope: and names "
+        "that work."
+    ),
+    "missing_work": (
+        "Missing work is lifted by a line of a comment on the task that starts with Covered: and says why the plan "
+        "covers the task."
+    ),
+    "weakened": (
+        "A weakened phase is lifted by a line of a comment on the task that starts with Covered: and gives the reason; "
+        "on a plan that touches the gates themselves only when it says weaken."
+    ),
+}
 RETRACE = (
-    "If a master has put the work in scope on the task since, or ruled in a comment line that starts with Covered: "
-    "why the plan covers the task, run agentihooks swarm {slug} trace-plan to have the plan judged again on that "
-    "ruling. On a plan that touches the gates themselves the Covered: line lifts a finding that the work may weaken "
-    "the phase only when it says weaken."
+    "Only a master, its slave or the operator can write it. Once it is there, run agentihooks swarm {slug} trace-plan "
+    "to have the plan judged again on that ruling."
 )
 GATE_AREAS = (".github/", ".semgrep", "scripts/ci_", "scripts/gate_", "scripts/gates/", "scripts/type_gate.py")
 GATE_FAULT = "weaken"
@@ -799,13 +811,17 @@ def _plan_verdict(
     return FAIL, reason, PLAN_CRITERIA[faults[0][0]]
 
 
-def _beyond_ruling(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
-    """Return which faults of a plan no scope ruling clears, each only while no coverage ruling lifted it: work it
-    leaves out, and a phase it weakens."""
+def _findings(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
+    """Return which kinds of fault a plan has, by the ruling that lifts them: scope it adds, by a scope ruling, and
+    work it leaves out or a phase it weakens, each only while no coverage ruling lifted it."""
     if _stage(state) != "plan":
         return {}
     faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
-    found = {"missing_work": bool(faults & {"covers", "underdelivers"}), "weakened": "weakens" in faults}
+    found = {
+        "added_scope": bool(faults & {"aligned", "overdelivers"}),
+        "missing_work": bool(faults & {"covers", "underdelivers"}),
+        "weakened": "weakens" in faults,
+    }
     return {name: True for name, held in found.items() if held}
 
 
@@ -819,7 +835,7 @@ def _verdicts(
         "verdict": verdict,
         "reason": reason + _judged_on(state) + shared,
         "criterion": criterion,
-        **_beyond_ruling(state, answers, thresholds),
+        **_findings(state, answers, thresholds),
     }
 
 
@@ -864,6 +880,13 @@ def fix_steps(slug: str) -> str:
         "add evidence that the phase can use it as delivered, commit and push the fix, "
         f"then run agentihooks swarm {slug} pr <url> for a new check."
     )
+
+
+def _retrace_steps(slug: str, record: dict[str, Any]) -> str:
+    """Return the ruling that lifts each finding of the refused plan in ``record``; one stored without a finding has
+    added scope, the only kind an earlier version did not mark."""
+    found = [text for name, text in LIFTS.items() if name in record] or [LIFTS["added_scope"]]
+    return " ".join([*found, RETRACE.format(slug=slug)])
 
 
 def _fail_kind(mode):
@@ -998,6 +1021,7 @@ def plan_check(
         **_detail(answer),
         **({"ruled": ruled} if ruled is not None else {}),
         **({"covered": covered} if covered else {}),
+        **({"added_scope": True} if answer.get("added_scope") else {}),
         **({"missing_work": pieces} if answer.get("missing_work") else {}),
         **({"weakened": True} if answer.get("weakened") else {}),
         **(rounds if verdict != PASS else {}),
@@ -1648,7 +1672,7 @@ class IntentGate:
             text = f"intent check failed for task {who.task}: {record['reason']}. {fix_steps(who.swarm)}"
             if record.get("planned"):
                 noted = intent_judge.note(state, who, record, call.command)
-                text += f" {RETRACE.format(slug=who.swarm)} {intent_judge.next_step(who.swarm, noted)}"
+                text += f" {_retrace_steps(who.swarm, record)} {intent_judge.next_step(who.swarm, noted)}"
             elif mode == "coach":
                 text += f" Run fix round {rounds + 1} of 2."
             return Decision.deny(text)

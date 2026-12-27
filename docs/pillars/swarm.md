@@ -1969,6 +1969,14 @@ agentihooks ledger \
   "Covered: The live roll in the proof is what the task asks for."
 ```
 
+The refusal of `done` names the line that lifts each finding it stands on:
+
+| Finding | Line the refusal asks for |
+|---|---|
+| Work outside the task or the phase | A comment that starts with `In scope:` |
+| Missing work | A line that starts with `Covered:` |
+| A weakened phase | A line that starts with `Covered:` |
+
 The engineer runs `trace-plan` again, then `done`. The plan is judged once more
 without its missing work findings, a low coverage score and plan lines left out,
 and without the finding that it may weaken the phase. When a kept area of the
