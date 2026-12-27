@@ -568,9 +568,14 @@ def texts(home: Path) -> dict[str, str]:
 
 
 def skill_folder(home: Path, name: str) -> Path:
-    """The folder that holds a skill whole: the copy kept on demand, else the front door skill of the home."""
-    kept = home / DIR / "skills" / name
-    return kept if kept.is_dir() else home / "skills" / name
+    """The folder that holds a skill whole: the copy kept on demand, else the front door skill inside the home, else
+    where the installer keeps the skills of this home."""
+    for folder in (home / DIR / "skills" / name, home / "skills" / name):
+        if folder.is_dir():
+            return folder
+    from scripts.profiles import native
+
+    return native.skills_home_of(home) / name
 
 
 def read(home: Path, doc_id: str) -> str:

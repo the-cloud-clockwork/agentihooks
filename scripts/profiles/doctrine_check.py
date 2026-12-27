@@ -185,17 +185,6 @@ def _front_door_faults(home: Path) -> Iterator[str]:
             yield doctrine.unknown_skill(name, near)
 
 
-def _skill_folder(home: Path, name: str) -> Path:
-    """The folder of a skill the home names. The plain Codex home, the one no CODEX_HOME names, keeps its skills where
-    the Codex target puts them, whatever home the calling session has."""
-    from scripts.targets.codex_target import codex_home, codex_skills_home
-
-    folder = doctrine.skill_folder(home, name)
-    if folder.is_dir() or home.resolve() != codex_home({}).resolve():
-        return folder
-    return codex_skills_home({}) / name
-
-
 def faults(home: Path) -> list[str]:
     """Every reference in the home's documents that names something missing, unsafe or ambiguous."""
     _persona(home)
@@ -210,7 +199,7 @@ def faults(home: Path) -> list[str]:
         if found is not None:
             problems += _citation_faults(name, prose, found, held)
         if name.startswith("skill/"):
-            problems += _link_faults(name, prose, _skill_folder(home, name.removeprefix("skill/")))
+            problems += _link_faults(name, prose, doctrine.skill_folder(home, name.removeprefix("skill/")))
     return problems + list(_sidecar_faults(home, found, registry) if found else ())
 
 
