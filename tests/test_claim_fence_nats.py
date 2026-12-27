@@ -65,7 +65,7 @@ def test_a_worker_ends_once_its_claim_is_taken_over(
     assert claim_fence.check(CALL) is None
     ended.assert_not_called()
     claims.update("claim-a", b'{"state": "launching"}', current)
-    assert claim_fence.check(CALL) == claim_fence.REVOKED
+    assert claim_fence.check(CALL) == "Claim ownership of engineer@a1b2c3-0004 changed; this agent is ending."
     ended.assert_called_once_with(4321)
     assert not rows.exists()
 

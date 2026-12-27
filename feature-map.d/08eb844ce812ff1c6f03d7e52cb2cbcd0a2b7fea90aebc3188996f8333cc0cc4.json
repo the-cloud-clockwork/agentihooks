@@ -1,0 +1,18 @@
+{
+  "id": "terminal-server-carries-no-agent",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-expert-outlives-first-claim",
+  "behaviour": "The terminal server every pane inherits from gets only the variables on a list of what it may keep: base, desktop, network and tool settings, the hive's site and the pod logins no env file holds. Nothing of the agent whose launch started it passes, a new variable stays out until it is listed, and a server without a shell opens panes in bash. A launch without a claim clears one its spawner or its pane holds, so an expert outlives the claim of the first agent that ran on its hive.",
+  "seam": "scripts.herdr_host.ensure_server and the launch script of scripts.init_agent",
+  "tests": [
+    "tests/test_herdr_host.py::test_a_server_an_agent_started_carries_nothing_of_that_agent",
+    "tests/test_herdr_host.py::test_a_pane_still_finds_what_only_the_server_gives_it",
+    "tests/test_herdr_host.py::test_a_github_token_reaches_panes_only_where_nothing_renews_it",
+    "tests/test_herdr_host.py::test_a_server_without_a_shell_opens_panes_in_bash",
+    "tests/test_init_agent.py::test_a_spawn_without_a_claim_clears_the_one_its_spawner_or_its_pane_holds",
+    "tests/test_init_agent.py::test_a_swarm_launcher_exports_the_folder_its_agent_works_in",
+    "tests/test_claim_fence.py::test_an_expert_outlives_the_claim_of_the_engineer_whose_launch_started_the_server",
+    "tests/swarm/test_expert_outlives_first_claim_check.py::test_the_registered_check_passes_on_the_code_as_it_is",
+    "tests/swarm/test_expert_outlives_first_claim_check.py::test_the_check_fails_once_the_terminal_server_keeps_every_variable"
+  ]
+}
