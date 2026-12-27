@@ -1,10 +1,10 @@
 """Replay of a hub roll over many swarms: the time from each reader's lease to its first read of each swarm."""
 
 import asyncio
-import os
 import statistics
 import threading
 import time
+import warnings
 from collections import defaultdict
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -49,7 +49,7 @@ def _served(root: Path, servers: int) -> Iterator[str]:
 
 @pytest.mark.parametrize("servers", [1, 3])
 @pytest.mark.parametrize("write_ms", [0, 20, 50])
-def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
+def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     leases: dict[str, float] = {}
     reads: dict[str, dict[str, float]] = defaultdict(dict)
     binds: dict[str, dict[str, float]] = defaultdict(dict)
@@ -175,9 +175,5 @@ def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest
             "\n".join(asks),
         ]
     )
-    with capsys.disabled():
-        print("\n" + said, flush=True)
-    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
-        with Path(summary).open("a") as out:
-            out.write(f"```\n{said}\n```\n")
+    warnings.warn(said, stacklevel=1)
     assert all(len(waits[name]) == len(SWARMS) + 1 for name in names)
