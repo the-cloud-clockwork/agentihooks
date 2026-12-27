@@ -19,6 +19,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.tick.steps import agents as agents_step
 from tests.helpers import store_seed
 from tests.helpers.narrow_ledger import DocLedger
+from tests.store_double import StoreDouble
 from tests.swarm.test_readiness import doc, snapshot, task
 from tests.swarm_ledger.test_stacked_branch_readiness import Branches, branches
 
@@ -29,10 +30,7 @@ SLUG = "sw"
 
 @pytest.fixture
 def rig(monkeypatch: pytest.MonkeyPatch) -> Iterator[SimpleNamespace]:
-    from tests.store_double import StoreDouble
-
     monkeypatch.setattr(admission, "_thread_ns", lambda: (0, 0))
-
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig(SLUG, "/repo", 2, 2))
     found = doc([task("t1"), task("t2", lane="ci", pr_url="https://example.invalid/pull/1")])
