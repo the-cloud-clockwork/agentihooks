@@ -243,7 +243,8 @@ one refused for a revision conflict, gives it back equal to the stored state:
 each leaf that still holds its stored fragment stays the same object, and every
 other leaf is made again from its fragment. The next write then copies no whole
 ledger while it holds the ledger's locks. The copy stays lent until the write is
-committed and cached, so a write that fails at its commit gives it back too.
+committed and cached, so a write that fails at its commit or after it gives it
+back too, equal to the generation still cached.
 
 A batch with a `plan_add` lands whole or not at all. `mutation.snapshot` keeps
 each leaf with its stored fragment before the operations run and copies only the

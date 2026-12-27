@@ -172,17 +172,21 @@ def test_first_writes_at_once_make_one_copy_and_all_land(repo: Any, monkeypatch:
 
 
 @pytest.mark.feature("ledger-write-copies-before-lock")
-def test_a_write_that_fails_once_it_is_stored_gives_the_copy_back(repo: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("failure", [RuntimeError, KeyboardInterrupt])
+def test_a_write_that_fails_once_it_is_stored_gives_the_copy_back(
+    repo: Any, monkeypatch: pytest.MonkeyPatch, failure: type[BaseException]
+) -> None:
     entry = STAMPS.cached(repo)
 
     def broken(slug: str, names: object) -> None:
-        raise RuntimeError("drop failed")
+        raise failure("drop failed")
 
     with monkeypatch.context() as patch:
         patch.setattr(sqlite.artifact_files, "drop", broken)
-        with pytest.raises(RuntimeError, match="drop failed"):
+        with pytest.raises(failure, match="drop failed"):
             repo.apply_ops("ledger", ops=[CHAT])
     assert entry.writer == entry.state
+    assert not entry.out
     repo.apply_ops("ledger", ops=[SECOND])
     stored = STORE(repo.path).get_document("ledger")
     assert [message["text"] for message in stored["chat"]] == ["hello", "again"]

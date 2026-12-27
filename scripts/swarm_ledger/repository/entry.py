@@ -40,7 +40,7 @@ class Entry:
         self,
         generation: int,
         text: str | None,
-        state: dict[str, Any],
+        state: Any,
         fragments: Any = None,
         writer: dict[str, Any] | None = None,
     ) -> None:
@@ -98,7 +98,7 @@ class Entry:
         meta = state["_meta"]
         try:
             yield state
-        except Exception:
+        except BaseException:
             self.writer = writing(cast(Fragment, self.fragments), {**state, "_meta": meta})
             self.out = False
             raise
