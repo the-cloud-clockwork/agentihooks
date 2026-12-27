@@ -126,13 +126,14 @@ def test_a_part_that_lost_a_row_is_shown_without_it(
 ) -> None:
     repository, asked = ledger
     writer = SQLiteLedgerRepository(repository.path)
-    writer.apply_ops(SLUG, ops=[CHAT, {**CHAT, "id": "m2"}])
-    assert [row["id"] for row in refresh.read_kept(repository, SLUG, "chat")["chat"]] == ["m1", "m2"]
+    focus = {"op": "freeze_set", "verb": "focus"}
+    writer.apply_ops(SLUG, ops=[{**focus, "id": f"f{at}", "target": f"phases/p{at}"} for at in (1, 2)])
+    assert len(refresh.read_kept(repository, SLUG, "freezes")["freezes"]) == 2
     asked.clear()
-    writer.apply_ops(SLUG, ops=[{"op": "delete", "thread": "chat", "id": "m1"}])
-    found = refresh.read_kept(repository, SLUG, "chat")
-    assert asked == ["chat"]
-    assert found["chat"] == writer.read(SLUG, "chat")["chat"]
+    writer.apply_ops(SLUG, ops=[{"op": "freeze_clear", "id": "c1", "target": "phases/p1"}])
+    found = refresh.read_kept(repository, SLUG, "freezes")
+    assert asked == ["freezes"]
+    assert [row["target"] for row in found["freezes"]] == ["phases/p2"]
     assert shown(repository) == fresh(repository, monkeypatch)
 
 
