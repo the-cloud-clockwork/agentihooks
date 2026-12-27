@@ -5,6 +5,9 @@
   "behaviour": "A process that starts on the swarm's records while they do not answer or their gate is held waits inside for as long as it takes, at a pause of at most five seconds, and goes on with the open gate: the hub, the hive endpoint, the controller, the controller's credential step and a join told to wait. None of them ends when the grace window of a running outage is over, so none is started again after a growing pause. In the chart the controller's first step waits the same way with no count of tries, the hive endpoint's pod has a day to start before its probes may end it, and a worker pod joins with the wait. With no API port the controller's live command passes for as long as its start waits. A join told to wait gives the refresh lock back between its tries. A refused login, an empty store beside its old volume and missing settings still end the start at once, as do a ledger or a hive endpoint that answers below 500 or fails its certificate check and a hive endpoint its own store refuses, and a Semgrep rule refuses a start deadline taken from the grace window.",
   "seam": "scripts.swarm.gate_wait.reached, unanswered and controller_ready, used by the chart's first step of the controller, scripts.hub.runner.main, scripts.hive.cli._reached_redis, _issued_controller and the join command, and scripts.swarm.controller._reached, scripts.swarm_v2.control_service.starting with the live action of scripts.swarm.controller, and scripts.hive.server",
   "semgrep_rule": "starters-wait-for-the-record-gate",
+  "rules": [
+    "wait-takes-every-error-for-away"
+  ],
   "tests": [
     "tests/swarm/test_gate_wait.py::test_a_starter_waits_through_silent_and_held_records_and_goes_on_with_the_open_gate",
     "tests/swarm/test_gate_wait.py::test_a_starter_outwaits_the_grace_window_at_a_pause_that_stays_short",

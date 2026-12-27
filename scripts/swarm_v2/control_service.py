@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from scripts.hive import auth as hive_auth
-from scripts.swarm import lease, ledger_host, metrics_fleet
+from scripts.swarm import lease, ledger_host, metrics_fleet, redis_grace
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
@@ -352,15 +352,20 @@ def stand_by(environ: Mapping[str, str], store: RedisStore) -> list[ThreadingHTT
 
 @contextmanager
 def starting(environ: Mapping[str, str]) -> Generator[list[ThreadingHTTPServer]]:
-    """Answer the live probe on the API port until the block ends, so a start that waits for a silent store is not
-    ended by it. Closing and clearing the yielded servers frees the port sooner."""
+    """Answer the live probe until the block ends, on the API port and, for the live command of a controller without
+    one, by a file that stands meanwhile, so a start that waits for a silent store is not ended by it. Closing and
+    clearing the yielded servers frees the port sooner."""
     port = environ.get(PORT_ENV, "")
     servers = [serve(start_api, HOST, int(port))] if port.isdigit() and 0 < int(port) <= MAX_PORT else []
     for server in servers:
         threading.Thread(target=server.serve_forever, name=f"{THREAD}-starting", daemon=True).start()
+    waits = redis_grace.marker(environ, redis_grace.START)
+    waits.parent.mkdir(parents=True, exist_ok=True)
+    waits.touch()
     try:
         yield servers
     finally:
+        waits.unlink(missing_ok=True)
         close(servers)
 
 
