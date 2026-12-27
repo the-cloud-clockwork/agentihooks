@@ -163,7 +163,7 @@ def test_a_notice_for_one_life_does_not_reach_the_front_door_that_came_back(
     opened(swarm)
     notice = InboxStore(swarm.redis).send("swarm", ONE, quota_notice.HURRY)
     placed = held(swarm)
-    assert notice.address in (SECOND, SECOND_SLAVE)
+    assert notice.address == SECOND_SLAVE
     returning(swarm)
     assert stand_in.return_mail(swarm, SLUG) == []
     assert held(swarm) == placed
@@ -191,11 +191,13 @@ def test_items_held_by_the_hive_of_slave_two_go_back(swarm: RedisStore) -> None:
 
 
 @pytest.mark.feature("stand-in-return-mail")
-@pytest.mark.parametrize("relayed", ["acting", "closed"])
+@pytest.mark.parametrize("front_hive", ["", "m1"])
+@pytest.mark.parametrize("relayed", [True, False])
 def test_an_item_a_worker_of_another_hive_wrote_goes_back_too(
     swarm: RedisStore,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
-    relayed: str,
+    relayed: bool,
+    front_hive: str,
 ) -> None:
     from scripts.hive import auth
     from scripts.inbox import relay
@@ -203,22 +205,53 @@ def test_an_item_a_worker_of_another_hive_wrote_goes_back_too(
 
     swarm.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
     swarm.redis.sadd(auth.INDEX, "m1")
-    name = swarm.next_name(SLUG, "eng")
+    name, front = swarm.next_name(SLUG, "eng"), swarm.next_name(SLUG, "master")
     swarm.start_execution(SLUG, AgentRecord(name, "eng", "t1", seat=f"eng-9@{SLUG}", hive="m1", state="working"))
+    swarm.start_execution(SLUG, AgentRecord(front, "master", "master", seat=FRONT, hive=front_hive, state="working"))
+    swarm.seats.occupy(FRONT, front, at=2)
     opened(swarm)
     with monkeypatch.context() as member:
         as_member(member)
         item = InboxStore(swarm.redis).send(name, FRONT, "done")
-    if relayed == "acting":
+    if relayed:
         assert relay.relay(swarm.redis) == [item.id]
         assert held(swarm) == {SECOND_SLAVE: [item.id]}
-        returning(swarm)
-        assert stand_in.return_mail(swarm, SLUG) == [item.id]
-        assert held(swarm) == {FRONT: [item.id]}
-    else:
-        close(swarm)
-        assert relay.relay(swarm.redis) == [item.id]
-        assert held(swarm) == {SLAVE: [item.id]}
+    returning(swarm)
+    close(swarm)
+    assert stand_in.return_mail(swarm, SLUG) == [item.id]
+    assert relay.relay(swarm.redis) == []
+    home = InboxStore(swarm.redis, world=front_hive)
+    assert [(row.id, row.state) for row in home.open_items(FRONT)] == [(item.id, "pending")]
+    assert stand_in.return_mail(swarm, SLUG) == []
+
+
+@pytest.mark.feature("stand-in-return-mail")
+def test_an_item_handed_on_before_the_relay_still_reaches_that_seat(
+    swarm: RedisStore,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.hive import auth
+    from scripts.inbox import relay
+    from tests.hive.test_member_scope import as_member
+
+    swarm.redis.hset(f"{auth.PREFIX}:member:m1", mapping={"name": "m1", "ledger": "digest"})
+    swarm.redis.sadd(auth.INDEX, "m1")
+    third, second = swarm.next_name(SLUG, "master"), swarm.next_name(SLUG, "master")
+    for name, seat in ((third, THIRD), (second, SECOND)):
+        swarm.start_execution(SLUG, AgentRecord(name, "master", "master", seat=seat, hive="m1", state="working"))
+        swarm.seats.occupy(seat, name, at=2)
+    opened(swarm)
+    with monkeypatch.context() as member:
+        as_member(member)
+        inbox = InboxStore(swarm.redis)
+        item = inbox.send(third, FRONT, "a question")
+        assert item.address == SECOND
+        assert inbox.redirect(item.id, second, SECOND_SLAVE, f"handed off to {SECOND_SLAVE}") is not None
+    assert relay.relay(swarm.redis) == [item.id]
+    assert held(swarm) == {SECOND_SLAVE: [item.id]}
+    returning(swarm)
+    assert stand_in.return_mail(swarm, SLUG) == [item.id]
+    assert held(swarm) == {FRONT: [item.id]}
 
 
 @pytest.mark.feature("stand-in-return-mail")
