@@ -134,9 +134,12 @@ def test_a_session_already_named_this_master_mints_its_token_with_the_hive_crede
 @pytest.mark.feature("swarm-lane-intent-lines")
 @pytest.mark.parametrize("answers", [True, False])
 def test_a_remote_master_reads_the_open_lanes_through_the_ledger_it_holds_and_starts_without_an_answer(
-    remote_taker: Any, capsys: pytest.CaptureFixture[str], answers: bool
+    remote_taker: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], answers: bool
 ) -> None:
     _, ledger, _, _, sent = remote_taker
+
+    def second(self: object, slug: str) -> dict[str, Any]:
+        raise AssertionError("a second ledger client was read")
 
     def state(slug: str) -> dict[str, Any]:
         if not answers:
@@ -144,11 +147,12 @@ def test_a_remote_master_reads_the_open_lanes_through_the_ledger_it_holds_and_st
         return {"tasks": [{"id": "t1"}, {"id": "t2", "swarm_lane": 2}], "phases": []}
 
     ledger.state = state
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient.state", second)
     assert run("sw", "take-master") == 0
     said = capsys.readouterr().out
     assert ("\nSwarm lane 2, weight 20, 1 unfinished task\n" in said) is answers
     assert "You are master@" in said
-    assert sent == [("sw", "agent-token", MINT), ("sw", "metadata", {})]
+    assert sent == [("sw", "metadata", {})]
 
 
 def _started(store, rt):
