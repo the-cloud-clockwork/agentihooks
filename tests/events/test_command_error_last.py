@@ -1,4 +1,5 @@
 import logging
+from importlib import import_module
 
 import pytest
 
@@ -19,7 +20,6 @@ def test_the_end_of_an_upgraded_connection_prints_nothing_and_other_lines_stay()
 def test_the_check_refuses_a_filter_that_drops_too_little_or_too_much(
     monkeypatch: pytest.MonkeyPatch, kept: bool
 ) -> None:
-    from scripts.events import nats as _nats  # noqa: F401  # pyright: ignore[reportUnusedImport]
-
+    import_module("scripts.events.nats")
     monkeypatch.setattr(logging.getLogger("asyncio"), "filters", [lambda record: kept])
     assert not command_error_last.only_the_harmless_line_is_dropped()

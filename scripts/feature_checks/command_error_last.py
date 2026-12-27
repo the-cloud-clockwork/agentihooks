@@ -4,6 +4,7 @@ import asyncio
 import logging
 import ssl
 from asyncio.sslproto import SSLProtocol
+from importlib import import_module
 from typing import Any, cast
 
 
@@ -27,8 +28,7 @@ async def _end_upgraded_connection() -> None:
 
 def only_the_harmless_line_is_dropped() -> bool:
     """Whether the end of an upgraded connection prints nothing while another asyncio warning and an error still do."""
-    from scripts.events import nats as _nats  # noqa: F401  # pyright: ignore[reportUnusedImport]
-
+    import_module("scripts.events.nats")
     log, shown = logging.getLogger("asyncio"), _Shown()
     log.addHandler(shown)
     try:
