@@ -9,7 +9,7 @@ import pytest
 
 from scripts import terminate_agent
 from scripts.hive import lanes, launch, placement, registry
-from scripts.storage.errors import StoreGone, StoreSilent
+from scripts.storage.errors import LoginMalformed, StoreGone, StoreSilent
 from scripts.swarm import commands, local_slots, readiness
 from scripts.swarm.store import AgentRecord, SwarmConfig
 from tests.hive.test_controller_launch import setup as setup
@@ -302,3 +302,146 @@ def test_the_hub_counts_agents_started_after_the_last_good_read_against_the_cap(
     broken.breaks()
 
     assert rig.admitter.admit(HUB_SLUG, ask()) == {"held": "2 of 2 agents on the hive"}
+
+
+SPARE = "spare"
+TORN = ["{", "[]", '{"claude:account": "two"}', '{"_executions": {"claude:account": null}}', '{"_executions": []}']
+
+
+def tears_report(store: Any, hive: str, text: str = "{") -> None:
+    store.redis.set(f"{registry.key(hive)}:sessions", text)
+
+
+def named(err: str) -> list[str]:
+    return [line for line in err.splitlines() if "process report" in line]
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+@pytest.mark.parametrize("text", TORN)
+def test_a_torn_process_report_fills_its_own_hive_and_the_launch_takes_the_next(
+    setup: SimpleNamespace, capsys: pytest.CaptureFixture[str], text: str
+) -> None:
+    write_hive(setup, max_agents=3)
+    write_hive(setup, id=SPARE, max_agents=3)
+    tears_report(setup.store, HIVE, text)
+
+    found = setup.launcher.select(setup.config, "eng", {"id": "healthy"})
+
+    assert isinstance(found, launch.Selection)
+    assert found.hive == SPARE
+    assert {hive["id"]: (hive["agents"], hive["room"]) for hive in launch.loaded_hives(setup.store)} == {
+        HIVE: (3, 0),
+        SPARE: (0, 3),
+    }
+    [line] = named(capsys.readouterr().err)
+    assert f"hive {HIVE} " in line
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+@pytest.mark.parametrize("cap", ["3", "auto"])
+def test_a_hive_with_a_torn_process_report_takes_no_launch_with_or_without_a_cap(
+    setup: SimpleNamespace, cap: str
+) -> None:
+    write_hive(setup, max_agents=3)
+    registry.update(setup.store.redis, HIVE, [f"max-agents={cap}"])
+    assert on_hive(setup.store, HIVE)["room"] == 3
+    tears_report(setup.store, HIVE)
+
+    found = on_hive(setup.store, HIVE)
+
+    assert found["agents"] == found["max_agents"] > 0
+    assert found["room"] == 0
+    assert isinstance(setup.launcher.select(setup.config, "eng", {"id": "healthy"}), placement.Wait)
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+def test_a_mended_process_report_counts_again_and_a_later_break_is_named_again(
+    setup: SimpleNamespace, capsys: pytest.CaptureFixture[str]
+) -> None:
+    write_hive(setup, max_agents=3)
+    tears_report(setup.store, HIVE)
+    for _ in range(3):
+        assert on_hive(setup.store, HIVE)["agents"] == 3
+    assert len(named(capsys.readouterr().err)) == 1
+
+    reports_processes(setup.store, HIVE, ["one"])
+    assert on_hive(setup.store, HIVE)["agents"] == 1
+    assert not named(capsys.readouterr().err)
+    tears_report(setup.store, HIVE)
+
+    assert on_hive(setup.store, HIVE)["agents"] == 3
+    assert len(named(capsys.readouterr().err)) == 1
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+@pytest.mark.parametrize("outage", [StoreGone, StoreSilent, LoginMalformed])
+def test_a_store_that_is_down_at_the_process_report_still_ends_the_count(
+    setup: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, outage: type[Exception]
+) -> None:
+    write_hive(setup, max_agents=3)
+    read = setup.store.redis.get
+
+    def down(key: str) -> Any:
+        if key == f"{registry.key(HIVE)}:sessions":
+            raise outage("no answer")
+        return read(key)
+
+    monkeypatch.setattr(setup.store.redis, "get", down)
+
+    with pytest.raises(outage):
+        launch.loaded_hives(setup.store)
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+def test_a_torn_process_report_leaves_the_master_seats_of_the_root_hive_open(setup: SimpleNamespace) -> None:
+    write_hive(setup, id=readiness.ROOT, ui="yes", max_agents=3)
+    tears_report(setup.store, readiness.ROOT)
+
+    found = on_hive(setup.store, readiness.ROOT)
+
+    assert found["room"] == 0
+    assert found[placement.SEAT_ROOMS]["room"] == 3
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.usefixtures("elsewhere")
+@pytest.mark.parametrize("listed_before", [True, False])
+def test_a_torn_process_report_beside_an_unreadable_list_leaves_no_slot(
+    setup: SimpleNamespace, listed_before: bool
+) -> None:
+    write_hive(setup, max_agents=3)
+    broken = Broken(setup.store)
+    broken.works(HIVE)
+    if listed_before:
+        assert on_hive(setup.store, HIVE)["agents"] == 1
+    broken.breaks()
+    tears_report(setup.store, HIVE)
+
+    found = lanes.HiveCount(setup.store, HIVE).left(None)
+
+    assert found is not None
+    assert found.other == 0
+    assert on_hive(setup.store, HIVE)["room"] == 0
+
+
+@pytest.mark.feature("hive-count-past-unreadable-report")
+@pytest.mark.parametrize("listed_before", [True, False])
+def test_the_hub_holds_an_offer_for_a_hive_with_neither_a_list_nor_a_process_report_to_read(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, listed_before: bool
+) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BACKEND", "redis")
+    registry.beat(rig.store.redis, "hive-a", {"heartbeat_at": 6_000})
+    registry.update(rig.store.redis, "hive-a", ["max-agents=3"])
+    broken = Broken(rig.store)
+    broken.works("hive-a")
+    if listed_before:
+        assert rig.admitter._full("hive-a", 0) == ""
+    broken.breaks()
+    tears_report(rig.store, "hive-a")
+
+    assert rig.admitter._full("hive-a", 0).endswith(" of 3 agents on the hive")
