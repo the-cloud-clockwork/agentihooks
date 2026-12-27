@@ -43,10 +43,13 @@ def _run(changed: list[tuple[str, str | None, str | None]], manifest: dict[str, 
 
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_changed_constant_runs_its_direct_and_derived_readers_and_reuses_the_rest() -> None:
-    """The bare call that fills the table can touch every name of the modules it names, limits and table."""
+    """The bare call that fills the table reaches the rows and the limit, and compute only once it is handed limits."""
     change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
     assert dep_manifest.invalidated(_manifest(), [change]) == (set(), None)
-    assert _run([change]) == {"direct", "far", "table", "every", "loaded"}
+    assert _run([change]) == {"direct", "far", "table", "every"}
+    whole = {**TREE, "scripts/limits.py": change[2], "scripts/fills.py": "from scripts import limits, table\n\n"}
+    whole["scripts/fills.py"] += "table.ROWS.append((limits, limits.LIMIT))\n"
+    assert TESTS["loaded"] in dep_names.readers(_manifest(), [change], whole)
 
 
 @pytest.mark.feature("gate-follows-changed-names")
@@ -713,5 +716,5 @@ def test_the_gate_planner_runs_the_readers_of_a_changed_constant_and_reuses_the_
     out = tmp_path / "reused.json"
     arguments = ["--repository", "o/r", "--head", "HEAD", "--repo", str(tmp_path), "--out", str(out), "--before", "z"]
     assert ci_test_plan.main(arguments) == 0
-    assert json.loads(out.read_text())["tests"] == [TESTS["plain"]]
-    assert "5 of 6 tests invalidated, 1 reused" in capsys.readouterr().out
+    assert json.loads(out.read_text())["tests"] == sorted([TESTS["loaded"], TESTS["plain"]])
+    assert "4 of 6 tests invalidated, 2 reused" in capsys.readouterr().out
