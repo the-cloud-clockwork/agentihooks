@@ -15,8 +15,6 @@ NAME = "antoncore"
 LAUNCH = "You are the lab engineer, read the handoff first"
 TYPED = "no docker jobs off, nothing moves"
 
-pytestmark = pytest.mark.feature("words-outside-a-swarm-shared")
-
 
 @pytest.fixture(autouse=True)
 def _outside(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -50,6 +48,7 @@ def _shared(name: str = NAME) -> list[str]:
     return [row["words"] for row in reversed(operator_words._shared_rows(name))]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_his_prompts_reach_the_shared_store_and_the_launch_prompt_does_not(started: Callable[..., None]) -> None:
     started("--model", "opus", "--", LAUNCH)
     _said(LAUNCH)
@@ -58,6 +57,7 @@ def test_his_prompts_reach_the_shared_store_and_the_launch_prompt_does_not(start
     assert _shared() == [TYPED, "one more, sent while the agent worked"]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_the_first_words_he_types_count_when_the_session_was_started_with_no_prompt(
     started: Callable[..., None],
 ) -> None:
@@ -67,6 +67,7 @@ def test_the_first_words_he_types_count_when_the_session_was_started_with_no_pro
     assert _shared() == [TYPED, "and again after a clear"]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_his_answer_to_a_question_reaches_the_shared_store(started: Callable[..., None]) -> None:
     started()
     hook_manager._operator_words(
@@ -75,6 +76,7 @@ def test_his_answer_to_a_question_reaches_the_shared_store(started: Callable[...
     assert _shared() == ["Keep the drive"]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 @pytest.mark.parametrize("target", ["codex", "copilot"])
 def test_elsewhere_the_first_prompt_of_a_session_is_held_as_its_launch_prompt(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, target: str
@@ -86,6 +88,7 @@ def test_elsewhere_the_first_prompt_of_a_session_is_held_as_its_launch_prompt(
     assert _shared() == [TYPED]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_a_process_whose_arguments_cannot_be_read_holds_its_first_prompt(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: 0)
     _said(LAUNCH)
@@ -93,6 +96,7 @@ def test_a_process_whose_arguments_cannot_be_read_holds_its_first_prompt(monkeyp
     assert _shared() == [TYPED]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 @pytest.mark.parametrize("flag", ["-p", "--print"])
 def test_a_headless_run_under_his_sessions_name_shares_nothing(started: Callable[..., None], flag: str) -> None:
     started(flag)
@@ -101,6 +105,7 @@ def test_a_headless_run_under_his_sessions_name_shares_nothing(started: Callable
     assert _shared() == []
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 @pytest.mark.parametrize(("variable", "value"), [("AGENTIHOOKS_WORKER_RUN", "1"), ("AGENTIHOOKS_QUICK_SEAT", "eng-1")])
 def test_a_worker_run_and_a_crew_seat_of_a_quick_swarm_share_nothing(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, variable: str, value: str
@@ -111,6 +116,7 @@ def test_a_worker_run_and_a_crew_seat_of_a_quick_swarm_share_nothing(
     assert _shared() == []
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_his_words_to_a_quick_master_reach_the_shared_store(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -120,6 +126,7 @@ def test_his_words_to_a_quick_master_reach_the_shared_store(
     assert _shared() == [TYPED]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_a_cron_text_and_a_delivery_are_not_shared(started: Callable[..., None]) -> None:
     from hooks.context import scheduled_prompts
 
@@ -131,6 +138,7 @@ def test_a_cron_text_and_a_delivery_are_not_shared(started: Callable[..., None])
     assert _shared() == []
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_words_kept_before_stay_local(started: Callable[..., None]) -> None:
     started()
     operator_words.record(NAME, "a text of an agent kept long ago", now=100)
@@ -138,6 +146,7 @@ def test_words_kept_before_stay_local(started: Callable[..., None]) -> None:
     assert _shared() == [TYPED]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_a_secret_never_reaches_the_shared_store(started: Callable[..., None], monkeypatch: pytest.MonkeyPatch) -> None:
     started()
     key = "AKIA" + "ABCDEFGHIJKLMNOP"
@@ -147,6 +156,7 @@ def test_a_secret_never_reaches_the_shared_store(started: Callable[..., None], m
     assert _shared("master@a1-1") == ["use [REDACTED:aws_access_key] there"]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_shared_words_with_no_swarm_back_no_quote_on_another_machine(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -158,6 +168,7 @@ def test_shared_words_with_no_swarm_back_no_quote_on_another_machine(
     assert operator_words.matching(NAME, "nothing moves") == ""
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_the_shared_store_keeps_only_the_newest_words_of_a_session_with_no_swarm(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -169,6 +180,7 @@ def test_the_shared_store_keeps_only_the_newest_words_of_a_session_with_no_swarm
     assert _shared() == ["words of a swarm", "second", "third"]
 
 
+@pytest.mark.feature("words-outside-a-swarm-shared")
 def test_a_store_that_was_away_gets_his_words_later(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:

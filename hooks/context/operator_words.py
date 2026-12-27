@@ -1,7 +1,8 @@
 """The operator's own words in an append only log, indexed by normalized line hashes.
 
 A relay to the ledger is accepted only when it quotes words recorded here for a master or planner of its swarm.
-Swarm entries are mirrored into the shared swarm key value store, where a hosted ledger server reads them.
+Swarm entries are mirrored into the shared swarm key value store, where a hosted ledger server reads them. So is what
+he typed himself in a named session with no swarm: there it tells readers his words and backs no quote.
 """
 
 import hashlib
@@ -11,7 +12,7 @@ import os
 import re
 import sqlite3
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from fnmatch import fnmatchcase
 from typing import Any
@@ -23,6 +24,7 @@ from scripts.swarm import typed_time
 
 TTL_SEC = 3600
 KEPT = 50
+KEPT_OUTSIDE = 1000
 BUCKET = "operator-words"
 NAMES_KEY = "names"
 AMEND_TRIES = 8
@@ -45,7 +47,7 @@ def _norm(text):
 
 
 @contextmanager
-def _store(migrate=True):
+def _store(migrate: bool = True) -> Iterator[sqlite3.Connection]:
     path = _dir() / "words.sqlite3"
     path.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(path)
@@ -63,6 +65,8 @@ def _store(migrate=True):
             "CREATE TABLE IF NOT EXISTS legacy (name TEXT PRIMARY KEY);"
             "CREATE TABLE IF NOT EXISTS stored ("
             "entry INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE);"
+            "CREATE TABLE IF NOT EXISTS outside ("
+            "entry INTEGER PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE);"
         )
         if migrate:
             _migrate(connection)
@@ -77,7 +81,7 @@ def _hash(line: str) -> str:
     return hashlib.sha256(line.encode()).hexdigest()
 
 
-def _append(connection, swarm, name, at, words):
+def _append(connection: sqlite3.Connection, swarm: str, name: str, at: float, words: str) -> int | None:
     entry = connection.execute(
         "INSERT INTO entries (swarm, name, at, words, norm) VALUES (?, ?, ?, ?, ?)",
         (swarm, name, at, words, _norm(words)),
@@ -86,6 +90,7 @@ def _append(connection, swarm, name, at, words):
         "INSERT INTO lines (name, hash, entry) VALUES (?, ?, ?)",
         [(name, _hash(_norm(line)), entry) for line in words.splitlines()],
     )
+    return entry
 
 
 def _refused(error: Exception) -> None:
@@ -164,24 +169,32 @@ def _amend(shared, key, change):
                 raise StateConflict(f"state key {key!r} kept changing") from conflict
 
 
-def _mirror(swarm, name, at, words):
+def _newest_outside(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    outside = [row for row in rows if not row["swarm"]]
+    dropped = outside[: max(0, len(outside) - KEPT_OUTSIDE)]
+    return [row for row in rows if row not in dropped]
+
+
+def _mirror(swarm: str, name: str, at: float, words: str) -> bool:
+    from hooks.secrets import redact
+
     if not _writes_shared():
         return False
+    row = {"swarm": swarm, "at": at, "words": redact(words, mode="strict")}
 
-    def push(shared):
+    def push(shared: Any) -> bool:
         _amend(shared, NAMES_KEY, lambda names: names if name in names else [*names, name])
-        row = {"swarm": swarm, "at": at, "words": words}
-        return _amend(shared, _rows_key(name), lambda rows: rows if row in rows else [*rows, row])
+        return _amend(shared, _rows_key(name), lambda rows: rows if row in rows else _newest_outside([*rows, row]))
 
     return _shared_call(push, False)
 
 
-def _publish_pending(connection):
+def _publish_pending(connection: sqlite3.Connection) -> None:
     rows = connection.execute(
-        "SELECT id, swarm, name, at, words FROM entries WHERE swarm != '' "
+        "SELECT id, swarm, name, at, words FROM entries WHERE (swarm != '' OR id IN (SELECT entry FROM outside)) "
         "AND id NOT IN (SELECT entry FROM stored) ORDER BY at, id"
     ).fetchall()
-    published = []
+    published: list[tuple[int]] = []
     for entry, swarm, name, at, words in rows:
         if not _mirror(swarm, name, at, words):
             break
@@ -196,8 +209,8 @@ def _shared_rows(name):
 
 
 def _shared_match(name: str, needle: str, since: float | None) -> tuple[str] | None:
-    rows = ((row["words"],) for row in _shared_rows(name) if since is None or row["at"] > since)
-    return _typed_match(rows, needle)
+    owned = (row for row in _shared_rows(name) if row["swarm"])
+    return _typed_match(((row["words"],) for row in owned if since is None or row["at"] > since), needle)
 
 
 def _shared_forget(swarms: frozenset[str]) -> None:
@@ -297,13 +310,16 @@ def _save(name, data):
     os.replace(tmp, path)
 
 
-def record(name: str, words: str, now: float | None = None, swarm: str = "") -> bool:
+def record(name: str, words: str, now: float | None = None, swarm: str = "", share: bool = False) -> bool:
+    """Keep words for a name. The shared store takes those of a swarm, and with no swarm only those marked ``share``."""
     now = time.time() if now is None else now
     text = str(words or "").strip()
     if not (name and text):
         return False
     with _store(migrate=False) as connection:
-        _append(connection, swarm or "", name, now, text)
+        entry = _append(connection, swarm or "", name, now, text)
+        if share:
+            connection.execute("INSERT INTO outside VALUES (?)", (entry,))
     return True
 
 
@@ -370,7 +386,39 @@ def _speaker(env, session):
     return env.get("AGENTIHOOKS_AGENT_NAME"), env.get("AGENTIHOOKS_SWARM"), False
 
 
-def heard_prompt(prompt, environ=None, now=None, session=""):
+def _arguments() -> list[str]:
+    """What the Claude process of this hook was started with; empty for another harness or an unreadable process."""
+    from hooks.context import account_sessions
+    from hooks.targets import DEFAULT_TARGET, current_target
+
+    if current_target() != DEFAULT_TARGET:
+        return []
+    return account_sessions._cmdline(account_sessions.agent_pid(), account_sessions._PROC)  # pyright: ignore[reportPrivateUsage]
+
+
+def _attended(env: Mapping[str, str], arguments: list[str]) -> bool:
+    """Whether the operator types in this session: no headless run and no crew seat of a quick swarm."""
+    from hooks.context import worker_mode
+    from scripts.quick import layout, member
+
+    if worker_mode.active(env) or not {"-p", "--print"}.isdisjoint(arguments[1:]):
+        return False
+    found = member.find(env)
+    seat = env.get(member.SEAT_ENV) or (found.seat.seat if found else layout.MASTER)
+    return seat == layout.MASTER
+
+
+def _typed_outside(env: Mapping[str, str], name: str, session: str, prompt: str) -> bool:
+    """Whether he typed this prompt of a session with no swarm. Claude keeps its launch prompt among its arguments;
+    elsewhere the first prompt of a session counts as that one."""
+    arguments, first = _arguments(), _opening(name, session) or not session
+    launch = _norm(prompt) in map(_norm, arguments) if arguments else first
+    return not launch and _attended(env, arguments)
+
+
+def heard_prompt(
+    prompt: str, environ: Mapping[str, str] | None = None, now: float | None = None, session: str = ""
+) -> bool:
     env = os.environ if environ is None else environ
     name, slug, seated = _speaker(env, session)
     if not name or not is_operator_prompt(prompt, slug):
@@ -378,7 +426,7 @@ def heard_prompt(prompt, environ=None, now=None, session=""):
     now = time.time() if now is None else now
     if slug and not seated and _opening(name, session):
         return False
-    return record(name, prompt, now, slug)
+    return record(name, prompt, now, slug, share=not slug and _typed_outside(env, name, session, prompt))
 
 
 def _answer_words(payload):
@@ -389,12 +437,13 @@ def _answer_words(payload):
     return ""
 
 
-def heard_answer(payload, environ=None, now=None):
+def heard_answer(payload: dict[str, Any], environ: Mapping[str, str] | None = None, now: float | None = None) -> bool:
     if payload.get("tool_name") != "AskUserQuestion":
         return False
     env = os.environ if environ is None else environ
     name, slug, _ = _speaker(env, payload.get("session_id"))
-    return record(name, _answer_words(payload), now, slug)
+    share = bool(name) and not slug and _attended(env, _arguments())
+    return record(name, _answer_words(payload), now, slug, share=share)
 
 
 def heard(payload, environ=None, now=None):
