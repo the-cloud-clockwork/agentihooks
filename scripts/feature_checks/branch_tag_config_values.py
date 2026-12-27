@@ -4,7 +4,7 @@ passes a text command that only prints the words of a Git command. The commands 
 PASSED = (
     "git config push.followTags 0x0",
     "printf '%s\\n' git config push.followTags true",
-    "sudo -u root echo git config remote.origin.mirror true",
+    "echo git config remote.origin.mirror true",
 )
 REFUSED = (
     "git config push.followTags 0x1",
@@ -12,6 +12,8 @@ REFUSED = (
     "git -c push.followTags=1k push origin HEAD",
     "sudo -u root git config push.followTags true",
     "echo git config push.followTags true | ksh",
+    "$(echo git config push.followTags true)",
+    "echo git config push.followTags true > step; . step",
 )
 
 

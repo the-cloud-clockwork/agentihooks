@@ -263,11 +263,11 @@ def test_the_registered_check_passes_on_the_guard() -> None:
 
 @pytest.mark.feature("branch-guard-push-config-tags")
 def test_the_check_fails_once_the_guard_misses_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(branch_guard, "_check_tag_config", lambda commands: None)
+    monkeypatch.setattr(branch_guard, "_check_tag_config", lambda text, commands: None)
     assert branch_tag_config_values.read_as_git_does() is False
 
 
 @pytest.mark.feature("branch-guard-push-config-tags")
 def test_the_check_fails_once_literal_words_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(branch_guard, "_prints_words", lambda words: False)
+    monkeypatch.setattr(branch_guard, "_prints_words", lambda words, text: False)
     assert branch_tag_config_values.read_as_git_does() is False

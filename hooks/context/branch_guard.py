@@ -21,7 +21,7 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.shell_commands import _GLOBAL_VALUES, _SHELLS, _options, unwrap
+from hooks.context.shell_commands import _GLOBAL_VALUES, _SHELLS, _options
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -207,7 +207,10 @@ _COMMAND_SEPARATORS = ";&|()\n"
 _INLINE_WHITESPACE = " \t\r"
 _WHITESPACE = re.compile(r"\s")
 _SHELL_SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
-_TEXT_COMMANDS = frozenset({"agentihooks", "echo", "grep", "printf", "rg"})
+_SEARCHES = frozenset({"grep", "rg"})
+_PRINTERS = frozenset({"echo", "printf"})
+_OUTPUT_USED = re.compile(r"(?<!\|)\|(?!\|)|>|[$<]\(|`|\bprintf\s+-v")
+_REDEFINITION = re.compile(r"\(\s*\)|\b(?:alias|function)\b")
 _GIT_PRINTS = frozenset({"-h", "--help", "-v", "--version", "--exec-path", "--html-path", "--man-path", "--info-path"})
 
 
@@ -342,9 +345,16 @@ def _git_sends_tags_via_config(arguments: list[str]) -> bool:
     return False
 
 
-def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
-    for words in commands or [part.split() for part in re.split(r"[;&|()\n]", check_text)]:
-        if _TEXT_COMMANDS.intersection(Path(word).name for word in words[:1]):
+def _prints_words(words: list[str], text: str) -> bool:
+    folder, _, name = "".join(words[:1]).rpartition("/")
+    if folder not in {"", "/bin", "/usr/bin"} or _REDEFINITION.search(text):
+        return False
+    return name in _SEARCHES or (name in _PRINTERS and not _OUTPUT_USED.search(text))
+
+
+def _git_calls(text: str, commands: list[list[str]]) -> Iterator[tuple[list[str], list[str]]]:
+    for words in commands or [part.split() for part in re.split(r"[;&|()\n]", text)]:
+        if _prints_words(words, text) or Path("".join(words[:1])).name == "agentihooks":
             continue
         for index, word in enumerate(words, 1):
             if Path(word).name != "git":
@@ -355,29 +365,18 @@ def _git_calls(check_text: str, commands: list[list[str]]) -> Iterator[tuple[lis
                 yield options, call
 
 
-def _without_git_options(check_text: str, commands: list[list[str]]) -> list[str]:
-    calls = (call for _, call in _git_calls(check_text, commands))
+def _without_git_options(text: str, commands: list[list[str]]) -> list[str]:
+    calls = (call for _, call in _git_calls(text, commands))
     return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
 
 
-def _reads_script(words: list[str]) -> bool:
-    return any(Path(word).name in _SHELLS for word in words) and not any(map(_SHELL_SCRIPT_FLAG.fullmatch, words))
-
-
-def _prints_words(words: list[str]) -> bool:
-    call, _ = unwrap(words)
-    return Path("".join(call[:1])).name in _TEXT_COMMANDS - {"agentihooks"}
-
-
-def _check_tag_config(commands: list[list[str]]) -> None:
-    fed = any(map(_reads_script, commands))
+def _check_tag_config(text: str, commands: list[list[str]]) -> None:
     for words in commands:
-        sends = any(
-            Path(word).name == "git" and _git_sends_tags_via_config(words[index:])
-            for index, word in enumerate(words, 1)
-        )
-        if sends and (fed or not _prints_words(words)):
-            raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
+        if _prints_words(words, text):
+            continue
+        for index, word in enumerate(words):
+            if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
+                raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
 def check_branch_guard(payload: dict[str, Any]) -> None:
@@ -399,9 +398,10 @@ def check_branch_guard(payload: dict[str, Any]) -> None:
     from hooks.context._strip import strip_non_command_content
 
     commands: list[list[str]] = []
-    check_text = _command_lines(strip_non_command_content(command), commands=commands)
-    _check_tag_config(commands)
-    check_texts = [check_text, *_without_git_options(check_text, commands)]
+    text = strip_non_command_content(command)
+    check_text = _command_lines(text, commands=commands)
+    _check_tag_config(text, commands)
+    check_texts = [check_text, *_without_git_options(text, commands)]
 
     try:
         from hooks.context.controls_toggle import is_controls_disabled
@@ -467,8 +467,9 @@ def _commit_options(command: str) -> list[list[str]]:
     from hooks.context._strip import strip_non_command_content
 
     commands: list[list[str]] = []
-    check_text = _command_lines(strip_non_command_content(command), commands=commands)
-    return [options for options, call in _git_calls(check_text, commands) if call[:1] == ["commit"]]
+    text = strip_non_command_content(command)
+    _command_lines(text, commands=commands)
+    return [options for options, call in _git_calls(text, commands) if call[:1] == ["commit"]]
 
 
 def _current_branch(cwd: str, options: Sequence[str] = ()) -> str:
