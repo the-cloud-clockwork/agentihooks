@@ -3,20 +3,16 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      A plain read of the records client names at most eight records beside the gate in one request; only a read of one
-      moment, at_once, takes the wide page, and only a reader that believes the leader asks for everything below a name
-      in one answer. A message server loads the block of each record a request names inside one hold of the stream: on
-      26 December 2026 one request for 64 records held every other reader and writer 3.9 seconds in the lab.
+      A read of the records client names at most eight records beside the gate in one request, a read of one moment,
+      at_once, too, and only a reader that believes the leader asks for everything below a name in one answer. A message
+      server loads the block of each record a request names inside one hold of the stream: on 26 December 2026 one
+      request for 64 records held every other reader and writer 3.9 seconds in the lab, and on 27 December five stack
+      pages of a live server showed one such request holding the swarm's records for a second.
     paths:
       include:
         - /scripts/inbox/records.py
     pattern-either:
-      - patterns:
-          - pattern: $SELF._last_all($KEYS, $SIZE, ...)
-          - pattern-not: $SELF._last_all($KEYS, named)
-          - pattern-not-inside: |
-              def at_once(...):
-                  ...
+      - pattern: $SELF._last_all($KEYS, $SIZE, ...)
       - pattern: batched($KEYS, TOGETHER)
       - patterns:
           - pattern: NAMED = $SIZE
