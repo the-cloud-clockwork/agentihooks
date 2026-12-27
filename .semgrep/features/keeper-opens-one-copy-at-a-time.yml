@@ -13,5 +13,6 @@ rules:
     patterns:
       - pattern: alone.opened(...)
       - pattern-not-inside: |
+          @asynccontextmanager
           async def reading(...):
               ...
