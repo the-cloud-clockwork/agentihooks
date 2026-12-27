@@ -1,0 +1,10 @@
+{
+  "id": "copilot-role-home",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-copilot-role-home-named",
+  "behaviour": "A fresh process renders a Copilot role home and uses its actual shared server headers to read that role's document and skill. The check fails for missing identity or wrong caller content and writes only under its isolated home.",
+  "seam": "scripts.feature_checks.copilot_role_home through render_copilot and shared MCP resources",
+  "tests": [
+    "tests/test_copilot_role_home_check.py::test_the_registered_check_reads_a_rendered_role_in_a_new_process"
+  ]
+}
