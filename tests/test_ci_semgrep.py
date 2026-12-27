@@ -435,7 +435,7 @@ def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
 
 
 @pytest.mark.feature("short-declared-test-wait-refused")
-def test_a_declared_wait_under_a_third_of_a_second_is_refused_in_every_test_file() -> None:
+def test_the_declared_wait_rule_reaches_every_test_file_with_a_bound_of_a_third_of_a_second() -> None:
     name = ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml"
     assert name in _test_rules_step()["env"]["RULES"].split()
     (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]

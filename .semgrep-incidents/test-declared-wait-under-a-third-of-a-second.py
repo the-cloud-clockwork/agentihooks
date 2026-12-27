@@ -1,10 +1,12 @@
 import time
 from typing import Any
+from unittest.mock import patch
 
 import pytest
 
 from scripts.swarm import idle
 from scripts.swarm.idle import declare_wait
+from scripts.swarm.store import SwarmError
 
 NOW = 1_800_000_000_000
 
@@ -20,6 +22,12 @@ def test_a_short_wait_on_a_running_clock(redis: Any) -> None:
     idle.declare_wait(redis, "sw", "engineer", NOW + 200, "checks", NOW)
     # ruleid: test-declared-wait-under-a-third-of-a-second
     idle.declare_wait(redis, "sw", "engineer", until=100, reason="checks", at=7)
+    # ruleid: test-declared-wait-under-a-third-of-a-second
+    idle.declare_wait(redis, "sw", "engineer", 100, "checks", at=7)
+    # ruleid: test-declared-wait-under-a-third-of-a-second
+    idle.declare_wait(redis, "sw", "engineer", 100, reason="checks", at=7)
+    # ruleid: test-declared-wait-under-a-third-of-a-second
+    idle.declare_wait(redis, "sw", "engineer", NOW + 200, "checks", at=NOW)
     # ruleid: test-declared-wait-under-a-third-of-a-second
     declare_wait(redis, "sw", "engineer", 100, "checks", 7)
     assert idle.wait(redis, "sw", "engineer") is not None
@@ -66,6 +74,14 @@ def test_a_clock_held_through_another_module(redis: Any, monkeypatch: pytest.Mon
     idle.declare_wait(redis, "sw", "engineer", 100, "checks", 7)
 
 
+def test_a_clock_held_by_a_patch(redis: Any) -> None:
+    with patch("time.time", return_value=100.0):
+        # ok: test-declared-wait-under-a-third-of-a-second
+        idle.declare_wait(redis, "sw", "engineer", 100, "checks", 7)
+    # ruleid: test-declared-wait-under-a-third-of-a-second
+    idle.declare_wait(redis, "sw", "engineer", 100, "checks", 7)
+
+
 def test_a_wait_of_a_third_of_a_second_or_more(redis: Any, at: int, until: int) -> None:
     # ok: test-declared-wait-under-a-third-of-a-second
     idle.declare_wait(redis, "sw", "engineer", 10_000_000, "", 1)
@@ -80,9 +96,9 @@ def test_a_wait_of_a_third_of_a_second_or_more(redis: Any, at: int, until: int) 
 
 
 def test_a_wait_with_no_life_is_refused(redis: Any) -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(SwarmError):
         # ok: test-declared-wait-under-a-third-of-a-second
         idle.declare_wait(redis, "sw", "engineer", NOW, "", NOW)
-    with pytest.raises(ValueError):
+    with pytest.raises(SwarmError):
         # ok: test-declared-wait-under-a-third-of-a-second
         idle.declare_wait(redis, "sw", "engineer", 5, "", 5)

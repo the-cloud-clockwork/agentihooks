@@ -8,6 +8,6 @@
     "test-declared-wait-under-a-third-of-a-second"
   ],
   "tests": [
-    "tests/test_ci_semgrep.py::test_a_declared_wait_under_a_third_of_a_second_is_refused_in_every_test_file"
+    "tests/test_ci_semgrep.py::test_the_declared_wait_rule_reaches_every_test_file_with_a_bound_of_a_third_of_a_second"
   ]
 }

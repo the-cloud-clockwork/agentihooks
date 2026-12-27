@@ -16,12 +16,14 @@ rules:
           - patterns:
               - pattern-either:
                   - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, ..., at=$AT, ...)
                   - pattern: $DECLARE(..., until=$UNTIL, ..., at=$AT, ...)
               - metavariable-comparison:
                   comparison: $UNTIL - $AT > 0 and $UNTIL - $AT < 334
           - patterns:
               - pattern-either:
                   - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $UNTIL, ..., at=$AT, ...)
                   - pattern: $DECLARE(..., until=$UNTIL, ..., at=$AT, ...)
               - metavariable-regex:
                   metavariable: $AT
@@ -31,6 +33,7 @@ rules:
           - patterns:
               - pattern-either:
                   - pattern: $DECLARE($STORE, $SLUG, $NAME, $AT + $LIFE, $REASON, $AT, ...)
+                  - pattern: $DECLARE($STORE, $SLUG, $NAME, $AT + $LIFE, ..., at=$AT, ...)
                   - pattern: $DECLARE(..., until=$AT + $LIFE, ..., at=$AT, ...)
               - metavariable-comparison:
                   comparison: $LIFE > 0 and $LIFE < 334
@@ -46,3 +49,6 @@ rules:
       - pattern-not-inside: |
           $PATCH.setattr($MODULE.time, "time", ...)
           ...
+      - pattern-not-inside: |
+          with $PATCH("time.time", ...):
+              ...
