@@ -804,7 +804,7 @@ def ops_steps(me, led, name, phase):
         f"2. {THROUGH_CODE.format(name=name)}",
         "3. Verify the state against the live system with one read only command and keep its output.",
         f'4. Leave the crew with {led} leave, then close the task with the proof: {me} done --command "<command>" '
-        f'--output "<its output>". The ledger refuses done without both. {CLOSES}',
+        f'--output "<its output>". The ledger refuses done without both. {ledger_kinds.ON_DEV} {CLOSES}',
     ]
 
 
@@ -817,7 +817,7 @@ def tune_steps(me, led, name, phase):
         "4. Once the change runs, measure again with the same command.",
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --command "<command>" '
         f'--output "<its output>", with the values before and after in the output. The ledger refuses done without '
-        f"both. {CLOSES}",
+        f"both. {ledger_kinds.ON_DEV} {CLOSES}",
     ]
 
 

@@ -120,7 +120,12 @@ def refusal(owed, slug, task, pull):
         )
     if owed == "green":
         return f"checks passed on {url}: merge it, then run agentihooks swarm {slug} done --pr {url}"
-    return f"you hold task {task['id']} with no open pull request and no wait. {name_wait}"
+    proven = (
+        f"Close it once proven: agentihooks swarm {slug} done {COMMAND}. {ledger_kinds.ON_DEV} "
+        if CONTRACT_PROOF.get(ledger_kinds.kind(task)) == COMMAND
+        else ""
+    )
+    return f"you hold task {task['id']} with no open pull request and no wait. {proven}{name_wait}"
 
 
 def dependency_rows(ledger, slug, held):
