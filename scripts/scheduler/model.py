@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+FINISHED = ("fired", "cancelled", "stopped", "stale")
+
 
 @dataclass(frozen=True)
 class Schedule:

@@ -146,7 +146,7 @@ def test_a_document_with_a_future_an_unstarted_or_an_undated_row_stays(state: At
 
 
 @pytest.mark.feature("scheduler-dead-history-reap")
-def test_outside_a_hive_and_beside_the_hives_pods_every_document_stays(
+def test_a_swarms_document_and_every_document_outside_a_hive_stay(
     state: AtomicStateStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     swarm = Scheduler(state, namespace="agentihooks:swarm:proof:seat-crons")
@@ -205,3 +205,15 @@ def test_a_pass_with_due_work_removes_history_too(state: AtomicStateStore) -> No
     key, own = old_mark(state, 1), pod(state, "own", now=NOW - 60)
     assert own.run_due(now=NOW) == 1
     assert len(STARTED) == 1 and state.get(key) is None
+
+
+@pytest.mark.feature("scheduler-dead-history-reap")
+@pytest.mark.parametrize("broken", [b"{", b'{"entries": {"x": {}}}', b'{"entries": {"x": {"pending": {"slots": []}}}}'])
+def test_a_document_that_does_not_read_ends_no_pass_and_keeps_the_history(
+    state: AtomicStateStore, broken: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    key, own = old_mark(state, 1), pod(state, "own", now=NOW - 60)
+    state.create(Scheduler(state, machine="broken").name("entries"), broken)
+    assert own.run_due(now=NOW) == 1
+    assert state.get(key) is not None
+    assert "a stored document does not read" in caplog.text

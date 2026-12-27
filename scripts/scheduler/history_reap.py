@@ -1,18 +1,19 @@
-"""Removes from the scheduler store what outlived its use: marks of ended deliveries and documents of gone pods."""
-
 from __future__ import annotations
 
 import json
+import logging
 import math
 import re
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any
 
 from scripts.events.bus import StateConflict, StateEntry
+from scripts.scheduler.model import FINISHED
 
 if TYPE_CHECKING:
     from scripts.events.redis_state import RedisStateStore
 
+_log = logging.getLogger(__name__)
 BATCH_SIZE = 100
 INTERVAL_S = 3600
 UNSERVED_S = 7 * 86400
@@ -25,8 +26,6 @@ def _rows(document: dict[str, Any]) -> list[dict[str, Any]]:
 
 def unserved(document: dict[str, Any], now: float) -> bool:
     """Whether no scheduler served the document for UNSERVED_S: one that did would have fired its overdue rows."""
-    from scripts.scheduler.core import FINISHED
-
     rows = _rows(document)
     states = {row["state"] for row in rows} - set(FINISHED)
     if states and not states & {"active", "pending"}:
@@ -48,12 +47,17 @@ class HistoryReaper:
     def run(self, now: float) -> None:
         if now < self.next_scan:
             return
-        spent = self._spent(now)
+        self.next_scan = now + INTERVAL_S
+        try:
+            spent = self._spent(now)
+        except (AttributeError, KeyError, TypeError, ValueError) as exc:
+            _log.warning("scheduler history kept: a stored document does not read: %r", exc)
+            return
         for entry in spent[:BATCH_SIZE]:
             with suppress(StateConflict):
                 self.state.delete(entry.key, entry.revision)
-        if len(spent) <= BATCH_SIZE:
-            self.next_scan = now + INTERVAL_S
+        if len(spent) > BATCH_SIZE:
+            self.next_scan = now
 
     def _spent(self, now: float) -> list[StateEntry]:
         """The marks are listed before the documents: a delivery's pending row is always written before its mark."""

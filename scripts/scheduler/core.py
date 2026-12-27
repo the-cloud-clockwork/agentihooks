@@ -14,7 +14,7 @@ from scripts.events.bus import StateConflict
 from scripts.events.state import WRITE_DEADLINE
 from scripts.scheduler.history_reap import HistoryReaper
 from scripts.scheduler.lease import Holder, Lease, check, dispatch_lock, verify_lease
-from scripts.scheduler.model import Schedule, next_due
+from scripts.scheduler.model import FINISHED, Schedule, next_due
 from scripts.scheduler.slots import CallableSlot, Slot, delivering, restore
 from scripts.scheduler.wake_reap import WakeReaper
 
@@ -32,7 +32,6 @@ ABANDONED_S = 3600
 LEFT_S = 60
 OPEN = ("ready", "active", "pending")
 STANDING = ("cron", "interval")
-FINISHED = ("fired", "cancelled", "stopped", "stale")
 ABANDONED = ("ready", *FINISHED)
 T = TypeVar("T")
 Replace = bool | Callable[[dict[str, Any]], bool]

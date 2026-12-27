@@ -77,7 +77,6 @@ class RedisStateStore:
         return [_entry(key, raw) for key, raw in zip(keys, self.redis.hmget(self._current, keys))]
 
     def matching(self, pattern: str) -> list[StateEntry]:
-        """The current entry of every key the glob pattern names."""
         found = (_entry(key, raw) for key, raw in self.redis.hscan_iter(self._current, match=pattern))
         return [entry for entry in found if entry is not None]
 
