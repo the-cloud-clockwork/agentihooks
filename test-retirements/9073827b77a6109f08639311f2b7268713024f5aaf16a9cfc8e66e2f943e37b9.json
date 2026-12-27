@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_supersede.py::test_a_ref_outside_the_merge_queue_warns_and_cancels_nothing": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

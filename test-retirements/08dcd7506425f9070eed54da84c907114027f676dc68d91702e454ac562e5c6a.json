@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_supersede.py::test_a_failed_listing_or_cancel_warns_without_failing_the_live_run[FAIL_LIST]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

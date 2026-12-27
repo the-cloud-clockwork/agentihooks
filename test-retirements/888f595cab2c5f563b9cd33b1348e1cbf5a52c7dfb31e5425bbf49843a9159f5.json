@@ -1,0 +1,6 @@
+{
+  "tests/test_dev_duration_history.py::test_queue_duration_history_keeps_a_failed_download_red[1]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "tests/test_queue_shards.py::test_queue_sizing_reads_the_median_durations_only": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}
