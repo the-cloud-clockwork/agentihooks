@@ -11,7 +11,7 @@ from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
-from scripts.ci_lab import pass_times, requirements
+from scripts.ci_lab import memory_trace, pass_times, requirements
 from scripts.ci_lab.delivery import CLASSES
 from scripts.ci_lab.units import Unit
 
@@ -77,7 +77,7 @@ def reported(worker: str) -> Generator[Call]:
             if call.turns:
                 steps["turn"] = call.turns
             line = call.line(pass_times.clock() - began, time.thread_time() - used, pass_times.named(steps))
-            print(line, file=sys.stderr, flush=True)
+            print(line + memory_trace.line(steps.memory), file=sys.stderr, flush=True)
 
 
 @contextmanager
