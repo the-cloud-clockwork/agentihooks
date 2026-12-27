@@ -142,7 +142,10 @@ def test_an_attempt_also_refreshes_the_reserved_lanes_ttl(store: RedisStore) -> 
 
 
 @pytest.mark.feature("swarm-preempt-seat-reserve")
-def test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key(store: RedisStore) -> None:
+def test_an_attempt_refreshes_the_waiting_tasks_own_shrunk_lane_key(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("time.time", lambda: 100.0)
     key = store.key(SLUG, preempt.LANE, "t3")
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 1)
     preempt.step(SLUG, store, ROWS, doc(), full("t3"), 2)
