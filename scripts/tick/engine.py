@@ -13,6 +13,7 @@ from functools import partial
 from threading import Event, Lock, Thread
 from typing import Any
 from uuid import uuid4
+from weakref import WeakKeyDictionary
 
 from scripts.swarm import tick_report, timing
 from scripts.tick import pool, registry
@@ -53,6 +54,7 @@ CUT_EVENT = "swarm_tick_step_cut"
 SETTLE_S = 0.05
 
 _RUNNING: dict[tuple[str | None, str], Thread] = {}
+_RUNS: "WeakKeyDictionary[Thread, _Run]" = WeakKeyDictionary()
 _RUNNING_LOCK = Lock()
 
 
@@ -106,7 +108,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     """Run one step under a copied context and its own deadline, waiting at most its budget for it to end.
 
     A step still running at its budget is recorded late and left running in its daemon thread; its result is dropped.
-    While that earlier run is alive, a new run of the same step for the same swarm is held: no thread starts and the
+    Until that earlier run ends, a new run of the same step for the same swarm is held: no thread starts and the
     record reads held. Another swarm's run of that step is never held by it. The budget is read once, in the pass's
     context, and the deadline, the join and the worker's timed step record use that value.
     """
@@ -118,8 +120,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
     caller = copy_context()
     key = (timing.SWARM.get(), step.name)
     with _RUNNING_LOCK:
-        earlier = _RUNNING.get(key)
-        if earlier is not None and earlier.is_alive():
+        if _working(_RUNNING.get(key)):
             return StepRecord(step.name, 0.0, step.budget_s, held=True)
         tools = None if ctx.tools is None else ctx.tools.for_effects(step.effects)
         run = _Run()
@@ -129,6 +130,7 @@ def _run_once(step: Step, ctx: Context) -> StepRecord:
             daemon=True,
         )
         _RUNNING[key] = worker
+        _RUNS[worker] = run
         worker.start()
     run.finished.wait(budget_s)
     if run.give_up():
@@ -168,6 +170,15 @@ class _Run:
         with self.lock:
             self.given_up = not self.ended
             return self.given_up
+
+
+def _working(worker: Thread | None) -> bool:
+    """Return whether the run of ``worker`` still works: its thread is alive and not merely writing the timing of a run
+    that ended."""
+    if worker is None or not worker.is_alive():
+        return False
+    run = _RUNS.get(worker)
+    return run is None or not run.ended
 
 
 @dataclass
