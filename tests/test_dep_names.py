@@ -103,6 +103,100 @@ def test_a_class_body_change_reaches_the_readers_of_the_class() -> None:
     assert found == {TESTS["direct"]}
 
 
+BOX = "class Box:\n    size = 1\n\n    def grow(self, by: int = 1) -> int:\n        return by\n"
+
+
+def _reads_box(new: str, reader: str, old: str = BOX, **files: str) -> bool:
+    """Whether a test file counts as a user when scripts/box.py changes from old to new."""
+    tree = {"scripts/box.py": new, "tests/test_direct.py": reader}
+    tree |= {f"scripts/{name}.py": text for name, text in files.items()}
+    manifest = _manifest(units=[*UNITS, "scripts/box.py::Box"], loading=["scripts/box.py::Box"])
+    return bool(dep_names.readers(manifest, [("scripts/box.py", old, new)], tree))
+
+
+SHRINK = f"{BOX}\n    def shrink(self):\n        return 0\n"
+USES_BOX = "from scripts.box import Box\n\n\ndef test_direct():\n    assert Box().size\n"
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [(BOX, SHRINK), (SHRINK, BOX), (BOX, BOX.replace("by: int = 1) -> int", "by: float = 1) -> float"))],
+    ids=["added", "removed", "annotated-otherwise"],
+)
+def test_a_plain_method_nobody_names_reaches_no_reader_of_its_class(old: str, new: str) -> None:
+    assert not _reads_box(new, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Box().shrink()",
+        "hasattr(Box, 'shrink')",
+        "'shrink' in dir(Box)",
+        "vars(Box)",
+        "Box.__dict__",
+        "Mock(spec=Box)",
+        "create_autospec(Box)",
+        "inspect.getmembers(Box())",
+        "getattr(Box(), f'shr{end}')()",
+        "getattr(Box(), 'shr' + end)()",
+        "getattr(Box(), f'{start}{end}')()",
+    ],
+)
+def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(line: str) -> None:
+    assert _reads_box(SHRINK, f"from scripts.box import Box\n\n\ndef test_direct():\n    assert {line}\n")
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_code_that_walks_what_it_is_handed_is_a_user_of_an_added_method() -> None:
+    walk = "def listed(given):\n    return dir(given)\n"
+    tree = {
+        "scripts/box.py": SHRINK,
+        "scripts/walk.py": walk,
+        "tests/test_far.py": "from scripts import box, walk\n\n\ndef test_far():\n    walk.listed(box.Box())\n",
+    }
+    manifest = _manifest(units=[UNITS[0], UNITS[1], "scripts/walk.py::listed"])
+    assert dep_names.readers(manifest, [("scripts/box.py", BOX, SHRINK)], tree) == {TESTS["far"]}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    "added",
+    [
+        "    def __len__(self):\n        return 0\n",
+        "    def close(self):\n        return 0\n",
+        "    @register\n    def shrink(self):\n        return 0\n",
+        "    def shrink(self, by=count()):\n        return 0\n",
+        "    shrink = 1\n",
+    ],
+    ids=["special", "known-outside", "decorated", "default-that-runs", "constant"],
+)
+def test_an_added_member_that_acts_without_its_name_reaches_every_reader_of_the_class(added: str) -> None:
+    assert _reads_box(f"{BOX}\n{added}", USES_BOX)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("head", ["class Box(Base):", "class Box(metaclass=Kind):", "@table\nclass Box:"])
+def test_a_method_added_to_a_class_another_one_shapes_reaches_every_reader(head: str) -> None:
+    old, new = (text.replace("class Box:", head) for text in (BOX, SHRINK))
+    assert _reads_box(new, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("bases", "used"), [("Other, Box", True), ("Thread, Box", True), ("Plain, Box", False), ("Box", False)]
+)
+def test_a_method_added_beside_another_base_reaches_every_reader_when_that_base_can_hold_it(
+    bases: str, used: bool
+) -> None:
+    other = "class Other:\n    def shrink(self):\n        return 1\n"
+    both = f"from scripts.box import Box\n\n\nclass Plain:\n    pass\n\n\nclass Both({bases}):\n    pass\n"
+    files = {"both": both} | ({"other": other} if "Other" in bases else {})
+    assert _reads_box(SHRINK, USES_BOX, **files) is used
+
+
 @pytest.mark.feature("gate-follows-changed-names")
 def test_a_conftest_that_names_a_changed_constant_runs_every_test_below_it() -> None:
     change = ("scripts/limits.py", LIMITS, LIMITS.replace("OTHER = 4", "OTHER = 40"))
