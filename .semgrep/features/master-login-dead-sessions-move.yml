@@ -2,7 +2,7 @@ rules:
   - id: feature-master-login-dead-sessions-move
     languages: [python]
     severity: ERROR
-    message: The hive service writes another account into the swarm record of a live session only in moves of scripts.hive.login_screens, for a session whose login was replaced under it, so the tick's own check hands that seat off. A second writer there would let a session run on one account while the 70 percent rule reads another.
+    message: After the launch record, the hive service writes another account into the swarm record of a live session only in moves of scripts.hive.login_screens, for a session whose login was replaced under it, so the tick's own check hands that seat off. A second writer there would let a session run on one account while the 70 percent rule reads another.
     patterns:
       - pattern-either:
           - pattern: replace($AGENT, ..., account=$ACCOUNT, ...)
@@ -14,3 +14,5 @@ rules:
       include:
         - scripts/hive/**
         - '*.test.py'
+      exclude:
+        - scripts/hive/launch.py
