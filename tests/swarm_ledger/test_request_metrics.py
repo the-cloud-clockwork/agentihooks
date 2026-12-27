@@ -187,6 +187,7 @@ def test_bounded_snapshot_names_capacity_and_restart_gaps(monkeypatch):
     [
         ("/api/v1/ledgers/one/export", "/api/v1/ledgers/:slug/export"),
         ("/api/v1/ledgers/one", "/api/v1/ledgers/:slug/metadata"),
+        ("/api/v1/ledgers/one/heap", "/api/v1/ledgers/:slug/heap"),
         ("/api/v1/ledgers", "/api/v1/ledgers"),
         ("/api/v1/ledgers/one/tasksX", "/api/v1/ledgers/:slug/:resource"),
         ("/api/v1/ledgers/one/tasks/item", "/api/v1/ledgers/:slug/tasks/:item"),
