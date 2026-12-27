@@ -193,16 +193,35 @@ def test_the_selector_keeps_its_newest_records_for_the_next_push(
 @pytest.mark.feature("dev-images-follow-the-short-set")
 def test_only_a_green_short_set_publishes_the_dev_images() -> None:
     jobs = _workflow("dev-push.yml")["jobs"]
+    round_job = jobs["dev-images"]
+    assert _needs(round_job) == {"short-set"}
+    assert (
+        round_job["if"]
+        == "${{ !cancelled() && needs.short-set.result == 'success' && needs.short-set.outputs.publish == 'true' }}"
+    )
+    assert round_job["uses"] == "./.github/workflows/dev-image-round.yml"
+    assert round_job["concurrency"] == {
+        "group": "dev-image-round",
+        "queue": "single",
+        "cancel-in-progress": False,
+    }
+    assert round_job["permissions"] == {"contents": "read", "packages": "write"}
+    assert set(round_job["secrets"]) == {"TCC_CI_CLIENT_ID", "TCC_CI_APP_PRIVATE_KEY"}
+    round_workflow = _workflow("dev-image-round.yml")
+    assert set(_events(round_workflow)) == {"workflow_call"}
+    image_jobs = round_workflow["jobs"]
+    assert set(image_jobs) == {*IMAGES, "hive-worker-contracts"}
+    assert "concurrency" not in round_workflow
     for name, recipe in IMAGES.items():
-        assert "short-set" in _needs(jobs[name]), name
-        green = " && ".join(f"needs.{need}.result == 'success'" for need in sorted(_needs(jobs[name]), reverse=True))
-        assert jobs[name]["if"] == f"${{{{ !cancelled() && {green} && needs.short-set.outputs.publish == 'true' }}}}"
-        assert jobs[name]["concurrency"] == {
-            "group": f"dev-image-{name.removesuffix('-image')}",
-            "queue": "single",
-            "cancel-in-progress": False,
-        }
-        assert f'"job": "{recipe}"' in jobs[name]["with"]["command"], name
+        image = image_jobs[name]
+        assert "concurrency" not in image, name
+        assert _needs(image) == ({"hive-worker-contracts"} if name == "hive-worker-image" else set())
+        assert image["uses"] == "the-cloud-clockwork/agentihooks/.github/workflows/protected-execution.yml@main"
+        assert f'"job": "{recipe}"' in image["with"]["command"], name
+        assert image["permissions"] == {"contents": "read", "packages": "write"}
+        assert image["secrets"] == round_job["secrets"]
+    assert not _needs(image_jobs["hive-worker-contracts"])
+    assert "concurrency" not in image_jobs["hive-worker-contracts"]
     [publish] = [step for step in jobs["short-set"]["steps"] if step.get("id") == "publish"]
     assert publish["run"] == 'python3 -m scripts.ci_gate_dispatch publish --head "$GITHUB_SHA"'
     assert jobs["short-set"]["steps"][0]["name"] == "Require every short check"
