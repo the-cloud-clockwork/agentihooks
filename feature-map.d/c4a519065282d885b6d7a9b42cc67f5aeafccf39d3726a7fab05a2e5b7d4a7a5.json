@@ -2,7 +2,7 @@
   "id": "keeper-refuses-a-stream-that-keeps-a-history",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
-  "behaviour": "The stream keeper's steps keep the newest record of each subject, so it acts only on a stream whose own settings keep one record a subject. A stream that keeps a history, read from its settings on the servers' pages and never from its name, is refused: a keeper that acts writes it down once with its alert, starts no repair of it and opens the gate without it and still hands the lead of the settings' streams home; a keeper that only looks writes down once that it would refuse it; and the first look names every kept stream that keeps a history.",
+  "behaviour": "The stream keeper's steps keep the newest record of each subject, so it acts only on a stream whose own settings keep one record a subject. A stream that keeps a history, read from its settings on the servers' pages and never from its name, is refused: a keeper that acts writes it down once with its alert, starts no repair of it and opens the gate without it and still hands the lead of the settings' streams home; a keeper that only looks writes down once that it would refuse it; and the first look names every kept stream that keeps a history. The refusal holds only while the keeper's own settings do not ask to mend a history (see keeper-mends-a-stream-that-keeps-a-history); with that setting the stream is mended instead.",
   "seam": "scripts.stream_keeper.watch.Stream.history and stream_of, scripts.stream_keeper.service.Keeper.tried and Keeper.tick",
   "semgrep_rule": "keeper-refuses-a-stream-that-keeps-a-history",
   "tests": [

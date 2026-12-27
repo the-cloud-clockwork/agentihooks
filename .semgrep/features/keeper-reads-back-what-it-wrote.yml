@@ -1,0 +1,21 @@
+rules:
+  - id: keeper-reads-back-what-it-wrote
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Writing back a stream with a history can still leave a record that did not truly arrive, since a wave is sent
+      with asyncio.gather and a write that is refused or unanswered is not known until it is read back. Read back
+      every record of a stream with a history in the same function that writes it back.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-reads-back-what-it-wrote.test.py
+    patterns:
+      - pattern: await mend.write_history(...)
+      - pattern-not-inside: |
+          async def $FUNC(...):
+              ...
+              await mend.write_history(...)
+              ...
+              await mend.missing_history(...)
+              ...

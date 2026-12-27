@@ -33,6 +33,7 @@ from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
 
+from scripts.events.nats import KV_HISTORY
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.stream_keeper import files
 from scripts.stream_keeper import watch as pages
@@ -331,15 +332,16 @@ async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) 
 
 async def provision(client: Client, scene: Scene) -> dict[str, Written]:
     """Both record streams as the swarm makes them and the store beside them that no settings of the keeper name,
-    three copies on the scene's servers, then free of a placement as the live ones are; the gate that says the
-    records are open; and in each stream the keys that are written once."""
+    three copies on the scene's servers, then free of a placement as the live ones are, which keeps a history as the
+    swarm's own stores do; the gate that says the records are open; and in each stream the keys that are written
+    once."""
     away = [f"!{name}" for number, name in enumerate(SERVERS) if number not in scene.copies]
     written = {bucket: Written() for bucket in STORES}
     for bucket in STORES:
         config = {
             "name": stream(bucket),
             "subjects": [f"$KV.{bucket}.>"],
-            "max_msgs_per_subject": 1,
+            "max_msgs_per_subject": KV_HISTORY if bucket == BESIDE else 1,
             "discard": "new",
             "deny_delete": True,
             "allow_atomic": True,
@@ -496,7 +498,8 @@ async def came_back(
 ) -> dict[str, Any]:
     """Whether each record stream leads again within the time with the gate open, after how many seconds it led and
     the gate was open, which of its owed records it does not hold, by the name of each list of them, which deleted
-    keys it holds again and whether it takes a record."""
+    keys it holds again and whether it takes a record; for the store that keeps a history, how many messages and
+    subjects the live stream holds once it leads."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in STORES:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
@@ -512,6 +515,10 @@ async def came_back(
                 one[kind] = await missing(client, bucket, wanted)
             one["revived"] = await revived(client, bucket)
             one["takes"] = await takes(client, bucket)
+            if bucket == BESIDE:
+                state = (await ask(client, f"STREAM.INFO.{stream(bucket)}"))["state"]
+                one["live_messages"] = state["messages"]
+                one["live_subjects"] = state.get("num_subjects", 0)
     found["gate"] = said
     return found
 
@@ -524,6 +531,18 @@ def way(name: str, leader: str, lines: list[dict[str, Any]]) -> str:
     if not took:
         return "by itself"
     return "by the keeper, its records kept" if took[-1]["kept"] else "by the keeper, made anew"
+
+
+def history_counts(name: str, lines: list[dict[str, Any]]) -> dict[str, Any]:
+    """How many messages and subjects the newest secured copy held, read from the keeper's journal lines for the
+    stream's `read` and `mended` steps; empty when the keeper never read it."""
+    read = next((line for line in lines if line["stream"] == name and line["step"] == "read"), None)
+    mended = next((line for line in lines if line["stream"] == name and line["step"] == "mended"), None)
+    if read is None or mended is None:
+        return {}
+    newest = next((note.split()[-1] for note in mended.get("notes", []) if note.startswith("newest copy")), "")
+    copy = read.get("copies", {}).get(newest, {})
+    return {"newest_copy": newest, "copy_messages": copy.get("messages", 0), "copy_subjects": copy.get("subjects", 0)}
 
 
 def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
@@ -647,6 +666,18 @@ async def cost(
     return report
 
 
+def told_way(name: str, one: dict[str, Any], lines: list[dict[str, Any]]) -> None:
+    """Set how the stream came back, and for one that keeps a history, how many messages and subjects the newest
+    secured copy and the live stream now hold."""
+    one["way"] = way(name, one["leader"], lines)
+    if "live_messages" in one:
+        one["history"] = {
+            "live_messages": one.pop("live_messages"),
+            "live_subjects": one.pop("live_subjects"),
+            **history_counts(name, lines),
+        }
+
+
 async def play(folder: Path, scene: Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
     """One power cut on one scene; the report says for every record stream whether it came back, and after how many
     seconds the play had reached each of its stages. However the play ends, the report is written and kept."""
@@ -717,7 +748,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
         }
         for name, one in streams.items():
-            one["way"] = way(name, one["leader"], report["keeper"])
+            told_way(name, one, report["keeper"])
         report["back"] = said.split()[:1] == [OPEN.decode()] and all(
             one["leader"] and not one.get("lost") and not one.get("revived") and one.get("takes")
             for one in streams.values()
@@ -798,6 +829,8 @@ def told(report: dict[str, Any]) -> str:
             f" a new record {'taken' if one.get('takes') else 'not taken'}"
         )
         lines.append(f"  {name}: {state}, {one['way']}, {kept}, {took}")
+        if history := one.get("history"):
+            lines.append(f"    history: {history}")
     for name, one in report["servers"].items():
         held = {key: value for key, value in one.items() if key.startswith("KV_")}
         lines.append(
