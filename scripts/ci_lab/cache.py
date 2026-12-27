@@ -138,6 +138,22 @@ def _take_facts(previous: Path, generation: Path) -> None:
             file.rename(target)
 
 
+def _remove(generation: Path) -> None:
+    """Delete a generation with its invalid mark set first and its owner mark last, so the next start takes nothing from
+    what a killed deletion left and removes the rest."""
+    marks = [generation / ".invalid", generation / ".owner"]
+    if not _invalid(generation):
+        marks[0].touch()
+    for entry in list(generation.iterdir()):
+        if _folder(entry):
+            shutil.rmtree(entry)
+        elif entry not in marks:
+            entry.unlink()
+    for mark in marks:
+        mark.unlink(missing_ok=True)
+    generation.rmdir()
+
+
 def _generation(root: Path, pod: str) -> Path:
     if not _marked(root):
         (root / ".owner").write_text(MARKER)
@@ -146,7 +162,7 @@ def _generation(root: Path, pod: str) -> Path:
         if not _marked(generation):
             raise PolicyError("current cache generation is not owned")
         if _invalid(generation):
-            shutil.rmtree(generation)
+            _remove(generation)
     if not generation.exists():
         generation.mkdir(mode=0o750)
         (generation / ".owner").write_text(MARKER)
@@ -156,14 +172,14 @@ def _generation(root: Path, pod: str) -> Path:
         if previous.name != pod and _pod(previous.name) and _marked(previous):
             _adopt(previous, generation)
             _take_facts(previous, generation)
-            shutil.rmtree(previous)
+            _remove(previous)
     return generation
 
 
 def _prepare(root: Path, pod: str, limit: int) -> Path:
     generation = _generation(root, pod)
     if allocated_bytes(root) > limit:
-        shutil.rmtree(generation)
+        _remove(generation)
         generation = _generation(root, pod)
         if allocated_bytes(root) > limit:
             raise PolicyError("cache root exceeds its limit after owned generation reset")
