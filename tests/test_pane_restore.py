@@ -394,6 +394,10 @@ def test_a_line_that_cannot_be_read_safely_falls_back_to_the_stored_command(comm
     without = pane_restore.compose(_run(command, alias=alias), NOW, CLAUDE)
     assert without.line == (alone or command)
     assert (NOW in without.reason) is not bool(alone)
+    unread = pane_restore.compose(_run("claude 'unterminated", resume=("claude",)), NOW, CLAUDE)
+    assert unread == pane_restore.Plan(
+        reason="the typed line cannot be read safely and the session stored no command for it"
+    )
 
 
 @pytest.mark.feature("pane-restore")
