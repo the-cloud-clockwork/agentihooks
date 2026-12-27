@@ -50,7 +50,7 @@ def test_the_check_fails_once_a_reader_writes_the_record(monkeypatch: pytest.Mon
 
     def load_and_save_the_new_shape() -> dict[str, Any]:
         state: dict[str, Any] = load()
-        if state and state["targets"] != json.loads(install.STATE_JSON.read_text())["targets"]:
+        if state and state != json.loads(install.STATE_JSON.read_text()):
             install._save_state(state)
         return state
 
