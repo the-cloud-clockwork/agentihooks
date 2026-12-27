@@ -32,8 +32,6 @@ from scripts.inbox import store_calls
 
 ATTEMPTS = 8
 BATCH_LIMIT = 1000
-UNNAMED_MS = 15 * 60_000
-STAGED_MS = UNNAMED_MS - 60_000
 GATE = "_gate"
 TOGETHER = 500
 NAMED = 8
@@ -596,8 +594,8 @@ class Records:
         """Store what step staged if every record it read is unchanged, else raise StateConflict and store nothing.
 
         Fresh parts that do not fit go ahead. Their first parts are checked in the final batch where there is room;
-        otherwise publication expires a minute before the sweep age, leaving the server time to expire an open batch.
-        The checked records come last, so a server that holds one of them holds everything it names.
+        otherwise that batch checks the stream sequence acknowledged for the last ahead batch, so a sweep intervened
+        only if the final batch refuses. The checked records come last, so a server that holds one holds its parts.
         """
         if not step.writes and not step.unchecked:
             return self.verify(step, list(step.read))
@@ -605,26 +603,25 @@ class Records:
         if len(rest) > BATCH_LIMIT:
             raise TooLarge(f"a step of {len(rest)} records is over the {BATCH_LIMIT} one batch may hold")
         firsts: dict[str, Record] = {}
+        ahead_at = 0
         if len(rest) + len(step.fresh) <= BATCH_LIMIT:
             rest = {**step.fresh, **rest}
         else:
             for ahead in batched(step.fresh.items(), BATCH_LIMIT):
-                self._send([self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16))
+                ahead_at = self._send(
+                    [self._message(step, key, write, "") for key, write in ahead], secrets.token_hex(16)
+                )
             firsts = self._firsts(step)
             step.read = {**firsts, **step.read}
         only_read = [key for key in step.read if key not in step.writes]
         room = BATCH_LIMIT - len(rest)
-        until_ms = (
-            min(int(write.notes[WRITTEN]) for write in step.fresh.values()) + STAGED_MS if len(firsts) > room else 0
-        )
         self.verify(step, only_read[room:])
         messages = [self._message(step, key, write, name) for key, write in rest.items()]
         messages += self._checks(step, only_read[:room])
+        if len(firsts) > room:
+            messages[0][2]["Nats-Expected-Last-Sequence"] = str(ahead_at)
         with self._settled(step, name):
-            if until_ms:
-                self._send(messages, name, until_ms)
-            else:
-                self._send(messages, name)
+            self._send(messages, name)
 
     def _firsts(self, step: Step) -> dict[str, Record]:
         """The first stored part of each value step is about to name; a sweep drops that one before the others."""
@@ -634,13 +631,12 @@ class Records:
             raise StateConflict(f"parts of {self._stream} were swept before a step named them")
         return found
 
-    def _send(self, messages: list[Message], name: str, until_ms: int = 0) -> None:
+    def _send(self, messages: list[Message], name: str) -> int:
         for subject, data, headers in messages:
             nats_payload.validate(self._bus._nc, subject, data, headers)
         since = time.monotonic()
         try:
-            call = self._publish(messages, name, until_ms) if until_ms else self._publish(messages, name)
-            self._run(call)
+            return self._run(self._publish(messages, name))
         except APIError as error:
             if error.err_code not in CHANGED:
                 self._name_refusal(since, error)
@@ -676,11 +672,9 @@ class Records:
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
-    async def _publish(self, messages: list[Message], name: str, until_ms: int = 0) -> None:
+    async def _publish(self, messages: list[Message], name: str) -> int:
         nc = self._bus._nc
         for number, (subject, data, headers) in enumerate(messages, 1):
-            if until_ms and self.now_ms() >= until_ms:
-                raise StateConflict(f"parts of {self._stream} are too old for a step to name")
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
             if number == len(messages):
                 batch["Nats-Batch-Commit"] = "1"
@@ -693,6 +687,8 @@ class Records:
                 raise APIError.from_error(error)
             if number == len(messages):
                 self._wrote(stored)
+                return int(stored["seq"])
+        return 0
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:

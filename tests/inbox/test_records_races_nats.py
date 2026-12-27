@@ -16,7 +16,7 @@ from scripts.events import nats_batch
 from scripts.events.config import BusConfig
 from scripts.events.factory import open_bus
 from scripts.events.nats_payload import KV_HEADER_BUDGET
-from scripts.inbox import record_client, record_sweep
+from scripts.inbox import record_client, record_store, record_sweep
 from scripts.inbox import records as records_module
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient, step
 from scripts.inbox.record_layout import head_of
@@ -337,6 +337,46 @@ def test_a_full_step_never_names_parts_swept_after_its_separate_check(
     assert client.mget([f"plain-{number}" for number in range(other_keys)]) == [
         str(number) for number in range(other_keys)
     ]
+
+
+@pytest.mark.parametrize("writes", [2, 4])
+@pytest.mark.feature("swarm-record-store")
+def test_a_full_step_retries_competing_writes_or_refuses_at_its_limit(
+    client: StoreClient, records: Answering, url: str, monkeypatch: pytest.MonkeyPatch, writes: int
+) -> None:
+    monkeypatch.setattr(record_store, "TRIES", 4)
+    bus = open_bus(BusConfig(backend="nats", url=url))
+    other_records = Answering(bus, records.bucket)
+    other = StoreClient(lambda: other_records)
+    verify = records.verify
+    attempts: list[int] = []
+
+    def compete(staged: records_module.Step, keys: list[str]) -> None:
+        verify(staged, keys)
+        if staged.fresh:
+            attempts.append(len(staged.writes))
+            if len(attempts) <= writes:
+                other.set("competitor", str(len(attempts)))
+
+    monkeypatch.setattr(records, "verify", compete)
+    value = {f"f{number}": str(number) for number in range(600)}
+    try:
+        with client.pipeline() as pipe:
+            pipe.hset("big", mapping=value)
+            for number in range(999):
+                pipe.set(f"plain-{number}", str(number))
+            if writes == 4:
+                with pytest.raises(StoreGone, match="over 4 tries"):
+                    pipe.execute()
+                assert not client.exists("big", "plain-0", "plain-998")
+            else:
+                pipe.execute()
+                assert client.hgetall("big") == value
+                assert client.get("plain-998") == "998"
+        assert attempts == [1000] * min(writes + 1, 4)
+        assert other.get("competitor") == str(writes)
+    finally:
+        bus.close()
 
 
 @pytest.mark.feature("swarm-record-store")

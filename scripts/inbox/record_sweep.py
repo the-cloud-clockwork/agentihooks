@@ -16,9 +16,10 @@ from scripts.events.bus import StateConflict
 from scripts.events.record_names import CHECKS, HEADS, LAB_BUCKET, PARTS
 from scripts.inbox.record_client import GATE, ON_RECORDS, open_records, side_of
 from scripts.inbox.record_store import Answering, as_redis
-from scripts.inbox.records import UNNAMED_MS, WRITTEN, Records, Step, Write, parts_of
+from scripts.inbox.records import WRITTEN, Records, Step, Write, parts_of
 from scripts.storage.errors import NotPermitted, StoreGone, StoreSilent
 
+UNNAMED_MS = 15 * 60_000
 PLACE = f"{CHECKS}.sweep"
 PARTS_AT_ONCE = 250
 MOST = 5_000
