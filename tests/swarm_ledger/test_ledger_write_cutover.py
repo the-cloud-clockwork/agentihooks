@@ -16,6 +16,7 @@ import pytest
 from scripts.hub import admission, runner
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger, ledger_server, storage
+from tests.joined_server import JoinedServer
 
 SLUG = "write-cutover"
 NAME = "eng@ab-1"
@@ -57,7 +58,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
     """A recording server that every ledger server address of this process names."""
     seen: list[str] = []
     monkeypatch.setattr(Recording, "seen", seen)
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Recording)
+    httpd = JoinedServer(("127.0.0.1", 0), Recording)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     address = f"http://127.0.0.1:{httpd.server_port}"
     monkeypatch.setenv("LEDGER_URL", address)

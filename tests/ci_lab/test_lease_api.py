@@ -11,6 +11,7 @@ import pytest
 
 from scripts.ci_lab import control, lease_api, leases, pods, queue
 from scripts.ci_lab.units import Unit
+from tests.joined_server import joined
 
 TOKEN = "control-token"
 BEARER = f"Bearer {TOKEN}"
@@ -444,7 +445,7 @@ def test_serve_wires_its_bundler_into_the_bundle_route(lab: leases.Leases, signe
         assert sha == "m" * 40
         return b"custom-bundle"
 
-    server = lease_api.serve("127.0.0.1", 0, lab, signer, bundler=bundler)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer, bundler=bundler))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_address[1]}"
@@ -481,7 +482,7 @@ def test_serve_wires_its_bundler_into_the_bundle_route(lab: leases.Leases, signe
 def test_server_refuses_a_bad_content_length(lab: leases.Leases, signer: Signer, length: str) -> None:
     import http.client
 
-    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -513,7 +514,7 @@ def test_server_reads_a_body_at_the_cap(lab: leases.Leases, signer: Signer) -> N
         }
     ).encode()
     body += b" " * (lease_api.MAX_BODY_BYTES - len(body))
-    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -531,7 +532,7 @@ def test_server_reads_a_body_at_the_cap(lab: leases.Leases, signer: Signer) -> N
 
 def test_server_round_trip(lab: leases.Leases, signer: Signer, jobs: queue.Queue) -> None:
     jobs.enqueue([Unit(kind="test", key="a", members=())], "h1", {})
-    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"
@@ -584,7 +585,7 @@ def test_access_logs_omit_upload_query_strings(
         seen.append((method, target, raw, authorization))
         return status, {}
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     connection = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
@@ -609,7 +610,7 @@ def test_access_logs_omit_upload_query_strings(
 def test_access_logs_keep_default_status_and_size(
     lab: leases.Leases, signer: Signer, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer))
     client, connection = socket.socketpair()
     try:
         client.sendall(b"GET /upload-url?token=synthetic-lease-value HTTP/1.1\r\nHost: localhost\r\n\r\n")
@@ -629,7 +630,7 @@ def test_access_logs_keep_default_status_and_size(
 def test_the_lease_server_holds_the_connections_of_a_full_pod_until_it_accepts_them(
     lab: leases.Leases, signer: Signer
 ) -> None:
-    server = lease_api.serve("127.0.0.1", 0, lab, signer)
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, signer))
     waiting: list[socket.socket] = []
     try:
         for _ in range(40):
@@ -755,7 +756,7 @@ def test_the_control_port_answers_only_the_control_routes(
 
 @pytest.mark.feature("lab-control-routes")
 def test_server_answers_a_control_route_only_with_the_bearer_token(routes: lease_api.ControlRoutes) -> None:
-    server = lease_api.serve_control("127.0.0.1", 0, routes)
+    server = joined(lease_api.serve_control("127.0.0.1", 0, routes))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base = f"http://127.0.0.1:{server.server_address[1]}"

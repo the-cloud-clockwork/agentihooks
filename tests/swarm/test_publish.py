@@ -3,7 +3,6 @@ import subprocess
 import threading
 import urllib.error
 from collections.abc import Callable, Iterator
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -13,6 +12,7 @@ import pytest
 from hooks.context.prepush_guard import check_prepush
 from hooks.hook_manager import BlockAction
 from scripts.swarm.store import AgentRecord
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -2872,7 +2872,7 @@ def lab_receiver(publication: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) 
     intake = LabIntake(Witness(), NOTICE_SIGNER.encode())
     pulls = github_webhooks.LazyPulls(bus)  # pyright: ignore[reportArgumentType]
     ingress = github_webhooks.Ingress(pulls, b"webhook-signer", intake)
-    server = ThreadingHTTPServer(("localhost", 0), github_webhooks.handler(ingress))
+    server = JoinedServer(("localhost", 0), github_webhooks.handler(ingress))
     serving = threading.Thread(target=server.serve_forever, daemon=True)
     serving.start()
     monkeypatch.setenv(URL_ENV, f"http://localhost:{server.server_address[1]}{github_webhooks.NOTICE_PATH}")

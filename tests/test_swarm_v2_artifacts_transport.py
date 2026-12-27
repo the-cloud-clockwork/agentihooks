@@ -8,6 +8,7 @@ from scripts.swarm_v2.artifacts import remote
 from scripts.swarm_v2.artifacts.base import ArtifactError
 from scripts.swarm_v2.auth_context import GrantRefused
 from scripts.swarm_v2.broadcast_bridge import grant_path
+from tests.joined_server import joined
 from tests.test_swarm_v2_artifacts_api import storage as storage
 
 
@@ -16,7 +17,7 @@ def endpoint(storage, tmp_path):
     api, backend, authority = storage
     routes = server.Routes(SimpleNamespace(route=lambda *args: (404, {})), None)
     routes.artifacts = api
-    http = server.serve(routes, "127.0.0.1", 0)
+    http = joined(server.serve(routes, "127.0.0.1", 0))
     thread = threading.Thread(target=http.serve_forever, daemon=True)
     thread.start()
     path = grant_path(tmp_path)

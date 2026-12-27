@@ -13,6 +13,7 @@ import pytest
 from scripts import openbao_kv
 from scripts.hive import auth, cli, daemon, invite, machine, registry, server
 from tests.hive.test_invite import BAO_TOKEN, BAO_URL, LIKE, RECORD, URL, Bao
+from tests.joined_server import joined
 
 pytestmark = pytest.mark.unit
 
@@ -48,7 +49,7 @@ def store() -> Any:
 
 @pytest.fixture
 def endpoint(store: Any) -> Iterator[str]:
-    httpd = server.make_server(store, "127.0.0.1", 0)
+    httpd = joined(server.make_server(store, "127.0.0.1", 0))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()

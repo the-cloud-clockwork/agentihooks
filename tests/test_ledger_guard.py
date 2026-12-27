@@ -3,10 +3,12 @@ import os
 import socket
 import subprocess
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -86,4 +88,4 @@ def test_the_suite_port_stays_held_so_no_other_worker_is_handed_it():
 
 def test_a_reserved_port_refuses_other_binds_and_still_takes_its_own_server(ledger_port):
     assert bind_refusal(ledger_port) == errno.EADDRINUSE
-    ThreadingHTTPServer(("127.0.0.1", ledger_port), BaseHTTPRequestHandler).server_close()
+    JoinedServer(("127.0.0.1", ledger_port), BaseHTTPRequestHandler).server_close()

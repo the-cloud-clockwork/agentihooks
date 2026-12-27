@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 
 from scripts.ci_lab import head_cache, lease_api, loads
+from tests.joined_server import joined
 
 LOCK = "# made by uv\nanyio==4.14.0\ncffi==2.1.1 ; platform_python_implementation != 'PyPy'\n    # via x\n"
 PROJECT = {"name": "p", "dependencies": ["anyio>=4"], "extras": {"dev": ["pytest<9.2"], "all": ["p[dev]"]}}
@@ -79,7 +80,7 @@ def node(tmp_path: Path) -> Iterator[Node]:
         assert path == loads.PATH
         return loads.respond(client, 1000, method, query, raw)
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield Node(tmp_path, f"http://127.0.0.1:{server.server_address[1]}", client)
     server.shutdown()

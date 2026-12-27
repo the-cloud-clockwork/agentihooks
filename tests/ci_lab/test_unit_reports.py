@@ -19,6 +19,7 @@ from scripts.ci_lab.store import Verdict
 from scripts.ci_lab.units import Unit
 from tests.ci_lab.test_scheduler import HEAD_A, Run, pull_plan, unit
 from tests.ci_lab.test_scheduler import lab as _lab
+from tests.joined_server import joined
 
 lab = _lab
 LINK = re.compile(r"\]\((http[^)]+)\)")
@@ -27,8 +28,14 @@ LINK = re.compile(r"\]\((http[^)]+)\)")
 @contextmanager
 def served(run: Run) -> Iterator[None]:
     """Serve the run's stored reports on a metrics port and point its check links at it."""
-    server = metrics.serve(
-        "127.0.0.1", 0, lambda: None, metrics.Registry(), stored=lambda path: unit_reports.read(run.lab.objects, path)
+    server = joined(
+        metrics.serve(
+            "127.0.0.1",
+            0,
+            lambda: None,
+            metrics.Registry(),
+            stored=lambda path: unit_reports.read(run.lab.objects, path),
+        )
     )
     threading.Thread(target=server.serve_forever, daemon=True).start()
     run.engine.settings = replace(run.engine.settings, reports=f"http://127.0.0.1:{server.server_address[1]}")

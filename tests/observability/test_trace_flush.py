@@ -17,6 +17,7 @@ from opentelemetry.proto.collector.trace.v1.trace_service_pb2 import ExportTrace
 from opentelemetry.proto.trace.v1.trace_pb2 import ResourceSpans, ScopeSpans, Span
 
 from hooks.observability import agent_trace, otel, trace_flush
+from tests.joined_server import JoinedServer
 
 
 @pytest.fixture
@@ -417,7 +418,7 @@ class Receiver(http.server.BaseHTTPRequestHandler):
 def _serving():
     Receiver.spans, Receiver.posts, Receiver.delay = [], 0, 0.0
     Receiver.release = threading.Event()
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Receiver)
+    server = JoinedServer(("127.0.0.1", 0), Receiver)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         yield server

@@ -17,6 +17,7 @@ from tests.ci_lab import test_executors as support
 from tests.ci_lab.test_scheduler import BASE, HEAD_A, HEAD_B, TREE, Run, key
 from tests.ci_lab.test_scheduler import lab as lab
 from tests.ci_lab.test_worker import Signer
+from tests.joined_server import joined
 
 
 def batch(unlisted: bool) -> Unit:
@@ -36,7 +37,7 @@ def batch(unlisted: bool) -> Unit:
 
 
 def leased(run: Run) -> worker.Lease:
-    server = lease_api.serve("127.0.0.1", 0, run.leases(), Signer("http://unused"))
+    server = joined(lease_api.serve("127.0.0.1", 0, run.leases(), Signer("http://unused")))
     thread = Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

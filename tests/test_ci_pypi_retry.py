@@ -6,7 +6,7 @@ import subprocess
 import sys
 import threading
 import zipfile
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib.metadata import distribution
 from pathlib import Path
 from typing import Any
@@ -15,6 +15,7 @@ import pytest
 import yaml
 
 from tests import mutation_run
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -237,7 +238,7 @@ def _uv():
 def test_a_real_uv_install_against_an_unreachable_index_retries_then_names_the_outage(tmp_path, index):
     server = None
     if index == "bad-gateway":
-        server = ThreadingHTTPServer(("127.0.0.1", 0), _BadGateway)
+        server = JoinedServer(("127.0.0.1", 0), _BadGateway)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{server.server_port}/simple"
     else:
@@ -584,7 +585,7 @@ def test_a_real_uv_install_retries_a_transient_index_failure_then_installs_the_p
     _FlakyIndex.wheel, _FlakyIndex.failures = wheel, 2
     venv = tmp_path / "venv"
     subprocess.run([_uv(), "venv", "--python", sys.executable, str(venv)], check=True, capture_output=True, timeout=60)
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _FlakyIndex)
+    server = JoinedServer(("127.0.0.1", 0), _FlakyIndex)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         result, sleeps, summary = _run(

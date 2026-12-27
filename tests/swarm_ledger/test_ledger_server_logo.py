@@ -4,11 +4,12 @@ import sys
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 
@@ -114,7 +115,7 @@ def test_the_server_serves_the_repo_logo_png(tmp_path):
     assert server.LOGO == server.ROOT / "media" / "agentihooks-logo.png"
     logo = tmp_path / "logo.png"
     logo.write_bytes(b"\x89PNG\r\n\x1a\nlogo")
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     try:
         req = urllib.request.Request(
@@ -167,7 +168,7 @@ def test_send_logo_answers_the_png_with_a_day_of_caching_or_a_plain_404(tmp_path
 def test_the_server_serves_the_logo_as_the_favicon(tmp_path):
     logo = tmp_path / "logo.png"
     logo.write_bytes(b"\x89PNG\r\n\x1a\nlogo")
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     try:
         req = urllib.request.Request(

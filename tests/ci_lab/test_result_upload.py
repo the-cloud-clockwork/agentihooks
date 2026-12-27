@@ -9,7 +9,7 @@ import hmac
 import http.client
 import threading
 import urllib.error
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -18,6 +18,7 @@ import pytest
 from botocore.config import Config
 
 from scripts.ci_lab import objects, scheduler, worker
+from tests.joined_server import JoinedServer
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -83,7 +84,7 @@ class Bucket:
             request.wfile.write(reply)
 
         handler = type("BucketHandler", (BaseHTTPRequestHandler,), {"do_PUT": put})
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = JoinedServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
 

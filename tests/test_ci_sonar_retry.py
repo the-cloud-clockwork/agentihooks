@@ -16,6 +16,8 @@ from urllib.request import Request, urlopen
 import pytest
 import yaml
 
+from tests.joined_server import JoinedServer
+
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
 RETRY = ROOT / ".github/coverage/sonar-retry.sh"
@@ -313,8 +315,8 @@ def _proxy_module():
 def _through_proxy(monkeypatch, capsys, backend_handler, upstream=None):
     module = _proxy_module()
     monkeypatch.setattr(module, "UPSTREAM_TIMEOUT", 0.5)
-    servers = [ThreadingHTTPServer(("127.0.0.1", 0), backend_handler)] if backend_handler else []
-    proxy = ThreadingHTTPServer(("127.0.0.1", 0), module.SonarProxy)
+    servers = [JoinedServer(("127.0.0.1", 0), backend_handler)] if backend_handler else []
+    proxy = JoinedServer(("127.0.0.1", 0), module.SonarProxy)
     servers.append(proxy)
     host = upstream or f"http://127.0.0.1:{servers[0].server_port}"
     monkeypatch.setenv("SONAR_HOST_URL", host)
@@ -408,7 +410,7 @@ def _keep_alive_backend(close_after: int | None = None) -> tuple[ThreadingHTTPSe
         def log_message(self, format: str, *args: object) -> None:
             pass
 
-    return ThreadingHTTPServer(("127.0.0.1", 0), KeepAlive), seen
+    return JoinedServer(("127.0.0.1", 0), KeepAlive), seen
 
 
 @contextlib.contextmanager
@@ -417,7 +419,7 @@ def _serving(
 ) -> Iterator[int]:
     module = _proxy_module()
     monkeypatch.setattr(module, "UPSTREAM_TIMEOUT", upstream_timeout)
-    proxy = ThreadingHTTPServer(("127.0.0.1", 0), module.SonarProxy)
+    proxy = JoinedServer(("127.0.0.1", 0), module.SonarProxy)
     monkeypatch.setenv("SONAR_HOST_URL", f"http://127.0.0.1:{backend.server_port}")
     monkeypatch.setenv("CF_ACCESS_CLIENT_ID", "client-id-fixture")
     monkeypatch.setenv("CF_ACCESS_CLIENT_SECRET", "client-secret-fixture")
@@ -533,7 +535,7 @@ def test_a_pooled_connection_that_times_out_is_not_resent(monkeypatch: pytest.Mo
     assert module.IDLE == []
 
 
-class _NarrowWindow(ThreadingHTTPServer):
+class _NarrowWindow(JoinedServer):
     def server_bind(self) -> None:
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 64 * 1024)
         super().server_bind()

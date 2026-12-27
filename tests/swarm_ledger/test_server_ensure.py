@@ -5,7 +5,7 @@ import subprocess
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, call, patch
@@ -13,6 +13,7 @@ from unittest.mock import Mock, call, patch
 import pytest
 
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
 
 START_WAIT_S = 30
 
@@ -302,7 +303,7 @@ def test_a_port_answering_an_error_is_refused_without_waiting(isolated_server, m
         def log_message(self, *args):
             pass
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Refusing)
+    httpd = JoinedServer(("127.0.0.1", 0), Refusing)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setattr(server, "BASE", f"http://127.0.0.1:{httpd.server_address[1]}")
     try:

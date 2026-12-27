@@ -1,7 +1,6 @@
 import json
 import threading
 import urllib.request
-from http.server import ThreadingHTTPServer
 from unittest.mock import Mock
 
 import pytest
@@ -9,6 +8,7 @@ import pytest
 from scripts.storage.errors import StoreSilent
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import new_ledger
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front
 
@@ -28,7 +28,7 @@ def ledger_page(monkeypatch, tmp_path):
     redis.hget.side_effect = StoreSilent("Timeout reading from socket")
     redis.hmget.side_effect = StoreSilent("Timeout reading from socket")
     monkeypatch.setattr("scripts.swarm.store.shared_client", lambda: redis)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()
     try:

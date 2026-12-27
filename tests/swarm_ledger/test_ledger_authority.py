@@ -4,11 +4,12 @@ import os
 import sys
 import threading
 import uuid
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
 import ledger as cli_ledger  # noqa: E402
@@ -40,7 +41,7 @@ def operation(kind, **fields):
     return {"op": kind, "id": uuid.uuid4().hex, **fields}
 
 
-class Burst(ThreadingHTTPServer):
+class Burst(JoinedServer):
     request_queue_size = 64
 
 
