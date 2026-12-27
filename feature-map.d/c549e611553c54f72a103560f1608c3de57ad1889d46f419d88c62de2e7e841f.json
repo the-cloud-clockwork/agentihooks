@@ -22,6 +22,8 @@
     "tests/test_ci_image_cleanup.py::test_the_app_only_reads_and_the_workflow_token_only_deletes",
     "tests/test_ci_image_cleanup.py::test_a_listing_shorter_than_the_package_stops_it",
     "tests/test_ci_image_cleanup.py::test_a_read_waits_as_long_as_github_asks",
-    "tests/test_ci_image_cleanup.py::test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand"
+    "tests/test_ci_image_cleanup.py::test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand",
+    "tests/test_ci_image_cleanup.py::test_a_read_whose_connection_ends_is_asked_again_and_a_delete_is_not",
+    "tests/test_ci_image_cleanup.py::test_an_answer_cut_short_stops_its_package_and_not_the_run"
   ]
 }
