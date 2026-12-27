@@ -29,6 +29,8 @@ from typing import Any
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
+from scripts.events.config import URL_ENV, BusConfig
+from scripts.events.nats import auth_options
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.stream_keeper import alone, files, lead, mend, watch
 
@@ -50,7 +52,7 @@ MEND_TRIES, MEND_PAUSE_S = 5, 3.0
 class Settings:
     """`stores` names for every server the folder that holds its `jetstream`, or the url of the file server beside it,
     which then wants the token of `token_file`; `lead_on` the server that should lead the kept streams, none when
-    empty."""
+    empty. A keeper with `look_only` writes down what it would repair and changes nothing."""
 
     url: str
     monitors: Mapping[str, str]
@@ -64,12 +66,19 @@ class Settings:
     tick_s: float = 5.0
     lead_on: str = ""
     token_file: str = ""
+    look_only: bool = False
     befores: Mapping[str, str] = field(default_factory=dict[str, str])
     connect: Mapping[str, Any] = field(default_factory=dict[str, Any])
 
     @classmethod
-    def load(cls, path: Path) -> "Settings":
+    def load(cls, path: Path, environ: Mapping[str, str] = os.environ) -> "Settings":
+        """A file that names no `url` takes the address and the login of the swarm from the environment."""
         held: dict[str, Any] = json.loads(path.read_text())
+        if "url" not in held:
+            bus = BusConfig.from_environ(environ)
+            if not bus.url:
+                raise ValueError(f"{path} names no url and the environment no {URL_ENV}")
+            held |= {"url": bus.url, "connect": {**held.get("connect", {}), **auth_options(bus.credentials)}}
         rest: dict[str, Any] = {key: value for key, value in held.items() if key not in ("rescue", "streams")}
         return cls(rescue=Path(held["rescue"]), streams=tuple(held["streams"]), **rest)
 
@@ -120,7 +129,7 @@ class Keeper:
         self.settings, self.tell = settings, tell
         self.since, self.unready = dict[str, float](), dict[str, float]()
         self.said = dict[str, str]()
-        self.failed, self.changed = "", False
+        self.failed, self.changed, self.looked = "", False, False
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.held_gate = self.remembered()
@@ -424,10 +433,21 @@ class Keeper:
             return None
 
     async def tick(self, client: Client, now: float) -> list[Outcome]:
-        """One look at the servers, the repairs that are due, the gate opened last and the lead handed back."""
+        """One look at the servers, the repairs that are due, the gate opened last and the lead handed back. A keeper
+        that only looks writes down once, with its alert, each stream it would repair."""
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
+        if not self.looked:
+            self.looked = True
+            leaders = {name: view.streams[name].leader for name in settings.streams if name in view.streams}
+            self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent)})
         down, due = self.due(view, now)
+        if settings.look_only:
+            for stream in due:
+                if self.told_once(stream.name, "would repair"):
+                    seen = {"copies": [asdict(one) for one in stream.copies], "alert": True}
+                    self.note(stream.name, "would repair", seen)
+            return []
         if down:
             self.settled_at.clear()
         outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
@@ -470,6 +490,7 @@ async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) 
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
     """Look for ever. A look that fails is written down once with its alert and the next one comes all the same: the
     keeper has to be there when the servers come back."""
+    tell({"step": "started", "look_only": settings.look_only, "streams": list(settings.streams)})
     keeper = Keeper(settings, tell)
     client = await connected(settings, tell)
     try:

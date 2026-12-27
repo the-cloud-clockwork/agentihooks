@@ -330,6 +330,53 @@ githubWebhook:
 
 # Set enabled false and hub.bus.url to use an external NATS. The bundled one holds the swarm's keys, so its memory limit
 # leaves room above GOMEMLIMIT and config.jetstream.fileStore.pvc.size bounds what it stores.
+# The stream keeper brings a record stream of the swarm back when it has no leader after the message servers start.
+# servers names each message server with its monitor and with its store, a folder or the file server beside it:
+# [{name, monitor, store}]. It only looks and writes down what it would repair until acts is true. secretEnv carries
+# AGENTIHOOKS_BUS_CREDENTIALS of its own login; tokenSecret holds what the file servers ask for.
+streamKeeper:
+  enabled: false
+  acts: false
+  servers: []
+  streams: [KV_swarm-records, KV_swarm-login-records]
+  leadOn: ""
+  leaderlessSeconds: 20
+  tokenSecret:
+    name: ""
+    key: token
+  server:
+    image: nats:2.15.4-alpine
+    resources:
+      requests:
+        cpu: 10m
+        memory: 16Mi
+        ephemeral-storage: 32Mi
+      limits:
+        memory: 64Mi
+        ephemeral-storage: 64Mi
+  rescue:
+    size: 20Gi
+    storageClassName: ""
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: anton.io/capacity-type
+                operator: DoesNotExist
+  tolerations: []
+  priorityClassName: ""
+  env: {}
+  secretEnv: []
+  resources:
+    requests:
+      cpu: 20m
+      memory: 128Mi
+      ephemeral-storage: 32Mi
+    limits:
+      memory: 1Gi
+      ephemeral-storage: 128Mi
+
 nats:
   enabled: true
   config:
