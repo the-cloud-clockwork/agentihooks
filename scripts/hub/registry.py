@@ -71,6 +71,7 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
     from scripts.hub.launch_checks import LaunchChecks
     from scripts.hub.lifecycle import Lifecycle
     from scripts.hub.master_grants import MasterGrants, minter
+    from scripts.hub.outages import Outages
     from scripts.hub.preemption import Preemption
     from scripts.hub.pulls import Pulls
     from scripts.hub.readiness import Readiness
@@ -98,5 +99,6 @@ def configured(bus: Bus, clock: lease.Clock = lease.wall_ms, source: "readiness.
             *([grants.reactor()] if grants.configured else []),
             Reconciler(bus, clock=clock, grants=grants).reactor(),
             RecordSweep(bus, clock).reactor(),
+            Outages(bus, clock).reactor(),
         ],
     )

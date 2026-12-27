@@ -385,7 +385,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub admission and lifecycle
 
-- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `preemption`, `readiness`, `release`
+- `scripts/hub`: `admission`, `admission_keys`, `admission_seats`, `claims`, `exit_holds`, `exits`, `hive_loss`, `launch_checks`, `lifecycle`, `master_grants`, `outages`, `preemption`, `readiness`, `release`
 
 ### Hub pull request events and waits
 
@@ -393,7 +393,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive service and headroom
 
-- `scripts/hive`: `__init__`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `fold`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `process_table`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
+- `scripts/hive`: `__init__`, `boot_clock`, `buckets`, `bundle_refresh`, `ceiling`, `config`, `config_inventory`, `config_probes`, `config_roles`, `daemon`, `daemon_failures`, `dispatch`, `fold`, `headroom`, `herdr_stats`, `hive_names`, `hive_state`, `linked_profiles`, `master_google`, `master_services`, `member_swarms`, `names`, `otel_presence`, `parts`, `pod_identity`, `presence`, `process_table`, `purge`, `quota_refresh`, `registry`, `repo_maintenance`, `reports`, `repositories`, `sweep`
 - `scripts/swarm`: `hive_ledger`
 - `scripts/swarm_v2/herdr`: `hive_lifecycle`
 

@@ -3159,6 +3159,20 @@ A spoke also ignores a claim or launch held by a hive whose presence expired, 45
 five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
 any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`.
 
+### When a machine comes back
+
+Every beat also carries this machine's name and the second its kernel booted, read from `/proc/stat`; a machine whose
+boot second cannot be read adds neither field and breaks no beat. The hub's `outages` reactor watches these boots,
+and its own machine's, for one newer than the one it last saw. A further machine that boots within 900 seconds of the
+first joins the same outage.
+
+An outage closes with one item at the master seat of every swarm the hub serves, named so a second pass, a restarted
+hub or a second hub never sends it twice: for information once every hive on the outage's machines has beaten again,
+or as work naming the ones still silent once 600 seconds have passed since the outage's newest boot. A hive that was
+drained, removed or scaled away on purpose plays no part in it. The item names the outage's hour, each machine and its
+boot time, each hive and the seconds it took to beat again, and the stream keeper's repair lines since the outage's
+first boot, or says in one sentence that it left none.
+
 #### A hive of two pods
 
 `AGENTIHOOKS_HIVE_POD_IDENTITY`, off by default, lets the hub, the controller and the hives tell the pods of one hive
