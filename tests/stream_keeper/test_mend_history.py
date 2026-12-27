@@ -78,7 +78,7 @@ class Live:
 
 def mended(live: Live, rows: list[tuple[int, str]], raced: set[str]) -> mend.HistoryMended:
     return asyncio.run(
-        mend.write_history(cast(Client, live), cast(Client, Copy()), STREAM, rows, {K1: 1}, raced, 3, 0.0)
+        mend.write_history(cast(Client, live), cast(Client, Copy()), STREAM, rows, {K1: 1}, raced, (3, 0.0))
     )
 
 
@@ -109,7 +109,7 @@ def test_the_tail_above_the_floor_of_a_standing_copy_is_written_back_in_order_an
             owed = mend.owed(await alone.rows(copy, STREAM), held, set(), True, frozenset())
             assert owed == [(3, K1), (4, K1), (5, K2)]
 
-            done = await mend.write_history(live, copy, STREAM, owed, held, set(), 5, 0.01)
+            done = await mend.write_history(live, copy, STREAM, owed, held, set(), (5, 0.01))
 
             assert (len(done.written), done.owed, done.raced) == (3, 3, set())
             assert await every(live, K1) == [b"v1", b"v2", b"v3"]
@@ -138,7 +138,7 @@ def test_a_record_below_the_floor_that_the_leading_copy_lost_is_written_back_as_
             owed = mend.owed(await alone.rows(copy, STREAM), held, set(), True, frozenset())
             assert owed == [(3, K1)]
 
-            done = await mend.write_history(live, copy, STREAM, owed, held, set(), 5, 0.01)
+            done = await mend.write_history(live, copy, STREAM, owed, held, set(), (5, 0.01))
 
             assert await every(live, K1) == [b"v1", b"v2"] and await every(live, K2) == [b"w1", b"w2"]
             assert await mend.missing_history(live, STREAM, done) == []
@@ -164,7 +164,7 @@ def test_a_stream_made_anew_gets_every_record_of_the_newest_copy_in_order_sixty_
             owed = mend.owed(await alone.rows(copy, STREAM), {}, set(), False, frozenset())
             assert [sequence for sequence, _ in owed] == list(range(1, KV_HISTORY + 2))
 
-            done = await mend.write_history(live, copy, STREAM, owed, {}, set(), 5, 0.01)
+            done = await mend.write_history(live, copy, STREAM, owed, {}, set(), (5, 0.01))
 
             assert len(done.written) == KV_HISTORY + 1
             assert await every(live, K1) == [str(number).encode() for number in range(KV_HISTORY)]
@@ -192,7 +192,7 @@ def test_a_subject_a_write_after_the_return_has_reached_is_left_alone_and_named_
 
             rows = await alone.rows(copy, STREAM)
             assert mend.owed(rows, live_held, raced, True, frozenset()) == []
-            done = await mend.write_history(live, copy, STREAM, [(3, K1), (4, K1)], live_held, raced, 5, 0.01)
+            done = await mend.write_history(live, copy, STREAM, [(3, K1), (4, K1)], live_held, raced, (5, 0.01))
 
             assert done.written == [] and done.raced == {K1}
             assert await every(live, K1) == [b"v1", b"raced"]
@@ -207,7 +207,7 @@ def test_a_subject_a_write_after_the_return_has_reached_is_left_alone_and_named_
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
 def test_a_record_with_a_lifetime_that_ended_breaks_no_later_record_of_its_subject(tmp_path: Path) -> None:
     async def scene(copy_url: str, live_url: str) -> None:
-        copy = await written(copy_url, (K1, b"lapsing", {mend.TTL: "1s"}))
+        copy = await written(copy_url, (K1, b"lapsing", {mend.TTL: "3s"}))
         live = await nats.connect(live_url)
         await live.jetstream().add_stream(config=None, **CONFIG)
         try:
@@ -216,9 +216,9 @@ def test_a_record_with_a_lifetime_that_ended_breaks_no_later_record_of_its_subje
             await js.publish(K2, b"other")
             owed = mend.owed(await alone.rows(copy, STREAM), {}, set(), False, frozenset())
             assert owed == [(1, K1), (2, K1), (3, K2)]
-            await asyncio.sleep(1.5)
+            await asyncio.sleep(3.5)
 
-            done = await mend.write_history(live, copy, STREAM, owed, {}, set(), 5, 0.01)
+            done = await mend.write_history(live, copy, STREAM, owed, {}, set(), (5, 0.01))
 
             assert await every(live, K1) == [b"after"] and await every(live, K2) == [b"other"]
             assert (len(done.written), done.owed) == (2, 3)
@@ -261,8 +261,39 @@ def test_a_put_the_servers_never_answer_stops_the_writing() -> None:
 
     with pytest.raises(mend.Refused):
         asyncio.run(
-            mend.write_history(cast(Client, Deaf()), cast(Client, Copy()), STREAM, [(2, K1)], {K1: 1}, set(), 3, 0.0)
+            mend.write_history(cast(Client, Deaf()), cast(Client, Copy()), STREAM, [(2, K1)], {K1: 1}, set(), (3, 0.0))
         )
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_subject_whose_newest_record_ended_since_takes_the_next_one_after_what_it_shows_now() -> None:
+    live = Live((5, b"v1"))
+
+    done = asyncio.run(
+        mend.write_history(cast(Client, live), cast(Client, Copy()), STREAM, [(2, K1)], {K1: 9}, set(), (3, 0.0))
+    )
+
+    assert live.held == [(5, b"v1"), (15, b"v2")] and live.puts == 2
+    assert [(subject, sequence) for subject, sequence, _, _ in done.written] == [(K1, 15)] and done.raced == set()
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_subject_that_refuses_every_put_at_the_sequence_it_shows_stops_the_writing() -> None:
+    class Stuck(Live):
+        async def request(
+            self, subject: str, data: bytes, timeout: float, headers: dict[str, str] | None = None
+        ) -> SimpleNamespace:
+            if subject.startswith("$JS.API.STREAM.MSG.GET"):
+                return message(*self.held[-1])
+            self.puts += 1
+            return answer({"error": {"err_code": mend.WRONG_SEQUENCE}})
+
+    live = Stuck((1, b"v1"))
+
+    with pytest.raises(mend.Refused, match="not written back after 3 tries"):
+        mended(live, [(2, K1)], set())
+
+    assert live.puts == 3
 
 
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")

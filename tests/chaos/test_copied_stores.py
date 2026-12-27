@@ -51,7 +51,22 @@ def test_a_stream_with_a_history_that_came_back_by_the_keeper_holds_more_than_on
     thin = {**history, "live_messages": 20, "live_subjects": 20, "newest_copy": "nats-1"}
     report["streams"][beside]["history"] = thin
 
-    assert gate.misses(report) == [f"{beside} holds no subject with more than one record though its newest copy did"]
+    assert gate.misses(report) == [
+        f"{beside} holds no subject with more than one record though its newest copy did",
+        f"{beside} holds 20 records of 20 subjects, its newest copy held 100 of 20",
+    ]
+
+    report["streams"][beside]["history"] = {**history, "live_messages": 99, "newest_copy": "nats-1"}
+
+    assert gate.misses(report) == [f"{beside} holds 99 records of 20 subjects, its newest copy held 100 of 20"]
+
+    report["streams"][beside]["history"] = {**history, "live_subjects": 19, "newest_copy": "nats-1"}
+
+    assert gate.misses(report) == [f"{beside} holds 100 records of 19 subjects, its newest copy held 100 of 20"]
+
+    report["streams"][beside]["history"] = {"live_messages": 5, "live_subjects": 5}
+
+    assert gate.misses(report) == []
 
 
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")

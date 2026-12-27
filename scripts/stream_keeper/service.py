@@ -415,13 +415,9 @@ class Keeper:
                     floor = mend.Floor(outcome.floor, void)
                     if stream.history:
                         newest = min(helds, key=lambda one: (-helds[one].last, one))
-                        start = helds[newest].first if not led.kept else outcome.floor + 1
-                        above = await mend.tail(readers[newest], stream.name, start)
-                        live = await alone.held(client, stream.name)
-                        raced = {subject for subject, seq in live.subjects.items() if floor.newer(seq)}
-                        done_h = await self.written_back_history(client, stream.name, above, live.subjects, raced)
-                        outcome.written, outcome.raced = len(done_h.written), len(raced)
-                        outcome.notes = [f"newest copy {newest}", f"above the floor {len(above)}"]
+                        mended = await self.written_back_history(client, readers[newest], stream.name, floor, led.kept)
+                        outcome.written, outcome.raced = len(mended.written), len(mended.raced)
+                        outcome.notes = [f"newest copy {newest}", f"owed {mended.owed}"]
                     else:
                         done = await self.written_back(client, readers, stream.name, wanted, floor)
                         outcome.written, outcome.raced = len(done.written), len(done.raced)
@@ -472,16 +468,16 @@ class Keeper:
         raise CannotFinish("the records were not written back")
 
     async def written_back_history(
-        self,
-        client: Client,
-        name: str,
-        records: list[tuple[mend.Record, int]],
-        held: Mapping[str, int],
-        raced: set[str],
+        self, client: Client, copy: Client, name: str, floor: mend.Floor, kept: bool
     ) -> mend.HistoryMended:
-        """Write back every record a stream with a history lacks above its floor, in order, and read every one of
-        them back; a record that does not read the same, or is missing without a lifetime, stops the repair."""
-        done = await mend.write_history(client, name, records, held, raced, MEND_TRIES, MEND_PAUSE_S)
+        """Write back from the newest copy every record a stream with a history lacks, in order and never its gate,
+        and read every one of them back; a record that does not read the same, or is missing without a lifetime,
+        stops the repair."""
+        rows = await alone.rows(copy, name)
+        shown = (await alone.held(client, name)).subjects
+        raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
+        owed = mend.owed(rows, shown, raced, kept, frozenset({self.settings.gate_subject}))
+        done = await mend.write_history(client, copy, name, owed, shown, raced, (MEND_TRIES, MEND_PAUSE_S))
         lost = await mend.missing_history(client, name, done)
         if lost:
             raise CannotFinish(f"{len(lost)} records written back do not read back the same, the first {lost[:5]}")

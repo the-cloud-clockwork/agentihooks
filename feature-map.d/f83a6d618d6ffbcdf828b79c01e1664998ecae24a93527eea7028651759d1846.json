@@ -15,6 +15,8 @@
     "tests/stream_keeper/test_mend_history.py::test_a_put_that_arrived_unanswered_counts_as_written_once_and_the_next_record_of_its_subject_follows",
     "tests/stream_keeper/test_mend_history.py::test_a_write_of_another_that_came_first_ends_the_writing_of_its_subject_though_it_reads_the_same",
     "tests/stream_keeper/test_mend_history.py::test_a_put_the_servers_never_answer_stops_the_writing",
+    "tests/stream_keeper/test_mend_history.py::test_a_subject_whose_newest_record_ended_since_takes_the_next_one_after_what_it_shows_now",
+    "tests/stream_keeper/test_mend_history.py::test_a_subject_that_refuses_every_put_at_the_sequence_it_shows_stops_the_writing",
     "tests/stream_keeper/test_mend_history.py::test_the_read_back_names_a_record_that_differs",
     "tests/stream_keeper/test_history.py::test_a_keeper_with_mends_history_acts_on_a_stream_that_keeps_a_history",
     "tests/stream_keeper/test_history.py::test_a_keeper_that_only_looks_with_mends_history_says_it_would_repair_a_stream_with_a_history",

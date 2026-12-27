@@ -48,13 +48,22 @@ the servers' pages, is refused by default: the keeper writes it down once as
 `refused` with its alert, starts no repair of it and opens the gate without it.
 
 Settings that carry `mends_history` mend such a stream instead. The keeper finds
-the secured copy with the highest last sequence, reads every record it holds
-above the floor from its lone server, one at a time in the order of their
-sequences, and writes each one back to the leading stream in the same order; a
-subject a write after the stream's return has already reached is left alone from
-there on and named as raced. Every record written back is then read back by its
-new sequence, so a write that did not truly arrive is caught before the gate
-opens.
+the secured copy with the highest last sequence, the newest copy, and lists its
+records without their bodies. The leading stream is owed every one of them above
+what it shows of that record's subject: all of them when the stream was made
+anew, and for a kept stream also a record below the floor that the leading copy
+lost. No older copy adds a record, so nothing the newest copy no longer held
+comes back. Each owed record is read from the newest copy's lone server and
+written back in the order of the sequences, as the next record of its subject.
+The gate is never written back. A subject a write after the stream's return has
+reached is left alone from there on and named as raced; a write whose answer
+never came counts as written when its subject then shows that same record. Every
+record written back is then read back by its new sequence, so a write that did
+not truly arrive is caught before the gate opens.
+
+A record that the leading copy lost below a newer record of the same subject is
+not written back, since it can not take its place in the order; it stays in the
+secured copy.
 
 ## Look only
 
@@ -102,7 +111,7 @@ step.
 | `would repair` | Look only: the stream is due |
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert` |
 | `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert` |
-| `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries how many records were read from the newest copy above the floor and the name of that copy |
+| `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
 | `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds, or no page shows a stream the keeper kept before while a server is silent, which it remembers across its own start; once for as long as it lasts, with the servers seen and `alert` |

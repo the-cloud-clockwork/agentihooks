@@ -55,6 +55,7 @@ KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S = 8.0, 2.0, 20.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
+RECORDS_ONLY = {"allow_atomic": True, "allow_direct": True, "allow_msg_ttl": True}
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
 WARM = 100
@@ -330,32 +331,42 @@ async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) 
     return json.loads(answer.data)
 
 
+def made(bucket: str, copies: int) -> dict[str, Any]:
+    """The settings of a store's stream: a record stream as the swarm makes it, one record a key that may carry a
+    lifetime, and the store beside them as the swarm makes its own stores, which keep a history and give no record a
+    lifetime."""
+    kept = bucket == BESIDE
+    return {
+        "name": stream(bucket),
+        "subjects": [f"$KV.{bucket}.>"],
+        "max_msgs_per_subject": KV_HISTORY if kept else 1,
+        "discard": "new",
+        "deny_delete": True,
+        "storage": "file",
+        "num_replicas": copies,
+    } | ({} if kept else RECORDS_ONLY)
+
+
+def erased(bucket: str) -> dict[str, str]:
+    """The headers of the record that deletes a key: in a record stream it ends by itself after a second and leaves
+    nothing of the key, in a store that keeps a history it stays as the newest record of the key."""
+    return {DELETED: "DEL"} | ({} if bucket == BESIDE else {ENDS: "1s"})
+
+
 async def provision(client: Client, scene: Scene) -> dict[str, Written]:
-    """Both record streams as the swarm makes them and the store beside them that no settings of the keeper name,
-    three copies on the scene's servers, then free of a placement as the live ones are, which keeps a history as the
-    swarm's own stores do; the gate that says the records are open; and in each stream the keys that are written
-    once."""
+    """Both record streams and the store beside them that no settings of the keeper name, each made by `made`, three
+    copies on the scene's servers, then free of a placement as the live ones are; the gate that says the records are
+    open; and in each stream the keys that are written once."""
     away = [f"!{name}" for number, name in enumerate(SERVERS) if number not in scene.copies]
     written = {bucket: Written() for bucket in STORES}
     for bucket in STORES:
-        config = {
-            "name": stream(bucket),
-            "subjects": [f"$KV.{bucket}.>"],
-            "max_msgs_per_subject": KV_HISTORY if bucket == BESIDE else 1,
-            "discard": "new",
-            "deny_delete": True,
-            "allow_atomic": True,
-            "allow_direct": True,
-            "allow_msg_ttl": True,
-            "storage": "file",
-            "num_replicas": len(scene.copies),
-        }
+        config = made(bucket, len(scene.copies))
         stop = time.monotonic() + 30
         while "error" in (
-            made := await ask(client, f"STREAM.CREATE.{stream(bucket)}", config | {"placement": {"tags": away}})
+            made_now := await ask(client, f"STREAM.CREATE.{stream(bucket)}", config | {"placement": {"tags": away}})
         ):
             if time.monotonic() > stop:
-                raise RuntimeError(f"{stream(bucket)} was not made: {made['error']}")
+                raise RuntimeError(f"{stream(bucket)} was not made: {made_now['error']}")
             await asyncio.sleep(0.3)
         await led(client, stream(bucket), 30, whole=True)
         await ask(client, f"STREAM.UPDATE.{stream(bucket)}", config)
@@ -368,7 +379,7 @@ async def provision(client: Client, scene: Scene) -> dict[str, Written]:
             await client.request(f"$KV.{bucket}.warm.{number}", b"1:".ljust(FILL, b"."), timeout=5)
         for number in range(GONE):
             await client.request(f"$KV.{bucket}.gone.{number}", b"1:".ljust(FILL, b"."), timeout=5)
-            await client.request(f"$KV.{bucket}.gone.{number}", b"", timeout=5, headers={DELETED: "DEL", ENDS: "1s"})
+            await client.request(f"$KV.{bucket}.gone.{number}", b"", timeout=5, headers=erased(bucket))
     await client.request(GATE, OPEN, timeout=5)
     return written
 

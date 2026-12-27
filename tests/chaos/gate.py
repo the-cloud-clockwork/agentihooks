@@ -63,10 +63,16 @@ def misses(report: Mapping[str, Any]) -> list[str]:
         marks = [steps.index((name, step)) if (name, step) in steps else -1 for step in ("secured", "led", "mended")]
         if -1 in marks or marks != sorted(marks):
             found.append(f"{name} was not secured, then led, then mended")
-        history = one.get("history")
-        if history and history["copy_messages"] > history["copy_subjects"]:
-            if history["live_messages"] <= history["live_subjects"]:
+        history = one.get("history") or {}
+        if "copy_messages" in history:
+            live = (history["live_messages"], history["live_subjects"])
+            copy = (history["copy_messages"], history["copy_subjects"])
+            if copy[0] > copy[1] and live[0] <= live[1]:
                 found.append(f"{name} holds no subject with more than one record though its newest copy did")
+            if live[0] < copy[0] or live[1] < copy[1]:
+                found.append(
+                    f"{name} holds {live[0]} records of {live[1]} subjects, its newest copy held {copy[0]} of {copy[1]}"
+                )
     starters = report.get("starters") or {}
     found += [
         f"the {one['starter']} ended with {one['code']} {one['after_s']} s after the servers started, and what ends "

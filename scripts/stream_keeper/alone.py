@@ -190,32 +190,45 @@ async def held(client: Client, stream: str) -> Held:
     """The record of every subject the stream holds, read without their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
-    subjects, read = dict[str, int](), 0
-    if state.messages:
-        reader = await js.subscribe(
-            ">",
-            stream=stream,
-            ordered_consumer=True,
-            deliver_policy=DeliverPolicy.LAST_PER_SUBJECT,
-            headers_only=True,
-            pending_msgs_limit=MOST_WAITING,
-            pending_bytes_limit=MOST_WAITING * 1024,
-        )
-        try:
-            while True:
-                try:
-                    one = await reader.next_msg(timeout=QUIET_S)
-                except NatsTimeout:
-                    if await all_sent(reader, read):
-                        break
-                    raise
-                read += 1
-                subjects[one.subject] = one.metadata.sequence.stream
-                if one.metadata.num_pending == 0:
+    last = await listed(js, stream, DeliverPolicy.LAST_PER_SUBJECT) if state.messages else []
+    return Held(state.first_seq, state.last_seq, {subject: sequence for sequence, subject in last}, state.messages)
+
+
+async def rows(client: Client, stream: str) -> list[tuple[int, str]]:
+    """Every record the stream holds, its sequence and its subject, in the order of the sequences, read without
+    their bodies."""
+    js = JetStreamContext(client, timeout=QUIET_S)
+    if not (await js.stream_info(stream)).state.messages:
+        return []
+    return await listed(js, stream, DeliverPolicy.ALL)
+
+
+async def listed(js: JetStreamContext, stream: str, policy: DeliverPolicy) -> list[tuple[int, str]]:
+    """The sequence and the subject of every record the policy names, in the order the server sends them."""
+    found = list[tuple[int, str]]()
+    reader = await js.subscribe(
+        ">",
+        stream=stream,
+        ordered_consumer=True,
+        deliver_policy=policy,
+        headers_only=True,
+        pending_msgs_limit=MOST_WAITING,
+        pending_bytes_limit=MOST_WAITING * 1024,
+    )
+    try:
+        while True:
+            try:
+                one = await reader.next_msg(timeout=QUIET_S)
+            except NatsTimeout:
+                if await all_sent(reader, len(found)):
                     break
-        finally:
-            await reader.unsubscribe()
-    return Held(state.first_seq, state.last_seq, subjects, state.messages)
+                raise
+            found.append((one.metadata.sequence.stream, one.subject))
+            if one.metadata.num_pending == 0:
+                break
+    finally:
+        await reader.unsubscribe()
+    return found
 
 
 async def all_sent(reader: JetStreamContext.PushSubscription, read: int) -> bool:
