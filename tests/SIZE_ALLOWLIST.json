@@ -144,20 +144,9 @@
  "scripts/install.py::_cmd_broadcast": {
   "PLR0912": 14
  },
- "scripts/install.py::_cmd_mcp_lib": {
-  "C901": 13
- },
  "scripts/install.py::_collect_all_managed_mcp_servers": {
   "C901": 15,
   "PLR0912": 14
- },
- "scripts/install.py::_connector_inspect": {
-  "C901": 18,
-  "PLR0912": 17
- },
- "scripts/install.py::_connector_new": {
-  "C901": 25,
-  "PLR0912": 25
  },
  "scripts/install.py::_install_claude_persona": {
   "C901": 14,

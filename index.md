@@ -204,13 +204,13 @@ Profiles set the agent's personality and tool permissions. The default profile w
 
 ```bash
 # See what's available
-agentihooks init --list-profiles
+agentihooks --list-profiles
 
 # Install with a specific profile
 agentihooks init --profile coding
 
 # Check which profile is active
-agentihooks init --query
+agentihooks --query
 ```
 
 ---
@@ -275,26 +275,19 @@ channels  enforcement
 
 ## Add more MCP servers
 
-Drop `.json` files with a `mcpServers` key into `~/.agentihooks/`, then use the interactive MCP manager:
+Put the servers in a `.mcp.json` with a `mcpServers` key, under `.claude/` in your [bundle]({{ site.baseurl }}/docs/bundles/) or in one of its profiles, and install again:
 
 ```bash
-# List available MCP files
-agentihooks mcp
-
-# Two-stage install: pick a file, then pick which servers to install
-agentihooks mcp install
-
-# Two-stage uninstall: pick a file, then pick which servers to remove
-agentihooks mcp uninstall
-
-# Install a specific file directly (all servers, no prompting)
-agentihooks mcp add /path/to/.mcp.json
-
-# Re-apply all installed files after edits
-agentihooks mcp sync
+agentihooks init
 ```
 
-Registered files are tracked in `~/.agentihooks/state.json` and re-applied automatically on every `agentihooks init` run.
+To add the servers of one file that lives outside a bundle, name it once:
+
+```bash
+AGENTIHOOKS_MCP_FILE=/path/to/servers.json agentihooks init
+```
+
+That file is recorded in `~/.agentihooks/state.json` and its servers are applied again on every `agentihooks init` run.
 
 ---
 
@@ -357,7 +350,7 @@ rm -rf ~/.agentihooks
 | **[Developer account login]({{ site.baseurl }}/docs/reference/account-login.html)** | Claude and Codex login, token storage, OpenBao keys and refresh authority |
 | **[Extending]({{ site.baseurl }}/docs/extending/)** | Add tools, add profiles, fork safely |
 | **[Bundles]({{ site.baseurl }}/docs/bundles/)** | Prebuilt capability bundles |
-| **[Connectors]({{ site.baseurl }}/docs/connectors/)** | Integrations with external systems |
+| **[Connectors]({{ site.baseurl }}/docs/connectors/)** | How to move an old connector into a bundle |
 
 ---
 

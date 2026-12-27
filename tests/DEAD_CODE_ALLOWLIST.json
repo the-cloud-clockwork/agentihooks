@@ -53,7 +53,7 @@
  "scripts/hive/nats_grant.py": 1,
  "scripts/inbox/record_commands.py": 1,
  "scripts/inbox/wake.py": 1,
- "scripts/install.py": 12,
+ "scripts/install.py": 6,
  "scripts/recall/models.py": 1,
  "scripts/reinstall_snapshot.py": 1,
  "scripts/routing/place.py": 1,

@@ -30,22 +30,6 @@ def _command(machine: Any, monkeypatch: pytest.MonkeyPatch, *words: str) -> None
     machine.main()
 
 
-def _connector(folder: Path) -> Path:
-    folder.mkdir()
-    (folder / "connector.yml").write_text("name: mine\n")
-    return folder
-
-
-def _connector_link(machine: Any, _monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
-    folder = _connector(tmp_path / "connector")
-    return lambda: machine._connector_link(folder)
-
-
-def _connector_unlink(machine: Any, _monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
-    machine._connector_link(_connector(tmp_path / "connector"))
-    return lambda: machine._connector_unlink("mine")
-
-
 def _servers(tmp_path: Path) -> Path:
     file = tmp_path / "servers.json"
     file.write_text(json.dumps({"mcpServers": {"mine": {"command": "mine"}}}))
@@ -55,16 +39,6 @@ def _servers(tmp_path: Path) -> Path:
 def _servers_add(machine: Any, _monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
     file = _servers(tmp_path)
     return lambda: machine.manage_user_mcp(file)
-
-
-def _servers_remove(machine: Any, _monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
-    file = _servers(tmp_path)
-    machine.manage_user_mcp(file)
-    return lambda: machine.manage_user_mcp(file, uninstall=True)
-
-
-def _servers_folder(machine: Any, _monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
-    return lambda: machine._state_set_mcp_lib(tmp_path)
 
 
 def _prune(machine: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], object]:
@@ -116,11 +90,7 @@ def _init_rename(machine: Any, monkeypatch: pytest.MonkeyPatch, _tmp_path: Path)
 
 
 COMMANDS = {
-    "connector link": (_connector_link, lambda state: "mine" in state["connectors"]),
-    "connector unlink": (_connector_unlink, lambda state: "mine" not in state["connectors"]),
     "tool servers add": (_servers_add, lambda state: len(state["mcpFiles"]) == 1),
-    "tool servers remove": (_servers_remove, lambda state: state["mcpFiles"] == []),
-    "tool servers folder": (_servers_folder, lambda state: bool(state["mcpLibPath"])),
     "prune": (_prune, lambda state: "mine" not in state["managed_mcp_servers"]),
     "migrate": (_migrate, lambda state: any(name.endswith("/moved/repo") for name in state["targets"]["projects"])),
     "refresh rules": (_refresh_rules, lambda state: any("rule_sources" in row for row in state["managed_links"])),
@@ -316,14 +286,12 @@ def test_the_lock_of_a_killed_install_holds_no_forced_init(machine: Any, forced:
 
 @pytest.mark.feature("every-command-record-lock")
 def test_a_command_inside_an_install_does_not_wait_for_itself(machine: Any, tmp_path: Path) -> None:
-    folder = _connector(tmp_path / "connector")
     other_name = tmp_path / "other-name"
     other_name.symlink_to(machine.AGENTIHOOKS_STATE_DIR)
     refused: list[bool] = []
 
     def nested() -> None:
         with machine._sync_lock():
-            machine._connector_link(folder)
             machine.manage_user_mcp(_servers(tmp_path))
             with reentrant_file_lock(other_name / "sync.lock", blocking=False):
                 pass

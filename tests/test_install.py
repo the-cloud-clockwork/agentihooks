@@ -1,4 +1,4 @@
-"""Tests for scripts/install.py — loadenv, mcp-lib, interactive uninstall."""
+"""Tests for scripts/install.py."""
 
 import argparse
 import json
@@ -1154,205 +1154,22 @@ class TestPromptInstallRequirements:
 
 
 # ---------------------------------------------------------------------------
-# _state_set_mcp_lib / _state_get_mcp_lib
+# _state_get_mcp_lib
 # ---------------------------------------------------------------------------
 
 
 class TestMcpLibState:
-    def test_round_trip(self, tmp_path):
+    def test_returns_the_recorded_folder(self, tmp_path):
         state_json = tmp_path / "state.json"
-        with (
-            patch.object(install, "STATE_JSON", state_json),
-            patch.object(install, "AGENTIHOOKS_STATE_DIR", tmp_path),
-        ):
-            install._state_set_mcp_lib(Path("/some/dir"))
-            result = install._state_get_mcp_lib()
-        assert result == Path("/some/dir")
+        state_json.write_text(json.dumps({"mcpLibPath": "/some/dir"}))
+        with patch.object(install, "STATE_JSON", state_json):
+            assert install._state_get_mcp_lib() == Path("/some/dir")
 
     def test_returns_none_when_not_set(self, tmp_path):
         state_json = tmp_path / "state.json"
         with patch.object(install, "STATE_JSON", state_json):
             result = install._state_get_mcp_lib()
         assert result is None
-
-
-# ---------------------------------------------------------------------------
-# _cmd_mcp_lib
-# ---------------------------------------------------------------------------
-
-
-class TestCmdMcpLib:
-    def _make_mcp_file(self, directory: Path, name: str, servers: dict) -> Path:
-        f = directory / name
-        f.write_text(json.dumps({"mcpServers": servers}))
-        return f
-
-    def test_exits_when_no_saved_path_and_none_given(self, tmp_path):
-        with (
-            patch.object(install, "_state_get_mcp_lib", return_value=None),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_lib(None)
-        assert exc.value.code == 1
-
-    def test_exits_when_dir_not_found(self, tmp_path):
-        missing = tmp_path / "nope"
-        with pytest.raises(SystemExit):
-            install._cmd_mcp_lib(missing)
-
-    def test_exits_when_no_mcp_files(self, tmp_path):
-        (tmp_path / "empty.json").write_text('{"other": {}}')
-        with pytest.raises(SystemExit) as exc:
-            install._cmd_mcp_lib(tmp_path)
-        assert exc.value.code == 0
-
-    def test_lists_files_and_installs_selection(self, tmp_path):
-        self._make_mcp_file(tmp_path, "a.json", {"server-a": {}})
-        self._make_mcp_file(tmp_path, "b.json", {"server-b": {}})
-
-        with (
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", return_value="1"),
-            patch.object(install, "manage_user_mcp") as mock_install,
-        ):
-            install._cmd_mcp_lib(tmp_path)
-
-        mock_install.assert_called_once()
-
-    def test_q_aborts(self, tmp_path):
-        self._make_mcp_file(tmp_path, "a.json", {"server-a": {}})
-        with (
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", return_value="q"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_lib(tmp_path)
-        assert exc.value.code == 0
-
-    def test_uses_saved_path_when_none_given(self, tmp_path, capsys):
-        self._make_mcp_file(tmp_path, "a.json", {"server-a": {}})
-        with (
-            patch.object(install, "_state_get_mcp_lib", return_value=tmp_path),
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", return_value="q"),
-            pytest.raises(SystemExit),
-        ):
-            install._cmd_mcp_lib(None)
-        assert "Using saved MCP library" in capsys.readouterr().out
-
-    def test_skips_unreadable_json(self, tmp_path):
-        (tmp_path / "bad.json").write_text("not json{{{")
-        self._make_mcp_file(tmp_path, "good.json", {"server-a": {}})
-        with (
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", return_value="1"),
-            patch.object(install, "manage_user_mcp"),
-        ):
-            install._cmd_mcp_lib(tmp_path)  # should not raise
-
-    def test_eof_aborts(self, tmp_path):
-        self._make_mcp_file(tmp_path, "a.json", {"server-a": {}})
-        with (
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", side_effect=EOFError),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_lib(tmp_path)
-        assert exc.value.code == 0
-
-    def test_invalid_selection_exits_1(self, tmp_path):
-        self._make_mcp_file(tmp_path, "a.json", {"server-a": {}})
-        with (
-            patch.object(install, "_state_set_mcp_lib"),
-            patch.object(install, "_load_state", return_value={"mcpFiles": []}),
-            patch("builtins.input", return_value="99"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_lib(tmp_path)
-        assert exc.value.code == 1
-
-
-# ---------------------------------------------------------------------------
-# _cmd_mcp_interactive_uninstall
-# ---------------------------------------------------------------------------
-
-
-class TestInteractiveUninstall:
-    def test_exits_when_no_tracked_files(self, tmp_path, capsys):
-        with patch.object(install, "_load_state", return_value={"mcpFiles": []}):
-            with patch.object(install, "STATE_JSON", tmp_path / "state.json"):
-                install._cmd_mcp_interactive_uninstall()
-        assert "nothing to uninstall" in capsys.readouterr().out
-
-    def test_uninstalls_selected_file(self, tmp_path):
-        mcp = tmp_path / "test.json"
-        mcp.write_text(json.dumps({"mcpServers": {"srv": {}}}))
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [str(mcp)]}),
-            patch("builtins.input", return_value="1"),
-            patch.object(install, "manage_user_mcp") as mock_uninstall,
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        mock_uninstall.assert_called_once_with(mcp, uninstall=True)
-
-    def test_invalid_selection_exits_1(self, tmp_path):
-        mcp = tmp_path / "test.json"
-        mcp.write_text(json.dumps({"mcpServers": {"srv": {}}}))
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [str(mcp)]}),
-            patch("builtins.input", return_value="99"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        assert exc.value.code == 1
-
-    def test_shows_file_not_found_label(self, tmp_path, capsys):
-        missing = str(tmp_path / "gone.json")
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [missing]}),
-            patch("builtins.input", return_value="1"),
-            patch.object(install, "manage_user_mcp"),
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        assert "file not found" in capsys.readouterr().out
-
-    def test_shows_unreadable_label(self, tmp_path, capsys):
-        mcp = tmp_path / "bad.json"
-        mcp.write_text("not json{{{")
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [str(mcp)]}),
-            patch("builtins.input", return_value="1"),
-            patch.object(install, "manage_user_mcp"),
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        assert "unreadable" in capsys.readouterr().out
-
-    def test_q_aborts(self, tmp_path):
-        mcp = tmp_path / "test.json"
-        mcp.write_text(json.dumps({"mcpServers": {"srv": {}}}))
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [str(mcp)]}),
-            patch("builtins.input", return_value="q"),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        assert exc.value.code == 0
-
-    def test_eof_aborts(self, tmp_path):
-        mcp = tmp_path / "test.json"
-        mcp.write_text(json.dumps({"mcpServers": {"srv": {}}}))
-        with (
-            patch.object(install, "_load_state", return_value={"mcpFiles": [str(mcp)]}),
-            patch("builtins.input", side_effect=EOFError),
-            pytest.raises(SystemExit) as exc,
-        ):
-            install._cmd_mcp_interactive_uninstall()
-        assert exc.value.code == 0
 
 
 # ---------------------------------------------------------------------------
