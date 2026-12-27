@@ -174,6 +174,16 @@ def test_a_resume_whose_process_cannot_be_read_ends_it_and_is_refused(hives: Hiv
 
 
 @pytest.mark.feature("hive-retire-ends-resumed-process")
+def test_a_refused_resume_says_when_its_process_could_not_be_ended(
+    hives: Hives, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hives.validated = False
+    monkeypatch.setattr(reaper, "retire", lambda *_given: reaper.Outcome(process=9, refusal="survived SIGKILL: 9"))
+    answered = hives.resume()
+    assert answered is not None and answered.failure == "ambiguous: survived SIGKILL: 9"
+
+
+@pytest.mark.feature("hive-retire-ends-resumed-process")
 def test_a_number_that_now_belongs_to_another_program_is_never_ended(hives: Hives) -> None:
     hives.resume()
     hives.children[1].kill()

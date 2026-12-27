@@ -28,7 +28,7 @@ def _consumer() -> Any:
     runtime.recover.return_value = Outcome("recover", Status.OK, LOCAL, placed)
     runtime.namespace.return_value = "probe"
     runtime.table.return_value = {22: SimpleNamespace(start_time=2)}
-    consumer = orders.Consumer(MagicMock(), HIVE, runtime)
+    consumer: Any = orders.Consumer(MagicMock(), HIVE, runtime)
     consumer.store = MagicMock()
     consumer.store.config.return_value = SimpleNamespace(repo_origin="")
     return consumer

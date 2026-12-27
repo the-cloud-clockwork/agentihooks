@@ -14,6 +14,7 @@
     "tests/hive/test_resumed_retire.py::test_a_hive_that_does_not_answer_ends_nobody",
     "tests/hive/test_resumed_retire.py::test_a_copy_read_before_the_resume_keeps_the_process_that_runs_now",
     "tests/hive/test_resumed_retire.py::test_only_a_later_launch_on_the_same_host_moves_the_recorded_process",
+    "tests/hive/test_resumed_retire.py::test_a_refused_resume_says_when_its_process_could_not_be_ended",
     "tests/hive/test_resumed_retire.py::test_the_registered_check_fails_once_a_retire_order_misses_the_resumed_process"
   ]
 }

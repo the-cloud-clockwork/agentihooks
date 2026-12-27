@@ -20,6 +20,7 @@ from scripts.swarm_v2.runtime.process import launch_target, reopened_process
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
+    from scripts.swarm.tick import Placed
     from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
 
 RECEIPT_SECONDS = 86400
@@ -503,8 +504,9 @@ class Consumer:
         try:
             live = replace(held, pane_id=placed.pane_id, runtime_target=self._resumed_target(held, placed))
         except SwarmError:
-            runtime.terminate(replace(held, pane_id=placed.pane_id, runtime_target={"host_id": self.hive}))
-            return Ack(FAILED, {"host_id": self.hive}, "ambiguous")
+            ended = runtime.terminate(replace(held, pane_id=placed.pane_id, runtime_target={"host_id": self.hive}))
+            failure = "ambiguous" if ended.ok else f"ambiguous: {ended.detail or ended.status.value}"
+            return Ack(FAILED, {"host_id": self.hive}, failure)
         current: Any = self._holding(order)
         if current is None:
             runtime.terminate(live)
@@ -528,7 +530,7 @@ class Consumer:
             raise
         return Ack(DONE, {"host_id": self.hive})
 
-    def _resumed_target(self, held: AgentRecord, placed: Any) -> dict[str, Any]:
+    def _resumed_target(self, held: AgentRecord, placed: "Placed") -> dict[str, Any]:
         """The target of ``held`` naming the process its resume started, as a launch names its own; a record that names
         no process stays without one."""
         target: dict[str, Any] = held.runtime_target
