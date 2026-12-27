@@ -19,7 +19,7 @@ def _unended(_refusals: nats.Refusals, ask: Ask) -> Ask:
 @pytest.mark.feature("fleet-state-copy")
 def test_the_registered_check_holds_on_the_command_as_it_is() -> None:
     assert fresh_proof.CHECKS["state-copy-refusal"] is state_copy_refusal.holds
-    assert state_copy_refusal.probe()
+    assert state_copy_refusal.holds()
 
 
 @pytest.mark.feature("fleet-state-copy")

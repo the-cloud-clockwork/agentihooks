@@ -2,11 +2,12 @@
 server refuses its login the store. A stand in server on this machine refuses every request, so no real store is
 reached. It runs in a process of its own, because the command drives an event loop of its own."""
 
+import io
 import socketserver
 import subprocess
 import sys
 import threading
-import time
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
@@ -33,37 +34,38 @@ class Server(socketserver.ThreadingTCPServer):
     daemon_threads = True
 
 
-def _refusal(url: str) -> str:
-    """The words the copy of one key ends with, or none when it ends as anything but a refusal."""
+def _ended(url: str) -> bool:
+    """Whether the copy of one key ends with exit code 2 and the named refusal, after a single ask."""
     from scripts.events import state_copy
     from scripts.events.config import BusConfig
 
     target = state_copy.NatsTarget(BusConfig(backend="nats", url=url))
-    empty = state_copy.Room(0, None, 0, None)
+    err = io.StringIO()
     try:
-        with patch.object(target, "entries", return_value={}), patch.object(target, "room", return_value=empty):
-            state_copy.apply(BUCKET, state_copy.Source({"probe": b"{}"}, 0, 0), target)
-    except state_copy.Refused as refusal:
-        return str(refusal)
+        with (
+            patch.object(state_copy, "read_redis", return_value=state_copy.Source({"probe": b"{}"}, 0, 0)),
+            patch.object(target, "entries", return_value={}),
+            patch.object(target, "room", return_value=state_copy.Room(0, None, 0, None)),
+            redirect_stderr(err),
+        ):
+            code = state_copy.run([BUCKET], "apply", None, target, {})
     except TimeoutError:
-        return ""
+        return False
     finally:
         target.close()
-    return ""
+    last = err.getvalue().splitlines()[-1]
+    named = last.startswith(f"state-copy: refused {BUCKET}: ") and DENIED in last
+    return code == 2 and named and target.violations.subjects == [DENIED.lower()]
 
 
 def probe() -> bool:
-    """Whether the refusal names the subject before the opening would have given up asking."""
-    from scripts.events import nats_replicas
-
+    """Whether the command ends as it should against a server that refuses it."""
     with Server(("127.0.0.1", 0), Refusing) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        started = time.monotonic()
         try:
-            named = DENIED in _refusal(f"nats://127.0.0.1:{server.server_address[1]}")
+            return _ended(f"nats://127.0.0.1:{server.server_address[1]}")
         finally:
             server.shutdown()
-    return named and time.monotonic() - started < nats_replicas.HEARD_S
 
 
 def holds() -> bool:

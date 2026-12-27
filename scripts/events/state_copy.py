@@ -217,8 +217,9 @@ class NatsTarget:
         refusals = nats_bus.Refusals()
         options["error_cb"] = refusals.recording(self.violations.recording(options.get("error_cb")))
         self._loop.run_until_complete(self._client.connect(config.url or nats_bus.DEFAULT_URL, **options))
-        self._js = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
-        self._js._api_request = refusals.ending(self._js._api_request)  # pyright: ignore[reportPrivateUsage]
+        js: Any = self._client.jetstream()  # pyright: ignore[reportUnknownMemberType]
+        js._api_request = refusals.ending(js._api_request)
+        self._js: JetStreamContext = js
         self._writer: nats_bus.NatsBus | None = None
         self._provisioned: set[str] = set()
         self._refused: dict[str, Unreadable] = {}
@@ -271,8 +272,8 @@ class NatsTarget:
     def write(self, bucket: str, key: str, value: bytes) -> None:
         if self._config.provision and bucket not in self._provisioned:
             made = nats_bus.provision_state(self._js, bucket, *self._config.counts(bucket))
-            create, *more = (f"$JS.API.STREAM.{verb}.KV_{bucket}" for verb in ("CREATE", "INFO", "UPDATE"))
-            self._read(made, create, *more)
+            more = (f"$JS.API.STREAM.{verb}.KV_{bucket}" for verb in ("INFO", "UPDATE"))
+            self._read(made, f"$JS.API.STREAM.CREATE.KV_{bucket}", *more)
             self._provisioned.add(bucket)
         store = self._store(bucket)
         entry = store.get(key)
