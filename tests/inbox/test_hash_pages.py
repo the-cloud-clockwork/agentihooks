@@ -41,8 +41,7 @@ def test_hash_pages_bound_live_record_values_and_finish_after_empty_pages() -> N
         found.update(page)
         if not cursor:
             break
-    else:
-        pytest.fail("hash scan did not finish")
+    assert cursor == 0
     assert found == expected
     assert max(sizes) <= 3
     assert len(sizes) > 1
