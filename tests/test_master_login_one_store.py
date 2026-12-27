@@ -15,6 +15,7 @@ from scripts.feature_checks import master_login_one_store as one_store
 from scripts.hive import master_login_recovery, scope
 from scripts.inbox import store as inbox_store
 from scripts.routing import login_clock, login_schedule, native_login
+from tests.renewing_machine import renewing_machine  # noqa: F401
 
 ACCOUNT = {"emailAddress": "master@example.com"}
 RECORD = "agentihooks/master-claude-login"
