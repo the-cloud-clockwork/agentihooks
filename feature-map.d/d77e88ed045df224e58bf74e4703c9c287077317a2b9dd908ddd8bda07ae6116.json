@@ -6,7 +6,10 @@
   "seam": "scripts.events.nats_replicas.heard, called by nats_replicas.create and scripts.events.nats._create_sealed",
   "tests": [
     "tests/events/test_first_write_new_store.py::test_a_new_store_takes_its_first_write_though_the_connected_server_hears_late_of_it",
-    "tests/events/test_first_write_new_store.py::test_a_store_that_exists_opens_without_a_write",
+    "tests/events/test_first_write_new_store.py::test_a_store_that_exists_for_a_while_opens_without_a_write",
+    "tests/events/test_first_write_new_store.py::test_a_second_process_writes_at_once_to_a_store_its_server_hears_late_of",
+    "tests/events/test_first_write_new_store.py::test_two_processes_that_open_a_store_of_three_copies_at_once_both_write_to_it",
+    "tests/events/test_first_write_new_store.py::test_a_store_another_process_made_is_asked_for_only_while_it_is_new",
     "tests/events/test_first_write_new_store.py::test_a_create_asks_until_a_new_store_is_heard_of_and_no_longer",
     "tests/events/test_first_write_new_store.py::test_a_store_nobody_listens_for_is_still_opened_after_a_while",
     "tests/swarm/test_new_store_copies_check.py::test_the_check_of_a_late_heard_store_passes_and_fails_once_the_bus_writes_at_once"
