@@ -11,6 +11,7 @@
     "tests/profiles/test_reload_notice.py::test_a_session_is_told_of_each_content_of_its_home_once",
     "tests/profiles/test_reload_notice.py::test_a_session_is_not_told_of_the_text_it_started_on",
     "tests/profiles/test_reload_notice.py::test_a_compacted_session_is_told_again",
+    "tests/profiles/test_reload_notice.py::test_a_session_resumed_on_the_newest_home_is_not_told_of_its_text",
     "tests/profiles/test_reload_notice.py::test_a_start_on_an_unreadable_home_goes_on_and_the_next_refresh_is_told",
     "tests/profiles/test_reload_notice.py::test_refresh_rules_compiles_an_installed_home_again",
     "tests/profiles/test_reload_notice.py::test_no_server_is_no_failure",
