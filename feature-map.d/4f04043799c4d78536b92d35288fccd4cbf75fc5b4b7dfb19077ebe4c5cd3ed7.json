@@ -2,7 +2,7 @@
   "id": "credential-guard-remote-search",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3284",
-  "behaviour": "A recursive content search another machine runs, in a container through docker, podman, compose, kubectl or oc, or over ssh, passes only when its own filters keep every credential file name out; otherwise the credential guard refuses it and shows find with a name filter, which the small grep of a container can run. It judges the search behind a quoted command, a shell script, a heredoc, a launcher, a loop, find -exec and xargs. Reads of named files, names only searches, kubectl logs and a remote read piped into a local grep run unchanged.",
+  "behaviour": "A recursive content search another machine runs, in a container through docker, podman, compose, kubectl or oc, or over ssh, passes only when its own filters keep every credential file name out; otherwise the credential guard refuses it and shows find with a name filter, which the small grep of a container can run. It judges the search behind a quoted command, a shell script, a heredoc, a launcher, a loop, find -exec and xargs. Reads of named files that hold no credentials, names only searches, kubectl logs and a remote read piped into a local grep run unchanged.",
   "seam": "hooks.context.credential_guard.evaluate on a Bash tool input",
   "tests": [
     "tests/test_credential_guard_remote_search.py::test_a_search_in_a_container_that_can_open_a_credential_file_is_refused",

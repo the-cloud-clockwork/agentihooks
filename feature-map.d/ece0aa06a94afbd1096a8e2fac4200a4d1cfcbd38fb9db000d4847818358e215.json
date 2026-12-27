@@ -1,0 +1,16 @@
+{
+  "id": "credential-guard-remote-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3300",
+  "behaviour": "A plain read of a credential file another machine runs, over ssh or in a container or pod, is refused by the credential guard when the remote command stands in quotes, in a second shell's script or in a heredoc, with the same refusal the bare command gets. Reads of example dotenvs and of plain files, listings, counts and a command held in a variable run unchanged.",
+  "seam": "hooks.context.credential_guard.decide on a Bash tool input",
+  "tests": [
+    "tests/test_credential_guard_remote_read.py::test_a_quoted_read_of_a_credential_file_on_another_machine_is_refused",
+    "tests/test_credential_guard_remote_read.py::test_a_remote_command_that_reads_no_credential_file_passes",
+    "tests/test_credential_guard_remote_read.py::test_the_bare_form_stays_refused",
+    "tests/test_credential_guard_remote_read.py::test_quotes_hide_no_read_the_bare_form_shows",
+    "tests/test_credential_guard_remote_read.py::test_a_command_that_shows_no_read_is_judged_as_before",
+    "tests/test_remote_read_check.py::test_the_registered_check_sees_the_hooks_refuse_remote_reads",
+    "tests/test_remote_read_check.py::test_the_registered_check_fails_once_all_reads_pass_or_all_are_refused"
+  ]
+}
