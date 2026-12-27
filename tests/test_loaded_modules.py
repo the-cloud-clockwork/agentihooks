@@ -1,23 +1,44 @@
 """A check that lends stand ins to the loaded modules leaves nothing it loaded behind for the next one."""
 
 import sys
+from collections.abc import Mapping
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
+from typing import Any
+from unittest.mock import patch
 
 import pytest
 
 from scripts.feature_checks import loaded_modules
+from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
+LAZY = """
+import os
+
+
+class Own:
+    pass
+
+
+def __getattr__(name):
+    global Made
+    if name == "Made":
+        from lent_probe.part import Made as made
+
+        Made = made
+        return made
+    raise AttributeError(name)
+"""
 
 
 @pytest.fixture
 def package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
     folder = tmp_path / "lent_probe"
     folder.mkdir()
-    (folder / "__init__.py").write_text("")
-    (folder / "part.py").write_text("VALUE = 1\n")
+    (folder / "__init__.py").write_text(LAZY)
+    (folder / "part.py").write_text("import os\n\nVALUE = 1\n\n\nclass Made:\n    pass\n")
     (folder / "user.py").write_text("from lent_probe import part\n")
     monkeypatch.syspath_prepend(tmp_path)
     for name in ("lent_probe", "lent_probe.part", "lent_probe.user"):
@@ -51,6 +72,40 @@ def test_a_module_loaded_before_stays(package: str) -> None:
         import_module(f"{package}.user")
 
     assert sys.modules[f"{package}.part"] is part is vars(sys.modules[package])["part"]
+
+
+@pytest.mark.feature("fresh-checks-own-files")
+def test_a_class_a_package_kept_from_a_dropped_module_leaves_with_it(package: str) -> None:
+    kept = sys.modules[package]
+    with loaded_modules.lent({}):
+        old = kept.Made
+        assert vars(kept)["Made"] is old
+
+    assert "Made" not in vars(kept)
+    assert {"os", "Own"} <= vars(kept).keys()
+    assert kept.Made is import_module(f"{package}.part").Made is not old
+
+
+@pytest.mark.feature("fresh-checks-own-files")
+def test_a_class_a_package_kept_from_a_module_loaded_before_stays(package: str) -> None:
+    kept = sys.modules[package]
+    made = kept.Made
+    with loaded_modules.lent({}):
+        import_module(f"{package}.user")
+
+    assert vars(kept)["Made"] is made is import_module(f"{package}.part").Made
+
+
+@pytest.mark.feature("fresh-checks-own-files")
+def test_the_registered_check_fails_once_the_cleanup_leaves_a_class_behind(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["lent-class-dropped"]
+    assert check()
+
+    def modules_only(stand_ins: Mapping[str, Any]) -> Any:
+        return patch.dict(sys.modules, stand_ins)
+
+    monkeypatch.setattr(loaded_modules, "lent", modules_only)
+    assert not check()
 
 
 @pytest.mark.feature("fresh-checks-own-files")
