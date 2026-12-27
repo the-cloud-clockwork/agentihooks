@@ -2377,7 +2377,7 @@ of these that names a checkout on this host whose origin has the same owner as
 the swarm repository's:
 
 1. The first word of each territory entry, up to a space, slash or colon:
-   `antoncore netboot stack` names antoncore.
+   `agentihooks-bundle profiles` names agentihooks-bundle.
 2. The recorded `branch_repo`, then the repository of the pull request, then
    that of the issue.
 3. The swarm repository, which `prepare` reports as the default.
