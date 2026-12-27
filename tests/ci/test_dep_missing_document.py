@@ -22,7 +22,7 @@ SCRIPT = (
 
 
 @pytest.mark.feature("missing-document-reruns-its-askers")
-def test_a_planted_document_reruns_the_recorded_tests_that_looked_for_it_alone(tmp_path: Path) -> None:
+def test_a_planted_document_reruns_its_recorded_folder_seekers(tmp_path: Path) -> None:
     import subprocess
 
     root = tmp_path / "repository"
@@ -67,7 +67,7 @@ def test_a_planted_document_reruns_the_recorded_tests_that_looked_for_it_alone(t
 
     askers = {"test_looks", "test_opens", "test_child"}
     assert left_out("spare.json") == askers | {"test_other", "test_none"}
-    assert left_out("notes/guide.json") == {"test_other", "test_none"}
+    assert left_out("notes/guide.json") == {"test_none"}
 
 
 @pytest.mark.feature("second-missing-file-reruns-its-asker")
