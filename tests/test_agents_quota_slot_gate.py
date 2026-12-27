@@ -105,7 +105,7 @@ def test_current_quota_keeps_the_balance_slot_gate(
         "_masters",
         lambda harness="": {"claude": master_account.MasterAccount("claude", "active", "live")},
     )
-    monkeypatch.setattr(agents_quota, "_master_routes", lambda: [])
+    monkeypatch.setattr(agents_quota, "_master_routes", lambda: {})
     output = agents_quota.current_table([], [], set(), {}, fable, "active")
     cells = _table(output)
     active = cells["claude", "active", "subscription"]
