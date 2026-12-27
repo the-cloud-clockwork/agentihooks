@@ -228,7 +228,7 @@ def test_the_keeper_reads_the_memory_it_may_hold_from_its_control_group(
     assert service.Settings.load(tmp_path / "bare.json").memory == 1 << 20
 
 
-@pytest.mark.feature("keeper-repairs-within-its-memory")
+@pytest.mark.feature("keeper-starts-no-repair-it-can-not-hold")
 def test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -253,7 +253,7 @@ def test_a_stream_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_i
     assert (lines(tmp_path)[0]["why"], lines(tmp_path)[0]["alert"]) == (service.TOO_LARGE, True)
 
 
-@pytest.mark.feature("keeper-repairs-within-its-memory")
+@pytest.mark.feature("keeper-starts-no-repair-it-can-not-hold")
 def test_a_look_only_keeper_says_it_would_refuse_a_due_stream_too_large_for_its_memory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

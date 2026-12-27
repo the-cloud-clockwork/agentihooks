@@ -20,7 +20,7 @@ import shutil
 import tarfile
 import time
 from collections import deque
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -530,7 +530,7 @@ class Keeper:
         copy, since the leading copy lost one below a newer one that can not take its place again, an alert line
         says so and the repair goes on."""
         rows = await alone.rows(copy, name)
-        shown = (await self.asked(name, lambda: alone.held(client, name))).subjects
+        shown = (await self.shown(client, name)).subjects
         left = frozenset({self.settings.gate_subject})
         raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
         owed = mend.owed(rows, shown, raced, kept, left)
@@ -547,16 +547,16 @@ class Keeper:
             self.note(name, SHORT, told | {"alert": True})
         return done
 
-    async def asked[T](self, name: str, ask: Callable[[], Awaitable[T]]) -> T:
-        """What `ask` reads of the servers. Servers that refuse or do not answer, and a list that stayed short, are
-        asked again after a pause, MEND_TRIES times in all; the last failure is passed on."""
+    async def shown(self, client: Client, name: str) -> alone.Held:
+        """What the stream holds now. Servers that refuse or do not answer, and a list that stayed short, are asked
+        again after a pause, MEND_TRIES times in all; the last failure is passed on."""
         for _ in range(MEND_TRIES - 1):
             try:
-                return await ask()
+                return await alone.held(client, name)
             except (mend.Refused, NatsError, OSError) as error:
                 self.note(name, "mending again", {"why": repr(error)})
                 await asyncio.sleep(MEND_PAUSE_S)
-        return await ask()
+        return await alone.held(client, name)
 
     def prune(self, name: str) -> None:
         """Keep the secured copies of the last runs of a stream; older ones go once a later repair ended well."""
@@ -589,21 +589,23 @@ class Keeper:
             due = []
         return down, sorted(due, key=lambda one: one.name != settings.gate_stream)
 
-    def refusal(self, stream: watch.Stream) -> str:
-        """Why a due stream gets no repair, empty when it gets one."""
-        if stream.history:
-            return "" if self.settings.mends_history else HISTORY
-        return TOO_LARGE if 0 < self.settings.memory < needs(stream)[1] else ""
+    def outgrows(self, stream: watch.Stream) -> bool:
+        """Whether a repair of a stream of one record a key needs more memory than the keeper may hold."""
+        return not stream.history and 0 < self.settings.memory < needs(stream)[1]
 
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
         it stops the stream. A stream that keeps a history is refused unless the settings ask to mend it: the steps
         would otherwise drop its older records. A stream of one record a key that needs more memory than the keeper
         may hold is refused too: its repair would end in the middle of its writes, with the gate held."""
-        why = self.refusal(stream)
-        if why:
+        if stream.history:
+            if not self.settings.mends_history:
+                if self.told_once(stream.name, "refused"):
+                    self.note(stream.name, "refused", {"why": HISTORY, "alert": True})
+                return None
+        if self.outgrows(stream):
             if self.told_once(stream.name, "refused"):
-                self.note(stream.name, "refused", {"why": why, "alert": True})
+                self.note(stream.name, "refused", {"why": TOO_LARGE, "alert": True})
             return None
         self.changed = False
         try:
@@ -682,7 +684,8 @@ class Keeper:
         down, due = self.due(view, now)
         if settings.look_only:
             for stream in due:
-                why = self.refusal(stream)
+                why = HISTORY if stream.history and not settings.mends_history else ""
+                why = why or (TOO_LARGE if self.outgrows(stream) else "")
                 step = "would refuse" if why else "would repair"
                 if self.told_once(stream.name, step):
                     seen: dict[str, Any] = {"copies": [asdict(one) for one in stream.copies], "alert": True}

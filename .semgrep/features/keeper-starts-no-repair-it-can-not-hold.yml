@@ -1,0 +1,20 @@
+rules:
+  - id: keeper-starts-no-repair-it-can-not-hold
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A repair of a stream of one record a key that needs more memory than the keeper may hold ends in the middle of
+      its writes, with the gate held: the keeper once told so with an alert and started the repair all the same.
+      Refuse such a stream through Keeper.outgrows in the function that starts the repair.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-starts-no-repair-it-can-not-hold.test.py
+    patterns:
+      - pattern: $KEEPER.repair($CLIENT, $STREAM)
+      - pattern-not-inside: |
+          async def $STEP(...):
+              ...
+              if $KEEPER.outgrows($STREAM):
+                  ...
+              ...
