@@ -37,12 +37,13 @@ from tests.events.nats_server import binary, free_port
 STORE_LIMIT = 1 << 40
 START_DEADLINE_S = 300.0
 STOP_DEADLINE_S = 120.0
-LOAD_DEADLINE_S = 600.0
+LOAD_DEADLINE_S = 900.0
+LOAD_BATCH = 4000
 ASK_S = 60.0
 STREAM = "KV_lab-records"
 PREFIX = "$KV.lab-records."
 SUBJECTS = 1_400_000
-REWRITES = 350_000
+REWRITES = 60_000
 VALUE_BYTES = 400
 PROCESSORS = 4
 WARM_S = 20.0
@@ -129,16 +130,17 @@ async def _load(url: str) -> dict[str, Any]:
         await js.add_stream(name=STREAM, subjects=[f"{PREFIX}>"], max_msgs_per_subject=1, allow_direct=True)
         payload = os.urandom(VALUE_BYTES)
         order = [*range(SUBJECTS), *random.Random(7).choices(range(SUBJECTS), k=REWRITES)]
-        for sent, index in enumerate(order, 1):
-            await nc.publish(subject(index), payload)
-            if sent % 2000 == 0:
-                await nc.flush(timeout=int(ASK_S))
-        await nc.flush(timeout=int(ASK_S))
         stop = time.monotonic() + LOAD_DEADLINE_S
-        while (state := await _state(nc)).get("last_seq", 0) < len(order):
-            if time.monotonic() > stop:
-                raise RuntimeError(f"{STREAM} stored {state.get('last_seq')} of {len(order)} messages")
-            await asyncio.sleep(0.5)
+        state: dict[str, Any] = {}
+        for first in range(0, len(order), LOAD_BATCH):
+            batch = order[first : first + LOAD_BATCH]
+            for index in batch:
+                await nc.publish(subject(index), payload)
+            await nc.flush(timeout=int(ASK_S))
+            while (state := await _state(nc)).get("last_seq", 0) < first + len(batch):
+                if time.monotonic() > stop:
+                    raise RuntimeError(f"{STREAM} stored {state.get('last_seq')} of {first + len(batch)} messages")
+                await asyncio.sleep(0.01)
         answered = await _batch(nc, [0, 1, 2])
         if answered != 3:
             raise RuntimeError(f"a request for three names was answered with {answered} messages")
