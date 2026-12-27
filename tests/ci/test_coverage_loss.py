@@ -12,6 +12,8 @@ import yaml
 
 from tests.coverage_grade import Measurement, Result, Unmeasured, grade, line_map
 
+pytestmark = pytest.mark.feature("coverage-loss-proof-on-dev")
+
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "2040086b88d9b29aa79a517cc4b9b39041708267"
 CASES = [
