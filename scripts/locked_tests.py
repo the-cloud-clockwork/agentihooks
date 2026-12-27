@@ -5,7 +5,9 @@ import json
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+from typing import Any, cast
 
+Entry = dict[str, Any]
 LOCKED = tuple(
     "/".join(parts)
     for parts in (
@@ -193,8 +195,8 @@ def _functions(body: list[ast.stmt], prefix: str, inherited: list[ast.AST]):
             yield from _functions(node.body, f"{prefix}{node.name}::", [*context, *node.decorator_list])
 
 
-def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str] | None = None) -> dict[str, dict]:
-    measured = {}
+def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str] | None = None) -> dict[str, Entry]:
+    measured: dict[str, Entry] = {}
     for name in modules:
         path = tree / name
         if not path.resolve().is_relative_to(tree.resolve()):
@@ -257,11 +259,11 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
     return measured
 
 
-def named(*manifests: dict) -> tuple[str, ...]:
+def named(*manifests: dict[str, Entry]) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*LOCKED, *(key.split("::")[0] for manifest in manifests for key in manifest)]))
 
 
-def load(tree: Path) -> dict[str, dict] | None:
+def load(tree: Path) -> dict[str, Entry] | None:
     path = tree / MANIFEST
     if not path.is_file():
         return None
@@ -277,19 +279,20 @@ def load(tree: Path) -> dict[str, dict] | None:
         for entry in data.values()
     ):
         raise GradeError(f"{MANIFEST} must map each locked test to its assertions, calls and cases")
-    for key, entry in data.items():
+    manifest = cast(dict[str, Entry], data)
+    for key, entry in manifest.items():
         if not _recorded(entry.get(RETIRED, [])):
             raise GradeError(f"{MANIFEST} retires an assertion under {key} without naming each of {', '.join(RECORD)}.")
-    return data
+    return manifest
+
+
+def _complete(record: object) -> bool:
+    fields = cast(dict[object, object], record) if isinstance(record, dict) else {}
+    return set(fields) == set(RECORD) and all(isinstance(value, str) and value.strip() for value in fields.values())
 
 
 def _recorded(records: object) -> bool:
-    return isinstance(records, list) and all(
-        isinstance(record, dict)
-        and set(record) == set(RECORD)
-        and all(isinstance(value, str) and value.strip() for value in record.values())
-        for record in records
-    )
+    return isinstance(records, list) and all(_complete(record) for record in cast(list[object], records))
 
 
 def write(tree: Path) -> None:
@@ -314,8 +317,8 @@ def unlocking_configs(tree: Path, modules: tuple[str, ...] = LOCKED) -> list[str
 
 
 def retire(
-    base: dict[str, dict], recorded: dict[str, dict], head: dict[str, dict], origin: dict[str, dict]
-) -> tuple[dict[str, dict], list[str]]:
+    base: dict[str, Entry], recorded: dict[str, Entry], head: dict[str, Entry], origin: dict[str, Entry]
+) -> tuple[dict[str, Entry], list[str]]:
     floors, errors = deepcopy(base), []
     promoted = [record for floor in base.values() for record in floor.get(RETIRED, [])]
     for key, entry in sorted(recorded.items()):
@@ -345,7 +348,7 @@ def retire(
     return floors, errors
 
 
-def grade(base: dict, recorded: dict, head: dict) -> list[str]:
+def grade(base: dict[str, Entry], recorded: dict[str, Entry], head: dict[str, Entry]) -> list[str]:
     errors = [
         f"The locked test {key} is skipped, xfailed or returns early."
         for key, found in sorted(head.items())
