@@ -19,7 +19,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.step import Context, Domain, Lane, Result
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("given-up-step-frees-placement-lock")]
+pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 GIVEN_UP = "given up"
@@ -97,6 +97,7 @@ def rig(tmp_path: Path) -> Iterator[Rig]:
     found.finish()
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_the_next_placing_step_runs_once_a_slow_store_has_one_given_up(rig: Rig) -> None:
     def slow(*command: Any) -> None:
         if command[:2] == ("GET", "agents"):
@@ -114,6 +115,7 @@ def test_the_next_placing_step_runs_once_a_slow_store_has_one_given_up(rig: Rig)
     assert rig.store.get("seat") == "second"
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_write_on_its_way_ends_before_the_next_placing_step_starts(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     records = rig.store.server.records()
     send, sending, started = records._send, Event(), Event()
@@ -142,6 +144,7 @@ def test_a_write_on_its_way_ends_before_the_next_placing_step_starts(rig: Rig, m
     assert seen == ["first"]
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_step_given_up_while_it_waits_for_the_lock_places_nothing_once_it_has_it(rig: Rig) -> None:
     with rig.lock:
         assert rig.placing(GIVEN_UP, lambda: rig.store.set("seat", "late"), SHORT_S).abandoned
@@ -150,6 +153,7 @@ def test_a_step_given_up_while_it_waits_for_the_lock_places_nothing_once_it_has_
     assert not rig.lock.locked()
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_step_that_ends_in_its_budget_keeps_the_lock_to_its_end(rig: Rig) -> None:
     held: list[bool] = []
 
@@ -165,6 +169,7 @@ def test_a_step_that_ends_in_its_budget_keeps_the_lock_to_its_end(rig: Rig) -> N
     assert not rig.lock.locked()
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_given_up_step_that_never_held_the_lock_still_stores(rig: Rig) -> None:
     def work() -> None:
         rig.answer.wait(WAIT_S)
@@ -175,6 +180,7 @@ def test_a_given_up_step_that_never_held_the_lock_still_stores(rig: Rig) -> None
     assert rig.store.get("read") == "late"
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_given_up_placing_step_changes_no_agent(rig: Rig) -> None:
     runtime = SimpleNamespace(retire=Mock(), live_names=lambda: {"one"})
     fenced = controller.FencedRuntime(Mock(), SLUG, Mock(), runtime, "local")
@@ -190,6 +196,7 @@ def test_a_given_up_placing_step_changes_no_agent(rig: Rig) -> None:
     runtime.retire.assert_not_called()
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_given_up_placing_step_reads_the_ledger_and_writes_nothing_to_it(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -211,6 +218,7 @@ def test_a_given_up_placing_step_reads_the_ledger_and_writes_nothing_to_it(
     assert calls == [None]
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_placement_begun_ends_whole_and_holds_the_lock_until_then(rig: Rig) -> None:
     store = RedisStore(rig.store)
     store.create(SwarmConfig(SLUG, ".", 0, 0))
@@ -245,6 +253,7 @@ def test_a_placement_begun_ends_whole_and_holds_the_lock_until_then(rig: Rig) ->
     runtime.retire.assert_not_called()
 
 
+@pytest.mark.feature("given-up-step-frees-placement-lock")
 def test_a_given_up_step_gives_its_store_lock_back(rig: Rig, stores: bool) -> None:
     def work() -> None:
         with rig.store.lock("critical", timeout=90):
