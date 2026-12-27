@@ -1,7 +1,7 @@
-"""Brain adapter: reads the brain feed and keeps it for the project memory pack.
+"""Brain adapter: reads the brain feed and keeps it on disk, where the fleet panel reads its age.
 
-No session is given the feed: agents read it with the brain_feed tool of the brain. What a session gets from here is the
-project memory pack, at its start and when it changed, and at its start the recall for its swarm task.
+No session is given the feed or the memory of its project: agents read both with the tools of the brain. What a session
+gets from here is the recall for its swarm task, at its start.
 
 Source types:
     file: markdown files of a directory with YAML frontmatter (id, title, priority, ttl and severity)
@@ -10,7 +10,7 @@ Source types:
 Config (env vars via hooks.config): BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_REFRESH_TOOL_CALLS.
 
 Public API:
-    maybe_refresh_on_tool_call(session_id, tool_call_count): called from PreToolUse
+    maybe_refresh_on_tool_call(tool_call_count): called from PreToolUse
     force_refresh(): read the source again
     get_status(): return current brain state dict
     inject_on_session_start(): one-shot injection at session start
@@ -315,33 +315,24 @@ def clear_session_state(session_id: str) -> None:
     return None
 
 
-def maybe_refresh_on_tool_call(
-    session_id: str,
-    tool_call_count: int,
-    *,
-    claim_delivery: bool = True,
-) -> str | None:
+def maybe_refresh_on_tool_call(tool_call_count: int) -> None:
+    """Read the feed again on every BRAIN_REFRESH_TOOL_CALLS call, so the fleet panel shows its age; says nothing."""
     try:
         from hooks.config import BRAIN_ENABLED, BRAIN_REFRESH_TOOL_CALLS
     except ImportError:
-        return None
+        return
     if not BRAIN_ENABLED or tool_call_count <= 0:
-        return None
+        return
     if tool_call_count % max(1, BRAIN_REFRESH_TOOL_CALLS) != 0:
-        return None
+        return
     from hooks.connectors import brain
 
-    if brain.served():
-        return None
-    _refresh()
-    from hooks.context.project_cache import project_context
-    from hooks.context.task_context import offer
-
-    return offer(session_id, "PreToolUse", project_context(session_id), claim_delivery, "refresh")
+    if not brain.served():
+        _refresh()
 
 
 def _refresh() -> bool:
-    """Read the brain env and source again and keep the feed for the project pack; whether the feed changed.
+    """Read the brain env and source again and keep the feed on disk; whether the feed changed.
 
     Feed messages an older version stored are taken out first, so they reach no session while the brain is away."""
     try:
@@ -452,17 +443,11 @@ def inject_on_session_start(session_id: str = "", cwd: str = "") -> bool:
     refreshed = force_refresh()
     if session_id:
         from hooks.common import inject_context
-        from hooks.context.project_cache import project_context
         from hooks.context.project_identity import resolve_project
         from hooks.context.project_sessions import record_session
-        from hooks.context.task_context import offer, restart
 
         identity = resolve_project(cwd)
         record_session(session_id, identity)
-        restart(session_id)
-        context = offer(session_id, "SessionStart", project_context(session_id, cwd))
-        if context:
-            inject_context(context, skip_compression=True, kind="brain")
         recall = task_recall(session=identity)
         if recall:
             inject_context(recall, skip_compression=True, kind="brain")
@@ -500,8 +485,8 @@ def get_status() -> dict:
         )
     except ImportError:
         return {"enabled": False, "error": "config not loaded"}
-    from hooks.context import brain_routes, task_context
-    from hooks.context.project_cache import FALLBACK, cache_scope_mismatch_total, scoped_feed_fallback_total
+    from hooks.context import brain_routes
+    from hooks.context.project_cache import cache_scope_mismatch_total
 
     source = _get_source()
     entry_count = 0
@@ -537,8 +522,6 @@ def get_status() -> dict:
         "entry_count": entry_count,
         "content_hash": _load_persisted_hash(),
         "cache_scope_mismatch_total": cache_scope_mismatch_total(),
-        FALLBACK: scoped_feed_fallback_total(),
-        task_context.OUTCOMES: task_context.outcomes(),
         brain_routes.FAILURES: brain_routes.failures(os.environ),
         "warnings": warnings,
     }

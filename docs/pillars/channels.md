@@ -137,7 +137,7 @@ Global broadcasts (no `channel` field) bypass the filter entirely — they reach
 
 ## Brain adapter
 
-The brain adapter reads the brain feed and keeps it on disk for the project memory pack. It publishes nothing: no session is given the feed. Agents read it with the `brain_feed` tool of the brain.
+The brain adapter reads the brain feed and keeps it on disk, where the fleet panel reads its age. It publishes nothing: no session is given the feed or the memory of its project. Agents read them with the `brain_feed` and `kb_search` tools of the brain.
 
 ### Source interface
 
@@ -189,7 +189,7 @@ severity: info
 
 ### Refresh mechanism
 
-The adapter reads the source again at each `SessionStart` and on every `BRAIN_REFRESH_TOOL_CALLS`th tool call (default: 20), and offers the project memory pack when it changed. Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
+The adapter reads the source again at each `SessionStart` and on every `BRAIN_REFRESH_TOOL_CALLS`th tool call (default: 20). Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
 
 ### Configuration
 
@@ -201,8 +201,8 @@ BRAIN_ENABLED=true                       # master switch (default: true with BRA
 BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
-BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs in the project memory pack
-BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the project memory pack and of the task recall
+BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs shown of an arc table in a broadcast
+BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall and of a broadcast
 BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 ```
 
@@ -222,9 +222,10 @@ brain-api /feed
     ↓ HttpBrainSource (preferred)
 brain_adapter.py
     ↓ keeps the feed on disk
-project memory pack
-    ↓ inject_context()
-Agent sees the memory of its project, and asks the brain tools for the rest
+fleet panel
+    shows the age of the feed
+
+Agent asks the brain tools, for its project or the fleet
 ```
 
 The brain-keeper daemon maintains the vault and feed. `FileBrainSource` remains an offline fallback when `BRAIN_URL` is unset.

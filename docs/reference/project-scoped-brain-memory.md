@@ -17,6 +17,10 @@ This document answers the research questions with evidence and specifies the age
 change (swarm task pm2). The last section is the text of the issue for the brain kernel
 repo (swarm task pm3).
 
+> **Removed on 27 December 2026.** No session is given the project memory block any more. An agent reads the
+> same with the brain search and its `project` argument, or with the `brain_feed` tool. The parts S2 and S3 below, the
+> cache and its settings are deleted; S1, S4, S5 and S6 stay. The rest of this page is the design as it was.
+
 ## Verdict
 
 - **No feed entry carries a project.** Arcs do have a `project` field in their own

@@ -15,7 +15,7 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def adapter(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
-    """The adapter with its source and its project text replaced."""
+    """The adapter with its source replaced."""
     monkeypatch.setattr(config, "BRAIN_ENABLED", True)
     monkeypatch.setattr(config, "BRAIN_REFRESH_TOOL_CALLS", 2)
     steps = {
@@ -24,14 +24,13 @@ def adapter(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
     }
     monkeypatch.setattr(brain_adapter, "force_refresh", steps["start"])
     monkeypatch.setattr(brain_adapter, "_refresh", steps["refresh"])
-    monkeypatch.setattr("hooks.context.project_cache.project_context", Mock(return_value=""))
     return steps
 
 
 def _calls(steps: dict[str, Mock]) -> dict[str, int]:
     brain_adapter.inject_on_session_start("")
     for count in range(1, 5):
-        brain_adapter.maybe_refresh_on_tool_call("one", count)
+        brain_adapter.maybe_refresh_on_tool_call(count)
     return {name: step.call_count for name, step in steps.items()}
 
 

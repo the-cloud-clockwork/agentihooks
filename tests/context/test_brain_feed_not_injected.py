@@ -1,4 +1,4 @@
-"""No session gets the brain feed, at its start or on a count of tool calls; the project pack and the recall stay."""
+"""No session gets the brain feed, at its start or on a count of tool calls; the recall stays."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from hooks.context import brain_adapter, broadcast, project_cache
 pytestmark = pytest.mark.unit
 
 EVERY = 20
-FEED, PACK, RECALL = "the arcs of the feed", "the pack of the project", "the recall of the task"
+FEED, RECALL = "the arcs of the feed", "the recall of the task"
 
 
 class Source(brain_adapter.BrainSource):
@@ -35,7 +35,6 @@ def source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Source:
     monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("brain",))
     monkeypatch.setattr(brain_adapter, "_get_source", lambda: found)
     monkeypatch.setattr(brain_adapter, "task_recall", lambda session=None: RECALL)
-    monkeypatch.setattr(project_cache, "project_context", lambda *_: PACK)
     return found
 
 
@@ -50,18 +49,18 @@ def start(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Callable[[str],
 
 
 def _counted(session: str, calls: int) -> str:
-    told: list[str | None] = []
+    told: list[str] = []
     for count in range(1, calls + 1):
-        told.append(brain_adapter.maybe_refresh_on_tool_call(session, count))
+        brain_adapter.maybe_refresh_on_tool_call(count)
         told += [str(message["message"]) for message in broadcast.get_pretool_broadcasts(session)]
-    return "\n".join(filter(None, told))
+    return "\n".join(told)
 
 
 @pytest.mark.feature("brain-feed-not-injected")
-def test_a_start_brings_the_pack_and_the_recall_and_no_feed(start: Callable[[str], str]) -> None:
+def test_a_start_brings_the_recall_and_no_feed(start: Callable[[str], str]) -> None:
     said = start("new")
     assert FEED not in said
-    assert PACK in said and RECALL in said
+    assert RECALL in said
 
 
 @pytest.mark.feature("brain-feed-not-injected")
@@ -70,7 +69,7 @@ def test_no_count_of_tool_calls_brings_the_feed(source: Source) -> None:
     source.text = f"{FEED}, changed"
     said += _counted("busy", EVERY)
     assert FEED not in said
-    assert said.count(PACK) == 1
+    assert source.text in project_cache.feed_file().read_text()
 
 
 @pytest.mark.feature("brain-feed-not-injected")
@@ -90,7 +89,7 @@ def test_an_entry_an_older_version_stored_is_gone_at_the_next_start(
 
 
 @pytest.mark.feature("brain-feed-not-injected")
-def test_the_feed_is_still_kept_for_the_project_pack(start: Callable[[str], str]) -> None:
+def test_the_feed_is_still_kept_on_disk(start: Callable[[str], str]) -> None:
     start("new")
     assert [row["content"] for row in json.loads(project_cache.feed_file().read_text())["entries"]] == [FEED]
 

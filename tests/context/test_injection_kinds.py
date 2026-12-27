@@ -103,8 +103,9 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", Mock(return_value=BRAIN))
-    monkeypatch.setattr("hooks.context.broadcast.get_pretool_context", Mock(return_value="  - [CRITICAL] (id:b1) CAST"))
+    monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", Mock())
+    casts = [("alert", "  - [CRITICAL] (id:b1) CAST"), ("brain", BRAIN)]
+    monkeypatch.setattr("hooks.context.broadcast.pretool_blocks", Mock(return_value=casts))
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value="RULES"))
     monkeypatch.setattr(
         "hooks.context.conditions.pre_effect",
@@ -135,7 +136,7 @@ def test_tool_call_blocks_rank_by_kind(monkeypatch, capsys, policy, payload_cwd,
     banner = [] if policy else ["BANNER"]
     head = ["MAIL", *middle, "RULES", "=== CONTEXT INJECTION ===\nCOND", "FOCUS", "NUDGE", *banner, "BRAIN"]
     assert context.startswith("\n\n".join(head) + "\narc ")
-    assert context.endswith("\n\n[context budget: shortened brain feed and broadcasts to stay under 9000 characters]")
+    assert context.endswith("\n\n[context budget: shortened task recall and broadcasts to stay under 9000 characters]")
     inbox.assert_called_once_with("s", cwd)
 
 
@@ -260,7 +261,7 @@ def test_block_that_exactly_fills_the_room_stays_whole():
 
     lines = "a" * 399 + "\n" + "a" * 400
     out = fit([("alert", lines), ("brain", "b" * 300)], 1000)
-    assert out == lines + "\n[context budget: left out brain feed and broadcasts to stay under 1000 characters]"
+    assert out == lines + "\n[context budget: left out task recall and broadcasts to stay under 1000 characters]"
 
 
 def test_units_counts_whole_utf16_code_units():
@@ -301,7 +302,7 @@ def test_notice_lists_dropped_and_every_shortened_kind():
     second = "\n".join("y" * 20 for _ in range(20))
     out = fit([("alert", first), ("other", second), ("brain", "t" * 400)], 1000)
     assert out.endswith(
-        "\n[context budget: left out brain feed and broadcasts; shortened alerts, notices"
+        "\n[context budget: left out task recall and broadcasts; shortened alerts, notices"
         " to stay under 1000 characters]"
     )
     assert out.startswith("x" * 500 + "\n" + "y" * 20)

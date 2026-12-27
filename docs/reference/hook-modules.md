@@ -49,7 +49,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/auto_dev_switch.py` | Moves a clean checkout from main to dev; off by default | Played on 26 December: with the switch on it moved a clean checkout from main to dev, and with it off the checkout stayed on main | works |
 | `hooks/context/bash_output_filter.py` | Shortens long command output | Seen on 26 December, 01:22 UTC: a session received the last 50 of 124 lines; 82 such outputs on that hive | works |
 | `hooks/context/blocker_window.py` | Refuses pushes and reruns while panic mode holds a swarm; adds a blocker notice | 8 live refusals, last on 5 December | works |
-| `hooks/context/brain_adapter.py` | Injects only: the brain's hits for the swarm task at start; it also reads the brain feed that the project memory pack is built from, and hands the feed to no session | Seen on 27 December, 22:45 UTC, on a swarm hive: the hits for its task reached a new session. Kept by verdict 22 of 27 December, which takes out the feed and keeps these hits; agents read the feed with the `brain_feed` tool | works |
+| `hooks/context/brain_adapter.py` | Injects only: the brain's hits for the swarm task at start; it also reads the brain feed, whose age the fleet panel shows, and hands it to no session | Seen on 27 December, 22:45 UTC, on a swarm hive: the hits for its task reached a new session. Kept by verdict 22 of 27 December, which takes out the feed and keeps every other injection; agents read the feed with the `brain_feed` tool | works |
 | `hooks/context/brain_routes.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/brain_writer_hook.py` | Sends brain markers of a transcript to the brain | Played on 26 December: at a stop it sent the marker of the transcript to a stand-in brain, and sent nothing for a transcript without one | works |
 | `hooks/context/branch_guard.py` | Refuses tags, force pushes, branch creation and commits on protected branches | 55 live refusals, last on 24 December | works |
@@ -102,10 +102,8 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/project_bridge.py` | Links a repository's own skills where Codex looks for them; adds no text | Played on 26 December: a Codex start linked the skills of a repository, and a Claude start did not | works |
 | `hooks/context/project_cache.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
 | `hooks/context/project_identity.py` | Support of `brain_adapter` | Takes the mark of `brain_adapter` | works |
-| `hooks/context/project_memory.py` | Support of `task_context` | Takes the mark of `task_context` | works |
-| `hooks/context/project_render.py` | Support of `task_context` | Takes the mark of `task_context` | works |
 | `hooks/context/project_resources.py` | Finds a project's own enforcement and condition files | Played on 26 December: a session start told the enforcement of its repository, and none in a repository without one | works |
-| `hooks/context/project_sessions.py` | Support of `task_context` | Takes the mark of `task_context` | works |
+| `hooks/context/project_sessions.py` | Support of `brain_writer_hook` | Takes the mark of `brain_writer_hook` | works |
 | `hooks/context/quarantine.py` | Support of `enforcement` | Takes the mark of `enforcement` | works |
 | `hooks/context/quick_swarm.py` | Injects only: the quick swarm block | Played on 26 December: the first prompt of a quick seat received the block, and a session with no quick seat did not. Kept by the front door master's ruling of 24 December: it hands a quick swarm seat its plan and counts its waiting messages | works |
 | `hooks/context/quota_policy.py` | Refuses work after a quota handoff; adds the quota alerts | Played on 26 December: refused a command of a session marked as handed off, and let the same command through before | works |
@@ -128,7 +126,6 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/swarm_pin.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/swarm_refocus.py` | Injects only: the task and phase block, once at start and after each compaction | Seen in 1123 sessions, last on 24 December. Kept by the front door master's ruling of 24 December: it hands a worker the task it claimed | works |
 | `hooks/context/swarm_wait_nudge.py` | Refuses loops that poll GitHub checks | 31 live refusals, last on 24 December | works |
-| `hooks/context/task_context.py` | Injects only: the project memory pack | Seen on 26 December, 03:30 UTC: the project memory pack reached a session at its start. Kept by the front door master's ruling of 24 December: its pack belongs to the brain, which stays with his order | works |
 | `hooks/context/tool_end.py` | Support of `swarm_gates` | Takes the mark of `swarm_gates` | works |
 | `hooks/context/tool_matcher.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/trace_sweep.py` | Support of `injection_trace` | Takes the mark of `injection_trace` | works |
