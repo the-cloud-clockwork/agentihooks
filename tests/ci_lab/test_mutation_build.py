@@ -475,6 +475,7 @@ def test_a_slow_preparation_names_the_seconds_of_every_part_and_of_its_children(
         "checkout",
         "changed child",
         "manifest search",
+        "manifest read",
         "mutants child",
         "manifest parse",
         "file contents",
