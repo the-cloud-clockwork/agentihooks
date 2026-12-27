@@ -410,8 +410,8 @@ def _message_matches_channel(msg: dict, session_channels: list[str]) -> bool:
 
     A ``target_session`` message is a leftover from the retired directed-delivery
     feature — nothing creates one anymore, but one already persisted (and not yet
-    past its TTL) must not fall through to "no channel → deliver to everyone". An emergency signal of the brain,
-    source ``amygdala-hook``, is such a leftover too.
+    past its TTL) must not fall through to "no channel → deliver to everyone". The source ``amygdala-hook`` marks an
+    emergency signal of the brain that an older install stored; no session is told one.
     """
     if msg.get("target_session") or msg.get("source") == "amygdala-hook":
         return False
