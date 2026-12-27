@@ -3474,7 +3474,10 @@
         "tests/swarm/test_quota_notice_per_pass.py::test_the_rank_pass_agrees_with_ready_for_every_task",
         "tests/swarm/test_quota_notice_per_pass.py::test_the_rank_pass_computes_the_focus_queue_once_whatever_the_open_task_count",
         "tests/swarm/test_quota_notice_per_pass.py::test_quota_requirements_keep_each_profile_answer",
-        "tests/swarm/test_quota_notice_per_pass.py::test_quota_requirements_look_up_each_profile_once_per_call"
+        "tests/swarm/test_quota_notice_per_pass.py::test_quota_requirements_look_up_each_profile_once_per_call",
+        "tests/feature_checks/test_rank_one_queue.py::test_the_registered_check_holds",
+        "tests/feature_checks/test_rank_one_queue.py::test_the_check_fails_once_each_open_task_reads_the_queue_again",
+        "tests/feature_checks/test_rank_one_queue.py::test_the_check_fails_once_work_outside_the_focus_can_be_claimed"
       ],
       "rules": [
         "tick-claim-gate-without-admitted-queue"
