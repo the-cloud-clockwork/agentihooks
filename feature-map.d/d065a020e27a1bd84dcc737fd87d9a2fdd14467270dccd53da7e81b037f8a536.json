@@ -1,0 +1,20 @@
+{
+  "id": "inbox-wake-record-ends",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3208",
+  "behaviour": "A closed or missing message leaves no hub wake record or retained root wake subject history. Late arrival and expiry copies wake nobody, another world's open copy keeps its record, failed cancellation remains retryable, and open messages keep their persisted wake and redelivery across hub restart. Legacy wake history is scanned in bounded pages and removal preserves concurrent newer writes.",
+  "seam": "InboxWake close notes, arrivals and deadline expiry on the in memory bus and inbox double; WakeRecords root stream cleanup on a signed NATS hub bus",
+  "tests": [
+    "tests/hub/test_inbox_wake_records.py::test_closed_message_leaves_no_wake_record",
+    "tests/hub/test_inbox_wake_records.py::test_closed_late_arrival_and_expiry_stay_gone_after_restart",
+    "tests/hub/test_inbox_wake_records.py::test_message_closed_before_its_first_arrival_creates_no_record",
+    "tests/hub/test_inbox_wake_records.py::test_missing_message_ends_its_record_at_expiry",
+    "tests/hub/test_inbox_wake_records.py::test_open_copy_in_another_world_keeps_the_wake_record",
+    "tests/hub/test_inbox_wake_records.py::test_failed_cancellation_keeps_record_and_note_for_retry",
+    "tests/hub/test_inbox_wake_records.py::test_lease_guard_keeps_closed_wake_record",
+    "tests/hub/test_inbox_wake_records.py::test_open_wake_survives_restart_and_redelivery",
+    "tests/events/test_inbox_wake_store.py::test_wake_forgetting_removes_subject_and_every_old_revision",
+    "tests/events/test_inbox_wake_store.py::test_wake_forgetting_preserves_a_concurrent_newer_revision",
+    "tests/events/test_inbox_wake_store.py::test_legacy_wake_scan_is_bounded_and_eventually_reaches_every_subject"
+  ]
+}
