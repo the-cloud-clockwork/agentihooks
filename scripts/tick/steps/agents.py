@@ -531,14 +531,16 @@ def _stop_ended(judging: _Reaping, agent: AgentRecord) -> list[str]:
 
 
 def _lost(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, agent: Any, now_ms: Any) -> list[str]:
-    if tick.deliberate_exit.take(store, slug, agent.name):
+    from scripts.tick.steps.common import DROP_REFUSED
+
+    if tick.deliberate_exit.recorded(store, slug, agent.name):
         if not runtime.retire(agent, homes=tick.reaper.scratch_homes(slug, agent.task)):
             tick.retire_watch.failed(store, slug, agent.name, runtime.refusal(agent), now_ms)
             return [f"could not retire {agent.name}, retrying next tick"]
-        return [
-            f"retired {agent.name} after a deliberate terminate"
-            + tick._drop(slug, store, ledger, rows, agent, refund=True)
-        ]
+        dropped = tick._drop(slug, store, ledger, rows, agent, refund=True)
+        if dropped != DROP_REFUSED:
+            tick.deliberate_exit.take(store, slug, agent.name)
+        return [f"retired {agent.name} after a deliberate terminate{dropped}"]
     if tick.dead_resume.reopen(slug, store, ledger, runtime, agent, now_ms):
         tick.dead_resume.note_resume(store, slug, agent, now_ms)
         return [f"resumed {agent.name}"]
