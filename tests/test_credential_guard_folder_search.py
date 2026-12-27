@@ -190,12 +190,11 @@ def startup_tree(tmp_path: Path) -> Path:
 def test_a_narrowed_search_prints_no_line_of_a_shell_startup_file(startup_tree: Path, command: str) -> None:
     rewritten = _guarded(command, startup_tree)
     assert [name for name in sorted(guard.SHELL_RC) if name not in rewritten] == []
-    if command.startswith("rg") and not shutil.which("rg"):
-        return
-    assert PLANTED in _run(command, startup_tree)
-    printed = _run(rewritten, startup_tree)
-    assert "NEEDLE in code" in printed
-    assert PLANTED not in printed
+    if shutil.which(command.split()[0]):
+        assert PLANTED in _run(command, startup_tree)
+        printed = _run(rewritten, startup_tree)
+        assert "NEEDLE in code" in printed
+        assert PLANTED not in printed
 
 
 @pytest.mark.parametrize(
