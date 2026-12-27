@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 
 from hooks.targets.normalizer import normalize_payload
+from scripts.feature_checks import refused_launch_budget
 from scripts.gates import Call, Gate, Who, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.log import swarm_home
@@ -604,3 +605,12 @@ def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(pre_
     pre_tool_use(hook_call("toolu_b", name="spec-reader"), refused=True)
     budget = Budget("demo", "subagents")
     assert [budget.spent("t1", counter) for counter in ("launches", "reviews", "spec-reader")] == [1, 1, 1]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert refused_launch_budget.given_back()
+    monkeypatch.setattr("scripts.gates.denied.released", lambda payload: None)
+    assert not refused_launch_budget.given_back()
