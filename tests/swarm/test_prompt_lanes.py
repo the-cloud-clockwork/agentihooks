@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from hooks.context import swarm_refocus
+from scripts.feature_checks import swarm_lane_intents
 from scripts.handoff import envelope
 from scripts.hub import admission
 from scripts.storage.errors import StoreGone
@@ -327,7 +328,7 @@ def test_a_store_that_is_down_keeps_the_refocus_block_without_lanes(
 def test_a_fresh_session_check_tells_whether_the_lane_lines_reach_a_prompt_and_a_handoff(
     monkeypatch: pytest.MonkeyPatch, broken: str, answer: object
 ) -> None:
-    check = fresh_proof.CHECKS["swarm-lane-intents"]
+    assert fresh_proof.CHECKS["swarm-lane-intents"] is swarm_lane_intents.told
     if broken:
         monkeypatch.setattr(lane_lines, broken, lambda *_: answer)
-    assert check() is (broken == "")
+    assert swarm_lane_intents.told() is (broken == "")
