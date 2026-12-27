@@ -12,7 +12,6 @@ from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_workspace
 
 FILE = "unanswered-close.json"
-ASKS = 2
 AGAIN = (
     "the close may be saved already: run the same command again, it reads the saved outcome and closes nothing twice"
 )
@@ -20,16 +19,37 @@ AGAIN = (
 
 def close(ledger: LedgerClient, slug: str, task_id: str, fields: dict[str, Any], by: str) -> dict[str, Any]:
     """The task as the close with ``fields`` leaves it, or the ledger's refusal. A lost answer is asked for once more
-    here and again by the next run of the same close, whose operation the task's work folder keeps until then."""
+    here and again by the next run, whose operation the task's work folder keeps until then. A different close that
+    ``by`` left unanswered is read first: a saved one ends the task, a refused one makes way for this close."""
     path = ledger_workspace.folder(slug, task_id) / FILE
-    asked = {"by": by, "fields": fields}
-    operation = _kept(path, asked) or f"task_update-{uuid.uuid4().hex}"
+    left = _kept(path, by)
+    if left and left["fields"] != fields:
+        try:
+            return _settled(path, ledger, slug, task_id, left)
+        except LedgerUnreachable:
+            raise
+        except SwarmError:
+            left = {}
+    asked = left or {"by": by, "fields": fields, "operation": f"task_update-{uuid.uuid4().hex}"}
+    return _settled(path, ledger, slug, task_id, asked)
+
+
+def _settled(path: Path, ledger: LedgerClient, slug: str, task_id: str, asked: dict[str, Any]) -> dict[str, Any]:
+    """The answer to the close ``asked``, which ``path`` keeps from before it is sent until the ledger answers it."""
+
+    def answer() -> dict[str, Any]:
+        with ledger_client.sent_as(asked["operation"]):
+            return ledger.update_task(slug, task_id, asked["fields"], by=asked["by"])
+
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({**asked, "operation": operation}), encoding="utf-8")
+    path.write_text(json.dumps(asked), encoding="utf-8")
     try:
-        closed = _answer(ledger, slug, task_id, asked, operation)
-    except LedgerUnreachable:
-        raise
+        try:
+            closed = answer()
+        except LedgerUnreachable:
+            closed = answer()
+    except LedgerUnreachable as exc:
+        raise LedgerUnreachable(f"{exc}; {AGAIN}") from exc
     except SwarmError:
         path.unlink(missing_ok=True)
         raise
@@ -37,23 +57,10 @@ def close(ledger: LedgerClient, slug: str, task_id: str, fields: dict[str, Any],
     return closed
 
 
-def _answer(ledger: LedgerClient, slug: str, task_id: str, asked: dict[str, Any], operation: str) -> dict[str, Any]:
-    lost = LedgerUnreachable()
-    for _ in range(ASKS):
-        try:
-            with ledger_client.sent_as(operation):
-                return ledger.update_task(slug, task_id, asked["fields"], by=asked["by"])
-        except LedgerUnreachable as exc:
-            lost = exc
-    lost.args = (f"{lost}; {AGAIN}",)
-    raise lost
-
-
-def _kept(path: Path, asked: dict[str, Any]) -> str:
-    """The operation an unanswered run of this same close left, or an empty text."""
+def _kept(path: Path, by: str) -> dict[str, Any]:
+    """The close ``by`` sent and got no answer to, or an empty one."""
     try:
         left: Any = json.loads(path.read_text(encoding="utf-8"))
-        same = {key: left[key] for key in asked} == asked
-        return str(left["operation"]) if same else ""
+        return {key: left[key] for key in ("by", "fields", "operation")} if left["by"] == by else {}
     except (OSError, ValueError, KeyError, TypeError):
-        return ""
+        return {}

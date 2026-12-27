@@ -88,7 +88,8 @@ def closings(slug: str) -> int:
 
 
 def kept(slug: str) -> bool:
-    return any("operation" in path.read_text() for path in ledger_workspace.folder(slug, TASK).glob("*.json"))
+    outcome = importlib.import_module("scripts.swarm.close_outcome")
+    return (ledger_workspace.folder(slug, TASK) / outcome.FILE).exists()
 
 
 @pytest.mark.feature("unanswered-close-settled")
@@ -161,6 +162,42 @@ def test_a_kept_operation_serves_only_the_agent_and_the_close_that_left_it(
         with pytest.raises(LedgerRefused):
             close(slug, fields, by)
     assert len({*wire.operations()}) == 2
+
+
+@pytest.mark.feature("unanswered-close-settled")
+def test_a_close_saved_without_an_answer_is_read_before_a_different_one_is_sent(slug: str, wire: Lossy) -> None:
+    wire.lose = 2
+    with pytest.raises(LedgerUnreachable):
+        close(slug, PROVEN)
+    assert close(slug, {**DONE, "proof": {"command": "other", "output": "other"}})["proof"] == PROVEN["proof"]
+    assert len({*wire.operations()}) == 1
+    assert closings(slug) == 1
+    assert not kept(slug)
+
+
+@pytest.mark.feature("unanswered-close-settled")
+def test_a_different_close_that_meets_silence_again_keeps_the_first_one(slug: str, wire: Lossy) -> None:
+    wire.lose = 4
+    for fields in (PROVEN, DONE):
+        with pytest.raises(LedgerUnreachable):
+            close(slug, fields)
+    assert kept(slug)
+    assert close(slug, DONE)["proof"] == PROVEN["proof"]
+    assert len({*wire.operations()}) == 1
+    assert closings(slug) == 1
+
+
+@pytest.mark.feature("unanswered-close-settled")
+def test_a_saved_close_whose_receipt_is_gone_is_not_applied_twice(
+    slug: str, wire: Lossy, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.swarm_ledger.api.receipts.LIMIT", 1)
+    wire.lose = 2
+    with pytest.raises(LedgerUnreachable):
+        close(slug, PROVEN)
+    LedgerClient().update_task(slug, TASK, {"branch": "a"}, by="swarm")
+    assert close(slug, PROVEN)["state"] == "done"
+    assert closings(slug) == 1
 
 
 @pytest.mark.parametrize("left", ["", "[]", "{}", "{"], ids=["empty", "list", "no-operation", "torn"])
