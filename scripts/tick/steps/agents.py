@@ -554,9 +554,10 @@ def _watch_remote(slug: Any, store: Any, ledger: Any, runtime: Any, rows: Any, a
     tick.timing.timed(store.refresh, slug, agent.task, agent.name, tick.LEASE_MS)
     if runtime.observe(agent).state == "unknown":
         pending_launch = (
-            (agent.state, agent.runtime_backend, agent.harness, agent.transport) == ("starting", "local", "", "")
+            (agent.state, agent.runtime_backend) == ("starting", "local")
             and agent.hive
             and not (agent.runtime_target or agent.launched_at)
+            and (not (agent.harness or agent.transport) or now_ms - agent.started_at <= tick.STARTUP_GRACE_MS)
         )
         if agent.state == tick.SUSPECT or pending_launch:
             return []
