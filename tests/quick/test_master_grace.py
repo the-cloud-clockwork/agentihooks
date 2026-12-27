@@ -313,3 +313,82 @@ def test_the_grace_is_the_one_of_a_ledger_swarm(seat: Seat, monkeypatch: pytest.
     seat.talked(10)
     assert seat.run("stop") == 0
     assert registry.load(seat.host.folder) is None
+
+
+@pytest.mark.parametrize("second", [299, 300, 301])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_accepted_handoff_releases_from_typing_despite_an_old_answer(seat: Seat, second: int) -> None:
+    from scripts.quick import grace
+
+    seat.answers()
+    seat.clock.seconds = 1
+    seat.types()
+    seat.clock.seconds = 11
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = second + 1
+    seat.works()
+    assert grace.held(seat.host.folder) is (second < 300)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_late_stop_does_not_extend_an_accepted_handoff(seat: Seat) -> None:
+    from scripts.quick import grace
+
+    seat.types()
+    seat.clock.seconds = 10
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 290
+    seat.answers()
+    seat.clock.seconds = 300
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_new_unanswered_message_is_named_once_and_keeps_its_grace(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Please explain why the crew has no master")
+    for second in (319, 320, 321):
+        seat.clock.seconds = second
+        seat.works()
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 1
+    assert "Please explain why the crew has no master" in notices[0]
+    seat.answers()
+    seat.clock.seconds = 620
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_past_fifteen_minutes_explains_its_reason_once(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Please finish the answer before handing off")
+    seat.clock.seconds = 899
+    seat.works()
+    assert grace.held(seat.host.folder)
+    notices.clear()
+    for second in (911, 921):
+        seat.clock.seconds = second
+        seat.works()
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 1
+    assert "15 minutes" in notices[0]
+    assert "unanswered" in notices[0]
+    assert "Please finish the answer before handing off" in notices[0]
