@@ -9,10 +9,12 @@ folder. Exit 1 when a stream does not come back; the report and every server's l
 
 import argparse
 import asyncio
+import itertools
 import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -31,7 +33,7 @@ from nats.js.errors import NotFoundError
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from tests.chaos import disk
-from tests.events.nats_server import free_port, wait_listening
+from tests.events.nats_server import wait_listening
 
 CLUSTER = "agentihooks-swarm-nats"
 SERVERS = tuple(f"{CLUSTER}-{number}" for number in range(4))
@@ -45,6 +47,8 @@ KEEPER_WAITS_S, KEEPER_LOOKS_S = 8.0, 2.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
+PORTS = itertools.count(20000 + os.getpid() * 37 % 8000)
+AFTER = b"after the return"
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -112,13 +116,26 @@ def stream(bucket: str) -> str:
     return f"KV_{bucket}"
 
 
+def own_port() -> int:
+    """A port below those the kernel lends to outgoing connections, so no connection takes it while its server is
+    down between the cut and the start; every process counts from a place of its own."""
+    for port in PORTS:
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+            except OSError:
+                continue
+            return port
+    raise RuntimeError("no port is free")
+
+
 class Server:
     """One message server: a process under the disk watch, with a folder as its disk."""
 
     def __init__(self, folder: Path, name: str, machine: str, binary: str) -> None:
         self.folder, self.name, self.machine, self.binary = folder, name, machine, binary
         self.sync_takes_s = 0.0
-        self.client, self.route, self.monitor = free_port(), free_port(), free_port()
+        self.client, self.route, self.monitor = own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.process: subprocess.Popen[bytes] | None = None
 
@@ -419,6 +436,17 @@ async def revived(client: Client, bucket: str) -> list[str]:
     return back
 
 
+async def takes(client: Client, bucket: str) -> bool:
+    """Whether the stream takes one record now and hands the same one back."""
+    js = client.jetstream(timeout=5)
+    try:
+        sent = await js.publish(f"$KV.{bucket}.after", AFTER, timeout=5)
+        held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.after")
+    except (NatsError, OSError):
+        return False
+    return held.seq == sent.seq and held.data == AFTER
+
+
 async def came_back(
     client: Client, scene: Scene, written: dict[str, Written], cut_at: float, within_s: float
 ) -> dict[str, Any]:
@@ -436,6 +464,7 @@ async def came_back(
         if one["leader"]:
             one["lost"] = await missing(client, bucket, written[bucket].owed(cut_at, scene.loss_s))
             one["revived"] = await revived(client, bucket)
+            one["takes"] = await takes(client, bucket)
     found["gate"] = said
     return found
 
@@ -598,7 +627,8 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         for name, one in streams.items():
             one["way"] = way(name, one["leader"], report["keeper"])
         report["back"] = said.split()[:1] == [OPEN.decode()] and all(
-            one["leader"] and not one.get("lost") and not one.get("revived") for one in streams.values()
+            one["leader"] and not one.get("lost") and not one.get("revived") and one.get("takes")
+            for one in streams.values()
         )
     finally:
         for writer in writers:
@@ -625,7 +655,10 @@ def told(report: dict[str, Any]) -> str:
             f"{report['acknowledged'][name]} writes acknowledged and {report['refused'][name]} refused before the cut,"
             f" led then by {report['led_before_the_cut'][name] or 'nobody'}"
         )
-        kept = f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('revived', []))} deleted keys back"
+        kept = (
+            f"{len(one.get('lost', []))} acknowledged records lost, {len(one.get('revived', []))} deleted keys back,"
+            f" a new record {'taken' if one.get('takes') else 'not taken'}"
+        )
         lines.append(f"  {name}: {state}, {one['way']}, {kept}, {took}")
     for name, one in report["servers"].items():
         held = {key: value for key, value in one.items() if key.startswith("KV_")}

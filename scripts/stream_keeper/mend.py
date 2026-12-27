@@ -78,9 +78,14 @@ async def last(client: Client, stream: str, subject: str) -> Record | None:
     try:
         return record((await ask(client, f"STREAM.MSG.GET.{stream}", {"last_by_subj": subject}))["message"])
     except Refused as error:
-        if f"'err_code': {NOT_FOUND}" in str(error):
+        if gone(error):
             return None
         raise
+
+
+def gone(error: Refused) -> bool:
+    """Whether the servers refused because the record asked for is not there."""
+    return f"'err_code': {NOT_FOUND}" in str(error)
 
 
 async def put(client: Client, one: Record, expected: int) -> int:
@@ -143,16 +148,24 @@ class Mended:
     written: dict[str, tuple[str, int]] = field(default_factory=dict)
     raced: list[str] = field(default_factory=list)
     lapsing: set[str] = field(default_factory=set)
+    ended: set[str] = field(default_factory=set)
 
 
 async def write_back(
     live: Client, readers: Mapping[str, Client], stream: str, lack: Mapping[str, tuple[int, str, int]]
 ) -> Mended:
-    """Write every lacking record from the copy that holds it, in the order of their sequences."""
+    """Write every lacking record from the copy that holds it, in the order of their sequences. A record whose
+    lifetime ended in its copy after the copy was listed is no longer there to read, and is not written."""
     done, order = Mended(), sorted(lack.items(), key=lambda item: item[1][0])
 
     async def one(subject: str, sequence: int, server: str, shown: int) -> None:
-        held = await at(readers[server], stream, sequence)
+        try:
+            held = await at(readers[server], stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            done.ended.add(subject)
+            return
         if now := await put(live, held, shown):
             done.written[subject] = (held.digest, now)
             if TTL in held.headers:
@@ -176,7 +189,8 @@ async def missing(
 ) -> list[str]:
     """Read back: the subjects of the copies that the live stream does not hold as a copy held them. A subject is
     held when it shows the copy's sequence, when the record written back is read with the same headers and body, when
-    a write after the stream came back replaced it, or when it was written back with a lifetime and has ended since. Subjects in `left` are not asked for."""
+    a write after the stream came back replaced it, or when it was written back with a lifetime and has ended since.
+    A record that had ended in its copy before it was read is not looked for. Subjects in `left` are not asked for."""
     lost = list[str]()
     for subject, (sequence, _) in sorted(wanted.items()):
         shown = now.subjects.get(subject, 0)
@@ -188,6 +202,6 @@ async def missing(
             ended = shown == 0 and subject in done.lapsing
             if (shown < put_at and not ended) or (read is not None and read.digest != digest):
                 lost.append(subject)
-        elif shown != sequence and not floor.newer(shown):
+        elif shown != sequence and not floor.newer(shown) and subject not in done.ended:
             lost.append(subject)
     return lost

@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import cast
 
 import nats
+import pytest
 from nats.aio.client import Client
 
 from scripts.stream_keeper import alone, mend
@@ -103,3 +104,24 @@ def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missi
     lost = asyncio.run(mend.missing(cast(Client, None), STREAM, wanted, now, floor, done, frozenset()))
 
     assert lost == [K2]
+
+
+def test_a_record_whose_lifetime_ended_in_its_copy_before_it_was_read_is_neither_written_nor_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    said = ["{'code': 404, 'err_code': 10037, 'description': 'no message found'}", "TimeoutError"]
+
+    async def at(client: None, stream: str, sequence: int) -> mend.Record:
+        raise mend.Refused(f"STREAM.MSG.GET.{stream}: {said[0]}")
+
+    monkeypatch.setattr(mend, "at", at)
+    nobody, lack = cast(Client, None), {K1: (5, "a", 0)}
+
+    done = asyncio.run(mend.write_back(nobody, {"a": nobody}, STREAM, lack))
+
+    assert done.ended == {K1} and done.written == {}
+    now, floor = alone.Held(1, 9, {}), mend.Floor(4)
+    assert asyncio.run(mend.missing(nobody, STREAM, {K1: (5, "a")}, now, floor, done, frozenset())) == []
+    said.reverse()
+    with pytest.raises(mend.Refused, match="TimeoutError"):
+        asyncio.run(mend.write_back(nobody, {"a": nobody}, STREAM, lack))
