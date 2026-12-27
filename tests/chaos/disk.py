@@ -184,10 +184,14 @@ def synced(journal: Path) -> tuple[int, dict[str, tuple[int, str]]]:
 
 
 def files(folder: Path) -> list[tuple[Path, str, int]]:
-    """Every file under the folder with its device and inode and its size."""
+    """Every file under the folder with its device and inode and its size; a file its program deleted while the
+    folder was read is left out."""
     found = []
     for path in sorted(folder.rglob("*")):
-        held = path.lstat()
+        try:
+            held = path.lstat()
+        except FileNotFoundError:
+            continue
         if stat.S_ISREG(held.st_mode):
             found.append((path, f"{held.st_dev}:{held.st_ino}", held.st_size))
     return found

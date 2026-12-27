@@ -5,6 +5,8 @@ import sys
 import time
 from pathlib import Path
 
+import pytest
+
 from tests.chaos import disk
 
 WRITES = """
@@ -124,3 +126,13 @@ def test_a_new_file_never_passes_for_a_deleted_one_that_was_synced(tmp_path: Pat
 
     assert set(sizes(folder).values()) == {0}
     assert len(sizes(folder)) == 200
+
+
+def test_a_file_its_program_deleted_while_the_folder_was_read_is_left_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "kept.blk").write_bytes(b"12345")
+    listed = [tmp_path / "gone.blk", tmp_path / "kept.blk"]
+    monkeypatch.setattr(Path, "rglob", lambda self, pattern: iter(listed))
+
+    assert [(path.name, size) for path, _, size in disk.files(tmp_path)] == [("kept.blk", 5)]
