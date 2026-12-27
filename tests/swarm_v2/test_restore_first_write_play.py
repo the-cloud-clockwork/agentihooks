@@ -43,6 +43,8 @@ async def _played(url: str, again: bool, most: int) -> tuple[Counter[str], list[
                 break
             except TimeoutError:
                 seen[f"timed out {side} after {tries} refusals"] += 1
+                if seen[f"timed out {side} after {tries} refusals"] > 2:
+                    return seen, [*refused[:10], f"round {number}: write to {name} led by {leader} stays silent"]
             except NoStreamResponseError:
                 tries += 1
                 await asyncio.sleep(0)
@@ -61,6 +63,8 @@ async def _played(url: str, again: bool, most: int) -> tuple[Counter[str], list[
                 break
             except TimeoutError:
                 seen["delete timed out"] += 1
+                if seen["delete timed out"] > 2:
+                    return seen, [*refused[:10], f"round {number}: delete of {name} led by {leader} stays silent"]
     await client.close()
     return seen, refused
 
