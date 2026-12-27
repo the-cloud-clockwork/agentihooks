@@ -4,9 +4,9 @@ The claim to settle, off the live store: a server that holds a store shaped like
 at a memory goal with about a tenth of room above the heap it keeps collects memory without pause, and under the
 same reads and writes its single reads take longer and a reader that asks one record after another gets fewer of them
 a second than on the same stored data with room above the heap. One real nats-server on a file store, held to four
-processors like the live servers one and two, keeps one stream of 1.4 million names with one message each. Three
-settings restart it on the same stored data: no goal, a goal a tenth above the kept heap as the live servers stood
-on 27 December 2026, and a goal four tenths above it. The load of each setting is the same and runs in processes of
+processors like the live servers one and two, keeps one stream of 1.4 million names with one message each. The
+settings restart it on the same stored data: no goal, then by turns a goal a tenth above the kept heap, as the live
+servers stood on 27 December 2026, and a goal four tenths above it, three times each. The load of each setting is the same and runs in processes of
 its own: two readers that ask for 200 names in one request 60 times a second, a writer of 55 records a second, a
 reader of one record after another, and a probe of one record every 20 milliseconds.
 
@@ -347,7 +347,7 @@ def _report(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     return "\n".join(out)
 
 
-@pytest.mark.timeout(1500)
+@pytest.mark.timeout(1700)
 def test_memory_goal_reads(tmp_path: Path) -> None:
     store = tmp_path / "store"
     version = subprocess.run([binary(), "--version"], capture_output=True, text=True, check=True).stdout.strip()
@@ -359,12 +359,12 @@ def test_memory_goal_reads(tmp_path: Path) -> None:
             meta["loaded"] = asyncio.run(_load(loader.url))
         finally:
             loader.stop()
-        rows.append(_measure(tmp_path, store, Setting("no goal", None)))
+        rows.append(_measure(tmp_path, store, Setting("no goal, first and warming", None)))
         kept, overhead = rows[0]["next_goal_mib"] * 1048576 / 2, rows[0]["overhead"]
-        rows.append(_measure(tmp_path, store, Setting("goal a tenth above the kept heap", int(overhead + kept * NEAR))))
-        rows.append(_measure(tmp_path, store, Setting("goal four tenths above it", int(overhead + kept * ROOM))))
-        rows.append(_measure(tmp_path, store, Setting("goal a tenth above, again", int(overhead + kept * NEAR))))
-        rows.append(_measure(tmp_path, store, Setting("no goal, again", None)))
+        for turn in ("first", "second", "third"):
+            rows.append(_measure(tmp_path, store, Setting(f"a tenth above, {turn}", int(overhead + kept * NEAR))))
+            rows.append(_measure(tmp_path, store, Setting(f"four tenths above, {turn}", int(overhead + kept * ROOM))))
+        rows.append(_measure(tmp_path, store, Setting("no goal, last", None)))
     finally:
         report = _report(meta, rows)
         print(report)
