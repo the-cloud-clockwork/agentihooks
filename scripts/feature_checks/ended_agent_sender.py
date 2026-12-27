@@ -37,7 +37,7 @@ def _told(answer_lost: bool) -> list[int]:
         patch.object(redis, "scan_iter", return_value=()),
     ):
         inbox, store = InboxStore(redis, world=""), RedisStore(redis)
-        store.names.adopt(SWARM, CODE, "", "")
+        cast(Any, store.names).adopt(SWARM, CODE, "", "")
         item = inbox.send(SENDER, GONE, "probe")
 
         def held() -> int:
