@@ -56,6 +56,8 @@ def test_each_landed_kind_gets_the_shared_closing_line(kind: str, reminder: str)
 
     assert text.count(LANDED) == 1
     assert "agentihooks swarm sw done" in text
+    if reminder == "stop" and kind in ("code", "ci", "troubleshoot"):
+        assert text.startswith(f"{IDLE}Close it once proven: agentihooks swarm sw done. {LANDED} Name the wait: ")
 
 
 @pytest.mark.feature("landed-close-reminders")

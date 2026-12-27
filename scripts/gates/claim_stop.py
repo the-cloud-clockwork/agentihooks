@@ -121,7 +121,7 @@ def refusal(owed: str, slug: str, task: dict[str, Any], pull: Any) -> str:
     if owed == "green":
         return f"checks passed on {url}: merge it, then run agentihooks swarm {slug} done --pr {url}"
     kind = ledger_kinds.kind(task)
-    proof = f" {CONTRACT_PROOF[kind]}" if kind in CONTRACT_PROOF else ""
+    proof = f" {COMMAND}" if kind in ("ops", "tune") else ""
     proven = (
         f"Close it once proven: agentihooks swarm {slug} done{proof}. {ledger_kinds.ON_DEV} "
         if kind in (*ledger_kinds.BRANCHED, "ops", "tune", "troubleshoot")
