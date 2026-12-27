@@ -1,5 +1,7 @@
 import hashlib
 import json
+import os
+import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
@@ -40,6 +42,13 @@ RENEWED: dict[str, object] = {
     "expiresAt": 30_000_000,
 }
 FAR: dict[str, object] = {**NEW, "expiresAt": 4_000_000_000_000}
+FARTHER: dict[str, object] = {**FAR, "accessToken": "farther-access", "expiresAt": 4_200_000_000_000}
+FORMER: dict[str, object] = {
+    "accessToken": "former-access",
+    "refreshToken": "former-renewal",
+    "refreshTokenExpiresAt": 800_000,
+    "expiresAt": 4_100_000_000_000,
+}
 OTHER_ACCOUNT = json.dumps({"emailAddress": "other@example.com"})
 DUE, SILENT, ENDED = -200.0, -100.0, 5.0
 
@@ -863,6 +872,102 @@ def test_a_login_of_another_account_replaces_nothing_unless_the_sign_in_says_so(
     assert claude_login.main(["--master", "--sync", "--slot", "1"], {}) == 1
     assert login.publish(_bao(store), target, 1, replace=True) is True
     assert store.grant() == NEW
+
+
+def _stored_of_another_account(monkeypatch: pytest.MonkeyPatch, renewer: str = "other-machine") -> Store:
+    return Store(monkeypatch, {**_record(FAR, renewer=renewer), "account": OTHER_ACCOUNT})
+
+
+def _without_renewal(grant: dict[str, object]) -> dict[str, object]:
+    return {key: value for key, value in grant.items() if key != "refreshToken"}
+
+
+@pytest.mark.parametrize("former", [OLD, FORMER], ids=["an older access", "an earlier sign in renewed later"])
+def test_a_slot_left_on_the_former_login_of_another_account_takes_the_newer_stored_login_and_keeps_the_old_one_aside(
+    monkeypatch: pytest.MonkeyPatch, former: dict[str, object]
+) -> None:
+    store = _stored_of_another_account(monkeypatch)
+    target = _slot(former)
+    _used(monkeypatch, False)
+    assert login.sync({}, 1, read=True) == "take"
+    assert _held(target) == former
+    aside = login.root(1) / "former-login.json"
+    assert not aside.exists()
+    assert login.sync({}, 1) == "take"
+    assert _held(target) == _without_renewal(FAR)
+    assert json.loads((target / login.CONFIG).read_text())[login.ACCOUNT] == json.loads(OTHER_ACCOUNT)
+    assert json.loads(aside.read_text()) == {"grant": former, "account": ACCOUNT}
+    assert aside.stat().st_mode & 0o777 == 0o600
+    assert login.sync({}, 1) == "current"
+    assert (store.grant(), store.writes) == (FAR, 0)
+
+
+@pytest.mark.parametrize(
+    ("here", "way"),
+    [
+        (FORMER, "another account, left alone"),
+        (OLD, "another account, left alone"),
+        (_without_renewal(FORMER), "another account, left alone"),
+        (_without_renewal(OLD), "take"),
+    ],
+    ids=["working with its renewal key", "ended with its renewal key", "working without a key", "ended without a key"],
+)
+def test_under_a_live_session_the_stored_login_of_another_account_is_taken_only_once_the_login_here_ended_for_good(
+    monkeypatch: pytest.MonkeyPatch, here: dict[str, object], way: str
+) -> None:
+    _stored_of_another_account(monkeypatch)
+    target = _slot(here)
+    _used(monkeypatch, True)
+    assert login.sync({}, 1) == way
+    assert _held(target) == (_without_renewal(FAR) if way == "take" else here)
+    assert (login.root(1) / "former-login.json").is_file() == (way == "take")
+
+
+@pytest.mark.parametrize("told", POD, ids=["hive service", "session"])
+def test_the_keeper_of_a_cluster_pod_brings_a_slot_left_on_the_former_login_of_another_account_to_its_record(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], told: tuple[str, str]
+) -> None:
+    monkeypatch.setenv(*told)
+    monkeypatch.setattr(login, "machine", lambda: "pod")
+    store = _stored_of_another_account(monkeypatch, "workstation")
+    target = _slot(OLD)
+    asked = _native(monkeypatch, RENEWED)
+    _used(monkeypatch, False)
+    assert one_store.main({}) == 1
+    assert login.tend({}, 1) == "take"
+    assert _held(target) == _without_renewal(FAR)
+    assert one_store.main({}) == 0
+    assert capsys.readouterr().out.splitlines()[-1].startswith("ok: slot 1: here ")
+    assert (asked, store.claims, store.writes) == ([], 0, 0)
+
+
+def test_the_keeper_drops_the_login_kept_aside_once_the_slot_holds_its_record_and_the_time_to_keep_it_passed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    store = _stored_of_another_account(monkeypatch)
+    _slot(OLD)
+    _used(monkeypatch, False)
+    aside = login.root(1) / "former-login.json"
+    assert login.tend({}, 1) == "take"
+    assert login.tend({}, 1) == "current"
+    assert aside.is_file()
+    long_ago = time.time() - login.FORMER_KEPT_S - 1
+    os.utime(aside, (long_ago, long_ago))
+    store.record |= {**_record(FARTHER, renewer="other-machine"), "account": OTHER_ACCOUNT}
+    assert login.tend({}, 1) == "take"
+    assert aside.is_file()
+    assert login.tend({}, 1) == "current"
+    assert not aside.exists()
+
+
+def test_removing_a_slot_removes_the_login_kept_aside_beside_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    _stored_of_another_account(monkeypatch)
+    _slot(OLD)
+    _used(monkeypatch, False)
+    assert login.sync({}, 1) == "take"
+    assert (login.root(1) / "former-login.json").is_file()
+    assert login.remove(1, None) == "otheratexample_com"
+    assert not (login.root(1) / "former-login.json").exists()
 
 
 @pytest.mark.feature("master-login-one-store")
