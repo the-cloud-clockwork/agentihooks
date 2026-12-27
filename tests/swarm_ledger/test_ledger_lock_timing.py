@@ -11,8 +11,6 @@ import pytest
 from scripts.swarm_ledger import lock_timing, request_metrics
 from scripts.swarm_ledger.repository import postgres
 
-pytestmark = pytest.mark.feature("ledger-lock-holder-timing")
-
 
 class Clock:
     def __init__(self) -> None:
@@ -83,6 +81,7 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Clock, list[dict
     assert lock_timing.CURRENT.get() is None
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_slow_hold_starts_after_grant_and_ends_after_commit_before_callbacks(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -126,6 +125,7 @@ def test_slow_hold_starts_after_grant_and_ends_after_commit_before_callbacks(
     assert all(query not in encoded for query in raw.queries)
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_normal_holds_emit_nothing_even_after_slow_acquisition_and_retry(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -139,6 +139,7 @@ def test_normal_holds_emit_nothing_even_after_slow_acquisition_and_retry(
     assert not records
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_rollback_records_the_release_and_its_phase_once(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -155,6 +156,7 @@ def test_rollback_records_the_release_and_its_phase_once(
     assert records[0]["phases"]["rollback"]["wall_ms"] == pytest.approx(300)
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_failed_commit_remains_held_until_rollback_confirms_release(
     measured: tuple[Clock, list[dict[str, Any]]],
 ) -> None:
@@ -175,6 +177,7 @@ def test_failed_commit_remains_held_until_rollback_confirms_release(
 
 
 @pytest.mark.parametrize("missing", [True, False])
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_missing_or_regressing_scheduler_data_is_unknown_not_inferred(
     measured: tuple[Clock, list[dict[str, Any]]], missing: bool
 ) -> None:
@@ -189,6 +192,7 @@ def test_missing_or_regressing_scheduler_data_is_unknown_not_inferred(
     assert records[0]["cpu_ms"] == pytest.approx(450)
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_output_failure_never_changes_commit_or_callback(
     measured: tuple[Clock, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -207,6 +211,7 @@ def test_output_failure_never_changes_commit_or_callback(
     assert called == [True]
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_concurrent_holders_keep_their_phase_counters_and_identity_apart(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -237,6 +242,7 @@ def test_concurrent_holders_keep_their_phase_counters_and_identity_apart(
         assert other not in record["phases"]
 
 
+@pytest.mark.feature("ledger-lock-holder-timing")
 def test_a_slow_holder_emits_exactly_one_json_line(caplog: pytest.LogCaptureFixture) -> None:
     record = {"wall_ms": 1200, "phases": {"mutation_apply": {"cpu_ms": 500}}}
     lock_timing.emit(record)
