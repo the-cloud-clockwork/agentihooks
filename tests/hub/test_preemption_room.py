@@ -13,7 +13,7 @@ from scripts.storage.errors import NotPermitted
 from scripts.swarm import lease, preempt, status
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-preemption-hive-room")]
+pytestmark = pytest.mark.unit
 SLUG = "sw"
 START = 1_000_000
 CALM = {"cpus": 64, "load5": 0.0, "available_mb": 90_000, "total_mb": 100_000}
@@ -72,6 +72,7 @@ def asked(rig: SimpleNamespace) -> list[str]:
     ]
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 def test_an_urgent_task_below_its_lane_cap_asks_the_lowest_holder_of_the_full_hive(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -86,6 +87,7 @@ def test_an_urgent_task_below_its_lane_cap_asks_the_lowest_holder_of_the_full_hi
     assert lanes["ci"] == {"held": 0, "cap": 2} and lanes["eng"] == {"held": 2, "cap": 4}
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 @pytest.mark.parametrize(
     "reading",
     [{"cpus": 1, "load5": 2.0}, {"available_mb": 0}, {"disk_free_gb": 1, "disk_floor_gb": 50}],
@@ -98,6 +100,7 @@ def test_a_hive_out_of_measured_room_counts_as_full(rig: SimpleNamespace, readin
     assert asked(rig) == ["lower"]
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 @pytest.mark.parametrize(
     ("fields", "reading", "expected"),
     [
@@ -119,6 +122,7 @@ def test_nobody_is_asked_while_another_hive_that_admits_the_task_is_not_known_to
     assert asked(rig) == expected
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 def test_a_holder_on_a_full_hive_that_excludes_the_waiting_lane_is_never_asked(rig: SimpleNamespace) -> None:
     rig.hives["anton"]["excluded"] = ["ci"]
     join(rig, "spare", max_agents=0)
@@ -127,6 +131,7 @@ def test_a_holder_on_a_full_hive_that_excludes_the_waiting_lane_is_never_asked(r
     assert asked(rig) == []
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 def test_nobody_is_asked_while_the_pending_admissions_of_a_hive_are_unreadable(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -136,6 +141,7 @@ def test_nobody_is_asked_while_the_pending_admissions_of_a_hive_are_unreadable(
     assert asked(rig) == []
 
 
+@pytest.mark.feature("hub-preemption-hive-room")
 def test_the_hives_are_read_once_for_every_urgent_task_of_a_pass_and_not_without_one(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
