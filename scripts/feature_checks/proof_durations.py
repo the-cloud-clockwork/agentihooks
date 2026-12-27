@@ -22,12 +22,15 @@ def _read(path: Path) -> dict[Any, Any]:
     return found
 
 
+def _given(step: Step) -> Step:
+    given: Step = step.get("with") or {}
+    return given
+
+
 def _only(steps: list[Step], key: str, value: str) -> int:
     """The index of the one step whose field, or whose input when the field names one, holds the value, else -1."""
     found = [
-        index
-        for index, step in enumerate(steps)
-        if value in str(step.get(key, "")) or value == (step.get("with") or {}).get(key)
+        index for index, step in enumerate(steps) if value in str(step.get(key, "")) or value == _given(step).get(key)
     ]
     return found[0] if len(found) == 1 else -1
 
