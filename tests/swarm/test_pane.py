@@ -194,6 +194,19 @@ def test_login_expired_ignores_other_text_an_older_reply_and_other_harnesses(har
     assert login_expired(harness, text) == ""
 
 
+@pytest.mark.feature("login-expired-screen-healed")
+def test_login_expired_names_the_revoked_line_as_the_whole_last_reply_of_a_claude_session() -> None:
+    from scripts.swarm.pane import login_expired, login_limit
+
+    line = "OAuth token revoked · Please run /login"
+    box = "\n\n" + RULE + "\n❯ \n" + RULE + "\n"
+    assert login_expired("claude", f"● {line}{box}") == line
+    assert login_limit("claude", f"● {line}{box}") == ""
+    assert login_expired("claude", f"● The master said {line} at nine{box}") == ""
+    assert login_expired("claude", f"● {line}\n● Back on the ledger{box}") == ""
+    assert login_expired("codex", f"● {line}{box}") == ""
+
+
 FOOTER = [
     "  ⏵⏵ bypass permissions on (shift+tab to cycle)",
     "  ● opus · high effort",
