@@ -113,6 +113,57 @@ def _traced_readers(
     return result, traced
 
 
+def audit() -> None:
+    import io
+    import zipfile
+
+    blob = subprocess.check_output(
+        ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17951936866/zip"]
+    )
+    manifest = ci_test_plan._manifest(blob)
+    changed = dep_manifest.changes(Path.cwd(), manifest["commit"], "4fc7242d12")
+    baseline, cause = dep_manifest.invalidated(manifest, changed)
+    assert cause is None, cause
+    proof = subprocess.check_output(
+        ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17959285786/zip"]
+    )
+    with zipfile.ZipFile(io.BytesIO(proof)) as archive:
+        names = json.loads(archive.read("explanations.json"))
+        selected = set(json.loads(archive.read("selected.json")))
+    units = manifest["units"]
+    affected = dep_manifest.affected_units(units, changed)
+    paths = {path for path, _, _ in changed}
+    appeared = {path for path, old, _ in changed if old is None}
+    reasons: dict[str, Any] = {}
+    for test in sorted(baseline):
+        found = manifest["tests"][test]
+        module = test.split("::", 1)[0]
+        loaded = manifest.get("loaded", {}).get(module)
+        reasons[test] = {
+            "changed_units": [units[index] for index in found["units"] if index in affected],
+            "opened_changed_files": sorted(paths & set([*found["files"], *found.get("outside", [])])),
+            "escape": found["escapes"],
+            "escape_reasons": found.get("reasons", []),
+            "changed_test_file": module if module in paths else None,
+            "loaded_changed_helpers": sorted(paths & set(loaded or [])),
+            "incomplete_import_record": loaded is None,
+            "newly_existing_files": sorted(appeared & set(manifest.get("absent", {}).get(module, []))),
+        }
+        assert any(reasons[test].values()), test
+    assert set(names) == selected - baseline
+    out = Path("added-method-proof")
+    out.mkdir(exist_ok=True)
+    (out / "all-reruns-with-code.json").write_text(json.dumps({"baseline": reasons, "names": names}, indent=2))
+    (out / "all-reruns.json").write_text(json.dumps(sorted(selected | baseline)))
+    summary = {
+        "audited_reruns": len(selected | baseline),
+        "reused": len(manifest["tests"]) - len(selected | baseline),
+        "unclassified": 0,
+    }
+    (out / "audit-summary.json").write_text(json.dumps(summary, indent=2))
+    print(json.dumps(summary), flush=True)
+
+
 def replay() -> None:
     root = Path.cwd()
     print("Downloading historical dependency record", flush=True)
@@ -171,4 +222,4 @@ def replay() -> None:
 
 
 if __name__ == "__main__":
-    replay() if len(sys.argv) == 1 else test_type_details()
+    replay() if len(sys.argv) == 1 else audit() if sys.argv[1] == "audit" else test_type_details()
