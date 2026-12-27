@@ -443,6 +443,24 @@ def test_a_reaped_mutation_job_leads_the_mutation_jobs_and_stays_behind_the_rest
     assert jobs.pending() == ["pull:test:a", "pull:mutant:n", "pull:mutant:m", "merge:test:q"]
 
 
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_a_reaped_job_takes_the_class_it_is_given_and_keeps_its_mark_when_that_is_its_own(jobs: queue.Queue) -> None:
+    jobs.enqueue([unit("m", kind="mutant")], "pull", {}, rank=1)
+    jobs.enqueue([unit("g")], "merged", {}, rank=2)
+    jobs.demote("merged")
+    for job in ("pull:mutant:m", "merged:test:g"):
+        assert take(jobs, job)
+    jobs.enqueue([unit("q")], "merge", {}, rank=2)
+    jobs.enqueue([unit("d")], "dev", {}, rank=3)
+
+    assert jobs.reap(found(jobs, "merged:test:g"), 100, 1, rank=2) == "pending"
+    assert jobs.reap(found(jobs, "pull:mutant:m"), 100, 1, rank=3) == "pending"
+
+    assert jobs.pending() == ["merge:test:q", "merged:test:g", "pull:mutant:m", "dev:test:d"]
+    marks = [jobs.client.hmget(f"{queue.PREFIX}job:{job}", ["rank", "lag"]) for job in jobs.pending()[1:3]]
+    assert marks == [["2", str(queue.LAG)], ["3", None]]
+
+
 @pytest.mark.feature("lab-lease-class-order")
 def test_a_more_urgent_enqueue_moves_a_pending_job_and_leaves_a_leased_one(jobs: queue.Queue) -> None:
     jobs.enqueue([unit("a"), unit("b"), unit("c")], "h1", {}, rank=3)

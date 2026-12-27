@@ -273,6 +273,32 @@ def test_a_waiting_mutation_unit_a_dev_push_needs_too_moves_into_the_class_of_de
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")
+def test_a_leased_mutation_unit_a_dev_push_needs_too_comes_back_in_the_class_of_dev_when_its_worker_is_lost(
+    lab: Callable[..., Run],
+) -> None:
+    shared, own, waiting = unit(1, "mutant"), unit(2, "mutant"), unit(3)
+    run = lab({HEAD_A: plan({"mutation": (shared,)}), HEAD_B: plan({"mutation": (own,)})})
+    run.push(HEAD_A, lane="pr-1", event="pull_request", action="synchronize")
+    run.push(HEAD_B, lane="pr-2", event="pull_request", action="synchronize")
+    run.tick(1000)
+    jobs = run.engine.queue
+    both, alone = scheduler.job_id(HEAD_A, shared), scheduler.job_id(HEAD_B, own)
+    assert {grant.job for grant in run.lease(slots=2, ttl_ms=100)} == {both, alone}
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+    jobs.enqueue([waiting], HEAD_M, {}, rank=Priority.PROMOTION)
+    assert jobs.pending() == [scheduler.job_id(HEAD_M, waiting)]
+
+    assert {f"reaped {both} pending", f"reaped {alone} pending"} <= set(run.tick(1100))
+
+    order = [both, scheduler.job_id(HEAD_M, waiting), alone]
+    assert jobs.pending() == order
+    assert [job.rank for name in (both, alone) if (job := jobs.job(name))] == [Priority.PROMOTION, Priority.BACKFILL]
+    assert [grant.job for grant in run.lease(slots=3)] == order
+    assert run.lease(slots=3) == []
+
+
+@pytest.mark.feature("lab-pull-mutation-capacity")
 def test_a_pull_request_grade_s_mutation_units_count_in_the_backfill_class_of_the_lab_load(
     lab: Callable[..., Run],
 ) -> None:
