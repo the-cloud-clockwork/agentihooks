@@ -1,0 +1,12 @@
+{
+  "id": "stored-login-launch-deadline",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-unused-long-login-time",
+  "behaviour": "Claude master and slave starts and Codex starts keep their five minute outer deadline, inner launch reserve, route timeout and any earlier shared end without extending a start for browser sign in.",
+  "seam": "scripts.swarm.runtime.HerdrRuntime._launch, scripts.init_agent.main",
+  "tests": [
+    "tests/test_init_agent.py::test_stored_login_start_keeps_its_normal_launch_deadline",
+    "tests/test_init_agent.py::test_launch_deadline_preserves_route_timeout_and_shared_end",
+    "tests/swarm/test_runtime.py::test_stored_login_launch_keeps_five_minutes_and_its_route_timeout"
+  ]
+}

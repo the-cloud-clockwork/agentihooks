@@ -243,13 +243,15 @@ def test_the_claude_ai_route_is_never_handed_to_codex_rotation(monkeypatch, tmp_
     assert "agent=codex" not in out
 
 
-def test_private_master_login_gets_its_coordinated_launch_deadline(monkeypatch, tmp_path):
-    from scripts import master_login_chain as chain
-
+@pytest.mark.feature("stored-login-launch-deadline")
+@pytest.mark.parametrize("name", ["master-proof", "master-2-proof", "slave-proof"])
+def test_stored_login_start_keeps_its_normal_launch_deadline(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
     _, profile_env = _profile(monkeypatch, tmp_path)
     original, seen = init_agent.LaunchDeadline, []
 
-    def deadline(seconds):
+    def deadline(seconds: float) -> init_agent.LaunchDeadline:
         seen.append(seconds)
         return original(seconds)
 
@@ -259,38 +261,37 @@ def test_private_master_login_gets_its_coordinated_launch_deadline(monkeypatch, 
         "--dir",
         str(tmp_path),
         "--name",
-        "master-proof",
+        name,
         "--agent",
         "claude",
         "--dry-run",
         "--",
         "--route",
-        "master-login",
+        "claude-ai",
     ]
     assert (
         init_agent.main(argv, {"HOME": str(tmp_path), "XDG_RUNTIME_DIR": str(tmp_path / "runtime"), **profile_env}) == 0
     )
-    assert seen[0] >= chain.BUDGET.launch
+    assert seen == [270.0]
 
 
-@pytest.mark.parametrize(
-    "agent,route",
-    [
-        ("", "master-login"),
-        ("claude", "master-login"),
-        ("codex", "master-login"),
-        ("claude", "worker"),
-    ],
-)
-def test_launch_budget_changes_only_for_a_native_claude_master(agent, route):
-    from types import SimpleNamespace
-
-    from scripts import master_login_chain as chain
-
-    args = SimpleNamespace(agent=agent, claude_args=["--route", route], route_timeout=10, launch_until=None)
-    native = agent in ("", "claude") and route == "master-login"
-    assert init_agent._launch_seconds(args) == (chain.BUDGET.launch if native else init_agent.LAUNCH_DEADLINE_S)
-    assert args.route_timeout == (chain.BUDGET.route if native else 10)
+@pytest.mark.feature("stored-login-launch-deadline")
+@pytest.mark.parametrize("agent", ["", "claude", "codex"])
+@pytest.mark.parametrize("route", ["claude-ai", "master-login", "worker"])
+@pytest.mark.parametrize("remaining", [None, -1.0, 100.0, 500.0])
+def test_launch_deadline_preserves_route_timeout_and_shared_end(
+    monkeypatch: pytest.MonkeyPatch, agent: str, route: str, remaining: float | None
+) -> None:
+    monkeypatch.setattr(init_agent.time, "time", lambda: 1000.0)
+    args = SimpleNamespace(
+        agent=agent,
+        claude_args=["--route", route],
+        route_timeout=10,
+        launch_until=None if remaining is None else (1000.0 + remaining) * 1000,
+    )
+    expected = 270.0 if remaining is None else max(0.0, min(270.0, remaining))
+    assert init_agent._launch_seconds(args) == expected
+    assert args.route_timeout == 10
 
 
 def test_wsl_command_hands_windows_terminal_a_windows_resolvable_program(monkeypatch, tmp_path):
