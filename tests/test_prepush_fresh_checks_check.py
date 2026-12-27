@@ -22,7 +22,5 @@ def test_the_check_fails_once_no_or_every_push_is_asked_and_no_or_every_landing_
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
-@pytest.mark.parametrize("told", [True, False])
-def test_the_registered_fresh_checks_check_answers_with_the_landing_notice(told: bool) -> None:
-    with patch.object(prepush_fresh_checks, "told", return_value=told):
-        assert fresh_proof.CHECKS["prepush-fresh-checks"]() is told
+def test_the_registered_fresh_checks_check_answers_with_the_landing_notice() -> None:
+    assert fresh_proof.CHECKS["prepush-fresh-checks"] is prepush_fresh_checks.told

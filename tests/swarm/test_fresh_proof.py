@@ -305,10 +305,10 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     for name in ("manifestos/CI-MANIFESTO.md", "rules/delivery-tiers.md"):
         (tmp_path / name).parent.mkdir()
         (tmp_path / name).write_text((shipped / name).read_text())
-    assert fresh_proof._fast_to_dev(tmp_path) is True
+    assert fresh_proof.fast_to_dev(tmp_path) is True
 
     (tmp_path / text).write_text((tmp_path / text).read_text().replace("Fast to dev, gate at main", "Another rule"))
-    assert fresh_proof._fast_to_dev(tmp_path) is False
+    assert fresh_proof.fast_to_dev(tmp_path) is False
 
 
 @pytest.mark.feature("quota-single-bounded-reading")
