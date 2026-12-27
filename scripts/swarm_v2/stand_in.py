@@ -174,9 +174,9 @@ def pass_on(redis: Any, slug: str, epoch: int, to: Candidate, now_ms: int) -> bo
     )
 
 
-def mark_returning(redis: Any, slug: str, epoch: int, now_ms: int | None = None) -> bool:
+def mark_returning(redis: Any, slug: str, epoch: int) -> bool:
     """The duties are on their way back; the stand in acts until the close."""
-    at = int(time.time() * 1000) if now_ms is None else now_ms
+    at = int(time.time() * 1000)
     return _write(redis, slug, epoch, (ACTING,), lambda held: replace(held, state=RETURNING, returning_at=at))
 
 
