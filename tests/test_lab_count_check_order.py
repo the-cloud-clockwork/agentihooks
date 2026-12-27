@@ -16,15 +16,16 @@ import importlib
 import sys
 
 from scripts.feature_checks import lab_shared_stats
+from scripts.swarm import fresh_checks
 
 importlib.import_module("scripts.ci_lab")
 if sys.argv[1] == "True":
     importlib.import_module("scripts.ci_lab.queue")
 assert lab_shared_stats.taken()
+assert fresh_checks.lab_missing_inputs_named()
 from scripts.ci_lab import queue, queue_steps
 
 print("queue uses package steps:", queue.queue_steps is queue_steps, flush=True)
-print("package uses named steps:", queue_steps is importlib.import_module("scripts.ci_lab.queue_steps"), flush=True)
 from tests.swarm.test_fresh_checks import (
     test_the_lab_count_check_fails_once_a_count_waits_for_the_turn_or_an_attempt_counts_twice,
 )
