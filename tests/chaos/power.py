@@ -51,7 +51,7 @@ GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
 FLUSHED_S = 1.0
-KEPT = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
+COPIED = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -160,7 +160,7 @@ class Server:
     def start(self) -> None:
         """Start the server under the disk watch, after the copy of its record streams that the step before a
         live server's start takes."""
-        files.keep(self.data, self.before, KEPT, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
+        files.keep(self.data, self.before, COPIED, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
         watch = [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
         with self.log.open("a") as out:
             self.process = subprocess.Popen(
