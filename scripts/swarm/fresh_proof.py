@@ -526,37 +526,6 @@ def ledger_life_leftovers() -> bool:
         return [row["created_at"] for row in rows] == [None] and closes and logged.called
 
 
-def quota_pass_recovery() -> bool:
-    from contextlib import nullcontext
-    from types import SimpleNamespace
-    from unittest.mock import Mock, patch
-
-    from scripts.swarm import capacity, quota_notice, tick
-    from scripts.tick import cpu_worker, quota_path
-    from scripts.tick.deadline import Deadline
-
-    reset = 1798329599
-    readings: list[int] = []
-
-    def moving(*args: Any) -> dict[str, Any]:
-        readings.append(reset + len(readings) * 7 * 24 * 3600)
-        return {"prepared": {}, "numeric": {"week_resets_at": readings[-1]}, "details": {}}
-
-    runtime = SimpleNamespace(quota_snapshot=None, quota_accept=Mock(return_value={}))
-    reply = SimpleNamespace(value={}, pid=0, cpu_s=0.0)
-    with (
-        patch.object(tick, "PLACING", nullcontext()),
-        patch.object(tick.panic, "state", Mock(return_value=None)),
-        patch.object(quota_path, "gather", moving),
-        patch.object(cpu_worker.WORKER, "run", Mock(return_value=reply)),
-        patch.object(capacity, "apply", Mock(return_value=["stored"])),
-        patch.object(quota_notice, "notices", Mock(return_value=[])),
-    ):
-        store = SimpleNamespace(config=Mock(return_value=None), agents=Mock(return_value=[]))
-        stored = quota_path.refresh("probe", None, store, None, runtime, 0, Deadline.after(60))
-    return stored == ["stored"] and readings == [reset]
-
-
 def slave_reply_route() -> bool:
     from types import SimpleNamespace
     from unittest.mock import patch

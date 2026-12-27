@@ -601,9 +601,7 @@ class Consumer:
                 agent, generation=order.generation, runtime_target=ack.target, pane_id=ack.execution["pane_id"]
             )
         elif order.action == "reap" and (ack is None or ack.failure in ("expired", "restarted", "retired")):
-            if not all(agent.runtime_target.get(field) for field in ("process_namespace", "pid", "pid_start")):
-                return Ack(FAILED, {}, "no process found; nothing ended")
-            live = agent
+            return Ack(FAILED, {}, "no process found; nothing ended")
         else:
             return FOREIGN
         found = resolve(live, self.runtime.namespace(), self.runtime.table())
