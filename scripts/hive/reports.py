@@ -82,14 +82,6 @@ def sessions_among(agents: "Iterable[AgentRecord]", hive: str, reading: Mapping[
     return sum(census({hive: reading}, placed)[hive].values())
 
 
-def slot_sessions(redis: "StoreClient", hive: str) -> dict[str, Any] | None:
-    """The sessions ``hive`` reports for each account slot, None when its report cannot be read."""
-    from scripts.swarm import agent_lists
-
-    report, readable = agent_lists.processes(redis, hive)
-    return (report or {}) if readable else None
-
-
 def pane_key(agent: "AgentRecord") -> str:
     remote = host(agent)
     place = f"{remote}/{agent.member}" if agent.member and pod_identity.enabled() else remote
