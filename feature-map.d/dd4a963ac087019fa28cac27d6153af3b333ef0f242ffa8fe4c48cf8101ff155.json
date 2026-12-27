@@ -1,0 +1,25 @@
+{
+  "id": "hive-round-reads-once",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3297",
+  "behaviour": "The hive service walks the process table once for the lanes of a pass, its heartbeat and its presence step, at most five seconds old, and a process that ended or a session that handed off leaves that table at once. The published headroom, an offer at hand and a launch are judged on a table walked anew, and a process that is no hive service walks it at each read. The lanes of a pass read the history of a swarm once, a heartbeat opens each saved quota reading once for all accounts, and an execution report scans the open sessions once. A saved quota reading older than seven days is cleared, never that of a registered session nor the newest of its account.",
+  "seam": "scripts.hive.process_table.TABLE, hooks.context.quota_usage.one_reading and clear_ended, scripts.terminate_agent.one_scan and lanes.HiveCount.history",
+  "tests": [
+    "tests/hive/test_round_readings.py::test_the_lanes_and_the_presence_of_a_round_walk_the_process_table_once",
+    "tests/hive/test_round_readings.py::test_a_heartbeat_walks_the_process_table_once",
+    "tests/hive/test_round_readings.py::test_a_shared_process_table_is_walked_again_past_its_age",
+    "tests/hive/test_round_readings.py::test_a_session_that_handed_off_leaves_the_shared_table_at_once",
+    "tests/hive/test_round_readings.py::test_a_process_that_ended_leaves_the_shared_table_at_once",
+    "tests/hive/test_round_readings.py::test_a_process_that_is_no_hive_service_walks_the_table_at_every_read",
+    "tests/hive/test_round_readings.py::test_an_offer_at_hand_is_judged_on_a_table_walked_anew",
+    "tests/hive/test_round_readings.py::test_a_beat_opens_each_saved_quota_reading_once",
+    "tests/hive/test_round_readings.py::test_an_execution_report_scans_the_open_sessions_once",
+    "tests/hive/test_round_readings.py::test_the_lanes_of_a_pass_read_the_history_of_a_swarm_once",
+    "tests/test_quota_usage.py::test_a_reading_past_the_week_is_cleared_unless_it_is_the_newest_of_its_account",
+    "tests/test_quota_usage.py::test_a_reading_of_a_registered_session_is_kept_however_old",
+    "tests/test_quota_usage.py::test_a_reading_written_again_while_it_is_judged_is_kept",
+    "tests/hive/test_hive_round_check.py::test_the_registered_check_passes_on_the_installed_hive",
+    "tests/hive/test_hive_round_check.py::test_the_check_fails_when_each_lane_walks_the_table",
+    "tests/hive/test_hive_round_check.py::test_the_check_fails_when_a_decision_reads_the_shared_table"
+  ]
+}

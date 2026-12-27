@@ -7,6 +7,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from pathlib import Path
 from threading import Lock
 
 from hooks.context import account_sessions
@@ -44,8 +45,8 @@ class ProcessTable:
             self._anew.reset(token)
 
     def read(self) -> Processes:
-        """The agent processes by harness, at most AGE_S old while shared. A session that handed off its work leaves at
-        once, whatever the age of the table."""
+        """The agent processes by harness, at most AGE_S old while shared. A process that ended and a session that handed
+        off its work leave at once, whatever the age of the table."""
         if not self.serving:
             return account_sessions.local_processes()
         with self._lock:
@@ -53,9 +54,13 @@ class ProcessTable:
             if self._anew.get() or now - self._at > AGE_S:
                 self._found, self._at = account_sessions.local_processes(), now
             found = self._found
-        handed = account_sessions.handed_off_pids()
+        left = {"claude": account_sessions.handed_off_pids()}
         return {
-            harness: {pid: account for pid, account in pids.items() if harness != "claude" or pid not in handed}
+            harness: {
+                pid: account
+                for pid, account in pids.items()
+                if pid not in left.get(harness, ()) and Path(f"/proc/{pid}").exists()
+            }
             for harness, pids in found.items()
         }
 

@@ -3,6 +3,7 @@ history of a swarm once, and still decides on readings made anew."""
 
 import json
 import os
+import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -70,6 +71,7 @@ def lane(name: str, slots_left: Any = None, tasks: Any = None, bus: Any = None) 
     return spoke.Spoke(config, bus, Mock(), tasks or Mock())
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_the_lanes_and_the_presence_of_a_round_walk_the_process_table_once(
     redis: Any, walks: list[Any], serve: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -87,6 +89,7 @@ def test_the_lanes_and_the_presence_of_a_round_walk_the_process_table_once(
     assert len(walks) == 1
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_heartbeat_walks_the_process_table_once(
     redis: Any, walks: list[Any], serve: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -96,6 +99,7 @@ def test_a_heartbeat_walks_the_process_table_once(
     assert len(walks) == 1
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_shared_process_table_is_walked_again_past_its_age(
     walks: list[Any], serve: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,6 +119,7 @@ def test_a_shared_process_table_is_walked_again_past_its_age(
     assert (AGE_S, counts) == (5.0, [1, 1, 2])
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_session_that_handed_off_leaves_the_shared_table_at_once(
     walks: list[Any], serve: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -134,6 +139,25 @@ def test_a_session_that_handed_off_leaves_the_shared_table_at_once(
     assert len(walks) == 1
 
 
+@pytest.mark.feature("hive-round-reads-once")
+def test_a_process_that_ended_leaves_the_shared_table_at_once(serve: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive.process_table import TABLE
+
+    child = subprocess.Popen(["sleep", "60"])
+    monkeypatch.setattr(account_sessions, "local_processes", lambda: {"claude": {}, "codex": {child.pid: "one"}})
+    found: list[Any] = []
+
+    def work() -> None:
+        found.append(TABLE.read()["codex"])
+        child.kill()
+        child.wait()
+        found.append(TABLE.read()["codex"])
+
+    serve(work)
+    assert found == [{child.pid: "one"}, {}]
+
+
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_process_that_is_no_hive_service_walks_the_table_at_every_read(walks: list[Any], serve: Any) -> None:
     from scripts.hive.process_table import TABLE
 
@@ -151,7 +175,8 @@ def offered() -> Any:
     return bus
 
 
-@pytest.mark.parametrize("opened, outcome", [(0, "withdrawn"), (1, "held")])
+@pytest.mark.parametrize("opened, outcome", [(0, "withdrawn"), (1, "empty")])
+@pytest.mark.feature("hive-round-reads-once")
 def test_an_offer_at_hand_is_judged_on_a_table_walked_anew(
     walks: list[Any], serve: Any, monkeypatch: pytest.MonkeyPatch, opened: int, outcome: str
 ) -> None:
@@ -184,6 +209,7 @@ def test_an_offer_at_hand_is_judged_on_a_table_walked_anew(
     assert (found, len(walks), tasks.request.called) == ([outcome], 2, not opened)
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_beat_opens_each_saved_quota_reading_once(
     redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -213,6 +239,7 @@ def test_a_beat_opens_each_saved_quota_reading_once(
     assert sorted(opened) == ["one", "two"]
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_an_execution_report_scans_the_open_sessions_once(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     scans: list[int] = []
     monkeypatch.setattr(terminate_agent, "processes", lambda proc: scans.append(1) or {})
@@ -227,6 +254,7 @@ def test_an_execution_report_scans_the_open_sessions_once(redis: Any, monkeypatc
     assert len(scans) == 2
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_the_lanes_of_a_pass_read_the_history_of_a_swarm_once(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     store = RedisStore(redis)
     store.create(SwarmConfig(SLUG, "/repo", 1, 1, engine="events", scaling="manual"))

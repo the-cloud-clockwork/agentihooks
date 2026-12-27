@@ -375,6 +375,7 @@ def test_latest_snapshot_is_the_newest_of_that_account_however_old(monkeypatch, 
         ({"updated_at": None, "account": "main"}, True),
     ],
 )
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_reading_past_the_week_is_cleared_unless_it_is_the_newest_of_its_account(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reading: dict[str, object], kept: bool
 ) -> None:
@@ -391,6 +392,7 @@ def test_a_reading_past_the_week_is_cleared_unless_it_is_the_newest_of_its_accou
     assert (judged.exists(), newest.exists(), broken.exists()) == (kept, True, True)
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_reading_of_a_registered_session_is_kept_however_old(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import hooks.context.quota_usage as quota_usage
 
@@ -403,6 +405,7 @@ def test_a_reading_of_a_registered_session_is_kept_however_old(monkeypatch: pyte
     assert [path.stem for path in folder.iterdir()] == ["quiet_one"]
 
 
+@pytest.mark.feature("hive-round-reads-once")
 def test_a_reading_written_again_while_it_is_judged_is_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import hooks.context.quota_usage as quota_usage
 
