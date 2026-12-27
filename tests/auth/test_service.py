@@ -11,6 +11,7 @@ import pytest
 from scripts.auth import service, tokens
 from scripts.hive import auth
 from scripts.swarm_ledger import ledger_authority as authority
+from tests.joined_server import joined
 
 SIGNING = "k" * 40
 SEED = "seed-one"
@@ -39,7 +40,7 @@ def hive(monkeypatch):
 
 @pytest.fixture
 def served(hive):
-    httpd = service.server(("127.0.0.1", 0))
+    httpd = joined(service.server(("127.0.0.1", 0)))
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"

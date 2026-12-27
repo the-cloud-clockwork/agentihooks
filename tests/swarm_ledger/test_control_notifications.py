@@ -4,7 +4,6 @@ import subprocess
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import ledger_core as core
 import new_ledger
@@ -16,6 +15,7 @@ from scripts.swarm import cli
 from scripts.swarm.health.findings import Finding
 from scripts.swarm_ledger import api_service
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
 from tests.swarm.test_control_notifications import controls as controls
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
@@ -57,7 +57,7 @@ def page(controls, monkeypatch):
 
     monkeypatch.setattr(server.subprocess, "run", run)
     monkeypatch.setattr(server, "swarm_status", lambda slug: {"config": {"state": store.config(slug).state}})
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), api_service.WriteHandler)
+    httpd = JoinedServer(("127.0.0.1", 0), api_service.WriteHandler)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()
 

@@ -17,7 +17,7 @@ from collections.abc import Callable, Iterator
 from contextlib import suppress
 from dataclasses import dataclass, field
 from http.client import IncompleteRead
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -29,6 +29,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from scripts import init_agent, openbao_kv
 from scripts.hive import master_google
 from scripts.hub import master_grants
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -173,7 +174,7 @@ def world() -> Iterator[tuple[World, str]]:
         def log_message(self, format: str, *args: object) -> None:
             return
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server = JoinedServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield found, f"http://127.0.0.1:{server.server_port}"
     found.release.set()

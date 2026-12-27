@@ -9,6 +9,7 @@ import pytest
 from scripts.swarm_ledger import ledger, ledger_link
 from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger.api.client import ResourceClient
+from tests.joined_server import JoinedServer
 
 SLUG = "rig-grade-swarm"
 WORKER = "engineer@323133-0001"
@@ -38,7 +39,7 @@ def heard():
         def log_message(self, *args):
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Echo)
+    httpd = JoinedServer(("127.0.0.1", 0), Echo)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}", seen
     httpd.shutdown()

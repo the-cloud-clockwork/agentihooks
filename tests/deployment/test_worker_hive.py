@@ -8,12 +8,13 @@ import sys
 import threading
 import time
 from contextlib import suppress
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
 from scripts.swarm_ledger import ledger_link
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import test_ledger_tls
 
 pytestmark = pytest.mark.unit
@@ -1005,7 +1006,7 @@ def test_a_start_restores_the_declared_openbao_access_without_printing_it(
             self.send_response(200 if accepted else 403)
             self.end_headers()
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), Lookup)
+    server = JoinedServer(("127.0.0.1", 0), Lookup)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     monkeypatch.setenv("HIVE_MASTER_SERVICES", "openbao")
     monkeypatch.setenv("OPENBAO_URL", f"http://127.0.0.1:{server.server_port}")

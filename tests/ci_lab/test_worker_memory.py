@@ -17,6 +17,7 @@ import pytest
 
 from scripts.ci_lab import lease_api, leases, queue, requirements, run_static, worker
 from scripts.ci_lab.units import Unit
+from tests.joined_server import joined
 
 GIB = 1024**3
 
@@ -150,7 +151,7 @@ def test_http_leases_share_one_memory_budget_across_requests(monkeypatch: pytest
     monkeypatch.setattr(lab, "lease", offered)
     monkeypatch.setattr(requirements, "_read", read)
     monkeypatch.setattr(worker.Worker, "_unit", held)
-    server = lease_api.serve("127.0.0.1", 0, lab, Mock())
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, Mock()))
     thread = threading.Thread(target=server.serve_forever)
     thread.start()
     pod: worker.Worker | None = None

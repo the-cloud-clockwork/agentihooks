@@ -13,6 +13,7 @@ import pytest
 from hooks import config, hook_manager
 from hooks.context import broadcast as hb
 from scripts.swarm_v2 import broadcast_bridge, broadcasts, worker_home
+from tests.joined_server import joined
 from tests.test_swarm_v2_broadcasts import CHANNELS, LOCAL, REMOTE, SLUG, Epoch
 from tests.test_swarm_v2_broadcasts_api import EXPIRES_MS, Fleet, foreign, forged
 
@@ -37,7 +38,7 @@ def world(monkeypatch, tmp_path):
 def served(world):
     from scripts.swarm_v2.api.server import Routes, serve
 
-    server = serve(Routes(world.api, None, broadcasts=world.broadcasts), "127.0.0.1", 0)
+    server = joined(serve(Routes(world.api, None, broadcasts=world.broadcasts), "127.0.0.1", 0))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{server.server_address[1]}/"

@@ -458,6 +458,7 @@ def serve(root: Path, folder: Path, stack: ExitStack):
     stack.enter_context(patch.object(new_ledger.secrets, "token_urlsafe", lambda n: "1" * 64))
     new_ledger.create(SLUG, INPUTS["content"])
     server = ThreadingHTTPServer(("127.0.0.1", 0), ledger_server.Handler)
+    server.daemon_threads = False
     host = f"127.0.0.1:{server.server_port}"
     stack.enter_context(patch.object(ledger_server, "ALLOWED_HOSTS", {host}))
     stack.enter_context(patch.object(ledger_server, "ALLOWED_ORIGINS", {f"http://{host}"}))

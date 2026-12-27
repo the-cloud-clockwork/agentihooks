@@ -16,6 +16,7 @@ from scripts.swarm import store as swarm_store
 from scripts.swarm_ledger import ledger_server, ledger_tasks, request_metrics
 from scripts.swarm_ledger.api import mutations, resources
 from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from tests.joined_server import JoinedServer
 from tests.swarm.test_fresh_proof import PR, fix, redis
 from tests.swarm_ledger.ledger_page import served as served_page
 from tests.swarm_ledger.test_task_update_narrow_write import LARGE, large, services
@@ -45,7 +46,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> Iterator[Service]:
         def log_message(self, format: str, *args: Any) -> None:
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Names)
+    httpd = JoinedServer(("127.0.0.1", 0), Names)
     found = Service(f"http://127.0.0.1:{httpd.server_address[1]}")
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setenv("AGENTIHOOKS_HOSTED_LEDGER_URL", found.url)

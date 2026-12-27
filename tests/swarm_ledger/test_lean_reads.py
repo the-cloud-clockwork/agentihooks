@@ -2,13 +2,13 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import pytest
 
 from scripts.swarm_ledger import ledger, ledger_server, ledger_workspace, new_ledger
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger.storage import default as default_repository
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 
 repository = default_repository()
@@ -52,7 +52,7 @@ def test_a_read_that_changes_nothing_writes_nothing():
 
 @pytest.fixture
 def served(monkeypatch):
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), ledger_server.Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), ledger_server.Handler)
     base = f"http://127.0.0.1:{httpd.server_port}"
     monkeypatch.setattr(ledger_server, "ALLOWED_HOSTS", {f"127.0.0.1:{httpd.server_port}"})
     monkeypatch.setattr(ledger, "BASE", base)

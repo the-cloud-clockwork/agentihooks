@@ -5,7 +5,7 @@ import ssl
 import threading
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -19,6 +19,7 @@ from scripts.inbox.record_store import Answering
 from scripts.storage.errors import StoreError, StoreGone
 from scripts.swarm_v2.kubernetes.client import KubeHttp
 from tests.events.nats_server import running
+from tests.joined_server import JoinedServer
 
 pytestmark = [
     pytest.mark.wall_clock,
@@ -57,7 +58,7 @@ def cluster(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Cluster
 
     token = tmp_path / "token"
     token.write_text("stand-in")
-    with ThreadingHTTPServer(("127.0.0.1", 0), Api) as server:
+    with JoinedServer(("127.0.0.1", 0), Api) as server:
         address = f"http://127.0.0.1:{server.server_port}"
         monkeypatch.setattr(KubeHttp, "in_cluster", lambda *_: KubeHttp(address, token, ssl.create_default_context()))
         threading.Thread(target=server.serve_forever, daemon=True).start()

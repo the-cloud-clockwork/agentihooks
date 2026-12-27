@@ -3,11 +3,13 @@ import os
 import subprocess
 import threading
 import time
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.joined_server import JoinedServer
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -62,7 +64,7 @@ def test_real_protected_checkout_recovers_within_budget(tmp_path, stall):
         def log_message(self, *_args):
             pass
 
-    server = ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Remote, directory=remote.parents[1]))
+    server = JoinedServer(("127.0.0.1", 0), functools.partial(Remote, directory=remote.parents[1]))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     workspace = tmp_path / "workspace"

@@ -11,6 +11,7 @@ from scripts.ci_lab import contract, service
 from scripts.feature_checks import lab_grades_port
 from scripts.swarm import fresh_proof, lab_wait, pr_wait, publish
 from scripts.swarm.store import SwarmError
+from tests.joined_server import joined
 
 pytestmark = pytest.mark.unit
 
@@ -25,7 +26,7 @@ def _grades(head: str) -> list[dict[str, Any]]:
 
 @pytest.fixture
 def lab(monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
-    server = service.serve("127.0.0.1", 0, service.Routes(Mock(), lambda: None, _grades))
+    server = joined(service.serve("127.0.0.1", 0, service.Routes(Mock(), lambda: None, _grades)))
     monkeypatch.setattr(contract, "METRICS_PORT", server.server_address[1])
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield LEASE_PORT

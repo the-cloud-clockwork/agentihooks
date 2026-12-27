@@ -104,6 +104,7 @@ def record(root: Path, folder: Path) -> list:
         results.append({"created": new_ledger.create(SLUG, content), "stored": stored.export_document(SLUG)})
         token = stored.token(SLUG)
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        server.daemon_threads = False
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
