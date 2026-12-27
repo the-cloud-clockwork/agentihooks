@@ -225,6 +225,33 @@ def test_the_hive_launch_decision_reaches_the_record_swarm_status_reads(rig):
     assert (agent.state, agent.seat, agent.hive) == ("starting", "eng-1@sw", "hive-a")
 
 
+@pytest.mark.feature("hive-launch-step-timing")
+def test_the_reported_total_joins_the_launch_timings_already_on_the_record(rig: SimpleNamespace) -> None:
+    rig.admitter.admit(SLUG, ask())
+    [before] = rig.store.agents(SLUG)
+    execution = rig.store.execution_occupants(SLUG)[before.seat].execution_id
+    rig.store.execution_registry.set_launch(SLUG, execution, {"launch_timings": {"harness_at": 5}})
+
+    assert rig.admitter.launched(SLUG, ask(launch={**LAUNCH, "launch_timings": {"claim_to_launch_ms": 935}})) is True
+
+    [agent] = rig.store.agents(SLUG)
+    assert agent.launch_timings == {"harness_at": 5, "claim_to_launch_ms": 935}
+
+
+@pytest.mark.feature("hive-launch-step-timing")
+def test_a_copy_read_before_the_launch_report_never_empties_the_reported_total(rig: SimpleNamespace) -> None:
+    from dataclasses import replace
+
+    rig.admitter.admit(SLUG, ask())
+    [before] = rig.store.agents(SLUG)
+    rig.admitter.launched(SLUG, ask(launch={**LAUNCH, "launch_timings": {"claim_to_launch_ms": 935}}))
+
+    rig.store.put_agent(SLUG, replace(before, idle_ticks=1))
+
+    [agent] = rig.store.agents(SLUG)
+    assert (agent.idle_ticks, agent.launch_timings) == (1, {"claim_to_launch_ms": 935})
+
+
 @pytest.mark.feature("events-launch-decision-record")
 def test_a_launch_decision_from_a_hive_without_the_admission_changes_no_record(rig):
     rig.admitter.admit(SLUG, ask())
