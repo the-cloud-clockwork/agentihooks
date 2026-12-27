@@ -1,5 +1,6 @@
 import os
 from contextlib import ExitStack
+from functools import partial
 from unittest.mock import patch
 
 from scripts.swarm import naming
@@ -20,11 +21,13 @@ def check() -> bool:
         (prod_lockdown, "clear_release_signal"),
     )
     records: dict[str, set[str]] = {}
+
+    def clear(identity: str, key: str) -> None:
+        records[key].discard(identity)
+
     with ExitStack() as stack:
         for module, name in clears:
-            stack.enter_context(
-                patch.object(module, name, side_effect=lambda identity, key=name: records[key].discard(identity))
-            )
+            stack.enter_context(patch.object(module, name, side_effect=partial(clear, key=name)))
         for module, name in (
             (helpers, "end"),
             (enforcement, "forget_sub_agent"),
