@@ -13,7 +13,7 @@ def precise() -> bool:
     }
     caught = "def caller(call):\n    try:\n        return call()\n    except Exception:\n        return None\n"
     new = "class Box:\n    value = 1\n    def key(self, value):\n        return value\n"
-    scenarios = [
+    scenarios: list[tuple[str, str, set[str]]] = [
         ("return box.key()", caught, {one}),
         ("return box.key()", "def caller(call):\n    return call()\n", set[str]()),
         ("return hasattr(box, 'key')", caught, {one, two}),
