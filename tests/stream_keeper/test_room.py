@@ -148,6 +148,29 @@ def test_servers_that_refuse_while_records_are_written_back_are_asked_again_and_
         asyncio.run(keeper.written_back(cast(Client, Answers()), kept, copies(tmp_path), wanted, mend.Floor(9)))
 
 
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_of_the_stream_that_stayed_short_is_read_again_by_the_write_back_as_after_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Lone(monkeypatch, {"live": alone.Held(1, 9, {"$KV.kept.a": 5}, 1)})
+    keeper, lists, whole = Keeper(settings(tmp_path)), list[int](), alone.held
+    kept, wanted = watch.Stream("KV_kept", "$G", 3, ()), {"$KV.kept.a": (5, "nats-1")}
+
+    async def held(client: Client, name: str) -> alone.Held:
+        lists.append(len(lists))
+        if len(lists) == 1:
+            raise alone.Short("the list of KV_kept ends at record 3 and the stream holds record 4")
+        return await whole(client, name)
+
+    monkeypatch.setattr(alone, "held", held)
+    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
+
+    done = asyncio.run(keeper.written_back(cast(Client, Answers()), kept, copies(tmp_path), wanted, mend.Floor(9)))
+
+    assert done == mend.Mended() and lists == [0, 1, 2]
+    assert journal(tmp_path) == [("KV_kept", "mending again")]
+
+
 @pytest.mark.feature("keeper-repairs-within-its-memory")
 def test_a_stream_of_one_record_a_key_too_large_for_the_keepers_memory_is_told_once_with_an_alert(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

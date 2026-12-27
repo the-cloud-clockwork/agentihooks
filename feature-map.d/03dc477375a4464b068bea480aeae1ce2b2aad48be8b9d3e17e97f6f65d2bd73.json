@@ -1,0 +1,16 @@
+{
+  "id": "keeper-lists-a-stream-whole",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "A list of a live stream is whole or it is an error, never a shorter list. The servers put the reader of a list on any copy of the stream, and a copy that has not taken the last writes ends the list early and counts nothing left. The keeper therefore takes the last record the stream counts before it lists, and when the list ends below it asks the stream itself for the next record above the end of the list: a record the stream had already counted means the list is short, and it is read again after a pause; no record, or one written after the count, means the list is whole. A list that stays short is an error the write back tries again like a refusal of the servers. Both lists go this way, the newest record of every subject and every record of a stream with a history.",
+  "seam": "scripts.stream_keeper.alone.whole, alone.beyond, alone.held, alone.rows, alone.Short, LIST_TRIES and LIST_AGAIN_S; scripts.stream_keeper.service.Keeper.written_back",
+  "semgrep_rule": "keeper-reads-a-list-whole",
+  "tests": [
+    "tests/stream_keeper/test_alone.py::test_a_list_that_ends_before_a_record_the_stream_holds_is_read_again_until_it_is_whole",
+    "tests/stream_keeper/test_alone.py::test_every_record_of_a_stream_with_a_history_is_read_again_too_when_its_list_ends_early",
+    "tests/stream_keeper/test_alone.py::test_a_list_that_stays_short_of_the_stream_is_an_error_and_never_a_shorter_list",
+    "tests/stream_keeper/test_alone.py::test_a_list_is_whole_when_the_stream_holds_nothing_more_that_it_counted",
+    "tests/stream_keeper/test_alone.py::test_a_reader_cut_short_on_a_stream_of_three_copies_is_read_again_by_what_the_servers_say_it_holds",
+    "tests/stream_keeper/test_room.py::test_a_list_of_the_stream_that_stayed_short_is_read_again_by_the_write_back_as_after_a_refusal"
+  ]
+}
