@@ -72,6 +72,16 @@ def test_the_write_after_a_refused_one_copies_no_whole_ledger(
 
 
 @pytest.mark.feature("ledger-refused-write-keeps-copy")
+def test_a_refused_first_write_of_a_process_leaves_the_copy_it_made(tmp_path: Path) -> None:
+    repo = STORE(warm(tmp_path).path)
+    entry = STAMPS.cached(repo)
+    assert entry.writer is None
+    refused(repo, Refusing())
+    assert STAMPS.cached(repo) is entry
+    assert entry.writer == entry.state
+
+
+@pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_the_copy_given_back_is_the_stored_ledger_and_shares_only_stamp_records(tmp_path: Path) -> None:
     repo = warm(tmp_path)
     entry = STAMPS.cached(repo)
