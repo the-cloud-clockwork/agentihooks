@@ -2,54 +2,43 @@ rules:
   - id: wait-takes-every-error-for-away
     languages: [python]
     severity: ERROR
-    message: Name what is away with scripts.swarm.gate_wait.unanswered, because a start that waits on every OSError or URLError also waits for ever on an answer below 500, a certificate that does not check and a CA it cannot read, as the controller's first step and the join told to wait did on 27 December 2026.
+    message: Name what is away with scripts.swarm.gate_wait.unanswered, or wait only on the HiveAway a hive join already classifies, because any other classifier passed to `reached`, or a raise of a HiveAway outside that classifier, waits forever on an answer below 500, a certificate that does not check and a CA it cannot read, as the controller's first step and the join told to wait did on 27 December 2026.
     pattern-either:
-      - pattern: |
-          $WAIT.reached(..., away=lambda $E: True, ...)
       - patterns:
           - pattern-either:
               - pattern: |
-                  $WAIT.reached(..., away=lambda $E: isinstance($E, $KIND), ...)
+                  $WAIT.reached(..., away=$AWAY, ...)
               - pattern: |
-                  $WAIT.reached(..., away=lambda $E: isinstance($E, (..., $KIND, ...)), ...)
-          - metavariable-regex:
-              metavariable: $KIND
-              regex: ^((urllib\.error\.)?URLError|OSError|Exception|BaseException)$
+                  reached(..., away=$AWAY, ...)
+          - pattern-not:
+              pattern-either:
+                - pattern: |
+                    $WAIT.reached(..., away=gate_wait.unanswered, ...)
+                - pattern: |
+                    reached(..., away=gate_wait.unanswered, ...)
+                - pattern: |
+                    $WAIT.reached(..., away=unanswered, ...)
+                - pattern: |
+                    reached(..., away=unanswered, ...)
+          - pattern-not:
+              patterns:
+                - pattern-either:
+                    - pattern: |
+                        $WAIT.reached(..., away=lambda $E: isinstance($E, $KIND), ...)
+                    - pattern: |
+                        reached(..., away=lambda $E: isinstance($E, $KIND), ...)
+                - metavariable-regex:
+                    metavariable: $KIND
+                    regex: (^|\.)HiveAway$
       - patterns:
           - pattern-either:
               - pattern: |
-                  try:
-                      ...
-                  except (..., OSError, ...) as $E:
-                      raise $AWAY(...) from $E
+                  raise $AWAY(...)
               - pattern: |
-                  try:
-                      ...
-                  except OSError as $E:
-                      raise $AWAY(...) from $E
-              - pattern: |
-                  try:
-                      ...
-                  except (..., OSError, ...) as $E:
-                      raise $AWAY(...)
-              - pattern: |
-                  try:
-                      ...
-                  except OSError as $E:
-                      raise $AWAY(...)
-              - pattern: |
-                  try:
-                      ...
-                  except (..., OSError, ...):
-                      raise $AWAY(...)
-              - pattern: |
-                  try:
-                      ...
-                  except OSError:
-                      raise $AWAY(...)
+                  raise $AWAY(...) from $E
           - metavariable-regex:
               metavariable: $AWAY
-              regex: ^(\w+\.)*HiveAway$
+              regex: (^|\.)HiveAway$
     paths:
       include:
         - /scripts/

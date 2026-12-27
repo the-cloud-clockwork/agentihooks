@@ -37,7 +37,8 @@ def unanswered(error: BaseException) -> bool:
     if isinstance(error, urllib.error.HTTPError):
         return error.code >= SERVER_FAILED
     reason = error.reason if isinstance(error, urllib.error.URLError) else error
-    if isinstance(reason, NO_ENDPOINT) or getattr(reason, "reason", None) == PLAIN_PORT:
+    plain_port = isinstance(reason, ssl.SSLError) and getattr(reason, "reason", None) == PLAIN_PORT
+    if isinstance(reason, NO_ENDPOINT) or plain_port:
         return False
     return isinstance(reason, (OSError, http.client.HTTPException))
 

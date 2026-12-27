@@ -362,10 +362,12 @@ def starting(environ: Mapping[str, str]) -> Generator[list[ThreadingHTTPServer]]
     try:
         waits.parent.mkdir(parents=True, exist_ok=True)
         waits.touch()
-        yield servers
+        try:
+            yield servers
+        finally:
+            waits.unlink(missing_ok=True)
     finally:
         close(servers)
-        waits.unlink(missing_ok=True)
 
 
 def close(servers: Iterable[ThreadingHTTPServer]) -> None:
