@@ -42,6 +42,17 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     assert gate.misses(report) == [], power.told(report)
 
 
+@pytest.mark.timeout(500)
+def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_server(tmp_path: Path) -> None:
+    report = gate.played(tmp_path, power.SCENES["night-keeper-served"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    secured = [name for line in report["keeper"] if line["step"] == "secured" for name in line["servers"]]
+    assert len(secured) >= 6 and all("@" in name for name in secured), power.told(report)
+    settings = json.loads((tmp_path / str(report["cuts"] - 1) / "keeper.json").read_text())
+    assert all(store.startswith("http://") for store in settings["stores"].values()) and not settings["befores"]
+
+
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
