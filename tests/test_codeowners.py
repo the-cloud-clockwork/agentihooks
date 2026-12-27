@@ -44,22 +44,31 @@ def _owners(path: str) -> list[str]:
     return code_owners(ROOT, path)
 
 
-def _workflow_modules():
-    modules = set()
-    github = ROOT / ".github"
-    for workflow in (*github.glob("workflows/*.yml"), *github.glob("jobs/*/*/action.yml")):
-        modules |= set(re.findall(r'python3?"? -m ((?:scripts|tests)(?:\.\w+)+)', workflow.read_text()))
+def _workflow_modules() -> list[str]:
+    modules: set[str] = set()
+    for workflow in (ROOT / ".github").rglob("*.yml"):
+        modules |= set(re.findall(r"(?<!\S)-m\s+((?:scripts|tests)(?:\.\w+)+)", workflow.read_text()))
     paths = []
     for module in sorted(modules):
         base = ROOT.joinpath(*module.split("."))
-        path = base / "__init__.py" if base.is_dir() else base.with_suffix(".py")
-        assert path.is_file(), module
-        paths.append(path.relative_to(ROOT).as_posix())
+        files = [base / "__init__.py", base / "__main__.py"] if base.is_dir() else [base.with_suffix(".py")]
+        for path in files:
+            assert path.is_file(), module
+            paths.append(path.relative_to(ROOT).as_posix())
     return paths
 
 
-def test_workflows_run_gate_modules():
-    assert {"scripts/ci_wiring.py", "tests/leaks.py"} <= set(_workflow_modules())
+def test_workflows_run_gate_modules() -> None:
+    assert {
+        "scripts/ci_wiring.py",
+        "tests/leaks.py",
+        "scripts/ci_lab/__init__.py",
+        "scripts/ci_lab/__main__.py",
+        "scripts/ci_test_plan.py",
+        "scripts/ci_mutation/regrade.py",
+        "scripts/ci_lab_smoke.py",
+        "tests/tick_scale/gate.py",
+    } <= set(_workflow_modules())
 
 
 def test_every_rule_is_anchored_and_names_a_user_or_team():
