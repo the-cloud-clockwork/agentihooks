@@ -34,6 +34,7 @@ STANDING = ("cron", "interval")
 FINISHED = ("fired", "cancelled", "stopped")
 ABANDONED = ("ready", *FINISHED, "stale")
 T = TypeVar("T")
+Replace = bool | Callable[[dict[str, Any]], bool]
 
 
 def abandoned(entry: dict[str, Any], now: float) -> bool:
@@ -296,11 +297,21 @@ class Scheduler:
             raise ValueError("limit must not be negative")
         return self._new(Schedule("stopwatch", owner, payload, now + limit, limit), now)
 
-    def interval(self, *, owner: str, payload: str, every: float, now: float | None = None) -> Entry:
+    def interval(
+        self,
+        *,
+        owner: str,
+        payload: str,
+        every: float,
+        now: float | None = None,
+        slot: Slot | Callable[..., None] | None = None,
+        replace: Replace = False,
+    ) -> Entry:
+        """A ready interval or, with a slot, one made, connected and started in one write, as cron does."""
         now = time.time() if now is None else now
         if every <= 0:
             raise ValueError("an interval must be positive")
-        return self._new(Schedule("interval", owner, payload, now + every, every), now)
+        return self._new(Schedule("interval", owner, payload, now + every, every), now, slot, replace)
 
     def cron(
         self,
@@ -311,16 +322,16 @@ class Scheduler:
         timezone: str = "UTC",
         now: float | None = None,
         slot: Slot | Callable[..., None] | None = None,
-        replace: bool = False,
+        replace: Replace = False,
     ) -> Entry:
         """A ready cron or, with a slot, one made, connected and started in one write; replace ends the owner's open
-        ones in that write."""
+        ones in that write, or those of them the rule it is given picks."""
         now = time.time() if now is None else now
         due = next_due(expression, timezone, now)
         return self._new(Schedule("cron", owner, payload, due, None, expression, timezone), now, slot, replace)
 
     def _new(
-        self, schedule: Schedule, now: float, slot: Slot | Callable[..., None] | None = None, replace: bool = False
+        self, schedule: Schedule, now: float, slot: Slot | Callable[..., None] | None = None, replace: Replace = False
     ) -> Entry:
         if not schedule.owner or not schedule.payload.strip():
             raise ValueError("a schedule needs an owner and payload")
@@ -343,7 +354,9 @@ class Scheduler:
                 document["retired"].pop(old_id, None)
             if replace:
                 for row in document["entries"].values():
-                    if row["owner"] == schedule.owner and row["state"] in OPEN:
+                    if row["owner"] != schedule.owner or row["state"] not in OPEN:
+                        continue
+                    if replace is True or replace(row):
                         end(row)
             document["entries"][entry_id] = entry
 
