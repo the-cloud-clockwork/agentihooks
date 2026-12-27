@@ -316,6 +316,14 @@ def unlocking_configs(tree: Path, modules: tuple[str, ...] = LOCKED) -> list[str
     ]
 
 
+def _lift(floor: Entry, text: str, by: int, within: dict[str, int]) -> None:
+    kept = Counter(floor.get(TEXTS))
+    kept[text] += by
+    floor[TEXTS] = sorted(kept.elements())
+    floor["assertions"] += by
+    floor["calls"] += by * within[text]
+
+
 def retire(
     base: dict[str, Entry], recorded: dict[str, Entry], head: dict[str, Entry], origin: dict[str, Entry]
 ) -> tuple[dict[str, Entry], list[str]]:
@@ -340,10 +348,12 @@ def retire(
                 )
             else:
                 new[successor] -= 1
-                floor[TEXTS].remove(text)
-                floor["assertions"] -= 1
-                floor["calls"] -= origin[test][WITHIN][text]
+                heir = floors.setdefault(key, {"assertions": 0, "calls": 0, "cases": 1, TEXTS: []})
+                _lift(floor, text, -1, origin[test][WITHIN])
+                _lift(heir, successor, 1, head[key][WITHIN])
                 if not floor[TEXTS] and test not in head:
+                    heir["calls"] += floor["calls"]
+                    heir["cases"] = max(heir["cases"], floor["cases"])
                     del floors[test]
     return floors, errors
 

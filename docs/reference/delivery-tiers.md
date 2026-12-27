@@ -167,9 +167,10 @@ a record for an assertion that still stands and a second record for the same
 assertion are refused. A renamed test needs a record for each of its assertions,
 each with its hash under the new name as successor. A record the base already
 holds excuses nothing, so an old one never covers a later change. The calls
-inside a retired assertion leave with it; every other call and every case stays
-locked. The reader of the landing checks the reason, and `/tests/LOCKED_MANIFEST.json`
-stays with its code owner.
+inside a retired assertion leave with it and those of the successor come in.
+Every other call and every case stays locked; when a test is retired whole, they
+pass to the test that holds the successor. The reader of the landing checks the
+reason.
 
 The gate grades with the promoted copy of the checker and against the last
 promoted `dev`. When a second landing replaces the successor before the first is

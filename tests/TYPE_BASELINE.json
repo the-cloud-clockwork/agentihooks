@@ -420,7 +420,7 @@
   "scripts/install.py": 1064,
   "scripts/judge/cli.py": 27,
   "scripts/judge/record.py": 13,
-  "scripts/locked_tests.py": 60,
+  "scripts/locked_tests.py": 62,
   "scripts/master_claude_login.py": 113,
   "scripts/master_login_chain.py": 107,
   "scripts/master_login_native.py": 19,
