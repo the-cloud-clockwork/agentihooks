@@ -56,6 +56,25 @@ def drop(store: RedisStore, slug: str) -> None:
     store.redis.delete(store.key(slug, KEY))
 
 
+def _available(store: RedisStore, slug: str, runtime: Any, doc: dict[str, Any], now_ms: int) -> bool:
+    from scripts.hive import join_report
+    from scripts.swarm import master_start, tick_master
+
+    if tick_master._bound(store, slug, runtime, doc, now_ms):
+        return True
+    for agent in store.agents(slug):
+        if agent.lane != MASTER or agent.state not in {"working", "starting"}:
+            continue
+        beat = master_start.beat_at(store, slug, agent)
+        if (
+            0 < beat
+            and beat >= (agent.launched_at or agent.started_at)
+            and 0 <= now_ms - beat < join_report.HEARTBEAT_MS
+        ):
+            return True
+    return False
+
+
 def run(
     slug: str,
     store: RedisStore,
@@ -64,12 +83,12 @@ def run(
     doc: dict[str, Any] | None = None,
     now_ms: int = 0,
 ) -> list[str]:
-    from scripts.swarm import tick_master
-
     state = read(store, slug)
     if not state.get("error") or store.config(slug).state == "stopping":
         return []
-    bound = tick_master._bound(store, slug, runtime, doc or {}, now_ms)
+    bound = _available(store, slug, runtime, doc or {}, now_ms)
+    if bound and (state.get("told") or (state.get("doctor") and state.get("doctor_down", True))):
+        return clear(store, slug)
     told, live = state.get("told", []), runtime.live_names()
     agents = sorted(
         a.name
@@ -81,7 +100,9 @@ def run(
         and a.name not in told
         and a.name != promoted
     )
-    doctor = "" if state.get("doctor") else _doctor(store, slug)
+    doctor = "" if state.get("doctor") and (bound or state.get("doctor_down", True)) else _doctor(store, slug)
+    if not bound:
+        state.pop("doctor_down", None)
     if not (agents or doctor):
         return []
     _save(

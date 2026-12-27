@@ -446,5 +446,7 @@ def test_a_fresh_remote_beat_does_not_change_the_shared_forced_launch_decision(s
 
 
 @pytest.mark.feature("master-outage-notices")
-def test_the_master_notice_once_session_check_is_registered_and_passes() -> None:
+def test_the_master_notice_once_session_check_is_registered_and_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     assert "master-notice-once" in fresh_proof.CHECKS and fresh_proof.CHECKS["master-notice-once"]()
+    monkeypatch.setattr(master_alarm, "run", lambda *args: [])
+    assert fresh_proof.CHECKS["master-notice-once"]() is False
