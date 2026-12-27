@@ -308,6 +308,66 @@ def test_a_waiting_copy_is_read_as_it_stood_before_its_server_started_and_a_stan
     ]
 
 
+def by_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, kept: dict[str, list[str]]) -> tuple[Keeper, list[object]]:
+    """A keeper whose three stores are named by urls of file servers that hold the given copies from before a start;
+    what it asks of them is written down."""
+    asked = list[object]()
+
+    def fetch(url: str, token: str, account: str, stream: str, into: Path, kept_name: str = "") -> Path:
+        asked.append((url, token, kept_name))
+        return into
+
+    def settle(url: str, token: str) -> None:
+        asked.append(url)
+        if url not in kept:
+            raise OSError("no answer")
+
+    monkeypatch.setattr(service.files, "fetch", fetch)
+    monkeypatch.setattr(service.files, "kept_at", lambda url, token, account, stream: kept.get(url, []))
+    monkeypatch.setattr(service.files, "settle", settle)
+    monkeypatch.setattr(alone, "stand_alone", lambda store: [])
+    (tmp_path / "token").write_text("the token\n")
+    stores = {f"nats-{number}": f"http://files-{number}" for number in range(3)}
+    return Keeper(replace(settings(tmp_path), stores=stores, token_file=str(tmp_path / "token"))), asked
+
+
+def test_a_waiting_copy_of_a_store_named_by_a_url_is_fetched_as_it_stood_before_its_server_started(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, asked = by_url(tmp_path, monkeypatch, {"http://files-0": ["A", "B"], "http://files-2": ["C"]})
+    waits = [watch.Copy(server, 5, 1, 14, True, 0, 9) for server in ("nats-0", "nats-1")]
+    stream = watch.Stream("KV_kept", "$G", 3, (*waits, watch.Copy("nats-2", 5, 1, 9, False, 9, 9)))
+
+    found = keeper.secure(stream, tmp_path / "run")
+
+    assert found == {name: tmp_path / "run" / name for name in ("nats-0@A", "nats-0@B", "nats-1", "nats-2")}
+    assert asked == [
+        ("http://files-0", "the token", "A"),
+        ("http://files-0", "the token", "B"),
+        ("http://files-1", "the token", ""),
+        ("http://files-2", "the token", ""),
+    ]
+
+
+def test_once_every_stream_leads_each_file_server_is_told_once_and_one_that_gives_no_answer_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, asked = by_url(tmp_path, monkeypatch, {"http://files-0": [], "http://files-1": []})
+
+    keeper.settled()
+    keeper.settled()
+
+    assert asked == ["http://files-0", "http://files-1", "http://files-2", "http://files-2"]
+    leaderless = watch.View({"KV_kept": watch.Stream("KV_kept", "$G", 3, ())}, "nats-0")
+    monkeypatch.setattr(watch, "read", lambda monitors: leaderless)
+    asyncio.run(keeper.tick(cast(Client, None), 0.0))
+    asked.clear()
+
+    keeper.settled()
+
+    assert asked == ["http://files-0", "http://files-1", "http://files-2"]
+
+
 def test_a_stream_made_anew_that_can_not_start_above_the_lost_sequences_stops_the_repair(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
