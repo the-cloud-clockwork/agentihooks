@@ -620,6 +620,8 @@ def _child_of(parent: int) -> bool:
 def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moment: int
 ) -> None:
+    import select
+
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
@@ -668,6 +670,7 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
                     assert parent.stdin is not None and parent.stdout is not None
                     parent.stdin.write(b"x")
                     parent.stdin.flush()
+                    assert select.select([parent.stdout], [], [], 30)[0]
                     assert parent.stdout.readline() == b"grown\n"
                 return value
 
