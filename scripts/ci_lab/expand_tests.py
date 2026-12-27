@@ -49,22 +49,39 @@ def _digest(record: object) -> str:
     return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
+def _member(name: str, value: str | None) -> str:
+    """Return one member of a record as its canonical JSON writes it, for a record joined from texts made once."""
+    return f"{json.dumps(name)}:{json.dumps(value)}"
+
+
 def _blob(tree: Mapping[str, bytes], path: str) -> str | None:
     """Return the sha256 of a tree file, or None when the tree lacks it."""
     content = tree.get(path)
     return hashlib.sha256(content).hexdigest() if content is not None else None
 
 
-def _listing(tree: Mapping[str, bytes], folder: str) -> str:
-    """Return the hash of the names a folder of the tree holds, for a record that names the folder it listed."""
-    prefix = "" if folder == "./" else folder
-    return _digest(sorted({path[len(prefix) :].split("/", 1)[0] for path in tree if path.startswith(prefix)}))
+def _listings(tree: Mapping[str, bytes]) -> dict[str, str | None]:
+    """Return the hash of the names each folder of the tree holds, for a record that names the folder it listed."""
+    held: dict[str, set[str]] = {"./": set()}
+    for path in tree:
+        parent, _, name = path.rpartition("/")
+        while parent:
+            folder = f"{parent}/"
+            known = folder in held
+            held.setdefault(folder, set()).add(name)
+            if known:
+                break
+            parent, _, name = parent.rpartition("/")
+        else:
+            held["./"].add(name)
+    return {folder: _digest(sorted(names)) for folder, names in held.items()}
 
 
 def _cached_blob(tree: Mapping[str, bytes], path: str, cache: dict[str, str | None]) -> str | None:
-    """Return _blob(tree, path), hashing a given path at most once per cache."""
+    """Return _blob(tree, path), hashing a given path at most once per cache. The cache holds the `_listings` of the
+    tree, so a folder it lacks holds nothing."""
     if path not in cache:
-        cache[path] = _listing(tree, path) if path.endswith("/") else _blob(tree, path)
+        cache[path] = _digest([]) if path.endswith("/") else _blob(tree, path)
     return cache[path]
 
 
@@ -155,7 +172,7 @@ def fingerprints(
     where `sources.kept_in` around the call says.
     """
     sources = Sources(folder())
-    cache: dict[str, str | None] = {}
+    cache = _listings(tree)
     shared = _digest(
         {
             "invocation": list(invocation),
@@ -176,22 +193,30 @@ def fingerprints(
         sources.save()
     keys: dict[str, str] = {}
     with part("test digests"):
+        places = {name: place for place, name in enumerate(sorted(set(names)))}
+        ranks = [places[name] for name in names]
+        unit_texts = dict(zip(ranks, map(_member, names, units), strict=True))
+        file_texts: dict[str, str] = {}
+        opened: dict[tuple[str, ...], str] = {}
         for test, record in manifest["tests"].items():
-            opened: list[str] = record["files"]
             own = dep_manifest.node(test).partition("::")[0]
-            found: dict[str, object] = {
-                "test": test,
-                "shared": shared,
-                "files": {path: _cached_blob(tree, path, cache) for path in {*opened, own, *reached[own]}},
-            }
+            named = (own, *record["files"])
+            if named not in opened:
+                paths = sorted({*named, *reached[own]})
+                for path in paths:
+                    if path not in file_texts:
+                        file_texts[path] = _member(path, _cached_blob(tree, path, cache))
+                opened[named] = ",".join([file_texts[path] for path in paths])
+            found = [f'"files":{{{opened[named]}}}', _member("shared", shared), _member("test", test)]
             if broad(record):
-                found["tree"] = measured
+                found.append(_member("tree", measured))
             else:
                 executed: list[int] = record["units"]
-                found["units"] = {names[index]: units[index] for index in executed}
+                ran = ",".join([unit_texts[rank] for rank in sorted({ranks[index] for index in executed})])
+                found.append(f'"units":{{{ran}}}')
                 if loaded is not None:
-                    found["loaded"] = loaded
-            keys[test] = _digest(found)
+                    found.insert(1, _member("loaded", loaded))
+            keys[test] = hashlib.sha256(f"{{{','.join(found)}}}".encode()).hexdigest()
     return keys
 
 
