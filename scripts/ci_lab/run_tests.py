@@ -6,6 +6,7 @@ failure is red and final, so the store keeps the negative verdict. A repository 
 manifest records leave out is listed on the verdict and makes it broad.
 """
 
+import errno
 import json
 import os
 import shutil
@@ -190,11 +191,20 @@ def _durations(attempt: Attempt) -> dict[str, float]:
     return json.loads(path.read_text()) if path.is_file() else {}
 
 
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError as error:
+        if error.errno != errno.ENAMETOOLONG:
+            raise
+        return False
+
+
 def outside(opened: set[str], batch: Sequence[str], tree: Path, manifest: Mapping[str, Any]) -> tuple[str, ...]:
     """Return the tree files the batch opened that neither its manifest records nor the inputs every test shares hold;
     a batch member the manifest does not list, such as a test module path, records none."""
     listed = {path for test in batch for path in manifest["tests"].get(test, {}).get("files", ())}
-    found = (path for path in opened if path not in listed and not _shared(path) and (tree / path).is_file())
+    found = (path for path in opened if path not in listed and not _shared(path) and _is_file(tree / path))
     return tuple(sorted(found))
 
 
