@@ -135,13 +135,14 @@ def clear_ended(now: float, registered: Collection[str]) -> None:
     """Remove the readings older than CLEAR_S, longer than any window they describe, but never that of a registered
     session, whose next repaint would pass for a new reading, nor the newest of an account."""
     kept = {_snapshot_path(session) for session in registered}
-    for account in {data.get("account") for _, data in _filed()} - {None}:
+    for account in {data["account"] for _, data in _filed() if isinstance(data.get("account"), str)}:
         mine = [(data["updated_at"], path) for path, data in _filed() if data.get("account") == account]
         kept.add(max(mine)[1])
     for path, data in _filed():
         aged = now - data["updated_at"] > CLEAR_S
         if aged and path not in kept and _stored(path).get("updated_at") == data["updated_at"]:
-            path.unlink(missing_ok=True)
+            with contextlib.suppress(OSError):
+                path.unlink()
 
 
 def account_snapshot(account: str, now: float) -> tuple[float, dict] | None:

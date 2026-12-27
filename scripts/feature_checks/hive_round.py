@@ -9,9 +9,9 @@ def reads_once() -> bool:
 
     from hooks.context import account_sessions
     from scripts.hive import headroom
-    from scripts.hive.process_table import TABLE
+    from scripts.hive.process_table import TABLE, Processes
 
-    empty = {"claude": {}, "codex": {}}
+    empty: Processes = {"claude": {}, "codex": {}}
     with patch.object(account_sessions, "local_processes", return_value=empty) as walk, TABLE.serve():
         for _ in range(4):
             headroom.measure(0, Path("/proc"))

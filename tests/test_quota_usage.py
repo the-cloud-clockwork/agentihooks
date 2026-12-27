@@ -370,6 +370,7 @@ def test_latest_snapshot_is_the_newest_of_that_account_however_old(monkeypatch, 
     [
         ({"updated_at": 1_000.0, "account": "main"}, False),
         ({"updated_at": 1_000.0}, False),
+        ({"updated_at": 1_000.0, "account": []}, False),
         ({"updated_at": 1_000.5, "account": "main"}, True),
         ({"updated_at": 1_000.0, "account": "spare"}, True),
         ({"updated_at": None, "account": "main"}, True),
