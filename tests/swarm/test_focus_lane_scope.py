@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import swarm_lane_focus_scope
 from scripts.swarm import (
     blockers,
     claim_hold,
@@ -212,7 +213,7 @@ def test_the_rank_worker_copy_reads_the_lanes_the_whole_ledger_reads() -> None:
 def test_the_registered_check_passes_and_fails_once_the_hold_ignores_the_lanes(
     monkeypatch: pytest.MonkeyPatch, broken: str, stand_in: Any
 ) -> None:
-    check = fresh_proof.CHECKS["swarm-lane-focus-scope"]
+    assert fresh_proof.CHECKS["swarm-lane-focus-scope"] is swarm_lane_focus_scope.scoped
     if broken:
         monkeypatch.setattr(swarm_lanes, "work_lanes", stand_in)
-    assert check() is (broken == "")
+    assert swarm_lane_focus_scope.scoped() is (broken == "")
