@@ -1267,7 +1267,7 @@ def operands_of(toks, verb, pattern_first=False):
     return out
 
 
-def git_operand_tokens(body):
+def git_operand_tokens(body: list[str]) -> list[str] | None:
     i = 0
     while i < len(body):
         tok = body[i]

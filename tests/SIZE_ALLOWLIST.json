@@ -14,8 +14,8 @@
   "PLR0912": 15
  },
  "hooks/context/credential_guard.py::stage_verdict": {
-  "C901": 26,
-  "PLR0912": 25
+  "C901": 20,
+  "PLR0912": 19
  },
  "hooks/context/enforcement.py::add_enforcement": {
   "PLR0913": 8
