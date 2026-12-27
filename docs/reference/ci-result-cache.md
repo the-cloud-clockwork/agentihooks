@@ -320,7 +320,7 @@ gh api repos/the-cloud-clockwork/agentihooks/actions/runs/<run-id>/jobs \
 
 On a hit, the lookup emits an `Input key reused` notice naming `helm-kind` and its key. In Tests, inspect `kind-due` and the skipped `helm-kind` job. In a direct or Proofs run, inspect the successful job's skipped heavy steps. Measure job wall time from `started_at` to `completed_at`; a step skip and a skipped job are different results.
 
-The fixture image layer cache is separate. It accelerates image builds on a proof key miss, can restore older layers with the `kind-layers-` prefix, and saves only when an export is complete. A layer hit still runs the chart proof. Only a passed proof input key authorizes skipping it.
+On a proof key miss the job builds its fixture images from nothing. It kept a layer cache until 28 December 2026; restoring that took longer than the build it saved.
 
 ### Delivery evidence and limits
 

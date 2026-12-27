@@ -39,13 +39,6 @@ jobs:
         env:
           PULL_REUSE_LOCAL: "true"
         run: bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/python:3.12.12-slim-bookworm
-      - name: Restore the swarm smoke layers
-        id: layers
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ runner.temp }}/swarm-smoke-layers
-          key: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Dockerfile', 'pyproject.toml', 'README.md', 'docker/swarm/requirements.lock', 'docker/swarm-node/versions.lock', 'docker/swarm-node/requirements.lock', 'scripts/swarm_v2/worker_image.py') }}
-          restore-keys: swarm-smoke-layers-${{ runner.os }}-${{ runner.arch }}-
       - name: Set up uv
         uses: ./.github/actions/setup-uv
         with:
@@ -55,11 +48,8 @@ jobs:
         id: build
         env:
           PULL_REUSE_LOCAL: "true"
-          LAYERS_FROM: ${{ steps.layers.outputs.cache-matched-key && format('type=local,src={0}/swarm-smoke-layers', runner.temp) || '' }}
-          LAYERS_TO: ${{ steps.layers.outputs.cache-hit != 'true' && format('type=local,dest={0}/swarm-smoke-layers-next,mode=max,compression=uncompressed', runner.temp) || '' }}
         run: |
-          docker build -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed \
-            ${LAYERS_FROM:+--cache-from "$LAYERS_FROM"} ${LAYERS_TO:+--cache-to "$LAYERS_TO"} . &
+          docker build -t local/agentihooks-swarm:clients-check --output type=image,compression=uncompressed . &
           build=$!
           status=0
           bash scripts/packaging/pull-runtime-image.sh public.ecr.aws/docker/library/nats:2.15.4-alpine &&
@@ -111,17 +101,6 @@ jobs:
         run: >-
           docker run --rm --network none --entrypoint python local/agentihooks-swarm:clients-check
           -m scripts.ci_lab_smoke scripts.ci_test_plan
-      - name: Keep the swarm smoke layers
-        if: steps.layers.outputs.cache-hit != 'true'
-        run: |
-          rm -rf "$RUNNER_TEMP/swarm-smoke-layers"
-          mv "$RUNNER_TEMP/swarm-smoke-layers-next" "$RUNNER_TEMP/swarm-smoke-layers"
-      - name: Save the swarm smoke layers
-        if: steps.layers.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ runner.temp }}/swarm-smoke-layers
-          key: ${{ steps.layers.outputs.cache-primary-key }}
       - name: Keep the runtime images
         if: steps.runtime-images.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
         run: |

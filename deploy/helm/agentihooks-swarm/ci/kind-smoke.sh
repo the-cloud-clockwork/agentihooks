@@ -18,10 +18,6 @@ terminal=""
 drain_proof=""
 old_volume=""
 
-if [[ -n ${KIND_LAYER_CACHE:-} ]]; then
-  mkdir -p "$KIND_LAYER_CACHE"
-  rm -f "$KIND_LAYER_CACHE/complete"
-fi
 python3 tests/kind_request.py
 sha256sum -c deploy/helm/agentihooks-swarm-deps.sha256
 python3 tests/chart_examples.py "$chart"
@@ -82,43 +78,17 @@ finish() {
   exit "$status"
 }
 
-layers() {
-  if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
-    return
-  fi
-  if [[ -d $KIND_LAYER_CACHE/$1 ]]; then
-    printf '%s\n' --cache-from "type=local,src=$KIND_LAYER_CACHE/$1"
-  fi
-  if [[ ${KIND_LAYER_CACHE_HIT:-} != true ]]; then
-    printf '%s\n' --cache-to "type=local,dest=$KIND_LAYER_CACHE/$1.next,mode=max"
-  fi
-}
-keep_layers() {
-  if [[ -z ${KIND_LAYER_CACHE:-} ]]; then
-    return
-  fi
-  for name in "$@"; do
-    if [[ -d $KIND_LAYER_CACHE/$name.next ]]; then
-      rm -rf "${KIND_LAYER_CACHE:?}/$name"
-      mv "$KIND_LAYER_CACHE/$name.next" "$KIND_LAYER_CACHE/$name"
-    fi
-  done
-  touch "$KIND_LAYER_CACHE/complete"
-}
 (
   bash scripts/packaging/pull-runtime-image.sh mirror.gcr.io/library/python:3.12.12-slim-bookworm >/dev/null
-  mapfile -t terminal_layers < <(layers terminal)
-  docker build -q "${terminal_layers[@]}" --build-arg IMAGE="$image" --target packages \
+  docker build -q --build-arg IMAGE="$image" --target packages \
     -f "$chart/ci/terminal-worker.Dockerfile" . >/dev/null &
   packages=$!
   trap 'status=$?; wait "$packages" || true; exit "$status"' EXIT
-  mapfile -t swarm_layers < <(layers swarm)
-  docker build -q -t "$image" "${swarm_layers[@]}" . >/dev/null
+  docker build -q -t "$image" . >/dev/null
   printf 'main fixture image built\n'
   printf 'FROM %s\nCOPY . /\n' "$image" \
     | docker build -q -t "$bundle_image" -f - tests/fixtures/swarm_v2/worker-bundle >/dev/null
   wait "$packages"
-  keep_layers swarm terminal
 ) &
 build=$!
 { node="$(bash "$chart/ci/pull-kind-node.sh")" && bash "$chart/ci/create-kind-cluster.sh" "$cluster" "$node"; } &
