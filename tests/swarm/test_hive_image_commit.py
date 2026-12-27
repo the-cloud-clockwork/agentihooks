@@ -14,7 +14,6 @@ from scripts.feature_checks import hive_image_claude
 from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_v2.runtime import process
 
-FEATURE = "hive-image-names-commit"
 ROOT = Path(__file__).resolve().parents[2]
 POD_MS = 1_700_000_000_000
 PACKAGES = "lib/python3.12/site-packages"
@@ -64,7 +63,7 @@ def waiting(sha: str) -> tuple[Any, dict[str, Any]]:
     return store, task
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 def test_a_fresh_session_on_a_hive_proves_a_fix_its_image_was_built_with(clone: Path, package: Path) -> None:
     store, task = waiting(commit(clone, "Repair the rule"))
     built = commit(clone, "Later work")
@@ -77,7 +76,7 @@ def test_a_fresh_session_on_a_hive_proves_a_fix_its_image_was_built_with(clone: 
     assert fresh_proof.require(store, "s", task) == ""
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 @pytest.mark.parametrize(
     "fault",
     ["no commit", "a branch", "a short commit", "two records", "not in the clone", "no clone", "older", "reverted"],
@@ -103,7 +102,7 @@ def test_an_image_whose_commit_does_not_show_the_landing_records_nothing(
     assert not fresh_proof.passed(store, "s", task)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 @pytest.mark.parametrize(("pod_ms", "started_ms"), [(POD_MS, POD_MS - 1), (POD_MS, POD_MS), (0, POD_MS)])
 def test_a_session_older_than_the_pod_or_a_pod_with_no_readable_start_records_nothing(
     clone: Path, package: Path, monkeypatch: pytest.MonkeyPatch, pod_ms: int, started_ms: int
@@ -115,7 +114,7 @@ def test_a_session_older_than_the_pod_or_a_pod_with_no_readable_start_records_no
     assert fresh_proof.record(store, "sess", "startup", started_ms, package) == []
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 def test_a_checkout_answers_from_git_whatever_an_installed_package_beside_it_names(clone: Path) -> None:
     (clone / RECORD).mkdir()
     (clone / RECORD / "commit").write_text("0" * 40)
@@ -125,7 +124,7 @@ def test_a_checkout_answers_from_git_whatever_an_installed_package_beside_it_nam
     assert found.published_ms != POD_MS
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 def test_the_image_build_writes_its_commit_where_the_session_start_reads_it(clone: Path, package: Path) -> None:
     dockerfile = (ROOT / "deploy/worker/Dockerfile").read_text()
     overlay = dockerfile.split(" AS overlay\n")[1].split("\nFROM ")[0]
@@ -138,11 +137,11 @@ def test_the_image_build_writes_its_commit_where_the_session_start_reads_it(clon
     assert found is not None and found.revision == built
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("hive-image-names-commit")
 def test_the_live_check_passes_only_on_a_hive_whose_image_names_a_commit_of_its_clone(
     clone: Path, package: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    check = fresh_proof.CHECKS[FEATURE]
+    check = fresh_proof.CHECKS["hive-image-names-commit"]
     monkeypatch.setattr(fresh_proof, "SOURCE", package)
     monkeypatch.setattr(hive_image_claude, "LOCK", tmp_path / "versions.lock")
     with pytest.raises(lab_start_check.CannotTell, match="does not run the worker image"):

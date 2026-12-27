@@ -1,0 +1,15 @@
+{
+  "id": "hive-image-names-commit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3248",
+  "behaviour": "The hive image build writes the full commit it was built from into the record folder of the installed agentihooks package. A session on a hive, where no checkout is beside that package, reads it as its running revision, takes the start of the pod as the moment it went live and reads the history in the hive's own clone, so it writes the receipt of a landed fix the image holds. No commit, a branch name or a short commit, two record folders, a commit the clone lacks, one without the landing or with its revert, no clone, no readable pod start or a session that began before or with the pod writes nothing. A checkout answers from git as before. The fresh session check hive-image-names-commit passes only on a hive whose image names a commit of its clone; a machine that runs no worker image cannot tell.",
+  "seam": "the overlay stage of deploy/worker/Dockerfile, scripts.swarm.fresh_proof.runtime, contains and record, and scripts.feature_checks.hive_image_commit.named",
+  "tests": [
+    "tests/swarm/test_hive_image_commit.py::test_a_fresh_session_on_a_hive_proves_a_fix_its_image_was_built_with",
+    "tests/swarm/test_hive_image_commit.py::test_an_image_whose_commit_does_not_show_the_landing_records_nothing",
+    "tests/swarm/test_hive_image_commit.py::test_a_session_older_than_the_pod_or_a_pod_with_no_readable_start_records_nothing",
+    "tests/swarm/test_hive_image_commit.py::test_a_checkout_answers_from_git_whatever_an_installed_package_beside_it_names",
+    "tests/swarm/test_hive_image_commit.py::test_the_image_build_writes_its_commit_where_the_session_start_reads_it",
+    "tests/swarm/test_hive_image_commit.py::test_the_live_check_passes_only_on_a_hive_whose_image_names_a_commit_of_its_clone"
+  ]
+}
