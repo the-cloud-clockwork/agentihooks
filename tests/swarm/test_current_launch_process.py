@@ -99,20 +99,19 @@ def test_local_reopen_records_the_process_it_started(
             {},
         )
         assert store.execution_registry.get("sw", original.execution_id) == original
-        return
+    else:
+        assert dead_resume.reopen("sw", store, ledger, runtime, original, at + 1)
 
-    assert dead_resume.reopen("sw", store, ledger, runtime, original, at + 1)
-
-    saved = store.execution_registry.get("sw", original.execution_id)
-    assert saved.runtime_target == process.launch_target(current.pid, process.local_namespace(), processes())
-    assert (saved.name, saved.generation, saved.conversation_id, saved.seat, saved.task, saved.started_at) == (
-        original.name,
-        original.generation,
-        original.conversation_id,
-        original.seat,
-        original.task,
-        original.started_at,
-    )
+        saved = store.execution_registry.get("sw", original.execution_id)
+        assert saved.runtime_target == process.launch_target(current.pid, process.local_namespace(), processes())
+        assert (saved.name, saved.generation, saved.conversation_id, saved.seat, saved.task, saved.started_at) == (
+            original.name,
+            original.generation,
+            original.conversation_id,
+            original.seat,
+            original.task,
+            original.started_at,
+        )
 
 
 def _reap(hives: Hives, reused: bool = False, incomplete: bool = False) -> Ack:
