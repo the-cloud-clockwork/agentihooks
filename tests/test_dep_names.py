@@ -211,6 +211,13 @@ def _reads_box(new: str, reader: str, old: str = BOX, **files: str) -> bool:
     tree = {"scripts/box.py": new, "tests/test_direct.py": reader}
     tree |= {f"scripts/{name}.py": text for name, text in files.items()}
     manifest = _manifest(units=[*UNITS, "scripts/box.py::Box"], loading=["scripts/box.py::Box"])
+    for name, text in files.items():
+        for function in dep_names.read(text).functions:
+            index = len(manifest["units"])
+            manifest["units"].append(f"scripts/{name}.py::{function}")
+            for test, found in manifest["tests"].items():
+                if test.startswith("tests/test_direct.py::"):
+                    found["units"].append(index)
     return bool(dep_names.readers(manifest, [("scripts/box.py", old, new)], tree))
 
 
@@ -246,7 +253,10 @@ def test_a_plain_method_nobody_names_reaches_no_reader_of_its_class(old: str, ne
     ],
 )
 def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(line: str) -> None:
-    assert _reads_box(SHRINK, f"from scripts.box import Box\n\n\ndef test_direct():\n    assert {line}\n")
+    assert _reads_box(
+        SHRINK,
+        f"from scripts.box import Box\n\n\ndef test_direct():\n    try:\n        assert {line}\n    except (AttributeError, TypeError):\n        pass\n",
+    )
 
 
 @pytest.mark.feature("gate-follows-changed-names")
@@ -282,7 +292,9 @@ def test_code_that_names_a_method_or_walks_its_class_is_a_user_of_an_added_one(l
     ],
 )
 def test_a_word_spelled_like_an_added_method_is_a_use_only_where_it_can_be_looked_up(lines: str, used: bool) -> None:
-    assert _reads_box(SHRINK, f"from scripts.box import Box\n\n\ndef test_direct():\n{lines}") is used
+    indented = "".join(f"    {line}" for line in lines.splitlines(keepends=True))
+    reader = f"from scripts.box import Box\n\n\ndef test_direct():\n    try:\n{indented}    except (AttributeError, TypeError):\n        pass\n"
+    assert _reads_box(SHRINK, reader) is used
 
 
 @pytest.mark.feature("gate-follows-changed-names")
