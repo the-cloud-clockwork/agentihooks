@@ -43,6 +43,7 @@ import yaml
 from hooks.secrets import redact
 from scripts import ci_select, dep_manifest
 from scripts.ci_lab import (
+    admission,
     caches,
     contract,
     control,
@@ -1340,10 +1341,8 @@ class Scheduler:
     def _waiting(
         self, now_ms: int
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
-        """Return the waiting heads no pause of their class holds, the most urgent class first and the longest
-        waiting first within a class, in lists: the requests of the heads still in their quiet window, which a
-        hotfix head has none of, and the heads a pass may look at, each with its field name, its stored entry, that
-        entry read and its request. A push to dev is in neither while the lab grades an earlier one, whose
+        """Return unpaused waiting heads by urgency and age: quiet requests, due entries and all waiting requests
+        for manifest read-ahead. Hotfix and full gate heads have no quiet window. A push to dev is in neither while the lab grades an earlier one, whose
         pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
         list holds every head that waits, that push too, for the manifest read ahead."""
         pauses = control.paused(self.client)
@@ -1822,27 +1821,17 @@ class Scheduler:
             return actions
         with pass_times.part("offers"):
             self.queue.prune(now_ms - READY_MS)
-        room = 0
-        loaded = False
-        for tier, run in held:
-            if CLASSES[tier] == "backfill" and not loaded:
-                load = self.load(now_ms, prune_offers=False)
-                room = load.slots_free - sum(load.pending_slots.values())
-                loaded = True
-            if CLASSES[tier] == "backfill" and room < DEFAULT.slots:
-                continue
-            state = pass_times.step("held grades")(self.grade)(run)
-            if state is None:
-                continue
+        room = admission.Slots(self, now_ms)
+        admissible = (run for tier, run in held if room.allows(tier))
+        for state in filter(None, map(pass_times.step("held grades")(self.grade), admissible)):
             admitted: list[Unit] = []
             for slot in _solo_first(state.units.values()):
-                if slot.held and (CLASSES[state.tier] != "backfill" or room >= DEFAULT.slots):
+                if slot.held and room.allows(state.tier):
                     slot.held = False
                     admitted.append(
                         Unit(slot.kind, slot.key, tuple(slot.members), manifest_digest=slot.manifest_digest)
                     )
-                    if loaded:
-                        room -= DEFAULT.slots
+                    room.take()
             if admitted:
                 base = state.merge_base or state.base
                 spare = [unit for unit in admitted if _spare(state.tier, unit.kind)]
