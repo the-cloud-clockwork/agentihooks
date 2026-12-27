@@ -16,6 +16,7 @@ import argparse
 import json
 import os
 import sys
+from collections.abc import Mapping
 from dataclasses import asdict
 from typing import Any
 
@@ -50,7 +51,7 @@ UNREAD = ("pending", "delivered")
 FYI = "--fyi"
 
 
-def identity(environ=None):
+def identity(environ: Mapping[str, str] | None = None) -> str:
     env = os.environ if environ is None else environ
     me = env.get("AGENTIHOOKS_AGENT_NAME", "") or registered_name() or env.get("CLAUDE_CODE_SESSION_ID", "")
     if not me:
@@ -58,7 +59,7 @@ def identity(environ=None):
     return me
 
 
-def registered_name():
+def registered_name() -> str:
     from hooks.context.account_sessions import agent_pid
     from hooks.context.broadcast import session_name
 

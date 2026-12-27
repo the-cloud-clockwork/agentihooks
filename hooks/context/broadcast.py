@@ -1173,7 +1173,7 @@ def _heartbeat_locked() -> dict[str, int]:
     return summary
 
 
-def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dict:
+def get_active_sessions(cleanup: bool = False, include_all: bool = False) -> dict[str, dict[str, Any]]:
     """Return session entries from the registry.
 
     By default returns only entries with status="alive" — this matches the
