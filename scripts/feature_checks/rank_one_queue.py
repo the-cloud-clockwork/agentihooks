@@ -1,7 +1,7 @@
 """Live check that the installed rank pass reads the focus queue as often for forty open tasks as for four, and still
 holds every task outside the focus."""
 
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 SLUG = "probe"
@@ -22,7 +22,7 @@ def _pass(unfocused: int) -> tuple[set[str], int]:
 
     doc = _doc(unfocused)
     known = {task["id"]: task for task in doc["tasks"]}
-    graph = hierarchy.project(doc)[0]
+    graph: dict[str, Any] = cast(Any, hierarchy).project(doc)[0]
     with patch.object(freeze, "admitted", wraps=freeze.admitted) as read:
         found = dispatcher._claimable(known, doc, graph, "", set(), SLUG)  # pyright: ignore[reportPrivateUsage]
     return found, read.call_count
