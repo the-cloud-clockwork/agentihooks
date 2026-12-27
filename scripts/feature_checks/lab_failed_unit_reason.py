@@ -3,12 +3,13 @@ the run's environment masked, asked of the installed worker with a made up run, 
 
 import importlib
 import json
-import sys
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 from unittest.mock import Mock, patch
+
+from scripts.feature_checks import loaded_modules
 
 VALUE = "kept-out-of-the-report"
 OUTPUT = f"collecting the probe\nthe probe failed with {VALUE}\n"
@@ -55,7 +56,7 @@ def named() -> bool:
     runner.__name__ = RUNNER
     held = find_spec("pytest") and find_spec("mutmut")
     missing: dict[str, Any] = {} if held else {**{name: Mock() for name in TEST_ONLY}, RUNNER: runner}
-    with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
         executors = importlib.import_module("scripts.ci_lab.executors")
         reports = [_reported(executors, Path(folder), code) for code in (3, None, 0)]
     return reports == [

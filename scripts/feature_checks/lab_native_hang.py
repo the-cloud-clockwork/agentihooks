@@ -2,7 +2,6 @@
 with a stand in for its sandbox, since a session's machine may lack pytest and bubblewrap."""
 
 import importlib
-import sys
 from collections.abc import Sequence
 from importlib.util import find_spec
 from pathlib import Path
@@ -10,6 +9,8 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import Mock, patch
+
+from scripts.feature_checks import loaded_modules
 
 METHOD = "--timeout-method=thread"
 PLUGIN = "tests.ci_leg_evidence"
@@ -38,7 +39,7 @@ def ended() -> bool:
         (folder / "venv").mkdir()
         return folder / "venv"
 
-    with TemporaryDirectory() as folder, patch.dict(sys.modules, missing):
+    with TemporaryDirectory() as folder, loaded_modules.lent(missing):
         run_tests = importlib.import_module("scripts.ci_lab.run_tests")
         root = Path(folder)
         lab = run_tests.Lab(root, Mock(), {}, {"tests": {}}, root / "flakes.jsonl", 1.0, False)
