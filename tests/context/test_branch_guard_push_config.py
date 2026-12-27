@@ -1,7 +1,10 @@
 import pytest
 
+from hooks.context import branch_guard
 from hooks.context.branch_guard import check_branch_guard
 from hooks.hook_manager import BlockAction
+from scripts.feature_checks import branch_tag_config_values
+from scripts.swarm import fresh_proof
 
 pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
@@ -208,3 +211,21 @@ def test_literal_git_arguments_allowed(command: str) -> None:
 def test_executed_git_commands_stay_blocked(command: str) -> None:
     with pytest.raises(BlockAction, match="Pushing tags is blocked"):
         check_branch_guard({"tool_input": {"command": command}, "session_id": "tag-config"})
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+def test_the_registered_check_passes_on_the_guard() -> None:
+    assert fresh_proof.CHECKS["branch-tag-config-values"] is branch_tag_config_values.read_as_git_does
+    assert branch_tag_config_values.read_as_git_does() is True
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+def test_the_check_fails_once_the_guard_misses_a_refusal(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(branch_guard, "_check_tag_config", lambda commands: None)
+    assert branch_tag_config_values.read_as_git_does() is False
+
+
+@pytest.mark.feature("branch-guard-push-config-tags")
+def test_the_check_fails_once_literal_words_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(branch_guard, "_prints_words", lambda words: False)
+    assert branch_tag_config_values.read_as_git_does() is False

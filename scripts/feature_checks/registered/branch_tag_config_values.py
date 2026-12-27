@@ -1,0 +1,3 @@
+from scripts.feature_checks import branch_tag_config_values
+
+check = branch_tag_config_values.read_as_git_does
