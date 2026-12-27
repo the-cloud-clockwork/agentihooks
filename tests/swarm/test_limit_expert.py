@@ -229,8 +229,8 @@ def test_the_added_deadline_restriction_observes_before_the_master_switches_it(
         == ""
     )
     assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}}) == ""
-    rows = [row for row in log.recent("sw") if row.gate == "order-expert"]
-    assert len(rows) == 1 and rows[0].kind == "observe" and ORDER in rows[0].reason
+    rows = [row for row in log.recent("sw") if row["gate"] == "order-expert"]
+    assert len(rows) == 1 and rows[0]["kind"] == "observe" and ORDER in rows[0]["reason"]
     store.update("sw", gates={"order-expert": "enforce"})
     assert ORDER in guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
 

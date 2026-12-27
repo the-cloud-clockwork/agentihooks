@@ -1,7 +1,5 @@
 import io
-import json
 from contextlib import redirect_stderr
-from dataclasses import asdict
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +8,8 @@ from unittest.mock import patch
 
 from profiles.package.roles._guards import order_limit
 from scripts.gates.enforcement import Enforcement
-from scripts.swarm import checkpoints, expert_lineage, expert_mission, fresh_proof, limits, naming
+from scripts.handoff import check
+from scripts.swarm import checkpoints, expert_launch, expert_lineage, expert_mission, fresh_proof, limits, naming
 from scripts.swarm.store import RedisStore
 
 MASTER = naming.build("master", "a1b2c3", 1)
@@ -18,24 +17,11 @@ SLUG = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": MASTER, "AGENTIHOOKS_SWARM_T
 WORDS = "Finish the ordered work within one hour"
 
 
-def _kept(store: RedisStore, number: int, words: str, now: datetime) -> expert_lineage.Lineage:
-    name = naming.seat_label("expert", number)
-    text = f"## {expert_mission.HEADINGS[0]}\n{words}\n"
-    row = expert_lineage.Lineage(
-        id=name,
-        seat=f"{name}@{SLUG}",
-        mission=expert_mission.address(SLUG, text),
-        title=words,
-        source="played mission",
-        effort="high",
-        state=expert_lineage.RUNNING,
-        started_by=MASTER,
-        started_at=int(now.timestamp() * 1000),
+def _kept(store: RedisStore, words: str, now: datetime) -> expert_lineage.Lineage:
+    text = expert_mission.TEMPLATE.replace(check.section(expert_mission.TEMPLATE, expert_mission.HEADINGS[0]), words)
+    return expert_lineage.start(
+        store, SLUG, text, "played mission", expert_launch.EFFORTS[0], MASTER, int(now.timestamp() * 1000)
     )
-    store.redis.hset(store.key(SLUG, expert_lineage.MISSIONS), expert_mission.digest(text), text)
-    store.redis.hset(store.key(SLUG, expert_lineage.LINEAGES), name, json.dumps(asdict(row)))
-    store.redis.sadd(store.key(SLUG, expert_lineage.ACTIVE), name)
-    return row
 
 
 def named_running() -> bool:
@@ -54,10 +40,10 @@ def named_running() -> bool:
     ):
         limits.hold(SLUG, WORDS, now - timedelta(minutes=1), now - timedelta(hours=1))
         limits.refusal(SLUG, now, expert=True)
-        _kept(store, 1, "Another mission", now)
+        _kept(store, "Another mission", now)
         if not limits.live_refusal(store, SLUG, now) or not order_limit.deny_reason(builder):
             return False
-        named = _kept(store, 2, WORDS, now)
+        named = _kept(store, WORDS, now)
         limits.staff(SLUG, WORDS, named.id, now)
         if order_limit.deny_reason(builder):
             return False
