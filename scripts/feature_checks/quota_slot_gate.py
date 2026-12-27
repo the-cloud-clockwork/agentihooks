@@ -19,15 +19,12 @@ def check() -> bool:
     masters = [master_account.MasterAccount("claude", "one"), master_account.MasterAccount("codex", "three")]
     output = StringIO()
     with (
-        patch.multiple(
-            agents_quota,
-            _claude=lambda refresh, timeout: claude,
-            _codex=lambda now, force=False: codex,
-            claude_rows=lambda *args, **kwargs: claude,
-            api_rows=lambda *args: [],
-            _masters=lambda harness="": {master.harness: master for master in masters},
-            _master_routes=lambda: {},
-        ),
+        patch.object(agents_quota, "_claude", return_value=claude),
+        patch.object(agents_quota, "_codex", return_value=codex),
+        patch.object(agents_quota, "claude_rows", return_value=claude),
+        patch.object(agents_quota, "api_rows", return_value=[]),
+        patch.object(agents_quota, "_masters", return_value={master.harness: master for master in masters}),
+        patch.object(agents_quota, "_master_routes", return_value={}),
         patch.object(master_account, "load_live", return_value=masters),
         patch.object(account_sessions, "codex_sessions_by_account", return_value={}),
         redirect_stdout(output),

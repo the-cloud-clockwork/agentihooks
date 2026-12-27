@@ -1,3 +1,3 @@
-from scripts.feature_checks.quota_slot_gate import check
+from scripts.feature_checks import quota_slot_gate
 
-__all__ = ["check"]
+check = quota_slot_gate.check
