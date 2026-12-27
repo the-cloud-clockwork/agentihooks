@@ -197,7 +197,7 @@ def read_parts(read: Callable[[str], dict[str, Any]], digests: set[str]) -> Part
         return dict(zip(ordered, pool.map(one, ordered)))
 
 
-def whole(parts: Parts, in_use: set[str]) -> set[str]:
+def with_whole_images(parts: Parts, in_use: set[str]) -> set[str]:
     held = set(in_use)
     while above := {image for image, row in parts.items() if image not in held and held.intersection(row)}:
         held |= above
@@ -236,7 +236,7 @@ def inspect(packages: Packages, package: str, in_use: set[str], now: datetime) -
         kept = kept | pending
     doomed = [version for version in versions if version.digest not in kept]
     parts = read_parts(read, {version.digest for version in doomed})
-    held = whole(parts, in_use)
+    held = with_whole_images(parts, in_use)
     doomed = [version for version in doomed if version.digest not in held]
     return Report(package, len(versions), parts, layers(doomed, parts))
 
