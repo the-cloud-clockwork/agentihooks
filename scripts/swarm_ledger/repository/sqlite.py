@@ -12,7 +12,7 @@ from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import lock_timing, request_metrics
 
 from . import artifact_files, heap, hierarchy, host_entries, live_rows, media_files, outbox, refresh, writer_copy
 from .entry import Entry
@@ -912,7 +912,9 @@ class SQLiteLedgerRepository:
                 with request_metrics.step("apply_locked"):
                     entry = self._entry(connection, slug)
                     state = loan.enter_context(entry.lent())
-                    rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
+                    lock_timing.operation("apply_ops")
+                    with request_metrics.step("mutation_apply"):
+                        rejected, ctx = mutation.apply(slug, state, self.domain, changes, ops, gate)
                     written = self._write(connection, slug, entry, state, ctx.events if ctx.changed else [])
             artifact_files.drop(slug, ctx.unstored)
             media_files.drop(slug, ctx.unstored)
@@ -926,10 +928,13 @@ class SQLiteLedgerRepository:
             if state.get("tasks", []) != entry.state.get("tasks", [])
             else previous.get("task_revision", previous["rev"])
         )
-        fragments, writer = written(state, entry.fragments)
+        with request_metrics.step("fragments"):
+            fragments, writer = written(state, entry.fragments)
         state = fragments.value
-        before, after = diff(*(without_events(value) for value in (entry.state, state)))
-        paths = write_rows(connection, slug, before, after)
+        with request_metrics.step("row_diff"):
+            before, after = diff(*(without_events(value) for value in (entry.state, state)))
+        with request_metrics.step("row_write"):
+            paths = write_rows(connection, slug, before, after)
         with request_metrics.step("hierarchy_sync"):
             hierarchy.sync(connection, slug, state)
         kept = len(state["_meta"].get("events", []))

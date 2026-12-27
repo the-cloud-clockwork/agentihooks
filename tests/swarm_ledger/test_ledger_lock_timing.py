@@ -267,3 +267,43 @@ def test_scheduler_counter_reads_this_threads_runqueue_and_tolerates_its_absence
 
     monkeypatch.setattr(lock_timing.Path, "read_text", absent)
     assert lock_timing.sample().queued is None
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_connection_cleanup_confirms_release_after_failed_commit(
+    measured: tuple[Clock, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock, records = measured
+    raw = Raw(clock)
+    found = connection(raw)
+    found.pool = postgres.Pool.__new__(postgres.Pool)
+    monkeypatch.setattr(postgres.Pool, "give", lambda pool, connection: connection.rollback())
+    found.lock_ledger("test-ledger")
+    clock.advance(1.1, 0.3, 0.2)
+    raw.fail_commit = True
+    with pytest.raises(sqlite3.OperationalError):
+        found.commit()
+    assert not records
+    found.close()
+    assert len(records) == 1
+    assert records[0]["outcome"] == "close"
+    assert records[0]["wall_ms"] == pytest.approx(2100)
+    assert lock_timing.CURRENT.get() is None
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_unavailable_holder_sample_never_changes_a_write(
+    measured: tuple[Clock, list[dict[str, Any]]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock, records = measured
+
+    def unavailable() -> lock_timing.Stamp:
+        raise OSError("holder sample unavailable")
+
+    monkeypatch.setattr(lock_timing, "sample", unavailable)
+    found = connection(Raw(clock))
+    found.lock_ledger("test-ledger")
+    clock.advance(1.2, 0.4)
+    found.commit()
+    assert not records
+    assert lock_timing.CURRENT.get() is None

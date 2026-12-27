@@ -14,7 +14,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
-from scripts.swarm_ledger import request_metrics
+from scripts.swarm_ledger import lock_timing, request_metrics
 
 from . import hierarchy, host_entries, refresh
 from .entry import Entry
@@ -405,6 +405,7 @@ class Connection:
         if self.export is not None:
             self.export.hold(self.raw)
         self._after_commit: list[Callable[[], None]] = []
+        self._hold: lock_timing.Hold | None = None
 
     def _going(self) -> None:
         """Refuse to start a statement once the caller of the export this connection serves hung up."""
@@ -455,6 +456,9 @@ class Connection:
                 try:
                     for sql, parameters in statements:
                         cursor.execute(translate(sql), parameters)
+                    family = "ledger" if statements[-1][0] == LEDGER_ONLY else "global"
+                    ledger = str(statements[-1][1][0]) if family == "ledger" else None
+                    self._hold = lock_timing.begin(self.raw, application_name(), family, ledger)
                     return cursor
                 except lost:
                     self.raw.rollback()
@@ -479,8 +483,10 @@ class Connection:
     def commit(self) -> None:
         self._going()
         pending, self._after_commit = self._after_commit, []
-        with mapped():
+        with mapped(), request_metrics.step("commit"):
             self.raw.commit()
+        hold, self._hold = getattr(self, "_hold", None), None
+        lock_timing.finish(hold, "commit")
         for operation in pending:
             operation()
 
@@ -488,21 +494,26 @@ class Connection:
         self._after_commit.clear()
         if self.export is not None and self.export.abandoned.is_set():
             return
-        with mapped():
+        with mapped(), request_metrics.step("rollback"):
             self.raw.rollback()
+        hold, self._hold = getattr(self, "_hold", None), None
+        lock_timing.finish(hold, "rollback")
 
     def close(self) -> None:
         self._after_commit.clear()
-        if self.export is None:
-            self.pool.give(self.raw)
-            return
-        try:
-            if self.export.drop(self.raw):
-                self.pool.discard(self.raw)
-            else:
+        with request_metrics.step("close"):
+            if self.export is None:
                 self.pool.give(self.raw)
-        finally:
-            self.pool.dismiss()
+            else:
+                try:
+                    if self.export.drop(self.raw):
+                        self.pool.discard(self.raw)
+                    else:
+                        self.pool.give(self.raw)
+                finally:
+                    self.pool.dismiss()
+        hold, self._hold = getattr(self, "_hold", None), None
+        lock_timing.finish(hold, "close")
 
     def __enter__(self):
         return self
