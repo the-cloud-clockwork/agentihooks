@@ -930,6 +930,7 @@ skill. Every Claude master runs on a stored claude ai login and gets Remote Cont
   answer to an operator item goes to it with the item, also an answer the old front door queued while it was cut off.
   When the old front door had answered his chat line and the page refuses that answer because the stand in began first,
   his line opens again for the acting seat with its id and text, once; an answer the page already shows stays his answer.
+  After the duties went back, a refused answer of the former acting seat opens his line for the front door the same way.
   No master writes to the operator first, whichever seat acts. Codex masters take neither the login nor Remote Control. The operator reaches a backend
   master through its herdr pane, through Remote Control when it runs on Claude, or through the front door.
 - **Private channel.** Masters sync with `agentihooks swarm <id> masters-channel say TEXT` and
