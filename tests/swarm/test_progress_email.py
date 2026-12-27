@@ -400,13 +400,13 @@ def test_a_sender_known_by_an_older_name_is_kept_by_its_current_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     folder(move("workstation"), stamp(5))
-    sit("slave")
+    sit("master")
     current = os.environ["AGENTIHOOKS_AGENT_NAME"]
-    cast(Any, RedisStore(redis)).names.alias("older-name", current)
-    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "older-name")
+    cast(Any, RedisStore(redis)).names.alias("sw-master-1", current)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "sw-master-1")
     assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
     sender = json.loads(email("read")[1])["history"]["sender"]
-    assert (sender["seat"], sender["agent"]) == (SLAVE, current)
+    assert (sender["seat"], sender["agent"]) == (FRONT, current)
 
 
 @pytest.mark.feature("status-mail-keeps-sender")
