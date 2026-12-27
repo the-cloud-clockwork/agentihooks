@@ -30,7 +30,7 @@ from scripts.hub.admission_keys import claiming as claiming_key
 from scripts.inbox import store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
-from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
+from scripts.swarm import admission_view, agent_lists, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -689,10 +689,10 @@ class Admission:
         experts = bool(record) and placement.hosts(expert_launch.LANE, record)
         if cap is None and not experts:
             return ""
-        live = 0
+        listed = agent_lists.everywhere(slugs, self.store.execution_registry.agents)
+        live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
         waiting: list[tuple[str, str]] = []
-        for slug in slugs:
-            agents = self.store.execution_registry.agents(slug)
+        for slug, agents in listed.rows.items():
             live += sum(
                 1
                 for agent in agents

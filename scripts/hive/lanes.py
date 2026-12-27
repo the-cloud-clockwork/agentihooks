@@ -34,7 +34,7 @@ from scripts.hive import (
 )
 from scripts.hive.spoke import Committed, SlotsLeft, Spoke, SpokeConfig
 from scripts.scheduler.process_timer import wait as scheduled_wait
-from scripts.swarm import expert_launch, expert_lineage, readiness
+from scripts.swarm import agent_lists, expert_launch, expert_lineage, readiness
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.probe import ROOT
 from scripts.swarm.store import MASTER, SLAVE
@@ -226,9 +226,11 @@ class HiveCount:
         return self._record
 
     def _live(self, measured: dict[str, Any] | None) -> int:
-        agents = [agent for slug in self.slugs() for agent in self.agents(slug)]
+        listed = agent_lists.everywhere(self.slugs(), self.agents)
+        agents = listed.agents
         hosts = {self.hive, ""} if self.hive == ROOT else {self.hive}
         live = sum(_works(agent) and agent.hive in hosts for agent in agents)
+        live += agent_lists.unlisted(self.store.redis, self.hive, listed, self._recorded()["max_agents"])
         return max(live, reports.sessions_among(agents, self.hive, measured)) if self.hive == ROOT else live
 
     def _beside_experts(self, free: int) -> int:
@@ -242,10 +244,11 @@ class HiveCount:
     def _experts(self) -> list[tuple[str, str]]:
         """The running expert lineages of every swarm without a live expert, none on a hive that takes no expert."""
         if self._waiting is None:
+            slugs = self.slugs() if placement.hosts(expert_launch.LANE, self._recorded()) else ()
             self._waiting = [
                 (slug, lineage.id)
-                for slug in (self.slugs() if placement.hosts(expert_launch.LANE, self._recorded()) else ())
-                for lineage in expert_lineage.waiting(self.store, slug, self.agents(slug))
+                for slug, agents in agent_lists.everywhere(slugs, self.agents).rows.items()
+                for lineage in expert_lineage.waiting(self.store, slug, agents)
             ]
         return self._waiting
 
