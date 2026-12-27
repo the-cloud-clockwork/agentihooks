@@ -11,9 +11,8 @@ from collections.abc import Callable, Iterator
 from pathlib import PurePosixPath
 from typing import Any
 
-from scripts.gates import plan_verdicts
+from scripts.gates import identity, plan_verdicts
 from scripts.gates.base import Who
-from scripts.gates.identity import program_index, simple_commands
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm import naming, trace_plan
 from scripts.swarm_ledger import ledger_kinds
@@ -26,13 +25,16 @@ VERDICT_FIELDS = ("verdict", "reason", "at")
 MASTER = "master"
 MASTER_SEAT = re.compile(rf"{MASTER}(?:-\d+)?")
 SHA_LENGTH = 40
+_identity: Any = identity
+_naming: Any = naming
 
 
 def carried(record: dict[str, Any], task: dict[str, Any]) -> dict[str, Any]:
     """Return what a new refusal of the same task text keeps of ``record``: the rounds, the question and the judge,
     which is the one the contract of ``task`` named at the first refusal."""
     kept = {key: record[key] for key in CARRIED if key in record}
-    return {"judge": str((task.get("contract") or {}).get("judge", "")).strip(), **kept}
+    contract: dict[str, str] = task.get("contract") or {}
+    return {"judge": contract.get("judge", "").strip(), **kept}
 
 
 def held(record: dict[str, Any], covered: dict[str, Any] | None) -> bool:
@@ -53,10 +55,10 @@ def speaks(by: str, judge: str, claimant: str) -> bool:
 
 
 def _master_seat(address: str) -> bool:
-    return bool(MASTER_SEAT.fullmatch(address.partition("@")[0])) and naming.parse(address) is None
+    return bool(MASTER_SEAT.fullmatch(address.partition("@")[0])) and _naming.parse(address) is None
 
 
-def note(state: Verdicts, who: Who, record: dict[str, Any], command: str) -> dict[str, Any]:
+def note(state: Any, who: Who, record: dict[str, Any], command: str) -> dict[str, Any]:
     """Keep each new commit link a refused close gives in ``record``, unless its judge was asked. The links are proven
     at the plan trace: a gate that waited for GitHub past its time limit would let the close through."""
     links: list[str] = list(record.get("landed") or [])
@@ -74,8 +76,9 @@ def note(state: Verdicts, who: Who, record: dict[str, Any], command: str) -> dic
 
 def _given(command: str) -> Iterator[str]:
     """The commit links the `swarm done --commit` calls of ``command`` name."""
-    for words in simple_commands(command):
-        index = program_index(words)
+    commands: list[list[str]] = list(_identity.simple_commands(command))
+    for words in commands:
+        index: int | None = _identity.program_index(words)
         if index is None or PurePosixPath(words[index]).name != "agentihooks":
             continue
         rest = words[index + 1 :]
@@ -87,7 +90,7 @@ def _given(command: str) -> Iterator[str]:
                 yield value
 
 
-def _keep(state: Verdicts, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
+def _keep(state: Any, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
     """Write ``record`` with its ``changed`` fields, a None dropping its field, here and for the other machines."""
     merged = {**record, **changed}
     fields = {key: value for key, value in merged.items() if key not in VERDICT_FIELDS and value is not None}
@@ -121,11 +124,11 @@ def settle(
     next step once they are used, and the judge's word once it is given."""
     if checked is None:
         return None
-    state = Verdicts(who.swarm, GATE)
+    state: Any = Verdicts(who.swarm, GATE)
     record: dict[str, Any] | None = state.read(who.task)
     if not record or record["verdict"] != trace_plan.FAIL or not record.get("planned"):
         return checked
-    task = next(row for row in doc["tasks"] if row["id"] == who.task)
+    task: dict[str, Any] = next(row for row in doc["tasks"] if row["id"] == who.task)
     if record.get("asked"):
         return _heard(store, task, state, who, record, now_ms)
     if not record.get("landed"):
@@ -137,7 +140,8 @@ def settle(
         record = _keep(state, who, record, landed=landed)
     if len(landed) < ROUNDS:
         return _refused(record, f"{len(landed)} of {ROUNDS} fix rounds are on dev and name the task.")
-    since = max(record["at"], (record.get("word") or {}).get("at", 0))
+    word: dict[str, Any] = record.get("word") or {}
+    since = max(record["at"], word.get("at", 0))
     answer = _newest(task, ANSWER, lambda by: by == who.name, since)
     if answer is None:
         return _refused(record, _answer_step(who.swarm))
@@ -168,17 +172,19 @@ def _on_dev(task: dict[str, Any], links: list[str]) -> tuple[list[str], str]:
 def _newest(task: dict[str, Any], mark: str, by: Callable[[str], bool], since: int) -> dict[str, Any] | None:
     """Return the newest comment on ``task`` after ``since`` whose text starts with ``mark`` and gives a reason, of an
     author ``by`` accepts. An edited one does not count: another hand may have changed it under the same name."""
-    found = [
-        {"id": comment["id"], "by": comment["by"], "at": comment["at"], "text": text[len(mark) :].strip()}
-        for comment in task.get("comments") or []
-        if not comment.get("deleted")
-        and not comment.get("edited_at")
-        and (comment.get("at") or 0) > since
-        and (text := comment["text"].strip()).lower().startswith(mark)
-        and text[len(mark) :].strip()
-        and by(comment["by"])
-    ]
-    return max(found, key=lambda comment: comment["at"], default=None)
+    comments: list[dict[str, Any]] = task.get("comments") or []
+    found: list[dict[str, Any]] = []
+    for comment in comments:
+        text: str = comment["text"].strip()
+        reason = text[len(mark) :].strip()
+        stands = not comment.get("deleted") and not comment.get("edited_at") and (comment.get("at") or 0) > since
+        if stands and reason and text.lower().startswith(mark) and by(comment["by"]):
+            found.append({"id": comment["id"], "by": comment["by"], "at": comment["at"], "text": reason})
+    return max(found, key=_at, default=None)
+
+
+def _at(comment: dict[str, Any]) -> int:
+    return comment["at"]
 
 
 def _judge(store: Any, who: Who, named: str) -> str:
@@ -187,13 +193,13 @@ def _judge(store: Any, who: Who, named: str) -> str:
 
     if _master_seat(named) and named.endswith(f"@{who.swarm}"):
         return named
-    if naming.parse(named) and named != who.name:
+    if _naming.parse(named) and named != who.name:
         if any(agent.state != "finished" for agent in store.agents_named(who.swarm, [named])):
             return named
     return seat_address(who.swarm, MASTER)
 
 
-def _ask(store: Any, state: Verdicts, who: Who, record: dict[str, Any], answer: dict[str, Any]) -> dict[str, str]:
+def _ask(store: Any, state: Any, who: Who, record: dict[str, Any], answer: dict[str, Any]) -> dict[str, str]:
     """Send the finding and ``answer`` to the judge, then keep whom ``record`` waits for."""
     from scripts.inbox import outbox
     from scripts.inbox.store import InboxStore
@@ -221,7 +227,7 @@ def _wait_step(slug: str, asked: dict[str, Any]) -> str:
 
 
 def _heard(
-    store: Any, task: dict[str, Any], state: Verdicts, who: Who, record: dict[str, Any], now_ms: int
+    store: Any, task: dict[str, Any], state: Any, who: Who, record: dict[str, Any], now_ms: int
 ) -> dict[str, str]:
     """Write the word of the judge ``record`` waits for, or ask the master seat once that judge has ended."""
     asked = record["asked"]

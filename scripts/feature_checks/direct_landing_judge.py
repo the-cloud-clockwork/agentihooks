@@ -30,7 +30,7 @@ def settled() -> bool:
 
     comments: list[dict[str, Any]] = []
     sent: list[Any] = []
-    store = SimpleNamespace(redis=MagicMock(), agents_named=lambda slug, names: [])
+    store = SimpleNamespace(redis=MagicMock(), agents_named=_nobody)
     who = Who(name=AGENT, swarm=SLUG, task=TASK)
 
     def post(inbox: Any, message: Any) -> None:
@@ -62,6 +62,10 @@ def settled() -> bool:
         early += [trace(6), closes(COMMITS[1])]
         comments.append(_comment(MASTER, "Intent met: a probe", 7))
         return not any(early) and trace(8) and closes(COMMITS[1]) and sent == [f"master@{SLUG}"]
+
+
+def _nobody(slug: str, names: list[str]) -> list[Any]:
+    return []
 
 
 def _memory() -> Any:
