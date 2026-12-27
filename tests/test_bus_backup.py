@@ -14,6 +14,7 @@ import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError
 from nats.errors import TimeoutError as NatsTimeout
 from nats.js import JetStreamContext, api
+from nats.js.errors import NotFoundError
 
 from hooks.memory import archive
 from scripts import bus_backup
@@ -270,6 +271,22 @@ def test_a_stream_the_server_lost_fails_the_run(
     assert _failed(capsys, "run") == "FAILED: there is no stream KV_lost"
 
 
+@pytest.mark.feature("bus-backup-off-workstation")
+def test_a_copy_shorter_than_its_stream_fails_the_run_and_is_never_proven(
+    live: Bucket, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def ended(*_: object) -> None:
+        return None
+
+    async def nothing_left(*_: object, **__: object) -> None:
+        raise NotFoundError
+
+    monkeypatch.setattr(nats_batch, "_numbered", ended)
+    monkeypatch.setattr(JetStreamContext, "get_msg", nothing_left)
+    assert _failed(capsys, "run") == "FAILED: AGENTIHOOKS-INBOX: the copy holds 0 messages and the stream 1"
+    assert _failed(capsys, "check") == "FAILED: the store holds no proven copy"
+
+
 @pytest.mark.feature("compose-bus-login-reference")
 def test_a_copy_signs_in_with_a_password_its_setting_only_names(
     source: str, bucket: Bucket, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
@@ -357,6 +374,7 @@ def test_a_failed_run_names_the_step_and_the_stream_it_was_in(
     assert shown.err.splitlines() == [
         "reading AGENTIHOOKS-INBOX",
         "storing 1 messages of AGENTIHOOKS-INBOX",
+        "counted AGENTIHOOKS-INBOX: 1 messages stored, the stream holds 1 of them and 0 ended since",
         "reading KV_names",
     ]
 

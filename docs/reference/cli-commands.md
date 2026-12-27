@@ -2242,7 +2242,18 @@ Each copy has a folder of its own under `message-server/`, named after its UTC t
 
 It prints the message count of each stream and ends with `OK <name> restored, <n> streams, <n> messages` and exit 0, or
 with `FAILED: <reason>` and exit 1. Before each step it names the step and its stream on standard error, so the last of
-those lines says where a failed run stopped. A read the live server does not answer in time is asked again, six times in
+those lines says where a failed run stopped. After each stream, still on standard error, it prints what it stored and what
+the stream itself reports for the range that was read:
+
+`counted <stream>: <n> messages stored, the stream holds <n> of them and <n> ended since`
+
+What ended by age, or was deleted or rewritten, after it was read is no failure, and neither is a stream that grew. A copy
+that is short of what the stream still holds is counted against it once more two seconds later. If it is still short, the
+run ends with `FAILED: <stream>: the copy holds <n> messages and the stream <n>`, both counted from the oldest message the
+stream still holds. A shortfall is not seen when at least as many of the messages that were read were deleted from the
+middle of the stream meanwhile.
+
+A read the live server does not answer in time is asked again, six times in
 all. It never prints content, a key or a login.
 
 A copy passes through a file in the temporary folder, about one and a half times the size of its largest stream, and
