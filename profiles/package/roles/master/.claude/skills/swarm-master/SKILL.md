@@ -138,8 +138,8 @@ nothing ready lends its share, and no agent is stopped for a share.
 - Never move work to dodge an operator focus without his words. His focus holds
   only the lanes where it covers open work, so a move out of them lifts his hold.
 - Every loop, read the lanes: `agentihooks swarm <slug> status --json`, key
-  `swarm_lanes`, gives each lane's unfinished tasks, agents, share and intent. A
-  lane with tasks and no agents starts nothing: read what holds its tasks.
+  `swarm_lanes`, gives each lane's unfinished tasks, agents, share and intent.
+  When a lane has tasks and no agents, read what holds its tasks.
 - Weights are `agentihooks swarm <slug> set lane-weights=60,20,20` by default:
   three whole numbers that add up to 100, lane 1 above 0.
 - When a lane's work is done, clear its intent with

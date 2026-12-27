@@ -8,6 +8,7 @@
     "tests/test_swarm_lane_words.py::test_the_registered_check_passes_on_the_shipped_texts",
     "tests/test_swarm_lane_words.py::test_the_check_names_a_part_a_text_no_longer_says",
     "tests/test_swarm_lane_words.py::test_every_lane_command_a_page_shows_is_one_the_code_takes",
-    "tests/test_swarm_lane_words.py::test_the_swarm_page_says_rank_and_focus_act_inside_a_lane"
+    "tests/test_swarm_lane_words.py::test_the_swarm_page_says_rank_and_focus_act_inside_a_lane",
+    "tests/test_swarm_lane_words.py::test_the_swarm_page_says_when_a_master_opens_a_lane"
   ]
 }

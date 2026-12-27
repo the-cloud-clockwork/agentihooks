@@ -68,8 +68,7 @@ def test_every_lane_command_a_page_shows_is_one_the_code_takes(page: Path) -> No
 
     assert commands
     for _, tool, *argv in commands:
-        parser = {"swarm": swarm_parser, "api": ledger_parser}[tool]()
-        assert parser.parse_args(argv), argv
+        {"swarm": swarm_parser, "api": ledger_parser}[tool]().parse_args(argv)
         for key, _, value in (word.partition("=") for word in argv if "=" in word):
             if key in lane_settings.KEYS:
                 changed = lane_settings.change(key, value, {}, {})
@@ -81,6 +80,11 @@ def test_every_lane_command_a_page_shows_is_one_the_code_takes(page: Path) -> No
 
 @pytest.mark.feature("swarm-lane-words")
 def test_the_swarm_page_says_rank_and_focus_act_inside_a_lane() -> None:
-    assert "[Swarm lanes](#swarm-lanes)" in _section("Queue rank")
+    assert "A rank acts inside a swarm lane (see [Swarm lanes](#swarm-lanes))" in _section("Queue rank")
+    assert "A focus acts inside a swarm lane" in _section("Focus")
     assert "[swarm lanes](#swarm-lanes)" in _section("Focus")
+
+
+@pytest.mark.feature("swarm-lane-words")
+def test_the_swarm_page_says_when_a_master_opens_a_lane() -> None:
     assert [part for part in check.RULE[:3] if part not in _section("Swarm lanes").lower()] == []
