@@ -5,15 +5,16 @@ A kept manifest is shared by every expansion and never written to: `merged` puts
 """
 
 import json
+import time
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 from typing import Any
 
 from scripts.ci_lab.expand_tests import UNLISTED
-from scripts.ci_lab.manifests import FetchPending, FetchRefused, Nearest, Packed
+from scripts.ci_lab.manifests import FRESH_S, FetchPending, FetchRefused, Nearest, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
-from scripts.ci_lab.pass_times import step
+from scripts.ci_lab.pass_times import part, step
 from scripts.ci_lab.units import Unit
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "Manifest",
     "Note",
     "Notes",
+    "RecordPlaces",
     "keep_manifests",
     "located",
     "merged",
@@ -83,6 +85,35 @@ class Bases:
         loading = sum(each == slug for each, _ in self.loading)
         while kept and len(kept) + loading > REVISIONS:
             del kept[next(iter(kept))]
+
+
+class RecordPlaces:
+    """The commit whose stored manifest the last searches of each repository found, by the first commit they were asked
+    for, each kept for `kept_s` seconds after it was found. The pass and the builds beside it share one."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic, kept_s: float = FRESH_S) -> None:
+        self.clock = clock
+        self.kept_s = kept_s
+        self.lock = Lock()
+        self.found: dict[str, dict[str, tuple[float, str]]] = {}
+
+    def get(self, slug: str, commits: Sequence[str]) -> str | None:
+        """Return the place kept for the first of the commits that has one, or None."""
+        with self.lock:
+            now = self.clock()
+            kept = {base: each for base, each in self.found.get(slug, {}).items() if now - each[0] < self.kept_s}
+            self.found[slug] = kept
+            return next((kept[commit][1] for commit in commits if commit in kept), None)
+
+    def keep(self, slug: str, base: str, commit: str) -> None:
+        """Keep the commit as the place a search from the base found."""
+        with self.lock:
+            self.found.setdefault(slug, {})[base] = (self.clock(), commit)
+
+    def forget(self, slug: str) -> None:
+        """Drop every place of the repository, one of whose nearer manifests is stored now."""
+        with self.lock:
+            self.found.pop(slug, None)
 
 
 def shared_values(packed: Manifest) -> Manifest:
@@ -153,11 +184,12 @@ def keep_manifests(objects: Objects, units: Iterable[Unit]) -> int:
 
 
 def located(
-    objects: Objects, search: Nearest, slug: str, commits: Sequence[str], holds: bool = False
+    objects: Objects, search: Nearest, slug: str, commits: Sequence[str], places: RecordPlaces, holds: bool = False
 ) -> tuple[str, bytes | None] | None:
     """Return the first commit that has a manifest stored, with None, or a nearer one the search finds, stored first,
-    with its file; None when none has. A search answers an empty file once it let a stored one go. A search that fails
-    is raised only when no commit has one stored, and one that still runs also when it holds the caller."""
+    with its file, which drops the places kept for the repository; None when none has. A search answers an empty file
+    once it let a stored one go. A search that fails is raised only when no commit has one stored, and one that still
+    runs also when it holds the caller."""
     folder = manifest_folder(slug)
     stored = next((index for index, commit in enumerate(commits) if objects.exists(f"{folder}{commit}.json")), None)
     ahead = commits[:stored]
@@ -169,20 +201,48 @@ def located(
         found = None
     if found is not None and found[1] and found[0] in ahead:
         objects.write_once(f"{folder}{found[0]}.json", found[1])
+        places.forget(slug)
         return found
     return None if stored is None else (commits[stored], None)
 
 
-def packed(objects: Objects, search: Nearest, slug: str, commits: Sequence[str]) -> tuple[bytes, list[Note]] | None:
-    """Return the packed manifest file of the commit `located` finds, not parsed, with the notes of a stored one. The
-    parse a search made is let go, since the caller reads the bytes in a process of its own."""
-    found = located(objects, search, slug, commits)
+def _placed(
+    objects: Objects, search: Nearest, slug: str, commits: Sequence[str], places: RecordPlaces
+) -> tuple[str, bytes | None] | None:
+    """Return the place kept for the commits, with None, or what `located` finds, its commit kept as the place of the
+    first of them unless the search failed."""
+    place = places.get(slug, commits)
+    if place is not None:
+        return place, None
+    failed: list[FetchRefused] = []
+
+    def asked(repository: str, ahead: Sequence[str]) -> tuple[str, bytes] | None:
+        try:
+            return search(repository, ahead)
+        except FetchRefused as error:
+            failed.append(error)
+            raise
+
+    found = located(objects, asked, slug, commits, places)
+    if found is not None and not failed:
+        places.keep(slug, commits[0], found[0])
+    return found
+
+
+def packed(
+    objects: Objects, search: Nearest, slug: str, commits: Sequence[str], places: RecordPlaces
+) -> tuple[bytes, list[Note]] | None:
+    """Return the packed manifest file of the commit kept in places or else found by `located`, not parsed, with the
+    notes of a stored one. The parse a search made is let go, since the caller reads the bytes in a process of its
+    own."""
+    found = _placed(objects, search, slug, commits, places)
     if found is None:
         return None
     commit, file = found
     if file is None:
         folder = manifest_folder(slug)
-        return objects.read(f"{folder}{commit}.json"), notes(objects, f"{folder}{NOTES}{commit}/")
+        with part("manifest read"):
+            return objects.read(f"{folder}{commit}.json"), notes(objects, f"{folder}{NOTES}{commit}/")
     if isinstance(file, Packed):
         file.parse = None
     return file, []

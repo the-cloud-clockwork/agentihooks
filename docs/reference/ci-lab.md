@@ -4144,7 +4144,7 @@ That preparation finds its manifest with the same search, described under [Test 
 that limit gives the head its units while the pass waits for nothing. Past the limit the nearest stored
 manifest is used, and the head goes without units only when none is stored.
 
-`manifest_cache.Places` keeps the commit whose manifest a search found, by the base it searched from, for `FRESH_S`
+`manifest_cache.RecordPlaces` keeps the commit whose manifest a search found, by the base it searched from, for `FRESH_S`
 (300 seconds). A later preparation of that base, or of a later base on the same first parent chain, reads the manifest
 at that commit and searches neither the store nor GitHub; its notes are read each time. Only the commit is kept, never the file. A
 nearer manifest this process stores drops the places of its repository, so the next preparation finds it, and one only
