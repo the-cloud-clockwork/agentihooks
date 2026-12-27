@@ -1,6 +1,7 @@
 """A worker whose wait cannot end soon is logged, or hung on a waiting task and asked for its handoff."""
 
 import json
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,6 +10,8 @@ from typing import Any
 import pytest
 
 from scripts.gates import log as gate_log
+from scripts.hive import auth, scope
+from scripts.inbox import store_calls
 from scripts.inbox.store import InboxStore
 from scripts.swarm import idle, long_wait, waits
 from scripts.swarm.ledger_events import PullRequest
@@ -24,6 +27,7 @@ NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 TIME = {"kind": "time", "target": AWAY}
+MOST_REQUESTS = 20
 
 
 class Ledger:
@@ -71,6 +75,30 @@ class Rig:
 
     def wait(self, minutes: int, on: dict[str, Any] | None = None, at: int = NOW, reason: str = "a build") -> None:
         idle.declare_wait(self.store.redis, "sw", ME, at + minutes * MINUTE, reason, at, on)
+
+    def crew(self, count: int) -> None:
+        """Agents of two hives and of none, each with its own task: every second one waits on another task, which is
+        long at once, the others on checks, which their history decides."""
+        for hive in ("m1", "m2"):
+            self.join(hive)
+        for number in range(count):
+            name, task = f"engineer@a1b2c3-1{number:03}", f"c{number}"
+            self.rows[task] = {"id": task, "state": "claimed", "claimed_by": name, "phase": "p1"}
+            self.store.put_agent("sw", AgentRecord(name, "eng", task, hive=("", "m1", "m2")[number % 3]))
+            on = {"kind": "task", "target": "t2"} if number % 2 else CHECKS
+            idle.declare_wait(self.store.redis, "sw", name, NOW + 720 * MINUTE, "", NOW, on)
+
+    def join(self, hive: str) -> None:
+        self.store.redis.hset(f"{auth.PREFIX}:member:{hive}", mapping={"name": hive, "ledger": "digest"})
+        self.store.redis.sadd(auth.INDEX, hive)
+
+    def asks(self, now: int) -> tuple[int, dict[str, int]]:
+        """The store requests one pass makes, and its commands by kind."""
+        made, kinds = store_calls.Count(), Counter[str]()
+        self.store.redis.server.on_command = lambda *command: kinds.update([command[0]])
+        with scope.one_pass(), store_calls.into(made):
+            self.run(now)
+        return made.calls, dict(kinds)
 
     def run(self, now: int = NOW) -> list[str]:
         self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
@@ -303,3 +331,41 @@ def test_a_failed_agent_leaves_the_others_their_turn(
     monkeypatch.setattr(held.ledger, "add_task", refuse)
     assert len(held.run()) == 1 and held.waiting() == [f"t3-wait-{NOW // 1000}"]
     assert f"long wait of {ME} failed: refused" in capsys.readouterr().err
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+@pytest.mark.parametrize("mode", ["", "enforce"])
+def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Callable[..., Rig], mode: str) -> None:
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig(mode)
+        held.crew(count)
+        assert len(held.run(NOW + 20 * MINUTE)) == count // 2
+        made[count] = held.asks(NOW + 21 * MINUTE)
+    assert made[50][0] == made[2][0] <= MOST_REQUESTS, made
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wait(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    held.wait(25)
+    held.join("m1")
+    held.store.redis.hset(held.store.key("sw", "hosts"), ME, "m1")
+    for start in (25, 50):
+        held.wait(25, at=NOW + start * MINUTE)
+    assert held.run(NOW + 60 * MINUTE) == []
+    assert held.run(NOW + 61 * MINUTE) == [f"would free the place of {ME}: it has waited 61 minutes on a build"]
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_history_nobody_can_read_costs_only_its_agent(
+    rig: Callable[..., Rig], capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = rig("")
+    held.crew(1)
+    held.wait(720, CHECKS)
+    held.store.redis.hset(idle.key("sw", "wait-history", ME), "1", "torn")
+    assert held.run(NOW + 61 * MINUTE) == [
+        f"would free the place of engineer@a1b2c3-1000: it has waited 61 minutes on checks {URL}"
+    ]
+    assert f"long wait of {ME} failed" in capsys.readouterr().err

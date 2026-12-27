@@ -22,6 +22,9 @@
     "tests/swarm/test_long_wait.py::test_a_wait_declared_after_the_ask_holds_the_waiting_task",
     "tests/swarm/test_long_wait.py::test_a_pass_cut_while_it_hung_the_task_is_finished_by_the_next",
     "tests/swarm/test_long_wait.py::test_a_dependency_added_since_the_pass_read_the_task_is_kept",
-    "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten"
+    "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten",
+    "tests/swarm/test_long_wait.py::test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two",
+    "tests/swarm/test_long_wait.py::test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wait",
+    "tests/swarm/test_long_wait.py::test_a_history_nobody_can_read_costs_only_its_agent"
   ]
 }
