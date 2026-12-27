@@ -12816,7 +12816,10 @@
       "tests": [
         "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_refuses_archive_extraction_through_an_outside_link",
         "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_extraction_inside_its_root",
-        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_reads_and_creation_with_outside_links"
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_reads_and_creation_with_outside_links",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_passes_the_installed_guard",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_rejects_an_indiscriminate_guard",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_rejects_missing_destination_traversal"
       ]
     },
     {
