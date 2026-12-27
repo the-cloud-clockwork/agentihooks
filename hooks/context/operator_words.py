@@ -408,12 +408,24 @@ def _attended(env: Mapping[str, str], arguments: list[str]) -> bool:
     return seat == layout.MASTER
 
 
-def _typed_outside(env: Mapping[str, str], name: str, session: str, prompt: str) -> bool:
-    """Whether he typed this prompt of a session with no swarm. Claude keeps its launch prompt among its arguments;
-    elsewhere the first prompt of a session counts as that one."""
-    arguments, first = _arguments(), _opening(name, session) or not session
-    launch = _norm(prompt) in map(_norm, arguments) if arguments else first
-    return not launch and _attended(env, arguments)
+def _launched(arguments: list[str], name: str, session: str, prompt: str) -> bool:
+    """Whether a session with no swarm was started with this prompt. Claude keeps it among its arguments; elsewhere the
+    first prompt of a session counts as that one."""
+    if arguments:
+        given = arguments[arguments.index("--") + 1 :] if "--" in arguments else arguments
+        return _norm(prompt) in map(_norm, given)
+    return not session or _opening(name, session)
+
+
+def _his_outside(env: Mapping[str, str], name: str, session: str = "", prompt: str | None = None) -> bool:
+    """Whether he typed this prompt, or gave an answer when there is none, in a session with no swarm. A doubt keeps
+    the words on this machine and never loses them."""
+    try:
+        arguments = _arguments()
+        return _attended(env, arguments) and (prompt is None or not _launched(arguments, name, session, prompt))
+    except (OSError, ValueError, LookupError, RuntimeError) as error:
+        log("operator words not shared", {"name": name, "error": str(error)})
+        return False
 
 
 def heard_prompt(
@@ -426,7 +438,7 @@ def heard_prompt(
     now = time.time() if now is None else now
     if slug and not seated and _opening(name, session):
         return False
-    return record(name, prompt, now, slug, share=not slug and _typed_outside(env, name, session, prompt))
+    return record(name, prompt, now, slug, share=not slug and _his_outside(env, name, session, prompt))
 
 
 def _answer_words(payload):
@@ -442,8 +454,7 @@ def heard_answer(payload: dict[str, Any], environ: Mapping[str, str] | None = No
         return False
     env = os.environ if environ is None else environ
     name, slug, _ = _speaker(env, payload.get("session_id"))
-    share = bool(name) and not slug and _attended(env, _arguments())
-    return record(name, _answer_words(payload), now, slug, share=share)
+    return record(name, _answer_words(payload), now, slug, share=not slug and _his_outside(env, name))
 
 
 def heard(payload, environ=None, now=None):

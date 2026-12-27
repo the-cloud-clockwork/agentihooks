@@ -172,7 +172,7 @@ def test_shared_words_with_no_swarm_back_no_quote_on_another_machine(
 def test_the_shared_store_keeps_only_the_newest_words_of_a_session_with_no_swarm(
     started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(operator_words, "KEPT_OUTSIDE", 2, raising=False)
+    monkeypatch.setattr(operator_words, "KEPT_OUTSIDE", 2)
     started()
     operator_words.record(NAME, "words of a swarm", now=1, swarm="demo")
     for text in ("first", "second", "third"):
@@ -190,3 +190,24 @@ def test_a_store_that_was_away_gets_his_words_later(
         _said(TYPED)
     operator_words.recorded("*")
     assert _shared() == [TYPED]
+
+
+@pytest.mark.feature("words-outside-a-swarm-shared")
+def test_a_word_that_is_also_an_option_of_the_launch_is_still_his(started: Callable[..., None]) -> None:
+    started("--model", "opus", "--", LAUNCH)
+    _said("opus")
+    assert _shared() == ["opus"]
+
+
+@pytest.mark.feature("words-outside-a-swarm-shared")
+def test_a_failure_to_tell_whose_words_they_are_keeps_them_on_this_machine(
+    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(environ: object) -> None:
+        raise ValueError("the registry of the quick swarms is unreadable")
+
+    started()
+    monkeypatch.setattr("scripts.quick.member.find", broken)
+    _said(TYPED)
+    assert _shared() == []
+    assert operator_words.matching(NAME, "nothing moves") == TYPED

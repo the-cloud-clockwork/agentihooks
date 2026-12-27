@@ -19,6 +19,8 @@
     "tests/context/test_words_outside_a_swarm.py::test_shared_words_with_no_swarm_back_no_quote_on_another_machine",
     "tests/context/test_words_outside_a_swarm.py::test_the_shared_store_keeps_only_the_newest_words_of_a_session_with_no_swarm",
     "tests/context/test_words_outside_a_swarm.py::test_a_store_that_was_away_gets_his_words_later",
+    "tests/context/test_words_outside_a_swarm.py::test_a_word_that_is_also_an_option_of_the_launch_is_still_his",
+    "tests/context/test_words_outside_a_swarm.py::test_a_failure_to_tell_whose_words_they_are_keeps_them_on_this_machine",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_passes_on_the_code_a_session_runs",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_fails_when_nothing_is_published",
     "tests/test_words_outside_a_swarm_check.py::test_the_check_fails_when_the_launch_prompt_is_shared_too"

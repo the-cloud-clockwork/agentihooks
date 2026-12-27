@@ -243,10 +243,11 @@ Redis, where the workstation hooks mirror them.
 - An entry the mirror could not write, because Redis was unreachable or refused the write, stays marked unpublished
   and is written the next time the store is opened, oldest first. Entries recorded before the mirror existed are
   published the same way.
-- What the operator types or answers himself in a named session with no swarm is shared too, the newest 1000 entries of
-  a session name. Readers know his words from it, but such an entry backs no quote on another machine. The prompt an
-  agent was launched with, a headless run, a crew seat of a quick swarm and entries kept before this rule stay on the
-  workstation only.
+- What the operator types or answers himself in a named session with no swarm is shared too, the newest 1000 such
+  entries of a session name. Readers know his words from it, but such an entry backs no quote on another machine. The
+  prompt an agent was launched with, a headless run, a crew seat of a quick swarm and entries kept before this rule
+  stay on the workstation only. Codex and Copilot do not show their launch prompt, so there the first prompt of each
+  session stays local too.
 - A credential the secret patterns find is written to the shared store as `[REDACTED:<pattern>]`.
 - When the bin removes a ledger for good, that swarm's words are removed from the local store and from Redis.
 
