@@ -15,7 +15,6 @@ class Failing:
 
     max_payload = 1 << 20
     subject = "_INBOX.check"
-    _prefix = "$JS.API"
 
     def __init__(self) -> None:
         self.sent = 0
@@ -61,7 +60,8 @@ def sent() -> tuple[int, int, str]:
 
         return asyncio.run(until_nothing_runs())
 
-    bus: Any = SimpleNamespace(_config=SimpleNamespace(credentials=None), _nc=connection, _js=connection)
+    stream = SimpleNamespace(_nc=connection, _prefix="$JS.API")
+    bus: Any = SimpleNamespace(_config=SimpleNamespace(credentials=None), _nc=connection, _js=stream)
     try:
         Records(bus, "check", run).many([f"r{number}" for number in range(PAGES * NAMED)])
     except ConnectionError as error:
