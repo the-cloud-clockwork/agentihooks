@@ -1064,10 +1064,10 @@ def test_masters_and_slaves_whose_login_ended_for_good_take_the_stored_login_of_
     assert _held(target) == (_without_renewal(FAR) if moves else here)
     assert len(_kept_aside()) == int(moves)
     assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
-    login.settle(1)
+    login.unnote(1)
     assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
     monkeypatch.setattr(login, "holders", lambda folder: {})
-    login.settle(1)
+    login.unnote(1)
     assert login.moved() == {}
 
 
