@@ -4678,7 +4678,10 @@ def _broadcast_emit(natural_input: str) -> None:
     ]
 
     print(f'Interpreting: "{natural_input}"')
-    result = sp.run(cmd, input=natural_input, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60)
+    from scripts.inbox.channel_send import sender
+
+    env = {**os.environ, "AGENTIHOOKS_AGENT_NAME": sender()}
+    result = sp.run(cmd, input=natural_input, stdout=sp.PIPE, stderr=sp.STDOUT, text=True, timeout=60, env=env)
 
     output = result.stdout.strip() if result.stdout else ""
     if result.returncode != 0:
@@ -4704,6 +4707,19 @@ def _parse_ttl_string(ttl_raw: str | None) -> int:
         return int(ttl_raw)
     print(f"Error: invalid TTL '{ttl_raw}'. Use: 5m, 30m, 1h, 8h, 24h, or seconds.", file=sys.stderr)
     sys.exit(1)
+
+
+def _send_to_channel(text: str, args: argparse.Namespace, channel: str = "") -> None:
+    from scripts.inbox import channel_send
+    from scripts.inbox.store import InboxError
+
+    notice = channel_send.Notice(text, args.severity, _parse_ttl_string(args.ttl), channel)
+    try:
+        reached = channel_send.send(notice)
+    except InboxError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
+    print("\n".join(reached.lines()))
 
 
 def _cmd_channel(args: argparse.Namespace) -> None:
@@ -4739,21 +4755,7 @@ def _cmd_channel(args: argparse.Namespace) -> None:
         if not msg_text:
             print("Error: message required.", file=sys.stderr)
             sys.exit(1)
-        from hooks.context.broadcast import create_broadcast
-
-        ttl = _parse_ttl_string(getattr(args, "ttl", None))
-        msg_id = create_broadcast(
-            message=msg_text,
-            severity=args.severity,
-            ttl_seconds=ttl,
-            source="cli-channel",
-            channel=args.channel_name,
-        )
-        if msg_id:
-            print(f"{_GREEN}[OK]{_RESET} Published to '{args.channel_name}' (id: {msg_id})")
-        else:
-            print("Error: empty message.", file=sys.stderr)
-            sys.exit(1)
+        _send_to_channel(msg_text, args, args.channel_name)
 
 
 def _cmd_brain(args: argparse.Namespace) -> None:
@@ -4851,7 +4853,7 @@ def _cmd_refresh_rules(args: argparse.Namespace) -> None:
 def _cmd_broadcast(args: argparse.Namespace) -> None:
     """Handle the broadcast CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.broadcast import clear_broadcasts, create_broadcast, list_broadcasts
+    from hooks.context.broadcast import clear_broadcasts, list_broadcasts
 
     if getattr(args, "bcast_list", False):
         msgs = list_broadcasts()
@@ -4889,33 +4891,7 @@ def _cmd_broadcast(args: argparse.Namespace) -> None:
         _broadcast_emit(natural_input)
         return
 
-    message = " ".join(words)
-
-    # Parse TTL string
-    ttl_seconds = 0
-    ttl_raw = getattr(args, "ttl", None)
-    if ttl_raw:
-        _ttl_map = {"m": 60, "h": 3600, "d": 86400}
-        if ttl_raw[-1] in _ttl_map and ttl_raw[:-1].isdigit():
-            ttl_seconds = int(ttl_raw[:-1]) * _ttl_map[ttl_raw[-1]]
-        elif ttl_raw.isdigit():
-            ttl_seconds = int(ttl_raw)
-        else:
-            print(f"Error: invalid TTL '{ttl_raw}'. Use: 5m, 30m, 1h, 8h, 24h, or seconds.", file=sys.stderr)
-            sys.exit(1)
-
-    msg_id = create_broadcast(
-        message,
-        severity=args.severity,
-        ttl_seconds=ttl_seconds,
-        source=args.source,
-        persistent=args.persistent or None,
-    )
-    if msg_id:
-        print(f"Broadcast created: {msg_id} [{args.severity}]")
-    else:
-        print("Error: failed to create broadcast.", file=sys.stderr)
-        sys.exit(1)
+    _send_to_channel(" ".join(words), args)
 
 
 def _cmd_conditions(args: argparse.Namespace) -> None:
@@ -5404,10 +5380,9 @@ def main() -> None:
         help="Send a message to all active Claude Code sessions",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
-severity levels:
-  info      delivered once per session (default, TTL 4h)
-  alert     delivered once per session and again after a compaction, persistent (TTL 1h)
-  critical  delivered every turn + every tool call, persistent (TTL 30m)
+Every live session on this host gets the message once, in its inbox, at its next tool call.
+Sessions on other hosts are not reached. alert and critical are named in the text, and so is
+the time a TTL ends.
 
 examples:
   agentihooks broadcast "SonarQube is down"
@@ -5435,8 +5410,6 @@ ai-assisted (emit):
         help="Message severity (default: info)",
     )
     bcast_p.add_argument("-t", "--ttl", default=None, help="TTL: 5m, 30m, 1h, 8h, 24h, or seconds")
-    bcast_p.add_argument("--persistent", action="store_true", default=False, help="Force persistent delivery")
-    bcast_p.add_argument("--source", default="operator", help="Message source label")
     bcast_p.add_argument("--list", action="store_true", dest="bcast_list", help="List active broadcasts")
     bcast_p.add_argument(
         "--clear",

@@ -1,10 +1,12 @@
 import argparse
 import os
+import subprocess
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from hooks import config
 from hooks.context import broadcast, inbox_delivery
 from scripts import install
 from scripts.inbox import cli
@@ -24,6 +26,7 @@ def inbox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> InboxStore:
     store = InboxStore(StoreDouble())
     monkeypatch.setattr(cli, "connect", lambda: store)
     monkeypatch.setattr(inbox_delivery, "connect", lambda env: store)
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", lambda: 0)
     monkeypatch.setattr(broadcast, "_sessions_path", lambda: tmp_path / "active-sessions.json")
     for name in ("AGENTIHOOKS_AGENT_NAME", "AGENTIHOOKS_SWARM", "CLAUDE_CODE_SESSION_ID"):
         monkeypatch.delenv(name, raising=False)
@@ -69,7 +72,7 @@ def test_a_broadcast_is_read_in_the_inbox_of_every_live_session(sessions: InboxS
 def test_a_broadcast_leaves_no_text_for_a_hook_to_inject(sessions: InboxStore) -> None:
     _broadcast("deploy", "freeze")
 
-    assert not broadcast._broadcast_path().exists()
+    assert not Path(config.BROADCAST_FILE).exists()
 
 
 @pytest.mark.feature("emit-through-inbox")
@@ -101,6 +104,24 @@ def test_the_sender_gets_no_copy_of_its_own_message(monkeypatch: pytest.MonkeyPa
 
     assert sessions.mailbox(NAME) == []
     assert [item.sender for item in sessions.mailbox(PLAIN)] == [NAME]
+
+
+@pytest.mark.parametrize(("agent", "expected"), [(NAME, NAME), ("", cli.BROADCAST)])
+def test_emit_hands_the_name_of_its_caller_to_the_command_it_runs(
+    monkeypatch: pytest.MonkeyPatch, inbox: InboxStore, agent: str, expected: str
+) -> None:
+    ran: list[dict[str, str]] = []
+
+    def run(command: list[str], *, env: dict[str, str], **options: Any) -> subprocess.CompletedProcess[str]:
+        ran.append(env)
+        return subprocess.CompletedProcess(command, 0, "sent")
+
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", agent)
+    monkeypatch.setattr("shutil.which", lambda name: name)
+    monkeypatch.setattr(subprocess, "run", run)
+    _broadcast("emit", "deploy", "freeze")
+
+    assert [env["AGENTIHOOKS_AGENT_NAME"] for env in ran] == [expected]
 
 
 def test_the_severity_and_the_end_time_are_in_the_text(sessions: InboxStore) -> None:

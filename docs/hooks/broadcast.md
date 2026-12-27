@@ -191,13 +191,12 @@ agentihooks broadcast [OPTIONS] MESSAGE
 
 | Flag | Default | Description |
 |------|---------|-------------|
-| `-s`, `--severity` | `alert` | Severity level: `critical`, `alert`, `info` |
-| `-t`, `--ttl` | (per severity) | Time-to-live: `30m`, `1h`, `4h`, `24h`, or integer seconds |
-| `--persistent` | (per severity) | Keep the message standing until its TTL: a session gets it once and again after a compaction, or on every applicable event when it is critical |
-| `--source` | `operator` | Source tag: `operator`, `system`, `cron`, `api` |
-| `--list` | | Show all active broadcasts with IDs and expiry times |
-| `--clear` | | Clear all active broadcasts |
-| `--clear ID` | | Clear a specific broadcast by ID |
+| `-s`, `--severity` | `info` | `critical`, `alert`, or `info`; the first two are named at the start of the text |
+| `-t`, `--ttl` | none | Adds the time the message ends to its text: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
+| `--list` | | Show the texts other senders still keep in the broadcast file |
+| `--clear [ID]` | | Clear those texts, or a specific one by ID |
+
+The message lands in the inbox of every live session on this host: under the name of the session, or under its session id when it has no name. The session sees it once, at its next tool call, and it closes on receipt. The command prints whom it reached. Sessions on other hosts, sub agents, worker runs and the sender itself get nothing.
 
 ### `agentihooks broadcast emit`
 
