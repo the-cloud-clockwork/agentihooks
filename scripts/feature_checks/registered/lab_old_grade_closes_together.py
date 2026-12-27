@@ -4,7 +4,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from functools import partial
 from threading import Barrier, BrokenBarrierError, Lock
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 if TYPE_CHECKING:
@@ -66,13 +66,14 @@ def check() -> bool:
     )
     poster = _Checks(ids)
     engine = Mock(spec=scheduler.Scheduler)
-    engine.held = defaultdict(int)
-    engine.ports.checks.return_value = poster
+    engine.held = defaultdict[str, int](int)
+    engine.ports = Mock(checks=Mock(return_value=poster))
     engine._output.return_value = Output("closed", "", (), state.run, state.grader, "")
-    engine._post_old.side_effect = partial(scheduler.Scheduler._post_old, engine)
+    probe = cast(scheduler.Scheduler, engine)
+    engine._post_old.side_effect = partial(scheduler.Scheduler._post_old, probe)
     try:
-        scheduler.Scheduler._post(engine, state, 1000)
-        scheduler.Scheduler._post(engine, state, 2000)
+        scheduler.Scheduler._post(probe, state, 1000)
+        scheduler.Scheduler._post(probe, state, 2000)
     except BrokenBarrierError:
         return False
     return (
