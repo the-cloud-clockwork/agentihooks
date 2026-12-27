@@ -12,6 +12,8 @@
     "tests/tick/steps/test_told_before_marked.py::test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass",
     "tests/tick/steps/test_told_before_marked.py::test_an_owed_post_names_the_count_and_the_owners_of_now",
     "tests/test_told_before_marked_check.py::test_the_registered_check_passes_and_prints_nothing",
-    "tests/test_told_before_marked_check.py::test_the_check_fails_once_a_step_marks_first_or_never"
+    "tests/test_told_before_marked_check.py::test_the_check_fails_once_a_step_marks_first_or_never",
+    "tests/tick/steps/test_told_before_marked.py::test_a_refused_close_of_the_wake_item_is_closed_on_the_next_pass",
+    "tests/tick/steps/test_told_before_marked.py::test_a_notice_still_owed_goes_out_when_the_outage_ends"
   ]
 }

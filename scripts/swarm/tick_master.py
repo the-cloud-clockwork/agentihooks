@@ -47,6 +47,7 @@ NOBODY_NOTICE = (
     "The master has been down {minutes} minutes, a forced launch failed and no live engineer can be promoted to "
     "restore it. Operator action is required."
 )
+OVER = "That outage has ended since, so no action is required."
 
 
 def down_minutes(environ) -> float:
@@ -100,8 +101,8 @@ def run(
         master_alarm.drop(store, slug)
         return actions + _stop(slug, store, ledger, state, now_ms)
     if master := _bound(store, slug, runtime, doc, now_ms):
-        handed = _hand_back(slug, store, ledger, state, master.name, now_ms)
-        return actions + handed + master_alarm.clear(store, slug)
+        back = master_alarm.clear(store, slug)
+        return actions + _hand_back(slug, store, ledger, state, master.name, now_ms) + back
     if not state:
         _save(store, slug, {"since": now_ms})
         return actions
@@ -280,13 +281,13 @@ def _end(
     notice: str,
     close: Callable[[AgentRecord], list[str]],
 ) -> list[str]:
-    """End the outage: tell the chat and the promoted engineer, and only then drop its state, so a pass stopped in
-    between ends it again."""
-    actions: list[str] = []
-    if agent := _engineer(store, slug, state.get("promoted")):
-        if refused := _untold(ledger, slug, notice):
-            return refused
-        actions = close(agent)
+    """End the outage: tell the chat what it still owes and the promoted engineer that it is over, and only then drop
+    its state, so a pass stopped in between ends it again."""
+    agent, owed = _engineer(store, slug, state.get("promoted")), state.get(OWED, "")
+    text = f"{owed} {notice if agent else OVER}".strip()
+    if (agent or owed) and (refused := _untold(ledger, slug, text)):
+        return refused
+    actions = close(agent) if agent else []
     store.redis.delete(store.key(slug, KEY))
     return actions
 

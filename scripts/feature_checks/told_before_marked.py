@@ -156,10 +156,16 @@ def _master_count(teller: _Teller, patched: ExitStack) -> Step:
     from scripts.swarm_v2 import master_fill, master_scale, masters, stand_in
 
     counted = [1]
+
+    def count(_slug: str) -> int:
+        return counted[-1]
+
+    def set_count(_slug: str, wanted: int) -> None:
+        counted.append(wanted)
+
     seats: Any = MagicMock()
     seats.key.return_value = "seats"
-    seats.count.side_effect = lambda _slug: counted[-1]
-    seats.set_count.side_effect = lambda _slug, count: counted.append(count)
+    seats.count.side_effect, seats.set_count.side_effect = count, set_count
     seats.owners.return_value = dict[str, str]()
     for swapped in (
         patch.object(masters, "MasterSeats", return_value=seats),

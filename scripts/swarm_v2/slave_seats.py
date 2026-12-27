@@ -752,8 +752,7 @@ def _mail(store: RedisStore, slug: str, text: str) -> str:
 
 def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record: dict[str, Any]) -> list[str]:
     """Close the down episode of a master seat that is held again or removed: its alert, its slave's wake item, then
-    its record; a refused close of the alert or a pass stopped before the end keeps the record, so the next pass closes
-    it."""
+    its record; a refused close or a pass stopped before the end keeps the record, so the next pass closes it."""
     from scripts.inbox.store import InboxError, InboxStore
     from scripts.swarm_v2.masters_channel import SWARM
 
@@ -764,13 +763,12 @@ def _master_back(slug: str, store: RedisStore, ledger: Any, address: str, record
             ledger.close_item_alerts(slug, address, MASTER_HELD)
     except (SwarmError, OSError) as error:
         return [NO_MASTER_ALERT.format(master=address, error=error)]
-    actions = [MASTER_BACK.format(master=address)]
     try:
         InboxStore(store.redis).settle(record["item"], SWARM, "done", MASTER_HELD)  # pyright: ignore[reportUnknownMemberType]
     except InboxError as error:
-        actions.append(NO_WAKE.format(slave=slave_seat_address(slug, address), master=address, error=error))
+        return [NO_WAKE.format(slave=slave_seat_address(slug, address), master=address, error=error)]
     store.redis.hdel(store.key(slug, MASTER_DOWN), address)  # pyright: ignore[reportUnknownMemberType]
-    return actions
+    return [MASTER_BACK.format(master=address)]
 
 
 def revive(store: RedisStore, slug: str, master_bare: str, now_ms: int, respawn: Callable[[], list[str]]) -> list[str]:

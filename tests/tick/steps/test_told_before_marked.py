@@ -312,6 +312,34 @@ def test_a_wake_the_inbox_refuses_keeps_the_down_episode(monkeypatch: pytest.Mon
 
 
 @pytest.mark.feature("told-before-marked")
+def test_a_refused_close_of_the_wake_item_is_closed_on_the_next_pass(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.inbox.store import InboxError
+
+    world = slave_wake_closed(monkeypatch)
+    _broken_once(monkeypatch, world, InboxError("no room"), told=False)
+    assert any("no room" in action for action in world.play(1))
+    assert world.play(2) == [slave_seats.MASTER_BACK.format(master=FRONT)]
+    assert world.heard() == world.wanted
+
+
+@pytest.mark.feature("told-before-marked")
+@pytest.mark.parametrize("ends", ["a master binds", "the swarm stops"])
+@pytest.mark.parametrize("promoted", [False, True])
+def test_a_notice_still_owed_goes_out_when_the_outage_ends(promoted: bool, ends: str) -> None:
+    owed = tick_master.PROMOTED_NOTICE if promoted else tick_master.NOBODY_NOTICE
+    state = PROMOTED if promoted else {"since": 1, "forced_at": BASE, "failure": BROKEN, "nobody_told": True}
+    held = [_master()] if ends == "a master binds" else []
+    store, ledger, step = _outage({**state, tick_master.OWED: owed.format(minutes=5)}, [], _engineer(), *held)
+    if not held:
+        store.update(SLUG, state="stopping")
+    step(BASE + 1)
+    step(BASE + 2)
+    after = tick_master.HANDED_BACK_NOTICE if held else tick_master.STOPPED_NOTICE
+    assert ledger.notes == [f"{owed.format(minutes=5)} {after if promoted else tick_master.OVER}"]
+    assert tick_master.read(store, SLUG) == {}
+
+
+@pytest.mark.feature("told-before-marked")
 def test_a_revive_asked_again_while_it_is_served_waits_for_the_next_pass(monkeypatch: pytest.MonkeyPatch) -> None:
     store, _, step = _slave_pass(monkeypatch)
     again = BASE + 1
