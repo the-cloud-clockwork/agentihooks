@@ -15,7 +15,7 @@ from nats.js import JetStreamContext
 from nats.js.api import StreamConfig
 from nats.js.errors import NotFoundError
 
-from . import nats_batch, nats_payload
+from . import nats_batch, nats_payload, nats_remove
 from .nats_state import IMPORT_PENDING
 from .subjects import PREFIX
 
@@ -39,7 +39,7 @@ def sweep(bus: "NatsBus", may_go_on: Callable[[], bool]) -> None:
             for name in stale:
                 if not may_go_on():
                     return
-                run(_drop(js, config, name))
+                run(_drop(js, config, prefix, name))
                 gone += 1
         except (NatsError, OSError) as error:
             print(f"part sweep: {config.name} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
@@ -117,7 +117,7 @@ async def _named(js: JetStreamContext, stream: str, prefix: str, owners: set[str
     return named
 
 
-async def _drop(js: JetStreamContext, config: StreamConfig, name: str) -> None:
+async def _drop(js: JetStreamContext, config: StreamConfig, prefix: str, name: str) -> None:
     """Remove one part, or nothing when a write of its key did. The hub's login may purge its own buckets, which deny
     deletes, but no stream of a swarm; there it may delete a message."""
     stream = config.name or ""
@@ -126,4 +126,4 @@ async def _drop(js: JetStreamContext, config: StreamConfig, name: str) -> None:
         return
     with suppress(NotFoundError):
         if sequence := (await js.get_last_msg(stream, name)).seq:
-            await js.delete_msg(stream, sequence)
+            await nats_remove.remove(js, stream, sequence, prefix.split(".")[-2])

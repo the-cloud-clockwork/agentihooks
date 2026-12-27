@@ -6,7 +6,7 @@ from nats.errors import Error as NatsError
 from nats.js.api import StreamConfig, StreamState
 from nats.js.errors import APIError, NotFoundError
 
-from . import legacy_inbox, nats_batch, nats_payload, nats_replicas
+from . import legacy_inbox, nats_batch, nats_payload, nats_remove, nats_replicas
 from .bus import StateConflict, StateEntry
 from .nats_names import existing_stream
 from .resource_names import legacy_stream_name
@@ -175,7 +175,7 @@ class ScopedStateStore:
     async def _erase(self, key: str, last: int) -> None:
         sequence = 1
         while sequence <= last and (message := await self._next(key, sequence)) is not None and message.seq <= last:
-            await self._root._js.delete_msg(self._stream, message.seq)
+            await nats_remove.remove(self._root._js, self._stream, message.seq, self._bucket)
             sequence = message.seq + 1
 
     async def _next(self, key: str, sequence: int):
