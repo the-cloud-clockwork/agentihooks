@@ -94,6 +94,21 @@ last install wins, as it does with links.
 Taking the key out and running `init` returns to the inline install. `agentihooks uninstall` removes the compiled
 output and leaves everything agentihooks did not write.
 
+## Homes still on the inline layout
+
+Disclosure is a choice of the profile, not the default. These homes still get whole instructions with the manifestos
+appended, copied rule files, linked skills with their repair, and the whole text again after `refresh-rules`:
+
+| Home | What ends it |
+|---|---|
+| A profile that ships with AgentiHooks, used without a bundle: none declares `disclosure` | The shipped profiles declare the key and pass `agentihooks profile certify` |
+| A profile of your own whose chain has no `disclosure` | Your chain declares the key |
+| A Copilot home installed before its chain declared the key | `agentihooks init --target copilot` |
+
+The inline layout stays until every shipped profile declares the key and the installed homes of all three harnesses are
+certified. On 27 December 2026 no shipped profile declares it, and only Claude Code and Codex homes are certified. The
+brain has its own [old path](connectors.md#homes-still-on-the-adapter).
+
 ## Refreshing running sessions
 
 `agentihooks refresh-rules` renders the homes again. A session of a disclosed home gets a short notice at its next

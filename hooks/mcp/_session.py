@@ -49,10 +49,11 @@ def header(variable: str) -> str:
 def registration_headers(target: str) -> dict[str, str]:
     """The headers a harness registration sends: its name, and each caller variable as a reference it expands itself.
 
-    Copilot sends a reference as it stands, and a value baked in at install would name the installer, so it sends none.
+    Only Claude Code and Codex fill a reference; every other client would send it as it stands, and a value baked in
+    would name the shell that wrote the registration, so it gets none.
     """
-    references = {} if target == "copilot" else {header(name): f"${{{name}:-}}" for name in CALLER_VARIABLES}
-    return {header(TARGET): target, **references}
+    filled = CALLER_VARIABLES if target in ("claude", "codex") else ()
+    return {header(TARGET): target, **{header(name): f"${{{name}:-}}" for name in filled}}
 
 
 def caller_environ() -> Mapping[str, str]:
