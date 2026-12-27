@@ -21,7 +21,7 @@ from typing import Any
 from hooks import state_file
 from hooks.common import log
 from hooks.config import AGENTIHOOKS_HOME
-from hooks.context.shell_commands import _GLOBAL_VALUES, _options
+from hooks.context.shell_commands import _GLOBAL_VALUES, _options, unwrap
 from hooks.hook_manager import BlockAction
 
 _BRANCH_SIGNAL_TTL = 300
@@ -298,7 +298,8 @@ def _enables_tag_config(setting: str) -> bool:
     key, separator, value = setting.partition("=")
     if not re.fullmatch(r"push\.followtags|remote\..+\.mirror", key.lower()):
         return False
-    return not separator or bool(re.fullmatch(r"true|yes|on|[+-]?0*[1-9][0-9]*", value.lower()))
+    number = r"\s*[+-]?(?:0x0*[1-9a-f][0-9a-f]*|0*[1-9][0-9]*)[kmg]?"
+    return not separator or bool(re.fullmatch(rf"true|yes|on|{number}", value.lower()))
 
 
 def _writes_tag_config(arguments: list[str]) -> bool:
@@ -360,11 +361,24 @@ def _without_git_options(check_text: str, commands: list[list[str]]) -> list[str
     return [" ".join(["git", *(word for word in call if not _WHITESPACE.search(word))]) for call in calls]
 
 
+def _reads_script(words: list[str]) -> bool:
+    return any(Path(word).name in _SHELLS for word in words) and not any(map(_SHELL_SCRIPT_FLAG.fullmatch, words))
+
+
+def _prints_words(words: list[str]) -> bool:
+    call, _ = unwrap(words)
+    return Path("".join(call[:1])).name in _TEXT_COMMANDS - {"agentihooks"}
+
+
 def _check_tag_config(commands: list[list[str]]) -> None:
+    fed = any(map(_reads_script, commands))
     for words in commands:
-        for index, word in enumerate(words):
-            if Path(word).name == "git" and _git_sends_tags_via_config(words[index + 1 :]):
-                raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
+        sends = any(
+            Path(word).name == "git" and _git_sends_tags_via_config(words[index:])
+            for index, word in enumerate(words, 1)
+        )
+        if sends and (fed or not _prints_words(words)):
+            raise BlockAction("BLOCKED: Pushing tags is blocked; release tags are issued by CI only.")
 
 
 def check_branch_guard(payload: dict[str, Any]) -> None:
