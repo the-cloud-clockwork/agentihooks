@@ -181,6 +181,22 @@ def test_legacy_quota_runtime_with_an_ended_deadline_applies_nothing(
     assert parent.events == []
 
 
+@pytest.mark.feature("quota-single-bounded-reading")
+def test_a_bounded_quota_read_with_an_ended_deadline_reads_nothing(
+    parent: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seated = Mock(side_effect=AssertionError("read seats after the deadline"))
+    monkeypatch.setattr(quota_path, "seated", seated)
+    deadline = Deadline(0.0, clock=lambda: 0.0)
+
+    with pytest.raises(cpu_worker.Expired, match="^quota snapshot deadline ended$"):
+        quota_path.gather_by(deadline, "quota", "same", parent.store, parent.ledger, parent.runtime, 1000)
+
+    seated.assert_not_called()
+    assert parent.events == []
+    assert not parent.lock.locked()
+
+
 @pytest.mark.feature("quota-compute-on-a-bounded-cpu-worker")
 @pytest.mark.parametrize("error", [cpu_worker.WorkerTimeout, cpu_worker.WorkerError, cpu_worker.Oversize])
 def test_failed_quota_worker_has_no_inline_fallback_or_parent_writes(
