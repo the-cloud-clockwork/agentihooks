@@ -5784,6 +5784,8 @@ A loop that lists runs asks GitHub again and again for one run. gh workflow run 
 
 A `while` or `until` loop with such a quoted read, or with an inner `for` loop over several runs inside its condition, is only logged for now and still runs. It leaves one row, `nested-check-loop`, in the swarm's gate log, with the text a refused loop gets. A pass that reads each run once and a log read leave no row.
 
+A GitHub command inside a loop counts only when a shell runs it. One that stands in single quotes or in a comment, as in `echo '$(gh run view 123 --json status)'`, is text: the loop is neither refused nor logged for it.
+
 ##### Full `gh run view` refusal
 
 The same guard refuses a `gh run view` that names none of `--json`, `--log`, `--log-failed`, `--job` (`-j`) or `--web` (`-w`). This rule covers every swarm agent, masters included, from a `Bash` or `Monitor` call, task or not:

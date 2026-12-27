@@ -974,6 +974,31 @@ def test_a_loop_the_guard_refuses_stays_refused_and_leaves_no_row(gate_log: Any,
     assert log.recent("rig") == []
 
 
+QUOTED_READ = '$(gh run view 7 --json status --jq "(.status)")'
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+@pytest.mark.parametrize("head", ["while true", "until pgrep build", "for i in 1 2 3"])
+@pytest.mark.parametrize("text", [f"echo '{QUOTED_READ}'", f": # later: {QUOTED_READ}\n"])
+def test_a_loop_that_holds_a_github_read_only_as_text_is_neither_refused_nor_logged(
+    gate_log: Any, head: str, text: str
+) -> None:
+    nudge.check_github_watch(_bash(f"{head}; do {text}; sleep 5; done".replace("\n;", "\n")))
+    assert log.recent("rig") == []
+
+
+@pytest.mark.feature("nested-check-loop-logged")
+def test_a_loop_that_hands_the_read_to_a_shell_in_single_quotes_still_leaves_a_row(gate_log: Any) -> None:
+    nudge.check_github_watch(_bash(f"while true; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
+    assert [row["gate"] for row in log.recent("rig")] == ["nested-check-loop"]
+
+
+@pytest.mark.feature("counted-check-loop-refused")
+def test_a_counted_loop_that_hands_the_read_to_a_shell_in_single_quotes_stays_refused(gate_log: Any) -> None:
+    with pytest.raises(hook_manager.BlockAction, match="A loop over GitHub check status"):
+        nudge.check_github_watch(_bash(f"for i in 1 2; do bash -c 's=\"{QUOTED_READ}\"; echo $s'; sleep 5; done"))
+
+
 @pytest.mark.feature("nested-check-loop-logged")
 @pytest.mark.parametrize("command", NESTED_LOOPS)
 @pytest.mark.parametrize(
