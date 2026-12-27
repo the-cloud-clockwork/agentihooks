@@ -1,0 +1,1 @@
+A quota order to hand off or stop reaches a session whole once and then as one line until it is carried out, and a resumed Claude Code session is told only the start rules that are new or changed. The whole order and every rule still come back after a compaction.
