@@ -63,9 +63,10 @@ def ends_resumed_process() -> bool:
     """Whether a resumed agent is recorded with the process that runs now and retired only once that is gone."""
     from scripts.swarm import execution
 
+    resolve: Any = execution._resolve  # pyright: ignore[reportPrivateUsage]
     first, resumed = _agent(), _recorded()
-    landed, refused = execution._resolve(first, resumed)  # pyright: ignore[reportPrivateUsage]
-    older, stale = execution._resolve(landed, first)  # pyright: ignore[reportPrivateUsage]
-    _, moved = execution._resolve(first, replace(resumed, launched_at=1))  # pyright: ignore[reportPrivateUsage]
+    landed, refused = resolve(first, resumed)
+    older, stale = resolve(landed, first)
+    _, moved = resolve(first, replace(resumed, launched_at=1))
     kept = landed.runtime_target == older.runtime_target == SECOND and not refused and not stale and moved
     return kept and _retired(None) and not _retired(SimpleNamespace(pid=22, start_time=2))
