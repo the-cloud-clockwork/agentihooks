@@ -181,7 +181,9 @@ def test_the_rank_decision_hands_its_swarm_name_to_the_claimable_set(
 
     monkeypatch.setattr(dispatcher, "_claimable", claimable)
     monkeypatch.setattr(bottleneck, "read", lambda redis_store, slug: {})
-    redis_store = SimpleNamespace(redis=SimpleNamespace(get=lambda key: None), key=lambda slug, name: name)
+    redis_store = SimpleNamespace(
+        redis=SimpleNamespace(get=lambda key: None), key=lambda slug, name: name, agents=lambda slug: []
+    )
     doc: dict[str, Any] = {"tasks": [], "phases": []}
     with pytest.raises(Stop):
         dispatcher.rank_plan(dispatcher.rank_gather("sw", CONFIG, redis_store, doc, 0))
