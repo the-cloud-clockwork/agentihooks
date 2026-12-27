@@ -39,7 +39,6 @@ DIRECT = {
 }
 LANE_USERS = {
     "chaos.yml",
-    "queue-retry.yml:retry",
     "protected-execution-proof.yml",
     "test-leaks.yml",
     "swarm-node-image.yml",
@@ -269,7 +268,7 @@ def test_no_required_run_or_its_callee_ever_reaches_a_lane() -> None:
     assert checked
 
 
-@pytest.mark.feature("queue-retry-releases-runner")
+@pytest.mark.feature("hosted-lane-users-pinned")
 @pytest.mark.parametrize(
     ("events", "required"),
     [
@@ -317,7 +316,7 @@ def test_only_explicit_dequeued_recovery_is_outside_required_lane_contexts(
     assert list(_contexts("recovery.yml:retry", required_only=True)) == (contexts if required else [])
 
 
-@pytest.mark.feature("queue-retry-releases-runner")
+@pytest.mark.feature("hosted-lane-users-pinned")
 def test_a_reusable_recovery_keeps_its_ordinary_callers_required_contexts(monkeypatch: pytest.MonkeyPatch) -> None:
     workflows = {
         "recovery.yml": {

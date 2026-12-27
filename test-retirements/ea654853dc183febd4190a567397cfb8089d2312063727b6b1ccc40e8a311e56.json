@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_main_requeues_an_exited_pull_with_one_read": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

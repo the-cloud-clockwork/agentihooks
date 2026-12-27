@@ -9,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import ci_queue_retry, ci_requeue
+from scripts import ci_requeue
 from scripts.hive import create_github
 from scripts.review import gate as review
 from scripts.swarm import cli, merge_queue, queue_priority, queue_record
@@ -227,40 +227,4 @@ def test_hive_enqueue_reports_the_hold(count: int, base: str, monkeypatch: pytes
             create_github.enqueue(Mock(), URL)
     else:
         create_github.enqueue(Mock(), URL)
-    assert len(written) == (0 if count == 2 else 1)
-
-
-@pytest.mark.parametrize("count", [1, 2])
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-def test_ci_retry_enqueue_obeys_the_common_hold(count: int, monkeypatch: pytest.MonkeyPatch) -> None:
-    written: list[tuple[str, ...]] = []
-    monkeypatch.setattr(
-        ci_queue_retry,
-        "pull_state",
-        lambda *args: {
-            "id": "P9",
-            "state": "OPEN",
-            "isInMergeQueue": False,
-            "commits": {"nodes": [{"commit": {"oid": "head9"}}]},
-        },
-    )
-
-    def api(*args: str) -> str:
-        query = next(word[6:] for word in args if word.startswith("query="))
-        if "entries(" in query:
-            return json.dumps(
-                {
-                    "data": {
-                        "resource": {
-                            "repository": {"mergeQueue": {"entries": {"nodes": [{"state": "QUEUED"}] * count}}}
-                        }
-                    }
-                }
-            )
-        written.append(args)
-        return json.dumps({"data": {"enqueuePullRequest": {"mergeQueueEntry": {"id": "E9"}}}})
-
-    monkeypatch.setattr(ci_queue_retry, "_api", api)
-    result = getattr(ci_queue_retry, "enqueue")("o/r", 9, "head9")
-    assert bool(result.get("waiting")) == (count == 2)
     assert len(written) == (0 if count == 2 else 1)

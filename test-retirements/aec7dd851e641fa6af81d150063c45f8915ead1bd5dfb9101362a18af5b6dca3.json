@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_jobs.py::test_a_lost_shard_requeues_in_both_forms_only[outside-##[error]The runner has received a shutdown signal-False]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

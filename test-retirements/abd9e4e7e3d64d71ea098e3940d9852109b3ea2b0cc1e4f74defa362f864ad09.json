@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_jobs_beyond_the_listed_page_refuse_the_requeue[1-extra0]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

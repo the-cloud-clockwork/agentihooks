@@ -1,0 +1,6 @@
+{
+  "tests/swarm/test_enqueue_contracts.py::test_retry_leaves_a_closed_or_already_queued_pull_alone[OPEN-True]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

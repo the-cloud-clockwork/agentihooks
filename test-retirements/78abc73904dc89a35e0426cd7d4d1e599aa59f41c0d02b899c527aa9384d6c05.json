@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_either_event_order_resumes_once_the_run_and_pull_are_ready[dequeued-first]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

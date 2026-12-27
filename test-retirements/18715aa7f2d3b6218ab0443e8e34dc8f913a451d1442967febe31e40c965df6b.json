@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_a_shard_lost_again_on_its_in_run_rerun_is_not_requeued": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_removals_before_the_head_commit_or_for_other_reasons_do_not_count": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

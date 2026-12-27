@@ -1339,7 +1339,6 @@ def test_the_build_walker_reports_a_planted_unconstrained_build(
         ("gate-required.yml", "report"),
         ("hive-worker.yml", "contracts"),
         ("lost-runner.yml", "watch"),
-        ("queue-retry.yml", "retry"),
     ],
 )
 def test_each_small_workflow_installs_pyyaml_before_its_repository_code(workflow: str, job: str) -> None:

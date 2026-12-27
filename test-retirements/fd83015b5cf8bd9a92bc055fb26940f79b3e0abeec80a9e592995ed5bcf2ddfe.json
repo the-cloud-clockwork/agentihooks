@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_a_timed_out_rerun_is_listed_so_it_refuses_the_requeue": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_main_needs_the_repo_and_the_run[argv0]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

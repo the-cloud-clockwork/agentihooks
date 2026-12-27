@@ -92,7 +92,6 @@
   "protected-execution.yml/execute_transfers": "admitted",
   "publish-pypi.yml/publish": "hosted",
   "publish-pypi.yml/verify": "light",
-  "queue-retry.yml/retry": "hosted",
   "release-equivalence.yml/compare": "standard",
   "runner-trust.yml/actors": "hosted",
   "semgrep.yml/charts": "light",

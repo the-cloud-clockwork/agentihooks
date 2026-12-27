@@ -17104,7 +17104,9 @@
         "tests/test_ci_hosted_lanes.py::test_every_non_required_trigger_is_on_a_lane_or_excluded_with_a_reason",
         "tests/test_ci_hosted_lanes.py::test_a_run_on_a_lane_queues_and_is_never_cancelled",
         "tests/test_ci_hosted_lanes.py::test_a_tests_run_started_by_hand_on_a_branch_shares_no_group_with_another_workflow",
-        "tests/test_ci_hosted_lanes.py::test_the_ci_timing_guide_lists_every_pinned_lane_user"
+        "tests/test_ci_hosted_lanes.py::test_the_ci_timing_guide_lists_every_pinned_lane_user",
+        "tests/test_ci_hosted_lanes.py::test_only_explicit_dequeued_recovery_is_outside_required_lane_contexts",
+        "tests/test_ci_hosted_lanes.py::test_a_reusable_recovery_keeps_its_ordinary_callers_required_contexts"
       ]
     },
     {
@@ -19311,6 +19313,11 @@
     {
       "id": "queue-shards-test-step-margin",
       "reason": "No ruleset has a merge queue, so the queue shard planner and its sizing margin are gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-queue-leftovers"
+    },
+    {
+      "id": "queue-retry-releases-runner",
+      "reason": "No ruleset has a merge queue, so the Queue retry workflow that put a pull request back after a lost runner could never start and is gone.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-queue-leftovers"
     }
   ]

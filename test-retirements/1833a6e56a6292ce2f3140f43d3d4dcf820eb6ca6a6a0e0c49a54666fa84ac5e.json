@@ -1,0 +1,6 @@
+{
+  "tests/swarm/test_enqueue_contracts.py::test_retry_sends_the_url_and_expected_head_to_github": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

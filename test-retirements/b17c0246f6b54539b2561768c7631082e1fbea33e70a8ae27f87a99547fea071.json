@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_retry_workflow_timeout_is_at_most_five_minutes": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

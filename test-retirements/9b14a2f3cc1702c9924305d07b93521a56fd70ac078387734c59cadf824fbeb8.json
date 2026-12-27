@@ -1,0 +1,6 @@
+{
+  "tests/swarm/test_enqueue_admission.py::test_ci_retry_enqueue_obeys_the_common_hold[2]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

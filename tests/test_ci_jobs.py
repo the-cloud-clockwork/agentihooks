@@ -1,6 +1,5 @@
 import json
 import subprocess
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -315,39 +314,6 @@ def test_a_staged_contract_job_counts_in_both_forms_only(form: str, allowed: boo
             check()
 
 
-def _retry_api(jobs: list[Job], run: dict[str, Any], log: str) -> Callable[..., str]:
-    def api(path: str, *_: str) -> str:
-        if path.endswith("/annotations"):
-            return "[]"
-        if path.endswith("/logs"):
-            return log
-        if "/jobs?" not in path:
-            return json.dumps(run)
-        page = int(path.partition("&page=")[2] or 1)
-        return json.dumps({"total_count": len(jobs), "jobs": jobs[(page - 1) * 100 : page * 100]})
-
-    return api
-
-
-LOST = "##[error]The runner has received a shutdown signal"
-
-
-@pytest.mark.parametrize(
-    ("form", "log", "retried"),
-    [(OLD, LOST, True), (RENAMED, LOST, True), (OUTSIDE, LOST, False), (RENAMED, "##[error]exit code 1.", False)],
-)
-def test_a_lost_shard_requeues_in_both_forms_only(
-    monkeypatch: pytest.MonkeyPatch, form: str, log: str, retried: bool
-) -> None:
-    passed = [job(f"unit (3.12, {shard})") for shard in range(1, 9)]
-    jobs, run = listing(form, *passed, job("unit (3.12, 9)", "failure"), job("coverage-ratchet", "failure"))
-    monkeypatch.setattr(ci_queue_retry, "_api", _retry_api(jobs, run, log))
-    failed = ci_queue_retry.failed_jobs("o/r", 5)
-    workflow = yaml.safe_load(ci_queue_retry.WORKFLOW.read_text())
-    group = {"event": "merge_group", "conclusion": "failure", "run_attempt": 1}
-    assert ci_queue_retry.decide(group, failed, workflow)[0] is retried
-
-
 @pytest.mark.parametrize(("form", "stuck"), [(OLD, True), (RENAMED, True), (OUTSIDE, False)])
 def test_a_run_waiting_on_a_lost_shard_is_stalled_in_both_forms_only(
     monkeypatch: pytest.MonkeyPatch, form: str, stuck: bool
@@ -357,7 +323,7 @@ def test_a_run_waiting_on_a_lost_shard_is_stalled_in_both_forms_only(
     jobs, run = listing(form, lost, job("coverage-ratchet", None, status="queued"))
     monkeypatch.setattr(ci_lost_runner, "run_state", lambda repo, run_id: run)
     monkeypatch.setattr(ci_lost_runner, "_api", lambda *_: "\n".join(json.dumps(row) for row in jobs))
-    workflow = yaml.safe_load(ci_queue_retry.WORKFLOW.read_text())
+    workflow = yaml.safe_load(Path(".github/workflows/test.yml").read_text())
     found = ci_lost_runner.assess("o/r", {"id": 5}, workflow, timedelta(minutes=10), lambda _: set())
     assert found[0] is stuck
 

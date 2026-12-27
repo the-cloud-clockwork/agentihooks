@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_queue_retry.py::test_one_red_shard_beside_a_lost_one_is_not_retried": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the Queue retry workflow and the requeue functions this case held."
+  }
+}

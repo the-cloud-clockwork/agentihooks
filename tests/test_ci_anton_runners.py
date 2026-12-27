@@ -190,7 +190,7 @@ OIDC = {("publish-pypi.yml", "publish")}
 # The runner trust loader contract fixes this job's runner.
 PROTECTED = {("runner-trust.yml", "actors")}
 
-TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report"), ("queue-retry.yml", "retry")}
+TARGET = {("gate-protected.yml", "grade"), ("gate-required.yml", "report")}
 
 CLASSED = {
     ("lab-sandbox.yml", "lab-sandbox"),

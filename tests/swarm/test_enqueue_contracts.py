@@ -6,7 +6,6 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts import ci_queue_retry
 from scripts.hive import create_github
 from scripts.swarm import ledger_events, merge_queue, queue_admission, queue_priority, ready, stack
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
@@ -58,90 +57,6 @@ def test_a_hold_reports_the_count_and_limit_without_a_mutation(count: int | None
         "limit": 2,
     }
     mutation.assert_not_called()
-
-
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-@pytest.mark.parametrize("state,queued", [("CLOSED", False), ("OPEN", True)])
-def test_retry_leaves_a_closed_or_already_queued_pull_alone(
-    state: str, queued: bool, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    pull = Mock(return_value={"state": state, "isInMergeQueue": queued})
-    api = Mock(side_effect=AssertionError("no enqueue for this pull"))
-    monkeypatch.setattr(ci_queue_retry, "pull_state", pull)
-    monkeypatch.setattr(ci_queue_retry, "_api", api)
-    assert ci_queue_retry.enqueue("o/r", 9, "head9") == {"queued": queued}
-    pull.assert_called_once_with("o/r", 9)
-    api.assert_not_called()
-
-
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-def test_retry_leaves_a_moved_head_for_its_new_checks(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        ci_queue_retry,
-        "pull_state",
-        Mock(
-            return_value={"state": "OPEN", "isInMergeQueue": False, "commits": {"nodes": [{"commit": {"oid": "new"}}]}}
-        ),
-    )
-    api = Mock(side_effect=AssertionError("no enqueue for a moved head"))
-    monkeypatch.setattr(ci_queue_retry, "_api", api)
-    assert ci_queue_retry.enqueue("o/r", 9, "old") == {"waiting": "pull request head moved"}
-    api.assert_not_called()
-
-
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-def test_retry_sends_the_url_and_expected_head_to_github(monkeypatch: pytest.MonkeyPatch) -> None:
-    pull = Mock(
-        return_value={
-            "id": "P9",
-            "state": "OPEN",
-            "isInMergeQueue": False,
-            "commits": {"nodes": [{"commit": {"oid": "head9"}}]},
-        }
-    )
-    calls: list[dict[str, str]] = []
-
-    def api(*args: str) -> str:
-        assert args[0] == "graphql"
-        assert args[1::2] == ("-f",) * (len(args) // 2)
-        fields = dict(value.split("=", 1) for value in args[2::2])
-        query = fields.pop("query")
-        calls.append(fields)
-        if "entries(" in query:
-            assert fields == {"url": URL}
-            data = {"resource": {"repository": {"mergeQueue": None}}}
-        else:
-            assert "mutation($id: ID!, $head: GitObjectID!)" in query
-            assert "enqueuePullRequest(input: {pullRequestId: $id, expectedHeadOid: $head})" in query
-            assert fields == {"id": "P9", "head": "head9"}
-            data = {"enqueuePullRequest": {"mergeQueueEntry": {"id": "E9"}}}
-        return json.dumps({"data": data})
-
-    monkeypatch.setattr(ci_queue_retry, "pull_state", pull)
-    monkeypatch.setattr(ci_queue_retry, "_api", api)
-    assert ci_queue_retry.enqueue("o/r", 9, "head9") == {"enqueuePullRequest": {"mergeQueueEntry": {"id": "E9"}}}
-    pull.assert_called_once_with("o/r", 9)
-    assert calls == [{"url": URL}, {"id": "P9", "head": "head9"}]
-
-
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-def test_retry_command_prints_the_shared_enqueue_result(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    enqueue = Mock(return_value={"waiting": "full", "building": 2, "limit": 2})
-    monkeypatch.setattr(ci_queue_retry, "enqueue", enqueue)
-    assert ci_queue_retry.main(["--repo", "o/r", "--pull", "9", "--head", "head9", "--enqueue"]) == 0
-    enqueue.assert_called_once_with("o/r", 9, "head9")
-    assert json.loads(capsys.readouterr().out) == {"waiting": "full", "building": 2, "limit": 2}
-
-
-@pytest.mark.feature("enqueue-paths-respect-merge-groups")
-@pytest.mark.parametrize("source", [["--run-id", "1", "--head", "head9"], ["--pull", "9"]])
-def test_retry_command_requires_a_pull_and_head(source: list[str], capsys: pytest.CaptureFixture[str]) -> None:
-    with pytest.raises(SystemExit) as exc:
-        ci_queue_retry.main(["--repo", "o/r", "--enqueue", *source])
-    assert exc.value.code == 2
-    assert "error: --enqueue requires --pull and --head\n" in capsys.readouterr().err
 
 
 @pytest.mark.feature("enqueue-paths-respect-merge-groups")
