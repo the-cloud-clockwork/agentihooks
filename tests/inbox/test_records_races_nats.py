@@ -380,6 +380,39 @@ def test_a_full_step_retries_competing_writes_or_refuses_at_its_limit(
 
 
 @pytest.mark.feature("swarm-record-store")
+def test_a_step_whose_parts_were_stored_without_a_sequence_is_refused_before_its_last_batch(
+    client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(records_module, "BATCH_LIMIT", 50)
+    monkeypatch.setattr(record_store, "TRIES", 2)
+    client.set("held", "before")
+    request = records.bus._nc.request
+    named: list[str] = []
+    unnumbered: list[str] = []
+
+    async def answered(subject: str, *args: Any, **kwargs: Any) -> Any:
+        answer = await request(subject, *args, **kwargs)
+        headers = kwargs.get("headers") or {}
+        if "Nats-Batch-Id" in headers and STEP in headers:
+            named.append(subject)
+        elif "Nats-Batch-Commit" in headers:
+            stored: dict[str, Any] = json.loads(answer.data)
+            del stored["seq"]
+            answer.data = json.dumps(stored).encode()
+            unnumbered.append(subject)
+        return answer
+
+    monkeypatch.setattr(records.bus._nc, "request", answered)
+    with pytest.raises(StoreGone, match="over 2 tries"), client.pipeline() as pipe:
+        pipe.hset("big", mapping={f"f{number}": str(number) for number in range(600)})
+        pipe.set("held", "after")
+        pipe.execute()
+
+    assert unnumbered and not named
+    assert not client.exists("big") and client.get("held") == "before"
+
+
+@pytest.mark.feature("swarm-record-store")
 def test_a_lagging_server_is_not_believed(
     client: StoreClient, records: Answering, monkeypatch: pytest.MonkeyPatch
 ) -> None:
