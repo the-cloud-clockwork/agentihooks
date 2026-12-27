@@ -515,7 +515,8 @@ def test_a_read_that_comes_during_a_long_one_is_sent_after_few_of_its_pages(
     before, claimed, swept = records._run(a_claim_during_a_sweep())
     assert [last.data for last in claimed] == [b"x"] * len(claim)
     assert [last.data for last in swept] == [b"x"] * len(names)
-    assert sent.index(len(claim) + 1) - before <= ROOM
+    at = sent.index(len(claim) + 1)
+    assert at - before <= ROOM < len(sent) - at
 
 
 @pytest.mark.feature("swarm-record-store")
