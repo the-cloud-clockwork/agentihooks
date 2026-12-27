@@ -13,6 +13,7 @@ from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
 
@@ -76,6 +77,7 @@ NAMED_REFUSALS = Version("2.17.1293")
 ENDED_ROWS = 100  # pragma: no mutate
 SIBLING_MS = 60_000
 READS_ASIDE = 16  # pragma: no mutate
+THREAD_SCHEDULED = Path("/proc/thread-self/schedstat")
 
 
 def release_key(text: str) -> Version | None:
@@ -94,12 +96,23 @@ def _epoch_ms(stamp: object) -> int:
         return 0
 
 
+def _thread_ns() -> tuple[int, ...]:
+    """The nanoseconds the calling thread ran so far and those it was ready and stood in line for a processor, the
+    second left out where the system does not count it."""
+    ran = time.thread_time_ns()
+    try:
+        return ran, int(THREAD_SCHEDULED.read_text().split()[1])
+    except (OSError, ValueError, IndexError):
+        return (ran,)
+
+
 class _StepTimer:
     """Milliseconds since the previous mark, one instance per admit call so concurrent calls on one Admission
     never share timing state, and the record store requests of the open count since that mark."""
 
     def __init__(self, clock: lease.Clock, started: int) -> None:
         self._clock, self._last = clock, started
+        self._thread = _thread_ns()
         self._count = store_calls.CURRENT.get() or store_calls.Count()
         self._seen = (0, 0, 0.0)
         self.marks: dict[str, int] = {}
@@ -120,15 +133,20 @@ class _StepTimer:
             self._requests[step] = (int(before[0] + calls), int(before[1] + in_row), before[2] + waited)
 
     def line(self) -> str:
-        """Each step's milliseconds, then for each step that asked the record store its requests, those its own thread
-        made one after another and the milliseconds it waited on these; rest names those since the last mark."""
+        """Each step's milliseconds, then the milliseconds this thread ran and stood in line for a processor, then for
+        each step that asked the record store its requests, those its own thread made one after another and the
+        milliseconds it waited on these; rest names those since the last mark."""
         self._ask("rest")
         marks = " ".join(f"{step}={ms}" for step, ms in self.marks.items())
+        spent = "".join(
+            f" {name}={(now - before) // 1_000_000}"
+            for name, before, now in zip(("cpu", "runqueue"), self._thread, _thread_ns())
+        )
         asked = "".join(
             f" {step}={calls}/{in_row}/{round(1000 * waited)}"
             for step, (calls, in_row, waited) in self._requests.items()
         )
-        return f"{marks} requests{asked}" if asked else marks
+        return f"{marks}{spent} requests{asked}" if asked else f"{marks}{spent}"
 
 
 def refused(slug: str, request: dict[str, Any], reason: str) -> None:

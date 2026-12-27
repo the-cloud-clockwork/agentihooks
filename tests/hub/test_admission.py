@@ -46,6 +46,12 @@ def rig():
     store.redis.close()
 
 
+@pytest.fixture
+def idle_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A serving thread that neither runs nor stands in line, so a claim line is the same on every machine."""
+    monkeypatch.setattr(admission, "_thread_ns", lambda: (0, 0))
+
+
 def claimant_only(store: RedisStore, slug: str) -> Callable[[str], bool]:
     """The rig's claimed check: a task is claimed only while the store names its claimant."""
     return lambda task_id: store.claimant(slug, task_id) is not None
@@ -1389,6 +1395,7 @@ def late_clock(offset: int) -> Callable[[], int]:
 
 
 @pytest.mark.feature("hub-offer-logging")
+@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wait(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1400,11 +1407,12 @@ def test_a_late_admission_prints_one_line_naming_the_member_the_task_and_the_wai
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS + 5} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release={admission.ANSWER_MS + 5} held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
-        f"continuation=0 seeds=0 primed=0 transfer=0"
+        f"continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 
 @pytest.mark.feature("hub-slot-serve-drops-abandoned-requests")
+@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_queue(
     rig: SimpleNamespace, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1421,11 +1429,12 @@ def test_a_late_admission_counts_the_time_its_request_waited_in_the_hub_serve_qu
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after {admission.ANSWER_MS} ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=0 held=0 "
         f"row=0 rows=0 parts=0 withdrawal=0 placement=0 cap=0 turn=0 full=0 claim=0 seat=0 execution=0 ledger=0 "
-        f"continuation=0 seeds=0 primed=0 transfer=0"
+        f"continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 
 @pytest.mark.feature("hub-admission-step-timing")
+@pytest.mark.usefixtures("idle_thread")
 def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -1471,7 +1480,7 @@ def test_a_late_admission_line_names_the_elapsed_milliseconds_of_each_step(
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a late: finished after 8100 ms, "
         f"past the {admission.ANSWER_MS} ms answer budget, claim kept release=100 held=200 row=400 rows=0 "
         f"parts=0 withdrawal=500 placement=600 cap=0 turn=800 full=900 claim=1000 seat=1100 execution=1200 "
-        f"ledger=1300 continuation=0 seeds=0 primed=0 transfer=0"
+        f"ledger=1300 continuation=0 seeds=0 primed=0 transfer=0 cpu=0 runqueue=0"
     ]
 
 

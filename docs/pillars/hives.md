@@ -2437,6 +2437,11 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `primed` | Priming the spawn task |
 | `transfer` | The stack base and attaching the handoff transfer, then the one write of the seat, the pending life, the transfer and the kept admission |
 
+After the marks, `cpu` is the milliseconds the serving thread ran and `runqueue` those it was ready and stood in line
+for a processor, both from the start of the handler and without the reads it handed to other threads. A long `runqueue`
+points at a busy machine; long marks with both short point at waiting for the store, the ledger or another thread of the
+hub. A system that does not count the wait prints `cpu` alone.
+
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
 itself. `continuation`, `seeds`, `primed` and `transfer` time the work after the ledger write, which the older line
 left untimed. A line whose marks sum to far less than `finished after` waited in the hub's serve queue; see

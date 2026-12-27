@@ -1,6 +1,7 @@
 import json
 import re
 from contextvars import copy_context
+from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from scripts.hub import admission_keys
+from scripts.hub import admission, admission_keys
 from scripts.inbox import store_calls
 from scripts.inbox.seats import SeatMemory
 from scripts.routing import reservation
@@ -163,7 +164,7 @@ def test_a_claim_granted_in_time_prints_one_line_with_its_milliseconds_and_steps
     assert line.startswith(
         f"hub: events admission swarm={SLUG} task=t1 hive=hive-a in time: finished after 0 ms release=0 held=0 "
     )
-    assert line.endswith(" primed=0 transfer=0")
+    assert re.search(r" primed=0 transfer=0 cpu=\d+ runqueue=\d+$", line)
 
 
 @pytest.mark.feature("hub-admission-request-counts")
@@ -189,7 +190,7 @@ def test_a_claim_line_names_the_store_requests_of_each_step_and_those_made_one_a
     assert rig.admitter.admit(SLUG, ask()) is not None
 
     timings, _, requests = capsys.readouterr().out.strip().partition(" requests ")
-    assert timings.endswith(" primed=0 transfer=0")
+    assert re.search(r" primed=0 transfer=0 cpu=\d+ runqueue=\d+$", timings)
     assert re.search(r"\brow=3/2/\d+ ", requests)
     assert re.search(r" rest=\d+/\d+/\d+$", requests)
 
@@ -202,6 +203,41 @@ def test_a_claim_line_names_the_processor_time_of_its_thread_and_its_wait_for_a_
 
     [line] = timed_lines(capsys.readouterr().out)
     assert re.search(r" transfer=0 cpu=\d+ runqueue=\d+$", line)
+
+
+@pytest.mark.feature("hub-admission-thread-time")
+@pytest.mark.parametrize(
+    "counted, named", [("9000000 {} 4", "cpu=3 runqueue=7"), ("9000000", "cpu=3"), (None, "cpu=3")]
+)
+def test_a_claim_line_counts_its_thread_from_the_start_of_the_claim_and_only_what_the_system_counts(
+    rig: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    counted: str | None,
+    named: str,
+) -> None:
+    kernel, ran = tmp_path / "schedstat", [40_000_000]
+    read = rig.ledger.task
+
+    def count(stood_in_line: int) -> None:
+        if counted is not None:
+            kernel.write_text(counted.format(stood_in_line))
+
+    def read_task(*args: Any, **fields: Any) -> Any:
+        ran[0] = 43_900_000
+        count(57_500_000)
+        return read(*args, **fields)
+
+    count(50_000_000)
+    monkeypatch.setattr(admission, "THREAD_SCHEDULED", kernel)
+    monkeypatch.setattr(admission.time, "thread_time_ns", lambda: ran[0])
+    monkeypatch.setattr(rig.ledger, "task", read_task)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+
+    [line] = timed_lines(capsys.readouterr().out)
+    assert line.endswith(f" transfer=0 {named}")
 
 
 @pytest.mark.feature("hub-claim-one-write")
