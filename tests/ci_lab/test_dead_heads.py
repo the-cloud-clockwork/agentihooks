@@ -166,3 +166,19 @@ def test_a_pass_retires_two_dead_heads_at_most_from_one_listing(lab: Lab) -> Non
     passes = [_until(run, FIRST_ROUND), *(run.tick(FIRST_ROUND + number) for number in range(1, 4))]
     assert [_retired(actions) for actions in passes] == [2, 2, 1, 0]
     assert wanted.asked == [REPO]
+
+
+@pytest.mark.feature("lab-dead-heads-go-within-minutes")
+def test_a_listing_that_ends_in_an_unforeseen_error_judges_no_grade_by_the_heads_of_the_round_before(lab: Lab) -> None:
+    run, wanted = lab({HEAD_A: plan({"lint": (unit(1),)}), HEAD_B: plan({"lint": (unit(2),)})})
+    _pushed(run, HEAD_A)
+    run.tick(START)
+    wanted.heads[REPO] = {HEAD_A}
+    _until(run, FIRST_ROUND)
+    _pushed(run, HEAD_B)
+    run.tick(FIRST_ROUND + 1)
+    wanted.failing[REPO] = RuntimeError("no such answer")
+    with pytest.raises(RuntimeError, match="no such answer"):
+        _until(run, SECOND_ROUND)
+    run.tick(SECOND_ROUND + 1)
+    assert _heads(run) == {HEAD_A, HEAD_B}

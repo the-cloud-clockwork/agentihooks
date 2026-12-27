@@ -11,6 +11,7 @@
     "tests/ci_lab/test_dead_heads.py::test_a_dev_head_and_a_gate_head_keep_their_grades",
     "tests/ci_lab/test_dead_heads.py::test_a_failed_listing_retires_nothing_and_the_next_round_asks_again",
     "tests/ci_lab/test_dead_heads.py::test_a_slow_listing_holds_no_pass_and_never_judges_a_head_that_came_after_it_began",
-    "tests/ci_lab/test_dead_heads.py::test_a_pass_retires_two_dead_heads_at_most_from_one_listing"
+    "tests/ci_lab/test_dead_heads.py::test_a_pass_retires_two_dead_heads_at_most_from_one_listing",
+    "tests/ci_lab/test_dead_heads.py::test_a_listing_that_ends_in_an_unforeseen_error_judges_no_grade_by_the_heads_of_the_round_before"
   ]
 }
