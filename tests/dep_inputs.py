@@ -691,25 +691,30 @@ class DepInputs:
             if before == sum(len(found[0]) + len(found[1]) for found in self.collections.values()):
                 break
 
+    def parse(self, path: str) -> tuple[set[str], set[Reason], set[str]]:
+        """The names a Python file imports, a reason when it imports by name, and the files outside the trees its names
+        and plugins hold on disk."""
+        from scripts.ci_mutation.scope import imported_names
+
+        with self.aside():
+            text = (Path(self.root) / path).read_text()
+        parts = [name.split(".") for name in imported_names(text, Path(path).parent.parts)]
+        named = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}
+        places = {name.replace(".", "/") for name in named | plugin_names(text)}
+        files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
+        dynamic: set[Reason] = {("__import__", path, False)} if dynamic_importer(text) else set()
+        return named, dynamic, {file for file in files if outside(file) and self.file(self.root + file)}
+
     def module_imports(self, path: str) -> tuple[set[str], set[Reason]]:
         """Repository files a module's imports and parent packages load now, with those outside the trees that its
         imports name on disk, since a module can leave sys.modules while its importer keeps it, and a reason for each
-        way it imports by name."""
+        way it imports by name. A file that is not Python imports nothing, and a Python file that can not be parsed is
+        such a reason itself."""
         if path not in self.parsed:
-            from scripts.ci_mutation.scope import imported_names
-
-            with self.aside():
-                text = (Path(self.root) / path).read_text()
-            names = imported_names(text, Path(path).parent.parts)
-            parts = [name.split(".") for name in names]
-            named = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}
-            places = {name.replace(".", "/") for name in named | plugin_names(text)}
-            files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
-            self.parsed[path] = (
-                named,
-                {("__import__", path, False)} if dynamic_importer(text) else set(),
-                {file for file in files if outside(file) and self.file(self.root + file)},
-            )
+            try:
+                self.parsed[path] = self.parse(path) if path.endswith(".py") else (set(), set(), set())
+            except (SyntaxError, ValueError):
+                self.parsed[path] = set(), {("read.unparsed", path, False)}, set()
         names, dynamic, held = self.parsed[path]
         names, dynamic = names | self.named.get(path, set()), dynamic | self.marked.get(path, set())
         filenames = {getattr(sys.modules.get(name), "__file__", "") or "" for name in names}
