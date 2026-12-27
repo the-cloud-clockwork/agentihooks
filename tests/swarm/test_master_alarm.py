@@ -369,7 +369,7 @@ def remote_master(
     record = AgentRecord(
         "master@a1b2c3-0002", MASTER, MASTER, state=state, seat="master-2@sw", hive=hive, started_at=10
     )
-    store.put_agent("sw", record)
+    store.start_execution("sw", record)
     key = idle.key("sw", "heartbeat", record.name, f"{scope.root(hive)}:swarm")
     store.redis.set(key, json.dumps({"at": beat, "state": "working"}))
     return record
