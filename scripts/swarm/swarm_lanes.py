@@ -1,12 +1,15 @@
 """The swarm lane arithmetic: the lane each task works in, the seats each lane is owed, the order that serves them."""
 
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts.swarm_ledger import ledger_swarm_lane
 
-__all__ = ["interleave", "targets", "work_lanes"]
+if TYPE_CHECKING:
+    from scripts.swarm.store import AgentRecord
+
+__all__ = ["Split", "held_tasks", "interleave", "split", "targets", "work_lanes"]
 
 URGENT = "urgent"
 
@@ -75,3 +78,39 @@ def interleave(
         if not lanes[lane]:
             del lanes[lane]
     return placed
+
+
+class Split(NamedTuple):
+    """The lane each task works in, the live worker agents of each lane, the lane weights and the Doctor's fix phase."""
+
+    lanes: dict[str, int]
+    live: Counter[int]
+    weights: Sequence[int]
+    fix: str = ""
+
+    def deal(self, tasks: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+        """The tasks interleaved by the lane shares, a task of the fix phase kept at its place."""
+        given = list(tasks)
+        moved = iter(interleave([t for t in given if not self._fixed(t)], self.lanes, self.live, self.weights))
+        return [task if self._fixed(task) else next(moved) for task in given]
+
+    def several(self, task_ids: Iterable[str]) -> bool:
+        """Whether the tasks work in more than one lane."""
+        return len({self.lanes[task_id] for task_id in task_ids}) > 1
+
+    def _fixed(self, task: dict[str, Any]) -> bool:
+        return bool(self.fix) and task.get("phase") == self.fix
+
+
+def split(doc: dict[str, Any], held: Iterable[str], weights: Sequence[int], fix: str = "") -> Split:
+    """The split of the ledger ``doc`` while live worker agents hold the tasks ``held``, one entry an agent."""
+    lanes = work_lanes(doc)
+    return Split(lanes, Counter(lanes[task_id] for task_id in held if task_id in lanes), weights, fix)
+
+
+def held_tasks(agents: Iterable["AgentRecord"]) -> tuple[str, ...]:
+    """The task of each live worker agent."""
+    from scripts.events.scope import LANES
+    from scripts.swarm.execution import TERMINAL_STATES
+
+    return tuple(agent.task for agent in agents if agent.lane in LANES and agent.state not in TERMINAL_STATES)

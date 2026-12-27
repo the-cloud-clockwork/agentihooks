@@ -21,6 +21,7 @@
     "tests/swarm/test_lane_offers.py::test_below_delegate_the_proposals_follow_the_shares",
     "tests/swarm/test_lane_offers.py::test_the_doctor_fix_phase_keeps_its_place",
     "tests/swarm/test_lane_offers.py::test_a_weight_changed_during_a_rank_pass_changes_its_authority",
-    "tests/swarm/test_lane_offers.py::test_blocked_work_ahead_in_a_lane_does_not_push_its_ready_task_back"
+    "tests/swarm/test_lane_offers.py::test_blocked_work_ahead_in_a_lane_does_not_push_its_ready_task_back",
+    "tests/swarm/test_lane_offers.py::test_a_lane_with_only_blocked_work_leaves_the_claim_bands_as_they_were"
   ]
 }

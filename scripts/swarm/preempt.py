@@ -14,7 +14,7 @@ from functools import partial
 from typing import Any
 
 from scripts.inbox import store as inbox_store
-from scripts.swarm import dispatcher, freeze, hash_pages, plan_cap_floor
+from scripts.swarm import dispatcher, freeze, hash_pages, plan_cap_floor, swarm_lanes
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger import ledger_rank
 from scripts.swarm_ledger.repository import hierarchy
@@ -155,7 +155,8 @@ def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats
         occupancy.append((lane, len(holders), cap))
         if cap and len(holders) >= cap:
             if not full:
-                dispatched = yielding(store, slug, doc, dispatcher.claim_key(config, doc))
+                held = swarm_lanes.held_tasks(agents)
+                dispatched = yielding(store, slug, doc, dispatcher.claim_key(config, doc, held))
                 claims = seats.claim_view(slug, store, doc, dispatched)
             full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
     return step(slug, store, seats.rows, doc, LaneSnapshot(full, tuple(occupancy)), now_ms, seats.placement)
