@@ -68,6 +68,8 @@ waits only for a swarm that did not open in time. Before that, first reads of 3 
 Once a reactor holds its lease, its first round binds its reader in every swarm, eight side by side and before
 the time of the round starts; the bus calls for it share ten seconds. A swarm that is not bound by then is tried again
 at its turn, and that round fails if it still can not be bound.
+A bind reads the stored settings of the reader and writes them only when they differ from the wanted ones, so a new
+hub with unchanged settings writes none.
 Beside the loops, a hub renews all the leases it holds at the same time, waits at most five seconds for them and starts
 the next renewals five seconds later. A renewal that fails or takes over five seconds names its lease in the hub log.
 When a stall split the leases between two hubs, the one with fewer gives its own to the other within about a minute, so

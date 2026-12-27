@@ -12,7 +12,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
 import nats as nats_client
@@ -92,6 +92,7 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+SERVER_FILLED = frozenset({"name", "metadata", "max_waiting", "max_ack_pending"})
 
 
 def queue_stream(name: str) -> str:
@@ -257,6 +258,14 @@ def _consumer_config(durable: str, subject: str, policy: QueuePolicy) -> api.Con
     )
 
 
+def _holds(stored: api.ConsumerConfig, wanted: api.ConsumerConfig) -> bool:
+    """Whether ``stored`` is what the server keeps after a write of ``wanted``: it adds the fields of ``SERVER_FILLED``
+    and takes the first backoff step as the ack wait."""
+    kept = replace(wanted, ack_wait=wanted.backoff[0]) if wanted.backoff else wanted
+    names = [field.name for field in fields(kept) if field.name not in SERVER_FILLED]
+    return all((getattr(stored, name) or None) == (getattr(kept, name) or None) for name in names)
+
+
 async def _ensure_consumer(
     js: JetStreamContext,
     stream: str,
@@ -282,7 +291,8 @@ async def _ensure_consumer(
             config.filter_subject, config.filter_subjects = None, wanted
         if stream.endswith(("-DEAD", "_DEAD")):
             config.max_deliver = policy.max_deliver
-        info = await js.add_consumer(stream, config=config)
+        if info is None or not _holds(info.config, config):
+            info = await js.add_consumer(stream, config=config)
     return info
 
 

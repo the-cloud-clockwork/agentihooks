@@ -1,0 +1,12 @@
+{
+  "id": "hub-reader-binds-without-a-write",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-reader-bind-no-write",
+  "behaviour": "A bus that may create consumers reads the stored settings of a durable consumer when it binds it and writes none when they equal the wanted ones, for event readers, dead letter readers and work queues. A setting that differs, one that is no longer wanted and an event reader that has only the old single filter are written once, and the reader starts on the new settings. The limits the server fills itself, max_waiting and max_ack_pending, are not compared.",
+  "seam": "scripts.events.nats.NatsEventLog.consumer and scripts.events.nats.NatsBus.queue, on a real message server",
+  "tests": [
+    "tests/events/test_nats.py::test_a_new_hub_binds_a_reader_with_unchanged_settings_without_a_write",
+    "tests/events/test_nats.py::test_a_new_hub_writes_a_changed_setting_once_and_starts_on_it",
+    "tests/events/test_nats.py::test_a_new_hub_writes_the_second_filter_of_an_old_reader_once"
+  ]
+}

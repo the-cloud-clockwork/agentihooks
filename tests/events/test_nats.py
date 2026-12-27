@@ -1,8 +1,10 @@
 import asyncio
 import threading
 import time
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from dataclasses import replace
 from itertools import islice
 from types import SimpleNamespace
 from typing import Any
@@ -24,6 +26,7 @@ pytestmark = pytest.mark.unit
 
 POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000, backoff_ms=(200, 400, 800))
 LOG_POLICY = QueuePolicy(max_deliver=3, ack_wait_ms=1_000)
+IDLE_POLICY = replace(LOG_POLICY, inactive_ms=60_000)
 
 
 def event(event_id: str = "e1") -> Envelope:
@@ -847,6 +850,88 @@ def test_reopening_a_capped_consumer_enables_dead_letter_handling(bus):
     bus._loop.run(bus._js.add_consumer(nats.EVENT_STREAM, config=config))
     bus.events.consumer("legacy", "swarm.>")
     assert _consumer_config(bus, nats.EVENT_STREAM, "legacy").max_deliver == -1
+
+
+def _bind(bus: nats.NatsBus, part: str, durable: str, policy: QueuePolicy) -> api.ConsumerConfig:
+    if part == "queue":
+        bus.queue(durable, policy)
+        return _consumer_config(bus, nats.queue_stream(durable), durable)
+    log, stream, subject = {
+        "events": (bus.events, nats.EVENT_STREAM, "swarm.>"),
+        "dead": (bus.dead, nats.DEAD_STREAM, "dead.>"),
+    }[part]
+    log.consumer(durable, subject, policy)
+    return _consumer_config(bus, stream, durable)
+
+
+@contextmanager
+def _new_hub(url: str) -> Iterator[tuple[nats.NatsBus, mock.AsyncMock]]:
+    opened = nats.open_bus(BusConfig(backend="nats", url=url, queue=LOG_POLICY))
+    try:
+        with mock.patch.object(opened._js, "add_consumer", mock.AsyncMock(wraps=opened._js.add_consumer)) as writes:
+            yield opened, writes
+    finally:
+        opened.close()
+
+
+def _settings(config: api.ConsumerConfig) -> api.ConsumerConfig:
+    return replace(config, name=None, durable_name=None, metadata=None, filter_subject=None)
+
+
+@pytest.mark.feature("hub-reader-binds-without-a-write")
+@pytest.mark.parametrize(
+    ("part", "policy"),
+    [
+        ("events", LOG_POLICY),
+        ("events", POLICY),
+        ("events", IDLE_POLICY),
+        ("dead", LOG_POLICY),
+        ("dead", POLICY),
+        ("queue", LOG_POLICY),
+        ("queue", POLICY),
+    ],
+)
+def test_a_new_hub_binds_a_reader_with_unchanged_settings_without_a_write(
+    bus: nats.NatsBus, url: str, part: str, policy: QueuePolicy
+) -> None:
+    stored = _bind(bus, part, "reader", policy)
+    with _new_hub(url) as (hub, writes):
+        assert _bind(hub, part, "reader", policy) == stored
+        assert writes.await_count == 0
+
+
+@pytest.mark.feature("hub-reader-binds-without-a-write")
+@pytest.mark.parametrize(
+    ("part", "old", "wanted"),
+    [
+        ("events", LOG_POLICY, replace(LOG_POLICY, ack_wait_ms=2_000)),
+        ("events", LOG_POLICY, POLICY),
+        ("events", POLICY, LOG_POLICY),
+        ("events", POLICY, replace(POLICY, backoff_ms=(200, 600, 800))),
+        ("events", LOG_POLICY, IDLE_POLICY),
+        ("events", IDLE_POLICY, LOG_POLICY),
+        ("dead", LOG_POLICY, replace(LOG_POLICY, max_deliver=4)),
+        ("queue", LOG_POLICY, POLICY),
+    ],
+)
+def test_a_new_hub_writes_a_changed_setting_once_and_starts_on_it(
+    bus: nats.NatsBus, url: str, part: str, old: QueuePolicy, wanted: QueuePolicy
+) -> None:
+    before = _bind(bus, part, "reader", old)
+    with _new_hub(url) as (hub, writes):
+        after = _bind(hub, part, "reader", wanted)
+        assert writes.await_count == 1
+        assert _settings(after) != _settings(before)
+        assert _settings(after) == _settings(_bind(hub, part, "fresh", wanted))
+
+
+@pytest.mark.feature("hub-reader-binds-without-a-write")
+def test_a_new_hub_writes_the_second_filter_of_an_old_reader_once(bus: nats.NatsBus, url: str) -> None:
+    old = nats._consumer_config("reader", "swarm.>", LOG_POLICY)
+    bus._loop.run(bus._js.add_consumer(nats.EVENT_STREAM, config=old))
+    with _new_hub(url) as (hub, writes):
+        assert _bind(hub, "events", "reader", LOG_POLICY).filter_subjects == ["swarm.>", "legacy.swarm.>"]
+        assert writes.await_count == 1
 
 
 def test_a_lost_termination_does_not_duplicate_a_dead_letter_after_dedupe_expiry(url, monkeypatch):
