@@ -58,6 +58,13 @@ def test_the_check_fails_once_a_reader_writes_the_record(monkeypatch: pytest.Mon
     assert install_record_lock.played(Path.home()) is False
 
 
+@pytest.mark.feature("old-connector-entries-dropped")
+def test_the_check_fails_once_an_install_keeps_an_old_connector_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    install: Any = _common._install_module()
+    monkeypatch.setattr(install, "_drop_old_connectors", lambda: None)
+    assert install_record_lock.played(Path.home()) is False
+
+
 @pytest.mark.feature("install-persona-same-bytes")
 @pytest.mark.parametrize("target", [codex_target, copilot_target])
 def test_the_check_fails_once_a_repeated_install_adds_a_blank_line(

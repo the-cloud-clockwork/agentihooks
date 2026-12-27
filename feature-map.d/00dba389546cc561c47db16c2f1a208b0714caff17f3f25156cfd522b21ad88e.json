@@ -8,6 +8,7 @@
     "tests/profiles/test_old_connector_entries.py::test_an_install_drops_an_old_entry_names_it_and_applies_nothing_of_it",
     "tests/profiles/test_old_connector_entries.py::test_the_init_command_tells_of_the_entry_it_drops",
     "tests/profiles/test_old_connector_entries.py::test_an_install_that_fails_keeps_the_entry_for_the_next_one",
-    "tests/profiles/test_old_connector_entries.py::test_a_record_without_an_entry_is_not_written_again"
+    "tests/profiles/test_old_connector_entries.py::test_a_record_without_an_entry_is_not_written_again",
+    "tests/test_install_record_lock_check.py::test_the_check_fails_once_an_install_keeps_an_old_connector_entry"
   ]
 }

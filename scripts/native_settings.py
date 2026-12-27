@@ -37,9 +37,6 @@ def native_settings(
         label = f"Applied settings-profile overlay: {name} ({_i._profile_source_label(name)})"
         rendered = _apply_layer(rendered, install_target, settings_profile_dir, label, say)
 
-    # --- 1c. Apply linked connectors (from last profile in chain) ---
-    _apply_connectors(rendered, profile_dirs[-1][0], say)
-
     from scripts.profile_telemetry import apply_collector_env, apply_langfuse_env
 
     apply_langfuse_env(rendered, profile_dirs, settings_profile_dir)
@@ -60,18 +57,3 @@ def _apply_layer(rendered: dict, install_target: str, root: Path, label: str, sa
         layer = _i._resolve_profile_hook_paths(layer, root)
     say(label.replace("{path}", str(path)))
     return _i._deep_merge(rendered, layer)
-
-
-def _apply_connectors(rendered: dict, profile_name: str, say) -> None:
-    conn_env, conn_deny, conn_disabled = _install_module()._load_connectors(profile_name)
-    if conn_env:
-        rendered.setdefault("env", {}).update(conn_env)
-        say(f"  [OK] Connector env: {list(conn_env.keys())}")
-    if conn_deny:
-        rendered.setdefault("permissions", {}).setdefault("deny", []).extend(conn_deny)
-        say(f"  [OK] Connector deny rules: {len(conn_deny)}")
-    if conn_disabled:
-        existing_disabled = rendered.get("disabledMcpjsonServers", [])
-        merged_disabled = list(dict.fromkeys(existing_disabled + conn_disabled))
-        rendered["disabledMcpjsonServers"] = merged_disabled
-        say(f"  [OK] Connector disabled MCP servers: {merged_disabled}")
