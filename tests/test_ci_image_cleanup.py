@@ -7,6 +7,7 @@ import urllib.request
 import zipfile
 from datetime import UTC, datetime, timedelta, tzinfo
 from email.message import Message
+from http.client import IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -343,6 +344,48 @@ def test_a_read_waits_as_long_as_github_asks(
         assert cleanup.fetch("https://api.github.com/x", {}) == b"done"
         assert waits == [int(asked or 1)]
     assert len(seen) == calls
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("fault", [RemoteDisconnected("no response"), IncompleteRead(b"half"), ConnectionResetError()])
+@pytest.mark.parametrize(("method", "calls"), [("GET", 2), ("DELETE", 1)])
+def test_a_read_whose_connection_ends_is_asked_again_and_a_delete_is_not(
+    monkeypatch: pytest.MonkeyPatch, fault: Exception, method: str, calls: int
+) -> None:
+    seen: list[str] = []
+
+    def drop_once(request: urllib.request.Request, timeout: int) -> io.BytesIO:
+        seen.append(request.full_url)
+        if len(seen) > 1:
+            return io.BytesIO(b"done")
+        raise fault
+
+    monkeypatch.setattr(urllib.request, "urlopen", drop_once)
+    monkeypatch.setattr(cleanup.time, "sleep", lambda seconds: None)
+    if calls == 1:
+        with pytest.raises(type(fault)):
+            cleanup.fetch("https://api.github.com/x", {}, method)
+    else:
+        assert cleanup.fetch("https://api.github.com/x", {}, method) == b"done"
+    assert len(seen) == calls
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_an_answer_cut_short_stops_its_package_and_not_the_run(
+    github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def cut(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
+        if url.endswith(f"/{APP}/manifests/{digest(2)}"):
+            raise IncompleteRead(b"half")
+        return github.fetch(url, headers, method)
+
+    monkeypatch.setattr(cleanup, "PACKAGES", (APP, "agentihooks-swarm"))
+    monkeypatch.setattr(cleanup, "fetch", cut)
+    github.add(1)
+    github.add(2, "dev")
+    github.add(3, package="agentihooks-swarm")
+    assert run(tmp_path) == 1
+    assert github.deleted == [3]
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
