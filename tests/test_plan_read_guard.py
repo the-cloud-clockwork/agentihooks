@@ -492,3 +492,25 @@ def test_credential_guard_helper_blocks_rewrites_and_logs(monkeypatch):
     ):
         assert hook_manager._credential_guard(read("x"), "Read") is None
     log.assert_called_once_with("credential_guard failed", {"error": "boom"})
+
+
+@pytest.mark.parametrize("form", ["literal", "environment", "assigned"])
+@pytest.mark.parametrize(
+    ("command", "value"),
+    [
+        ("grep -rn x $D", "{ledger}"),
+        ("cat $D/*.md", "{ledger}/demo.media"),
+        ("cat $D/{plan}", "{ledger}/demo.media"),
+        ("cat $D*/*.md", "{ledger}/demo"),
+    ],
+    ids=["root", "media-glob", "media-plan", "folder-prefix"],
+)
+def test_audit_plan_folder_read_is_refused(ledger, monkeypatch, command, value, form):
+    value, command = value.format(ledger=ledger), command.replace("{plan}", PLAN)
+    if form == "literal":
+        command = command.replace("$D", value)
+    elif form == "environment":
+        monkeypatch.setenv("D", value)
+    else:
+        command = f"D={value}; {command}"
+    assert check(bash(command), env(ledger))

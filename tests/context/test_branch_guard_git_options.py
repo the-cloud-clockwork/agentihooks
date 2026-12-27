@@ -227,3 +227,33 @@ def test_the_check_fails_once_every_command_is_refused(monkeypatch: pytest.Monke
 
     monkeypatch.setattr(branch_guard, "check_branch_guard", refuse)
     assert branch_git_options.read_past_git_options() is False
+
+
+@pytest.mark.parametrize("form", ["literal", "environment", "assigned"])
+def test_audit_commit_in_a_named_folder_on_main_is_refused(
+    home: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    command, folder = "git -C $W commit -m x", home / "on-main"
+    if form == "literal":
+        command = f"true; {command.replace('$W', str(folder))}"
+    elif form == "environment":
+        monkeypatch.setenv("W", str(folder))
+        command = f"true; {command}"
+    else:
+        command = f"W={folder}; {command}"
+    with pytest.raises(BlockAction, match="git commit on 'main' branch"):
+        _commit(command, home / "on-dev")
+
+
+@pytest.mark.parametrize("form", ["literal", "assigned"])
+def test_audit_commit_after_a_later_cd_into_main_is_refused(home: Path, form: str) -> None:
+    folder = home / "on-main"
+    command = f"true; cd {folder} && git commit -m x" if form == "literal" else f"W={folder}; cd $W && git commit -m x"
+    with pytest.raises(BlockAction, match="git commit on 'main' branch"):
+        _commit(command, home / "on-dev")
+
+
+@pytest.mark.parametrize("command", ["true; git push origin main", "B=main; git push origin $B"])
+def test_audit_push_to_main_is_refused(command: str) -> None:
+    with pytest.raises(BlockAction, match="Pushing directly to main/master"):
+        _check(command)

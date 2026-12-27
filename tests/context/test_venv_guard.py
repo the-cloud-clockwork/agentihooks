@@ -254,3 +254,29 @@ def test_the_shell_guards_warn_when_the_venv_guard_crashes(
     hook_manager._check_shell_guards({"tool_name": "Bash", "session_id": "s1", "tool_input": {"command": "echo hi"}})
     assert ("venv_guard check failed", {"error": "boom"}) in logged
     assert "WARNING: venv_guard check failed (boom) — guard bypassed\n" in capsys.readouterr().err
+
+
+def _in_form(form: str, command: str, folder: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    if form == "literal":
+        return command.replace("$W", str(folder))
+    if form == "environment":
+        monkeypatch.setenv("W", str(folder))
+        return command
+    return f"W={folder}; {command}"
+
+
+@pytest.mark.parametrize("form", ["literal", "environment", "assigned"])
+def test_audit_editable_install_after_a_cd_into_a_worktree_is_refused(
+    checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    command = f"cd $W && uv pip install --python {checkouts['venv']}/bin/python -e ."
+    with pytest.raises(BlockAction, match="not inside a primary checkout"):
+        check_venv_guard(_bash(_in_form(form, command, checkouts["worktree"], monkeypatch), checkouts["primary"]))
+
+
+@pytest.mark.parametrize("form", ["literal", "environment", "assigned"])
+def test_audit_editable_install_of_a_primary_checkout_passes(
+    checkouts: dict[str, Path], monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    command = f"uv pip install --python {checkouts['venv']}/bin/python -e $W"
+    check_venv_guard(_bash(_in_form(form, command, checkouts["primary"], monkeypatch), checkouts["worktree"]))
