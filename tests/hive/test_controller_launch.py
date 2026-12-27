@@ -650,7 +650,7 @@ def test_a_stale_launch_finishing_after_its_name_was_reaped_is_reaped_by_its_exe
         receipt = setup.launcher.orders.receipt(previous)
         assert setup.store.redis.hget(receipt, "retired") == "1"
         ack = setup.launcher.orders.command_ack("remote", f"reap:{request.name}:{previous.execution_id}")
-        assert ack == Ack("done", {})
+        assert ack == Ack("failed", {}, "no process found; nothing ended")
     sent = [f"reap:{request.name}:{order.execution_id}" for order in (first, stale)]
     receipts = [setup.launcher.orders.command_receipt("remote", order_id) for order_id in sent]
     assert [setup.store.redis.hexists(receipt, "ack") for receipt in receipts] == [True, True]
