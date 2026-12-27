@@ -189,6 +189,7 @@ def gather_findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
+    *,
     report_agents: list[AgentRecord] | None = None,
 ) -> Gathered:
     agents, limits = store.agents(slug), health.limits()
@@ -280,9 +281,10 @@ def findings(
     events: list[Any],
     view: Any = None,
     stamps: dict[str, dict[str, Any]] | None = None,
+    *,
     report_agents: list[AgentRecord] | None = None,
 ) -> list[Any]:
-    gathered = gather_findings(store, slug, config, tasks, events, view, stamps, report_agents)
+    gathered = gather_findings(store, slug, config, tasks, events, view, stamps, report_agents=report_agents)
     return apply_findings(store, slug, gathered, health_compute.compute(gathered.snapshot))
 
 
@@ -566,7 +568,9 @@ def status_report(
         "swarm_lanes": lane_rows(state, config, visible),
         "task_revisions": lifecycle.live_revisions(stamps, tasks),
         "spawns": store.spawns(slug),
-        "findings": found if found is not None else findings(store, slug, config, tasks, events, view, stamps, visible),
+        "findings": found
+        if found is not None
+        else findings(store, slug, config, tasks, events, view, stamps, report_agents=visible),
         "launch_checks": launch_check.reports(store, slug, visible),
         "failed_launch_panes": failed_panes.report(store, slug),
         "auto_snapshot": auto_snapshot(config),
