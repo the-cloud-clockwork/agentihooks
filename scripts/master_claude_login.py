@@ -98,6 +98,8 @@ FAULT = "pass failed"
 TEND_FAILED = "master login slot {number} was not tended: {error}"
 OTHER_ACCOUNT = "the master login here is of {here} and the stored one of {kept}: neither replaces the other"
 FORMER = "former-login-{at}.json"
+MOVED = "account-moved.json"
+SEATS = ("master", "slave")
 RENEW_AHEAD_S = 285
 TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
@@ -542,12 +544,45 @@ def way(stored: Mapping[str, str], target: Path) -> str:
     return CURRENT
 
 
+def _spent(number: int, held: Mapping[str, int], now: float) -> bool:
+    """Whether the live holders of slot ``number`` can only show Login expired and may change account: the slot is
+    the one the masters use now, each holder is a master or a slave, and the login here ended with no renewal key."""
+    local = slot_grant(number)
+    ended = not local.get(RENEWAL) and order(local)[1] <= now * 1000
+    seats = bool(held) and all(name.partition("@")[0] in SEATS for name in held)
+    return ended and seats and number == current(logins(), kept())
+
+
 def former(stored: Mapping[str, str], number: int) -> bool:
     """Whether slot ``number`` here holds the former login of its slot: one of another account, older by its own
-    dates than the stored one, that no live session on this machine reads and no live holder claimed. Only a sign in
-    puts another account into a record, so the record is then the login of the slot."""
-    left = other_account(stored, home(number)) and after(stored_grant(stored), slot_grant(number))
-    return bool(left) and not in_use(number) and not holders(root(number))
+    dates than the stored one, that no live session on this machine reads and no live holder claimed, or on which
+    its masters and slaves can only show Login expired. Only a sign in puts another account into a record, so the
+    record is then the login of the slot."""
+    if not (other_account(stored, home(number)) and after(stored_grant(stored), slot_grant(number))):
+        return False
+    held = holders(root(number))
+    return _spent(number, held, time.time()) or not (held or in_use(number))
+
+
+def _set_aside(folder: Path, target: Path) -> None:
+    """Keep the former login of a slot in a file of its own beside it and, where sessions still hold the slot, note
+    their names there for the hive service, which writes the account of the slot into their swarm records."""
+    kept = {"grant": _grant(target), "account": _read(target / CONFIG).get(ACCOUNT)}
+    _write(folder / FORMER.format(at=time.time_ns()), kept)
+    names = sorted({*holders(folder), *cast("list[str]", _read(folder / MOVED).get("sessions") or [])})
+    if names:
+        _write(folder / MOVED, {"sessions": names})
+
+
+def moved() -> dict[int, list[str]]:
+    """The sessions of each slot whose login was replaced under them by one of another account, as noted beside the
+    slot until the hive service settled them."""
+    found = {number: cast("list[str]", _read(root(number) / MOVED).get("sessions") or []) for number in numbers()}
+    return {number: names for number, names in found.items() if names}
+
+
+def settled(number: int) -> None:
+    (root(number) / MOVED).unlink(missing_ok=True)
 
 
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
@@ -568,8 +603,7 @@ def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:
             return found
         if found == TAKE:
             if left:
-                kept = {"grant": _grant(target), "account": _read(target / CONFIG).get(ACCOUNT)}
-                _write(folder / FORMER.format(at=time.time_ns()), kept)
+                _set_aside(folder, target)
             restore(record, target, replace=left)
             return found
         if keep(bao, target, int(_read(folder / OWNER).get("epoch", 0)), number):

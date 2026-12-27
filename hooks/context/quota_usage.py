@@ -9,9 +9,10 @@ from typing import Any, cast
 
 from hooks.compat import fcntl
 from hooks.config import AGENTIHOOKS_HOME, QUOTA_USAGE_STALE_SEC
-from hooks.context.account_sessions import UNROUTED, environment_account
+from hooks.context.account_sessions import INTERACTIVE_PREFIX, UNROUTED, environment_account
 
 FABLE_RETRY_S = 900
+LOGIN_STORE = "CLAUDE_SECURESTORAGE_CONFIG_DIR"
 _TITLE = "ATTENTION TO QOUTA USAGE"
 
 
@@ -28,10 +29,27 @@ def _stored(path: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", data) if isinstance(data, dict) else {}
 
 
+def strayed(environ: Mapping[str, str]) -> bool:
+    """Whether this session was started on a claude ai login whose store, a master login slot, holds another account
+    by now: the login was replaced under it, so what it reads belongs to that other account and is filed under none
+    until the session ends."""
+    from scripts import aicode_tokens
+
+    account, store = environment_account(environ), environ.get(LOGIN_STORE)
+    if not store or not environ.get(f"{INTERACTIVE_PREFIX}{account}"):
+        return False
+    try:
+        held = json.loads((Path(store) / ".claude.json").read_bytes())["oauthAccount"]["emailAddress"]
+        return aicode_tokens.slug(held).replace("_", "-") != account.replace("_", "-")
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def reading_account(environ: Mapping[str, str]) -> str:
-    """The account this session's readings are stored under, "" for a login that no router placed."""
+    """The account this session's readings are stored under, "" for a login that no router placed and for a session
+    whose login was replaced under it by one of another account."""
     account = environ.get("AGENTIHOOKS_ROUTE_ACCOUNT") or environment_account(environ)
-    return "" if account == UNROUTED else account
+    return "" if account == UNROUTED or strayed(environ) else account
 
 
 def record_rate_limits(
@@ -65,6 +83,8 @@ def record_rate_limits(
         snapshot["api_ms"] = api_ms
     if account := reading_account(environ):
         snapshot["account"] = account
+    elif strayed(environ):
+        snapshot["strayed"] = True
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")

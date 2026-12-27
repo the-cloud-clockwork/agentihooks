@@ -251,6 +251,7 @@ BEFORE = [
 AFTER = [("rig", replace(agent, account="masteratexample_com")) for _, agent in BEFORE]
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
 def test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot_and_the_front_door_is_told_once(
     item: Mock, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -282,6 +283,7 @@ def test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot
     assert login.moved() == {}
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
 def test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens(monkeypatch: pytest.MonkeyPatch) -> None:
     order: list[str] = []
     monkeypatch.setattr(login_screens, "sessions", lambda redis, herdr: BEFORE)
