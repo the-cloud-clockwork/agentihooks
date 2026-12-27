@@ -363,7 +363,6 @@ def test_a_new_unanswered_message_is_named_once_and_keeps_its_grace(
     assert len(notices) == 1
     assert "Please explain why the crew has no master" in notices[0]
     seat.answers()
-    seat.clock.seconds = 620
     assert not grace.held(seat.host.folder)
 
 
@@ -390,3 +389,43 @@ def test_a_hold_past_fifteen_minutes_explains_its_reason_once(seat: Seat, monkey
     assert "15 minutes" in notices[0]
     assert "unanswered" in notices[0]
     assert "Please finish the answer before handing off" in notices[0]
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_failed_hold_notice_is_retried_without_repeating_a_successful_notice(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or len(notices) > 1)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 320
+    seat.works()
+    for _ in range(3):
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 2
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_notice_omits_a_message_the_secret_scanner_refuses(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    monkeypatch.setattr("hooks.secrets.scan", lambda text, mode: ["refused"])
+    seat.clock.seconds = 20
+    seat.types("private words that must not be repeated")
+    seat.clock.seconds = 320
+    seat.works()
+    assert grace.held(seat.host.folder)
+    assert "[message omitted]" in notices[0]
+    assert "private words" not in notices[0]
+    assert "private words" not in (paths.seat_dir(seat.host.folder, "master") / "message.at").read_text()
