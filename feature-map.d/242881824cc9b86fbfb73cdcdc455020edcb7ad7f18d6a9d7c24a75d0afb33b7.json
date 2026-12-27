@@ -25,6 +25,7 @@
     "tests/lifecycle/test_checkout_stuck.py::test_a_notice_that_times_out_counts_as_not_sent",
     "tests/lifecycle/test_checkout_stuck.py::test_the_inbox_keeps_the_notice_for_an_empty_master_seat_and_refuses_the_operator",
     "tests/lifecycle/test_checkout_stuck.py::test_the_sweep_brings_the_fix_of_a_too_long_master_persona_to_a_stale_checkout",
-    "tests/swarm/test_promotion_owner.py::test_the_running_swarm_of_a_repository_is_read_without_a_write"
+    "tests/swarm/test_promotion_owner.py::test_the_running_swarm_of_a_repository_is_read_without_a_write",
+    "tests/swarm/test_promotion_owner.py::test_a_swarm_that_no_longer_runs_records_itself_again_as_the_owner"
   ]
 }

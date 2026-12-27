@@ -54,9 +54,11 @@ def owner(repo: str, store: RedisStore, states: Collection[str] = ("running",)) 
 def select(slug: str, repo: str, store: RedisStore) -> str:
     record = key(repo)
     previous = store.redis.hget(record, "owner")
-    chosen = owner(repo, store) or slug
-    if chosen != previous:
-        store.redis.hset(record, mapping={"owner": chosen, "previous": previous or "", f"swarm:{chosen}": chosen})
+    running = owner(repo, store)
+    if running and running == previous:
+        return running
+    chosen = running or slug
+    store.redis.hset(record, mapping={"owner": chosen, "previous": previous or "", f"swarm:{chosen}": chosen})
     return chosen
 
 
