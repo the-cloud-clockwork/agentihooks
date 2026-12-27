@@ -1,7 +1,7 @@
 import faulthandler
 import gc
-import resource
 import json
+import resource
 import subprocess
 import sys
 import time
@@ -117,7 +117,10 @@ def _traced_readers(
 
 
 def _stage(stage: str, **figures: Any) -> None:
-    print(json.dumps({"stage": stage, "rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, **figures}), flush=True)
+    print(
+        json.dumps({"stage": stage, "rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, **figures}),
+        flush=True,
+    )
 
 
 def _release() -> None:
