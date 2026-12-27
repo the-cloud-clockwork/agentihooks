@@ -10,7 +10,7 @@ from scripts.events.config import BACKEND_ENV, ROOT_BUS_FILE, URL_ENV
 from scripts.routing import place
 from scripts.storage.errors import NoSettings
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("shared-stores-outside-a-swarm")]
+pytestmark = pytest.mark.unit
 STORES = (*state.FLEET_BUCKETS, "fencing", "counters", "work", "scheduler")
 
 
@@ -47,6 +47,7 @@ def open_store(bucket: str) -> None:
 
 @pytest.mark.parametrize("bucket", STORES)
 @pytest.mark.parametrize("backend", ["memory", "nats"])
+@pytest.mark.feature("shared-stores-outside-a-swarm")
 def test_explicit_bus_settings_win(
     bus: Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bucket: str, backend: str
 ) -> None:
@@ -59,6 +60,7 @@ def test_explicit_bus_settings_win(
     assert config.url == "nats://process.test:4222"
 
 
+@pytest.mark.feature("shared-stores-outside-a-swarm")
 def test_saved_bus_does_not_change_redis_selection(bus: Mock, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     saved(tmp_path)
     monkeypatch.delenv(state.BACKEND_ENV)
@@ -68,6 +70,7 @@ def test_saved_bus_does_not_change_redis_selection(bus: Mock, tmp_path: Path, mo
 
 
 @pytest.mark.parametrize("bucket", STORES)
+@pytest.mark.feature("shared-stores-outside-a-swarm")
 def test_no_bus_settings_use_saved_root_hive(bus: Mock, tmp_path: Path, bucket: str) -> None:
     saved(tmp_path)
     open_store(bucket)
@@ -80,6 +83,7 @@ def test_no_bus_settings_use_saved_root_hive(bus: Mock, tmp_path: Path, bucket: 
 
 @pytest.mark.parametrize("bucket", STORES)
 @pytest.mark.parametrize("saved_backend", [None, "memory"])
+@pytest.mark.feature("shared-stores-outside-a-swarm")
 def test_no_durable_settings_refuses_private_memory(
     bus: Mock, tmp_path: Path, bucket: str, saved_backend: str | None
 ) -> None:
@@ -90,6 +94,7 @@ def test_no_durable_settings_refuses_private_memory(
     bus.assert_not_called()
 
 
+@pytest.mark.feature("shared-stores-outside-a-swarm")
 def test_routing_reports_missing_settings_instead_of_local_fallback(bus: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(state.BUS_BUCKETS_ENV, "routing")
     with pytest.raises(NoSettings, match="shared store.*root hive"):
