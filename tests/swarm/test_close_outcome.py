@@ -18,7 +18,6 @@ from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
 from tests.swarm.test_done_direct_fix import AGENT, COMMIT, WAITING, held, landed, seat_state
 
-pytestmark = pytest.mark.feature("unanswered-close-settled")
 _fixture = env, landed
 TASK = "t1"
 DONE = {"state": "done"}
@@ -92,6 +91,7 @@ def kept(slug: str) -> bool:
     return any("operation" in path.read_text() for path in ledger_workspace.folder(slug, TASK).glob("*.json"))
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_an_accepted_close_whose_answer_was_lost_is_settled_and_applied_once(slug: str, wire: Lossy) -> None:
     wire.lose = 1
     assert close(slug, PROVEN)["state"] == "done"
@@ -101,6 +101,7 @@ def test_an_accepted_close_whose_answer_was_lost_is_settled_and_applied_once(slu
     assert not kept(slug)
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_a_refused_close_whose_answer_was_lost_stays_open_and_tells_its_reason(slug: str, wire: Lossy) -> None:
     wire.lose = 1
     with pytest.raises(LedgerRefused) as refused:
@@ -113,6 +114,7 @@ def test_a_refused_close_whose_answer_was_lost_stays_open_and_tells_its_reason(s
 
 
 @pytest.mark.parametrize(("fields", "state"), [(PROVEN, "done"), (DONE, "claimed")], ids=["accepted", "refused"])
+@pytest.mark.feature("unanswered-close-settled")
 def test_the_same_command_run_again_reads_the_outcome_two_lost_answers_left(
     slug: str, wire: Lossy, fields: dict[str, Any], state: str
 ) -> None:
@@ -135,6 +137,7 @@ def test_the_same_command_run_again_reads_the_outcome_two_lost_answers_left(
     assert not kept(slug)
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_a_close_the_ledger_answered_is_judged_afresh_when_run_again(slug: str, wire: Lossy) -> None:
     for _ in range(2):
         with pytest.raises(LedgerRefused):
@@ -145,6 +148,7 @@ def test_a_close_the_ledger_answered_is_judged_afresh_when_run_again(slug: str, 
 @pytest.mark.parametrize(
     ("fields", "by"), [(PROVEN, AGENT), (DONE, "engineer@a1b2c3-0002")], ids=["another-proof", "another-agent"]
 )
+@pytest.mark.feature("unanswered-close-settled")
 def test_a_kept_operation_serves_only_the_agent_and_the_close_that_left_it(
     slug: str, wire: Lossy, fields: dict[str, Any], by: str
 ) -> None:
@@ -160,6 +164,7 @@ def test_a_kept_operation_serves_only_the_agent_and_the_close_that_left_it(
 
 
 @pytest.mark.parametrize("left", ["", "[]", "{}", "{"], ids=["empty", "list", "no-operation", "torn"])
+@pytest.mark.feature("unanswered-close-settled")
 def test_an_unreadable_kept_operation_is_sent_as_a_new_one(slug: str, wire: Lossy, left: str) -> None:
     outcome = importlib.import_module("scripts.swarm.close_outcome")
     folder = ledger_workspace.folder(slug, TASK)
@@ -169,6 +174,7 @@ def test_an_unreadable_kept_operation_is_sent_as_a_new_one(slug: str, wire: Loss
     assert not (folder / outcome.FILE).exists()
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_a_write_outside_a_close_keeps_an_operation_of_its_own(slug: str, wire: Lossy) -> None:
     close(slug, PROVEN)
     LedgerClient().update_task(slug, TASK, {"branch": "a"}, by="swarm")
@@ -198,6 +204,7 @@ def losing_once(rows: Any, monkeypatch: pytest.MonkeyPatch) -> list[dict[str, An
     return taken
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_swarm_done_ends_its_agent_when_the_answer_of_an_accepted_close_was_lost(
     env: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -214,6 +221,7 @@ def test_swarm_done_ends_its_agent_when_the_answer_of_an_accepted_close_was_lost
     assert len(taken) == 2
 
 
+@pytest.mark.feature("unanswered-close-settled")
 def test_swarm_done_leaves_a_landed_fix_to_its_check_when_the_answer_was_lost(
     landed: Any,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
