@@ -22,6 +22,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +56,7 @@ MANIFESTS = ", ".join(
         "application/vnd.docker.distribution.manifest.v2+json",
     )
 )
-FAILURES = (OSError, KeyError, TypeError, ValueError, RuntimeError)
+FAILURES = (OSError, HTTPException, KeyError, TypeError, ValueError, RuntimeError)
 Parts = dict[str, list[str]]
 
 
@@ -87,7 +88,7 @@ def fetch(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
             if attempt == last or (not asked and error.code != 429 and error.code < 500):
                 raise
             time.sleep(int(asked or 2**attempt))
-        except (urllib.error.URLError, TimeoutError):
+        except (OSError, HTTPException):
             if attempt == last:
                 raise
             time.sleep(2**attempt)
