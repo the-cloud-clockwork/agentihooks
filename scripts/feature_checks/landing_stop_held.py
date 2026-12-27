@@ -17,7 +17,7 @@ def seen() -> list[bool]:
     repository = panic.REPOS[0]
 
     def held(caller: str, now: int, named: str = repository) -> bool:
-        return landing_stop.STOPPED in landing_stop.refusal(redis, named, (caller,), now)
+        return landing_stop.STOPPED in landing_stop.refusal(landing_stop.current(redis, now), named, (caller,))
 
     before = held("late", NOW_MS)
     landing_stop.start(redis, landing_stop.Stop((repository,), NOW_MS, NOW_MS + LASTS_MS, "a play", "probe", ("fix",)))

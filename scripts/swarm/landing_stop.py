@@ -13,11 +13,15 @@ from collections.abc import Iterable
 from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from importlib import import_module
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts import ttl
+from scripts.inbox.record_step import step
 from scripts.swarm import naming, panic
 from scripts.swarm.store import PREFIX, RedisStore, SwarmError, shared_client
+
+if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
 
 KEY = f"{PREFIX}:{panic.FLEET}:landing-stop"
 LONGEST_MS = 4 * 60 * 60 * 1000
@@ -77,19 +81,23 @@ def start(redis: Any, stop: Stop) -> None:
 
 
 def exempt(redis: Any, names: Iterable[str], now: int) -> Stop:
-    """Let more agents or tasks through the running stop, which keeps its end."""
-    running = current(redis, now)
-    if running is None:
-        raise SwarmError("no stop of landings runs")
-    found = replace(running, exempt=tuple(sorted({*running.exempt, *names})))
-    redis.set(KEY, json.dumps(asdict(found)), px=found.until - now, xx=True)
-    return found
+    """Let more agents or tasks through the running stop, which keeps its end, in one write beside any other."""
+    added = tuple(names)
+
+    def body(commands: "Commands") -> Stop:
+        running = current(commands, now)
+        if running is None:
+            raise SwarmError("no stop of landings runs")
+        found = replace(running, exempt=tuple(sorted({*running.exempt, *added})))
+        commands.set(KEY, json.dumps(asdict(found)), px=found.until - now)
+        return found
+
+    return step(redis, body, (KEY,))
 
 
-def refusal(redis: Any, repository: str, callers: Iterable[str], now: int) -> str:
+def refusal(stop: Stop | None, repository: str, callers: Iterable[str]) -> str:
     """Why a landing on dev of repository waits, or nothing when no stop holds it or one of callers is exempt; an empty
     repository is one the landing does not name, which every stop holds."""
-    stop = current(redis, now)
     if stop is None or (repository and repository.lower() not in stop.repositories):
         return ""
     if {naming.plain(caller) for caller in callers if caller} & {naming.plain(name) for name in stop.exempt}:
@@ -111,13 +119,13 @@ def require(url: str, task: str) -> None:
     found, redis = PULL.match(url), shared_client()
     if found is None or redis is None:
         return
-    base: Any = import_module("scripts.gates.base")
-    who = base.Who.from_env()
     try:
-        held = refusal(redis, found[1], (who.name, who.task, task), now_ms())
+        stop = current(redis, now_ms())
     except StoreError:
         return
-    if held:
+    base: Any = import_module("scripts.gates.base")
+    who = base.Who.from_env()
+    if held := refusal(stop, found[1], (who.name, who.task, task)):
         raise SwarmError(held)
 
 

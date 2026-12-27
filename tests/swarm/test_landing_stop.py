@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -163,41 +164,43 @@ def test_a_session_with_no_agent_name_is_never_held(store: RedisStore, unnamed: 
     assert typed(tree) is None
 
 
-class Silent:
-    """A store that answers no read and counts them."""
-
-    reads = 0
-
-    def get(self, key: str) -> str:
-        self.reads += 1
+@pytest.mark.feature("landing-stop")
+def test_a_silent_store_lets_the_landing_through(late: None, tree: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def silent(key: str) -> str:
         raise StoreSilent("no answer")
 
-
-@pytest.mark.feature("landing-stop")
-def test_a_silent_store_lets_the_landing_through_after_one_wait(
-    late: None, tree: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    silent = Silent()
-    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: silent)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda environ=None: SimpleNamespace(get=silent))
     assert typed(tree) is None
-    assert silent.reads == 1
     landing_stop.require(PULL, TASK)
 
 
 @pytest.mark.feature("landing-stop")
-def test_a_store_that_refuses_the_read_of_the_stop_leaves_panic_in_force(
-    store: RedisStore, late: None, tree: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("error", [StoreRefused, StoreSilent])
+def test_a_stop_that_cannot_be_read_leaves_panic_in_force(
+    store: RedisStore, late: None, tree: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
 ) -> None:
     panic.engage(store, SLUG, "pressed", False, (), NOW)
     kept = store.redis.get
 
     def read(key: str) -> Any:
         if key == landing_stop.KEY:
-            raise StoreRefused("not yours")
+            raise error("no answer")
         return kept(key)
 
     monkeypatch.setattr(store.redis, "get", read)
     assert "panic mode holds" in (typed(tree) or "")
+
+
+@pytest.mark.feature("landing-stop")
+def test_seats_that_exempt_at_the_same_moment_lose_no_name(store: RedisStore) -> None:
+    stop(store)
+    names = [f"t{number}" for number in range(8)]
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda name: landing_stop.exempt(store.redis, [name], NOW), names))
+    running = landing_stop.current(store.redis, NOW)
+    assert running is not None
+    assert running.exempt == tuple(names)
+    assert 0 < store.redis.pttl(landing_stop.KEY) <= 5 * MINUTE
 
 
 @pytest.mark.feature("landing-stop")

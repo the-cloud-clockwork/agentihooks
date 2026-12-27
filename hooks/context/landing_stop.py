@@ -47,9 +47,8 @@ def _merged(command: str) -> Iterator[str]:
 
 
 def _held(repositories: list[str]) -> str:
-    """The refusal of the running stop for one of the repositories; a silent store raises, any other failure of it holds
-    nobody."""
-    from scripts.storage.errors import StoreError, StoreSilent
+    """The refusal of the running stop for one of the repositories; a store that fails holds nobody."""
+    from scripts.storage.errors import StoreError
     from scripts.swarm import landing_stop, store
 
     base: Any = import_module("scripts.gates.base")
@@ -57,18 +56,15 @@ def _held(repositories: list[str]) -> str:
     if not (repositories and who.name):
         return ""
     try:
-        redis = store.redis_client()
-        now = landing_stop.now_ms()
-        held = (landing_stop.refusal(redis, repository, (who.name, who.task), now) for repository in repositories)
-        return next(filter(None, held), "")
-    except StoreSilent:
-        raise
+        stop = landing_stop.current(store.redis_client(), landing_stop.now_ms())
     except StoreError:
         return ""
+    held = (landing_stop.refusal(stop, repository, (who.name, who.task)) for repository in repositories)
+    return next(filter(None, held), "")
 
 
 def checked(payload: dict[str, Any]) -> str:
-    """Why the typed push or raw merge call waits, or nothing; raises StoreSilent when the store does not answer."""
+    """Why the typed push or raw merge call waits, or nothing."""
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
     command = str(tool_input.get("command") or "")
     if payload.get("tool_name") != "Bash" or not LANDS.search(command):
@@ -82,11 +78,7 @@ def checked(payload: dict[str, Any]) -> str:
 
 def merge(url: str) -> str:
     """Why a typed merge of the pull request into dev waits, or nothing."""
-    from scripts.storage.errors import StoreSilent
     from scripts.swarm import landing_stop
 
     found = landing_stop.PULL.match(url)
-    try:
-        return _held([found[1]] if found else [])
-    except StoreSilent:
-        return ""
+    return _held([found[1]] if found else [])
