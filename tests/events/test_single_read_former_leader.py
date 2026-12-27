@@ -117,7 +117,10 @@ def cluster(tmp_path: Path) -> Any:
 
 
 def _report(row: dict[str, Any]) -> None:
-    print(f"SINGLE | {json.dumps(row)}")
+    if folder := os.environ.get("PROOF_REPORT_DIR"):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        with (Path(folder) / f"single-read-{os.getpid()}.jsonl").open("a") as out:
+            out.write(f"{json.dumps(row)}\n")
 
 
 @pytest.mark.timeout(280)
