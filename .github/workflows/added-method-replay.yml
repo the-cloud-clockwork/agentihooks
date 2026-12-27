@@ -1,0 +1,35 @@
+name: Added method historical replay
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci-323133-17265]
+    paths: [.github/workflows/added-method-replay.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  replay:
+    if: github.repository == 'the-cloud-clockwork/agentihooks' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor)
+    runs-on: anton-oss-batch
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Replay the fixed historical range
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PYTHONPATH: .
+        run: /opt/agentihooks-venv/bin/python tests/measure_added_methods.py
+      - name: Print scoped type diagnostics
+        if: always()
+        env:
+          PYTHONPATH: .
+        run: /opt/agentihooks-venv/bin/python tests/measure_added_methods.py types
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: added-method-proof
+          path: added-method-proof
+          if-no-files-found: ignore
