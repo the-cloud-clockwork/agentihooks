@@ -16,6 +16,11 @@ def keeps_what_the_servers_hold(view: Any) -> list[Any]:
     return [one for one in view.streams.values() if one.wanted > 1]
 
 
+async def home(settings: Any, view: Any) -> list[str]:
+    # ruleid: keeper-finds-its-streams-from-the-servers
+    return [name for name in settings.streams if name in view.streams]
+
+
 class Keeper:
     settings: Any
 

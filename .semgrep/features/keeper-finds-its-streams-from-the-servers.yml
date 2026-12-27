@@ -17,5 +17,7 @@ rules:
           - pattern: $KEEPER.settings.streams
           - pattern: settings.streams
       - pattern-not-inside: |
-          async def home(...):
+          class Keeper:
               ...
+              async def home(...):
+                  ...

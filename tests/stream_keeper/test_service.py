@@ -99,7 +99,8 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
     assert "streams" not in started and "more than one copy" in service.KEEPS
     assert (started["machine"], started["rescue"]) == ("worker-9", str(tmp_path / "rescue"))
     assert cast(int, started["rescue_bytes"]) >= cast(int, started["rescue_free"]) > 0
-    assert journal(tmp_path) == [("", "started"), ("", "look failed")]
+    refused = ("", "no server takes the keeper's connection")
+    assert journal(tmp_path) == [("", "started"), refused, ("", "look failed")]
 
 
 GATE_WAS = mend.Record("$KV.swarm-records._gate", {}, b"records since the start")

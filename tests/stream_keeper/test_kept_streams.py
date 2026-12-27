@@ -93,6 +93,7 @@ def test_a_stream_that_gains_its_second_copy_between_two_looks_is_kept_from_that
     assert journal(tmp_path) == [("KV_grown", "would repair")]
 
 
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_settings_that_name_no_streams_are_read_and_name_none(tmp_path: Path) -> None:
     named = settings(tmp_path)
     held = json.loads((tmp_path / "settings.json").read_text())
@@ -120,6 +121,7 @@ def test_a_silent_server_and_a_led_stream_with_a_copy_out_of_sight_are_written_d
     assert unseen["alert"] is True
 
 
+@pytest.mark.feature("keeper-finds-its-streams-from-the-servers")
 def test_the_lead_is_handed_only_for_the_streams_the_settings_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
