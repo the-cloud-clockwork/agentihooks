@@ -1528,7 +1528,7 @@ def test_the_coverage_ruling_check_fails_once_a_ruling_clears_nothing_or_too_muc
     assert check()
     with patch.object(trace_plan, "coverage_rulings", return_value=[]):
         assert not check()
-    with patch.object(trace_plan, "_rules", return_value=True):
+    with patch.object(trace_plan, "rules", return_value=True):
         assert not check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
@@ -1544,7 +1544,7 @@ def test_the_weaken_ruling_check_fails_once_a_ruling_lifts_nothing_or_too_much()
     assert check()
     with patch.object(trace_plan, "coverage_rulings", return_value=[]):
         assert not check()
-    with patch.object(trace_plan, "_rules", return_value=True):
+    with patch.object(trace_plan, "rules", return_value=True):
         assert not check()
     with patch.object(intent, "_stands", return_value=True):
         assert not check()
