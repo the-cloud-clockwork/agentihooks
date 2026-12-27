@@ -83,3 +83,44 @@ def test_a_keeper_that_only_looks_says_once_that_it_would_refuse_such_a_stream_a
     assert journal(tmp_path) == [("AGENTIHOOKS_EVENTS", "would refuse"), ("KV_hub-leases", "would repair")]
     would = lines(tmp_path)[0]
     assert (would["why"], would["alert"]) == (service.HISTORY, True)
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_keeper_with_mends_history_acts_on_a_stream_that_keeps_a_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, repaired = Keeper(replace(settings(tmp_path), mends_history=True)), list[str]()
+
+    async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> service.Outcome:
+        repaired.append(stream.name)
+        return service.Outcome(stream.name, "20261227T030000Z")
+
+    async def last(client: Answers, stream: str, subject: str) -> mend.Record:
+        return GATE_WAS
+
+    monkeypatch.setattr(mend, "last", last)
+    monkeypatch.setattr(Keeper, "repair", repair)
+    monkeypatch.setattr(Keeper, "prune", lambda self, name: None)
+    cut = view(stream("KV_hub-leases"), with_history("AGENTIHOOKS_EVENTS"))
+    looks(monkeypatch, cut, cut, cut, cut)
+
+    for now in (0.0, 3.0, 8.0, 13.0):
+        asyncio.run(keeper.tick(cast(Client, Answers()), now))
+
+    assert sorted(repaired) == ["AGENTIHOOKS_EVENTS", "KV_hub-leases"]
+    assert journal(tmp_path) == [("KV_swarm-records", "opened")]
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_a_keeper_that_only_looks_with_mends_history_says_it_would_repair_a_stream_with_a_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    told = list[dict[str, object]]()
+    keeper = Keeper(replace(settings(tmp_path), look_only=True, mends_history=True), told.append)
+    seen = view(stream("KV_hub-leases"), with_history("AGENTIHOOKS_EVENTS"))
+    looks(monkeypatch, seen, seen, seen)
+
+    for now in (0.0, 3.0, 8.0):
+        asyncio.run(keeper.tick(cast(Client, Answers()), now))
+
+    assert journal(tmp_path) == [("AGENTIHOOKS_EVENTS", "would repair"), ("KV_hub-leases", "would repair")]
