@@ -16,7 +16,7 @@ from tests.swarm_ledger.narrow_write_cases import SETTLE, claim_op, created, row
 SLUG = "held"
 MANY = 300
 EVENT = {"at": 5, "by": "swarm", "kind": "commented", "target": "chat", "rev": 1}
-NOTE = {"op": "add", "id": "note", "thread": "chat", "text": "said elsewhere", "by": "swarm"}
+NOTE = {"op": "add", "id": "note", "thread": "chat", "text": "said elsewhere"}
 
 
 def logged(count: int) -> Callable[[dict[str, Any]], None]:
@@ -54,7 +54,7 @@ def test_a_claim_behind_another_process_stores_what_the_whole_write_stores(
     whole, narrow, left, right, clock = twins(lambda name: store(tmp_path / name), logged(MANY), monkeypatch)
     narrow.current(right)
     whole.apply_ops(left, ops=[NOTE])
-    store(tmp_path / "narrow").apply_ops(right, ops=[NOTE])
+    assert store(tmp_path / "narrow").apply_ops(right, ops=[NOTE])[1] == []
     clock.tick()
     whole.apply_ops(left, ops=[claim_op()])
     written = narrow.apply_task_update(right, claim_op())
