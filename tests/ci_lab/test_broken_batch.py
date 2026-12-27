@@ -80,6 +80,7 @@ def test_a_batch_that_breaks_before_its_tests_end_is_red_and_says_why(
     log = verdict.log.read_text()
     assert (verdict.outcome, verdict.flaky, verdict.attempts) == ("failed", False, 2), log
     assert f"CI lab: the test run broke: {reason}" in log, log
+    assert "replacing crashed worker" not in log, log
 
 
 @pytest.mark.feature("lab-broken-batch-is-red")
