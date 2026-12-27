@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -12,7 +13,7 @@ def test_join_failure_reports_the_server_traceback(executor, tmp_path, monkeypat
 
     def fail_join(argv, **kwargs):
         if str(executor.SCRIPTS / "ledger.py") in argv:
-            (tmp_path / "ledgers" / ".server.log").write_text(traceback)
+            Path(kwargs["env"]["LEDGER_DIR"], ".server.log").write_text(traceback)
             return subprocess.CompletedProcess(argv, 1, "", "Remote end closed connection without response\n")
         return run(argv, **kwargs)
 
