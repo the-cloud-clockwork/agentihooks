@@ -203,6 +203,12 @@ def read_path(path: str | bytes) -> str | None:
         return None
 
 
+def outside(name: str) -> bool:
+    """Whether a repository file is Python in a folder beside the trees, which no coverage and no list of the files
+    under tests tells."""
+    return name.endswith(".py") and "/" in name and not name.startswith((*(f"{tree}/" for tree in TREES), "."))
+
+
 def answered(name: str, root: str) -> bool:
     """Whether something loaded holds what an import names: the module itself, a value of its package, or for a name
     outside the trees of the repository the standard library or an installed package."""
@@ -249,6 +255,7 @@ class DepInputs:
         self.loose = set()
         self.parsed = {}
         self.closures = {}
+        self.imports: dict[str, set[str]] = {}
         self.placed: dict[str, tuple[int, set[str], dict[str, tuple[str, ...]]]] = {}
         self.preloaded: set[str] = set()
         self.loaded: dict[str, tuple[tuple[int, str | None, int], list[str], list[str]]] = {}
@@ -558,14 +565,17 @@ class DepInputs:
                 self.escape(test[1], f"read.failed:{next(iter(missing.values()))}", frame)
             if available is None and not opened.startswith(self.roots + self.machine) and self.file(opened):
                 self.mark("read.outside", frame)
-            if opened.endswith(".py") and test is self.shared:
+            if opened.endswith(".py") and test is self.shared and not self.apart(opened):
                 return
             self.record(opened, frame)
+
+    def apart(self, opened: str) -> bool:
+        return any(map(outside, self.kept({opened}).values()))
 
     def record(self, opened: str, frame: FrameType | None) -> None:
         """Count a path as an input of the module whose top level code reads it, or of the test or fixture that runs."""
         owner = None
-        if opened.startswith(self.roots) and not opened.endswith((".py", ".pyc")):
+        if opened.startswith(self.roots) and (not opened.endswith((".py", ".pyc")) or self.apart(opened)):
             owner = self.importing(frame)
         if owner is not None:
             self.collections.setdefault(owner, [set(), set()])[0].add(opened)
@@ -672,26 +682,32 @@ class DepInputs:
                 break
 
     def module_imports(self, path: str) -> tuple[set[str], set[Reason]]:
-        """Repository files a module's imports and parent packages load now, and a reason for each way it imports by
-        name."""
+        """Repository files a module's imports and parent packages load now, with those outside the trees that its
+        imports name on disk, since a module can leave sys.modules while its importer keeps it, and a reason for each
+        way it imports by name."""
         if path not in self.parsed:
             from scripts.ci_mutation.scope import imported_names
 
             text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
             parts = [name.split(".") for name in names]
+            named = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}
+            places = [name.replace(".", "/") for name in named]
+            files = {file for place in places for file in (f"{place}.py", f"{place}/__init__.py")}
             self.parsed[path] = (
-                {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)},
+                named,
                 {("__import__", path, False)} if dynamic_importer(text) else set(),
+                {file for file in files if outside(file) and self.file(self.root + file)},
             )
-        names, dynamic = self.parsed[path]
+        names, dynamic, held = self.parsed[path]
         names, dynamic = names | self.named.get(path, set()), dynamic | self.marked.get(path, set())
         filenames = {getattr(sys.modules.get(name), "__file__", "") or "" for name in names}
-        found = {name[len(self.root) :] for name in filenames if name.startswith(self.root)}
+        found = held | {name[len(self.root) :] for name in filenames if name.startswith(self.root)}
         return {name for name in found if not name.startswith(SKIPPED)}, dynamic
 
     def closure(self, path: str) -> tuple[set[str], set[Reason]]:
-        """The collection reads of a module and of every repository module it reaches through the modules loaded now."""
+        """The collection reads of a module and of every repository module it reaches through the modules loaded now.
+        What it reaches outside the trees is kept as its imports."""
         followed = sum(map(len, (*self.named.values(), *self.marked.values())))
         loaded = len(sys.modules), next(reversed(sys.modules), None), followed
         cached = self.closures.get(path)
@@ -712,6 +728,7 @@ class DepInputs:
             escapes.update(found[1], dynamic)
             pending.extend(names - seen)
             seen.update(names)
+        self.imports.setdefault(path, set()).update(filter(outside, seen))
         self.closures[path] = loaded, (reads, escapes)
         return reads, escapes
 
@@ -864,7 +881,9 @@ class DepInputs:
             *(self.settled(self.escaping[fixture], True) for fixture in self.fixtures[test] & self.escaping.keys())
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
-        loaded, absent = self.loads(test.split("::", 1)[0])
+        module = test.split("::", 1)[0]
+        found["imports"] = sorted(self.imports.get(module, ()))
+        loaded, absent = self.loads(module)
         if loaded:
             found["loaded"] = loaded
         if absent:
