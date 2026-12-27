@@ -19,7 +19,7 @@ _UNREAD_WHOLE = re.compile(r"(?:https?://)?(?:[^/@]*@)?\0/?(?:[?#].*)?", re.IGNO
 LOGIN_MARK = "gho_login"
 _LOGIN = re.compile(r"(?<![A-Za-z0-9])(?:gh[oprsu]|github_pat)_\w")
 _TOKEN_READ = re.compile(
-    r"\$\([^()]*\bgh\s+auth\s+token\b[^()]*\)|`[^`]*\bgh\s+auth\s+token\b[^`]*`"
+    r"\$\((?:(?!\bgh\s)[^()])*+gh\s++auth\s++token\b[^()]*+\)|`(?:(?!\bgh\s)[^`])*+gh\s++auth\s++token\b[^`]*+`"
     r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
     re.IGNORECASE,
 )
