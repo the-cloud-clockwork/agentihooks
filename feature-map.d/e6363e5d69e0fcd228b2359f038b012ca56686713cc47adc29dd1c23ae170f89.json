@@ -1,0 +1,16 @@
+{
+  "id": "lab-dead-heads-go-within-minutes",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-drops-dead-branch-heads",
+  "behaviour": "A running CI lab scheduler looks again every three minutes at its live pull request class grades that carry no grade ref: it lists the wanted heads of each repository once for all of them on a thread beside its pass, and later passes retire the grades whose head ends no branch and no open pull request, two a pass, dropping their waiting units. A running unit ends, a dev, gate, hotfix or merge group grade is not looked at, a head that came after the listing began is not judged by it, and a listing that fails retires nothing and is asked again in the next round.",
+  "seam": "Scheduler.tick over the store double with an inbox and a listing fake, through its actions, the live grades and the pending units",
+  "rules": [],
+  "tests": [
+    "tests/ci_lab/test_dead_heads.py::test_a_replaced_and_a_deleted_head_lose_their_waiting_units_and_the_live_branch_keeps_its_own",
+    "tests/ci_lab/test_dead_heads.py::test_a_running_unit_of_a_dead_head_ends",
+    "tests/ci_lab/test_dead_heads.py::test_a_dev_head_and_a_gate_head_keep_their_grades",
+    "tests/ci_lab/test_dead_heads.py::test_a_failed_listing_retires_nothing_and_the_next_round_asks_again",
+    "tests/ci_lab/test_dead_heads.py::test_a_slow_listing_holds_no_pass_and_never_judges_a_head_that_came_after_it_began",
+    "tests/ci_lab/test_dead_heads.py::test_a_pass_retires_two_dead_heads_at_most_from_one_listing"
+  ]
+}

@@ -2,7 +2,7 @@
   "id": "lab-first-pass-reads-new-heads-first",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-first-pass-sweep",
-  "behaviour": "A restarted CI lab scheduler reads its new heads before it looks at an old grade: the one time sweep of the grades live before its first pass runs after the work of each pass, eight grades a pass or a tenth of them when that is more, so each is looked at once within ten passes; every part lists the wanted heads again, so a head wanted again before its part keeps its grade, and a grade started after the scheduler began is not looked at.",
+  "behaviour": "A restarted CI lab scheduler reads its new heads before it looks at an old grade: the one time sweep of the grades live before its first pass runs after the work of each pass, eight grades a pass or a tenth of them when that is more, so each is looked at once within ten passes; every part lists the wanted heads again, so a head wanted again before its part keeps its grade, and a grade started after the scheduler began is left to the rounds that follow every three minutes.",
   "seam": "Scheduler.tick over the store double with an inbox, a listing fake and the stored grade reads, through its actions, the live grades and the pending units",
   "rules": [],
   "tests": [
