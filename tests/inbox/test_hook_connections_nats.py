@@ -243,6 +243,28 @@ def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fix
         process.wait(10)
 
 
+@pytest.fixture(params=("memory", "disk"))
+def storage_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Path:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    monkeypatch.setattr(nats_server, "MEMORY", memory)
+    monkeypatch.setattr(nats_server, "MEMORY_ROOM", 0 if request.param == "memory" else 1 << 60)
+    return memory if request.param == "memory" else tmp_path
+
+
+@pytest.mark.feature("ci-nats-test-stores")
+@pytest.mark.usefixtures("storage_root")
+@pytest.mark.parametrize("tls_url", ["handshake first"], indirect=True)
+def test_tls_server_uses_available_memory_and_keeps_the_disk_fallback(
+    storage_root: Path, tls_url: str, tmp_path: Path
+) -> None:
+    assert tls_url.startswith("tls://localhost:")
+    config = (tmp_path / "tls.conf").read_text()
+    store = config.split('store_dir: "', 1)[1].split('"', 1)[0]
+    assert Path(store).is_relative_to(storage_root)
+    assert f"max_file_store: {nats_server.STORE_LIMIT}" in config
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("tls_url", ["handshake first", "greets first"], indirect=True)
 def test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first(

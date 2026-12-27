@@ -101,6 +101,60 @@ def source(tmp_path: Path) -> Iterator[str]:
         yield f"127.0.0.1:{port}"
 
 
+@pytest.fixture(params=("memory", "disk"))
+def storage_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Path:
+    memory = tmp_path / "memory"
+    memory.mkdir()
+    monkeypatch.setattr(nats_server, "MEMORY", memory)
+    monkeypatch.setattr(nats_server, "MEMORY_ROOM", 0 if request.param == "memory" else 1 << 60)
+    return memory if request.param == "memory" else tmp_path
+
+
+@pytest.mark.feature("ci-nats-test-stores")
+@pytest.mark.usefixtures("storage_root")
+def test_backup_source_uses_available_memory_and_keeps_the_disk_fallback(
+    storage_root: Path, source: str, tmp_path: Path
+) -> None:
+    assert source.startswith("127.0.0.1:")
+    settings = json.loads((tmp_path / "source.conf").read_text())["jetstream"]
+    assert Path(settings["store_dir"]).is_relative_to(storage_root)
+    assert settings["max_file_store"] == nats_server.STORE_LIMIT
+
+
+@pytest.mark.feature("ci-nats-test-stores")
+@pytest.mark.skipif(
+    "PROOF_REPORT_DIR" not in os.environ, reason="Paired timing evidence runs only in focused CI proofs"
+)
+def test_twelve_thousand_record_writes_on_disk_and_memory(tmp_path: Path, memory_path: Path) -> None:
+    from time import perf_counter
+
+    from scripts.events.config import BusConfig
+    from scripts.events.factory import open_bus
+    from scripts.inbox.record_store import Answering
+    from scripts.inbox.records import Write, key_of
+
+    rows: list[dict[str, Any]] = []
+    names = [key_of("row", str(number)) for number in range(12_000)]
+    try:
+        for repeat in range(3):
+            for backend, root in (("disk", tmp_path), ("memory", memory_path)):
+                with nats_server.running(root / f"records-{repeat}", on_disk=True) as url:
+                    bus = open_bus(BusConfig(backend="nats", url=url))
+                    try:
+                        records = Answering(bus, "ci-storage-timing")
+                        records.provision()
+                        started = perf_counter()
+                        records.load(dict.fromkeys(names, Write(b"." * 1000)))
+                        rows.append({"round": repeat + 1, "backend": backend, "seconds": perf_counter() - started})
+                    finally:
+                        bus.close()
+    finally:
+        report = Path(os.environ["PROOF_REPORT_DIR"]) / "nats-store-timing.json"
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({"records": 12_000, "bytes_each": 1000, "measurements": rows}, indent=2))
+    assert len(rows) == 6
+
+
 @pytest.fixture
 def bucket(monkeypatch: pytest.MonkeyPatch) -> Bucket:
     held = Bucket()
