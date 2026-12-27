@@ -23,7 +23,6 @@ PYTHON = "/venv/bin/python"
 SWARM = "stuck-swarm"
 SEAT = f"master@{SWARM}"
 GIT = ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", "-c", "commit.gpgsign=false"]
-FEATURE = "checkout-stuck-reaches-master"
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -90,7 +89,7 @@ def _state(home: Path) -> dict[str, Any]:
     return json.loads((home / "reinstall-state.json").read_text())
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 @pytest.mark.parametrize("stored", ["", "operator"])
 def test_a_refusal_goes_to_the_master_seat_of_the_running_swarm_on_the_checkout(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock, stored: str
@@ -103,7 +102,7 @@ def test_a_refusal_goes_to_the_master_seat_of_the_running_swarm_on_the_checkout(
     assert (checkout / "a.txt").read_text() == "local edit\n"
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_local_only_commit_is_kept_and_told_to_the_master_seat(
     origin: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -116,7 +115,7 @@ def test_a_local_only_commit_is_kept_and_told_to_the_master_seat(
     assert _git(checkout, "rev-parse", "HEAD") == head
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_an_address_the_install_was_given_wins_over_the_running_swarm(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -126,7 +125,7 @@ def test_an_address_the_install_was_given_wins_over_the_running_swarm(
     assert [call.args[0] for call in sent.call_args_list] == ["master@other-swarm"]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_failed_init_is_told_to_the_master_seat(
     origin: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -137,7 +136,7 @@ def test_a_failed_init_is_told_to_the_master_seat(
     sent.assert_called_once_with(SEAT, reinstall.INIT_FAILED)
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_without_a_swarm_on_the_checkout_nothing_is_sent_until_one_runs(
     tmp_path: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -151,7 +150,7 @@ def test_without_a_swarm_on_the_checkout_nothing_is_sent_until_one_runs(
     assert [call.args[0] for call in sent.call_args_list] == [SEAT]
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_store_that_does_not_answer_leaves_the_notice_for_the_next_sweep(
     checkout: Path, home: Path, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -165,7 +164,7 @@ def test_a_store_that_does_not_answer_leaves_the_notice_for_the_next_sweep(
     assert _state(home) == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_refused_notice_is_sent_again_and_only_a_sent_one_is_stored_as_told(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -180,7 +179,7 @@ def test_a_refused_notice_is_sent_again_and_only_a_sent_one_is_stored_as_told(
     assert _state(home) == {str(checkout): "skip_dirty"}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_changed_state_whose_notice_is_refused_forgets_the_older_one(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -193,7 +192,7 @@ def test_a_changed_state_whose_notice_is_refused_forgets_the_older_one(
     assert _state(home) == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_the_third_failed_fetch_in_a_row_is_told_once_with_its_reason(
     tmp_path: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -213,7 +212,7 @@ def test_the_third_failed_fetch_in_a_row_is_told_once_with_its_reason(
     assert "gone" in text
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_the_third_failed_fast_forward_in_a_row_is_told_once_and_a_recovery_starts_the_count_again(
     origin: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -230,7 +229,7 @@ def test_the_third_failed_fast_forward_in_a_row_is_told_once_and_a_recovery_star
     assert _state(home) == {}
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_refused_notice_of_a_stuck_checkout_is_sent_by_the_next_sweep(
     tmp_path: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
@@ -242,7 +241,7 @@ def test_a_refused_notice_of_a_stuck_checkout_is_sent_by_the_next_sweep(
     assert sent.call_count == 2
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_count_git_does_not_give_is_told_without_the_reason_of_another_clone(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,7 +255,7 @@ def test_a_count_git_does_not_give_is_told_without_the_reason_of_another_clone(
     )
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 @pytest.mark.parametrize("inherited", [None, "operator"])
 def test_an_install_outside_a_swarm_never_stores_the_operator_as_the_address(
     monkeypatch: pytest.MonkeyPatch, inherited: str | None
@@ -272,7 +271,7 @@ def test_an_install_outside_a_swarm_never_stores_the_operator_as_the_address(
     assert json.loads(scheduler.cron.call_args.kwargs["payload"])["notify"] == ""
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 @pytest.mark.parametrize(("status", "taken"), [(0, True), (1, False)])
 def test_a_notice_counts_as_sent_only_when_the_inbox_took_it(
     monkeypatch: pytest.MonkeyPatch, status: int, taken: bool
@@ -282,13 +281,13 @@ def test_a_notice_counts_as_sent_only_when_the_inbox_took_it(
     assert reinstall.send_notice(SEAT, "text") is taken
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_notice_that_times_out_counts_as_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(reinstall.subprocess, "run", Mock(side_effect=subprocess.TimeoutExpired("send", 30)))
     assert reinstall.send_notice(SEAT, "text") is False
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_the_inbox_keeps_the_notice_for_an_empty_master_seat_and_refuses_the_operator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -316,7 +315,7 @@ def _persona(checkout: Path, home: Path) -> str:
     return room.compiled(checkout, home / "scratch", {**kept, **owned})
 
 
-@pytest.mark.feature(FEATURE)
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_the_sweep_brings_the_fix_of_a_too_long_master_persona_to_a_stale_checkout(
     tmp_path: Path, origin: Path, home: Path, swarms: RedisStore, sent: Mock
 ) -> None:
