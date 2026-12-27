@@ -771,3 +771,20 @@ def test_a_push_to_a_path_rather_than_a_named_remote_is_not_spaced(repo, tmp_pat
     (target / "work").write_text(f"{zero} {zero} t <t@example.com> 1000 +0000\tupdate by push\n")
     assert _spacing(repo, f"git push {target} HEAD", 1010) is None
     assert _spacing(repo, "git push origin HEAD", 1010) is not None
+
+
+@pytest.mark.feature("guards-read-set-variables")
+@pytest.mark.parametrize("form", ["literal", "environment", "assigned"])
+@pytest.mark.parametrize("command", ["cd $W && git push origin HEAD", "git -C $W push origin HEAD"])
+def test_a_push_of_an_ungraded_worktree_is_refused_in_each_form(repo, tmp_path, monkeypatch, command, form):
+    worktree = _init(tmp_path / "worktree")
+    _stamp(repo)
+    if form == "literal":
+        command = command.replace("$W", str(worktree))
+    elif form == "environment":
+        monkeypatch.setenv("W", str(worktree))
+    else:
+        command = f"W={worktree}; {command}"
+    with pytest.raises(BlockAction) as blocked:
+        check_prepush(_bash(command, repo))
+    assert str(blocked.value) == _message(worktree)
