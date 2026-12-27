@@ -7,9 +7,9 @@ import ledger_priorities
 
 from .events import keep_events
 from .stamp_retention import keep_stamps
-from .tracked import Kept, kept, restored
+from .tracked import Pinned, pinned, restored
 
-Snapshot = tuple[dict[str, Kept | list[Kept]], dict[str, Any], int, bool, int]
+Undo = tuple[dict[str, Pinned | list[Pinned]], dict[str, Any], int, bool, int]
 
 
 def apply(
@@ -103,14 +103,16 @@ def narrow(slug: str, state: dict[str, Any], core: Any, op: dict[str, Any], gate
     return rejected, ctx
 
 
-def snapshot(doc: dict[str, Any], ctx: Any) -> Snapshot:
+def snapshot(doc: dict[str, Any], ctx: Any) -> Undo:
     """What roll_back needs to undo the operations of a batch, copying only what no stored fragment stands for."""
-    parts = {key: [kept(leaf) for leaf in value] if type(value) is list else kept(value) for key, value in doc.items()}
+    parts = {
+        key: [pinned(leaf) for leaf in value] if type(value) is list else pinned(value) for key, value in doc.items()
+    }
     return parts, dict(ctx.stamps), len(ctx.events), ctx.dirty, len(ctx.dropped)
 
 
 def roll_back(
-    doc: dict[str, Any], ctx: Any, held: Snapshot, ops: list[dict[str, Any]], raised: list[tuple[Any, ...]]
+    doc: dict[str, Any], ctx: Any, held: Undo, ops: list[dict[str, Any]], raised: list[tuple[Any, ...]]
 ) -> list[str]:
     parts, stamps, events, dirty, dropped = held
     doc.clear()
