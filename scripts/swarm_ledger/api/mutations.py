@@ -125,7 +125,7 @@ def apply(services: Services, slug: str, principal: str, payload: Doc, worktree:
     )
     screen = ledger_task_duplicates.screen(doc, operations)
     with request_metrics.step("fresh_checks"):
-        landings: Any = ledger_tasks.ask_checks(doc, operations, slug)
+        landings = ledger_tasks.ask_checks(slug, doc, operations)
     with request_metrics.step("write_gate"):
         fence, gate = gated(services, slug, payload, screen)
     state: Doc

@@ -129,3 +129,16 @@ def test_a_passed_receipt_asks_github_nothing(closing: Closing) -> None:
     closing.mark(fresh_check=check)
     assert closing.close()["rejected"] == []
     assert closing.reads == []
+
+
+@pytest.mark.feature("fix-close-asks-github-unlocked")
+def test_a_receipt_of_a_check_nobody_lists_still_closes_on_the_green_tests(
+    closing: Closing, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fresh_proof, "served", lambda kept_s=0: None)
+    receipt = {"passed": True, "check": "unlisted", "pr_url": COMMIT, "started_ms": 2, "published_ms": 1}
+    closing.store.hset(fresh_proof.RECEIPTS, f"{LARGE}/t2", json.dumps(receipt))
+    closing.mark(fresh_check="unlisted")
+    assert closing.close()["rejected"] == []
+    assert closing.reads
+    assert not any(closing.reads)

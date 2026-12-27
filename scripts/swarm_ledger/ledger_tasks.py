@@ -886,7 +886,7 @@ def fresh_refusal(slug: str, task: dict[str, Any]) -> str:
         return f"tasks/{task.get('id')} is a fix and its fresh session receipt could not be read: {exc}"
 
 
-def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]], slug: str = "") -> Any:
+def ask_checks(slug: str, doc: dict[str, Any], ops: list[dict[str, Any]]) -> dict[tuple[str, str, str], str | None]:
     """Ask the hosted service about the check of each fix these writes close, when this host's package lacks it, and
     GitHub about its landing. The write gets the answers, so the ledger never waits for either while it is locked:
     the service's are kept, GitHub's are returned for the block that holds the write, landings_kept."""

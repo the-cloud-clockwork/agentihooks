@@ -160,9 +160,9 @@ def test_only_a_closing_fix_is_asked_about(service: Service) -> None:
         {"op": "task_update", "item": "tasks/t2", "fields": {"state": "done"}},
         {"op": "add", "item": "notes"},
     ]
-    ledger_tasks.ask_checks(doc, others)
+    ledger_tasks.ask_checks("s", doc, others)
     assert service.asked == []
-    ledger_tasks.ask_checks(doc, [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}])
+    ledger_tasks.ask_checks("s", doc, [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}])
     assert service.asked == ["/api/v1/fresh-checks"]
 
 
@@ -174,7 +174,7 @@ def test_a_close_lists_the_registered_checks_for_no_task(monkeypatch: pytest.Mon
     closing = [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}]
 
     for task in ({"id": "t1"}, fix(fresh_check="fresh-receipt-rule")):
-        ledger_tasks.ask_checks({"tasks": [task]}, closing)
+        ledger_tasks.ask_checks("s", {"tasks": [task]}, closing)
 
     assert listed == []
 

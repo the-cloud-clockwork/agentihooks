@@ -18,7 +18,7 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable, Generator, MutableMapping
+from collections.abc import Callable, Collection, Generator, MutableMapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -1114,6 +1114,17 @@ class Unregistered(SwarmError):
     """The waits text of a fix whose check this login may not register; the controller's merge pass registers it."""
 
 
+def _known(task: dict[str, Any], kept_s: float) -> Collection[str] | None:
+    """The check names that judge the task's check: this package's when it holds it, else the ledger service's."""
+    check = task.get(FIELD) or ""
+    return CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
+
+
+def _receipted(redis: Any, slug: str, task: dict[str, Any], names: Collection[str] | None) -> bool:
+    """Whether the task's check is one of names and its receipt passed."""
+    return names is not None and (task.get(FIELD) or "") in names and passed(redis, slug, task)
+
+
 def _landing_key(task: dict[str, Any]) -> tuple[str, str, str]:
     """The fields of a task that decide what GitHub says of its landing."""
     return task["id"], task.get("pr_url") or "", task.get("issue_url") or ""
@@ -1131,13 +1142,14 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
     from scripts.swarm import store
 
     found: Landings = {}
-    for task in tasks:
-        url = task.get("pr_url") or ""
-        if not marked(task) or COMMIT_RE.match(url) is None:
-            continue
-        with contextlib.suppress(SwarmError, StoreError):
-            redis = store.connect().redis
-            if not _unloaded(redis, url) and not passed(redis, slug, task):
+    landed = [task for task in tasks if marked(task) and COMMIT_RE.match(task.get("pr_url") or "")]
+    if not landed:
+        return found
+    with contextlib.suppress(SwarmError, StoreError):
+        redis = store.connect().redis
+        for task in landed:
+            names = _known(task, SERVED_TTL_S)
+            if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
                 found[_landing_key(task)] = _github_landing(task)
     return found
 
@@ -1153,7 +1165,8 @@ def landings_kept(found: Landings) -> Generator[None]:
 
 
 def kept_landing(task: dict[str, Any]) -> str | None:
-    """The answer asked for the write that runs now; None, as when GitHub gave none, for a task nobody asked about."""
+    """The answer asked for the write that runs now; None for a task nobody asked about, which leaves it to its
+    receipt."""
     return (LANDINGS.get() or {}).get(_landing_key(task))
 
 
@@ -1171,8 +1184,8 @@ def require(
     if not marked(task) or _unloaded(redis, task.get("pr_url") or ""):
         return ""
     check = task.get(FIELD) or ""
-    names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
-    if names is not None and check in names and passed(redis, slug, task):
+    names = _known(task, kept_s)
+    if _receipted(redis, slug, task, names):
         return ""
     if (tests_only := landing(task)) is not None:
         return tests_only
