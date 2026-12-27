@@ -29,6 +29,10 @@ class Step:
         return self.action(ctx)
 
 
+def _read(domain: Domain, key: str) -> object | None:
+    return None
+
+
 def _played(mode: str) -> bool:
     release, recording = Event(), Event()
     workers: list[Thread] = []
@@ -36,9 +40,7 @@ def _played(mode: str) -> bool:
     later: list[tuple[engine.StepRecord, ...]] = []
     domain = Domain("timing record proof")
     write = Write(domain, "finished", True)
-    slug = naming.proof_slug(
-        {"AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "ab12", 1), "AGENTIHOOKS_SWARM_TASK": f"tickrecord{mode}"}
-    )
+    slug = naming.build("engineer", "abc123", 1)
 
     def work(ctx: Context) -> Result:
         workers.append(current_thread())
@@ -68,7 +70,7 @@ def _played(mode: str) -> bool:
     with patch.object(timing, "append_step", side_effect=record), timing.tick(slug, object()):
         try:
             with pool.running(critical_s=0.3, slow_s=5.0, reserves={}):
-                ctx = Context(cast(View, SimpleNamespace(read=lambda domain, key: None)), Deadline.after(10.0))
+                ctx = Context(cast(View, SimpleNamespace(read=_read)), Deadline.after(10.0))
                 first = engine.run_graph(steps, ctx, {domain: apply}, later.append)
                 if mode == "cut":
                     release.set()

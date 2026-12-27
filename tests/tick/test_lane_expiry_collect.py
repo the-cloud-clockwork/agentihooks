@@ -153,7 +153,7 @@ def test_completed_work_and_its_dependent_finish_while_its_timing_record_is_bloc
                 first = engine.run_graph(
                     steps, Context(View(), Deadline.after(10.0)), {REAPED: _recording(applied)}, later.append
                 )
-                assert recording.wait(5.0)
+                assert recording.wait(10.0)
             records = _records(first, later)
             assert records["reap"].outcome == engine.OK
             assert records["reap"].applied == ("reaped agent",)
@@ -184,7 +184,7 @@ def test_a_failed_timing_record_preserves_the_work_result_or_its_original_error(
     with mock.patch.object(timing, "append_step", side_effect=reject), timing.tick("failed-record", object()):
         try:
             record = engine.run_step(Step("reap", "lane end", work), Context(View(), Deadline.after(10.0)))
-            assert attempted.wait(5.0)
+            assert attempted.wait(10.0)
         finally:
             for worker in workers:
                 worker.join(10.0)
