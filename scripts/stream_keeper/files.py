@@ -7,6 +7,7 @@ needs the token of TOKEN_FILE as its bearer, and a name with a path in it is ref
 
 import hmac
 import re
+import stat
 import sys
 import tarfile
 import urllib.parse
@@ -20,6 +21,8 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FETCH_S = 600.0
 MOST_FILES = 100_000
 MOST_BYTES = 64 << 30
+STATE_FILE = "index.db"
+WHOLE = "copied.whole"
 
 
 def folder(root: Path, account: str, stream: str) -> Path | None:
@@ -50,8 +53,11 @@ def handler(root: Path, token: str) -> type[BaseHTTPRequestHandler]:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-tar")
             self.end_headers()
+            before = listing(found)
             with tarfile.open(fileobj=self.wfile, mode="w|") as out:  # NOSONAR
                 out.add(found, arcname=".", filter=lambda member: member if member.isfile() or member.isdir() else None)
+                if listing(found) == before:
+                    out.addfile(tarfile.TarInfo(WHOLE))
 
         def log_message(self, format: str, *args: object) -> None:
             """Nothing: a copy holds logins, and its request line is no use in a log."""
@@ -67,14 +73,39 @@ class TooMuch(tarfile.TarError):
     """An answer holds more files or bytes than the folder of a stream may."""
 
 
+class Cut(tarfile.TarError):
+    """An answer ended without the mark of a whole copy."""
+
+
+def listing(folder: Path) -> list[tuple[str, int, int]]:
+    """Every file of the folder with its size and the time of its last write, without the state file a copy leaves
+    out: two equal listings say that nothing was written in between."""
+    found = list[tuple[str, int, int]]()
+    for path in sorted(folder.rglob("*")):
+        try:
+            held = path.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISREG(held.st_mode) and path.name != STATE_FILE:
+            found.append((str(path.relative_to(folder)), held.st_size, held.st_mtime_ns))
+    return found
+
+
 def unpack(held: tarfile.TarFile, target: Path) -> None:
-    """Write the files of the tar below `target`, and stop before the one that passes `MOST_FILES` or `MOST_BYTES`."""
+    """Write the files of the tar below `target`, and stop before the one that passes `MOST_FILES` or `MOST_BYTES`.
+    The tar has to end with the mark of a whole copy, which the server leaves out when a file changed meanwhile."""
     count = size = 0
+    whole = False
     for member in held:
+        if member.name == WHOLE:
+            whole = True
+            continue
         count, size = count + 1, size + member.size
         if count > MOST_FILES or size > MOST_BYTES:
             raise TooMuch(f"more than {MOST_FILES} files or {MOST_BYTES} bytes")
         held.extract(member, target, filter="data")
+    if not whole:
+        raise Cut("the copy was cut off or its files changed while they were read")
 
 
 def fetch(url: str, token: str, account: str, stream: str, into: Path) -> Path:

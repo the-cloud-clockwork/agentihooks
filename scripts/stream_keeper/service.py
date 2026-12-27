@@ -15,6 +15,7 @@ it stopped, and nothing is tried again for that stream until `stopped.json` is r
 import asyncio
 import base64
 import json
+import os
 import shutil
 import tarfile
 import time
@@ -40,8 +41,9 @@ KEPT_RUNS = 2
 FILLER = "_keeper_fill"
 STOPPED = "stopped.json"
 GATE = "gate.json"
-REPAIR_STEPS = ("seen", "secured", "read", "led", "mended", "stopped")
-ENDS = ("mended", "stopped")
+REPAIR_STEPS = ("seen", "begun", "led", "mended", "stopped")
+CHANGING = ("begun", "led")
+MEND_TRIES, MEND_PAUSE_S = 5, 3.0
 
 
 @dataclass(frozen=True)
@@ -115,8 +117,9 @@ def floor_of(led: lead.Led, helds: Mapping[str, alone.Held]) -> int:
 class Keeper:
     def __init__(self, settings: Settings, tell: Callable[[dict[str, Any]], None] = lambda _: None) -> None:
         self.settings, self.tell = settings, tell
-        self.since = dict[str, float]()
-        self.failed = ""
+        self.since, self.unready = dict[str, float](), dict[str, float]()
+        self.said = dict[str, str]()
+        self.failed, self.changed = "", False
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.held_gate = self.remembered()
         for name, step in self.unfinished().items():
@@ -136,20 +139,24 @@ class Keeper:
         (self.settings.rescue / GATE).write_text(json.dumps(kept))
 
     def unfinished(self) -> dict[str, str]:
-        """The step the journal ends on for every kept stream whose last repair neither ended well nor stopped."""
+        """The step the journal ends on for every kept stream whose last repair had begun to take copies out and
+        neither ended well nor stopped. A line that was cut off while it was written is no step."""
         last = dict[str, str]()
         try:
             lines = (self.settings.rescue / "journal.jsonl").read_text().splitlines()
         except FileNotFoundError:
             return {}
         for line in lines:
-            said = json.loads(line)
-            if said["step"] in REPAIR_STEPS:
+            try:
+                said = json.loads(line)
+            except ValueError:
+                continue
+            if said.get("step") in REPAIR_STEPS:
                 last[said["stream"]] = said["step"]
         return {
             name: step
             for name, step in last.items()
-            if name in self.settings.streams and step not in ENDS and not self.stopped(name)
+            if name in self.settings.streams and step in CHANGING and not self.stopped(name)
         }
 
     def stop(self, name: str, why: str) -> None:
@@ -159,10 +166,15 @@ class Keeper:
         self.note(name, "stopped", {"why": why, "alert": True})
 
     def note(self, stream: str, step: str, said: Mapping[str, Any] | None = None) -> None:
-        """One line of the journal, also handed to `tell`."""
+        """One line of the journal, also handed to `tell`; it starts on a line of its own though the line before it
+        was cut off."""
         line = {"at": datetime.now(UTC).isoformat(timespec="seconds"), "stream": stream, "step": step, **(said or {})}
-        with (self.settings.rescue / "journal.jsonl").open("a") as journal:
-            journal.write(json.dumps(line) + "\n")
+        with (self.settings.rescue / "journal.jsonl").open("ab+") as journal:
+            if journal.tell():
+                journal.seek(-1, os.SEEK_END)
+                if journal.read(1) != b"\n":
+                    journal.write(b"\n")
+            journal.write((json.dumps(line) + "\n").encode())
         self.tell(line)
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
@@ -203,11 +215,10 @@ class Keeper:
         if now is None or now.data.startswith(HELD):
             if was is None or was.data.decode().split()[:1] != [OPEN]:
                 return False
+            headers = {key: value for key, value in was.headers.items() if not key.startswith(mend.STEERS)}
             answer = json.loads(
                 (
-                    await client.request(
-                        settings.gate_subject, was.data, timeout=mend.API_S, headers=was.headers or None
-                    )
+                    await client.request(settings.gate_subject, was.data, timeout=mend.API_S, headers=headers or None)
                 ).data
             )
             if "error" in answer:
@@ -240,60 +251,61 @@ class Keeper:
         await mend.ask(client, f"STREAM.PURGE.{name}", {"seq": above + 1})
 
     async def repair(self, client: Client, stream: watch.Stream) -> Outcome:
+        """The steps of the module's head for one stream. Until the first copy is taken out nothing of the servers
+        has changed, so a failure before that leaves no trace but its journal lines and is tried again."""
         settings, began = self.settings, time.monotonic()
         outcome = Outcome(stream.name, stamp())
         folder = settings.rescue / stream.name / outcome.began
         self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies]})
-        if stream.name != settings.gate_stream:
-            await self.hold(client)
-        copies = await asyncio.to_thread(self.secure, stream, folder)
-        self.note(stream.name, "secured", {"folder": str(folder), "servers": sorted(copies)})
-        with ExitStack() as running:
-            readers = dict[str, Client]()
-            helds = dict[str, alone.Held]()
-            try:
-                for server, copy in copies.items():
-                    url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
-                    readers[server] = await to_copy(url)
-                    helds[server] = await alone.held(readers[server], stream.name)
-                    outcome.copies[server] = {
-                        "first": helds[server].first,
-                        "last": helds[server].last,
-                        "subjects": len(helds[server].subjects),
-                    }
-                wanted = mend.newest(helds)
-                top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
-                self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
-                led = await lead.lead(client, settings.monitors, stream)
-                outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
-                self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
-                outcome.floor = floor_of(led, helds)
-                void = 0
-                if not led.kept:
-                    await self.anew(client, stream.name, top)
-                if stream.name == settings.gate_stream:
-                    held_at = await self.hold(client)
-                    void = 0 if led.kept else held_at
-                outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-                floor = mend.Floor(outcome.floor, void)
-                live = await alone.held(client, stream.name)
-                left = frozenset({settings.gate_subject})
-                lack = mend.lacking(wanted, live, floor, left)
-                done = await mend.write_back(client, readers, stream.name, lack)
-                outcome.written, outcome.raced = len(done.written), len(done.raced)
-                lost = await mend.missing(
-                    client, stream.name, wanted, await alone.held(client, stream.name), floor, done, left
-                )
-                if lost:
-                    raise CannotFinish(f"{len(lost)} records of the copies are not in the stream, the first {lost[:5]}")
-                if stream.name == settings.gate_stream and settings.gate_subject in wanted:
-                    sequence, server = wanted[settings.gate_subject]
-                    gate = await mend.at(readers[server], stream.name, sequence)
-                    if not gate.data.startswith(HELD):
-                        self.remember(gate)
-            finally:
-                for reader in readers.values():
-                    await reader.close()
+        try:
+            if stream.name != settings.gate_stream:
+                await self.hold(client)
+            copies = await asyncio.to_thread(self.secure, stream, folder)
+            self.note(stream.name, "secured", {"folder": str(folder), "servers": sorted(copies)})
+            with ExitStack() as running:
+                readers = dict[str, Client]()
+                helds = dict[str, alone.Held]()
+                try:
+                    for server, copy in copies.items():
+                        url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
+                        readers[server] = await to_copy(url)
+                        helds[server] = await alone.held(readers[server], stream.name)
+                        outcome.copies[server] = {
+                            "first": helds[server].first,
+                            "last": helds[server].last,
+                            "subjects": len(helds[server].subjects),
+                        }
+                    wanted = mend.newest(helds)
+                    top = max([*(one.last for one in helds.values()), *(one.last for one in stream.copies)])
+                    self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
+                    self.note(stream.name, "begun")
+                    self.changed = True
+                    led = await lead.lead(client, settings.monitors, stream)
+                    outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
+                    self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
+                    outcome.floor = floor_of(led, helds)
+                    void = 0
+                    if not led.kept:
+                        await self.anew(client, stream.name, top)
+                    if stream.name == settings.gate_stream:
+                        held_at = await self.hold(client)
+                        void = 0 if led.kept else held_at
+                    outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
+                    done = await self.written_back(
+                        client, readers, stream.name, wanted, mend.Floor(outcome.floor, void)
+                    )
+                    outcome.written, outcome.raced = len(done.written), len(done.raced)
+                    if stream.name == settings.gate_stream and settings.gate_subject in wanted:
+                        sequence, server = wanted[settings.gate_subject]
+                        gate = await mend.at(readers[server], stream.name, sequence)
+                        if not gate.data.startswith(HELD):
+                            self.remember(gate)
+                finally:
+                    for reader in readers.values():
+                        await reader.close()
+        finally:
+            if not self.changed:
+                shutil.rmtree(folder, ignore_errors=True)
         outcome.seconds = round(time.monotonic() - began, 1)
         self.note(
             stream.name,
@@ -301,6 +313,33 @@ class Keeper:
             {key: value for key, value in asdict(outcome).items() if key not in ("stream", "copies")},
         )
         return outcome
+
+    async def written_back(
+        self,
+        client: Client,
+        readers: Mapping[str, Client],
+        name: str,
+        wanted: Mapping[str, tuple[int, str]],
+        floor: mend.Floor,
+    ) -> mend.Mended:
+        """Write back what the stream lacks and read every subject of the copies back; servers that refuse or do
+        not answer are asked again after a pause, a record that stays missing stops the repair."""
+        left = frozenset({self.settings.gate_subject})
+        for tries_left in range(MEND_TRIES - 1, -1, -1):
+            try:
+                lack = mend.lacking(wanted, await alone.held(client, name), floor, left)
+                done = await mend.write_back(client, readers, name, lack)
+                lost = await mend.missing(client, name, wanted, await alone.held(client, name), floor, done, left)
+            except (mend.Refused, NatsError, OSError) as error:
+                if not tries_left:
+                    raise
+                self.note(name, "mending again", {"why": repr(error)})
+                await asyncio.sleep(MEND_PAUSE_S)
+                continue
+            if lost:
+                raise CannotFinish(f"{len(lost)} records of the copies are not in the stream, the first {lost[:5]}")
+            return done
+        raise CannotFinish("the records were not written back")
 
     def prune(self, name: str) -> None:
         """Keep the secured copies of the last runs of a stream; older ones go once a later repair ended well."""
@@ -312,29 +351,40 @@ class Keeper:
         return (self.settings.rescue / name / STOPPED).exists()
 
     async def tick(self, client: Client, now: float) -> list[Outcome]:
-        """One look at the servers and, when a kept stream has had no leader for long enough while every server
-        answered, its repair."""
+        """One look at the servers and, when a kept stream has had no leader for long enough while the metadata led
+        and every copy of it was in sight, its repair. A stream that waits as long for a copy no server shows is
+        named once with its alert and left alone: that copy may be the newest."""
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
         down = [
             view.streams[name] for name in settings.streams if name in view.streams and not view.streams[name].leader
         ]
-        whole = not view.silent and bool(view.meta_leader)
-        self.since = {one.name: self.since.get(one.name, now) for one in down} if whole else {}
+        ready = {one.name for one in down if view.meta_leader and len(one.copies) >= one.wanted}
+        self.since = {name: self.since.get(name, now) for name in ready}
+        self.unready = {one.name: self.unready.get(one.name, now) for one in down if one.name not in ready}
+        for name in sorted(self.unready):
+            if now - self.unready[name] >= settings.leaderless_s and self.told_once(name, "waits"):
+                self.note(name, "waits", {"silent": list(view.silent), "alert": True})
+        self.said = {key: why for key, why in self.said.items() if key in {one.name for one in down}}
         due = [
             one
             for one in down
-            if whole and now - self.since[one.name] >= settings.leaderless_s and not self.stopped(one.name)
+            if one.name in ready and now - self.since[one.name] >= settings.leaderless_s and not self.stopped(one.name)
         ]
         if settings.gate_stream in {one.name for one in down} - {one.name for one in due}:
             due = []
         outcomes = list[Outcome]()
         for stream in sorted(due, key=lambda one: one.name != settings.gate_stream):
+            self.changed = False
             try:
                 outcomes.append(await self.repair(client, stream))
                 self.prune(stream.name)
             except Exception as error:
-                self.stop(stream.name, repr(error))
+                if self.changed:
+                    self.stop(stream.name, repr(error))
+                elif self.told_once(stream.name, repr(error)):
+                    self.note(stream.name, "not begun", {"why": repr(error), "alert": True})
+                self.since.pop(stream.name, None)
         stopped = any(self.stopped(name) for name in settings.streams)
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
             if await self.open(client):
@@ -347,6 +397,12 @@ class Keeper:
                     if await lead.hand(client, settings.monitors, name, settings.lead_on):
                         self.note(name, "lead handed", {"leader": settings.lead_on})
         return outcomes
+
+    def told_once(self, name: str, why: str) -> bool:
+        """Whether this is new to say about the stream; the same words are not written down a second time in a row."""
+        new = self.said.get(name) != why
+        self.said[name] = why
+        return new
 
 
 async def connected(settings: Settings, tell: Callable[[dict[str, Any]], None]) -> Client:

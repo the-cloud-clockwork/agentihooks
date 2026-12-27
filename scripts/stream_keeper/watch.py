@@ -41,7 +41,6 @@ class Copy:
 class Stream:
     name: str
     account: str
-    group: str
     wanted: int
     copies: tuple[Copy, ...]
     leader: str = ""
@@ -114,7 +113,6 @@ def stream_of(account: str, name: str, holders: list[Copy], said: Mapping[str, S
     return Stream(
         name,
         account,
-        str(group_of(first).get("raft_group", "")),
         int(config.get("num_replicas", len(holders))),
         tuple(sorted(holders, key=lambda one: one.server)),
         leader,

@@ -42,14 +42,15 @@ async def seen(monitors: Mapping[str, str], name: str) -> watch.Stream | None:
 
 async def gone(monitors: Mapping[str, str], name: str, server: str, before: watch.Copy | None) -> watch.Stream | None:
     """Wait until the server's copy left the group or the stream leads: its copy is gone from its page, or it is a new
-    copy that no longer waits."""
+    copy that no longer waits. A server whose page does not answer has not said that its copy is gone."""
     stop, found = time.monotonic() + LED_S, None
     while time.monotonic() < stop:
-        found = await seen(monitors, name)
+        view = await asyncio.to_thread(watch.read, monitors)
+        found = view.streams.get(name)
         now = next((one for one in found.copies if one.server == server), None) if found else None
-        if found is not None and (
-            found.leader or now is None or (before is not None and now != before and not now.waiting)
-        ):
+        left = now is None and server not in view.silent
+        anew = now is not None and before is not None and now != before and not now.waiting
+        if found is not None and (found.leader or left or anew):
             return found
         await asyncio.sleep(AGAIN_S)
     return found
@@ -68,7 +69,10 @@ async def lead(client: Client, monitors: Mapping[str, str], stream: watch.Stream
             raise Refused(f"{server} was not taken out of {stream.name}: {answer}")
         taken.append(server)
         found = await gone(monitors, stream.name, server, before) or found
-    leader = await led(monitors, stream.name)
+    try:
+        leader = await led(monitors, stream.name)
+    except Refused as error:
+        raise Refused(f"{error}; taken out were {taken}") from error
     return Led(leader, tuple(taken), kept and leader not in taken)
 
 
