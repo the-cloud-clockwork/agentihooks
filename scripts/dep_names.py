@@ -708,7 +708,8 @@ def _method_context(source: str) -> tuple[dict[str, str], frozenset[str]]:
             "raises",
             "suppress",
         }:
-            aliases.setdefault(name, resolved)
+            if not aliases.get(name):
+                aliases[name] = resolved
     return aliases, frozenset[str]().union(*(found.binds for found in module.statements))
 
 
@@ -1463,7 +1464,7 @@ class Names:
             module = read(text)
             aliases = {
                 alias
-                for alias, origin in module.imported.items()
+                for alias, origin in _method_context(text)[0].items()
                 if origin.rsplit(".", 1)[-1]
                 in {
                     "getattr",

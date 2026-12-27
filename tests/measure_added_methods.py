@@ -86,6 +86,31 @@ def _explanations(
     return explanations, bound
 
 
+def _traced_readers(
+    manifest: dict[str, Any], changed: list[tuple[str, str | None, str | None]], tree: dict[str, str]
+) -> tuple[set[str], list[dict[str, Any]]]:
+    traced: list[dict[str, Any]] = []
+    used, use = dep_names.Names.used, dep_names.Names.use
+
+    def record_used(
+        self: dep_names.Names, path: str, statements: list[dep_names.Statement], functions: set[str]
+    ) -> None:
+        if path == "tests/conftest.py":
+            traced.append(
+                {"used": path, "statements": [found.text for found in statements], "functions": sorted(functions)}
+            )
+        used(self, path, statements, functions)
+
+    def record_use(self: dep_names.Names, path: str, given: dict[str, set[str]]) -> None:
+        if path == "tests/conftest.py":
+            traced.append({"use": path, "given": {key: sorted(value) for key, value in given.items()}})
+        use(self, path, given)
+
+    with patch.object(dep_names.Names, "used", record_used), patch.object(dep_names.Names, "use", record_use):
+        result = dep_names.readers(manifest, changed, tree)
+    return result, traced
+
+
 def replay() -> None:
     root = Path.cwd()
     print("Downloading historical dependency record", flush=True)
@@ -103,7 +128,7 @@ def replay() -> None:
     print(f"First pass leaves {len(manifest['tests']) - len(baseline)} tests; following names", flush=True)
     start = time.perf_counter()
     cpu = time.process_time()
-    selected = dep_names.readers(manifest, changed, tree)
+    selected, traced = _traced_readers(manifest, changed, tree)
     wall = time.perf_counter() - start
     seconds = time.process_time() - cpu
     print(
@@ -121,6 +146,7 @@ def replay() -> None:
     out = root / "added-method-proof"
     out.mkdir(exist_ok=True)
     (out / "selected.json").write_text(json.dumps(sorted(selected)))
+    (out / "trace.json").write_text(json.dumps(traced, indent=2))
     (out / "explanations.json").write_text(json.dumps(explanations, indent=2))
     summary = {
         "record": manifest["commit"],
