@@ -1,0 +1,18 @@
+{
+  "id": "codex-pump-bound-thread",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-codex-pump-bound-thread",
+  "behaviour": "The Codex inbox pump ignores notifications and server requests naming another thread on its first connection and after reconnect, while retaining bound thread and threadless events.",
+  "seam": "scripts.inbox.codex.Pump.start app server event listener",
+  "tests": [
+    "tests/inbox/test_codex_pump.py::test_a_scout_start_keeps_delivery_on_the_bound_turn",
+    "tests/inbox/test_codex_pump.py::test_a_scout_start_and_completion_keep_the_bound_turn_running",
+    "tests/inbox/test_codex_pump.py::test_a_scout_completion_before_a_late_steer_reply_keeps_the_bound_thread_idle",
+    "tests/inbox/test_codex_pump.py::test_an_account_refusal_ends_only_its_bound_pump",
+    "tests/inbox/test_codex_pump.py::test_a_scout_approval_does_not_hold_the_bound_inbox",
+    "tests/inbox/test_codex_pump.py::test_a_scout_resolution_cannot_clear_a_bound_approval_with_the_same_id",
+    "tests/inbox/test_codex_pump.py::test_scout_events_are_ignored_after_reconnect",
+    "tests/swarm/test_fresh_checks.py::test_the_bound_thread_check_passes_for_the_installed_pump",
+    "tests/swarm/test_fresh_checks.py::test_the_bound_thread_check_fails_when_the_listener_filter_is_removed"
+  ]
+}
