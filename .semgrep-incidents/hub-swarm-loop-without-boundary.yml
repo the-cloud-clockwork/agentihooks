@@ -1,0 +1,24 @@
+rules:
+  - id: hub-swarm-loop-without-boundary
+    languages: [python]
+    severity: ERROR
+    message: >-
+      One swarm's failure ends the hub readiness pass for every later swarm. Read the snapshot and publish the
+      offers of each swarm inside a try of its own whose except Exception names the swarm and continues.
+    paths:
+      include:
+        - /scripts/hub/readiness.py
+        - hub-swarm-loop-without-boundary.py
+    patterns:
+      - pattern-inside: |
+          for $SLUG in $SOURCE.slugs():
+              ...
+      - pattern-either:
+          - pattern: $SOURCE.snapshot($SLUG)
+          - pattern: readiness.publish(...)
+      - pattern-not-inside: |
+          try:
+              ...
+          except Exception as $ERROR:
+              ...
+              continue
