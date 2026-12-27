@@ -640,6 +640,12 @@ def lost_one_works_again(record: dict[str, Any]) -> None:
     record["during"][1]["front_sessions"] = ["root"]
 
 
+def moved_on_unseen(record: dict[str, Any]) -> None:
+    moved = {**record["launches"][0], "name": "third", "hive": "third", "seated_at": after_eight(30)}
+    record["launches"].append(moved)
+    record["during"][2].update(front_sessions=["third"], acting_sessions=["third"], hive="third")
+
+
 def lost_one_takes_a_cron(record: dict[str, Any]) -> None:
     record["crons"]["safety-nudge"]["receipts"][0]["taken"][0]["hive"] = "root"
 
@@ -671,6 +677,7 @@ def left_in_the_seat(record: dict[str, Any]) -> None:
         (both_at_once, "during: more than one front door session"),
         (lost_one_leased_again, "during: the lost front door may act on root"),
         (lost_one_works_again, "during: the lost front door may act on root"),
+        (moved_on_unseen, "during: the front door on spare was not seen ended before the one on third"),
         (lost_one_takes_a_cron, "cron safety-nudge: fired at a silent seat: master@sw on root"),
         (lost_one_mails, "mail: sent by slave@sw, which did not act"),
         (left_in_the_seat, "cron safety-nudge: missing receipt"),

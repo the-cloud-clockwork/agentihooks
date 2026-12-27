@@ -2,7 +2,7 @@ import argparse
 import json
 import math
 import re
-from itertools import takewhile
+from itertools import pairwise, takewhile
 from pathlib import Path
 from typing import Any, NamedTuple, TypeGuard, cast
 
@@ -265,6 +265,11 @@ def validate_failover(record: dict[str, Any], front: str) -> Outage:
     seen = [reading for reading in during if stopped[0] <= reading["at"] < returned]
     if any(home in reading["front_sessions"] or (reading["may_act"] and reading["hive"] == home) for reading in seen):
         raise EvidenceError(f"during: the lost front door may act on {home}")
+    for one, following in pairwise(reading["front_sessions"] for reading in seen):
+        if one and following and one != following:
+            raise EvidenceError(
+                f"during: the front door on {one[0]} was not seen ended before the one on {following[0]}"
+            )
     if not any(runs_away(reading, hives) for reading in seen):
         raise EvidenceError("during: missing reading while the new front door acts")
     if seen[-1]["front_sessions"]:

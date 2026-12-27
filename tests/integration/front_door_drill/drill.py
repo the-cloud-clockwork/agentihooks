@@ -369,7 +369,8 @@ def action(name: str, state: str, given: list[str]) -> dict[str, Any]:
 
 
 def play(state: str, folder: Path, short: bool = False) -> bool:
-    """One state from its start to its grade; its result is kept beside its record."""
+    """Whether one state went from its start to a grade that names the phone alone as not seen: nobody looks at a phone
+    here, so no record of the drill is ever accepted. The result is kept beside its record."""
     drill, result = Drill(state, folder, short), dict[str, Any]()
     try:
         result = drill.run()
