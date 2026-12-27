@@ -137,6 +137,7 @@ def unpack(held: tarfile.TarFile, target: Path) -> None:
     The tar has to end with the mark of a whole copy, which the server leaves out when a file changed meanwhile."""
     count = size = 0
     whole = False
+    held.extraction_filter = tarfile.data_filter
     for member in held:
         if member.name == WHOLE:
             whole = True
@@ -144,7 +145,7 @@ def unpack(held: tarfile.TarFile, target: Path) -> None:
         count, size = count + 1, size + member.size
         if count > MOST_FILES or size > MOST_BYTES:
             raise TooMuch(f"more than {MOST_FILES} files or {MOST_BYTES} bytes")
-        held.extract(member, target, filter="data")
+        held.extract(member, target)
     if not whole:
         raise Cut("the copy was cut off or its files changed while they were read")
 
