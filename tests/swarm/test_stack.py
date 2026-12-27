@@ -57,19 +57,23 @@ class Shell:
         code = int(
             tuple(argv[:3]) in self.fail or (argv[:3] == ["git", "merge-base", "--is-ancestor"] and argv[-1] != HEAD)
         )
-        out = {
-            ("git", "remote", "get-url"): self.origin,
-            ("git", "rev-parse", "--show-toplevel"): self.top,
-            ("git", "rev-parse", "--path-format=absolute"): "/home/me/dev/repo/.git",
-            ("bash", str(stack.WT_SCRIPT), "root"): ROOT,
-            ("git", "status", "--porcelain"): self.status,
-        }.get(tuple(argv[:3])) or {
-            ("git", "rev-parse"): HEAD,
-            ("git", "ls-remote"): self.probe + (f"{self.remote}\trefs/heads/{argv[-1]}" if self.remote else ""),
-            ("git", "merge-base"): BASE,
-            ("git", "rev-list"): "3",
-            ("gh", "api"): self.issues,
-        }.get(tuple(argv[:2]), "")
+        out = dict[tuple[str, ...], str](
+            {
+                ("git", "remote", "get-url"): self.origin,
+                ("git", "rev-parse", "--show-toplevel"): self.top,
+                ("git", "rev-parse", "--path-format=absolute"): "/home/me/dev/repo/.git",
+                ("bash", str(stack.WT_SCRIPT), "root"): ROOT,
+                ("git", "status", "--porcelain"): self.status,
+            }
+        ).get(tuple(argv[:3])) or dict[tuple[str, ...], str](
+            {
+                ("git", "rev-parse"): HEAD,
+                ("git", "ls-remote"): self.probe + (f"{self.remote}\trefs/heads/{argv[-1]}" if self.remote else ""),
+                ("git", "merge-base"): BASE,
+                ("git", "rev-list"): "3",
+                ("gh", "api"): self.issues,
+            }
+        ).get(tuple(argv[:2]), "")
         return subprocess.CompletedProcess(argv, code, stdout=out + "\n", stderr=" boom\n" if code else "")
 
     def comments(self):
