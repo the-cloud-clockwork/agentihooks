@@ -12,6 +12,7 @@ import asyncio
 import itertools
 import json
 import os
+import secrets
 import shutil
 import signal
 import socket
@@ -52,6 +53,7 @@ PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")
 AFTER = b"after the return"
 WARM = 100
 EVIDENCE, MOST_KEPT = "PROOF_REPORT_DIR", 1 << 20
+TOKEN = "files.token"
 COPIED = tuple(("$G", f"KV_{bucket}") for bucket in BUCKETS)
 STUCK = ("catchup aborted, no leader", "Draining and replaying snapshot", "lost quorum", "No quorum")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -63,7 +65,8 @@ class Scene:
     write had to be for its kernel to have written it to the disk when the power went, `sync_on` gives a machine its
     own sync interval, `lead` names the server that leads both record streams, and `keeper` runs the stream keeper
     after the cut. `loss_s` is how long before the cut an acknowledged write of a key that is still being rewritten
-    may be lost, None when no such write has to be held; a key written once long before the cut is always held."""
+    may be lost, None when no such write has to be held; a key written once long before the cut is always held. In a
+    `served` scene the keeper reaches every store only through a file server beside its message server."""
 
     name: str
     machines: tuple[str, ...]
@@ -75,6 +78,7 @@ class Scene:
     lead: int | None = None
     keeper: bool = False
     loss_s: float | None = 0.0
+    served: bool = False
 
 
 NIGHT = Scene(
@@ -104,6 +108,9 @@ FAST = replace(
 SCENES = {
     "night": NIGHT,
     "night-keeper": replace(NIGHT, name=f"{NIGHT.name}, with the stream keeper", keeper=True),
+    "night-keeper-served": replace(
+        NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
+    ),
     "kept": KEPT,
     "second": replace(KEPT, name="synced every second, the copies on three machines", sync="1s", loss_s=None),
     "second-drives": replace(
@@ -140,7 +147,7 @@ class Server:
     def __init__(self, folder: Path, name: str, machine: str, binary: str) -> None:
         self.folder, self.name, self.machine, self.binary = folder, name, machine, binary
         self.sync_takes_s = 0.0
-        self.client, self.route, self.monitor = own_port(), own_port(), own_port()
+        self.client, self.route, self.monitor, self.files = own_port(), own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.before = folder / "before"
         self.process: subprocess.Popen[bytes] | None = None
@@ -503,12 +510,15 @@ def way(name: str, leader: str, lines: list[dict[str, Any]]) -> str:
 
 
 def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
-    """Start the stream keeper on the played servers, each server's folder as its store."""
+    """Start the stream keeper on the played servers, each server's folder as its store, or in a served scene the
+    file server beside it, which is then its only way to the store and to the copies from before a start."""
+    served = cluster.scene.served
     settings = {
         "url": cluster.urls[-1],
         "monitors": {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers},
-        "stores": {one.name: str(one.data) for one in cluster.servers},
-        "befores": {one.name: str(one.before) for one in cluster.servers},
+        "stores": {one.name: f"http://127.0.0.1:{one.files}" if served else str(one.data) for one in cluster.servers},
+        "befores": {} if served else {one.name: str(one.before) for one in cluster.servers},
+        "token_file": str(folder / TOKEN) if served else "",
         "streams": [stream(bucket) for bucket in BUCKETS],
         "rescue": str(folder / "rescue"),
         "binary": cluster.servers[0].binary,
@@ -523,6 +533,22 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
             stdout=out,
             stderr=subprocess.STDOUT,
         )
+
+
+def file_servers(cluster: Cluster, folder: Path) -> list[subprocess.Popen[bytes]]:
+    """Start a file server beside every message server, on its store and its copies from before a start, and wait
+    until each listens."""
+    token = folder / TOKEN
+    token.touch(mode=0o600)
+    token.write_text(secrets.token_urlsafe(24))
+    found = list[subprocess.Popen[bytes]]()
+    for one in cluster.servers:
+        argv = [sys.executable, "-m", "scripts.stream_keeper.files", str(one.data), f"127.0.0.1:{one.files}"]
+        with (one.folder / "files.log").open("a") as out:
+            found.append(subprocess.Popen([*argv, str(token), str(one.before)], stdout=out, stderr=subprocess.STDOUT))
+    for one, process in zip(cluster.servers, found, strict=True):
+        wait_listening(one.files, process, 30)
+    return found
 
 
 def journal(folder: Path) -> list[dict[str, Any]]:
@@ -618,7 +644,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         "back": False,
         "stages": stages,
     }
-    writers, keeping = list[asyncio.Task[None]](), None
+    writers, keeping, serving = list[asyncio.Task[None]](), None, list[subprocess.Popen[bytes]]()
     try:
         cluster.start()
         client = await connect(cluster.urls)
@@ -640,6 +666,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         stages["cut"] = since(began)
         cluster.start()
         stages["started again"] = since(began)
+        serving += file_servers(cluster, folder) if scene.served else []
         keeping = keeper(cluster, folder) if scene.keeper else None
         owed = {
             bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": {f"warm.{number}": 1 for number in range(WARM)}}
@@ -676,8 +703,8 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
     finally:
         for writer in writers:
             writer.cancel()
-        if keeping is not None:
-            ended(keeping)
+        for process in filter(None, [keeping, *serving]):
+            ended(process)
         cluster.end()
         (folder / "report.json").write_text(json.dumps(report, indent=2))
         keep(folder)
