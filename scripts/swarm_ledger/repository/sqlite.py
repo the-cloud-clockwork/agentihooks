@@ -833,6 +833,25 @@ class SQLiteLedgerRepository:
             paths = refresh.changed_paths(connection, slug, since, row[0], CHANGES_KEPT) if known else None
         return row[0], None if paths is None else refresh.part_names(paths)
 
+    def refreshed_part(
+        self, slug: str, key: str, since: int, old: dict[str, Any] | list[Any]
+    ) -> dict[str, Any] | list[Any] | None:
+        """The part key names as stored now, from the value old it held at generation since and the rows written after
+        it; None when it must be read whole."""
+        path = encode(key_parts(key))
+        with self._reader() as connection, connection:
+            connection.execute(BEGIN)
+            newest = stored_generation(connection, slug)
+            paths = refresh.changed_paths(connection, slug, since, newest, CHANGES_KEPT)
+            if not paths or refresh.part_names(paths) is None:
+                return None
+            reached = refresh.beneath(paths, path)
+            if not reached:
+                return None
+            with suppress(KeyError):
+                return refresh.reused(connection, slug, path, "array" if type(old) is list else "object", old, reached)
+        return None
+
     def task_rows(self, slug: str, since: tuple[Any, ...] | None = None) -> tuple[Any, ...]:
         """(generation, `_meta` task revision fields, task rows) as stored now, reusing each row of since that no
         write reached; since is a tuple this returned earlier."""

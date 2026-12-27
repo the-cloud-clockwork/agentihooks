@@ -80,8 +80,15 @@ class KeptParts:
         written = {label: self.repository.touched_parts(slug, label) for label in labels}
         generation = min(newest for newest, _ in written.values())
         stale = [key for key in keys if key not in known or self._touched(key, written[known[key][0]][1])]
-        found: dict[str, Any] = self.repository.read(slug, *stale) if stale else {}
-        parts = {key: part_of(found, key) if key in stale else known[key][1] for key in keys}
+        parts = {key: value for key, (_, value) in known.items() if key not in stale}
+        for key in stale:
+            if key in known and written[known[key][0]][1] is not None and isinstance(known[key][1], (dict, list)):
+                part = self.repository.refreshed_part(slug, key, *known[key])
+                if part is not None:
+                    parts[key] = part
+        whole = [key for key in stale if key not in parts]
+        found: dict[str, Any] = self.repository.read(slug, *whole) if whole else {}
+        parts = {key: parts[key] if key in parts else part_of(found, key) for key in keys}
         with self.lock:
             for key, value in parts.items():
                 if key not in self.held or self.held[key][0] <= generation:

@@ -480,6 +480,11 @@ def stored_ledgers() -> Publishing:
     return cast("Publishing", repository)
 
 
+def unchanged(older: dict[str, Any], newer: dict[str, Any]) -> bool:
+    """Whether two reads gave the very same parts, as they do when no write touched any of them."""
+    return older.keys() == newer.keys() and all(older[key] is value for key, value in newer.items())
+
+
 def ledger_section(slug: str, name: str) -> Any:
     from scripts.swarm_ledger.api import summary, task_list
     from scripts.swarm_ledger.repository import refresh
@@ -496,12 +501,15 @@ def ledger_section(slug: str, name: str) -> Any:
             parts: dict[str, Any] = {key: value for key, value in read.items() if key in names}
             if "tasks" in keys:
                 parts["tasks"] = task_list.rows(repository, slug)[2]
-            built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
-            members: dict[str, Any] = parts.get("_meta") or {}
-            held = (generation, holds, built, members)
+            if held is not None and held[1] == holds and unchanged(held[3], parts):
+                built = held[2]
+            else:
+                built = summary.part(name, parts, PAGE_LIMITS) if holds is None else summary.marks_part(parts, holds)
+            held = (generation, holds, built, parts)
             SECTIONS[cache_key] = held
-    result, meta = held[2], held[3]
+    result: Any = held[2]
     if name == "meta":
+        meta: dict[str, Any] = held[3].get("_meta") or {}
         return {
             **result,
             "_meta": {

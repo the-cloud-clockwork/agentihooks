@@ -213,17 +213,18 @@ def _fix(task: dict[str, Any], fix_phase: str) -> bool:
 def marks(doc: dict[str, Any], graph: dict[str, Any], fix: str, watched: bool) -> dict[str, list[str]]:
     """The nodes a focus holds back, for the page."""
     records: list[dict[str, Any]] = doc.get("freezes") or []
-    focus: list[str] = [r["target"] for r in records if r["verb"] == "focus"]
+    focus: set[str] = {r["target"] for r in records if r["verb"] == "focus"}
+    everywhere = any(target.partition(":")[0] in SELECTORS for target in focus)
     rows: list[Any] = doc.get("tasks") or []
     tasks: dict[str, dict[str, Any]] = {f"tasks/{t.get('id')}": t for t in rows if isinstance(t, dict)}
     chains: dict[str, list[str]] = {node: _chain(node, graph, tasks) for node in graph}
     queue = admitted(doc, graph)
-    free = _free_nodes(queue, chains)
+    free = _free_nodes(queue, chains).union(*(chains.get(target, ()) for target in focus))
     held: list[str] = []
     for node in chains:
         task = tasks.get(node)
         if task is None:
-            hold = queue is not None and node not in free and not any(_reaches(t, node, chains) for t in focus)
+            hold = not (queue is None or everywhere or node in free) and focus.isdisjoint(chains[node])
         else:
             hold = task.get("state") == "open" and (
                 unfocused(task, doc, graph, fix, queue) or watched and not exempt(task, fix)
@@ -247,10 +248,6 @@ def _chain(node: str, graph: dict, tasks: dict, below: tuple = ()) -> list:
     chain = [*below, node]
     up = (graph.get(node) or (None, None))[1]
     return _chain(up, graph, tasks, tuple(chain)) if up not in (None, *chain) else chain
-
-
-def _reaches(target: str, node: str, chains: dict) -> bool:
-    return target.partition(":")[0] in SELECTORS or target in chains[node] or node in chains.get(target, ())
 
 
 def fix_phase(config: SwarmConfig) -> str:
