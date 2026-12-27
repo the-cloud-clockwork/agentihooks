@@ -650,6 +650,20 @@ def test_a_small_unit_does_not_report_the_memory_this_process_once_held(tmp_path
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_unit_that_ended_before_any_reading_keeps_the_figure_of_its_end(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.ci_lab import executors, sandbox
+
+    monkeypatch.setattr(sandbox, "_watch", lambda _: None)
+    box = sandbox.Sandbox(tmp_path, tmp_path, sandbox.PortAllocator(20_000, 20_099, 10), {})
+    sandbox.take_peak()
+    box.run(["true"], 30.0, net=True)
+    report = json.loads(executors._report(tmp_path, {}).read_text())
+    assert 0 < report["peak_memory_bytes"] == report["tree_peak_memory_bytes"]
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
 def test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memory(tmp_path: Path) -> None:
     from scripts.ci_lab import sandbox
 

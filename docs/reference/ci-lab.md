@@ -119,8 +119,7 @@ A worker's budget is its cgroup limit minus the larger of its current usage and 
 (cgroup v1). Each lease request offers `free_memory_bytes`, the budget less the charges of the units it runs, and
 `memory_bytes`, the whole budget; the claim script grants a unit only while the charges of every lease the worker holds
 plus the new charge fit `memory_bytes`. A unit whose worker vanished with no reason posted, as when the kernel kills it
-for memory, returns to the queue with the largest charge in `requirements.MEMORY`, so its second attempt gets more
-memory; one that posted a crash reason keeps its charge. A worker that runs a unit and has less free memory than the least charge
+for memory, returns to the queue with at least the largest charge in `requirements.MEMORY`; one that posted a crash reason keeps its charge. A worker that runs a unit and has less free memory than the least charge
 (`requirements.LEAST`) waits up to its lease wait for a unit to end; if none ends it asks with a wait of zero, which keeps
 its offer fresh without the scheduler holding a request nothing can fill. An unlimited or unreadable cgroup is a zero
 budget, never host memory: that worker leases nothing and prints `ci-lab worker: memory budget is zero` once, so it must run with a memory limit, as
@@ -131,10 +130,10 @@ also carries `tree_peak_memory_bytes`, the highest of readings taken every 0.1 s
 unit's tree: the share each has of its resident pages, so pages that forked children share count once, plus what it once
 held above them, so a peak between two readings still counts. A helper borrows its parent's memory until it starts its own
 program, and that memory counts once too. A child also inherits the peak the worker process itself once held, so a
-single process figure no larger than that peak is cut to the figure of the tree. On 26 December 2026 the own rules scan of Semgrep ran 34
+single process figure no larger than that peak is cut to the figure of the tree, when a reading of the tree exists. On 26 December 2026 the own rules scan of Semgrep ran 34
 processes whose high water marks added up to 3257 MiB while [they held 1075
 MiB](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51948706321). The figure can lie below the need: a
-process that lives less than one reading or leaves both the tree and the session is missed, and program files a
+process that lives less than one reading, grows after its last one or leaves both the tree and the session is missed, and program files a
 neighbour also maps count in part, so a charge needs a margin. The scheduler publishes the highest of a kind and job
 since it started as `ci_lab_job_memory_high_bytes` and the units read as `ci_lab_job_memory_readings_total`: the two
 figures a new charge is set from. A job's `lease_history` keeps every

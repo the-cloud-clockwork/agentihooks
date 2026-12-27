@@ -243,7 +243,7 @@ class Sandbox:
                 with contextlib.suppress(OSError):
                     empty(temporary)
                     temporary.rmdir()
-            if peak <= resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024:
+            if _PEAK.tree and peak <= resource.getrusage(resource.RUSAGE_SELF).ru_maxrss * 1024:
                 peak = min(peak, _PEAK.tree)
             _PEAK.bytes = max(_PEAK.bytes, peak)
             return Outcome(code=code, log=log, env=env)
