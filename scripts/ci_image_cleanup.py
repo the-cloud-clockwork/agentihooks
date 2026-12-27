@@ -143,6 +143,21 @@ def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
     return pins, tags, snapshots
 
 
+def chart_references(lists: list[dict[str, Any]], now: datetime) -> set[str]:
+    if not lists:
+        raise RuntimeError("no chart image inventory was saved")
+    latest = max(lists, key=lambda row: datetime.fromisoformat(row["to"]))
+    observed = datetime.fromisoformat(latest["to"])
+    if observed.tzinfo is None or not timedelta(0) <= now - observed <= LIST_AGE:
+        raise RuntimeError("chart image inventory is stale")
+    if not {"pods", "charts", "unread_charts"} <= latest.keys() or latest["unread_charts"]:
+        raise RuntimeError("rendered chart image inventory is incomplete")
+    images: list[Any] = latest["pods"] + latest["charts"]
+    if not latest["charts"] or any(not isinstance(ref, str) or not ref.strip() for ref in images):
+        raise RuntimeError("rendered chart image references are empty or malformed")
+    return set(images)
+
+
 def live_references(path: Path, now: datetime) -> set[str]:
     row = json.loads(path.read_text())
     observed = datetime.fromisoformat(row["observed_at"])
@@ -150,7 +165,7 @@ def live_references(path: Path, now: datetime) -> set[str]:
         raise RuntimeError("live image references are stale or have no valid observation time")
     if not {"pods", "workloads", "runner_sets"} <= set(row["sources"]):
         raise RuntimeError("live image references omit a required source")
-    images = row["images"]
+    images: list[Any] = row["images"]
     if not isinstance(images, list) or not images or any(not isinstance(ref, str) or not ref.strip() for ref in images):
         raise RuntimeError("live image references are empty or malformed")
     return set(images)
@@ -308,6 +323,7 @@ def inspect(
             if not matches:
                 raise RuntimeError(f"referenced image tag {package}:{tag} was not resolved")
             roots.update(matches)
+    roots.update(version.digest for version in versions if set(version.tags) & (protected_tags or set()))
     young = now - KEEP_LONGER.get(package, KEEP)
     kept = {
         version.digest
@@ -326,7 +342,7 @@ def inspect(
         kept = kept | pending
     doomed = [version for version in versions if version.digest not in kept]
     parts = read_parts(read, {version.digest for version in doomed})
-    held = with_whole_images(parts, in_use)
+    held = with_whole_images(parts, in_use | roots)
     doomed = [version for version in doomed if version.digest not in held]
     return Report(package, len(versions), parts, layers(doomed, parts))
 
@@ -428,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     snapshots: dict[str, str] = {}
     if args.image_references:
         try:
-            references = live_references(args.image_references, now)
+            references = live_references(args.image_references, now) | chart_references(lists, now)
             remote_pins, protected_tags, snapshots = repository_pins()
             pins |= remote_pins | {digest for ref in references for digest in DIGEST.findall(ref)}
         except (*FAILURES, subprocess.SubprocessError) as error:

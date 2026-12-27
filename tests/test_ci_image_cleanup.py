@@ -599,3 +599,90 @@ def test_live_inventory_preserves_full_image_references(tmp_path: Path) -> None:
         )
     )
     assert cleanup.live_references(path, NOW) == set(refs)
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_live_tag_keeps_its_parent_and_sibling_parts(github: GitHub) -> None:
+    github.add(1, "dev-1234567", parts=(2, 3))
+    github.add(2, "dev-7654321")
+    github.add(3)
+    report = cleanup.inspect(
+        cleanup.Packages("reader", "writer"),
+        APP,
+        set(),
+        NOW,
+        include_build_tags=True,
+        references={f"ghcr.io/the-cloud-clockwork/{APP}:dev-7654321"},
+    )
+    assert report.delete == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("unread", [None, ["external-chart"]])
+def test_rendered_chart_coverage_is_required(unread: list[str] | None) -> None:
+    record = running(999)
+    record.update({"pods": [], "charts": ["example:dev-1234567"]})
+    if unread is not None:
+        record["unread_charts"] = unread
+    with pytest.raises(RuntimeError, match="incomplete"):
+        cleanup.chart_references([record], NOW)
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_complete_listing_keeps_live_and_rendered_chart_tags(
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    github.add(1, "dev-1234567", parts=(2,))
+    github.add(2)
+    github.add(3, "dev-7654321")
+    github.add(4, "sha-" + "a" * 40)
+    github.lists[0][0].update(
+        {
+            "pods": [],
+            "charts": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-7654321"],
+            "unread_charts": [],
+        }
+    )
+    refs = tmp_path / "references.json"
+    refs.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            }
+        )
+    )
+
+    def pins() -> tuple[set[str], set[str], dict[str, str]]:
+        return set(), set(), {"main": "main-head"}
+
+    monkeypatch.setattr(cleanup, "repository_pins", pins)
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == 0
+    report = json.loads((tmp_path / "report.json").read_text())
+    assert report["protection"]["complete"] is True
+    assert [row["digest"] for row in report["candidates"][APP]] == [digest(4)]
+    assert report["candidate_count"] == 1
+    assert github.deleted == []
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_protected_listing_stops_before_registry_when_charts_are_unread(
+    github: GitHub,
+    tmp_path: Path,
+) -> None:
+    refs = tmp_path / "references.json"
+    refs.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": [f"ghcr.io/the-cloud-clockwork/{APP}:dev-1234567"],
+            }
+        )
+    )
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == 1
+    assert github.tokens == []
+    assert github.deleted == []
