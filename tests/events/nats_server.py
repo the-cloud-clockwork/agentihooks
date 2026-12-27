@@ -240,6 +240,7 @@ def _carried(source: socket.socket, sink: socket.socket, late: str) -> None:
         for end in (source, sink):
             with suppress(OSError):
                 end.shutdown(socket.SHUT_RDWR)
+        source.close()
 
 
 def _relayed(door: socket.socket, target: tuple[str, int], late: str) -> None:
@@ -295,7 +296,8 @@ def cluster(root: Path, size: int = 3, late: str = "") -> Iterator[Servers]:
                             "listen": "127.0.0.1:-1",
                             "ports_file_dir": str(ports),
                             "jetstream": {"store_dir": str(stores / f"store-{index}"), "max_file_store": STORE_LIMIT},
-                            "cluster": {"name": CLUSTER, "listen": listen, "advertise": door, "routes": routes},
+                            "cluster": {"name": CLUSTER, "listen": listen, "routes": routes}
+                            | ({"advertise": door} if late else {}),
                         }
                     )
                 )

@@ -87,7 +87,7 @@ def test_interest_held_back(tmp_path: Path, again: bool) -> None:
 def test_restore_again(
     copy: str, store: archive.ObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: int, attempt: int
 ) -> None:
-    copies.test_a_restore_writes_nothing_before_the_server_it_talks_to_hears_of_the_new_stream(
+    copies.test_a_restore_is_whole_when_the_server_it_talks_to_hears_late_of_the_new_streams(
         copy, store, tmp_path, monkeypatch, size
     )
 
