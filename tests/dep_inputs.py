@@ -698,7 +698,8 @@ class DepInputs:
         if path not in self.parsed:
             from scripts.ci_mutation.scope import imported_names
 
-            text = (Path(self.root) / path).read_text()
+            with self.aside():
+                text = (Path(self.root) / path).read_text()
             names = imported_names(text, Path(path).parent.parts)
             parts = [name.split(".") for name in names]
             named = {".".join(part[:end]) for part in parts for end in range(1, len(part) + 1)}
