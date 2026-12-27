@@ -708,13 +708,13 @@ class DepInputs:
     def module_imports(self, path: str) -> tuple[set[str], set[Reason]]:
         """Repository files a module's imports and parent packages load now, with those outside the trees that its
         imports name on disk, since a module can leave sys.modules while its importer keeps it, and a reason for each
-        way it imports by name. A file that is not Python imports nothing, and a Python file that can not be parsed is
-        such a reason itself."""
+        way it imports by name. A file that is not Python or can not be parsed is such a reason itself, since what it
+        imports is unknown."""
         if path not in self.parsed:
-            try:
-                self.parsed[path] = self.parse(path) if path.endswith(".py") else (set(), set(), set())
-            except (SyntaxError, ValueError):
-                self.parsed[path] = set(), {("read.unparsed", path, False)}, set()
+            self.parsed[path] = set(), {("read.unparsed", path, False)}, set()
+            if path.endswith(".py"):
+                with suppress(SyntaxError, ValueError):
+                    self.parsed[path] = self.parse(path)
         names, dynamic, held = self.parsed[path]
         names, dynamic = names | self.named.get(path, set()), dynamic | self.marked.get(path, set())
         filenames = {getattr(sys.modules.get(name), "__file__", "") or "" for name in names}
