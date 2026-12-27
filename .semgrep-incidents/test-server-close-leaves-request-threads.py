@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer, ThreadingHTTPServer
 from socketserver import ThreadingMixIn
 from typing import Any
 
-from scripts.ci_lab import lease_api
+from scripts.ci_lab import lease_api, scheduler
 from scripts.hive import server
 from scripts.swarm_ledger import ledger_server
 from scripts.swarm_v2.api.server import serve
@@ -31,6 +31,9 @@ def closes_under_its_request_threads(handler: type[BaseHTTPRequestHandler], admi
     # ruleid: test-server-close-leaves-request-threads
     routes = serve(lab, "127.0.0.1", 0)
     routes.server_close()
+    # ruleid: test-server-close-leaves-request-threads
+    for each in scheduler.listen(lab, lab, lab, lab, (0, 0, 0)):
+        each.server_close()
 
 
 def one_of_two_waits(handler: type[BaseHTTPRequestHandler]) -> None:
@@ -82,6 +85,9 @@ def waits_for_its_request_threads(handler: type[BaseHTTPRequestHandler], admin: 
     # ok: test-server-close-leaves-request-threads
     with joined(serve(lab, "127.0.0.1", 0)) as routes:
         routes.handle_request()
+    # ok: test-server-close-leaves-request-threads
+    for each in [joined(one) for one in scheduler.listen(lab, lab, lab, lab, (0, 0, 0))]:
+        each.server_close()
 
 
 def has_no_request_threads_or_joins_them_already(handler: type[BaseHTTPRequestHandler]) -> None:

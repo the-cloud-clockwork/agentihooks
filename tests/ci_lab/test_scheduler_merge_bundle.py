@@ -36,6 +36,7 @@ from tests.ci_lab.test_scheduler import (
     unit,
 )
 from tests.ci_lab.test_scheduler import lab as lab
+from tests.joined_server import joined
 
 MERGE = "7" * 40
 PARENT = "6" * 40
@@ -65,7 +66,7 @@ def test_listen_wires_the_scheduler_s_own_bundle_port_into_the_bundle_route(lab:
     _pr(run, HEAD_A, 41, HEAD_A)
     run.tick(1000)
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
+    servers = [joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api = f"http://127.0.0.1:{servers[0].server_address[1]}"
@@ -195,7 +196,7 @@ def test_the_bundle_route_answers_the_bundle_of_a_real_store_with_no_usable_temp
     _pr(run, HEAD_A, 41, HEAD_A)
     run.tick(1000)
     routes = lease_api.ControlRoutes(run.lab.client, "tok", lambda: 1000)
-    servers = scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))
+    servers = [joined(server) for server in scheduler.listen(run.engine, run.leases(), routes, lambda: 1000, (0, 0, 0))]
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()
     api = f"http://127.0.0.1:{servers[0].server_address[1]}"
