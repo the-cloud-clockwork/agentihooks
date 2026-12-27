@@ -33,7 +33,7 @@ def cleanup(store: RedisStore, at: int = AT + 1) -> list[str]:
 @pytest.mark.feature("swarm-launch-check")
 def test_held_launch_keeps_its_report_and_is_judged() -> None:
     store = RedisStore(StoreDouble())
-    store.create(SwarmConfig("sw", "/repo"))
+    store.create(SwarmConfig("sw", "/repo", max_eng=1, max_ci=0))
     agent = checked(store, "held", held=True)
     assert launch_check.report(store, "sw", agent.task)["held"] is True
     assert launch_check.judged(store, "sw", [agent]) == {agent.name}
