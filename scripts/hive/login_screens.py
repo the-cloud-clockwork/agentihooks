@@ -141,32 +141,36 @@ def step(hosted: Iterable[tuple[str, "AgentRecord"]], herdr: Any, now: float, te
 
 def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = login_expiry.moved) -> None:
     """Write the account of its slot into the swarm record of each hosted session whose login was replaced under it
-    by one of another account, with one log line and one information line to the front door seat that name session
-    and slot; where the record names the old account again it is written again. The tick then asks such a master for
-    its handoff and retires such a slave. A slot is settled once none of its noted sessions holds it any more."""
+    by one of another account, once the front door seat has its one information line, and print one log line; both
+    name session and slot. Where the record names the old account again it is written again, and a line or a record
+    that failed is tried again next beat. The tick then asks such a master for its handoff and retires such a slave.
+    A slot is settled once none of its noted sessions holds it any more."""
     listed = list(hosted)
     for number, names in login.moved().items():
         account = login.login_account(number)
         for slug, agent in listed:
-            if agent.name in names and account and account_key(agent.account) != account_key(account):
-                put(slug, replace(agent, account=account))
-                print(MOVED.format(name=agent.name, slug=slug, number=number), file=sys.stderr)
-                tell(
-                    slug,
-                    agent.name,
-                    number,
-                    account,
-                    SWITCHED.format(name=agent.name, host=socket.gethostname(), number=number),
-                )
-        if not set(names) & set(login.holders(login.root(number))):
-            login.settled(number)
+            if agent.name not in names or not account or account_key(agent.account) == account_key(account):
+                continue
+            try:
+                text = SWITCHED.format(name=agent.name, host=socket.gethostname(), number=number)
+                if tell(slug, agent.name, number, account, text):
+                    put(slug, replace(agent, account=account))
+                    print(MOVED.format(name=agent.name, slug=slug, number=number), file=sys.stderr)
+            except Exception as exc:
+                print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
+        login.settle(number)
 
 
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
-    """One beat over the sessions of this machine. A fault here is named and never ends the beat of the hive."""
+    """One beat over the sessions of this machine: the moved ones first, then the screens. A fault in one is named,
+    leaves the other its beat and never ends the beat of the hive."""
     try:
         hosted, store = sessions(redis, herdr), cast("Any", RedisStore(redis))
-        moves(hosted, store.put_agent)
-        step(hosted, herdr, now)
     except Exception as exc:
         print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
+        return
+    for work in (lambda: moves(hosted, store.put_agent), lambda: step(hosted, herdr, now)):
+        try:
+            work()
+        except Exception as exc:
+            print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)

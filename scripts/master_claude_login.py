@@ -545,12 +545,14 @@ def way(stored: Mapping[str, str], target: Path) -> str:
 
 
 def _spent(number: int, held: Mapping[str, int], now: float) -> bool:
-    """Whether the live holders of slot ``number`` can only show Login expired and may change account: the slot is
-    the one the masters use now, each holder is a master or a slave, and the login here ended with no renewal key."""
-    local = slot_grant(number)
-    ended = not local.get(RENEWAL) and order(local)[1] <= now * 1000
+    """Whether the live holders of slot ``number`` can only show Login expired and may change account: the hive's
+    mirror names the slot as the one the masters use now, each holder is a master or a slave, no other Claude session
+    reads the slot, and the login here ended, by a date it carries, with no renewal key."""
+    local, mirror = slot_grant(number), kept()
+    ended = not local.get(RENEWAL) and 0 < order(local)[1] <= now * 1000
     seats = bool(held) and all(name.partition("@")[0] in SEATS for name in held)
-    return ended and seats and number == current(logins(), kept())
+    alone = readers().get(number, 0) <= len(held)
+    return ended and seats and alone and bool(mirror) and number == current(logins(), mirror)
 
 
 def former(stored: Mapping[str, str], number: int) -> bool:
@@ -581,8 +583,12 @@ def moved() -> dict[int, list[str]]:
     return {number: names for number, names in found.items() if names}
 
 
-def settled(number: int) -> None:
-    (root(number) / MOVED).unlink(missing_ok=True)
+def settle(number: int) -> None:
+    """Drop the note of slot ``number`` once none of its noted sessions holds the slot any more."""
+    with _locked(root(number)) as folder:
+        names = cast("list[str]", _read(folder / MOVED).get("sessions") or [])
+        if not set(names) & set(holders(folder)):
+            (folder / MOVED).unlink(missing_ok=True)
 
 
 def sync(environ: Mapping[str, str], number: int, read: bool = False) -> str:

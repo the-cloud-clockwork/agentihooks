@@ -46,8 +46,15 @@ def play(now: float) -> list[str]:
     stored = {"accessToken": "play-now-access", "refreshToken": "play-now-renewal", "refreshTokenExpiresAt": 2}
     account = json.dumps({"emailAddress": NOW})
     record = {"grant": json.dumps({**stored, "expiresAt": ends}), "account": account, "renewer": "another-machine"}
-    setattr(openbao_kv, "from_env", lambda environ: object())
-    setattr(openbao_kv, "read", lambda bao, path: (dict(record), 1))
+
+    def from_env(environ: object) -> object:
+        return object()
+
+    def read(bao: object, path: str) -> tuple[dict[str, str], int]:
+        return dict(record), 1
+
+    setattr(openbao_kv, "from_env", from_env)
+    setattr(openbao_kv, "read", read)
     login.keep_current({"slot": 1, "account": aicode_tokens.slug(NOW)})
     former = aicode_tokens.slug(FORMER)
     hosted = [

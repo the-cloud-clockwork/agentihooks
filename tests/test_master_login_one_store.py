@@ -1021,14 +1021,17 @@ SEATS = {"master@rig-1": 1, "slave@rig-1": 2}
 
 @pytest.mark.feature("master-login-dead-sessions-move")
 @pytest.mark.parametrize(
-    ("here", "held", "used", "moves"),
+    ("here", "held", "used", "reading", "moves"),
     [
-        (_without_renewal(OLD), SEATS, 1, True),
-        (_without_renewal(EARLIER), SEATS, 1, False),
-        (OLD, SEATS, 1, False),
-        (EARLIER, SEATS, 1, False),
-        (_without_renewal(OLD), {**SEATS, "engineer@rig-1": 3}, 1, False),
-        (_without_renewal(OLD), SEATS, 2, False),
+        (_without_renewal(OLD), SEATS, 1, 2, True),
+        (_without_renewal(EARLIER), SEATS, 1, 2, False),
+        (OLD, SEATS, 1, 2, False),
+        (EARLIER, SEATS, 1, 2, False),
+        (_without_renewal(OLD), {**SEATS, "engineer@rig-1": 3}, 1, 3, False),
+        (_without_renewal(OLD), SEATS, 2, 2, False),
+        (_without_renewal(OLD), SEATS, None, 2, False),
+        (_without_renewal(OLD), SEATS, 1, 3, False),
+        ({"accessToken": "undated-access", "refreshTokenExpiresAt": 900_000}, SEATS, 1, 2, False),
     ],
     ids=[
         "ended with no renewal key",
@@ -1037,21 +1040,34 @@ SEATS = {"master@rig-1": 1, "slave@rig-1": 2}
         "working with its renewal key",
         "a worker holds the slot too",
         "not the slot the masters use now",
+        "the slot the masters use now is not mirrored yet",
+        "another session reads the slot unclaimed",
+        "saved without the end of its access",
     ],
 )
 def test_masters_and_slaves_whose_login_ended_for_good_take_the_stored_login_of_another_account_and_are_noted(
-    monkeypatch: pytest.MonkeyPatch, here: dict[str, object], held: dict[str, int], used: int, moves: bool
+    monkeypatch: pytest.MonkeyPatch,
+    here: dict[str, object],
+    held: dict[str, int],
+    used: int | None,
+    reading: int,
+    moves: bool,
 ) -> None:
     _stored_of_another_account(monkeypatch)
     target = _slot(here)
     _used(monkeypatch, True)
     monkeypatch.setattr(login, "holders", lambda folder: held)
-    login.keep_current({"slot": used, "account": "otheratexample_com"})
+    monkeypatch.setattr(login, "readers", lambda: {1: reading})
+    if used:
+        login.keep_current({"slot": used, "account": "otheratexample_com"})
     assert login.sync({}, 1) == ("take" if moves else "another account, left alone")
     assert _held(target) == (_without_renewal(FAR) if moves else here)
     assert len(_kept_aside()) == int(moves)
     assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
-    login.settled(1)
+    login.settle(1)
+    assert login.moved() == ({1: ["master@rig-1", "slave@rig-1"]} if moves else {})
+    monkeypatch.setattr(login, "holders", lambda folder: {})
+    login.settle(1)
     assert login.moved() == {}
 
 
