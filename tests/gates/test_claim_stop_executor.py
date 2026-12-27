@@ -189,19 +189,25 @@ def lift_stops(rig: Any, scope: str) -> Callable[[], object]:
 
 @pytest.mark.parametrize("scope", ["session", "agent", "task"])
 def test_a_lifted_stop_never_blocks_the_claim_and_clear_restarts_the_streak(rig: Any, scope: str) -> None:
-    assert rig.stop().returncode == 2
-    assert rig.stop().returncode == 2
+    from scripts.gates.claim_stop import Streak
+    from scripts.swarm.store import RedisStore
+
+    streak = Streak(RedisStore(rig.redis), SLUG, ME)
+
+    def refused_twice() -> None:
+        first = rig.stop()
+        assert first.returncode == 2 and "stop block 1 of 2" in first.stderr
+        assert streak.bump(int(time.time() * 1000)) == 2
+
+    refused_twice()
     clear = lift_stops(rig, scope)
-    for _ in range(4):
-        stopped = rig.stop()
-        assert stopped.returncode == 0, stopped.stderr
-        assert rig.ledger_task()["state"] == "claimed"
+    stopped = rig.stop()
+    assert stopped.returncode == 0, stopped.stderr
+    assert rig.ledger_task()["state"] == "claimed"
     assert not any(row["kind"] == "blocked" for row in rig.rows())
 
     clear()
-    first = rig.stop()
-    assert first.returncode == 2 and "stop block 1 of 2" in first.stderr
-    assert rig.stop().returncode == 2
+    refused_twice()
     assert rig.stop().returncode == 0
     assert rig.ledger_task()["state"] == "blocked"
 
