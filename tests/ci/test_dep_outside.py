@@ -191,6 +191,28 @@ def test_a_report_names_the_outside_files_its_module_imports_and_no_other(tmp_pa
 
 
 @pytest.mark.feature("planner-names-outside-python-readers")
+def test_a_plugin_a_conftest_names_counts_for_every_module_below_it(tmp_path: Path) -> None:
+    files = {
+        **PACKAGE,
+        "tests/conftest.py": "pytest_plugins = ['guards.limit']\n",
+        "tests/test_a.py": "def test_one():\n    pass\n",
+    }
+    assert _rows(tmp_path, files)["tests/test_a.py::test_one"]["imports"] == LIMIT
+
+
+@pytest.mark.feature("planner-names-outside-python-readers")
+def test_a_file_imported_by_its_bare_name_and_dropped_in_a_teardown_is_named(tmp_path: Path) -> None:
+    script = (
+        "import sys\nimport pytest\n@pytest.fixture\ndef spare(monkeypatch):\n"
+        "    monkeypatch.syspath_prepend('guards')\n    import spare\n    yield spare\n    del sys.modules['spare']\n"
+        "def test_one(spare):\n    assert spare.VALUE\n"
+    )
+    rows = _rows(tmp_path, {**PACKAGE, "tests/test_a.py": script, "tests/test_b.py": "def test_one():\n    pass\n"})
+    assert rows["tests/test_a.py::test_one"]["imports"] == ["guards/spare.py"]
+    assert rows["tests/test_b.py::test_one"]["imports"] == []
+
+
+@pytest.mark.feature("planner-names-outside-python-readers")
 def test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers(tmp_path: Path) -> None:
     files = {
         **PACKAGE,
