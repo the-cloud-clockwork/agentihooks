@@ -561,6 +561,17 @@ def test_the_fresh_check_fails_once_every_commit_is_judged_alike(
     assert not check()
 
 
+@pytest.mark.feature("swarm-park-after-landing")
+@pytest.mark.parametrize("published", [None, True])
+def test_the_fresh_check_detects_an_incorrect_dev_only_publication_guard(
+    monkeypatch: pytest.MonkeyPatch, published: bool | None
+) -> None:
+    check = fresh_proof.CHECKS["swarm-park-commit-link"]
+    assert check()
+    monkeypatch.setattr(stack, "_published", lambda git, remote: published)
+    assert not check()
+
+
 @pytest.mark.parametrize(
     ("raised", "error"),
     [
