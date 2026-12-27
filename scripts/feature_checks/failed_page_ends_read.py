@@ -1,26 +1,41 @@
 """Live check that a read of the records client sends no more of its pages once one page failed."""
 
 import asyncio
+import json
 from collections.abc import Coroutine
 from types import SimpleNamespace
 from typing import Any
-
-from scripts.feature_checks.record_read_names import Noted
 
 PAGES = 50
 FAILURE = "page two failed"
 
 
-class Failing(Noted):
-    """A connection that fails its second request and answers no other before the read has ended."""
+class Failing:
+    """A connection that counts the pages sent, fails the second and answers no other before the read has ended."""
+
+    max_payload = 1 << 20
+    subject = "_INBOX.check"
+    _prefix = "$JS.API"
 
     def __init__(self) -> None:
-        super().__init__()
+        self.sent = 0
         self.ended = asyncio.Event()
 
+    def new_inbox(self) -> str:
+        return self.subject
+
+    async def subscribe(self, subject: str) -> "Failing":
+        return self
+
+    async def unsubscribe(self) -> None:
+        """Nothing is held for a subscription."""
+
+    async def request(self, subject: str, data: bytes, timeout: float) -> SimpleNamespace:
+        return SimpleNamespace(data=json.dumps({"cluster": {"leader": "one"}, "state": {"last_seq": 1}}).encode())
+
     async def publish(self, subject: str, data: bytes, reply: str) -> None:
-        await super().publish(subject, data, reply)
-        if len(self.named) == 2:
+        self.sent += 1
+        if self.sent == 2:
             raise ConnectionError(FAILURE)
 
     async def next_msg(self, timeout: float) -> SimpleNamespace:
@@ -39,7 +54,7 @@ def sent() -> tuple[int, int, str]:
             try:
                 return await read
             finally:
-                at_failure.append(len(connection.named))
+                at_failure.append(connection.sent)
                 connection.ended.set()
                 rest = asyncio.all_tasks() - {asyncio.current_task()}
                 await asyncio.gather(*rest, return_exceptions=True)
@@ -50,8 +65,8 @@ def sent() -> tuple[int, int, str]:
     try:
         Records(bus, "check", run).many([f"r{number}" for number in range(PAGES * NAMED)])
     except ConnectionError as error:
-        return at_failure[0], len(connection.named), str(error)
-    return at_failure[0], len(connection.named), ""
+        return at_failure[0], connection.sent, str(error)
+    return at_failure[0], connection.sent, ""
 
 
 def ends() -> bool:
