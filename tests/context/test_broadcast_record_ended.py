@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks import hook_manager
 from hooks.context import broadcast
 
 SID, OTHER = "ended-session", "running-session"
@@ -155,3 +156,94 @@ def test_a_session_that_runs_past_a_day_keeps_its_record(state: Path, prompt: Ca
     assert broadcast.session_status(SID)["status"] == "alive"
     assert _holders(state) == {SID}
     assert not prompt(SID)
+
+
+HELPER = "helper"
+
+
+@pytest.fixture
+def helper(state: Path, prompt: Callable[[str], bool], monkeypatch: pytest.MonkeyPatch) -> str:
+    """A sub agent of a running session, both told the standing text."""
+    monkeypatch.setattr("hooks.context.account_sessions.agent_pid", os.getpid)
+    monkeypatch.setattr("hooks.config.BRAIN_ENABLED", False)
+    _start(SID, os.getpid(), state)
+    _start(HELPER, os.getpid(), state, supersede=False)
+    assert prompt(SID) and prompt(HELPER)
+    return HELPER
+
+
+def _stop(**agent: str) -> None:
+    hook_manager.on_subagent_stop({"session_id": SID, **agent})
+
+
+def _tool_call(agent: str) -> str:
+    return broadcast.get_pretool_context(SID, agent_id=agent) or ""
+
+
+def _news(text: str) -> None:
+    entry = {"message": text, "severity": "warning", "persistent": True, "origin": {"id": "news"}}
+    broadcast.reconcile_channel_broadcasts("brain", [entry])
+
+
+def _aside(state: Path) -> dict[str, dict[str, object]]:
+    return json.loads((state / "broadcast_delivery_ended.json").read_text())
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_an_ended_sub_agent_leaves_the_record_while_its_session_runs(
+    state: Path, prompt: Callable[[str], bool], helper: str
+) -> None:
+    _stop(agent_id=helper)
+    assert _holders(state) == {SID}
+    assert _everywhere(state) == {SID, helper}
+    assert not prompt(SID)
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_a_continued_sub_agent_is_told_only_what_is_new(
+    state: Path, helper: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _stop(agent_id=helper)
+    hook_manager.on_subagent_start({"session_id": SID, "agent_id": helper, "cwd": str(state)})
+    assert "one signal" not in capsys.readouterr().out
+    assert _holders(state) == {SID, helper}
+    assert "one signal" not in _tool_call(helper)
+    _news("[News]\nfresh word")
+    assert "fresh word" in _tool_call(helper)
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_a_sub_agent_whose_stop_was_held_is_not_told_again(state: Path, helper: str) -> None:
+    _stop(agent_id=helper)
+    assert "one signal" not in _tool_call(helper)
+    broadcast.heartbeat_sessions()
+    assert _holders(state) == {SID, helper}
+    _stop(agent_id=helper)
+    assert _holders(state) == {SID}
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_a_stop_without_an_agent_id_keeps_the_record_of_the_session(state: Path, helper: str) -> None:
+    _stop()
+    assert _holders(state) == {SID, helper}
+    assert broadcast.session_status(SID)["status"] == "alive"
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_a_compaction_drops_a_record_that_lies_aside(state: Path, prompt: Callable[[str], bool], helper: str) -> None:
+    _end(helper, os.getpid())
+    hook_manager.on_pre_compact({"session_id": SID, "agent_id": helper})
+    assert _everywhere(state) == {SID}
+    _start(helper, os.getpid(), state, supersede=False)
+    assert prompt(helper)
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_a_record_in_both_files_is_joined(state: Path, helper: str) -> None:
+    _end(helper, os.getpid())
+    before = _aside(state)[helper]
+    late = {"brain/late": {"hash": "late", "ts": time.time()}}
+    live = json.loads((state / "delivery.json").read_text())
+    (state / "delivery.json").write_text(json.dumps({**live, helper: late}))
+    broadcast.heartbeat_sessions()
+    assert _aside(state)[helper] == {**before, **late}

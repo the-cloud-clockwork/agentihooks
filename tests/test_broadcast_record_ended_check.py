@@ -8,6 +8,7 @@ from hooks.context import broadcast
 from scripts.swarm import fresh_proof
 
 CHECK = "broadcast-record-forgets-ended-session"
+SUB_AGENT_CHECK = "broadcast-record-forgets-ended-sub-agent"
 
 
 def _nothing(*_: Any) -> None:
@@ -24,3 +25,15 @@ def test_the_check_passes_on_the_installed_code() -> None:
 def test_the_check_fails_when_a_step_is_missing(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setattr(broadcast, name, _nothing)
     assert fresh_proof.CHECKS[CHECK]() is False
+
+
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_the_sub_agent_check_passes_on_the_installed_code() -> None:
+    assert fresh_proof.CHECKS[SUB_AGENT_CHECK]() is True
+
+
+@pytest.mark.parametrize("name", ["end_sub_agent", "_bring_back"])
+@pytest.mark.feature("broadcast-record-forgets-ended-sub-agent")
+def test_the_sub_agent_check_fails_when_a_step_is_missing(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    monkeypatch.setattr(broadcast, name, _nothing)
+    assert fresh_proof.CHECKS[SUB_AGENT_CHECK]() is False
