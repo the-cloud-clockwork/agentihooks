@@ -135,6 +135,20 @@ class Refusals:
 
         return record
 
+    def ending(self, ask: Callable[..., Awaitable[dict[str, Any]]]) -> Callable[..., Awaitable[dict[str, Any]]]:
+        """The request, raising Refused where it had no answer because the server refused its own subject."""
+
+        async def asked(subject: str, req: bytes = b"", timeout: float = 5) -> dict[str, Any]:
+            since, named = time.monotonic(), f'"{subject.lower()}"'
+            try:
+                return await ask(subject, req, timeout=timeout)
+            except FetchTimeout as error:
+                if any(at >= since and named in text for at, text in self._seen):
+                    raise nats_replicas.Refused from error
+                raise
+
+        return asked
+
     def naming(self, bucket: str, since: float) -> str | None:
         """The newest violation since the given monotonic time on a subject of the bucket's KV stream."""
         name = bucket.lower()
@@ -933,6 +947,8 @@ class NatsBus:
             if reported is not None:
                 self._nc._error_cb = self._refusals.recording(reported)  # pyright: ignore[reportPrivateUsage]
             self._js = self._nc.jetstream(prefix=nkey.api_name(config.credentials))
+            if reported is not None:
+                self._js._api_request = self._refusals.ending(self._js._api_request)  # pyright: ignore[reportPrivateUsage]
             event_stream, dead_stream = EVENT_STREAM, DEAD_STREAM
             if config.provision or not config.scoped:
                 event_stream = self._loop.run(

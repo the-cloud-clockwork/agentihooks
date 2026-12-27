@@ -377,6 +377,36 @@ def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monk
     assert not sleep.await_count
 
 
+@pytest.mark.parametrize(
+    ("refused", "ended", "asked"),
+    [("KV_proof", nats_replicas.Refused, 1), ("KV_proof-other", NotFoundError, 2)],
+    ids=["its-own", "another-stream"],
+)
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_opening_ends_at_the_first_ask_the_server_refused_this_login(
+    refused: str, ended: type[Exception], asked: int
+) -> None:
+    refusals = nats.Refusals()
+    report = refusals.recording(AsyncMock())
+    violation = Exception(f'nats: Permissions Violation for Publish to "$JS.API.STREAM.INFO.{refused}"')
+    missing = SimpleNamespace(data=b'{"error": {"code": 404, "err_code": 10059, "description": "stream not found"}}')
+    asks: list[str] = []
+
+    async def request(subject: str, *_: Any, **__: Any) -> Any:
+        asks.append(subject)
+        if len(asks) > 1:
+            return missing
+        await report(violation)
+        raise NoAnswer
+
+    client: Any = SimpleNamespace(request=request)
+    js: Any = JetStreamContext(client)
+    js._api_request = refusals.ending(js._api_request)
+    with pytest.raises(ended):
+        asyncio.run(nats_replicas.ready(js, "KV_proof"))
+    assert asks == ["$JS.API.STREAM.INFO.KV_proof"] * asked
+
+
 @pytest.mark.feature("new-store-takes-its-first-write")
 def test_opening_stops_retrying_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     js: Any = SimpleNamespace(
