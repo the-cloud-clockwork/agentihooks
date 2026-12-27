@@ -356,6 +356,7 @@ def test_a_fingerprint_is_the_sha256_of_the_canonical_json_of_its_record(
     manifest = _keyed_manifest(1)
     ((test, record),) = manifest["tests"].items()
     record["escapes"] = escapes
+    record["files"] = [*record["files"], "./", "scripts/", "gone/"]
     monkeypatch.setattr(expand_tests, "_unit_keys", lambda *_: ["b" * 64, None, "a" * 64, "a" * 64])
     monkeypatch.setattr(expand_tests, "_loaded_key", lambda *_: "c" * 64)
     outer = {
@@ -364,6 +365,8 @@ def test_a_fingerprint_is_the_sha256_of_the_canonical_json_of_its_record(
     }
     trees = [path for path in KEYED_TREE if path.startswith(expand_tests.BROAD_TREES)]
     blobs = {path: hashlib.sha256(content).hexdigest() for path, content in KEYED_TREE.items()}
+    folders = {"./": ["scripts", "tests"], "scripts/": ["alpha.py", "é.json"], "gone/": []}
+    blobs.update({folder: _canonical(names) for folder, names in folders.items()})
     expected: dict[str, object] = {
         "test": test,
         "shared": _canonical(outer),
