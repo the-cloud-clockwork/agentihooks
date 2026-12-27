@@ -10,7 +10,6 @@ from tests.swarm.test_cli import env
 from tests.swarm.test_stack import AGENT, Parked, _dev_answers, park, parked
 
 _fixture = env, tmp_path, parked
-pytestmark = pytest.mark.feature("swarm-park-after-landing")
 
 
 def git(root: Path, *args: str) -> str:
@@ -74,6 +73,7 @@ def assert_refused(parked: Parked, capsys: pytest.CaptureFixture[str], message: 
     assert [agent.state for agent in parked[0].agents("sw") if agent.name == AGENT] == ["working"]
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_park_accepts_a_rebased_head_on_dev_with_an_old_remote_branch(
     parked: Parked, landed_tree: tuple[Path, Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -82,12 +82,14 @@ def test_park_accepts_a_rebased_head_on_dev_with_an_old_remote_branch(
     assert_parked(parked, capsys, str(top))
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_the_shared_push_check_accepts_dev_when_the_old_remote_branch_differs(
     landed_tree: tuple[Path, Path, str],
 ) -> None:
     assert stack.pushed(landed_tree[1], "eng-t1") is False
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_park_still_refuses_a_commit_neither_the_branch_nor_dev_contains(
     parked: Parked, landed_tree: tuple[Path, Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -98,6 +100,7 @@ def test_park_still_refuses_a_commit_neither_the_branch_nor_dev_contains(
     assert_refused(parked, capsys, "the worktree holds commits origin lacks")
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_park_still_refuses_dirty_work_after_the_head_landed(
     parked: Parked, landed_tree: tuple[Path, Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -105,6 +108,7 @@ def test_park_still_refuses_dirty_work_after_the_head_landed(
     assert_refused(parked, capsys, "the worktree holds uncommitted changes")
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_park_still_refuses_without_an_open_dependency_after_landing(
     parked: Parked, landed_tree: tuple[Path, Path, str], capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -113,6 +117,7 @@ def test_park_still_refuses_without_an_open_dependency_after_landing(
 
 
 @pytest.mark.parametrize("branch", ["eng-t1", ""])
+@pytest.mark.feature("swarm-park-after-landing")
 def test_park_accepts_a_recorded_dev_landing_after_the_worktree_and_branch_are_removed(
     parked: Parked,
     landed_tree: tuple[Path, Path, str],
@@ -130,6 +135,7 @@ def test_park_accepts_a_recorded_dev_landing_after_the_worktree_and_branch_are_r
     assert_parked(parked, capsys, "")
 
 
+@pytest.mark.feature("swarm-park-after-landing")
 def test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_elsewhere(
     parked: Parked,
     landed_tree: tuple[Path, Path, str],
@@ -150,6 +156,7 @@ def test_a_recorded_landing_never_excuses_a_task_worktree_with_unfinished_work_e
 
 
 @pytest.mark.parametrize("status", ["behind", ""])
+@pytest.mark.feature("swarm-park-after-landing")
 def test_a_missing_worktree_requires_a_verified_landing_on_dev(
     parked: Parked,
     landed_tree: tuple[Path, Path, str],
