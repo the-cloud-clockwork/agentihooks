@@ -18,8 +18,6 @@ from tests.ci_lab.test_mutation_build import _settled
 from tests.ci_lab.test_scheduler import REPO, SLUG, SUITE_MANIFEST, packed_file, unfetched
 from tests.ci_lab.test_scheduler import staticless as staticless
 
-pytestmark = pytest.mark.feature("lab-manifest-place-kept")
-
 FOLDER = manifest_folder(SLUG)
 CHAIN = ["base", "newer", "older", "oldest"]
 
@@ -31,6 +29,7 @@ def _objects(tmp_path: Path, *commits: str) -> LocalObjects:
     return objects
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 @pytest.mark.usefixtures("staticless")
 def test_two_preparations_of_one_base_search_the_record_once_and_prepare_the_units_of_a_fresh_search(
     tmp_path: Path,
@@ -62,6 +61,7 @@ def test_two_preparations_of_one_base_search_the_record_once_and_prepare_the_uni
     search.assert_called_once()
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_later_base_shares_the_place_found_for_the_base_before_it_and_an_earlier_one_searches(
     tmp_path: Path,
 ) -> None:
@@ -75,6 +75,7 @@ def test_a_later_base_shares_the_place_found_for_the_base_before_it_and_an_earli
     assert search.call_count == 2
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_the_place_of_one_repository_never_answers_another(tmp_path: Path) -> None:
     objects = _objects(tmp_path, "older")
     objects.write_once(f"{manifest_folder('other/repo')}oldest.json", b"other")
@@ -83,6 +84,7 @@ def test_the_place_of_one_repository_never_answers_another(tmp_path: Path) -> No
     assert stored.packed("other/repo", CHAIN) == (b"other", [])
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_newer_record_only_github_holds_is_taken_once_the_window_ends(tmp_path: Path) -> None:
     clock = Clock()
     search = Mock(return_value=None)
@@ -97,6 +99,7 @@ def test_a_newer_record_only_github_holds_is_taken_once_the_window_ends(tmp_path
     assert search.call_count == 2
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_newer_record_the_pass_stores_is_taken_at_once(tmp_path: Path) -> None:
     fetch = Mock(return_value=("newer", packed_file(SUITE_MANIFEST, "newer")))
     stored = scheduler.StoredManifests(_objects(tmp_path, "older"), fetch, search=unfetched)
@@ -105,6 +108,7 @@ def test_a_newer_record_the_pass_stores_is_taken_at_once(tmp_path: Path) -> None
     assert stored.packed(REPO, CHAIN) == (packed_file(SUITE_MANIFEST, "newer"), [])
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_record_a_preparation_finds_is_read_from_the_store_by_the_next_one(tmp_path: Path) -> None:
     search = Mock(return_value=("newer", b"newer"))
     stored = scheduler.StoredManifests(_objects(tmp_path, "older"), unfetched, search=search)
@@ -112,6 +116,7 @@ def test_a_record_a_preparation_finds_is_read_from_the_store_by_the_next_one(tmp
     search.assert_called_once()
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 @pytest.mark.parametrize("error", [FetchRefused("refused"), FetchUnanswered("silent"), FetchPending("running")])
 def test_the_place_a_failed_search_falls_back_to_is_not_kept(tmp_path: Path, error: Exception) -> None:
     search = Mock(side_effect=error)
@@ -121,6 +126,7 @@ def test_the_place_a_failed_search_falls_back_to_is_not_kept(tmp_path: Path, err
     assert stored.packed(REPO, CHAIN) == (b"newer", [])
 
 
+@pytest.mark.feature("lab-manifest-place-kept")
 def test_a_note_written_after_the_search_reaches_the_next_preparation(tmp_path: Path) -> None:
     objects = _objects(tmp_path, "older")
     stored = scheduler.StoredManifests(objects, unfetched, search=unfetched)
