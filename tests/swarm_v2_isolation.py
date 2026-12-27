@@ -11,15 +11,23 @@ import shutil
 import sys
 import uuid
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, NoReturn
+from typing import NoReturn, Protocol
 
 import pytest
 
-if TYPE_CHECKING:
-    from tests.store_double import StoreDouble
+
+class RunStore(Protocol):
+    def set(self, name: str, value: str, *, nx: bool, px: int | None = None) -> bool | None: ...
+
+    def get(self, name: str) -> str | None: ...
+
+    def scan_iter(self, *, match: str) -> Iterator[str]: ...
+
+    def delete(self, *names: str) -> int: ...
+
 
 METRIC = "test_live_path_rejections_total"
 MARKER = ".fixture-run"
@@ -198,12 +206,12 @@ def owned(identities: Identities, key: str) -> str:
     return key
 
 
-def acquire(redis: "StoreDouble", identities: Identities, name: str, holder: str, ttl_ms: int) -> bool:
+def acquire(redis: RunStore, identities: Identities, name: str, holder: str, ttl_ms: int) -> bool:
     redis.set(identities.key("owner"), identities.run_id, nx=True)
     return bool(redis.set(owned(identities, identities.key("lock", name)), holder, nx=True, px=ttl_ms))
 
 
-def sweep(redis: "StoreDouble", identities: Identities) -> list[str]:
+def sweep(redis: RunStore, identities: Identities) -> list[str]:
     if redis.get(identities.key("owner")) != identities.run_id:
         refuse("redis", f"run {identities.run_id} does not own the keys under {identities.redis_prefix}")
     keys = sorted(redis.scan_iter(match=f"{identities.redis_prefix}:*"))
