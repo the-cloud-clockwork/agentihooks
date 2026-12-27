@@ -1,0 +1,23 @@
+{
+  "id": "outage-leaves-one-item-for-the-master",
+  "origin": "inventory",
+  "behaviour": "Every hive's beat, and the hub's own machine, are watched for a boot second newer than the one last seen. A newer boot opens an outage; a further machine that boots within 900 seconds of the first joins the same outage. The outage closes with one item at the master seat of every swarm the hub serves, built with master_notice.once so a second pass, a restarted hub or a second hub never sends it twice: for information once every hive on the outage's machines has beaten again, or as work naming the ones still silent once 600 seconds have passed since the outage's newest boot. A hive drained, removed or scaled away on purpose, before or during the outage, plays no part in it. The item names the outage's hour, each machine and its boot time, each hive and the seconds it took to beat again or that it is not back, and the stream keeper's repair lines since the outage's first boot, or says in one sentence that it left none.",
+  "seam": "scripts.hub.outages.Outages over a bus and a swarm store, read by scripts.hub.registry.configured",
+  "semgrep_rule": "outage-item-id-from-once",
+  "tests": [
+    "tests/hub/test_outages.py::test_a_first_poll_only_seeds_the_baseline_and_sends_nothing",
+    "tests/hub/test_outages.py::test_a_reboot_of_one_machine_opens_one_outage_and_closes_fyi_once_its_hive_beats_again",
+    "tests/hub/test_outages.py::test_two_machines_within_the_grouping_window_are_one_outage_and_one_item",
+    "tests/hub/test_outages.py::test_a_hive_not_back_600_seconds_after_the_newest_boot_makes_it_a_work_item",
+    "tests/hub/test_outages.py::test_a_second_pass_a_restarted_hub_and_a_second_hub_send_nothing_again",
+    "tests/hub/test_outages.py::test_a_hive_drained_before_the_outage_does_not_make_it_work",
+    "tests/hub/test_outages.py::test_a_hive_drained_mid_outage_drops_out_of_it",
+    "tests/hub/test_outages.py::test_the_hubs_own_machine_rebooting_opens_an_outage_too",
+    "tests/hub/test_outages.py::test_the_workstations_hive_coming_back_alone_sends_an_fyi_item_like_any_one_machine_outage",
+    "tests/hub/test_outages.py::test_the_keepers_fresh_repair_lines_are_quoted_in_the_item",
+    "tests/hub/test_outages.py::test_the_keepers_absent_repair_lines_are_said_in_one_sentence",
+    "tests/hub/test_outages.py::test_a_failed_read_of_the_keepers_lines_never_fails_the_reactor",
+    "tests/hub/test_outages.py::test_a_clock_set_back_sends_nothing",
+    "tests/hub/test_outages.py::test_a_boot_second_that_decreases_is_ignored_even_once_the_poll_is_due"
+  ]
+}
