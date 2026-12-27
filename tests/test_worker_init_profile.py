@@ -133,13 +133,16 @@ def test_ordinary_init_still_recalls_linked_profiles(
 
 
 @pytest.mark.feature("hive-worker-exact-profile")
-@pytest.mark.parametrize("linked_name", ["brain", "XXXX"])
+@pytest.mark.parametrize("linked_name", [None, "brain", "XXXX"])
 def test_available_link_without_a_previous_chain_is_not_installed(
-    installed_home: Path, monkeypatch: pytest.MonkeyPatch, linked_name: str
+    installed_home: Path, monkeypatch: pytest.MonkeyPatch, linked_name: str | None
 ) -> None:
     state = json.loads(installed_home.read_text())
     state.pop("targets")
-    state["linked_profiles"][0]["name"] = linked_name
+    if linked_name is None:
+        state.pop("linked_profiles")
+    else:
+        state["linked_profiles"][0]["name"] = linked_name
     installed_home.write_text(json.dumps(state))
     run_init(monkeypatch, ["--profile", "requested"])
     state = json.loads(installed_home.read_text())
