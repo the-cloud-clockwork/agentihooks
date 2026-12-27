@@ -1,0 +1,16 @@
+{
+  "id": "inbox-outbox-refused-sender",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-replay-tells-sender",
+  "behaviour": "A send, a close, a swarm say line or an agent's post that is queued while the message store is away and refused on replay, or set aside after its attempts, puts one message from swarm in its sender's inbox with the reason and the lost text, once per record. A send or post that landed before is known as delivered and tells nobody. A post of a service, whose name the store does not know as an agent, is only set aside. A store lost while the sender is told keeps the record for the next replay. A post repeated under a fixed id answers its first copy from whichever hive's store holds it and writes no second one.",
+  "seam": "scripts.inbox.outbox.flush and scripts.inbox.outbox.post over the store double, and fresh_proof.CHECKS",
+  "tests": [
+    "tests/inbox/test_refused_senders.py::test_the_sender_of_a_refused_send_is_told_once_with_the_text",
+    "tests/inbox/test_refused_senders.py::test_the_sender_of_each_refused_close_of_one_message_is_told_which_close_was_lost",
+    "tests/inbox/test_refused_senders.py::test_the_sender_of_a_refused_say_line_is_told_once_with_the_text",
+    "tests/inbox/test_refused_senders.py::test_the_agent_behind_a_refused_post_is_told_and_a_service_that_reads_no_inbox_is_not",
+    "tests/inbox/test_refused_senders.py::test_a_send_that_landed_is_never_called_lost_though_its_reader_is_gone_since",
+    "tests/inbox/test_refused_senders.py::test_a_store_lost_while_the_sender_is_told_keeps_the_send_for_the_next_replay",
+    "tests/inbox/test_refused_senders.py::test_a_repeated_post_answers_its_first_copy_from_the_hive_of_its_reader_and_writes_no_second"
+  ]
+}
