@@ -60,7 +60,8 @@ def _master_seat(address: str) -> bool:
 
 def note(state: Any, who: Who, record: dict[str, Any], command: str) -> dict[str, Any]:
     """Keep each new commit link a refused close gives in ``record``, unless its judge was asked. The links are proven
-    at the plan trace: a gate that waited for GitHub past its time limit would let the close through."""
+    at the plan trace: a gate that waited for GitHub past its time limit would let the close through. Links the shared
+    store does not take stay on this machine."""
     links: list[str] = list(record.get("landed") or [])
     if record.get("asked"):
         return record
@@ -69,9 +70,11 @@ def note(state: Any, who: Who, record: dict[str, Any], command: str) -> dict[str
     if not fresh:
         return record
     try:
-        return _keep(state, who, record, landed=[*links, *fresh])
+        noted = _write(state, who, record, landed=[*links, *fresh])
     except OSError:
         return record
+    plan_verdicts.put(state.slug, who.task, noted, state.home)
+    return noted
 
 
 def _given(command: str) -> Iterator[str]:
@@ -90,11 +93,16 @@ def _given(command: str) -> Iterator[str]:
                 yield value
 
 
-def _keep(state: Any, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
-    """Write ``record`` with its ``changed`` fields, a None dropping its field, here and for the other machines."""
+def _write(state: Any, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
+    """Write ``record`` with its ``changed`` fields on this machine; a None drops its field."""
     merged = {**record, **changed}
     fields = {key: value for key, value in merged.items() if key not in VERDICT_FIELDS and value is not None}
-    kept: dict[str, Any] = state.write(who.task, merged["verdict"], merged["reason"], merged["at"], **fields)
+    return state.write(who.task, merged["verdict"], merged["reason"], merged["at"], **fields)
+
+
+def _keep(state: Any, who: Who, record: dict[str, Any], **changed: Any) -> dict[str, Any]:
+    """Write ``record`` with its ``changed`` fields here and for the other machines."""
+    kept = _write(state, who, record, **changed)
     plan_verdicts.share(state.slug, who, kept, state.home)
     return kept
 

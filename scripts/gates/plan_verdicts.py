@@ -32,15 +32,22 @@ def _store() -> Any:
 def share(slug: str, who: Who, record: dict[str, Any], home: Path | None = None) -> None:
     """Keep the plan verdict in ``record`` beside the task of ``who`` for the other machines; one the store does not
     take stays on this machine and is counted. A caller that names its home keeps its verdicts there."""
-    if home is not None:
-        return
-    try:
-        store = _store()
-        store.redis.set(store.key(slug, KEY, who.task), json.dumps(record), ex=KEPT_S)
-    except StoreError as exc:
-        reason = f"the plan verdict stays on this machine: {type(exc).__name__}: {exc}"
+    if refused := put(slug, who.task, record, home):
+        reason = f"the plan verdict stays on this machine: {refused}"
         gate_log: Any = log
         gate_log.append(slug, gate_log.Row.of("intent", "count", who, reason=reason))
+
+
+def put(slug: str, task: str, record: dict[str, Any], home: Path | None = None) -> str:
+    """Write ``record`` beside ``task`` in the shared store; return why the store did not take it, else ''."""
+    if home is not None:
+        return ""
+    try:
+        store = _store()
+        store.redis.set(store.key(slug, KEY, task), json.dumps(record), ex=KEPT_S)
+    except StoreError as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return ""
 
 
 def newest(state: Any, task: str, own: dict[str, Any] | None) -> dict[str, Any] | None:
