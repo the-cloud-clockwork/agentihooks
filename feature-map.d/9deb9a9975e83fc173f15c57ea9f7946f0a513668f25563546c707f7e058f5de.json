@@ -8,6 +8,8 @@
     "tests/context/test_subagent_signal_lifetime.py::test_unnamed_subagent_stop_preserves_all_signals",
     "tests/context/test_subagent_signal_lifetime.py::test_named_subagent_stop_clears_only_its_signals",
     "tests/context/test_subagent_signal_lifetime.py::test_session_end_clears_only_the_session_signals",
-    "tests/context/test_subagent_signal_lifetime.py::test_copilot_agent_identity_obeys_alias_precedence"
+    "tests/context/test_subagent_signal_lifetime.py::test_copilot_agent_identity_obeys_alias_precedence",
+    "tests/test_sub_agent_cleanup_record_check.py::test_fresh_cleanup_check_passes",
+    "tests/test_sub_agent_cleanup_record_check.py::test_fresh_cleanup_check_detects_broken_lifecycle"
   ]
 }
