@@ -15,16 +15,17 @@ URL = "https://github.com/o/r/pull/7"
 
 @pytest.mark.feature("log-only-gates-removed")
 def test_queue_admission_runs_intent_then_freshness_and_never_reads_a_review(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[tuple[str, str]] = []
-    monkeypatch.setattr(queue_exit, "require_fresh", lambda url, head: seen.append(("fresh", head)))
+    seen: list[tuple[object, ...]] = []
+    monkeypatch.setattr(queue_exit, "require_fresh", lambda url, head: seen.append(("fresh", url, head)))
 
     def intent(store: Any, args: argparse.Namespace, agent: AgentRecord, head: str) -> None:
-        seen.append(("intent", head))
+        seen.append(("intent", store, args, agent, head))
 
+    store, args = object(), argparse.Namespace(url=URL)
     agent = AgentRecord(name="engineer@a1b2c3-0001", lane="eng", task="t1")
-    gate.queue_admit(object(), argparse.Namespace(url=URL), agent, "abc", intent)  # pyright: ignore[reportArgumentType]
-    gate.queue_admit(object(), argparse.Namespace(url=URL), None, "def", intent)  # pyright: ignore[reportArgumentType]
-    assert seen == [("intent", "abc"), ("fresh", "abc"), ("fresh", "def")]
+    gate.queue_admit(store, args, agent, "abc", intent)  # pyright: ignore[reportArgumentType]
+    gate.queue_admit(store, args, None, "def", intent)  # pyright: ignore[reportArgumentType]
+    assert seen == [("intent", store, args, agent, "abc"), ("fresh", URL, "abc"), ("fresh", URL, "def")]
     assert not hasattr(gate, "admit") and not hasattr(gate, "refusal")
 
 
