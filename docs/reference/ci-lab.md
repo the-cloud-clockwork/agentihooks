@@ -1182,11 +1182,29 @@ MinIO pods on 9000, MinIO's health endpoint answered 200 through its load balanc
 because that address is translated to the MinIO pod before the policy matches, while MinIO's
 console port and another LAN service were refused.
 
+### How the lab takes a new version
+
+Each new image restarts the scheduler, and every grade it holds goes on only after the start. So the
+`Swarm dev images` workflow moves the `lab` tags of `agentihooks-swarm`, which the scheduler and the
+lab remote follow, and of `agentihooks-ci-lab-worker` together, at most once in three hours. It takes
+the newest commit with a green short set whose worker image holds the commit's own lab code; a commit
+whose worker image is not built yet waits. The worker's tag stays when its image did not change. The
+annotations of the scheduler's tag name the commit and the time of the last move.
+
+A repair of the lab does not wait: put this line, alone on its line, in the message of its commit.
+
+```
+Lab-Repair: now
+```
+
+The workflow then moves both tags as soon as the commit's short set is green and its images are
+built. Use it only for a lab that grades wrongly or not at all, since it restarts the scheduler.
+
 ### Configuration
 
 | Helm value | Shipped | Effect |
 |---|---|---|
-| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:<digest>` | The one worker image, pinned by digest and pulled with `imagePullPolicy: Always`. The worker Deployment, the scheduler's `CI_LAB_IMAGE` and the node cache and node profiles DaemonSets all read it. The image updater writes the digest of the `lab` tag here, and the chart drops the tag name, so the same digest written with or without it rolls no pod. On each push to `dev` the `Swarm dev images` workflow moves `lab` to the newest worker image at or before the newest commit with a green short set, at most every 35 minutes; the tag's annotations name its commit and its time |
+| `worker.pinnedImage` | `ghcr.io/the-cloud-clockwork/agentihooks-ci-lab-worker@sha256:<digest>` | The one worker image, pinned by digest and pulled with `imagePullPolicy: Always`. The worker Deployment, the scheduler's `CI_LAB_IMAGE` and the node cache and node profiles DaemonSets all read it. The image updater writes the digest of the `lab` tag here, and the chart drops the tag name, so the same digest written with or without it rolls no pod. The `Swarm dev images` workflow moves it together with the scheduler's `lab` tag, see [How the lab takes a new version](#how-the-lab-takes-a-new-version) |
 | `worker.nodeSelector` | The home lab CI pool's `node-pool` and `workload` labels | Nodes a worker may run on; keep it equal to `nodeCache.nodeSelector` |
 | `worker.replicas` | `3` | Replicas when `elasticity.enabled` is `false` |
 | `worker.slots` | `5` | `CI_LAB_SLOTS` and the ScaledObject's target per worker |
@@ -3705,7 +3723,7 @@ records and pages under `lab/grades/`.
 - Every expansion parses each workflow file directly in the folder, so one file that does not
   parse drops every head the lab grades at that grader revision.
 - The scheduler reads the grader tree with the discovery code of its image, which follows the
-  `dev` tag of `agentihooks-swarm` by digest. A change to how gates are read that lands on `dev`
+  `lab` tag of `agentihooks-swarm` by digest. A change to how gates are read that lands on `dev`
   together with the tree that needs it is misread until that tag moves to an image that holds it:
   after the job split the scheduler image then running graded the step `Install dependencies` as a
   unit of test count and of type gate. The `lint-actions` step `Hold the static gates the released lab reads equal to the
@@ -3766,7 +3784,7 @@ and both passed in
 
 | Symptom | Cause | Check |
 |---|---|---|
-| A head gets no grade and no check runs, and the scheduler log reads `cannot expand <head>: semgrep uses ./.github/workflows/semgrep.yml, which was not given` | The scheduler runs an image older than pull request #11978, so its expander passes no reusable workflows | `kubectl -n ci-lab get deploy ci-lab-scheduler -o jsonpath='{.spec.template.spec.containers[0].image}'` names an image that carries the fix; the scheduler follows the `dev` tag of `agentihooks-swarm` |
+| A head gets no grade and no check runs, and the scheduler log reads `cannot expand <head>: semgrep uses ./.github/workflows/semgrep.yml, which was not given` | The scheduler runs an image older than pull request #11978, so its expander passes no reusable workflows | `kubectl -n ci-lab get deploy ci-lab-scheduler -o jsonpath='{.spec.template.spec.containers[0].image}'` names an image that carries the fix; the scheduler follows the `lab` tag of `agentihooks-swarm` |
 | The same text names a workflow you just added to a static job | The called file is in a folder below `.github/workflows`, or not on the grader revision yet. A pull request, hotfix or merge group grade reads the base, so a new workflow counts only once the base holds it | `git ls-tree --name-only <grader> .github/workflows/` lists the file |
 | Every head graded at one grader revision is dropped with a YAML error | A workflow file directly in `.github/workflows` at that revision does not parse | In a checkout of that revision, `python -c 'import pathlib,yaml; [print(p) or yaml.safe_load(p.read_text()) for p in sorted(pathlib.Path(".github/workflows").glob("*.y*ml"))]'` prints each file before parsing it, so the last name printed before the traceback is the file |
 | The worker's standard error reads `ci-lab worker: unit <job> crashed: ValueError('semgrep uses ./.github/workflows/semgrep.yml, which was not given')` | The worker runs an image older than the fix while the scheduler expands with it | The `ci-lab-worker` image, which follows the `lab` tag; the unit's lease expires and follows step 6 of the [Scheduler loop](#scheduler-loop) |
@@ -6465,7 +6483,7 @@ the two files it built from, and the smoke fails when the baked marker holds any
 `dev` that changes `.github/test-requirements.lock` or `.github/test-excludes.txt` runs that
 workflow and publishes a new image. The chart runs the digest in `worker.pinnedImage`, so worker pods
 carry a venv baked from the new lock once the `lab` tag moves to that image, after
-a green short set and at most every 35 minutes.
+a green short set and at most once in three hours.
 A head whose lock and excludes match the commit the image was built from therefore runs on the
 baked venv, and any other pair costs one build per pod.
 

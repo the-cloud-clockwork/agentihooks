@@ -48,6 +48,7 @@ def _published(green: bool) -> list[tuple[str, timedelta]]:
         patch.object(images, "package", pack("services")),
         patch.object(images, "package_hive", pack("hives")),
         patch.object(images, "_push", push),
+        patch.object(images, "move_lab", Mock(return_value=images.Outcome("Lab kept"))),
     ):
         images.follow("o/r", NEW, now=lambda: clock[0], sleep=pause)
     return pushed
