@@ -4,7 +4,7 @@ code over the shared database."""
 import sys
 import urllib.error
 import uuid
-from collections.abc import Generator, Iterable, Sequence
+from collections.abc import Generator, Iterable, Mapping, Sequence
 from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
@@ -373,8 +373,16 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, f"hierarchy/ancestors/{quote(node)}")
         return rows
 
-    def update_task(self, slug, task_id, fields, by="swarm", if_state=(), if_match=None):
-        guard = {"if_state": list(if_state)} if if_state else {}
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: Iterable[str] = (),
+        if_match: Mapping[str, object] | None = None,
+    ) -> dict[str, Any]:
+        guard: dict[str, Any] = {"if_state": list(if_state)} if if_state else {}
         if if_match is not None:
             guard["if_match"] = if_match
         op = _op("task_update", by, item=f"tasks/{task_id}", fields=fields, **guard)

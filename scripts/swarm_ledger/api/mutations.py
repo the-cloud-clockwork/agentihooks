@@ -20,7 +20,7 @@ Warnings = Callable[[], list[str]]
 
 
 class GuardedOperations:
-    def __init__(self, payload: dict, budget: object, core: LedgerCore, fence=None, slug: str = "") -> None:
+    def __init__(self, payload: dict, budget: object, core: LedgerCore, fence: Any = None, slug: str = "") -> None:
         self.payload = payload
         self.budget = budget
         self.core = core

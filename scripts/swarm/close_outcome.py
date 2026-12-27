@@ -42,8 +42,7 @@ def _answer(ledger: LedgerClient, slug: str, task_id: str, asked: dict[str, Any]
     for _ in range(ASKS):
         try:
             with ledger_client.sent_as(operation):
-                closed: dict[str, Any] = ledger.update_task(slug, task_id, asked["fields"], by=asked["by"])  # pyright: ignore[reportUnknownMemberType]
-            return closed
+                return ledger.update_task(slug, task_id, asked["fields"], by=asked["by"])
         except LedgerUnreachable as exc:
             lost = exc
     lost.args = (f"{lost}; {AGAIN}",)
