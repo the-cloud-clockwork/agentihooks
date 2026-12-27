@@ -1,4 +1,7 @@
 import json
+import subprocess
+import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -41,4 +44,20 @@ def test_which_stops_commit_to_the_ledger(commits: Path, rig: Any) -> None:
 @pytest.mark.timeout(60)
 @pytest.mark.parametrize("scope", ["session", "agent", "task"])
 def test_late_start_passes_with_the_disk_stalled(commits: Path, rig: Any, scope: str) -> None:
+    late_start(rig, scope)
+
+
+@pytest.fixture
+def busy() -> Iterator[None]:
+    burners = [subprocess.Popen([sys.executable, "-S", "-c", "while True: pass"]) for _ in range(3)]
+    yield
+    for burner in burners:
+        burner.kill()
+        burner.wait()
+
+
+@pytest.mark.timeout(60)
+@pytest.mark.parametrize("scope", ["session", "agent", "task"])
+@pytest.mark.parametrize("turn", range(10))
+def test_thirty_runs_on_a_busy_runner(busy: None, rig: Any, scope: str, turn: int) -> None:
     late_start(rig, scope)
