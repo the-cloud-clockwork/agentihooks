@@ -17,6 +17,7 @@ import pytest
 
 from scripts.ci_lab import lease_api, leases, queue, requirements, worker, worktrees
 from scripts.ci_lab.units import Unit
+from tests.joined_server import JoinedServer, joined
 
 CAPABILITIES = frozenset({"net", "browser"})
 UNIT_A = Unit(kind="test", key="a", members=("tests/a.py::t",))
@@ -86,7 +87,7 @@ class Calls(worker.Client):
         return super().complete(job, token, outcome)
 
 
-class SinkServer(ThreadingHTTPServer):
+class SinkServer(JoinedServer):
     request_queue_size = 40
 
 
@@ -129,7 +130,7 @@ class Slow:
             request.wfile.write(b"{}")
 
         handler = type("SlowHandler", (BaseHTTPRequestHandler,), {"do_GET": hold, "do_POST": hold, "do_PUT": hold})
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = JoinedServer(("127.0.0.1", 0), handler)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
 
@@ -187,7 +188,7 @@ def slow() -> Iterator[Slow]:
 
 @pytest.fixture
 def scheduler(lab: Counted, sink: Sink) -> Iterator[str]:
-    server = lease_api.serve("127.0.0.1", 0, lab, Signer(sink.url))
+    server = joined(lease_api.serve("127.0.0.1", 0, lab, Signer(sink.url)))
     _serving(server)
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
@@ -419,7 +420,7 @@ def test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_b
         request.end_headers()
         request.wfile.write(refusal)
 
-    bucket = ThreadingHTTPServer(
+    bucket = JoinedServer(
         ("127.0.0.1", 0),
         type("RefusingHandler", (BaseHTTPRequestHandler,), {"do_PUT": refuse, "log_message": lambda *_: None}),
     )
@@ -433,7 +434,7 @@ def test_a_refused_upload_logs_the_storage_error_code_and_never_the_url_or_the_b
         def record_url(self, method: str, name: str) -> str:
             raise NotImplementedError
 
-    api = lease_api.serve("127.0.0.1", 0, lab, Presigned())
+    api = joined(lease_api.serve("127.0.0.1", 0, lab, Presigned()))
     _serving(api)
     jobs.enqueue([UNIT_A], "h1", {})
     refused = pod(
@@ -959,7 +960,7 @@ def test_the_client_lets_a_bundle_routes_server_error_raise(lab: Counted, sink: 
             return 500, {"error": "boom"}
         return lease_api.answer(lab, Signer(sink.url), method, target, raw, authorization)
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     _serving(server)
     try:
         jobs.enqueue([UNIT_A], "h1", {}, "b1", "g1", graded_commit="m" * 40)
@@ -980,7 +981,7 @@ def test_the_bundle_request_body_carries_exactly_job_token_and_sha() -> None:
         seen.append(raw)
         return 200, {"bundle": ""}
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     _serving(server)
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
@@ -999,7 +1000,7 @@ def test_the_client_decodes_the_bundle_route_s_base64_payload() -> None:
     def reply(method: str, target: str, raw: bytes, authorization: str | None) -> lease_api.Reply:
         return 200, {"bundle": base64.b64encode(expected).decode()}
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     _serving(server)
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")
@@ -1017,7 +1018,7 @@ def test_the_lease_request_body_carries_exactly_worker_free_slots_capabilities_a
         seen.append(raw)
         return 200, {"leases": []}
 
-    server = lease_api.bind("127.0.0.1", 0, reply)
+    server = joined(lease_api.bind("127.0.0.1", 0, reply))
     _serving(server)
     try:
         client = worker.Client(f"http://127.0.0.1:{server.server_address[1]}")

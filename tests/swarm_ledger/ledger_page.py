@@ -2,11 +2,12 @@ import contextlib
 import json
 import re
 import threading
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 from urllib.parse import urlsplit
+
+from tests.joined_server import JoinedServer
 
 MODULES = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger" / "static" / "js"
 SHELL = MODULES.parents[1] / "shell.html"
@@ -286,11 +287,6 @@ def page_source():
         source = (MODULES / worker).read_text(encoding="utf-8")
         page += f'<script type="text/worker">{source}</script>\n'
     return page
-
-
-class JoinedServer(ThreadingHTTPServer):
-    # Non daemon request threads are joined by server_close, so none outlives its test and imports a module mid flight.
-    daemon_threads = False
 
 
 @contextlib.contextmanager

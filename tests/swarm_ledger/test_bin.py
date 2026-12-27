@@ -4,11 +4,12 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
@@ -96,7 +97,7 @@ class BinEndpoint(unittest.TestCase):
     def setUpClass(cls):
         core.LEDGER_DIR.mkdir(parents=True, exist_ok=True)
         make_ledger("via-http")
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        cls.httpd = JoinedServer(("127.0.0.1", 0), Front)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, args=(0.01,), daemon=True).start()
 

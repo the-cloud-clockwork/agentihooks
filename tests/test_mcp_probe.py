@@ -8,7 +8,7 @@ import socket
 import threading
 from collections import Counter
 from collections.abc import Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import cast
 
@@ -16,12 +16,12 @@ import pytest
 
 from scripts import mcp_daemon, mcp_probe
 from scripts.profiles import certify
+from tests.joined_server import JoinedServer
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
-class Server(ThreadingHTTPServer):
-    daemon_threads = True
+class Server(JoinedServer):
     request_queue_size = max(mcp_probe.LEVELS)
     drop_every = 0
     count = itertools.count(1)

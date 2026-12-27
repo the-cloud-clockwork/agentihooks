@@ -3,11 +3,12 @@ import sys
 import threading
 import time
 import types
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
@@ -104,8 +105,7 @@ def live(monkeypatch):
     monkeypatch.setattr(server, "swarm_status", lambda slug, state=None: None)
     monkeypatch.setattr(stream, "HEARTBEAT_S", 0.2)
     monkeypatch.setattr(seen, "marks_for", lambda slug, environ=None: None)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    httpd.daemon_threads = False
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     monkeypatch.setattr(watch_ledger.ledger_link, "base", lambda: base)

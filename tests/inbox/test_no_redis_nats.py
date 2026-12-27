@@ -40,6 +40,7 @@ from tests.hive.test_nats_grant import (
     _user_creds,  # pyright: ignore[reportPrivateUsage]
 )
 from tests.hive.test_nats_grant import signer as signer
+from tests.joined_server import JoinedServer
 
 pytestmark = [pytest.mark.wall_clock, pytest.mark.xdist_group("nats-inbox")]
 
@@ -310,7 +311,7 @@ def vault(
             }
         }
     )
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), type("Calls", (VaultCalls,), {"vault": held}))
+    httpd = JoinedServer(("127.0.0.1", 0), type("Calls", (VaultCalls,), {"vault": held}))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     for name in ("AGENTIHOOKS_BUS_CREDENTIALS", "AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BUS_BIND", "AGENTIHOOKS_BUS"):
         monkeypatch.delenv(name)

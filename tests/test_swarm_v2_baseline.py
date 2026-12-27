@@ -4,12 +4,13 @@ import subprocess
 import sys
 import threading
 from datetime import UTC, datetime
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
 import scripts.swarm_v2.baseline as baseline
+from tests.joined_server import JoinedServer
 
 FIXTURE = Path(__file__).parent / "fixtures" / "swarm_v2" / "baseline" / "sources.json"
 REPOS = ("agentihooks", "agentibrain-kernel", "antoncore")
@@ -82,7 +83,7 @@ def server():
         def log_message(self, *args):
             pass
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    httpd = JoinedServer(("127.0.0.1", 0), Handler)
     thread = threading.Thread(target=httpd.serve_forever, daemon=True)
     thread.start()
     yield f"http://127.0.0.1:{httpd.server_port}"

@@ -12,6 +12,7 @@ import pytest
 from scripts.events.redis_state import RedisStateStore
 from scripts.hive import auth, cli, hive_state, registry, server
 from scripts.swarm import store
+from tests.joined_server import joined
 
 BAD_REFRESH_BODY = "the body must be a JSON object with a string ledger_credential"
 NO_MEMBER = "the ledger credential belongs to no hive member"
@@ -26,7 +27,7 @@ def admin() -> Any:
 
 @pytest.fixture
 def hive(admin: Any) -> Iterator[str]:
-    httpd = server.make_server(admin, "127.0.0.1", 0)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
     httpd.shutdown()

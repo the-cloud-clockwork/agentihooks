@@ -3,11 +3,12 @@ import json
 import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
+
+from tests.joined_server import JoinedServer
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
 sys.path.insert(0, str(SCRIPTS))
@@ -32,8 +33,7 @@ def live(monkeypatch):
     monkeypatch.setattr(server, "HUB", Hub())
     monkeypatch.setattr(server, "swarm_status", lambda slug, state=None: {"config": {"state": "running"}})
     monkeypatch.setattr(stream, "HEARTBEAT_S", 0.2)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
-    httpd.daemon_threads = False
+    httpd = JoinedServer(("127.0.0.1", 0), server.Handler)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     yield httpd.server_address[1], legacy_page.stored_token(html_path)
     httpd.shutdown()

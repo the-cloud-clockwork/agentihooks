@@ -8,6 +8,7 @@ import pytest
 
 from scripts.swarm.store import SwarmError
 from scripts.swarm_v2.auth_context import LaunchAuthority, LaunchKey
+from tests.joined_server import joined
 from tests.sv2_ldg02_cases import SLUG, World
 from tests.test_swarm_v2_broadcasts import CHANNELS, FOLLOWUP, OPERATOR, REMOTE, WARNING
 
@@ -246,7 +247,7 @@ def test_the_worker_api_never_publishes_as_the_operator(world):
 def served(world):
     from scripts.swarm_v2.api.server import Routes, serve
 
-    server = serve(Routes(world.api, None, broadcasts=world.broadcasts), "127.0.0.1", 0)
+    server = joined(serve(Routes(world.api, None, broadcasts=world.broadcasts), "127.0.0.1", 0))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     yield server.server_address[1]

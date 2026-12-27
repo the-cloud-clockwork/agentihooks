@@ -2,13 +2,13 @@ import json
 import sys
 import threading
 import uuid
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import pytest
 
 from scripts.swarm_ledger import ledger, ledger_server, new_ledger
 from scripts.swarm_ledger.api import schemas
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page
 
 
@@ -38,7 +38,7 @@ def cli(monkeypatch, ledger_port, capsys):
         output = capsys.readouterr()
         return code, output.out, output.err
 
-    with ThreadingHTTPServer(("127.0.0.1", ledger_port), server.Handler) as httpd:
+    with JoinedServer(("127.0.0.1", ledger_port), server.Handler) as httpd:
         thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
         thread.start()
         try:
