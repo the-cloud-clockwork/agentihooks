@@ -235,9 +235,12 @@ def test_a_timer_at_a_time_is_due_then(scheduler):
         ("hello", {}, "a timer needs either delay or at"),
     ],
 )
-def test_a_timer_the_scheduler_refuses_is_a_command_refusal(scheduler, message, when, refusal):
+def test_a_timer_the_scheduler_refuses_is_a_command_refusal(
+    scheduler: Any, message: str, when: dict[str, float], refusal: str
+) -> None:
     with refused(refusal):
         commands.add_timer(scheduler, OWNER, BroadcastSlot(), message, now=100, **when)
+    assert scheduler.records() == []
 
 
 def test_a_stopwatch_fires_its_limit_signal(scheduler, swarm):
@@ -255,9 +258,10 @@ def test_a_stopwatch_fires_its_limit_signal(scheduler, swarm):
     assert scheduler.get(view["id"]).record["slots"][0]["signal"] == "limit_reached"
 
 
-def test_a_negative_stopwatch_limit_is_refused(scheduler):
+def test_a_negative_stopwatch_limit_is_refused(scheduler: Any) -> None:
     with refused("limit must not be negative"):
         commands.start_stopwatch(scheduler, OWNER, BroadcastSlot(), "x", limit=-1, now=100)
+    assert scheduler.records() == []
 
 
 def test_a_cron_is_due_at_its_next_match_in_utc_by_default(scheduler):
