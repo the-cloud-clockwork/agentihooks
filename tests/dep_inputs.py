@@ -489,7 +489,7 @@ class DepInputs:
                 starts[at] = "within", sorted(trace.pids)
                 Path(out).unlink()
             elif not trace.runs:
-                starts[at] = "lost", "strace"
+                starts[at] = "lost", "strace:unended"
 
     def child_reads(self, log: Path) -> set[str]:
         self.fold(str(log))

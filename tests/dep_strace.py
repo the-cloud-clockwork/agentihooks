@@ -23,7 +23,7 @@ LIBC = ctypes.CDLL(None)
 PR_SET_PTRACER = 0x59616D61
 BEGUN = ".begun"
 
-TRACED = {"bash", "env", "gh"}
+TRACED = {"bash", "env"}
 SUFFIX = ".strace"
 STARTS = {"clone", "clone3", "fork", "vfork"}
 UNPROVEN = {
@@ -51,6 +51,7 @@ RESUMED = re.compile(r"<\.\.\. \w+ resumed>")
 CALL = re.compile(r"(\w+)\((.*)\)\s+= (\?|-?\w+)(?:<((?:[^\\>]|\\.)*)>)?(?:\(deleted\))?(?: (E\w+))?(?: \(.*\))?$")
 NAMED = re.compile(r'(?:(AT_FDCWD|-?\d+)(?:<((?:[^\\>]|\\.)*)>)?(?:\(deleted\))?, )?"((?:[^"\\]|\\.)*)"(\.\.\.)?')
 SOCKET = re.compile(r'sun_path=(@?)"((?:[^"\\]|\\.)*)"')
+SHAPE = re.compile(r'\d|"[^"]*"|<[^>]*/[^>]*>')
 ESCAPE = re.compile(rb"\\([0-7]{1,3}|x[0-9a-f]{2}|.)", re.DOTALL)
 LETTERS = {b"n": b"\n", b"t": b"\t", b"r": b"\r", b"v": b"\v", b"f": b"\f"}
 
@@ -116,7 +117,7 @@ class Trace:
             if call := CALL.match(text):
                 self.call(*call.groups())
             else:
-                self.causes.add("strace")
+                self.causes.add(f"strace:{SHAPE.sub('', text)[:40]}")
 
     def call(self, name: str, words: str, result: str, opened: str | None, error: str | None) -> None:
         done = error is None and result != "?"

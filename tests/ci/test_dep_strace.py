@@ -55,7 +55,7 @@ LINES = {
     ),
     "mount": ('7 mount("/r", "/t/m", NULL, MS_BIND, NULL) = 0', set(), set(), {"mount"}),
     "ring": ("7 io_uring_setup(8, {flags=0}) = 3<anon_inode:[io_uring]>", set(), set(), {"io_uring_setup"}),
-    "unread": ("7 something new", set(), set(), {"strace"}),
+    "unread": ("7 something new", set(), set(), {"strace:something new"}),
 }
 
 
