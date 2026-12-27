@@ -11,7 +11,7 @@ import pytest
 from hooks import config
 from hooks.context import brain_adapter, broadcast, project_cache
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("brain-feed-not-injected")]
+pytestmark = pytest.mark.unit
 
 EVERY = 20
 FEED, PACK, RECALL = "the arcs of the feed", "the pack of the project", "the recall of the task"
@@ -57,12 +57,14 @@ def _counted(session: str, calls: int) -> str:
     return "\n".join(filter(None, told))
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 def test_a_start_brings_the_pack_and_the_recall_and_no_feed(start: Callable[[str], str]) -> None:
     said = start("new")
     assert FEED not in said
     assert PACK in said and RECALL in said
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 def test_no_count_of_tool_calls_brings_the_feed(source: Source) -> None:
     said = _counted("busy", EVERY)
     source.text = f"{FEED}, changed"
@@ -71,6 +73,7 @@ def test_no_count_of_tool_calls_brings_the_feed(source: Source) -> None:
     assert said.count(PACK) == 1
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 @pytest.mark.parametrize("away", [False, True], ids=["brain there", "brain away"])
 def test_an_entry_an_older_version_stored_is_gone_at_the_next_start(
     start: Callable[[str], str], monkeypatch: pytest.MonkeyPatch, away: bool
@@ -86,16 +89,19 @@ def test_an_entry_an_older_version_stored_is_gone_at_the_next_start(
     assert "words of an agent" in said
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 def test_the_feed_is_still_kept_for_the_project_pack(start: Callable[[str], str]) -> None:
     start("new")
     assert [row["content"] for row in json.loads(project_cache.feed_file().read_text())["entries"]] == [FEED]
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 def test_a_refresh_tells_whether_the_feed_changed(source: Source) -> None:
     assert [brain_adapter.force_refresh(), brain_adapter.force_refresh()] == [True, False]
     source.text = "other arcs"
     assert brain_adapter.force_refresh() is True
 
 
+@pytest.mark.feature("brain-feed-not-injected")
 def test_the_status_names_no_missing_broadcast() -> None:
     assert not [line for line in brain_adapter.get_status()["warnings"] if "broadcast" in line]
