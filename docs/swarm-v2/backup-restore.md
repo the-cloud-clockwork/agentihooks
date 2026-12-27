@@ -86,6 +86,10 @@ message, and so does the rest of a stream whose reader stays silent `TRIES` time
 The records pass through a file and are stored chunk by chunk, so memory never holds the stream. The capture reads each
 stream to its end while others write, and a record rewritten during the read is kept once, as its newest. A read the
 server does not answer in time is asked again, `TRIES` times in all. A named stream that does not exist is refused.
+Before a stream is done, the stored messages are compared with the state the stream reports after the read. It still
+holds at least its message count less the sequences after the range that was read, and all of those were there during the
+read. A copy with fewer messages from the stream's first sequence on is compared once more after `LAG_S` seconds, since a
+follower may drop an aged message before the leader does, and is then refused with the stream's name and both numbers.
 `tell` is called with each step and its stream before the step starts. `agentihooks bus-backup` runs this mode against an
 object store and drills every copy; see `docs/reference/cli-commands.md`.
 
