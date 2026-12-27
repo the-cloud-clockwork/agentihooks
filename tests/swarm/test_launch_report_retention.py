@@ -67,6 +67,7 @@ def test_cleanup_expires_old_reports_at_the_central_retention_age(store: RedisSt
     cleanup(store, AT + launch_check.REPORT_KEEP_MS)
     assert launch_check.report(store, "sw", agent.task) == {}
 
+
 @pytest.mark.feature("swarm-launch-check")
 def test_cleanup_drops_report_only_launch_and_its_display_index(store: RedisStore) -> None:
     agent = AgentRecord("engineer@a1b2c3-9999", "eng", "unbound")
