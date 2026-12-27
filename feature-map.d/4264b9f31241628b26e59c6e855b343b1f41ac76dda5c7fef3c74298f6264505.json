@@ -2,11 +2,13 @@
   "id": "ledger-first-visit-warm",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-page-visit-fast",
-  "behaviour": "A started page server reads the whole copy of the ledgers written last and the commands of their swarms before anyone opens a page, and again every minute, so a first visit starts neither read; the copy is not counted as published, so a page that opens still gets it. Its threads switch every half millisecond, so small reads do not wait long for the interpreter beside a computing thread.",
-  "seam": "scripts.swarm_ledger.ledger_server.keep_parts, keep_commands and serve",
+  "behaviour": "A started page server reads the whole copy of the ledgers written last and the commands of their swarms before anyone opens a page, and again every minute, and once the answers a page asks first that import code or build their value on the first ask: the hives, the focus marks, the operator's orders and the agents' lifecycle. A first visit starts none of these reads; one that failed is read again a minute later; the copy is not counted as published, so a page that opens still gets it. Its threads switch every half millisecond, so small reads do not wait long for the interpreter beside a computing thread.",
+  "seam": "scripts.swarm_ledger.ledger_server.keep_parts, keep_answers, first_answers and serve",
   "tests": [
     "tests/swarm_ledger/test_warm_first_visit.py::test_a_visit_after_the_first_pass_starts_no_whole_load",
     "tests/swarm_ledger/test_warm_first_visit.py::test_the_commands_of_the_newest_ledgers_are_read_before_a_visit",
+    "tests/swarm_ledger/test_warm_first_visit.py::test_each_first_answer_is_read_once_and_again_only_after_it_failed",
+    "tests/swarm_ledger/test_warm_first_visit.py::test_the_first_answers_are_those_a_page_asks_and_publish_no_generation",
     "tests/swarm_ledger/test_warm_first_visit.py::test_the_fresh_check_fails_once_a_server_leaves_a_first_read_to_the_visit",
     "tests/swarm_ledger/test_server_units.py::test_serve_runs_the_ledger_watch_on_a_daemon_thread"
   ]

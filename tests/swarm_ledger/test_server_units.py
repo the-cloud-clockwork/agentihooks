@@ -160,7 +160,7 @@ def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
     assert [(t["target"].__wrapped__, t["daemon"]) for t in threads[3:]] == [
         (server.follow_shared, True),
         (server.keep_parts, True),
-        (server.keep_commands, True),
+        (server.keep_answers, True),
     ]
     assert steps == [
         "bind",
@@ -312,7 +312,7 @@ def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, t
     assert [t["target"].__wrapped__ for t in threads[3:]] == [
         server.follow_shared,
         server.keep_parts,
-        server.keep_commands,
+        server.keep_answers,
     ]
 
 
