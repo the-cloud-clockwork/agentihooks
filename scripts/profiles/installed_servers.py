@@ -79,6 +79,15 @@ def _claude(home: Path) -> None:
         _i._save_state(state)
 
 
+def _give_up(target: str) -> None:
+    """Take the direct brain off the record of this harness, so one the user adds later stays."""
+    _i = _installer()
+    state = _i._load_state()
+    record = _i._global_record(state, target, create=True)
+    record["managed_mcp"] = sorted({*record.get("managed_mcp", [])} - {brain_binding.SERVER})
+    _i._save_state(state)
+
+
 def _codex(home: Path) -> None:
     """Codex expands no default, so the home goes out as a fixed header, which the variable's own header replaces in a
     session that sets it."""
@@ -98,12 +107,13 @@ def _codex(home: Path) -> None:
     doc = adapter._load_toml(path)
     _settle(doc["mcp_servers"], mounted, served, "Codex")
     adapter._dump_toml(path, doc)
+    if served:
+        _give_up("codex")
 
 
 def _copilot(home: Path) -> None:
     """Copilot sends a header as it stands and each of its homes has its own list, so this one names the home as a fixed
     header. A direct brain with a tool filter stays."""
-    _i = _installer()
     adapter: Any = get_adapter("copilot")
     path, ours = home / "mcp-config.json", managed_mcp_names("copilot")
     written: Servers = adapter._load_json(path).get("mcpServers") or {}
@@ -120,9 +130,7 @@ def _copilot(home: Path) -> None:
     _settle(doc["mcpServers"], mounted, served, "Copilot")
     _atomic_write(path, json.dumps(doc, indent=2) + "\n")
     if served:
-        state = _i._load_state()
-        _i._global_record(state, "copilot", create=True)["managed_mcp"] = sorted({*ours} - {brain_binding.SERVER})
-        _i._save_state(state)
+        _give_up("copilot")
 
 
 def finish(target: str) -> None:

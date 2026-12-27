@@ -1015,7 +1015,8 @@ class CodexAdapter:
             if missing:
                 say(f"  [--] Skipping codex MCP reconcile — profile(s) {', '.join(missing)} did not resolve")
             return
-        stale = [n for n in managed_mcp_names(self.name) if n not in self._written_mcp]
+        managed = managed_mcp_names(self.name)
+        stale = [n for n in managed if n not in self._written_mcp]
         config_path = self.home() / "config.toml"
         doc: Any = self._load_toml(config_path)
         table: Any = doc.get("mcp_servers")
@@ -1024,7 +1025,7 @@ class CodexAdapter:
             self._dump_toml(config_path, doc)
             say(f"  [OK] Removed {len(removed)} codex MCP server(s) no longer shipped: {', '.join(removed)}")
         clear_managed_mcp(self.name)
-        record_managed_mcp(self.name, sorted(self._written_mcp))
+        record_managed_mcp(self.name, sorted(self._written_mcp.intersection(managed)))
 
     def doctor(self) -> int:
         """Print codex-install health; return count of failed checks."""
