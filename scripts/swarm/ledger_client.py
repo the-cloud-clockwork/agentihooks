@@ -5,12 +5,14 @@ import sys
 import urllib.error
 import uuid
 from collections.abc import Iterable, Sequence
+from contextlib import nullcontext
 from contextvars import ContextVar
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urlencode
 
+from scripts.inbox import tenure
 from scripts.swarm import notice_text
 from scripts.swarm.store import SwarmError
 
@@ -171,6 +173,10 @@ class LedgerClient:
         self.read_timeout = read_timeout
 
     def _call(self, slug: str, ops: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        with tenure.write() if ops else nullcontext():
+            return self._asked(slug, ops)
+
+    def _asked(self, slug: str, ops: list[dict[str, Any]] | None) -> dict[str, Any]:
         from scripts.swarm import lease
 
         if ops is not None and (epoch := lease.epoch_for(slug)) is not None:

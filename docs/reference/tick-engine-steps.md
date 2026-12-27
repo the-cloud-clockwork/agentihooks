@@ -216,8 +216,10 @@ A completed result within budget is retained. An error is recorded `failed`;
 by the worker are raised to the caller.
 
 Abandoning a worker does not cancel it. Its daemon thread keeps running and
-its eventual result is dropped. External writes already performed are not
-rolled back. Writes the step returns for the engine to apply, cache saves
+its eventual result is dropped. A step abandoned while it holds the host
+placement lock, or that gets the lock only after that, stores nothing more: see
+[A placing step that is given up](#a-placing-step-that-is-given-up). External
+writes already performed are not rolled back. Writes the step returns for the engine to apply, cache saves
 included, are dropped with the result. A step that finishes past its budget
 before the engine abandons it is recorded late and keeps its writes. A step
 abandoned on every pass never saves its cache, so every pass repeats the work
@@ -227,6 +229,33 @@ did this with its fifteen second unmeasured budget until it was measured.
 The next pass of the same swarm records the step `held` until that earlier run
 ends. A run that ended and only writes its timing holds nothing. Do not
 interpret `late` as proof that the underlying call stopped.
+
+### A placing step that is given up
+
+When the engine gives up a step that holds the host placement lock, it frees the
+lock, so the placing steps behind it run in the same pass. From then on that
+run may write nothing: its next write to the record store or the ledger, and its
+next change of an agent (spawn, retire, close, resume), raises `GivenUp` and ends
+the run. The next pass runs the step again.
+
+Two steps still never place at once:
+
+- A write already on its way ends first, and only then is the lock free. One
+  store write waits at most five seconds for its answer.
+- `seat_spawn.place_seat` counts as one write. A placement begun ends whole and
+  keeps the lock until then, because half of it leaves a running agent with no
+  finished record.
+- A step that was still waiting for the lock when it was given up frees it as
+  soon as it gets it, and ends.
+
+What the run had taken is given back: the writes made on the way out after a
+refusal go through, and so does the release of a store lock. A step given up
+without the placement lock is not refused; its late writes land as before. A
+launch started as a detached process goes on, since its stored reservation is
+the placement. `GivenUp` is a tick stop, not an error, so it counts toward no
+failure of the step. The gate is `scripts.inbox.tenure`; a new way to write that
+goes past the record store, the ledger client and the fenced runtime needs
+`tenure.write()` round it.
 
 ### The abandoned write journal line
 

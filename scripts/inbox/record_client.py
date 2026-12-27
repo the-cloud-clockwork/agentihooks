@@ -16,7 +16,7 @@ from importlib import import_module
 from typing import Any
 
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
-from scripts.inbox import record_bell, record_commands
+from scripts.inbox import record_bell, record_commands, tenure
 from scripts.inbox.record_buckets import Stores
 from scripts.inbox.record_step import step as step
 from scripts.inbox.record_store import STEP, Answering, BucketRecords, Call, Commands, RecordStore, as_redis, joined
@@ -399,7 +399,8 @@ class Lock:
 
         if not self.token:
             raise LockFailed("Cannot release a lock that's not owned or is already unlocked.")
-        released = self.client.store.transact([(STEP, (body, (self.name,)), {})])[0]
+        with tenure.write(gives_back=True):
+            released = self.client.store.transact([(STEP, (body, (self.name,)), {})])[0]
         self.token = ""
         if not released:
             raise LockLost("Cannot release a lock that's no longer owned")
