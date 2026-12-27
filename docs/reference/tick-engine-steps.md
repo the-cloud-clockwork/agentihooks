@@ -754,11 +754,13 @@ also runs when another placing step holds the one placement worker until after
 the lane ended. `settle` has no such reserve and is not kept: it marks an empty
 swarm drained, so it runs only when the steps it needs ended.
 
-`quota notice` reads its inputs under the host placement lock, computes without
-it and takes it again to store the decision. It reads once more only when a seat
-was placed in between. When its time ends during a reading, it lets go of the
-lock at once and the late reading ends alone, so the placing steps that wait for
-the lock go on.
+`quota notice` reads its inputs and computes without the host placement lock and
+takes the lock only to store the decision, so `master down`, `tick master` and
+the other placing steps never wait on the reading. A placing step takes the lock
+inside its own budget, so any wait for it counts as the step's own time. The
+quota step reads once more, again without the lock, only when a seat was placed
+since its reading began. When its time ends during a reading, the step ends and
+the late reading ends alone.
 
 The ledger comment about a changed decision goes out after the lock is let go,
 timed as the row `quota comment` inside the step. A comment that fails is
