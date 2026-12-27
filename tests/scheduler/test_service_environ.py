@@ -10,8 +10,9 @@ from types import SimpleNamespace
 import pytest
 
 from hooks.mcp import _session
-from scripts import init_agent, proof_own_ledger, runtime_env
+from scripts import access_env, init_agent, proof_own_ledger, runtime_env
 from scripts.scheduler import service
+from scripts.swarm_ledger import ledger_link
 
 pytestmark = pytest.mark.unit
 
@@ -97,6 +98,7 @@ def test_a_job_of_a_scheduler_an_agent_started_sees_nothing_of_that_agent(
             "REDIS_KEY_PREFIX": "scratch",
         },
         dict.fromkeys(proof_own_ledger.NAMES | {"LEDGER_CA_FILE", "LEDGER_CA_PEM"}, "set"),
+        dict.fromkeys([*access_env.NAMES, ledger_link.TLS_CERT_ENV, ledger_link.TLS_KEY_ENV], "made up"),
         {
             "AGENTIHOOKS_HIVE_ID": "hive-one",
             "AGENTIHOOKS_HIVE_NAME": "one",
@@ -121,7 +123,7 @@ def test_a_job_of_a_scheduler_an_agent_started_sees_nothing_of_that_agent(
             "GITHUB_TOKEN": "made up",
         },
     ],
-    ids=["store", "keys", "ledger", "hive", "logins and paths"],
+    ids=["store", "keys", "ledger", "ledger login", "hive", "logins and paths"],
 )
 def test_the_jobs_keep_the_logins_paths_and_swarm_settings_they_need(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, needed: dict[str, str]
