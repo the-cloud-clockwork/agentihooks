@@ -23,16 +23,49 @@ SCRIPT = (
 
 @pytest.mark.feature("missing-document-reruns-its-askers")
 def test_a_planted_document_reruns_the_recorded_tests_that_looked_for_it_alone(tmp_path: Path) -> None:
+    import subprocess
+
     root = tmp_path / "repository"
     loads(root, {"tests/test_sample.py": SCRIPT})
-    part = dep_manifest.build(tmp_path / ".coverage", list((root / "inputs").glob("*.jsonl")), root, "c", "e")
-    packed = json.dumps(dep_manifest.pack(dep_manifest.merge([part], "c", "e")))
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+
+    def commit() -> str:
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=ci@example.invalid",
+                "commit",
+                "-qm",
+                "document",
+            ],
+            check=True,
+        )
+        return subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+
+    base = commit()
+    part = dep_manifest.build(tmp_path / ".coverage", list((root / "inputs").glob("*.jsonl")), root, base, "e")
+    packed = json.dumps(dep_manifest.pack(dep_manifest.merge([part], base, "e")))
     record = dep_manifest.unpack(json.loads(packed))
 
     def left_out(path: str) -> set[str]:
-        return {test.split("::")[1] for test in dep_manifest.plan(record, [(path, None, None)], "41")["tests"]}
+        planted = root / path
+        planted.parent.mkdir(parents=True, exist_ok=True)
+        planted.write_text("{}")
+        head = commit()
+        return {
+            test.split("::")[1]
+            for test in dep_manifest.plan(
+                record, [(path, None, None)], "41", lambda: dep_manifest.relisted(record, root, head)
+            )["tests"]
+        }
 
-    askers = {"test_looks", "test_opens", "test_looks_for_the_folder", "test_child"}
+    askers = {"test_looks", "test_opens", "test_child"}
     assert left_out("spare.json") == askers | {"test_other", "test_none"}
     assert left_out("notes/guide.json") == {"test_other", "test_none"}
 
