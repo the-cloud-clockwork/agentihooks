@@ -136,11 +136,15 @@ def deliver(redis: Any, slug: str, tasks: dict[str, str], now_ms: int, home: Pat
 
 
 def _keep(store: Any, slug: str, row: log.Row) -> None:
-    """Keep the line of a raised flag in the swarm's store, since the gate log goes with the pod that ran the tick. A
-    store that refuses costs only this line."""
+    keep_line(store, slug, RAISED, row)
+
+
+def keep_line(store: Any, slug: str, name: str, row: log.Row) -> None:
+    """Keep a gate log line for seven days under ``name`` in the swarm's store, since the gate log goes with the pod
+    that ran the tick. A store that refuses costs only this line."""
     from scripts.storage.errors import StoreError
 
-    key = store.key(slug, RAISED)
+    key = store.key(slug, name)
     try:
         with store.redis.pipeline() as pipe:
             pipe.zadd(key, {json.dumps(asdict(row)): row.at})
@@ -148,12 +152,17 @@ def _keep(store: Any, slug: str, row: log.Row) -> None:
             pipe.pexpire(key, RAISED_KEPT_MS)
             pipe.execute()
     except StoreError as exc:
-        print(f"quiet flag line of {row.agent} not kept in the store of {slug} ({exc})", file=sys.stderr)
+        print(f"{row.gate} flag line of {row.agent} not kept in the store of {slug} ({exc})", file=sys.stderr)
+
+
+def kept_lines(store: Any, slug: str, name: str, since_ms: int) -> list[dict[str, Any]]:
+    """The lines kept under ``name`` since then, oldest first, whichever controller wrote them."""
+    return [json.loads(line) for line in store.redis.zrangebyscore(store.key(slug, name), since_ms, math.inf)]
 
 
 def raised(store: Any, slug: str, since_ms: int) -> list[dict[str, Any]]:
-    """The gate log line of each quiet flag raised since then, oldest first, whichever controller raised it."""
-    return [json.loads(line) for line in store.redis.zrangebyscore(store.key(slug, RAISED), since_ms, math.inf)]
+    """The gate log line of each quiet flag raised since then."""
+    return kept_lines(store, slug, RAISED, since_ms)
 
 
 def flags_command(store: Any, args: Any) -> None:

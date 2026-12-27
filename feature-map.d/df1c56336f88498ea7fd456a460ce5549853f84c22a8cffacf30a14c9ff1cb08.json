@@ -16,6 +16,8 @@
     "tests/swarm/test_long_wait.py::test_a_lost_claim_hangs_nothing_and_asks_nobody",
     "tests/swarm/test_long_wait.py::test_the_waiting_task_closes_when_the_wait_ends_in_every_mode",
     "tests/swarm/test_long_wait.py::test_a_bare_wait_ends_with_its_time",
-    "tests/swarm/test_long_wait.py::test_a_failed_agent_leaves_the_others_their_turn"
+    "tests/swarm/test_long_wait.py::test_a_failed_agent_leaves_the_others_their_turn",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_registered_check_passes_on_the_rule",
+    "tests/swarm/test_long_wait_rule_check.py::test_the_check_fails_when_a_long_wait_keeps_its_place"
   ]
 }

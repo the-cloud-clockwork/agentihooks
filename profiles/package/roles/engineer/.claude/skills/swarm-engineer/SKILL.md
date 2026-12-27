@@ -168,6 +168,7 @@ Name every wait so the swarm does not count you idle:
 - A queued pull request: `agentihooks swarm <slug> wait --on merge <url>`.
 - A reply to an inbox item: `agentihooks swarm <slug> wait --on reply <id>`.
 - Another task: `agentihooks swarm <slug> wait --on task <id>`.
+- A time, at most a day away: `agentihooks swarm <slug> wait --on time 2026-12-27T08:15Z`.
 - Anything else, at most an hour: `agentihooks swarm <slug> wait 30 --reason "<what>"`.
 
 The swarm ends a checked wait when the thing resolves and tells you through the inbox.
