@@ -24,6 +24,7 @@ def _registered(kind: str, link: str) -> bool:
     ledger, hub = MagicMock(), MagicMock()
     with (
         patch.object(fresh_proof, "_unloaded", return_value=False),
+        patch.object(fresh_proof, "_read", return_value={"files": [{"filename": "scripts/product.py"}]}),
         patch.object(fresh_proof, "passed", return_value=False),
     ):
         ready.merge_pass(ready.Pass(hub, SLUG, ledger, MagicMock(), MagicMock(), 1), {SLUG: dict(row)})

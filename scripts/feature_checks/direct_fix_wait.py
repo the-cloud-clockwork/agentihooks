@@ -35,6 +35,7 @@ def alone() -> bool:
     ledger.update_task.side_effect = update_task
     with (
         patch.object(fresh_proof, "_unloaded", return_value=False),
+        patch.object(fresh_proof, "_read", return_value={"files": [{"filename": "scripts/product.py"}]}),
         patch.object(linked_issues, "settle", return_value=[]),
     ):
         with patch.object(fresh_proof, "passed", return_value=False):

@@ -16,6 +16,10 @@
     "tests/swarm/test_tests_only_proof.py::test_an_expired_record_cannot_prove_execution",
     "tests/swarm/test_tests_only_proof.py::test_a_green_leg_must_cover_every_changed_test_file",
     "tests/swarm/test_tests_only_proof.py::test_a_selected_but_unexecuted_test_file_stays_refused",
-    "tests/swarm/test_tests_only_proof.py::test_unrelated_skips_do_not_hold_executed_changed_tests"
+    "tests/swarm/test_tests_only_proof.py::test_unrelated_skips_do_not_hold_executed_changed_tests",
+    "tests/swarm/test_tests_only_proof.py::test_complete_history_keeps_earlier_product_changes_held",
+    "tests/swarm/test_tests_only_proof.py::test_fixture_only_landing_requires_its_recorded_consumers",
+    "tests/swarm/test_tests_only_proof.py::test_fixture_without_executed_consumers_stays_refused",
+    "tests/swarm/test_tests_only_proof.py::test_registered_passed_receipt_keeps_its_existing_closure"
   ]
 }

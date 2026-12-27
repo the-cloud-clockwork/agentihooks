@@ -19,8 +19,11 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     state: dict[str, Any] = {
         "files": [{"filename": "tests/swarm/test_example.py"}],
         "earlier": [],
+        "history_pages": {},
+        "manifest": None,
         "run": {
             "id": 7,
+            "created_at": "2026-12-27T06:00:00Z",
             "head_sha": SHA,
             "head_branch": "dev",
             "event": "push",
@@ -49,6 +52,8 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         if path.startswith(f"{ROOT}commits/{OLD}?"):
             return {"files": [{"filename": "scripts/product.py"}]}
         if path.startswith(f"{ROOT}commits?"):
+            if state["history_pages"]:
+                return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
             return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
         if "/compare/" in path:
             return {"status": state["comparison"]}
@@ -76,6 +81,9 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         content = download(None, args[1], deadline=None)
         return subprocess.CompletedProcess(args, 0, content.decode() if options.get("text") else content)
 
+    from scripts.swarm import tests_only_proof
+
+    monkeypatch.setattr(tests_only_proof.ci_test_plan, "find_record", lambda *args: state["manifest"])
     monkeypatch.setattr(github_reads, "rest", fetch)
     monkeypatch.setattr(github_reads, "job_log", lambda endpoint, fetch: fetch())
     monkeypatch.setattr(fresh_proof, "_read", read)
@@ -199,3 +207,60 @@ def test_unrelated_skips_do_not_hold_executed_changed_tests(proof: dict[str, Any
     proof["record"]["counts"] = {"passed": 3, "skipped": 1}
     proof["log"] += "[gw0] SKIPPED tests/swarm/test_other.py::test_unrelated\n"
     assert close() == ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("product", [False, True])
+def test_complete_history_keeps_earlier_product_changes_held(proof: dict[str, Any], product: bool) -> None:
+    unrelated = [{"sha": f"{number:040x}", "commit": {"message": "another task"}} for number in range(100)]
+    proof["history_pages"] = {page: unrelated for page in range(1, 11)}
+    if product:
+        proof["history_pages"][11] = [{"sha": OLD, "commit": {"message": "task t1"}}]
+    result = close()
+    assert ("registered fresh session check" in result) if product else result == ""
+    assert any(path.endswith("page=11") for path in proof["reads"])
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("support", ["tests/conftest.py", "tests/fixtures/data.json"])
+@pytest.mark.parametrize("dependency", ["units", "files", "outside"])
+def test_fixture_only_landing_requires_its_recorded_consumers(
+    proof: dict[str, Any], support: str, dependency: str
+) -> None:
+    proof["files"] = [{"filename": support}]
+    entry = {"units": [0] if dependency == "units" else [], dependency: [0] if dependency == "units" else [support]}
+    proof["manifest"] = (
+        "manifest",
+        {"units": [f"{support}::fixture"], "tests": {"tests/swarm/test_example.py::test_one": entry}},
+    )
+    assert close() == ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+@pytest.mark.parametrize("evidence", ["missing", "unmapped", "omitted", "skipped"])
+def test_fixture_without_executed_consumers_stays_refused(proof: dict[str, Any], evidence: str) -> None:
+    support = "tests/conftest.py"
+    proof["files"] = [{"filename": support}]
+    if evidence != "missing":
+        consumers = {} if evidence == "unmapped" else {"tests/swarm/test_example.py::test_one": {"units": [0]}}
+        proof["manifest"] = ("manifest", {"units": [support], "tests": consumers})
+    if evidence == "omitted":
+        proof["record"]["paths"] = ["tests/other.py"]
+    if evidence == "skipped":
+        proof["log"] = "SKIPPED tests/swarm/test_example.py::test_one\n"
+    assert close() != ""
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_registered_passed_receipt_keeps_its_existing_closure(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(fresh_proof, "passed", lambda *args: True)
+    task = {
+        "id": "t1",
+        "change": "fix",
+        "pr_url": f"https://github.com/o/r/commit/{SHA}",
+        fresh_proof.FIELD: next(iter(fresh_proof.CHECKS)),
+    }
+    assert fresh_proof.require(None, "sw", task) == ""
+    assert proof["reads"] == []
