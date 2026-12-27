@@ -1,0 +1,3 @@
+from scripts.feature_checks import agent_record_follows_process
+
+check = agent_record_follows_process.follows_process
