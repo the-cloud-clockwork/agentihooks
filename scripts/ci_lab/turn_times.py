@@ -42,9 +42,9 @@ def _waited(asked: store_calls.Count) -> str:
     """What the writes waited for while they held the turn, the longest part first; nothing when they asked nothing."""
     if not asked.calls:
         return ""
-    parts = sorted(asked.parts.items(), key=lambda row: -row[1][0])
-    rows = [("all requests", (asked.seconds, asked.calls)), *parts]
-    return f"it waited for {', '.join(f'{name} {took:.1f} s in {calls}' for name, (took, calls) in rows)}; "
+    longest = sorted(((took, calls, name) for name, (took, calls) in asked.parts.items()), reverse=True)
+    parts = "".join(f", {took:.1f} s for {calls} of {name}" for took, calls, name in longest)
+    return f"it waited {asked.seconds:.1f} s for all {asked.calls} requests{parts}; "
 
 
 class Holds:

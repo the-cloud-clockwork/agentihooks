@@ -85,8 +85,8 @@ def test_the_line_names_what_the_writes_waited_for_while_they_held_the_turn(
         asked.named("last sequence", 1.0)
         seconds.now += turn_times.EVERY_S
     assert (
-        "claim 60.0 s in 1; it waited for all requests 12.0 s in 2, commit 6.0 s in 1, first answer 2.0 s in 1, "
-        "last sequence 1.0 s in 1; a hand over between threads"
+        "claim 60.0 s in 1; it waited 12.0 s for all 2 requests, 6.0 s for 1 of commit, 2.0 s for 1 of first answer, "
+        "1.0 s for 1 of last sequence; a hand over between threads"
     ) in printed(capsys)
     assert (around.calls, around.seconds) == (2, 12.0)
     assert store_calls.CURRENT.get() is None

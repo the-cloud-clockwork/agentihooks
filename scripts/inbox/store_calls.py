@@ -29,21 +29,20 @@ class Count:
         if self._around is not None:
             self._around.add(seconds)
 
-    def named(self, part: str, seconds: float) -> None:
+    def named(self, part: str, seconds: float, calls: int = 1) -> None:
         with self._lock:
-            waited, calls = self.parts.get(part, (0.0, 0))
-            self.parts[part] = waited + seconds, calls + 1
+            waited, before = self.parts.get(part, (0.0, 0))
+            self.parts[part] = waited + seconds, before + calls
         if self._around is not None:
-            self._around.named(part, seconds)
+            self._around.named(part, seconds, calls)
 
     def join(self, other: "Count") -> None:
-        """Add what another count holds; the one around this counts none of it."""
+        """Add what another count holds to this one, which has none around it."""
         with self._lock:
             self.calls += other.calls
             self.seconds += other.seconds
-            for part, (seconds, calls) in other.parts.items():
-                waited, before = self.parts.get(part, (0.0, 0))
-                self.parts[part] = waited + seconds, before + calls
+        for part, (seconds, calls) in other.parts.items():
+            self.named(part, seconds, calls)
 
 
 CURRENT: ContextVar[Count | None] = ContextVar("store_calls", default=None)

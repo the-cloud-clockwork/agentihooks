@@ -7,7 +7,7 @@ import sys
 import time
 from collections import Counter
 from collections.abc import Generator
-from contextlib import AbstractContextManager, ExitStack, contextmanager
+from contextlib import AbstractContextManager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
@@ -82,23 +82,22 @@ def reported(worker: str) -> Generator[Call]:
 
 @contextmanager
 def taken(turn: AbstractContextManager[object]) -> Generator[None]:
-    """Hold the turn, its wait counted in the lease call of this thread, or in the pass that runs on it."""
-    with ExitStack() as held:
-        with waited():
-            held.enter_context(turn)
+    """Hold the turn, its wait counted in the lease call of this thread. The pass counts no wait here."""
+    call = _call.get()
+    began = 0.0 if call is None else pass_times.clock()
+    with turn:
+        if call is not None:
+            call.turns.append(pass_times.clock() - began)
         yield
 
 
 @contextmanager
 def waited() -> Generator[None]:
-    """Count the time inside as a wait for the turn in the lease call of this thread, or in the pass that runs on it."""
+    """Count the time inside as a wait for the turn in the lease call of this thread."""
     call = _call.get()
-    if call is None:
-        with pass_times.part("queue turn"):
-            yield
-        return
-    began = pass_times.clock()
+    began = 0.0 if call is None else pass_times.clock()
     try:
         yield
     finally:
-        call.turns.append(pass_times.clock() - began)
+        if call is not None:
+            call.turns.append(pass_times.clock() - began)

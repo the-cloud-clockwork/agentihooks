@@ -2774,8 +2774,8 @@ slots, the deadline, room for a large unit, the end of the list, another image, 
 it raised.
 
 Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
-queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited for all requests 50.2 s in 190, commit
-31.0 s in 64, first answer 4.1 s in 63, last sequence 9.8 s in 70; a hand over between threads took 4 ms, a store read
+queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited 50.2 s for all 190 requests, 31.0 s
+for 64 of commit, 9.8 s for 70 of last sequence, 4.1 s for 63 of first answer; a hand over between threads took 4 ms, a store read
 210 ms`. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
 store. `all requests` holds the parts named after it: a stored step waits for the `first answer` to its batch and for the
 answer to its `commit`, and what they leave are reads, most of which also wait for the `last sequence` of the leader. The
