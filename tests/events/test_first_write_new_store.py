@@ -368,7 +368,7 @@ def test_opening_retries_metadata_until_the_new_store_has_a_leader(
 )
 @pytest.mark.feature("new-store-takes-its-first-write")
 def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monkeypatch: pytest.MonkeyPatch) -> None:
-    js = SimpleNamespace(key_value=AsyncMock(side_effect=error), stream_info=AsyncMock(side_effect=error))
+    js: Any = SimpleNamespace(key_value=AsyncMock(side_effect=error), stream_info=AsyncMock(side_effect=error))
     sleep = AsyncMock()
     monkeypatch.setattr(nats_replicas.asyncio, "sleep", sleep)
     with pytest.raises(type(error)):
@@ -379,7 +379,7 @@ def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monk
 
 @pytest.mark.feature("new-store-takes-its-first-write")
 def test_opening_stops_retrying_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
-    js = SimpleNamespace(key_value=AsyncMock(side_effect=NoAnswer()), stream_info=AsyncMock(side_effect=NoAnswer()))
+    js: Any = SimpleNamespace(key_value=AsyncMock(side_effect=NoAnswer()), stream_info=AsyncMock(side_effect=NoAnswer()))
     monkeypatch.setattr(nats_replicas, "HEARD_S", 0.02)
     monkeypatch.setattr(nats_replicas, "ASKED_S", 0.002)
     with pytest.raises(TimeoutError):
