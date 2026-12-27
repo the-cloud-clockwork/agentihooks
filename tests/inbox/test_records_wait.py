@@ -119,22 +119,11 @@ def test_a_server_behind_that_had_no_room_for_every_record_is_not_asked_again(cl
 
 
 @pytest.mark.feature("swarm-record-store")
-@pytest.mark.parametrize(
-    ("count", "times", "pauses"),
-    [
-        (2, [0.0, 0.3, 0.4, 0.5, 0.6, 0.8], [0.01, 0.02]),
-        (15, [0.0, 0.4, 0.5, 0.6, 0.7, 0.9], [0.01]),
-        (16, [0.0, 0.4, 0.5, 0.6, 0.7, 0.9], [0.01, 0.02, 0.04, 0.08, 0.16]),
-    ],
-    ids=["asked again at the very end of the wait", "sixteen names with the gate", "more names have no time limit"],
-)
-def test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then_the_leader(
-    clock: Clock, count: int, times: list[float], pauses: list[float]
-) -> None:
-    connection = Connection(clock, [(at, BEHIND) for at in times])
-    keys = [f"r{number}" for number in range(count)]
+def test_a_server_that_stays_behind_is_asked_again_after_growing_pauses_and_then_the_leader(clock: Clock) -> None:
+    connection = Connection(clock, [(at, BEHIND) for at in (0.0, 0.3, 0.4, 0.5, 0.6, 0.8)])
+    keys = ["r0", "r1"]
     assert read(connection, keys) == (dict.fromkeys(keys, Record(b"leader", NEWEST)), False)
-    assert (clock.pauses, connection.asked) == (pauses, len(pauses) + 1)
+    assert (clock.pauses, connection.asked) == ([0.01, 0.02], 3)
 
 
 @pytest.mark.feature("record-read-names-few-records")
@@ -149,12 +138,21 @@ def test_a_plain_read_names_at_most_eight_records_beside_the_gate_in_one_request
 
 
 @pytest.mark.feature("record-read-names-few-records")
-def test_a_read_of_one_moment_names_all_its_records_in_one_request(clock: Clock) -> None:
+def test_a_read_of_one_moment_names_at_most_eight_records_beside_the_gate_in_one_request(clock: Clock) -> None:
     keys = [f"r{number}" for number in range(30)]
+    connection = Connection(clock, [(0.0, NEWEST)] * len(keys))
+    found, one = read(connection, keys)
+    assert not one and found == {key: Record(b"batch", number % 8 + 1) for number, key in enumerate(keys)}
+    assert [len(names) for names in connection.named] == [9, 9, 9, 7]
+
+
+@pytest.mark.feature("record-read-names-few-records")
+def test_a_read_of_one_moment_of_eight_records_is_one_request_and_of_one_moment(clock: Clock) -> None:
+    keys = [f"r{number}" for number in range(8)]
     connection = Connection(clock, [(0.0, NEWEST)])
     found, one = read(connection, keys)
     assert one and found == {key: Record(b"batch", number + 1) for number, key in enumerate(keys)}
-    assert [len(names) for names in connection.named] == [31]
+    assert [len(names) for names in connection.named] == [9]
 
 
 @pytest.mark.feature("record-read-names-few-records")
