@@ -2,22 +2,25 @@
 
 A session on the installed home sets no home variable, so its entry of the shared server names that home. The direct
 brain server leaves the list when the shared server serves the brain to that home. A rendered home settles its own list
-at its render; Copilot tells the shared server no home and keeps the list it has.
+at its render, except that of Copilot, which names no home there and keeps the list it has.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 from hooks.connectors.settings import settings
+from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
 from scripts.profiles import binding, brain_server, connectors
 from scripts.swarm import brain_binding
 from scripts.targets import get_adapter
 from scripts.targets._common import (
     MCP_SERVER_NAME,
+    _atomic_write,  # pyright: ignore[reportPrivateUsage]
     _install_module,  # pyright: ignore[reportPrivateUsage]
     managed_mcp_names,
     with_home_named,
@@ -30,10 +33,14 @@ def _installer() -> Any:
     return cast(Any, _install_module)()
 
 
-def _shared(target: str, home: Path, direct: Mapping[str, Any] | None) -> tuple[dict[str, Any], bool]:
-    """The entry of the shared server, and whether it takes the place of the direct brain in this home."""
+def _shared(
+    target: str, home: Path, direct: Mapping[str, Any] | None, named: Mapping[str, str] | None = None
+) -> tuple[dict[str, Any], bool]:
+    """The entry of the shared server with the headers in ``named`` added, and whether it takes the place of the direct
+    brain in this home."""
     _i = _installer()
     entry = _i._build_mcp_config(target)["mcpServers"][MCP_SERVER_NAME]
+    entry = {**entry, "headers": {**entry["headers"], **(named or {})}}
     if direct is None or brain_server.NAME not in settings(home):
         return entry, False
     servers = {MCP_SERVER_NAME: entry, brain_binding.SERVER: dict(direct)}
@@ -93,8 +100,32 @@ def _codex(home: Path) -> None:
     adapter._dump_toml(path, doc)
 
 
+def _copilot(home: Path) -> None:
+    """Copilot sends a header as it stands and each of its homes has its own list, so this one names the home as a fixed
+    header. A direct brain with a tool filter stays."""
+    from scripts.targets.copilot_target import CopilotAdapter
+
+    adapter: Any = CopilotAdapter()
+    path, ours = home / "mcp-config.json", managed_mcp_names("copilot")
+    written: Servers = adapter._load_json(path).get("mcpServers") or {}
+    if MCP_SERVER_NAME not in written or MCP_SERVER_NAME not in ours:
+        return
+    direct = written.get(brain_binding.SERVER) if brain_binding.SERVER in ours else None
+    if direct and not direct.keys().isdisjoint(("tools", "excludeTools")):
+        direct = None
+    entry, served = _shared("copilot", home, direct, {header(OWN_HOME["copilot"]): str(home)})
+    mounted = adapter.mcp_entries({MCP_SERVER_NAME: entry}).get(MCP_SERVER_NAME)
+    if mounted is None:
+        return
+    doc = adapter._load_json(path)
+    _settle(doc["mcpServers"], mounted, served, "Copilot")
+    _atomic_write(path, json.dumps(doc, indent=2) + "\n")
+
+
 def finish(target: str) -> None:
     """Settle the list of this harness, and Claude's, which every install writes again from its sources."""
     _claude(get_adapter("claude").home())
     if target == "codex":
         _codex(get_adapter("codex").home())
+    if target == "copilot":
+        _copilot(get_adapter("copilot").home())

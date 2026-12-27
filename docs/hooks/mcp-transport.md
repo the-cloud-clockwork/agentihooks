@@ -111,9 +111,11 @@ reads the caller from each request:
 
 `agentihooks init` writes the headers as references, such as
 `${AGENTIHOOKS_SWARM:-}`. Claude Code expands them from the session's own
-variables, and Codex sends them through `env_http_headers`. Copilot expands no
-variable in a header, so its entry names only the harness and its tools ask for
-the argument. [`agentihooks mcp export`](../reference/cli-commands.md#export)
+variables, and Codex sends them through `env_http_headers`. Copilot sends a
+header as it stands, so its entry names the harness and, written at the end of
+`agentihooks init --target copilot`, the installed home as a fixed path. A tool
+that needs any other part of the identity asks Copilot for the argument. The
+entry of a rendered Copilot home names no home yet. [`agentihooks mcp export`](../reference/cli-commands.md#export)
 prints an entry of that kind for any other client.
 
 A call that needs an identity and carries none is refused. An empty header or an

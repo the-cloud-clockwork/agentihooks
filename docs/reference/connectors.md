@@ -139,17 +139,18 @@ A brain connector with a `proxy` puts the brain's tools on the shared server, wh
 as `agentibrain`. So that a session lists each tool once, the render asks the running shared server which tools a home
 gets by naming the brain. When there are any, Claude and Codex homes leave `agentibrain` out, and its tool filter, in
 Codex its approval too, moves to those tools. In every other case the direct server stays: the server is down, the proxy
-is off, its brain does not answer within ten seconds, asked twice, or the home is Copilot's, which does not tell the shared server
-who calls. A swarm launch bound to a brain gives its own entry up only when the address the connector reports as `mcp`
+is off, its brain does not answer within ten seconds, asked twice, or the home is a rendered one of Copilot, which does not tell
+the shared server who calls. A swarm launch bound to a brain gives its own entry up only when the address the connector reports as `mcp`
 in its `status` has the bound origin. The answer is part of the render stamp, so the next render after a change brings
 the direct server back or takes it out. Sessions that run keep the list they started with.
 
 A plain session, one on the installed home and not on a rendered one, gets the same from `agentihooks init`. At its end,
-once the shared server runs, the install names the installed home in the `agentihooks` entry of Claude and Codex; a
-session that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` still names its own. Then it asks the same question and leaves out
-the `agentibrain` it wrote. An `agentibrain` of your own stays, in Codex only where no profile ships one,
+once the shared server runs, the install names the installed home in the `agentihooks` entry of Claude, Codex and
+Copilot; a session that sets `CLAUDE_CONFIG_DIR` or `CODEX_HOME` still names its own, and one that sets `COPILOT_HOME`
+reads the entry of that home. Then it asks the same question and leaves out
+the `agentibrain` it wrote. An `agentibrain` of your own stays, in Codex and Copilot only where no profile ships one,
 because the install writes over that name there. One with a tool filter stays in Claude, whose list cannot hold the
-filter. Nothing asks again until the next `agentihooks init`: run it after the brain connector or its
+filter, and in Copilot. Nothing asks again until the next `agentihooks init`: run it after the brain connector or its
 proxy was turned off, and the direct server is back.
 
 The shared server answers a caller that names its harness from the home variable of that harness only, so a Codex session

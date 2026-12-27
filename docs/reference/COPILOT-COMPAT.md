@@ -310,6 +310,12 @@ key(s)" on every launch for any key it does not recognize. Legacy in-file
 that file into a scratch `COPILOT_HOME` authenticates it (proven live; the
 smoke script's live tier uses exactly this, never reading the file).
 
+**Home on the shared server.** The end of an install writes the config home into
+the `agentihooks` entry as the fixed header `x-agentihooks-copilot-home`, so the
+shared server lists that home's documents, skills and prompts to the session.
+It leaves the direct `agentibrain` entry out when the shared server serves the
+brain to that home.
+
 **Role homes.** `agentihooks profile render <role> --target copilot` renders a
 `copilot` home beside the role's Claude home. Its `mcp-config.json` holds the
 built-in agentihooks entry and the role chain's declared servers, translated by
