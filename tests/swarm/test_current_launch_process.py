@@ -10,7 +10,7 @@ from hooks.proc import processes
 from scripts.hive.orders import DONE, FAILED, Ack, CommandOrder, Consumer, Orders
 from scripts.swarm import dead_resume, lease
 from scripts.swarm.runtime import HerdrRuntime
-from scripts.swarm.store import AgentRecord, RedisStore
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm.tick import Placed
 from scripts.swarm_v2.runtime import process
 from scripts.swarm_v2.runtime.local import LocalHerdrRuntime
@@ -29,7 +29,8 @@ def test_first_admission_records_its_process(store: RedisStore, plant: Callable[
     child = plant(env={"AGENTIHOOKS_AGENT_NAME": name})
     agent = AgentRecord(name, "eng", "t1", seat="eng-1@sw", profile_decision={"validation": {"pid": child.pid}})
 
-    saved = LocalHerdrRuntime(FakeRuntime()).admit(store, "sw", agent)
+    runtime: Any = FakeRuntime()
+    saved = LocalHerdrRuntime(runtime).admit(store, "sw", agent)
 
     assert saved.runtime_target == process.launch_target(child.pid, process.local_namespace(), processes())
     assert store.execution_registry.get("sw", saved.execution_id) == saved
@@ -37,8 +38,9 @@ def test_first_admission_records_its_process(store: RedisStore, plant: Callable[
 
 @pytest.mark.feature("current-launch-process")
 @pytest.mark.parametrize("lane", ["eng", "master"])
+@pytest.mark.parametrize("fault", ["", "namespace", "validation", "write"])
 def test_local_reopen_records_the_process_it_started(
-    store: RedisStore, plant: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, lane: str
+    store: RedisStore, plant: Callable[..., Any], monkeypatch: pytest.MonkeyPatch, lane: str, fault: str
 ) -> None:
     name = store.next_name("sw", lane)
     old = plant(env={"AGENTIHOOKS_AGENT_NAME": name})
@@ -74,6 +76,31 @@ def test_local_reopen_records_the_process_it_started(
         )
     )
 
+    placed = runtime.resume.return_value
+    runtime.retire = Mock()
+    if fault == "namespace":
+        monkeypatch.setattr(process, "local_namespace", lambda: "")
+    elif fault == "validation":
+        placed = replace(placed, profile_decision={})
+        runtime.resume.return_value = placed
+        table = processes()
+        table[old.pid] = replace(table[current.pid], pid=old.pid, start_time=original.runtime_target["pid_start"] + 1)
+        monkeypatch.setattr("hooks.proc.processes", lambda: table)
+    elif fault == "write":
+        monkeypatch.setattr(store, "put_agent", Mock(side_effect=SwarmError("write refused")))
+    if fault:
+        with pytest.raises(SwarmError):
+            dead_resume.reopen("sw", store, ledger, runtime, original, at + 1)
+        runtime.retire.assert_called_once()
+        [retired] = runtime.retire.call_args.args
+        assert (retired.pane_id, retired.profile_decision, retired.runtime_target) == (
+            placed.pane_id,
+            placed.profile_decision,
+            {},
+        )
+        assert store.execution_registry.get("sw", original.execution_id) == original
+        return
+
     assert dead_resume.reopen("sw", store, ledger, runtime, original, at + 1)
 
     saved = store.execution_registry.get("sw", original.execution_id)
@@ -88,7 +115,7 @@ def test_local_reopen_records_the_process_it_started(
     )
 
 
-def _reap(hives: Hives, reused: bool = False) -> Ack:
+def _reap(hives: Hives, reused: bool = False, incomplete: bool = False) -> Ack:
     agent = hives.agent
     order = CommandOrder("reap-current", "reap_execution", "sw", agent.name, agent.execution_id, agent.generation)
     receipt = Orders(hives.store.redis).launch_receipt(THERE, "sw", agent.execution_id, agent.generation)
@@ -111,13 +138,17 @@ def _reap(hives: Hives, reused: bool = False) -> Ack:
             pid = agent.runtime_target["pid"]
             table[pid] = replace(table[pid], start_time=table[pid].start_time + 1)
         local = LocalHerdrRuntime(runtime, table=lambda: table if reused else processes())
-        return Consumer(hives.store.redis, THERE, local).command(order)
+        consumer = Consumer(hives.store.redis, THERE, local)
+        if incomplete:
+            return consumer.reap_execution(order, replace(agent, runtime_target={"host_id": THERE}, pane_id=""))
+        return consumer.command(order)
 
 
 @pytest.mark.feature("current-launch-process")
 def test_reap_uses_the_current_process_instead_of_the_first_receipt(hives: Hives) -> None:
     first = hives.agent
-    assert hives.resume().status == DONE
+    resumed = hives.resume()
+    assert resumed is not None and resumed.status == DONE
     current = hives.agent
     receipt = Orders(hives.store.redis).launch_receipt(THERE, "sw", first.execution_id, first.generation)
     hives.store.redis.hset(
@@ -133,14 +164,15 @@ def test_reap_uses_the_current_process_instead_of_the_first_receipt(hives: Hives
 
     ack = _reap(hives)
 
-    assert ack.status == DONE
+    assert ack.status == DONE, ack.failure
     assert ack.target == current.runtime_target
     assert not _runs(hives.children[-1])
 
 
 @pytest.mark.feature("current-launch-process")
 def test_reap_reports_when_it_found_no_process(hives: Hives) -> None:
-    assert hives.resume().status == DONE
+    resumed = hives.resume()
+    assert resumed is not None and resumed.status == DONE
     child = hives.children[-1]
     child.kill()
     child.wait()
@@ -157,3 +189,11 @@ def test_reap_never_ends_a_process_with_a_reused_number(hives: Hives) -> None:
 
     assert ack.status != DONE
     assert _runs(hives.children[-1])
+
+
+@pytest.mark.feature("current-launch-process")
+def test_reap_uses_the_receipt_until_the_record_has_a_process(hives: Hives) -> None:
+    ack = _reap(hives, incomplete=True)
+
+    assert ack.status == DONE, ack.failure
+    assert not _runs(hives.children[-1])

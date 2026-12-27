@@ -189,6 +189,7 @@ def _attempt(
 
     why = blocker(agent, worktree, has_quota=context.has_quota) or slave_login.apart(store, slug, agent)
     why = why or front_hold(store, slug, agent, context.at)
+    placed = None
     if not why:
         try:
             placed = context.runtime.resume(
@@ -216,7 +217,7 @@ def _attempt(
         agent = replace(agent, state=AWAITING)
         store.put_agent(slug, agent)
     else:
-        spawn_counts.placed(store, slug, agent, context.runtime)
+        spawn_counts.placed(store, slug, agent, context.runtime, placed)
     live = context.runtime.live_names() if context.runtime else set()
     transfers.observe(store, slug, live)
     return Outcome(
@@ -530,6 +531,7 @@ def _recover_process(store: Any, slug: str, agent: Any, task: Any, context: Any,
                         profile_decision={**agent.profile_decision, **placed.profile_decision},
                     ),
                     context.runtime,
+                    placed,
                 )
                 return ""
         return _restart_from_handoff(store, slug, agent, task, context)
@@ -565,6 +567,7 @@ def _restart_from_handoff(store: Any, slug: str, agent: Any, task: Any, context:
             idle_ticks=0,
         ),
         context.runtime,
+        placed,
     )
     return ""
 

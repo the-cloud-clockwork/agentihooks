@@ -2,13 +2,14 @@
   "id": "current-launch-process",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3263",
-  "behaviour": "First admission and local reopening record the current process with its namespace and start time; reap uses that current identity and reports when nothing was ended, leaving reused process numbers alone.",
+  "behaviour": "First admission and local reopening record the current process with its namespace and start time; reap uses that current identity and reports when nothing was ended, leaving reused process numbers alone. Unreadable launch identities retire the new placement without adopting old validation, and an incomplete record falls back to its launch receipt.",
   "seam": "LocalHerdrRuntime.admit, dead_resume.reopen and Consumer.command for reap_execution",
   "tests": [
     "tests/swarm/test_current_launch_process.py::test_first_admission_records_its_process",
     "tests/swarm/test_current_launch_process.py::test_local_reopen_records_the_process_it_started",
     "tests/swarm/test_current_launch_process.py::test_reap_uses_the_current_process_instead_of_the_first_receipt",
     "tests/swarm/test_current_launch_process.py::test_reap_reports_when_it_found_no_process",
-    "tests/swarm/test_current_launch_process.py::test_reap_never_ends_a_process_with_a_reused_number"
+    "tests/swarm/test_current_launch_process.py::test_reap_never_ends_a_process_with_a_reused_number",
+    "tests/swarm/test_current_launch_process.py::test_reap_uses_the_receipt_until_the_record_has_a_process"
   ]
 }

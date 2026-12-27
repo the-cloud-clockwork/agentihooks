@@ -7,7 +7,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import replace
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, cast
 
 from hooks.proc import Process
 
@@ -76,10 +76,10 @@ def launch_target(pid: object, namespace: str, table: Mapping[int, Process]) -> 
     return target
 
 
-def record_launch(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> AgentRecord:
-    pid = agent.profile_decision.get("validation", {}).get("pid")
-    target = {**agent.runtime_target, **launch_target(pid, namespace, table)}
-    return replace(agent, runtime_target=target)
+def record_launch(agent: AgentRecord, pid: object, namespace: str, table: Mapping[int, Process]) -> AgentRecord:
+    previous = cast(dict[str, Any], agent.runtime_target)
+    target = cast(dict[str, Any], launch_target(pid, namespace, table))
+    return replace(agent, runtime_target={**previous, **target})
 
 
 def resolve(agent: AgentRecord, namespace: str, table: Mapping[int, Process]) -> Unqualified | int | None:

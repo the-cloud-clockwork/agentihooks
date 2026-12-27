@@ -203,6 +203,7 @@ def reopen(
                 slug,
                 relaunched(agent, placed, at),
                 runtime,
+                placed,
             )
             store.names.note(agent.name, session_id=agent.conversation_id)
             ledger.notify(slug, f"Resumed {agent.name} in its own conversation and seat after its pane ended.")
