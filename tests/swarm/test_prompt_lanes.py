@@ -229,7 +229,7 @@ def test_every_master_launch_carries_the_open_lanes_to_its_prompt(
     def build(slug: str, repo: str, built: str, name: str, task: dict[str, Any], **_: Any) -> str:
         raise Reached(task.get(lane_lines.OPEN))
 
-    monkeypatch.setattr(lane_lines, "read", lambda slug, settings: [LANE_1, LANE_2])
+    monkeypatch.setattr(lane_lines, "read", lambda slug, settings, ledger=None: [LANE_1, LANE_2])
     monkeypatch.setattr(prompt, "build", build)
     herdr = runtime.HerdrRuntime(home=tmp_path, choose=lambda requested, environ: ("codex", "open"))
     config = SimpleNamespace(
@@ -254,7 +254,7 @@ def test_a_session_that_takes_the_master_seat_reads_the_open_lanes(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(lane_lines, "read", lambda slug, settings: [LANE_1, LANE_2])
+    monkeypatch.setattr(lane_lines, "read", lambda slug, settings, ledger=None: [LANE_1, LANE_2])
     assert run("sw", "take-master") == 0
     assert f"\n{lane_lines.NOW}\n{LANE_1}\n{LANE_2}\n" in capsys.readouterr().out
 
