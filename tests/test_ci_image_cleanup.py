@@ -488,11 +488,14 @@ def test_the_workflow_deletes_weekly_and_by_hand_only_when_asked() -> None:
     token = next(step for step in job["steps"] if step.get("id") == "app-token")["with"]
     assert {key: value for key, value in token.items() if key.startswith("permission-")} == {
         "permission-actions": "read",
+        "permission-contents": "read",
         "permission-packages": "read",
     }
     step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
     assert step["env"]["APPLY"] == "${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}"
-    assert step["run"].endswith(" ${APPLY:+--apply}")
+    assert step["run"].rstrip().endswith(" ${APPLY:+--apply}")
+    assert workflow[True]["workflow_dispatch"]["inputs"]["build_tags"]["default"] is False
+    assert "--image-references image-references.json" in step["run"]
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
@@ -522,7 +525,12 @@ def test_repository_inventory_keeps_main_and_open_change_pins(monkeypatch: pytes
         if "/pulls?" in path:
             page = int(parse_qs(urlparse(path).query)["page"][0])
             rows = (
-                [{"number": number, "head": {"sha": f"change-{number}"}} for number in range(100)] if page == 1 else []
+                [
+                    {"number": number, "head": {"sha": f"change-{number}"}, "base": {"sha": "main-head"}}
+                    for number in range(100)
+                ]
+                if page == 1
+                else []
             )
             return json.dumps(rows).encode()
         if "/git/trees/" in path:
@@ -543,7 +551,7 @@ def test_repository_inventory_keeps_main_and_open_change_pins(monkeypatch: pytes
     assert pins == {digest(1), digest(2)}
     assert tags == {"dev-1234567", "sha-" + "a" * 40}
     assert snapshots["main"] == "main-head"
-    assert len(snapshots) == 101
+    assert len(snapshots) == 201
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")

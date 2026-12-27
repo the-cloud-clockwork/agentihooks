@@ -103,6 +103,59 @@ def gh(path: str) -> bytes:
     return subprocess.run(["gh", "api", path], env=environment, capture_output=True, check=True, timeout=120).stdout
 
 
+def repository_pins() -> tuple[set[str], set[str], dict[str, str]]:
+    root = f"repos/{ORG}/antoncore"
+    snapshots = {"main": json.loads(gh(f"{root}/git/ref/heads/main"))["object"]["sha"]}
+    page = 1
+    while True:
+        rows = json.loads(gh(f"{root}/pulls?state=open&per_page=100&page={page}"))
+        for row in rows:
+            snapshots[f"pull/{row['number']}"] = row["head"]["sha"]
+            snapshots[f"pull/{row['number']}/base"] = row["base"]["sha"]
+        if len(rows) < 100:
+            break
+        page += 1
+    blobs: set[str] = set()
+    for commit in set(snapshots.values()):
+        tree = json.loads(gh(f"{root}/git/trees/{commit}?recursive=1"))
+        if tree["truncated"]:
+            raise RuntimeError(f"antoncore tree {commit} is truncated")
+        if any(row["type"] == "commit" for row in tree["tree"]):
+            raise RuntimeError("antoncore submodule references were not inventoried")
+        blobs.update(row["sha"] for row in tree["tree"] if row["type"] == "blob")
+
+    def read(sha: str) -> str:
+        row = json.loads(gh(f"{root}/git/blobs/{sha}"))
+        if row["encoding"] != "base64":
+            raise RuntimeError("antoncore blob has an unsupported encoding")
+        return base64.b64decode(row["content"], validate=False).decode(errors="ignore")
+
+    pins: set[str] = set()
+    tags: set[str] = set()
+    with ThreadPoolExecutor(max_workers=READERS) as pool:
+        for text in pool.map(read, sorted(blobs)):
+            pins.update(DIGEST.findall(text))
+            tags.update(
+                re.findall(
+                    r"(?<![A-Za-z0-9_-])(?:dev-(?:[0-9a-f]{40}|[0-9a-f]{7})|sha-[0-9a-f]{40})(?![A-Za-z0-9_-])", text
+                )
+            )
+    return pins, tags, snapshots
+
+
+def live_references(path: Path, now: datetime) -> set[str]:
+    row = json.loads(path.read_text())
+    observed = datetime.fromisoformat(row["observed_at"])
+    if observed.tzinfo is None or not timedelta(0) <= now - observed <= timedelta(hours=1):
+        raise RuntimeError("live image references are stale or have no valid observation time")
+    if not {"pods", "workloads", "runner_sets"} <= set(row["sources"]):
+        raise RuntimeError("live image references omit a required source")
+    images = row["images"]
+    if not isinstance(images, list) or not images or any(not isinstance(ref, str) or not ref.strip() for ref in images):
+        raise RuntimeError("live image references are empty or malformed")
+    return set(images)
+
+
 def running_lists(now: datetime) -> list[dict[str, Any]]:
     found: list[dict[str, Any]] = []
     for age in range(LIST_DAYS + 1):
@@ -228,21 +281,43 @@ def layers(doomed: list[Version], parts: Parts) -> list[Version]:
 
 
 def inspect(
-    packages: Packages, package: str, in_use: set[str], now: datetime, *, include_build_tags: bool = False
+    packages: Packages,
+    package: str,
+    in_use: set[str],
+    now: datetime,
+    *,
+    include_build_tags: bool = False,
+    protected_tags: set[str] | None = None,
+    references: set[str] | None = None,
 ) -> Report:
     read = packages.registry(package)
     tags = all_tags(read)
     versions = packages.versions(package)
     if unseen := tags - {tag for version in versions for tag in version.tags}:
         raise RuntimeError(f"{len(unseen)} tags were not in the listing, such as {min(unseen)}")
+    roots: set[str] = set()
+    prefix = f"ghcr.io/{ORG}/{package}"
+    for reference in references or set():
+        if not reference.startswith((prefix + ":", prefix + "@")) and reference != prefix:
+            continue
+        if "@" in reference:
+            roots.add(reference.rsplit("@", 1)[1])
+        else:
+            tag = reference[len(prefix) + 1 :] or "latest"
+            matches = {version.digest for version in versions if tag in version.tags}
+            if not matches:
+                raise RuntimeError(f"referenced image tag {package}:{tag} was not resolved")
+            roots.update(matches)
     young = now - KEEP_LONGER.get(package, KEEP)
     kept = {
         version.digest
         for version in versions
         if (version.tags and not (include_build_tags and has_only_build_tags(version.tags)))
+        or bool(set(version.tags) & (protected_tags or set()))
         or version.created > young
         or version.digest in in_use
     }
+    kept |= roots
     present = {version.digest for version in versions}
     pending = kept
     while pending:
@@ -331,9 +406,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--report", type=Path, default=Path("image-cleanup.json"))
     parser.add_argument("--budget", type=int, default=400)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument(
-        "--include-build-tags", action="store_true", help="List provisional build-tag candidates; deletion is disabled"
-    )
+    parser.add_argument("--include-build-tags", action="store_true", help="Include old build tags in the listing")
+    parser.add_argument("--image-references", type=Path, help="Fresh complete pod, workload and runner set inventory")
     args = parser.parse_args(argv)
     if args.include_build_tags and args.apply:
         print(
@@ -349,27 +423,62 @@ def main(argv: list[str] | None = None) -> int:
         if args.apply:
             return 1
     pins = written(args.root)
+    references: set[str] = set()
+    protected_tags: set[str] = set()
+    snapshots: dict[str, str] = {}
+    if args.image_references:
+        try:
+            references = live_references(args.image_references, now)
+            remote_pins, protected_tags, snapshots = repository_pins()
+            pins |= remote_pins | {digest for ref in references for digest in DIGEST.findall(ref)}
+        except (*FAILURES, subprocess.SubprocessError) as error:
+            print(f"::error::image reference inventory is incomplete; nothing is deleted: {error}")
+            return 1
     in_use = {digest for row in lists for digest in row["digests"]} | pins
     packages = Packages(os.environ["READ_TOKEN"], os.environ["GITHUB_TOKEN"])
     reports: list[Report] = []
     failed = 0
     for package in PACKAGES:
         try:
-            reports.append(inspect(packages, package, in_use, now, include_build_tags=args.include_build_tags))
+            reports.append(
+                inspect(
+                    packages,
+                    package,
+                    in_use,
+                    now,
+                    include_build_tags=args.include_build_tags,
+                    protected_tags=protected_tags,
+                    references=references,
+                )
+            )
         except FAILURES as error:
             failed += 1
             print(f"::error::{package} was not read, nothing is deleted from it: {error}")
+    report = listing(reports, now, covered, pins, args.include_build_tags)
+    report["candidate_count"] = sum(len(row.delete) for row in reports)
+    if snapshots:
+        report["protection"].update(
+            {
+                "antoncore_main_and_open_changes": True,
+                "pod_and_chart_tags": True,
+                "complete": covered and not failed and len(reports) == len(PACKAGES),
+                "repository_snapshots": snapshots,
+                "live_references": sorted(references),
+                "protected_build_tags": sorted(protected_tags),
+            }
+        )
     text = render(reports, now)
     if args.include_build_tags:
+        status = "complete" if report["protection"]["complete"] else "incomplete"
         text = (
-            "Provisional candidates only: antoncore main and open-change pins and pod/chart tags are unchecked; build-tag deletion is disabled.\n\n"
+            f"Build-tag protection inventory: {status}. Build-tag deletion is disabled pending listing review.\n\n"
             + text
         )
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with Path(summary).open("a") as file:
             file.write(text)
-    args.report.write_text(json.dumps(listing(reports, now, covered, pins, args.include_build_tags), indent=1))
+    args.report.write_text(json.dumps(report, indent=1))
     if args.apply:
         gone, refused = delete(packages, reports, args.budget)
         failed += refused
