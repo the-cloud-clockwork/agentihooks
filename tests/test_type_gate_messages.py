@@ -7,7 +7,7 @@ import pytest
 
 from scripts import type_gate
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("type-proof-prints-messages")]
+pytestmark = pytest.mark.unit
 
 OLD = "def old(value: int) -> str:\n    return value\n"
 PLANTED = "\n\ndef planted(amount: int) -> str:\n    return amount\n"
@@ -46,6 +46,7 @@ def _fake_checker(monkeypatch: pytest.MonkeyPatch, diagnostics: list[dict[str, A
     monkeypatch.setattr(type_gate.subprocess, "run", run)
 
 
+@pytest.mark.feature("type-proof-prints-messages")
 def test_the_branch_grade_prints_the_message_and_line_of_a_planted_error_before_an_older_one(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -60,6 +61,7 @@ def test_the_branch_grade_prints_the_message_and_line_of_a_planted_error_before_
     assert "::error::hooks/service.py has 2 type errors, more than the 1 the base allows\n" in out
 
 
+@pytest.mark.feature("type-proof-prints-messages")
 def test_a_long_report_shows_the_errors_on_new_lines_first_and_counts_the_ones_left_out(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -81,6 +83,7 @@ def test_a_long_report_shows_the_errors_on_new_lines_first_and_counts_the_ones_l
     ]
 
 
+@pytest.mark.feature("type-proof-prints-messages")
 def test_a_file_at_its_allowed_errors_prints_no_message(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
