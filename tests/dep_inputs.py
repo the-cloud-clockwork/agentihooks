@@ -882,10 +882,9 @@ class DepInputs:
         )
         found = {"test": test, "files": sorted(shared.union(self.relative(opened, checked))), "escapes": bool(reasons)}
         module = test.split("::", 1)[0]
-        found["imports"] = sorted(self.imports.get(module, ()))
         loaded, absent = self.loads(module)
         if loaded:
-            found["loaded"] = loaded
+            found["loaded"], found["imports"] = loaded, sorted(self.imports.get(module, ()))
         if absent:
             found["absent"] = absent
         return json.dumps({**found, "reasons": sorted(reasons)} if reasons else found)
