@@ -9,7 +9,7 @@ from scripts.scheduler.core import Scheduler
 from scripts.scheduler.slots import InboxSlot
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-finished-rows")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -18,6 +18,7 @@ def scheduler() -> Scheduler:
 
 
 @pytest.mark.parametrize("kind", ["timer", "cron"])
+@pytest.mark.feature("scheduler-finished-rows")
 def test_cancellation_between_claim_and_delivery_stays_cancelled(
     scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch, kind: str
 ) -> None:
@@ -47,6 +48,7 @@ def test_cancellation_between_claim_and_delivery_stays_cancelled(
     assert InboxStore(scheduler.state.redis).pending_items("stale-proof") == []
 
 
+@pytest.mark.feature("scheduler-finished-rows")
 def test_cancellation_during_a_stale_write_retry_stays_cancelled(
     scheduler: Scheduler, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -72,6 +74,7 @@ def test_cancellation_during_a_stale_write_retry_stays_cancelled(
 
 @pytest.mark.parametrize("operation", ["idle", "insert"])
 @pytest.mark.parametrize("owner", ["process", "agentihooks-gc", "agentihooks-reinstall", "login-check"])
+@pytest.mark.feature("scheduler-finished-rows")
 def test_stale_records_retire_at_the_one_hour_boundary(scheduler: Scheduler, operation: str, owner: str) -> None:
     entry = scheduler.timer(owner=owner, payload="stale history", at=100, now=0)
     scheduler.update(entry.id, lambda row: row.update(state="stale"))
@@ -88,6 +91,7 @@ def test_stale_records_retire_at_the_one_hour_boundary(scheduler: Scheduler, ope
     assert entry.id not in {row["id"] for row in scheduler.records()}
 
 
+@pytest.mark.feature("scheduler-finished-rows")
 def test_old_due_timer_and_cron_deliver_once_during_retirement(scheduler: Scheduler) -> None:
     timer = scheduler.timer(owner="operator", payload="timer", delay=1, now=0)
     cron = scheduler.cron(owner="operator", payload="cron", expression="* * * * *", now=0)
