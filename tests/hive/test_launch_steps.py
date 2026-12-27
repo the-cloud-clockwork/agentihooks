@@ -10,9 +10,12 @@ from tests.hive.test_orders import setup as setup
 from tests.hive.test_spoke import live_readiness as live_readiness
 from tests.hive.test_spoke import rig as rig
 from tests.hive.test_starts import place
+from tests.hub import test_admission
+from tests.hub.test_admission import LAUNCH, SLUG, ask
 from tests.swarm.profile_fixture import validated
 
 pytestmark = pytest.mark.unit
+admitting = test_admission.rig
 
 
 @pytest.fixture
@@ -198,6 +201,36 @@ def test_the_runtime_names_its_steps_and_closes_the_total_at_the_launch_command(
     assert steps.marks == {"profile": 0, "harness": 0, "prompt": 70, "model": 0, "account": 0, "login": 0}
     assert steps.then == {"init-agent": 4_000}
     assert steps.total == 70
+
+
+@pytest.mark.feature("hive-launch-step-timing")
+def test_the_reported_total_joins_the_launch_timings_already_on_the_record(admitting: SimpleNamespace) -> None:
+    store = admitting.store
+    admitting.admitter.admit(SLUG, ask())
+    [before] = store.agents(SLUG)
+    execution = store.execution_occupants(SLUG)[before.seat].execution_id
+    store.execution_registry.set_launch(SLUG, execution, {"launch_timings": {"harness_at": 5}})
+    launch = {**LAUNCH, "launch_timings": {"claim_to_launch_ms": 935}}
+
+    assert admitting.admitter.launched(SLUG, ask(launch=launch)) is True
+
+    [agent] = store.agents(SLUG)
+    assert agent.launch_timings == {"harness_at": 5, "claim_to_launch_ms": 935}
+
+
+@pytest.mark.feature("hive-launch-step-timing")
+def test_a_copy_read_before_the_launch_report_never_empties_the_reported_total(admitting: SimpleNamespace) -> None:
+    from dataclasses import replace
+
+    store = admitting.store
+    admitting.admitter.admit(SLUG, ask())
+    [before] = store.agents(SLUG)
+    admitting.admitter.launched(SLUG, ask(launch={**LAUNCH, "launch_timings": {"claim_to_launch_ms": 935}}))
+
+    store.put_agent(SLUG, replace(before, idle_ticks=1))
+
+    [agent] = store.agents(SLUG)
+    assert (agent.idle_ticks, agent.launch_timings) == (1, {"claim_to_launch_ms": 935})
 
 
 @pytest.mark.feature("hive-launch-step-timing")
