@@ -8,6 +8,7 @@ import argparse
 import json
 import time
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +32,16 @@ NOTE = "front-door-note:"
 STANDS_IN = "{acting} stands in for {seat}"
 RETURNED = "{seat} has its duties back"
 TAKER = "swarm"
+ENDED = (
+    "{front} has its duties back since {at}. End them now: the crons, the progress email, page chat and the answers to "
+    "the operator's items are the front door's again. What he types to you in your pane or on your phone you still "
+    "answer there."
+)
+NO_EMAIL = "no progress email went out"
+SUMMARY = (
+    "Your duties are back. {seat} acted as front door from {opened} to {closed}: {reason}. In that time {email}, "
+    "{answered} of the operator answered, and {still_open} still open at your seat and your slave's."
+)
 
 
 @dataclass(frozen=True)
@@ -55,6 +66,24 @@ class Candidate(NamedTuple):
     hive: str
 
 
+class HomeBeats(NamedTuple):
+    """The first and the last front door beat of the home hive since the record opened, on that hive's clock."""
+
+    opened_at: int
+    first: int
+    last: int
+
+
+class Owed(NamedTuple):
+    """What the two notes of a close say; they are owed while the record is at this epoch."""
+
+    epoch: int
+    seat: str
+    opened_at: int
+    closed_at: int
+    reason: str
+
+
 class Here(NamedTuple):
     """Whether the front door may act on this machine, and why not."""
 
@@ -72,6 +101,14 @@ def _history_key(slug: str) -> str:
 
 def _lease_key(slug: str) -> str:
     return f"{PREFIX}:{slug}:front-door-lease"
+
+
+def _home_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:front-door-home"
+
+
+def _owed_key(slug: str) -> str:
+    return f"{PREFIX}:{slug}:stand-in-owed"
 
 
 def _parsed(raw: str | None) -> StandIn:
@@ -198,16 +235,22 @@ def checked_grace(seconds: int) -> int:
 
 def renew_lease(redis: Any, slug: str, hive: str, lasts_s: int) -> tuple[int, str]:
     """Keep the front door's lease for its hive for lasts_s seconds of the store's own clock, unless another seat acts;
-    the epoch and the acting seat it was decided on."""
-    key, lease = _key(slug), _lease_key(slug)
+    the epoch and the acting seat it was decided on. While another seat acts, the beat of the home hive is marked."""
+    key, lease, home = _key(slug), _lease_key(slug), _home_key(slug)
 
     def body(commands: "Commands") -> tuple[int, str]:
         record = _parsed(commands.get(key))
         if not record.state:
             commands.set(lease, hive, ex=max(lasts_s, 1))
+        elif hive == record.home:
+            now, kept = int(time.time() * 1000), commands.get(home)
+            beaten = HomeBeats(**json.loads(kept)) if kept else None
+            first = beaten.first if beaten and beaten.opened_at == record.opened_at else now
+            marked = HomeBeats(record.opened_at, first, now)
+            commands.set(home, json.dumps(marked._asdict()), ex=max(lasts_s, 1))
         return record.epoch, _seat(slug, record)
 
-    return step(redis, body, (key, lease))
+    return step(redis, body, (key, lease, home))
 
 
 def leased_by(redis: Any, slug: str) -> str:
@@ -315,6 +358,129 @@ def _stays(item: "Item") -> bool:
     return item.ref.startswith(NOTE) or handoff_order.is_order(item) or quota_notice.is_notice(item)
 
 
+def give_back(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, now_ms: int) -> list[str]:
+    """Close the record once the home hive beats again and a front door master with its own hooks works there. One that
+    died with its machine is ended first, so the normal launch starts the next one at home. While the operator talks to
+    the acting master, or once the home hive is silent again, the stand in acts on. A pass that was cut goes on from
+    the record, and the notes a close owes are sent by the next one."""
+    from scripts.swarm import master_move, master_start, operator_grace
+
+    record = current(store.redis, slug)
+    if not record.state:
+        return _tell(store, slug, record)
+    front, live = None, set[str]()
+    if _home_beats(store, slug, record, now_ms):
+        front, live = _front_at_home(store, slug, record), runtime.live_names()
+        if front and _died(store, front, live):
+            return [master_move.start_again(slug, config, store, front, now_ms - record.opened_at, now_ms)]
+    works = front is not None and front.name in live and master_start.hooked(store, slug, front)
+    acting = [agent for agent in store.agents(slug) if agent.seat == record.seat]
+    if not works or operator_grace.staying(store, slug, acting, live, now_ms):
+        return _act_on(store.redis, slug, record, now_ms)
+    if record.state == ACTING and not mark_returning(store.redis, slug, record.epoch):
+        return []
+    record = current(store.redis, slug)
+    moved = return_mail(store, slug)
+    if moved is None:
+        return [f"{record.seat} acts until the progress email in flight has left"]
+    owed = Owed(record.epoch + 1, record.seat, record.opened_at, now_ms, record.reason)
+    store.redis.set(_owed_key(slug), json.dumps(owed._asdict()))
+    if not close_record(store.redis, slug, record.epoch, now_ms):
+        return []
+    said = f"{seat_address(slug, MASTER)} has its duties back from {record.seat}, items returned: {len(moved)}"
+    return [said, *_tell(store, slug, current(store.redis, slug))]
+
+
+def _home_beats(store: RedisStore, slug: str, record: StandIn, now_ms: int) -> bool:
+    """Whether the home hive beats now and its front door beat came at least twice since the record opened, because one
+    beat of a hive that goes silent again proves nothing."""
+    from scripts.hive import registry
+
+    hive, kept = registry.show(store.redis, record.home), store.redis.get(_home_key(slug))
+    if hive is None or not registry.live(hive, now_ms) or not kept:
+        return False
+    beaten = HomeBeats(**json.loads(kept))
+    return beaten.opened_at == record.opened_at and beaten.last > beaten.first
+
+
+def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord | None:
+    """The unfinished front door master on the home hive that no other master replaced."""
+    from scripts.swarm import seat_fence
+
+    for agent in store.agents(slug):
+        leads = masters.is_lead(slug, agent) and agent.state != "finished" and host(agent) == record.home
+        if leads and not seat_fence.replaced(store.redis, slug, agent.name):
+            return agent
+    return None
+
+
+def _died(store: RedisStore, front: AgentRecord, live: set[str]) -> bool:
+    """Whether the session is gone: its hive reports without it, past the time its launch may take."""
+    from scripts.hive import reports
+    from scripts.swarm import master_start
+
+    report = reports.judged(reports.Reports(store.redis).read(host(front)), front)
+    launched = front.launched_at or front.started_at
+    if front.name in live or report is None or report["observed_at"] < launched + master_start.deadline_ms(front):
+        return False
+    return reports.unlisted(report, front, launched)
+
+
+def _act_on(redis: Any, slug: str, record: StandIn, now_ms: int) -> list[str]:
+    """Take back a return that can not end now, so the stand in keeps the duties and gets their mail again."""
+    if record.state != RETURNING or not pass_on(redis, slug, record.epoch, Candidate(record.seat, record.hive), now_ms):
+        return []
+    return [f"the return of the duties stopped, {record.seat} acts on"]
+
+
+def _tell(store: RedisStore, slug: str, record: StandIn) -> list[str]:
+    """Bring back what was sent during the close and send the two notes it owes, each once. Another close owes none."""
+    from scripts.inbox.outbox import stable_id
+    from scripts.inbox.store import DuplicateItem, InboxStore
+
+    kept = store.redis.get(_owed_key(slug))
+    if not kept:
+        return []
+    owed, told = Owed(**json.loads(kept)), list[str]()
+    if owed.epoch == record.epoch:
+        return_mail(store, slug)
+        front, inbox = seat_address(slug, MASTER), InboxStore(store.redis, keep_seat=True)
+        ended = ENDED.format(front=front, at=_clock(owed.closed_at))
+        for seat, text in ((owed.seat, ended), (front, _summary(store, slug, owed))):
+            ref, item_id = f"{NOTE}{owed.epoch}", stable_id("give-back", slug, str(owed.epoch), seat)
+            with suppress(DuplicateItem):
+                inbox.send(TAKER, seat, text, ref=ref, fyi=True, item_id=item_id)
+                told.append(f"told {seat} that the duties are back")
+    store.redis.delete(_owed_key(slug))
+    return told
+
+
+def _summary(store: RedisStore, slug: str, owed: Owed) -> str:
+    """What the front door needs to go on: who acted from when to when, the email, his answered lines, what is open."""
+    from scripts.inbox.store import OPERATOR, InboxStore
+    from scripts.swarm import progress_email
+    from scripts.swarm_v2 import slave_seats
+
+    mail = progress_email.read(store, Path(store.config(slug).repo).name, Path.home())
+    sent = int((progress_email.sent_at(mail) or 0) * 1000) if mail else 0
+    email = f"the last progress email went out at {_clock(sent)}" if sent >= owed.opened_at else NO_EMAIL
+    away = (owed.seat, slave_seats.slave_seat_address(slug, owed.seat))
+    answered = still_open = 0
+    for inbox in InboxStore(store.redis).worlds():
+        closed = [item for seat in away for item in inbox.inbox(seat) if item.state == "done"]
+        answered += sum(item.sender == OPERATOR and item.updated_at >= owed.opened_at for item in closed)
+        still_open += sum(len(inbox.open_items(seat_address(slug, lane))) for lane in (MASTER, SLAVE))
+    return SUMMARY.format(
+        seat=owed.seat,
+        opened=_clock(owed.opened_at),
+        closed=_clock(owed.closed_at),
+        reason=owed.reason,
+        email=email,
+        answered="1 line" if answered == 1 else f"{answered} lines",
+        still_open="1 item is" if still_open == 1 else f"{still_open} items are",
+    )
+
+
 def home(store: RedisStore, config: SwarmConfig) -> str:
     """The hive the front door belongs on: the one an open record names, else the first of the master hive list, else
     the one the front door last ran on; empty when none is known."""
@@ -357,6 +523,10 @@ def _live(store: RedisStore, agent: AgentRecord, now_ms: int) -> bool:
     return not reports.Reports(store.redis).leaves_out(agent, due)
 
 
+def _clock(at_ms: int) -> str:
+    return datetime.fromtimestamp(at_ms / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+
+
 def line(redis: Any, slug: str) -> str:
     return _line(slug, current(redis, slug))
 
@@ -365,8 +535,7 @@ def _line(slug: str, record: StandIn) -> str:
     said = f"acting seat  {_seat(slug, record)}  epoch {record.epoch}"
     if not record.since:
         return f"{said}  no stand in was ever open"
-    since = datetime.fromtimestamp(record.since / 1000, timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    said = f"{said}  since {since}"
+    said = f"{said}  since {_clock(record.since)}"
     if not record.state:
         return said
     returning = ", the duties are returning" if record.state == RETURNING else ""

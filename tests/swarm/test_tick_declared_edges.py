@@ -26,6 +26,7 @@ TODAY = {
         "verify",
         "lab capacity",
         "quota pace sample",
+        "front door give back",
     ],
     "agents": ["reap", "recover outages", "strays", "failed panes"],
     "drained resume": ["sleeping", "drained resume"],
@@ -66,6 +67,7 @@ TODAY = {
 EDGES = (
     ("reap", "orphans"),
     ("recover master", "strays"),
+    ("recover master", "front door give back"),
     ("page relay", "live agents"),
     ("live agents", "stall watch"),
     ("live agents", "overrun pass"),

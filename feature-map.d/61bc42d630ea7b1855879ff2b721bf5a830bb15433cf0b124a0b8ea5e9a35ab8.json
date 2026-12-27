@@ -19,6 +19,7 @@
     "tests/swarm/test_front_door_give_back.py::test_a_return_that_can_no_longer_end_leaves_master_two_acting_with_its_mail",
     "tests/swarm/test_front_door_give_back.py::test_a_progress_email_in_flight_holds_the_close",
     "tests/swarm/test_front_door_give_back.py::test_a_record_the_operator_ended_sends_no_note",
-    "tests/swarm/test_front_door_give_back.py::test_with_no_record_ever_open_the_step_does_nothing"
+    "tests/swarm/test_front_door_give_back.py::test_with_no_record_ever_open_the_step_does_nothing",
+    "tests/tick/steps/test_front_door_give_back.py::test_front_door_give_back"
   ]
 }

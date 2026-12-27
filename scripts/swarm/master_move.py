@@ -134,25 +134,46 @@ def fail_over(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, n
 
 
 def _leave(slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, age: int, now_ms: int) -> str:
-    from scripts.handoff import envelope
-
     front = masters.is_lead(slug, master)
-    task = MASTER if front else master.task
-    text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
-    text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
     chosen = target(store, config, master, now_ms) if front else ""
-    built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
-    store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
-    transfers.record(store, slug, master, LOST, text, now_ms)
+    _hand_on(slug, store, master, age, now_ms)
     generation = store.seats.occupy(master.seat, master.name, now_ms)
     _fence(slug, store, master, generation, now_ms)
     if front:
-        to = chosen if isinstance(chosen, str) else ""
-        found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
-        login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
-        store.redis.set(_key(store, slug), json.dumps({**found, **login}))
+        _await_successor(slug, store, master, chosen if isinstance(chosen, str) else "", now_ms)
     operator_grace.end(store, slug, master)
     return f"moved master {master.name} off lost hive {master.hive}"
+
+
+def start_again(
+    slug: str, config: SwarmConfig, store: RedisStore, master: AgentRecord, silent_ms: int, now_ms: int
+) -> str:
+    """End the front door whose session died with its machine, with the handoff of a lost master, so the normal launch
+    starts the next one. It gets no fence: its hive is back and runs nothing of it."""
+    chosen = target(store, config, master, now_ms)
+    _hand_on(slug, store, master, silent_ms, now_ms)
+    _await_successor(slug, store, master, chosen if isinstance(chosen, str) else "", now_ms)
+    operator_grace.end(store, slug, master)
+    return f"ended master {master.name}, whose session died with hive {master.hive}; the next one starts there"
+
+
+def _hand_on(slug: str, store: RedisStore, master: AgentRecord, age: int, now_ms: int) -> None:
+    """Leave the handoff a lost master could not write."""
+    from scripts.handoff import envelope
+
+    task = MASTER if masters.is_lead(slug, master) else master.task
+    text = RECOVERY.format(slug=slug, name=master.name, hive=master.hive, seconds=age // 1000)
+    text = text.replace("- inbox:master\n", f"- inbox:{task}\n")
+    built = envelope.build(store, slug, master, "succession", None, now_ms, run=_unreachable)
+    store.put_handoff(slug, task, text, seat=master.seat, envelope=envelope.orders_unread(built, master))
+    transfers.record(store, slug, master, LOST, text, now_ms)
+
+
+def _await_successor(slug: str, store: RedisStore, master: AgentRecord, to: str, now_ms: int) -> None:
+    """Pin the next front door to hive ``to`` and to a login when the lost one ran on one."""
+    found = {"from": master.hive, "to": to, "master": master.name, "state": "moving", "at": now_ms}
+    login = {placement.LOGIN_ONLY: True} if master.route_kind in placement.LOGIN_ROUTES else {}
+    store.redis.set(_key(store, slug), json.dumps({**found, **login}))
 
 
 def _fence(slug: str, store: RedisStore, master: AgentRecord, generation: int, now_ms: int) -> None:

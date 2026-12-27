@@ -4229,6 +4229,18 @@ master hive list for the front door, and the other master seats keep the list. W
 
 Nothing opens a stand in record yet.
 
+The tick step `front door give back` (`stand_in.give_back`), right after `recover master`, gives the duties back. It
+starts once the home hive beats, its front door beat came twice since the record opened, and the front door master there
+is live with its own hooks reporting. A session that was only cut off goes on as it is. One that died with its machine
+ends with the recovery handoff, the normal launch starts the next one on the home hive, and the stand in acts until that
+one reports.
+
+The step marks the duties as returning, moves the open items back, and closes the record in one write, at which the
+crons, the progress email, page chat and the answers to the operator change sides. The former stand in and the front door
+get one note each, the operator none. The return waits while the operator talks to the acting master and while a progress
+email is in flight. A pass that was cut is finished by the next one. When the home hive goes silent before the close, the
+stand in acts on and its mail moves back to it.
+
 #### Master move code preload
 
 The `master move fail over` step runs in the tick's `observe` group with a waiting budget floor of two seconds

@@ -93,6 +93,14 @@ def change[T](store: RedisStore, repo: str, home: Path, edit: Callable[[Record],
     raise StateConflict(f"the progress email record of {repo} kept changing")
 
 
+def sent_at(record: Record) -> float | None:
+    """When the last email left, None while none did."""
+    try:
+        return datetime.fromisoformat(record["history"]["last_sent"]).timestamp()
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
 def due_at(record: Record) -> float | None:
     """When the next email is due, None while the email is off or has no cadence. It counts from the check that sent the
     last one, the last at or before that send, so the time a send takes never moves the next email to a later check."""
@@ -102,11 +110,8 @@ def due_at(record: Record) -> float | None:
         return None
     if record["state"].get("enabled") is not True:
         return None
-    try:
-        last = datetime.fromisoformat(record["history"]["last_sent"]).timestamp()
-    except (KeyError, TypeError, ValueError):
-        return record["set_at"]
-    return next_due(EMAIL_CHECK, "UTC", last - CHECK_EVERY_S) + every
+    last = sent_at(record)
+    return record["set_at"] if last is None else next_due(EMAIL_CHECK, "UTC", last - CHECK_EVERY_S) + every
 
 
 def check_at(record: Record) -> float | None:

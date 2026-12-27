@@ -431,6 +431,7 @@ DRAINED_RESUME_NEEDS = frozenset(
         "stopped branch",
         "master move fail over",
         "recover master",
+        "front door give back",
         "master start watch",
         "master wake",
     }
