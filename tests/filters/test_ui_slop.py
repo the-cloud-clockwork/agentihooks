@@ -86,10 +86,10 @@ def _edit(text, path="scripts/swarm/capacity.py", tool="Edit"):
     return {"session_id": "ui-slop-replay", "tool_name": tool, "tool_input": value, "cwd": str(ROOT)}
 
 
-def test_shipped_filters_have_the_requested_contract():
+def test_shipped_filters_have_the_requested_contract() -> None:
     for path in (PACKAGE, PROJECT):
         spec = schema.load(path)
-        assert spec.intent == INTENT
+        assert spec.intent == INTENT if path == PACKAGE else spec.intent.startswith(INTENT)
         assert spec.mode == "both"
         assert spec.action == "send-back"
         assert [finder.script for finder in spec.finders] == ["string_literals", "explanation_tail"]
@@ -147,6 +147,39 @@ def test_project_filter_covers_ledger_producers(shipped_filters, stub, path):
     effect = conditions.pre_effect(_edit('label = "value; because quota is available"', path))
     assert effect is not None and effect.block
     assert len(fake.calls) == 1
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+def test_ledger_filter_exempts_only_the_named_log_collector() -> None:
+    intent = schema.load(PROJECT).intent
+    assert "scripts/swarm_ledger/lock_timing.py" in intent
+    assert "scripts/swarm_ledger/*" not in intent
+    assert "scripts/swarm_ledger/**" not in intent
+
+
+@pytest.mark.feature("ledger-log-module-filter-scope")
+@pytest.mark.parametrize("collector_first", [True, False])
+def test_identical_page_text_never_reuses_the_log_collectors_filter_answer(
+    shipped_filters: None, monkeypatch: pytest.MonkeyPatch, collector_first: bool
+) -> None:
+    collector = str(ROOT / "scripts/swarm_ledger/lock_timing.py")
+    page = str(ROOT / "scripts/swarm_ledger/page.py")
+    source = 'record = {"cpu_ms": 1200}'
+    asked: list[str] = []
+
+    def judge(state: dict[str, Any], questions: dict[str, Any], **kwargs: Any) -> classifier.DecisionResult:
+        asked.append(state["path"])
+        exempt = state["path"] == collector and "scripts/swarm_ledger/lock_timing.py" in state["intent"]
+        answers = {name: classifier.Answer(type="noul", noul=0.1 if exempt else 0.95) for name in questions}
+        return classifier.DecisionResult(answers=answers, source="stub")
+
+    monkeypatch.setattr("hooks.classifier.decide", judge)
+    order = (collector, page) if collector_first else (page, collector)
+    for path in order:
+        effect = conditions.pre_effect(_edit(source, path, "Write"))
+        assert effect is not None
+        assert bool(effect.block) == (path == page)
+    assert asked == list(order)
 
 
 @pytest.mark.feature("filter-web-single-token-literals")
