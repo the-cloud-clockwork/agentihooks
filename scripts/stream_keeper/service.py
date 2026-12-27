@@ -89,9 +89,10 @@ def stamp() -> str:
     return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
-async def connected(url: str, options: Mapping[str, Any]) -> Client:
+async def reader(url: str) -> Client:
+    """A connection to the lone server of a secured copy."""
     client = Client()
-    await client.connect(url, **options)
+    await client.connect(url, connect_timeout=5)
     return client
 
 
@@ -193,7 +194,7 @@ class Keeper:
             try:
                 for server, copy in copies.items():
                     url = running.enter_context(alone.opened(copy, settings.binary, stream.account))
-                    readers[server] = await connected(url, {"connect_timeout": 5})
+                    readers[server] = await reader(url)
                     helds[server] = await alone.held(readers[server], stream.name)
                     outcome.copies[server] = {
                         "first": helds[server].first,
@@ -291,7 +292,8 @@ class Keeper:
 
 async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print) -> None:
     keeper = Keeper(settings, tell)
-    client = await connected(settings.url, {"max_reconnect_attempts": -1, "reconnect_time_wait": 1, **settings.connect})
+    client = Client()
+    await client.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **settings.connect)
     try:
         while True:
             await keeper.tick(client, time.monotonic())
