@@ -2,13 +2,13 @@ import json
 import threading
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 
 import pytest
 
 from scripts.swarm_ledger import api_service, ledger_agent_ops, ledger_comments, new_ledger
 from scripts.swarm_ledger import ledger_core as validation
 from scripts.swarm_ledger import ledger_server as server
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front
 
@@ -26,7 +26,7 @@ def ledger_page(monkeypatch):
     token = legacy_page.stored_token(html_path)
     monkeypatch.setattr(api_service, "relay_to_inbox", lambda *args: None)
     monkeypatch.setattr(api_service, "doctor_phrase", lambda *args: None)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.01})
     thread.start()
 

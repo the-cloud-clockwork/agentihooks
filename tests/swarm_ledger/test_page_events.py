@@ -1,13 +1,14 @@
 import sys
 import threading
 import time
-from http.server import ThreadingHTTPServer
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 import pytest
 
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger.ledger_page import MODULES, fulfill_events, is_events, open_body, serve_modules, shell_html
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_patch import CASES
@@ -114,13 +115,13 @@ def test_a_failed_stream_marks_the_page_offline_and_the_next_snapshot_recovers_i
 
 
 @pytest.fixture
-def live(monkeypatch):
+def live(browser: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[str, dict[str, Any]]]:
     content = {"title": "Events", "overview": "o", "sources": [], "phases": [], "questions": [], "followups": []}
     html_path, json_path = legacy_page.paths(SLUG, core)
     html_path.write_text(legacy_page.render(new_ledger.build_doc(content, "swarm"), SLUG, 8765), encoding="utf-8")
     json_path.unlink(missing_ok=True)
     core.sync(SLUG)
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+    httpd = JoinedServer(("127.0.0.1", 0), Front)
     hosts = {f"127.0.0.1:{httpd.server_address[1]}"}
     status = {"value": {**SWARM, "config": {**SWARM["config"], "state": "running"}}}
     monkeypatch.setattr(server, "HUB", Hub())
@@ -130,7 +131,10 @@ def live(monkeypatch):
     monkeypatch.setattr(stream, "HEARTBEAT_S", 0.5)
     threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}", status
+    for context in browser.contexts:
+        context.close()
     httpd.shutdown()
+    server.HUB.drain()
     httpd.server_close()
 
 

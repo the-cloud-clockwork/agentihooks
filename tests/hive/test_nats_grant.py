@@ -15,6 +15,7 @@ from scripts.events.config import BusConfig
 from scripts.hive import auth, nats_grant, remove, server
 from tests.events import nats_server
 from tests.hive.nats_answers import Answers
+from tests.joined_server import joined
 
 pytestmark = pytest.mark.unit
 
@@ -81,7 +82,7 @@ def _opens(signer: nats_grant.Signer, credentials: str | None) -> bool:
 
 
 def _refresh(admin, signer, ledger_credential: str) -> dict:
-    httpd = server.make_server(admin, "127.0.0.1", 0, signer=signer)
+    httpd = joined(server.make_server(admin, "127.0.0.1", 0, signer=signer))
     threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
     payload = json.dumps({"ledger_credential": ledger_credential}).encode()
     try:

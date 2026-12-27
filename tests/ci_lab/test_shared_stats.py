@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,6 +24,7 @@ from scripts.ci_lab.sandbox import Outcome, PortAllocator
 from scripts.ci_lab.units import Unit
 from scripts.ci_lab.worktrees import Worktrees
 from tests.ci_lab.test_run_mutation import FUNCTION, corpus
+from tests.joined_server import JoinedServer, joined
 from tests.mutation_self_plant import plant
 from tests.swarm.hold_discovery import tracked
 
@@ -65,7 +66,7 @@ class Bucket:
             request.wfile.write(found or b"")
 
         handler = type("BucketHandler", (BaseHTTPRequestHandler,), {"do_GET": answer, "do_PUT": answer})
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        self.server = JoinedServer(("127.0.0.1", 0), handler)
         self.server.socket.listen(lease_api.BACKLOG)
         self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
 
@@ -182,7 +183,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Lab]:
     bucket = Bucket()
     jobs = queue.Queue(StoreDouble())
     held = leases.Leases(jobs, ttl_ms=600_000, clock=lambda: 1000, sleep=lambda _: None, poll_ms=50)
-    api = lease_api.serve("127.0.0.1", 0, held, objects.Uploads(cast("objects.Objects", bucket)))
+    api = joined(lease_api.serve("127.0.0.1", 0, held, objects.Uploads(cast("objects.Objects", bucket))))
     servers = (bucket.server, api)
     for server in servers:
         threading.Thread(target=server.serve_forever, daemon=True).start()

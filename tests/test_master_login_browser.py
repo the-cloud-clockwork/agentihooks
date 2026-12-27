@@ -26,6 +26,7 @@ from scripts import master_login_browser as browser
 from scripts.feature_checks import login_page_clicked
 from scripts.headless import claude
 from scripts.swarm import fresh_proof
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 
@@ -239,8 +240,7 @@ def page(tmp_path: Path) -> Iterator[Callable[..., Page]]:
             def log_message(self, format: str, *args: object) -> None:
                 return
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Imitated)
-        server.daemon_threads = True
+        server = JoinedServer(("127.0.0.1", 0), Imitated)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         opened.append(server)
         return Page(server, clicks, tmp_path)

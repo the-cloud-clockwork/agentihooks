@@ -73,6 +73,7 @@ def code_mode_model(codex: str, env: dict) -> str:
 def main() -> None:
     codex = sys.argv[1] if len(sys.argv) > 1 else "codex"
     server = ThreadingHTTPServer(("127.0.0.1", 0), Model)
+    server.daemon_threads = False
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with server, tempfile.TemporaryDirectory() as home:
         env = {**os.environ, "CODEX_HOME": home, "CODEX_PROBE_KEY": "probe"}

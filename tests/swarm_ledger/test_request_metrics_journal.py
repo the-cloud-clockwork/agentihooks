@@ -4,7 +4,6 @@ import threading
 import time
 from collections import deque
 from contextlib import nullcontext
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.error import HTTPError
@@ -14,6 +13,7 @@ import pytest
 
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger import request_metrics
+from tests.joined_server import JoinedServer
 
 OPERATIONS = "/api/v1/ledgers/:slug/operations"
 TASKS = "/api/v1/ledgers/:slug/tasks"
@@ -53,7 +53,7 @@ def reload(monkeypatch, clock, path, after):
 @pytest.fixture
 def metrics_url(monkeypatch, ledger_port):
     monkeypatch.setattr(server, "ALLOWED_HOSTS", {f"127.0.0.1:{ledger_port}"})
-    with ThreadingHTTPServer(("127.0.0.1", ledger_port), server.Handler) as http:
+    with JoinedServer(("127.0.0.1", ledger_port), server.Handler) as http:
         thread = threading.Thread(target=http.serve_forever)
         thread.start()
         try:

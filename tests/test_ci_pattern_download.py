@@ -15,13 +15,15 @@ import time
 import urllib.parse
 import zipfile
 from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import ModuleType
 from typing import cast
 
 import pytest
 import yaml
+
+from tests.joined_server import JoinedServer
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[1]
@@ -160,10 +162,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.flush()
 
 
-class Server(ThreadingHTTPServer):
+class Server(JoinedServer):
     """A loopback server on a port of its own, holding the Service its handlers answer from."""
-
-    daemon_threads = True
 
     def __init__(self, service: Service) -> None:
         super().__init__(("127.0.0.1", 0), Handler)

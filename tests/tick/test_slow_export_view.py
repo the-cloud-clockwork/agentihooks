@@ -9,7 +9,7 @@ import urllib.error
 from collections.abc import Iterator
 from contextlib import ExitStack
 from email.message import Message
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -20,6 +20,7 @@ from scripts.swarm import cli, ledger_client
 from scripts.swarm.ledger_client import OFFLINE, LedgerClient
 from scripts.swarm_ledger.api import client as api
 from scripts.tick import view
+from tests.joined_server import JoinedServer
 
 PAUSE_S = 1.0
 SHORT_S = 0.3
@@ -59,7 +60,7 @@ def server(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """A slow ledger server for ``sw`` and the path this host stores its view of ``sw`` at."""
     from scripts.scheduler import service
 
-    httpd = ThreadingHTTPServer(("127.0.0.1", 0), SlowExport)
+    httpd = JoinedServer(("127.0.0.1", 0), SlowExport)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     ledger = SimpleNamespace(

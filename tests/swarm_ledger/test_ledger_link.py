@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm_ledger import ledger_link
+from tests.joined_server import JoinedServer
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def server(monkeypatch, tmp_path):
         def log_message(self, *args):
             pass
 
-    httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Health)
+    httpd = JoinedServer(("127.0.0.1", 0), Health)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     monkeypatch.setenv("LEDGER_HOST", "127.0.0.1")
     monkeypatch.setenv("LEDGER_PORT", str(httpd.server_address[1]))

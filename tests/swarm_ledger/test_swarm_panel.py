@@ -6,12 +6,12 @@ import threading
 import unittest
 import urllib.error
 import urllib.request
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
+from tests.joined_server import JoinedServer
 from tests.swarm_ledger.ledger_page import page_source
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
@@ -62,7 +62,7 @@ class SwarmPanel(unittest.TestCase):
         json_path.unlink(missing_ok=True)
         core.sync(SLUG)
         cls.token = legacy_page.stored_token(html_path)
-        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Front)
+        cls.httpd = JoinedServer(("127.0.0.1", 0), Front)
         cls.port = cls.httpd.server_address[1]
         threading.Thread(target=cls.httpd.serve_forever, args=(0.01,), daemon=True).start()
 
