@@ -1,0 +1,6 @@
+{
+  "scripts/ci_queue_fail_fast.py:scripts.ci_queue_fail_fast.x_logged_loss:bc23d09ccaff4f0ea3b4e5a1762cb0256d5b77fe03512131ded0dbeff0eaa6b2": {
+    "reader": "standards-reader",
+    "reason": "job_text reads its log argument once, in if log:. False and None are both falsy, so both calls take the same branch and return the same annotation text for every repository and job."
+  }
+}
