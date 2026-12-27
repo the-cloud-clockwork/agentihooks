@@ -8,7 +8,7 @@ import pytest
 
 from hooks.targets.normalizer import normalize_payload
 from scripts.feature_checks import refused_launch_budget
-from scripts.gates import Call, Gate, Who, entry, modes
+from scripts.gates import Call, Gate, Who, denied, entry, modes
 from scripts.gates.budget import Budget
 from scripts.gates.log import swarm_home
 from scripts.gates.recon import HEADINGS, RECON
@@ -605,6 +605,20 @@ def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(pre_
     pre_tool_use(hook_call("toolu_b", name="spec-reader"), refused=True)
     budget = Budget("demo", "subagents")
     assert [budget.spent("t1", counter) for counter in ("launches", "reviews", "spec-reader")] == [1, 1, 1]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_launch_without_a_tool_use_id_stays_counted(pre_tool_use: Callable[..., None]) -> None:
+    pre_tool_use(hook_call(""), refused=True)
+    assert Budget("demo", "subagents").spent("t1", "launches") == 1
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_every_gate_that_spends_a_budget_gives_back_a_denied_call() -> None:
+    gates = Path(denied.__file__).parent
+    spending = {f"scripts.gates.{path.stem}" for path in gates.glob("*.py") if ".spend(" in path.read_text()}
+    given_back = {value.__module__ for value in vars(denied).values() if isinstance(value, type)}
+    assert {"scripts.gates.reruns", "scripts.gates.subagents"} <= spending <= given_back
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")

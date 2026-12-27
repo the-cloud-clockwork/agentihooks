@@ -13,4 +13,4 @@ def released(payload: dict[str, Any], home: Path | None = None) -> None:
     call = Call.from_payload(payload)
     for gate in (RerunBudget(), SubagentBudget()):
         if gate.matches(call):
-            Budget(Who.from_env().swarm, gate.name, home).refund(call.tool_use_id)
+            Budget(Who.from_env().swarm, gate.name, home).refund(call.tool_use_id)  # pyright: ignore[reportUnknownMemberType]

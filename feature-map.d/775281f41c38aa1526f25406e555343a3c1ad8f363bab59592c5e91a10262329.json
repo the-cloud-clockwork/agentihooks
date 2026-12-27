@@ -10,6 +10,8 @@
     "tests/gates/test_subagents.py::test_an_admitted_launch_counts_once_beside_a_refused_one",
     "tests/gates/test_subagents.py::test_a_refused_call_gives_back_every_counter_it_spent",
     "tests/gates/test_subagents.py::test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch",
-    "tests/gates/test_subagents.py::test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_count"
+    "tests/gates/test_subagents.py::test_the_live_check_passes_here_and_fails_once_a_refused_launch_keeps_its_count",
+    "tests/gates/test_subagents.py::test_a_refused_launch_without_a_tool_use_id_stays_counted",
+    "tests/gates/test_subagents.py::test_every_gate_that_spends_a_budget_gives_back_a_denied_call"
   ]
 }

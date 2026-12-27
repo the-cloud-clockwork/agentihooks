@@ -25,7 +25,7 @@ def given_back() -> bool:
         SubagentBudget().decide(Call.from_payload(launch), who, Verdicts(SWARM, SubagentBudget.name))
         if refused:
             hook_manager._denied_tool_end(launch)  # pyright: ignore[reportPrivateUsage]
-        return Budget(SWARM, SubagentBudget.name).spent(TASK, "launches")
+        return Budget(SWARM, SubagentBudget.name).spent(TASK, "launches")  # pyright: ignore[reportUnknownMemberType]
 
     with (
         TemporaryDirectory() as folder,
