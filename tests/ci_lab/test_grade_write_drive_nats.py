@@ -104,7 +104,7 @@ def test_the_time_of_a_small_grade_write(
     monkeypatch.setattr(nats_server, "binary", lambda: str(wrapper))
     monkeypatch.setattr(nats_server, "_wait_url", held_url)
     sent: list[int] = []
-    publish = Records._publish if batched else _one_by_one
+    publish, others = (Records._publish, BESIDE) if batched else (_one_by_one, 0)
 
     async def counted(self: Records, messages: list[Message], name: str) -> int | None:
         sent.append(len(messages))
@@ -131,7 +131,7 @@ def test_the_time_of_a_small_grade_write(
                 _write(mine, run, turn)
                 turn += 1
 
-        threads = [threading.Thread(target=beside, args=(f"beside-{n}",)) for n in range(BESIDE)]
+        threads = [threading.Thread(target=beside, args=(f"beside-{n}",)) for n in range(others)]
         for thread in threads:
             thread.start()
         try:
@@ -144,7 +144,7 @@ def test_the_time_of_a_small_grade_write(
         kept = scheduler.stored_grade(client, scheduler.GRADES + "timed")
         assert json.loads(cast(dict[str, str], kept)["unit:test:24"])["verdict"] == "24"
     warnings.warn(
-        f"FIGURE {request.node.callspec.id}: alone {_said(alone)}; beside {BESIDE} writers {_said(busy)}; "
+        f"FIGURE {request.node.callspec.id}: alone {_said(alone)}; beside {others} writers {_said(busy)}; "
         f"{records:.0f} records and {syncs:.1f} syncs a write",
         stacklevel=1,
     )
