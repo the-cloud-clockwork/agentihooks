@@ -130,7 +130,7 @@ def _host_cpu(measured: dict[str, Any], pending: int, figure: AgentCpu) -> tuple
         )
     shown = f"{used:.2f} of {cpus} CPUs used, {loaded}"
     own, measure = _own(used, used5, pod_load)
-    reserved = _reserved_room(reservation, own, pending, figure)
+    reserved = reserved_room(measured, pending)
     kept = f", kept to its {reservation:g} CPU reservation" if reserved is not None else ""
     if 100 * load5 > HOST_PERCENT * cpus and 100 * own >= SWARM_PERCENT * cpus:
         if reserved is None:
@@ -168,13 +168,17 @@ def _cpu_room(cpus: float, load: float, pending: int, figure: AgentCpu) -> int:
     return int((HOST_PERCENT * cpus - 100 * load) // figure.centi) - pending
 
 
-def _reserved_room(reservation: float | None, own: float, pending: int, figure: AgentCpu) -> int | None:
+def reserved_room(measured: dict[str, Any], pending: int = 0) -> int | None:
     """Room from a published CPU reservation while the hive's own load has not spent it: HOST_PERCENT of what is
-    left of it divided by the CPU per agent, less pending launches; None with no reservation or once the hive's
-    own load reaches it, where the guarantee gives no more."""
-    if reservation is None or own >= reservation:
+    left of it divided by the CPU per agent, less pending launches; None with no CPU used reading, no reservation or
+    once the hive's own load reaches it, where the guarantee gives no more."""
+    used, reservation = measured.get("used_cpus"), measured.get("pod_cpu_request")
+    if used is None or reservation is None:
         return None
-    return max(0, _cpu_room(reservation, own, pending, figure))
+    own, _ = _own(used, measured.get("used_cpus5"), measured.get("pod_load"))
+    if own >= reservation:
+        return None
+    return max(0, _cpu_room(reservation, own, pending, agent_cpu(measured)))
 
 
 def _ram_room(available: int, total: int, pending: int) -> int:
