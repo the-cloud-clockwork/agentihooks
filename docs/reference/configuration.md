@@ -154,8 +154,8 @@ configured baseline, and the override clears when the session ends.
 > Code loads `~/.claude/CLAUDE.md`, the project `CLAUDE.md`, and every
 > `~/.claude/rules/*.md` at position 0 for the whole session. Re-emitting those
 > same bytes every N turns spent thousands of duplicate tokens per session and
-> broke the prompt-cache prefix on each refresh, for a re-emphasis the brain
-> drumbeat and the [enforcements](../pillars/guardrails.md), told once at start and
+> broke the prompt-cache prefix on each refresh, for a re-emphasis the
+> [enforcements](../pillars/guardrails.md), told once at start and
 > once after each compaction, already provide more cheaply. Live re-emphasis of *edited* rules still ships to running
 > sessions via the one-shot `agentihooks refresh-rules` path.
 

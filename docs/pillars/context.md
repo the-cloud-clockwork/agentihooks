@@ -14,7 +14,7 @@ AgentiHooks supports Claude Code and Codex; see the [Codex reference](../referen
 
 > "Your protection window stops being effective when Claude's context window pushes your rules toward the attention horizon. Context Intelligence keeps the highest-signal directives live in the recent window — without paying to re-emit what the harness already holds at position zero."
 
-> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, context audit — plus the brain drumbeat and the one-shot `agentihooks refresh-rules` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
+> **Note (2026-07-20):** The periodic re-injection of `rules/*.md` and `CLAUDE.md` every N turns was **removed**. Claude Code loads both at position zero for the whole session, so re-emitting them verbatim was duplicate token spend that also broke the prompt cache. This page describes the layers that remain — token compression, context audit — plus the project memory pack and the one-shot `agentihooks refresh-rules` path that together cover live re-emphasis. Historical descriptions of the removed timer are kept below only where marked.
 
 ## Table of contents
 {: .no_toc .text-delta }
@@ -46,12 +46,12 @@ Context Intelligence is agentihooks' answer: a multi-layer system that keeps the
 │                     Context Intelligence Stack                      │
 │                                                                     │
 │  ┌──────────────┐  ┌─────────────────┐  ┌──────────────────────┐   │
-│  │    Brain     │  │   Enforcement   │  │   Token              │   │
-│  │   Drumbeat   │  │                 │  │   Compression        │   │
+│  │   Project    │  │   Enforcement   │  │   Token              │   │
+│  │   memory     │  │                 │  │   Compression        │   │
 │  │              │  │                 │  │                      │   │
-│  │ hot arcs +   │  │ operator one-   │  │ 4 levels: off→aggr   │   │
-│  │ signals,     │  │ liners, once at │  │ 30–55% savings       │   │
-│  │ hash-deduped │  │ start + compact │  │ with mask safety     │   │
+│  │ arcs and     │  │ operator one-   │  │ 4 levels: off→aggr   │   │
+│  │ lessons, told│  │ liners, once at │  │ 30–55% savings       │   │
+│  │ when changed │  │ start + compact │  │ with mask safety     │   │
 │  └──────────────┘  └─────────────────┘  └──────────────────────┘   │
 │                                                                     │
 │  ┌─────────────────┐                                                │

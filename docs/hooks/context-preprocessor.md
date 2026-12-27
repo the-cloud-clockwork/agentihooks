@@ -24,7 +24,7 @@ The Context Preprocessor compresses injected content — broadcast banners and v
 
 ### The problem
 
-Injected banners (fleet broadcasts, brain drumbeat) and captured tool output add up across a long session. Every character re-emitted is a token spent. Left raw, a chatty broadcast stream or a wall of `git log` output burns budget that could hold real work.
+Injected banners (fleet broadcasts, project memory) and captured tool output add up across a long session. Every character re-emitted is a token spent. Left raw, a chatty broadcast stream or a wall of `git log` output burns budget that could hold real work.
 
 ### The insight
 

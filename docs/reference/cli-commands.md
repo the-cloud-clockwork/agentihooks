@@ -281,7 +281,7 @@ There is intentionally no `channel subscribe` or `channel unsubscribe` subcomman
 # Tagged broadcast — only sessions subscribed to "deploy" see it
 agentihooks channel publish deploy "Image roll-out paused on cluster-west" -s alert -t 1h
 
-# Knowledge / brain content (the brain adapter publishes here automatically)
+# Knowledge for every session subscribed to "brain"
 agentihooks channel publish brain "Hot arcs updated: 3 active" -s info -t 4h
 
 # Inspect what's flowing

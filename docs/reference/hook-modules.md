@@ -218,6 +218,7 @@ These scripts live in the operator's bundle repository.
 | `hooks/context/ledger_decision.py` | The plan ingest line after an accepted plan; `operator_mode` holds the binding check it had | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Project rules of `hooks/context/project_bridge.py` | A repository's rules and memory at a Codex or Copilot start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
 | Start text of `hooks/context/ci_manifesto.py` | The manifestos at session start and at a sub-agent start | [`4df43eb98`](https://github.com/the-cloud-clockwork/agentihooks/commit/4df43eb989e1379ec0fcbadb9ed56d8983e2e80b) |
+| Feed publish of `hooks/context/brain_adapter.py` | The brain feed at session start and on a count of tool calls; agents read it with the `brain_feed` tool | [`3c2872bcb`](https://github.com/the-cloud-clockwork/agentihooks/commit/3c2872bcbe0d3a13a117a227e4fd8c4f6796756f) |
 
 ## Add a module or a condition
 
