@@ -17,7 +17,7 @@ from typing import Any
 
 from tests.chaos import power
 
-SCENE = "night-keeper"
+SCENE, WHOLE = "night-keeper", "night-whole"
 PLAYS, MOST_CUTS, WITHIN_S, AIM_S, MOST_SAID = 5, 3, 120.0, 600.0, 400
 OPEN, BY_THE_KEEPER = "records", "by the keeper"
 GATE_STREAM = power.stream(power.BUCKET)
@@ -97,6 +97,7 @@ def line(number: int, report: Mapping[str, Any], short: list[str]) -> dict[str, 
         "play": number,
         "cuts": report["cuts"],
         "back_after_s": back_after_s(report) if report.get("streams") else None,
+        "starters": (report.get("starters") or {}).get("at_work_after_s"),
         "streams": {
             name: {key: one.get(key) for key in ("way", "leader", "led_after_s", "after_s")}
             for name, one in report.get("streams", {}).items()
@@ -110,11 +111,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plays", type=int, default=PLAYS)
     parser.add_argument("--report", type=Path, required=True)
+    parser.add_argument("--whole", action="store_true", help="play the cut with the swarm's own starters behind it")
     asked = parser.parse_args(argv)
     lines, found = list[dict[str, Any]](), list[str]()
+    scene = power.SCENES[WHOLE if asked.whole else SCENE]
     with tempfile.TemporaryDirectory(prefix="power-cut-") as folder:
         for number in range(1, asked.plays + 1):
-            report = played(Path(folder) / str(number), power.SCENES[SCENE], WITHIN_S)
+            report = played(Path(folder) / str(number), scene, WITHIN_S)
             short = misses(report)
             lines.append(line(number, report, short))
             found += [f"play {number}: {reason}" for reason in short]
