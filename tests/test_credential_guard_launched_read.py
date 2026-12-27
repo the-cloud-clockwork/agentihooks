@@ -76,7 +76,7 @@ SCRIPTS = [
     "if true; then bash <<'EOF'\n{}\nEOF\nfi",
 ]
 
-FORMS = [*LAUNCHED, *BRANCHES, *GROUPS, *SCRIPTS]
+FORMS = [*LAUNCHED, *BRANCHES, *GROUPS, *SCRIPTS, "(<.env cat)"]
 
 SAFE_COMMANDS = [
     "cat .env.example",
@@ -107,13 +107,13 @@ def test_a_read_of_a_dotenv_the_form_starts_gets_the_refusal_of_the_bare_read(fo
     assert _refusal(form.format("cat .env")) == refusal
 
 
-@pytest.mark.parametrize(
-    "read", ["cat < .env", "(<.env cat)", "source .env", "head -2 ~/.netrc", "cat *.env", "git show HEAD:.env"]
-)
-@pytest.mark.parametrize("form", ["{}", "timeout 5 {}", "({})", "if true; then {}; fi", "{{ {}; }}"])
+@pytest.mark.parametrize("read", ["cat < .env", "source .env", "head -2 ~/.netrc", "cat *.env", "git show HEAD:.env"])
+@pytest.mark.parametrize("form", ["timeout 5 {}", "xargs {}", "({})", "if true; then {}; fi", "{{ {}; }}"])
 @pytest.mark.feature("credential-guard-launched-read")
 def test_every_kind_of_read_is_refused_in_the_forms(form: str, read: str) -> None:
-    assert (_refusal(form.format(read)) or "").startswith("BLOCKED: reading ")
+    refusal = _refusal(read)
+    assert refusal and refusal.startswith("BLOCKED: reading ")
+    assert _refusal(form.format(read)) == refusal
 
 
 @pytest.mark.parametrize("command", SAFE_COMMANDS)

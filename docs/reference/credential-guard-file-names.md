@@ -124,8 +124,8 @@ if test -f .env; then echo yes; fi              # passes
 ```
 
 A read in an arm of a `case`, in a function body, behind a single `&`, behind a
-redirect that stands before the command, or behind a launcher not named here is
-not recognised and passes.
+redirect that stands before the command, in the one string `env -S` splits, or
+behind a launcher not named here is not recognised and passes.
 
 ## What is refused
 
