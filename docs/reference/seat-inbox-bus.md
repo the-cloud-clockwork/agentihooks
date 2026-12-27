@@ -38,6 +38,9 @@ With `AGENTIHOOKS_BUS=nats` (and `AGENTIHOOKS_BUS_URL`), `InboxStore.send`
 publishes every item addressed to a seat to that seat's bus inbox with its item
 id; master pool items and items addressed to an agent name stay on Redis alone.
 A failed publish keeps the Redis send, prints one warning and skips the bus for `REOPEN_S` seconds.
+A hive's login covers only the swarms it was listed for. Mail for any other swarm,
+such as a doctor swarm made later, sends no request on the bus; the hub's recheck
+delivers it.
 
 `SeatFeed` binds the receiver's current seat consumer. One settle and one wait
 are a round, in which the feed asks once for the seat and whether it was left;
