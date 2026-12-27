@@ -279,6 +279,35 @@ def test_the_floor_is_the_last_record_of_the_copy_that_leads_and_a_leader_withou
         service.floor_of(lead.Led("nats-3", ("nats-0",), True), helds)
 
 
+def test_a_waiting_copy_is_read_as_it_stood_before_its_server_started_and_a_standing_one_as_it_stands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked = list[Path]()
+
+    def secure(source: Path, into: Path, account: str, stream: str) -> Path:
+        asked.append(source)
+        return into
+
+    monkeypatch.setattr(alone, "secure", secure)
+    lives = {f"nats-{number}": f"/live/{number}" for number in range(3)}
+    befores = {"nats-0": str(tmp_path / "b0"), "nats-1": str(tmp_path / "b1"), "nats-2": str(tmp_path / "b2")}
+    for kept in ("b0/20261227T040000Z", "b0/20261227T040100Z", "b2/20261227T040000Z"):
+        (tmp_path / kept).mkdir(parents=True)
+    keeper = Keeper(replace(settings(tmp_path), stores=lives, befores=befores))
+    waits = [watch.Copy(server, 5, 1, 14, True, 0, 9) for server in ("nats-0", "nats-1")]
+    stream = watch.Stream("KV_kept", "$G", 3, (*waits, watch.Copy("nats-2", 5, 1, 9, False, 9, 9)))
+
+    found = keeper.secure(stream, tmp_path / "run")
+
+    assert sorted(found) == ["nats-0@20261227T040000Z", "nats-0@20261227T040100Z", "nats-1", "nats-2"]
+    assert asked == [
+        tmp_path / "b0" / "20261227T040000Z",
+        tmp_path / "b0" / "20261227T040100Z",
+        Path("/live/1"),
+        Path("/live/2"),
+    ]
+
+
 def test_a_stream_made_anew_that_can_not_start_above_the_lost_sequences_stops_the_repair(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
