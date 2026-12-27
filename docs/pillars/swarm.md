@@ -1973,15 +1973,17 @@ of a pull request.
 
 A dependency task can stay open after its pull request merged into `dev`, for
 example while it waits on the operator or on a deployed proof. Its branch is
-often deleted at merge. `swarm park` therefore reads the pull request of each
-open dependency that carries a `branch` before it fetches that branch:
+often deleted at merge. `swarm park` therefore reads the pull request or the
+commit of each open dependency that carries a `branch` before it fetches that
+branch:
 
 | Open dependency | Stacked base park records |
 |---|---|
 | `pr_url` names a pull request in state `MERGED` with base `dev` | The task's own fork from `origin/dev`. The dependency branch is never fetched, so a deleted branch does not stop the park. |
-| `pr_url` names an open pull request, a closed one, or one merged into another branch, and the dependency is in the task's repository | Where the task branch left `origin/<branch>` of that dependency, as before. Park first asks origin with `git ls-remote --heads origin <branch>`: a deleted branch origin answers it does not hold gives the task's own fork from `origin/dev`, whether the dependency is claimed, in a pull request or unclaimed. When origin does not answer the probe, park fetches the branch and a failed fetch refuses with `cannot fetch <branch>`. |
+| `pr_url` names a commit `dev` contains | The task's own fork from `origin/dev`, as for a merged pull request. |
+| `pr_url` names an open pull request, a closed one, one merged into another branch, or a commit `dev` lacks, and the dependency is in the task's repository | Where the task branch left `origin/<branch>` of that dependency, as before. Park first asks origin with `git ls-remote --heads origin <branch>`: a deleted branch origin answers it does not hold gives the task's own fork from `origin/dev`, whether the dependency is claimed, in a pull request or unclaimed. When origin does not answer the probe, park fetches the branch and a failed fetch refuses with `cannot fetch <branch>`. |
 | No `pr_url` | Same as an unmerged pull request: origin is probed, then the dependency branch is fetched. |
-| `branch_repo` names another repository and the pull request is not merged into `dev` | The task's own fork from `origin/dev`. That branch is never fetched, see [Park fetch and note across repositories](#park-fetch-and-note-across-repositories). |
+| `branch_repo` names another repository and neither its pull request nor its commit is on `dev` | The task's own fork from `origin/dev`. That branch is never fetched, see [Park fetch and note across repositories](#park-fetch-and-note-across-repositories). |
 | No `branch` | The dependency adds no base. It is still listed in `parked_on`. When no open dependency records a branch, whatever its kind, the stacked base is the task's own fork from `origin/dev`. |
 
 The merged check comes first: a dependency merged into `dev` stacks on `dev`
@@ -1998,6 +2000,11 @@ Park reads each dependency's pull request with `gh pr view <pr_url> --json
 state,baseRefName`, so `gh` must be authenticated for that repository. A
 failed read refuses with `cannot read the dependency pull request` and parks
 nothing; fix `gh` access or the task's `pr_url`, then run park again.
+
+A commit link is judged the way `swarm done --commit` judges it: GitHub compares
+the commit with `dev`, and a commit it cannot find counts as not landed. While
+GitHub gives no answer, park refuses with `cannot read the dependency commit
+<url> from GitHub; run swarm park again when it answers` and parks nothing.
 
 ```bash
 agentihooks swarm <id> park DOC

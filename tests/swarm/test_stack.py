@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks import park_commit_link
 from scripts.gates import Call, Who
 from scripts.gates.base import Decision
 from scripts.gates.claim_stop import ClaimStop
@@ -14,7 +15,7 @@ from scripts.gates.verdicts import Verdicts
 from scripts.handoff import check as handoff_check
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import cli, dispatcher, ledger_events, publish_queue, stack
+from scripts.swarm import cli, dispatcher, fresh_proof, ledger_events, publish_queue, stack
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -537,6 +538,17 @@ def test_park_refuses_when_github_gives_no_answer_for_the_dependency_commit(
     _dev_answers(monkeypatch, "")
     says = f"cannot read the dependency commit {DEPENDENCY_COMMIT} from GitHub; run swarm park again when it answers"
     _refused(parked, capsys, says)
+
+
+@pytest.mark.feature("swarm-park-commit-dependency")
+@pytest.mark.parametrize("answer", ["", "Land the parser", None])
+def test_the_fresh_check_fails_once_every_commit_is_judged_alike(
+    monkeypatch: pytest.MonkeyPatch, answer: str | None
+) -> None:
+    check = fresh_proof.CHECKS["swarm-park-commit-link"]
+    assert check is park_commit_link.judged and check()
+    monkeypatch.setattr(ledger_events, "landed", lambda url: answer)
+    assert not check()
 
 
 @pytest.mark.parametrize(
