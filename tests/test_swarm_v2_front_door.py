@@ -12,7 +12,7 @@ from scripts.gates import log
 from scripts.hive import scope
 from scripts.inbox import seen
 from scripts.inbox.outbox import stable_id
-from scripts.inbox.store import Gone, InboxError, InboxStore, replied
+from scripts.inbox.store import Gone, InboxError, InboxStore, Item, replied
 from scripts.swarm import delivery, ledger_client
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord
@@ -573,6 +573,14 @@ class Late:
         to_second = stand_in.Candidate(SECOND, "spare")
         assert stand_in.open_record(self.world.redis, SLUG, 0, to_second, "root", "root is silent", 1)
 
+    def stand_in_answers(self) -> Item:
+        self.stand_in_starts()
+        assert self.relay() == 0
+        return self.box.reply(self.line.id, self.second, "the deploy is done")
+
+    def duties_return(self) -> None:
+        assert stand_in.close_record(self.world.redis, SLUG, 1, 2)
+
     def relay(self) -> int:
         return delivery.relay_to_page(self.box, SLUG, self.world.store.agents(SLUG), LedgerClient())
 
@@ -711,3 +719,65 @@ def test_a_line_kept_in_a_hives_own_inbox_reaches_the_acting_master(
     assert (late.box.get(line.id).address, late.box.get(line.id).state) == (SECOND, "pending")
     with pytest.raises(Gone):
         hive.get(line.id)
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_line_whose_stand_in_answer_was_refused_goes_back_to_the_front_door_once(late: Late) -> None:
+    answer = late.stand_in_answers()
+    late.duties_return()
+    assert late.relay() == 0
+    assert late.held() == (LEAD, "pending", late.line.text, late.line.ref)
+    assert late.box.get(answer.id).state == "cancelled"
+    [notice] = late.box.pending_mail(late.second)
+    assert (notice.text, notice.fyi) == (delivery.HANDED.format(id=answer.id, door=LEAD), True)
+    assert "stands in" not in notice.text
+    history = late.box.history(late.line.id)
+    assert late.relay() == 0 and late.box.history(late.line.id) == history
+    late.box.reply(late.line.id, late.front, "the deploy is live")
+    assert late.relay() == 1
+    assert late.answers() == [(late.front, "the deploy is live", OPERATOR_LINE)]
+    assert late.held()[:2] == (LEAD, "done")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_the_line_goes_back_also_when_the_stand_ins_seat_has_a_new_holder(late: Late) -> None:
+    late.stand_in_answers()
+    late.duties_return()
+    late.world.seat(late.world.store.names.next(SLUG, "master"), SECOND)
+    assert late.relay() == 0
+    assert late.held()[:2] == (LEAD, "pending")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_a_stand_in_answer_the_page_already_shows_stays_after_the_duties_return(
+    late: Late, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = late.stand_in_answers()
+    with monkeypatch.context() as lost:
+        lost.setattr(late.box, "close", Mock(side_effect=ConnectionError("lost close acknowledgement")))
+        with pytest.raises(ConnectionError, match="lost close acknowledgement"):
+            late.relay()
+    late.duties_return()
+    assert late.relay() == 1
+    assert late.answers() == [(late.second, "the deploy is done", OPERATOR_LINE)]
+    assert (late.held()[:2], late.box.get(answer.id).state) == ((SECOND, "done"), "done")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+@pytest.mark.parametrize("replaced", [False, True], ids=["seated", "replaced"])
+def test_a_wording_refusal_of_the_front_door_after_the_return_opens_no_line(late: Late, replaced: bool) -> None:
+    late.stand_in_starts()
+    late.duties_return()
+    if replaced:
+        late.world.seat(late.world.store.names.next(SLUG, "master"), LEAD)
+    assert delivery.post(late.box, late.answer, lambda: False) is False
+    assert late.held()[:2] == (LEAD, "done")
+
+
+@pytest.mark.feature("stand-in-refused-line")
+def test_with_no_stand_in_ever_opened_another_masters_refusal_changes_nothing(late: Late) -> None:
+    assert delivery.post(late.box, replace(late.answer, sender=late.second), lambda: False) is False
+    assert late.held()[:2] == (LEAD, "done")
+    repeat = chat(late.second)
+    core.sync(SLUG, ops=[repeat])
+    assert write(late.world, repeat) == (False, [front_door.refusal(SLUG, SECOND)])
