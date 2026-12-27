@@ -12,14 +12,12 @@ from tests.swarm.test_metrics_rows_read import (
 pytestmark = pytest.mark.xdist_group("retried-tests-proof")
 
 
-@pytest.mark.feature("ledger-snapshots-read-by-time")
 @pytest.mark.docker
 @pytest.mark.parametrize("_iteration", range(30))
 def test_replayed_day_first_attempt(_iteration: int, clickhouse: str) -> None:
     replay_day(clickhouse)
 
 
-@pytest.mark.feature("hub-claim-one-write")
 @pytest.mark.parametrize("_iteration", range(30))
 def test_concurrent_claim_first_attempt(_iteration: int, url: str) -> None:
     claim_once(url)
