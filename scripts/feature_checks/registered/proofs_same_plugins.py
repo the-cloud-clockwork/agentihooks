@@ -1,3 +1,3 @@
-from scripts.feature_checks.proofs_same_plugins import check
+from scripts.feature_checks import proofs_same_plugins
 
-__all__ = ["check"]
+check = proofs_same_plugins.check

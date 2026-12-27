@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,6 +56,10 @@ def check() -> bool:
         expected = ci_test_plugins.plugin_args(source / ".github/workflows/test.yml")[1::2]
         for name in ("proofs", "dev-short"):
             workflow = yaml.safe_load((source / f".github/workflows/{name}.yml").read_text())
+            if name == "proofs":
+                dispatch = workflow["jobs"]["tests-one"]["with"]["command"]
+                if json.loads(re.sub(r"\$\{\{.*?\}\}", "null", dispatch))["job"] != "proofs/focused-tests":
+                    return False
             if not any(
                 step.get("uses") == "./.github/jobs/proofs/focused-tests"
                 for job in workflow["jobs"].values()
