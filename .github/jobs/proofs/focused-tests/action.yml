@@ -30,12 +30,6 @@ runs:
       run: |
         [[ "$RUNNER_ENVIRONMENT" == self-hosted ]] || { echo '::error::The admission refused this run, so no test of the proof starts.'; exit 1; }
         echo "authoritative=true" >> "$GITHUB_OUTPUT"
-    - name: Export the job token the coverage replay reads
-      if: fromJSON(inputs.context).replay
-      shell: bash -e {0}
-      env:
-        GH_TOKEN: ${{ github.token }}
-      run: echo "GH_TOKEN=$GH_TOKEN" >> "$GITHUB_ENV"
     - uses: actions/checkout@v4
       with:
         fetch-depth: ${{ fromJSON(inputs.context).history && '0' || '1' }}
