@@ -1,0 +1,11 @@
+{
+  "id": "failed-page-ends-record-read",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-long-read-stops-at-first-failure",
+  "behaviour": "Once one page of a read of the records client fails, the pages not yet sent are cancelled and the caller gets that failure itself. Before, the other pages of the read were still sent though nobody waited for them, up to a thousand requests to the message servers for the sweep of unused records.",
+  "seam": "scripts.inbox.records.Records.many on a connection that fails its second request",
+  "tests": [
+    "tests/test_failed_page_ends_read.py::test_a_read_sends_no_more_pages_once_one_failed_and_raises_that_failure",
+    "tests/test_failed_page_ends_read.py::test_the_check_fails_once_the_other_pages_go_on"
+  ]
+}
