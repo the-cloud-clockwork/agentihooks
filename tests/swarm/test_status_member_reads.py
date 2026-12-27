@@ -174,6 +174,7 @@ def test_agents_are_listed_afresh_outside_a_status_run(monkeypatch: pytest.Monke
 
 
 @pytest.mark.feature("swarm-status-first-reads-together")
+@pytest.mark.feature("swarm-launch-bounded-reads")
 def test_one_plain_status_run_reads_each_heavy_hash_once(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
