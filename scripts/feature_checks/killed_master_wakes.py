@@ -1,8 +1,9 @@
 """Live check that a master killed in its seat without leaving it wakes its slave once, on this host or by the word of
-its own hive, and that a live master, one still starting and one whose hive says nothing wake nobody, asked of the
-installed slave seats pass over a stand in store."""
+its own hive, also where that hive names its pods, and that a live master, one still starting and one whose hive says
+nothing wake nobody, asked of the installed slave seats pass over a stand in store."""
 
 import json
+import os
 from contextlib import ExitStack
 from types import SimpleNamespace
 from typing import Any, cast
@@ -21,10 +22,16 @@ def _nothing(*_given: Any) -> Any:
     return []
 
 
-def _wakes(live: set[str], told: list[str] | None = None, age_ms: int = 5 * MINUTE_MS, **recorded: Any) -> int:
-    """How many wake items the slave gets over two passes, where ``told`` is the names its hive reports, None for no
-    report."""
-    from scripts.hive import reports
+def _wakes(
+    live: set[str],
+    told: list[str] | None = None,
+    age_ms: int = 5 * MINUTE_MS,
+    pods_named: bool = False,
+    **recorded: Any,
+) -> int:
+    """How many wake items the slave gets over two passes, where ``told`` is the names the hive of the master reports,
+    None for no report, and ``pods_named`` whether hives name their pods, whatever this machine is set to."""
+    from scripts.hive import pod_identity, reports
     from scripts.inbox import store as inbox_store
     from scripts.swarm import commands, operator_grace, seat_launch
     from scripts.swarm.store import MASTER, SLAVE, AgentRecord
@@ -38,7 +45,7 @@ def _wakes(live: set[str], told: list[str] | None = None, age_ms: int = 5 * MINU
     ]
     store: Any = cast(Any, master_revive_elsewhere)._store(agents, config)
     if told is not None:
-        store.redis[reports.key(ELSEWHERE)] = json.dumps({"names": told, "observed_at": NOW})
+        store.redis[reports.key(recorded["hive"])] = json.dumps({"names": told, "observed_at": NOW})
     runtime: Any = MagicMock()
     runtime.live_names.return_value = {SLAVE_NAME, *live}
     inbox: Any = MagicMock()
@@ -46,6 +53,7 @@ def _wakes(live: set[str], told: list[str] | None = None, age_ms: int = 5 * MINU
     seats.count.return_value, seats.retired.return_value = 1, []
     with ExitStack() as patched:
         for swapped in (
+            patch.dict(os.environ, {pod_identity.SETTING: str(pods_named)}),
             patch.object(commands, "hive_id", return_value=HERE),
             patch.object(inbox_store, "InboxStore", return_value=inbox),
             patch.object(masters, "held", return_value={FRONT: MASTER_NAME}),
@@ -67,12 +75,15 @@ def _wakes(live: set[str], told: list[str] | None = None, age_ms: int = 5 * MINU
 def woken() -> bool:
     """Whether a killed master wakes its slave once, and one that is live, starting or unread wakes nobody."""
     remote: dict[str, Any] = {"hive": ELSEWHERE, "runtime_target": {"host_id": ELSEWHERE}}
-    killed = [_wakes(set()), _wakes(set(), [SLAVE_NAME], **remote)]
+    podded: dict[str, Any] = {"hive": HERE, "runtime_target": {"host_id": HERE}, "pods_named": True}
+    killed = [_wakes(set()), _wakes(set(), [SLAVE_NAME], **remote), _wakes(set(), [SLAVE_NAME], **podded)]
     held = [
         _wakes({MASTER_NAME}),
         _wakes(set(), state="starting"),
         _wakes(set(), age_ms=0),
         _wakes(set(), None, **remote),
         _wakes(set(), [], **remote),
+        _wakes(set(), [SLAVE_NAME, MASTER_NAME], **podded),
+        _wakes(set(), None, **podded),
     ]
-    return killed == [1, 1] and not any(held)
+    return killed == [1, 1, 1] and not any(held)
