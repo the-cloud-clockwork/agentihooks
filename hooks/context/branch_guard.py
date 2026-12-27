@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import subprocess
+from itertools import takewhile
 from pathlib import Path
 
 from hooks import state_file
@@ -124,13 +125,26 @@ _PR_BASE_RE = re.compile(r"(?:^|\s)(?:--base[\s=]+|-B\s*)(\S+)")
 PROTECTED_PR_BASES = frozenset({"main", "master", "v1"})
 
 
-_BRANCH_CREATE_PATTERNS = [
-    re.compile(r"\bgit\s+checkout\s+-[bB]\b"),
-    re.compile(r"\bgit\s+switch\s+-[cC]\b"),
-    re.compile(
+_BRANCH_PATTERN = re.compile(
         r"\bgit\s+branch\s+(?!(-[aAvVlLrRdD]|--list|--all|--verbose|--delete|--remotes|--sort|--contains|--merged|--no-merged|-m|-M|--move|--copy|-c|-C|--set-upstream-to|--unset-upstream|--edit-description|--format|--show-current))\S+"
-    ),
-]
+)
+_SWITCH_PATTERN = re.compile(r"\bgit\s+(switch|checkout)(?=\s)([^|&;\n]*)")
+_LONG_CREATE_FLAG = r"--(?:cr|force-|or)[a-z-]*(?:=.*)?"
+_CREATE_FLAGS = {
+    "switch": re.compile(rf"-\w*[cC].*|{_LONG_CREATE_FLAG}"),
+    "checkout": re.compile(rf"-\w*[bB].*|{_LONG_CREATE_FLAG}"),
+}
+
+
+def _creates_branch(check_text: str) -> bool:
+    if _BRANCH_PATTERN.search(check_text):
+        return True
+    return any(
+        _CREATE_FLAGS[subcommand].fullmatch(word)
+        for subcommand, arguments in _SWITCH_PATTERN.findall(check_text)
+        for word in takewhile(lambda word: word != "--", arguments.split())
+    )
+
 
 _BLOCKED_PATTERNS = [
     (
@@ -378,18 +392,17 @@ def check_branch_guard(payload: dict) -> None:
     check_prepush(payload)
 
     session_id = payload.get("session_id", "")
-    for pattern in _BRANCH_CREATE_PATTERNS:
-        if pattern.search(check_text) and not _has_branch_signal(session_id):
-            log(
-                "branch_guard: branch creation blocked",
-                {"command": command[:200], "pattern": pattern.pattern, "session_id": session_id},
-            )
-            raise BlockAction(
-                "BLOCKED: agent branch creation is disabled (CI Manifesto §14).\n"
-                "Work on 'dev' (default) or an operator-assigned branch/worktree.\n"
-                "To unlock for this turn, operator must include a branch signal "
-                "(e.g. 'new branch', 'create branch', 'branch allowed')."
-            )
+    if _creates_branch(check_text) and not _has_branch_signal(session_id):
+        log(
+            "branch_guard: branch creation blocked",
+            {"command": command[:200], "session_id": session_id},
+        )
+        raise BlockAction(
+            "BLOCKED: agent branch creation is disabled (CI Manifesto §14).\n"
+            "Work on 'dev' (default) or an operator-assigned branch/worktree.\n"
+            "To unlock for this turn, operator must include a branch signal "
+            "(e.g. 'new branch', 'create branch', 'branch allowed')."
+        )
 
     from hooks.context.prod_lockdown import _strip_safe_content
 
