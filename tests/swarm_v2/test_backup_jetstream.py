@@ -584,8 +584,8 @@ async def _grown(js: JetStreamContext) -> None:
 
 
 async def _ended(js: JetStreamContext) -> None:
-    await js.purge_stream(EVENTS, seq=4)
-    await js.delete_msg(EVENTS, 5)
+    for sequence in (2, 5):
+        await js.delete_msg(EVENTS, sequence)
 
 
 @pytest.mark.feature("bus-backup-off-workstation")
