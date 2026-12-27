@@ -16,7 +16,7 @@ CONTEXT = "context.sha"
 SHARED = ".shared"
 # A restored cache of about 1 GB compressed held 3 GB of records and outran the planner's five minute job.
 CACHE_BYTES = 512 * 1024 * 1024
-READ_KINDS = frozenset({"importlib", "listing", "read.outside"})
+READ_KINDS = frozenset({"importlib", "read.outside"})
 
 
 def records_within(folder: Path) -> tuple[list[Path], list[Path]]:
@@ -155,14 +155,15 @@ def measured_resource_reads(
             complete = row.get("escapes") is False or row.get("escapes") is True and followed
             files = row.get("files")
             valid = isinstance(files, list) and all(isinstance(name, str) for name in cast(list[Any], files))
-            paths = {name for name in cast(list[str], files) if name in tracked} if valid else set[str]()
+            named = cast(list[str], files) if valid else []
+            paths = {name for name in named if name in tracked}
             observed.setdefault(node, set[str]()).update(paths)
             for failure in read_failures(cast(object, reasons), complete, valid):
                 incomplete.setdefault(failure, set[str]()).add(node)
             if not complete or not valid:
                 found[node] = None
             elif (known := found.setdefault(node, set[str]())) is not None:
-                known.update(paths)
+                known.update(paths, (name for name in named if name.endswith("/")))
     if missing := nodes - found.keys():
         incomplete[("missing-row", "")] = missing
     print(
