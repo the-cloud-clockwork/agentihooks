@@ -151,6 +151,7 @@ class Keeper:
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.owed, self.left_out, self.unsent = deque[dict[str, Any]](), 0, ""
+        self.owes = asyncio.Event()
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.known = self.recalled()
         self.held_gate = self.remembered()
@@ -208,6 +209,7 @@ class Keeper:
                 self.owed.popleft()
                 self.left_out += 1
             self.owed.append(line)
+            self.owes.set()
         self.tell(line)
 
     async def post(self, stream: str, step: str, said: Mapping[str, Any]) -> str:
@@ -244,13 +246,15 @@ class Keeper:
             self.unsent = ""
             self.note("", "alerts sent")
 
-    async def sends(self, every: float) -> None:
+    async def sends(self) -> None:
+        """Send whenever a line is owed, beside the looks; each look asks again for what the topic did not take."""
         while True:
+            await self.owes.wait()
+            self.owes.clear()
             try:
                 await self.deliver()
             except Exception as error:
                 self.tell({"step": "the alert lines were not sent", "why": repr(error)})
-            await asyncio.sleep(every)
 
     def recalled(self) -> dict[str, int]:
         try:
@@ -610,7 +614,7 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
     said: dict[str, Any] = {"look_only": settings.look_only, "keeps": KEEPS}
     said |= {"machine": settings.machine, "rescue": str(settings.rescue)}
     keeper.note("", "started", said | {"rescue_bytes": room.total, "rescue_free": room.free})
-    sending = asyncio.create_task(keeper.sends(settings.tick_s))
+    sending = asyncio.create_task(keeper.sends())
     try:
         client = await connected(keeper)
         try:
@@ -622,6 +626,8 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
                     if repr(error) != keeper.failed:
                         keeper.failed = repr(error)
                         keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
+                if keeper.owed or keeper.left_out:
+                    keeper.owes.set()
                 try:
                     await scheduled_wait(settings.tick_s)
                 except (OSError, ValueError, RuntimeError) as error:
