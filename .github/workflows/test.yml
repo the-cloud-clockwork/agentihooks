@@ -1340,7 +1340,6 @@ jobs:
         python-version: ["3.12"]
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
         include: ${{ fromJSON(github.event_name == 'merge_group' && format('[{0}]', needs.split.outputs.queue_312) || '[]') }}
-        # The queue plan's include adds back every leg above its floor of twelve that the queue split asks for.
         exclude:
           - {python-version: &queue-floor "${{ github.event_name == 'merge_group' && '3.12' || '' }}", shard: 13}
           - {python-version: *queue-floor, shard: 14}
