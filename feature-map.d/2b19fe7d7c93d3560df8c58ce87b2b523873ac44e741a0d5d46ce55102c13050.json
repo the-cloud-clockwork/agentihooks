@@ -1,0 +1,11 @@
+{
+  "id": "ledger-page-marks-lookup",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-page-visit-fast",
+  "behaviour": "The page marks of a focus look its targets up, so their work does not grow with the number of freezes times the number of rows; every row above and below a focused one stays free and a lane or kind focus marks no plan, phase or slice.",
+  "seam": "scripts.swarm.freeze.marks",
+  "tests": [
+    "tests/swarm/test_freeze.py::test_marks_leave_free_every_node_above_and_below_a_focus",
+    "tests/swarm/test_freeze.py::test_marks_do_not_compare_each_node_with_each_focus"
+  ]
+}
