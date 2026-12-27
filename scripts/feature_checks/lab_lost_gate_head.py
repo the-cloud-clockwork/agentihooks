@@ -29,7 +29,7 @@ def found() -> bool:
     github = Mock()
     github.json.return_value = {"workflow_runs": runs}
     gates = open_pulls.OpenPulls(actions=lambda repo: github).gates
-    reader = Mock(return_value=[], plants=lambda repo: {}, gates=gates)
+    reader = Mock(return_value=[], plants=Mock(return_value={}), gates=gates)
 
     def known(repo: str, name: str) -> bool:
         return name in ("lost", "gate/told")
