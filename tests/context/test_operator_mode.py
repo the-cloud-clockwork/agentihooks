@@ -305,8 +305,8 @@ MASTER_ASK = (
     "or anywhere else: hold the question until he writes, then answer what he asks."
 )
 PROMPT_REFUSAL = (
-    "Denied {tool}: the operator is not present in this pane, and only his typed operator on opens this prompt. "
-    "Keep working without it."
+    "Denied {tool}: the operator is not present in this pane. Only his typed operator on opens this prompt, or in a "
+    "master pane a prompt he typed. Keep working without it."
 )
 
 
