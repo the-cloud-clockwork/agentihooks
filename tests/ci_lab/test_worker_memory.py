@@ -707,6 +707,25 @@ def test_a_real_overrun_in_independent_children_still_counts(child: str) -> None
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
+def test_a_child_that_ends_between_two_readings_still_counts_in_full(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_lab import sandbox
+
+    for pid, parent in ((10, 1), (11, 10)):
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / "stat").write_text(f"{pid} (a) S {parent} 10 10 0\n")
+    ended = (0, sandbox._Memory(0, 0, 0))
+    figures = {
+        "10": [(300, sandbox._Memory(300, 300, 300))] * 2,
+        "11": [(500, sandbox._Memory(500, 500, 500))] * 2 + [ended],
+    }
+    monkeypatch.setattr(sandbox, "_held", lambda process: figures[process.name].pop(0))
+    assert sandbox.tree_bytes(10, tmp_path) == 800
+    assert figures == {"10": [], "11": []}
+
+
+@pytest.mark.feature("lab-unit-memory-of-whole-tree")
 def test_a_small_unit_does_not_report_the_memory_this_process_once_held(tmp_path: Path) -> None:
     from scripts.ci_lab import executors, sandbox
 

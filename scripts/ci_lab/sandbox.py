@@ -110,7 +110,8 @@ def tree_bytes(root: int, proc: Path = Path("/proc")) -> int:
         before, lent, after = (_held(proc / str(member)) for member in (pid, parent, pid))
         read[parent] = max(read[parent][0], lent[0]), lent[1]
         read[pid] = max(read[pid][0], before[0], after[0]), after[1]
-        if all(min(pair) <= size <= max(pair) for size, *pair in zip(lent[1], before[1], after[1], strict=True)):
+        figures = zip(lent[1], before[1], after[1], strict=True)
+        if after[1].private and all(min(pair) <= size <= max(pair) for size, *pair in figures):
             borrowed.add(pid)
     return sum(held for pid, (held, _) in read.items() if pid not in borrowed)
 

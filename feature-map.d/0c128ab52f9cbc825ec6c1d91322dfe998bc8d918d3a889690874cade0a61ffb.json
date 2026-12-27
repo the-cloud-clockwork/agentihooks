@@ -13,6 +13,7 @@
     "tests/ci_lab/test_worker_memory.py::test_the_pages_forked_children_share_count_once",
     "tests/ci_lab/test_worker_memory.py::test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_parent_again",
     "tests/ci_lab/test_worker_memory.py::test_a_real_overrun_in_independent_children_still_counts",
+    "tests/ci_lab/test_worker_memory.py::test_a_child_that_ends_between_two_readings_still_counts_in_full",
     "tests/ci_lab/test_worker_memory.py::test_a_small_unit_does_not_report_the_memory_this_process_once_held",
     "tests/ci_lab/test_worker_memory.py::test_a_unit_that_ended_before_any_reading_keeps_the_figure_of_its_end",
     "tests/ci_lab/test_worker_memory.py::test_a_process_counts_its_share_and_what_it_once_held_above_its_present_memory",
