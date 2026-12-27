@@ -48,6 +48,7 @@ PLANTED = (
     (STEP_FILE, "STEPS = (CallStep(name='preempt', site=PLACEMENT),)\n", "step preempt"),
     ("scripts/swarm/store.py", "engine: str = 'legacy'\n", "legacy engine"),
     ("scripts/swarm/store.py", "engine: str = 'leg' 'acy'\n", "legacy engine"),
+    ("scripts/swarm/store.py", "\uff45ngine: str = 'legacy'\n", "legacy engine"),
     ("scripts/swarm/tick.py", "if config.engine == 'legacy':\n    pass\n", "legacy engine"),
     ("scripts/swarm/store.py", "raw.get('engine', 'legacy')\n", "legacy engine"),
     ("scripts/swarm/cli.py", "HELP = 'engine=legacy|events'\n", "legacy engine"),
