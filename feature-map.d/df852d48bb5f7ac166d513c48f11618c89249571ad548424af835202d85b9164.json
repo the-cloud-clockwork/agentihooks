@@ -14,6 +14,9 @@
     "tests/ci/test_dep_outside.py::test_a_report_names_the_outside_files_its_module_imports_and_no_other",
     "tests/ci/test_dep_outside.py::test_a_plugin_a_conftest_names_counts_for_every_module_below_it",
     "tests/ci/test_dep_outside.py::test_a_file_imported_by_its_bare_name_and_dropped_in_a_teardown_is_named",
-    "tests/ci/test_dep_outside.py::test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers"
+    "tests/ci/test_dep_outside.py::test_the_text_a_helper_reads_while_it_loads_counts_for_each_of_its_importers",
+    "tests/swarm/test_planner_outside_readers_check.py::test_the_registered_check_sees_only_the_recorded_readers_named",
+    "tests/swarm/test_planner_outside_readers_check.py::test_the_registered_check_fails_once_every_such_file_names_every_test",
+    "tests/swarm/test_planner_outside_readers_check.py::test_the_registered_check_fails_once_an_unrecorded_file_names_no_test"
   ]
 }
