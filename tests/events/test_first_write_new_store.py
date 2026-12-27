@@ -357,3 +357,23 @@ def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monk
         asyncio.run(nats._bound(js, "proof"))
     assert js.key_value.await_count == 1
     assert not sleep.await_count
+
+
+@pytest.mark.feature("new-store-takes-its-first-write")
+def test_a_records_writer_waits_once_and_never_asks_again_after_warming() -> None:
+    js, made = _created(True, False, NoStreamResponseError(), REFUSED, age_s=0)
+    js.stream_info = AsyncMock(return_value=made)
+    nc = SimpleNamespace(request=AsyncMock(return_value=SimpleNamespace(data=b'{"seq":1}')))
+    bus = SimpleNamespace(_js=js, _nc=nc, _config=BusConfig(backend="nats", provision=False))
+    records = Records(bus, "proof")
+    messages = [("$KV.proof.first", b"x", {})]
+
+    async def written() -> None:
+        assert await records._publish(messages, "first") == 1
+        asked = js.publish.await_count, js.stream_info.await_count
+        assert asked == (2, 1)
+        assert await records._publish(messages, "second") == 1
+        assert (js.publish.await_count, js.stream_info.await_count) == asked
+
+    asyncio.run(written())
+    assert nc.request.await_count == 2
