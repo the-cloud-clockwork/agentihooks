@@ -17,7 +17,7 @@ def permits(jwt: str, subject: str) -> bool:
     return allowed and not any(subject_matches(pattern, subject) for pattern in deny)
 
 
-async def existing_stream(js, desired: str, legacy: str) -> str:
+async def existing_stream(js: Any, desired: str, legacy: str) -> str:
     for name in (legacy, desired):
         try:
             info = await js.stream_info(name)
