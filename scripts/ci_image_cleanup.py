@@ -37,6 +37,7 @@ PACKAGES = (
     "agentihooks-worker-base",
     "agentihooks-worker-proof",
     "charts/agentihooks-swarm",
+    "charts/ci-box-settings",
 )
 KEEP = timedelta(days=14)
 LISTS = f"repos/{ORG}/antoncore/actions/artifacts"

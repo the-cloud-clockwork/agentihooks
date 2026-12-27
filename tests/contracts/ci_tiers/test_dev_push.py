@@ -400,6 +400,7 @@ def test_a_leg_runs_the_shared_steps_on_the_pushed_commit_with_a_read_only_token
         ("dev-push.yml", "gate", ["ci_gate_dispatch", "--help"]),
         ("dev-push.yml", "reserve", ["ci_gate_dispatch", "--help"]),
         ("swarm-dev-images.yml", "batch", ["swarm_dev_images", "release-tags", "2.0.0"]),
+        ("ci-charts.yml", "publish", ["ci_chart_publish", "--help"]),
     ],
 )
 def test_a_home_job_beside_the_short_checks_downloads_only_the_files_it_runs(
