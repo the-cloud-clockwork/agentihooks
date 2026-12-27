@@ -35,5 +35,11 @@ def completed(store: Any, slug: str, agent: Any, runtime: Any) -> None:
 
 
 def placed(store: Any, slug: str, agent: Any, runtime: Any) -> None:
+    from hooks.proc import processes
+    from scripts.hive import reports
+    from scripts.swarm_v2.runtime import process
+
+    if agent.runtime_backend == "local" and agent.runtime_target.get("pid") and not reports.host(agent):
+        agent = process.record_launch(agent, process.local_namespace(), processes())
     completed(store, slug, agent, runtime)
     store.put_agent(slug, agent)

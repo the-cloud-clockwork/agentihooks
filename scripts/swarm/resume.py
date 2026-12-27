@@ -207,6 +207,7 @@ def _attempt(
                 effort=placed.effort or agent.effort,
                 model_source=placed.model_source,
                 model_confidence=placed.model_confidence,
+                profile_decision={**agent.profile_decision, **placed.profile_decision},
                 launched_at=relaunched_at(agent, placed.launched_at or context.at),
                 idle_ticks=0,
                 state="working",

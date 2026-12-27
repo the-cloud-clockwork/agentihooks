@@ -531,13 +531,12 @@ class Consumer:
         return Ack(DONE, {"host_id": self.hive})
 
     def _resumed_target(self, held: AgentRecord, placed: "Placed") -> dict[str, Any]:
-        """The target of ``held`` naming the process its resume started, as a launch names its own; a record that names
-        no process stays without one."""
-        target: dict[str, Any] = held.runtime_target
-        if not target.get("pid"):
-            return target
-        pid = placed.profile_decision.get("validation", {}).get("pid")
-        return {**target, **launch_target(pid, self.runtime.namespace(), self.runtime.table())}
+        from scripts.swarm_v2.runtime.process import record_launch
+
+        if not held.runtime_target.get("pid"):
+            return held.runtime_target
+        launched = replace(held, profile_decision=placed.profile_decision)
+        return record_launch(launched, self.runtime.namespace(), self.runtime.table()).runtime_target
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
@@ -585,20 +584,33 @@ class Consumer:
         return current if found == judged and owner == order.name else None
 
     def reap_execution(self, order: CommandOrder, agent: AgentRecord) -> Ack:
+        from scripts.swarm_v2.runtime.process import resolve
+
         receipt = self.orders.launch_receipt(self.hive, order.slug, order.execution_id, order.generation)
         raw = self.store.redis.hget(receipt, "ack")
         ack = Ack(**json.loads(raw)) if raw is not None else None
-        if ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
+        if agent.generation == order.generation and (agent.runtime_target.get("host_id") or agent.hive) == self.hive:
+            live = agent
+        elif ack is not None and ack.status == "live" and ack.target.get("host_id") == self.hive:
             live = replace(
                 agent, generation=order.generation, runtime_target=ack.target, pane_id=ack.execution["pane_id"]
             )
         elif order.action == "reap" and (ack is None or ack.failure in ("expired", "restarted", "retired")):
             if not all(agent.runtime_target.get(field) for field in ("process_namespace", "pid", "pid_start")):
-                return Ack(DONE, {})
+                return Ack(FAILED, {}, "no process found; nothing ended")
             live = agent
         else:
             return FOREIGN
+        found = resolve(live, self.runtime.namespace(), self.runtime.table())
+        if found is None:
+            return Ack(FAILED, live.runtime_target, "no process found; nothing ended")
         outcome = self.runtime.terminate(live)
+        if (
+            outcome.ok
+            and isinstance(found, int)
+            and resolve(live, self.runtime.namespace(), self.runtime.table()) == found
+        ):
+            return Ack(FAILED, live.runtime_target, f"process {found} still runs; nothing ended")
         return Ack(DONE if outcome.ok else FAILED, live.runtime_target, "" if outcome.ok else outcome.detail)
 
     def begin(self, start: Start) -> None:
