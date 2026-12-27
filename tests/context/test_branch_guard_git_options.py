@@ -9,11 +9,7 @@ from hooks.hook_manager import BlockAction
 from scripts.feature_checks import branch_git_options
 from scripts.swarm import fresh_proof
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.usefixtures("outside_a_guarded_repository"),
-    pytest.mark.feature("branch-guard-git-own-options"),
-]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
 SESSION = "git-options"
 CREATING = ("switch -c x", "switch -q -c x", "checkout -b x", "branch x")
@@ -64,6 +60,7 @@ def _commit(command: str, cwd: Path) -> None:
     check_commit_on_main({"tool_input": {"command": command}, "cwd": str(cwd), "session_id": SESSION})
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize("git", ["git -C /repo", "git -c user.name=x"])
 @pytest.mark.parametrize(("arguments", "refusal"), REFUSED)
 def test_each_refusal_holds_behind_an_option_of_git(git: str, arguments: str, refusal: str) -> None:
@@ -71,6 +68,7 @@ def test_each_refusal_holds_behind_an_option_of_git(git: str, arguments: str, re
         _check(f"{git} {arguments}")
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize(
     "command",
     [
@@ -102,6 +100,7 @@ def test_every_option_form_is_skipped(command: str) -> None:
         _check(command)
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize("git", ["git", "git -C /repo", "git -C 'my repo'", "git -c user.name=x"])
 @pytest.mark.parametrize(
     "arguments",
@@ -128,6 +127,7 @@ def test_a_command_the_guard_allows_passes_with_the_same_options(git: str, argum
     _check(f"{git} {arguments}")
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize(
     "command",
     [
@@ -147,12 +147,14 @@ def test_a_command_that_runs_no_refused_git_call_passes(command: str) -> None:
     _check(command)
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 def test_the_branch_signal_opens_a_new_branch_behind_an_option(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, "_has_branch_signal", lambda session_id: True)
     for arguments in CREATING:
         _check(f"git -C /repo {arguments}")
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize(
     ("command", "cwd", "branch"),
     [
@@ -179,6 +181,7 @@ def test_a_commit_is_refused_on_a_protected_branch_of_the_named_folder(
         _commit(command.format(home=home), home / cwd)
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize(
     ("command", "cwd"),
     [
@@ -195,18 +198,21 @@ def test_a_commit_passes_when_the_named_folder_is_on_another_branch(home: Path, 
     _commit(command.format(home=home), home / cwd)
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 def test_the_registered_check_passes_also_under_a_signal(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, "_has_branch_signal", lambda session_id: True)
     assert fresh_proof.CHECKS["branch-git-options"] is branch_git_options.read_past_git_options
     assert branch_git_options.read_past_git_options() is True
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 @pytest.mark.parametrize("guard", ["check_branch_guard", "check_commit_on_main"])
 def test_the_check_fails_once_a_guard_misses_a_refusal(guard: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, guard, lambda payload: None)
     assert branch_git_options.read_past_git_options() is False
 
 
+@pytest.mark.feature("branch-guard-git-own-options")
 def test_the_check_fails_once_every_command_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     def refuse(payload: dict[str, object]) -> None:
         raise BlockAction("refused")
