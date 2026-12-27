@@ -6,6 +6,7 @@ import re
 import symtable
 from collections.abc import Iterator
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -218,17 +219,14 @@ def test_the_scan_names_a_file_that_does_not_parse(tmp_path: Path, source: str) 
 
 
 @pytest.mark.feature("swarm-events-only-launch")
-def test_the_scan_builds_a_tree_only_for_a_file_that_holds_a_scan_word(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_scan_builds_a_tree_only_for_a_file_that_holds_a_scan_word(tmp_path: Path) -> None:
     sources = {"scripts/plain.py": "NAME = 1\n", STEP_FILE: "STEPS = (CallStep('spawn', PLACEMENT, run),)\n"}
     for rel, source in sources.items():
         _plant(tmp_path, rel, source)
-    parsed: list[str] = []
-    parse = ast.parse
-    monkeypatch.setattr(ast, "parse", lambda text: parsed.append(text) or parse(text))
-    assert launch_findings(tmp_path) == [f"{STEP_FILE}:1: step spawn"]
-    assert parsed == [sources[STEP_FILE]]
+    with patch.object(ast, "parse", wraps=ast.parse) as parse:
+        found = launch_findings(tmp_path)
+    assert found == [f"{STEP_FILE}:1: step spawn"]
+    assert [call.args[0] for call in parse.call_args_list] == [sources[STEP_FILE]]
 
 
 @pytest.mark.feature("swarm-events-only-launch")
