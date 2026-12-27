@@ -1,4 +1,5 @@
-def check() -> bool:
+def wait_reminder_real_commands() -> bool:
+    from collections.abc import Callable
     from unittest.mock import patch
 
     from hooks.context import swarm_wait_nudge as reminder
@@ -8,7 +9,8 @@ def check() -> bool:
         "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "323133", 1),
         "AGENTIHOOKS_SWARM_TASK": "wait-reminder-real-commands",
     }
-    env["AGENTIHOOKS_SWARM"] = naming.proof_slug(env)
+    proof_slug: Callable[[dict[str, str]], str] = getattr(naming, "proof_slug")
+    env["AGENTIHOOKS_SWARM"] = proof_slug(env)
     commands = (
         "agentihooks msg send engineer 'Example: while true; do sleep 30; done'",
         "while true; do sleep 30; done",
@@ -21,3 +23,6 @@ def check() -> bool:
             for command in commands
         ]
     return notices[0] == "" and all("=== SWARM WAIT ===" in notice for notice in notices[1:])
+
+
+check = wait_reminder_real_commands
