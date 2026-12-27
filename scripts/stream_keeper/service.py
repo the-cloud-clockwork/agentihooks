@@ -27,6 +27,7 @@ from typing import Any
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
+from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.stream_keeper import alone, files, lead, mend, watch
 
 HELD = b"held by the stream keeper"
@@ -297,6 +298,10 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
     try:
         while True:
             await keeper.tick(client, time.monotonic())
-            await asyncio.sleep(settings.tick_s)
+            try:
+                await scheduled_wait(settings.tick_s)
+            except (OSError, ValueError, RuntimeError) as error:
+                tell({"step": "the wait of the scheduler failed", "why": repr(error)})
+                await asyncio.sleep(settings.tick_s)
     finally:
         await client.close()

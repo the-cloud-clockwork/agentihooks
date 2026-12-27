@@ -8,6 +8,7 @@ The live folders of a server are never opened here, only copies.
 
 import hashlib
 import json
+import secrets
 import shutil
 import socket
 import subprocess
@@ -152,11 +153,9 @@ def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     config = store / "alone.conf"
-    users = (
-        {}
-        if account == "$G"
-        else {"accounts": {account: {"jetstream": True, "users": [{"user": "keeper", "password": "keeper"}]}}}
-    )
+    word = secrets.token_urlsafe(24)
+    login = {"user": "keeper", "password": word}
+    users = {} if account == "$G" else {"accounts": {account: {"jetstream": True, "users": [login]}}}
     config.write_text(json.dumps({"listen": f"127.0.0.1:{port}", "jetstream": {"store_dir": str(store)}} | users))
     with (store / "alone.log").open("w") as log:
         process = subprocess.Popen([binary, "-c", str(config)], stdout=log, stderr=subprocess.STDOUT)
@@ -172,7 +171,7 @@ def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
                 if time.monotonic() > stop:
                     raise NotACopy(f"the lone server on {store} did not listen") from None
                 time.sleep(0.05)
-        yield f"nats://127.0.0.1:{port}" if account == "$G" else f"nats://keeper:keeper@127.0.0.1:{port}"
+        yield f"nats://127.0.0.1:{port}" if account == "$G" else f"nats://keeper:{word}@127.0.0.1:{port}"
     finally:
         process.terminate()
         try:
