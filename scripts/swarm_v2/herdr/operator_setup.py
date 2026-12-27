@@ -22,7 +22,7 @@ from scripts.scheduler import Scheduler
 from scripts.scheduler.service import ensure_running
 from scripts.scheduler.slots import CallableSlot
 from scripts.swarm.ledger_client import LedgerClient
-from scripts.swarm.store import RedisStore, SwarmError, redis_client
+from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_alerts
 from scripts.swarm_v2.deployed import POLICY_ENV, pod_policy
 from scripts.swarm_v2.herdr import publications
@@ -212,6 +212,7 @@ def _raised(placement: Placement, message: str) -> set[str]:
 
 def _swarms(environ: Mapping[str, str]) -> list[str]:
     from scripts.storage.errors import StoreError
+    from scripts.swarm.store import redis_client
 
     try:
         return publications.connect(environ).slugs()

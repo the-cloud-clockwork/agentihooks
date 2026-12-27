@@ -3,7 +3,7 @@
 from collections.abc import Mapping
 
 from scripts.storage.errors import StoreError
-from scripts.swarm.store import RedisStore, SwarmError, redis_client
+from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2.kubernetes.terminal import HostKeys
 
 
@@ -12,6 +12,8 @@ class TransportRefused(SwarmError):
 
 
 def connect(environ: Mapping[str, str]) -> RedisStore:
+    from scripts.swarm.store import redis_client
+
     try:
         return RedisStore(redis_client({**environ}))
     except StoreError as error:

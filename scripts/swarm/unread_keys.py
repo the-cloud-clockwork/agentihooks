@@ -20,11 +20,7 @@ from scripts.scheduler.core import BUCKET as SCHEDULES
 from scripts.swarm.fencing import BUCKET
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.sooner import LIFE_S
-from scripts.swarm.store import (
-    PREFIX,
-    redis_client,  # pyright: ignore[reportUnknownVariableType]
-    store_errors,
-)
+from scripts.swarm.store import PREFIX, store_errors
 
 PAGE = 5000
 IMPORTS, HASHES = "fencing-imports", "scheduler-hashes"
@@ -120,6 +116,8 @@ def run(redis: Any, names: Sequence[str], apply: bool) -> dict[str, Count]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
+
     parser = argparse.ArgumentParser(prog="agentihooks unread-keys", description=__doc__)
     parser.add_argument("families", nargs="*", metavar="FAMILY", help=f"All when none is named: {', '.join(FAMILIES)}")
     parser.add_argument("--apply", action="store_true", help="Give the counted keys their 7 day life")
