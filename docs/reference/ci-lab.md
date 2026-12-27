@@ -3095,7 +3095,8 @@ each runs to completion, or, once its lease expires, is requeued and lost as the
 allow. Before the document is deleted `retired_checks.cancel` completes each check run the grade opened and left open
 as `cancelled`, with the reason as its text. A completed check run keeps its verdict, and a check another live grade
 of the head feeds is not touched. The first check ends alone, and the others end together, `OLD_GRADE_CLOSES` at a
-time; after a refusal of the first that is not an answer of invalid none of them is tried. A refused post is tried once, printed as `cannot end <check> of <run> on <head>`,
+time. After a refusal of the first, only an answer of invalid lets the others be tried. A refused post is tried
+once, printed as `cannot end <check> of <run> on <head>`,
 and the grade is retired all the same. No evidence is recorded and no graded head is counted. A grade pushed to
 a grade ref and a grade of any other class are never retired. When git cannot list the refs of a
 repository within `GROUPS_TIMEOUT_S`, 30 seconds, or cannot say whether dev reaches one of its
