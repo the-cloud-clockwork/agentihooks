@@ -2785,10 +2785,10 @@ it raised.
 
 Once a minute the scheduler also names on stderr which writes held that turn (`scripts.ci_lab.turn_times`): `turn of the
 queue held 52.1 of 60.3 s: enqueue 31.0 s in 4, extend 9.1 s in 60, ...; it waited 50.2 s for all 190 requests, 31.0 s
-for 64 of commit, 9.8 s for 70 of last sequence, 4.1 s for 63 of first answer; a hand over between threads took 4 ms, a store read
-210 ms`. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
-store. `all requests` holds the parts named after it: a stored step waits for the `first answer` to its batch and for the
-answer to its `commit`, and what they leave are reads, most of which also wait for the `last sequence` of the leader. The
+for 64 of commit, 9.8 s for 70 of last sequence; a hand over between threads took 4 ms, a store read 210 ms`. A write that holds the turn does little more than wait for the last two, so they tell a busy process from a slow
+store. `all requests` holds the parts named after it: a stored step waits for the
+answer to its `commit`, and only when it is sent again for the `first answer` to its batch too; what they leave are
+reads, most of which also wait for the `last sequence` of the leader. The
 line of a slow pass names its own wait for the turn `queue turn`, apart from `queue write`.
 
 Claims, renewals, finishes and the other single writes that wait for that turn at the same time are stored as one step

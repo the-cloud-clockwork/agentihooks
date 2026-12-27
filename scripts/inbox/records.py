@@ -62,6 +62,7 @@ LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
 CHANGED = frozenset({10071, 10164})
+INCOMPLETE = 10176
 BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
@@ -698,24 +699,30 @@ class Records:
             headers = {LAST: str(step.read[key].revision), LAST_OF: self._prefix + key, LIFE: "1s"}
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
-    async def _publish(self, messages: list[Message], name: str) -> int | None:
+    async def _publish(self, messages: list[Message], name: str, again: bool = False) -> int | None:
+        """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
+        stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
+        incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
         if not self._ready_for_writes:
             await nats_replicas.ready(self._bus._js, self._stream)
             self._ready_for_writes = True
-        nc = self._bus._nc
+        nc, last = self._bus._nc, len(messages)
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
-            if number == len(messages):
+            if number == last:
                 batch["Nats-Batch-Commit"] = "1"
-            elif number > 1:
+            elif number > 1 or not again:
                 await nc.publish(subject, data, headers=batch)
                 continue
-            with store_calls.part("commit" if number == len(messages) else "first answer"):
+            with store_calls.part("commit" if number == last else "first answer"):
                 answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
             stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
             if error := stored.get("error"):
-                raise APIError.from_error(error)
-            if number == len(messages):
+                refused = APIError.from_error(error)
+                if refused.err_code == INCOMPLETE and last > 1 and not again:
+                    return await self._publish(messages, name, again=True)
+                raise refused
+            if number == last:
                 self._wrote(stored)
                 return stored.get("seq")
         return None
