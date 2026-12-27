@@ -12,6 +12,8 @@
     "tests/test_dep_names.py::test_an_added_name_and_a_new_file_reach_no_test",
     "tests/test_dep_names.py::test_a_removed_name_reaches_its_readers",
     "tests/test_dep_names.py::test_a_changed_bare_call_touches_every_name_of_the_module_it_names",
+    "tests/test_dep_names.py::test_a_bare_call_touches_a_module_its_code_names_and_not_a_word_of_its_prose",
+    "tests/test_dep_names.py::test_a_changed_method_body_or_base_counts_as_before",
     "tests/test_dep_names.py::test_a_docstring_a_comment_and_a_main_block_change_no_name",
     "tests/test_dep_names.py::test_a_class_body_change_reaches_the_readers_of_the_class",
     "tests/test_dep_names.py::test_a_plain_method_nobody_names_reaches_no_reader_of_its_class",

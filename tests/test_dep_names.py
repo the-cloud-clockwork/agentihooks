@@ -86,6 +86,37 @@ def test_a_changed_bare_call_touches_every_name_of_the_module_it_names() -> None
 
 
 @pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize(
+    ("call", "used"),
+    [
+        ("keep('fill the table', limits.LIMIT)", False),
+        ("keep(table, limits.LIMIT)", True),
+        ("keep('table', limits.LIMIT)", True),
+        ("keep('scripts/table.py is filled', limits.LIMIT)", True),
+        ("keep('scripts.table is filled', limits.LIMIT)", True),
+    ],
+    ids=["prose", "name", "one-word", "path", "dotted"],
+)
+def test_a_bare_call_touches_a_module_its_code_names_and_not_a_word_of_its_prose(call: str, used: bool) -> None:
+    fills = f"from scripts import limits, table\nfrom scripts.keeper import keep\n\n{call}\n"
+    tree = {**TREE, "scripts/keeper.py": "def keep(*given):\n    return given\n", "scripts/fills.py": fills}
+    change = ("scripts/limits.py", LIMITS, LIMITS.replace("LIMIT = 3", "LIMIT = 30"))
+    assert (TESTS["table"] in dep_names.readers(_manifest(), [change], tree)) is used
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_changed_method_body_or_base_counts_as_before() -> None:
+    old, reader = BOX.replace("Box:", "Box(Base):"), TREE["tests/test_direct.py"].replace("limits", "box")
+    tree = {"scripts/box.py": BOX, "tests/test_direct.py": reader}
+    ran = {TESTS["direct"]: {"units": [0], "files": [], "escapes": False}}
+    manifest = _manifest(units=["scripts/box.py::Box.grow"], loading=[], tests=ran)
+    body = ("scripts/box.py", BOX, BOX.replace("return by", "return by + 1"))
+    assert dep_manifest.invalidated(manifest, [body])[0] == {TESTS["direct"]}
+    assert dep_names.readers(manifest, [body], tree) == set()
+    assert _reads_box(BOX, USES_BOX, old)
+
+
+@pytest.mark.feature("gate-follows-changed-names")
 def test_a_docstring_a_comment_and_a_main_block_change_no_name() -> None:
     old = '"""One."""\n\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT)\n'
     new = '"""Two."""\n\n# why\nLIMIT = 3\n\nif __name__ == "__main__":\n    print(LIMIT, LIMIT)\n'
