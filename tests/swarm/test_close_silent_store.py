@@ -34,12 +34,17 @@ CLOSES = [*(("waiting", step) for step in (NOTICES, SEAT, MAIL)), *(("done", ste
 MISSED = [(close, (step, error)) for close, step in CLOSES for error in ERRORS]
 
 
+def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """The pauses the steps after the save take, none of them waited for; every other sleep of the process is real."""
+    taken: list[float] = []
+    clock = SimpleNamespace(monotonic=time.monotonic, sleep=taken.append)
+    monkeypatch.setattr(importlib.import_module(RUNNER), "time", clock)
+    return taken
+
+
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """The pauses of the command, none of them waited for."""
-    taken: list[float] = []
-    monkeypatch.setattr(time, "sleep", taken.append)
-    return taken
+    return pauses(monkeypatch)
 
 
 @pytest.mark.feature("close-survives-silent-store")

@@ -1,7 +1,6 @@
 """A block whose task is saved ends well when the message server misses an answer, and names what is left of it."""
 
 import json
-import time
 from types import SimpleNamespace
 from typing import Any
 
@@ -32,10 +31,7 @@ MISSED = [(step, error) for step in STEPS for error in close.ERRORS]
 
 @pytest.fixture
 def naps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    """The pauses of the command, none of them waited for."""
-    taken: list[float] = []
-    monkeypatch.setattr(time, "sleep", taken.append)
-    return taken
+    return close.pauses(monkeypatch)
 
 
 @pytest.fixture
