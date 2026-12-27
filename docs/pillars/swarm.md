@@ -4464,7 +4464,9 @@ time are kept beside the time he last typed, in a file on the master's machine f
 quick master keeps them in its seat folder.
 
 Text he wrote and has not sent holds a live master too, for as long as it stands in the input line and 300 seconds more,
-so the counter starts again when he deletes it. A faint suggestion of Claude Code, a choice on screen and a text the swarm
+so the counter starts again when he deletes it. It starts at the first look that finds the text gone, never at the last
+one that saw it, so a master stays a little longer than 300 seconds and never shorter. Text he sent counts from when he
+sent it. A faint suggestion of Claude Code, a choice on screen and a text the swarm
 typed hold nothing. A pane that cannot be read holds; one that is gone, and a master whose process ended, do not. The
 line is read on the master's machine, by whoever asks there and by the hive at each heartbeat, which sends the time to the
 store for a tick that runs elsewhere. No hook reads the pane. The exit record of a session, in
