@@ -25,7 +25,7 @@ def test_the_check_fails_once_the_copy_is_dropped_given_back_changed_or_made_who
     monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     @contextmanager
-    def lent(self: Entry) -> Generator[dict[str, Any]]:
+    def lent(self: Any) -> Generator[dict[str, Any]]:
         state = self.for_write()
         meta = state["_meta"]
         try:

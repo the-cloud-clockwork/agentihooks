@@ -2,17 +2,19 @@
 
 import copy
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
 from scripts.swarm_ledger.repository import entry as entry_module
 from scripts.swarm_ledger.repository import sqlite
-from scripts.swarm_ledger.repository.sqlite import SQLiteLedgerRepository
+from tests.swarm_ledger import test_writer_stamps
 from tests.swarm_ledger.test_repository_outbox import CHAT, CLAIM, store
-from tests.swarm_ledger.test_writer_stamps import cached, containers
 
 pytestmark = pytest.mark.unit
+ENTRY = cast(Any, entry_module.Entry)
+STORE = cast(Any, sqlite.SQLiteLedgerRepository)
+STAMPS = cast(Any, test_writer_stamps)
 SECOND = {**CHAT, "id": "m2", "text": "again"}
 
 
@@ -37,13 +39,13 @@ class Refusing:
         raise ValueError("revision conflict")
 
 
-def refused(repo: SQLiteLedgerRepository, gate: Refusing) -> None:
+def refused(repo: Any, gate: Refusing) -> None:
     with pytest.raises(ValueError, match="revision conflict"):
         repo.apply_ops("ledger", ops=[CHAT], gate=gate)
 
 
-def warm(tmp_path: Path) -> SQLiteLedgerRepository:
-    repo = store(tmp_path)
+def warm(tmp_path: Path) -> Any:
+    repo = cast(Any, store(tmp_path))
     repo.apply_ops("ledger", ops=[CLAIM])
     return repo
 
@@ -57,9 +59,9 @@ def test_the_write_after_a_refused_one_copies_no_whole_ledger(
     refused(repo, Refusing(changes))
     refused(repo, Refusing(changes))
     whole: list[object] = []
-    real = entry_module.Entry.for_write
+    real = ENTRY.for_write
 
-    def counting(self: entry_module.Entry) -> dict[str, Any]:
+    def counting(self: Any) -> dict[str, Any]:
         if self.writer is None:
             whole.append(self)
         return real(self)
@@ -72,18 +74,18 @@ def test_the_write_after_a_refused_one_copies_no_whole_ledger(
 @pytest.mark.feature("ledger-refused-write-keeps-copy")
 def test_the_copy_given_back_is_the_stored_ledger_and_shares_only_stamp_records(tmp_path: Path) -> None:
     repo = warm(tmp_path)
-    entry = cached(repo)
+    entry = STAMPS.cached(repo)
     before = copy.deepcopy(entry.state)
     kept = entry.writer["tasks"][1]
     refused(repo, Refusing())
-    assert cached(repo) is entry
+    assert STAMPS.cached(repo) is entry
     assert entry.state == entry.writer == before
     assert list(entry.writer) == list(before)
     assert list(entry.writer["_meta"]) == list(before["_meta"])
     assert entry.writer["tasks"][1] is kept
     stamps = {id(record) for record in entry.state["_meta"]["stamps"].values()}
     assert stamps
-    assert set(containers(entry.writer, {})) & set(containers(entry.state, {})) <= stamps
+    assert set(STAMPS.containers(entry.writer, {})) & set(STAMPS.containers(entry.state, {})) <= stamps
     assert entry.writer["_meta"]["stamps"] is not entry.state["_meta"]["stamps"]
 
 
@@ -94,7 +96,7 @@ def test_no_refused_change_reaches_the_ledger_with_the_next_write(tmp_path: Path
     refused(repo, Refusing())
     for each in (twin, repo):
         each.apply_ops("ledger", ops=[SECOND])
-    stored = SQLiteLedgerRepository(repo.path).get_document("ledger")
+    stored = STORE(repo.path).get_document("ledger")
     expected = twin.get_document("ledger")
     assert stored == repo.get_document("ledger")
     assert {key: stored[key] for key in stored if key != "_meta"}.keys() == expected.keys() - {"_meta"}
@@ -108,10 +110,10 @@ def test_no_refused_change_reaches_the_ledger_with_the_next_write(tmp_path: Path
 def test_a_write_of_another_process_after_a_refused_one_is_not_lost(tmp_path: Path) -> None:
     repo = warm(tmp_path)
     refused(repo, Refusing())
-    other = SQLiteLedgerRepository(repo.path)
+    other = STORE(repo.path)
     other.apply_ops("ledger", ops=[CHAT])
     repo.apply_ops("ledger", ops=[SECOND])
-    stored = SQLiteLedgerRepository(repo.path).get_document("ledger")
+    stored = STORE(repo.path).get_document("ledger")
     assert [message["text"] for message in stored["chat"]][-2:] == ["hello", "again"]
     assert stored == repo.get_document("ledger")
 
@@ -121,7 +123,7 @@ def test_a_write_that_fails_while_it_is_stored_gives_the_copy_back(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repo = warm(tmp_path)
-    entry = cached(repo)
+    entry = STAMPS.cached(repo)
 
     def broken(slug: str, state: dict[str, Any]) -> dict[str, Any]:
         raise RuntimeError("summary failed")
