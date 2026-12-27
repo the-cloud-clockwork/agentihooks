@@ -180,7 +180,6 @@ def test_a_session_refused_on_an_unchanged_login_is_never_told_to_go_on(item: Mo
 
 
 @pytest.mark.feature("login-expired-screen-healed")
-
 def test_a_revoked_session_with_typed_text_or_an_undelivered_word_is_told_later(
     item: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -317,7 +316,6 @@ def test_a_pass_asked_for_at_once_starts_the_keeper_before_its_minute_is_over(mo
 
 
 @pytest.mark.feature("login-expired-screen-healed")
-
 def test_the_play_on_a_throwaway_folder_shows_the_screen_seen_told_and_healed(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
