@@ -25,7 +25,7 @@ STREAM, SUBJECT = f"KV_{BUCKET}", f"$KV.{BUCKET}.{KEY}"
 SERVERS = 4
 READ_EACH_S, WRITE_EACH_S = 0.005, 0.02
 FREEZES_S = (1, 3, 5, 7, 9, 12)
-ROUNDS = 3
+ROUNDS, TARGETED = 3, 8
 SETTLE_S = 60
 
 
@@ -60,7 +60,8 @@ class Traffic:
     def __init__(self, cluster: Cluster, writer: str) -> None:
         self.cluster, self.writer = cluster, writer
         self.confirmed = 0
-        self.rows = list[tuple[str, float, float, str]]()
+        self.rows = list[tuple[str, float, float, str, int]]()
+        self.marks = (0, 0)
         self.done = threading.Event()
 
     async def _read(self, name: str) -> None:
@@ -70,7 +71,7 @@ class Traffic:
             said = "old" if found is None or found.seq < confirmed else "right"
         except (NatsError, asyncio.TimeoutError) as error:
             said = type(error).__name__
-        self.rows.append((name, since, time.monotonic() - since, said))
+        self.rows.append((name, since, time.monotonic() - since, said, confirmed))
 
     async def _reads(self, name: str) -> None:
         reads, due = set[asyncio.Task[None]](), time.monotonic()
@@ -93,9 +94,12 @@ class Traffic:
         time.sleep(1)
         os.kill(self.cluster.pids[frozen], signal.SIGSTOP)
         began = time.monotonic()
+        time.sleep(0.2)
+        held = self.confirmed
         try:
-            time.sleep(freeze_s)
+            time.sleep(freeze_s - 0.2)
         finally:
+            self.marks = (held, self.confirmed)
             os.kill(self.cluster.pids[frozen], signal.SIGCONT)
         woke = time.monotonic()
         time.sleep(6)
@@ -124,6 +128,42 @@ def _report(row: dict[str, Any]) -> None:
 
 
 @pytest.mark.timeout(280)
+@pytest.mark.parametrize("waited_s", (0.05, 1.0))
+def test_a_single_read_that_waits_at_a_frozen_leader(cluster: Cluster, waited_s: float) -> None:
+    """Asks the leader about the stream in the same moment, which shows whether the former leader answered at all."""
+    names = list(cluster.pids)
+    for number in range(TARGETED):
+        old = cluster.leader(names[0])
+        other = next(name for name in names if name != old)
+        bus, records, before = cluster.buses[old], cluster.records[old], cluster.records[other].get(KEY).revision
+
+        async def asked(bus: Any = bus, records: Records = records) -> list[Any]:
+            info = bus._nc.request(f"$JS.API.STREAM.INFO.{STREAM}", b"", timeout=5)
+            return await asyncio.gather(records._last_all([KEY]), info, return_exceptions=True)
+
+        os.kill(cluster.pids[old], signal.SIGSTOP)
+        try:
+            new = cluster.leader(other, old)
+            cluster.records[other].load({KEY: Write(b"y")})
+            after = cluster.records[other].get(KEY).revision
+            waiting = asyncio.run_coroutine_threadsafe(asked(), bus._loop._loop)
+            time.sleep(waited_s)
+        finally:
+            os.kill(cluster.pids[old], signal.SIGCONT)
+        read, info = waiting.result(30)
+        said = type(read).__name__ if isinstance(read, BaseException) else read[0][0].seq
+        about = {} if isinstance(info, BaseException) else json.loads(info.data)
+        _report(
+            {"waited_s": waited_s, "round": number, "old": old, "new": new, "before": before, "after": after}
+            | {"read_got": said, "read_old": said == before}
+            | {
+                "info_from": (about.get("cluster") or {}).get("leader"),
+                "info_seq": (about.get("state") or {}).get("last_seq"),
+            }
+        )
+
+
+@pytest.mark.timeout(280)
 @pytest.mark.parametrize("freeze_s", FREEZES_S, ids=lambda one: f"{one}s")
 def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(cluster: Cluster, freeze_s: int) -> None:
     names = list(cluster.pids)
@@ -141,6 +181,15 @@ def test_how_many_single_reads_are_old_when_a_frozen_leader_wakes(cluster: Clust
                 "later": cluster.leader(writer),
                 "said": Counter(row[3] for row in traffic.rows),
                 "said_at_frozen": Counter(row[3] for row in traffic.rows if row[0] == old),
+                "confirmed_at_freeze_and_wake": traffic.marks,
+                "asked_at_frozen_after_a_newer_write": sum(
+                    row[0] == old and began < row[1] < woke and row[4] > traffic.marks[0] for row in traffic.rows
+                ),
+                "of_them": Counter(
+                    row[3]
+                    for row in traffic.rows
+                    if row[0] == old and began < row[1] < woke and row[4] > traffic.marks[0]
+                ),
                 "old_elsewhere": sum(row[0] != old for row in stale),
                 "old_reads_as_seconds": round(len(stale) * READ_EACH_S, 3),
                 "old_asked_after_wake": sum(row[1] >= woke for row in stale),
