@@ -595,6 +595,7 @@ def require_migrated(info: api.StreamInfo) -> None:
         raise RuntimeError("scoped queue migration is incomplete")
 
 
+@nats_replicas.opening
 async def provision_queue(js: JetStreamContext, names: QueueNames, config: BusConfig, scoped: bool) -> None:
     if scoped:
         try:
@@ -633,6 +634,7 @@ async def _create_sealed(js: JetStreamContext, bucket: str, replicas: int, limit
     return await js.key_value(bucket)
 
 
+@nats_replicas.opening
 async def _bound(js: JetStreamContext, bucket: str) -> KeyValue:
     """The bucket another process made, its stream read beside it, since a bucket does not say when it was made."""
     kv, info = await asyncio.gather(js.key_value(bucket), js.stream_info(f"KV_{bucket}"), return_exceptions=True)
@@ -643,6 +645,7 @@ async def _bound(js: JetStreamContext, bucket: str) -> KeyValue:
     return kv
 
 
+@nats_replicas.opening
 async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, new_replicas: int = 1) -> KeyValue:
     limits = STATE_LIMITS.get(bucket, {"history": KV_HISTORY})
     stream = f"KV_{bucket}"

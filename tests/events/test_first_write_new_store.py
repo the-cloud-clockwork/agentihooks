@@ -271,7 +271,7 @@ def test_concurrent_new_store_opening_survives_two_thousand_leader_elections(
         request = bus._js._api_request
 
         async def asked(subject: str, req: bytes = b"", timeout: float = 5) -> dict[str, Any]:
-            if opening_s is not None and ".STREAM.INFO." in subject:
+            if opening_s is not None and (".STREAM.INFO." in subject or ".STREAM.CREATE." in subject):
                 timeout = opening_s
             return await request(subject, req, timeout=timeout)
 
@@ -381,6 +381,7 @@ def test_opening_a_missing_or_refused_store_does_not_wait(error: Exception, monk
 def test_opening_stops_retrying_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     js = SimpleNamespace(key_value=AsyncMock(side_effect=NoAnswer()), stream_info=AsyncMock(side_effect=NoAnswer()))
     monkeypatch.setattr(nats_replicas, "HEARD_S", 0.02)
+    monkeypatch.setattr(nats_replicas, "ASKED_S", 0.002)
     with pytest.raises(TimeoutError):
         asyncio.run(nats._bound(js, "proof"))
     assert js.key_value.await_count > 1
