@@ -1273,6 +1273,7 @@ def cleanup_batched_reads() -> bool:
             return pipe
 
         client.configure_mock(**{"pipeline.side_effect": pipeline, "mget.side_effect": stored})
+        client.hash_page.return_value = (0, {})
         names.get_many = Mock(side_effect=unnamed)
         agents = [
             AgentRecord(
