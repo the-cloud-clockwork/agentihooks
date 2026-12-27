@@ -87,11 +87,11 @@ def test_the_streams_of_a_store_are_copied_whole_before_its_server_starts_and_a_
     into, names = tmp_path / "before", [("ACME", "KV_kept"), ("ACME", "KV_none")]
     (into / f"20261227T035900Z{files.PART}" / "jetstream").mkdir(parents=True)
 
-    first = files.keep(store(tmp_path), into, names, "20261227T040000Z")
+    whole = into / "20261227T040000Z"
 
-    assert first == into / "20261227T040000Z" and files.kept(into) == [first]
-    assert (first / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk").read_bytes() == b"records"
-    assert files.keep(tmp_path / "empty", into, names, "20261227T040100Z") is None and files.kept(into) == [first]
+    assert files.keep(store(tmp_path), into, names, "20261227T040000Z") == whole and files.kept(into) == [whole]
+    assert (whole / "jetstream" / "ACME" / "streams" / "KV_kept" / "msgs" / "1.blk").read_bytes() == b"records"
+    assert files.keep(tmp_path / "empty", into, names, "20261227T040100Z") is None and files.kept(into) == [whole]
 
 
 def test_a_copy_before_the_start_is_left_out_when_its_folder_has_no_room_and_the_older_ones_stay(
