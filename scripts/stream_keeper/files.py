@@ -1,14 +1,18 @@
 """Hands out the folder of one stream of a message server, so the keeper can secure a copy from another machine.
 
-`python -m scripts.stream_keeper.files ROOT HOST:PORT TOKEN_FILE` serves the store under ROOT, the folder that holds
-`jetstream`, which it only reads: `GET /copy?account=A&stream=S` answers with a tar of that stream's folder. A request
-needs the token of TOKEN_FILE as its bearer, and a name with a path in it is refused. `fetch` is the keeper's side.
+`python -m scripts.stream_keeper.files ROOT HOST:PORT TOKEN_FILE [INTO]` serves the store under ROOT, the folder that
+holds `jetstream`, which it only reads: `GET /copy?account=A&stream=S` answers with a tar of that stream's folder. A
+request needs the token of TOKEN_FILE as its bearer, and a name with a path in it is refused. `fetch` is the keeper's
+side.
 
 `python -m scripts.stream_keeper.files keep ROOT INTO ACCOUNT/STREAM...` runs before the message server starts and
-copies the folders of the named streams into a new folder under INTO, as the power cut left them.
+copies the folders of the named streams into a new folder under INTO, as the power cut left them. A server given INTO
+names those copies of a stream with `GET /kept?account=A&stream=S`, hands one out with `kept=NAME` on `/copy`, and on
+`POST /settled`, the keeper's word that every stream leads, keeps only the newest.
 """
 
 import hmac
+import json
 import re
 import shutil
 import stat
@@ -17,14 +21,14 @@ import tarfile
 import time
 import urllib.parse
 import urllib.request
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 NAME = re.compile(r"^[A-Za-z0-9$_=-][A-Za-z0-9$_=.-]*$")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-FETCH_S = 600.0
+FETCH_S, ASKED_S = 600.0, 30.0
 MOST_FILES = 100_000
 MOST_BYTES = 64 << 30
 STATE_FILE = "index.db"
@@ -41,11 +45,16 @@ def folder(root: Path, account: str, stream: str) -> Path | None:
     return found if found.is_dir() else None
 
 
-def kept(into: Path) -> list[Path]:
+def kept(into: Path | None) -> list[Path]:
     """The whole copies made before a start, the oldest first."""
-    if not into.is_dir():
+    if into is None or not into.is_dir():
         return []
     return sorted(one for one in into.iterdir() if one.is_dir() and not one.name.endswith(PART))
+
+
+def whole(into: Path | None, name: str) -> Path | None:
+    """The whole copy of that name made before a start, none when there is none."""
+    return next((one for one in kept(into) if one.name == name), None)
 
 
 def keep(root: Path, into: Path, names: Sequence[tuple[str, str]], stamp: str) -> Path | None:
@@ -74,20 +83,32 @@ def prune(into: Path) -> None:
         shutil.rmtree(old)
 
 
-def handler(root: Path, token: str) -> type[BaseHTTPRequestHandler]:
+def handler(root: Path, token: str, into: Path | None = None) -> type[BaseHTTPRequestHandler]:
     class Copies(BaseHTTPRequestHandler):
-        def do_GET(self) -> None:
-            asked = urllib.parse.urlsplit(self.path)
-            names = urllib.parse.parse_qs(asked.query)
+        def asked(self) -> tuple[str, dict[str, str]] | None:
+            """The path and the names of a request that carries the token; none, and a refusal sent, without it."""
             given = self.headers.get("Authorization", "")
             if not hmac.compare_digest(given.encode(), f"Bearer {token}".encode()):
                 self.send_error(HTTPStatus.UNAUTHORIZED)
+                return None
+            found = urllib.parse.urlsplit(self.path)
+            return found.path, {key: values[0] for key, values in urllib.parse.parse_qs(found.query).items()}
+
+        def do_GET(self) -> None:
+            if (asked := self.asked()) is None:
                 return
-            found = (
-                folder(root, *(names.get(key, [""])[0] for key in ("account", "stream")))
-                if asked.path == "/copy"
-                else None
-            )
+            path, names = asked
+            account, stream = names.get("account", ""), names.get("stream", "")
+            if path == "/kept":
+                body = json.dumps([one.name for one in kept(into) if folder(one, account, stream)]).encode()
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            source = whole(into, names["kept"]) if "kept" in names else root
+            found = folder(source, account, stream) if path == "/copy" and source is not None else None
             if found is None:
                 self.send_error(HTTPStatus.NOT_FOUND)
                 return
@@ -100,14 +121,24 @@ def handler(root: Path, token: str) -> type[BaseHTTPRequestHandler]:
                 if listing(found) == before:
                     out.addfile(tarfile.TarInfo(WHOLE))
 
+        def do_POST(self) -> None:
+            if (asked := self.asked()) is None:
+                return
+            if asked[0] != "/settled" or into is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            prune(into)
+            self.send_response(HTTPStatus.NO_CONTENT)
+            self.end_headers()
+
         def log_message(self, format: str, *args: object) -> None:
             """Nothing: a copy holds logins, and its request line is no use in a log."""
 
     return Copies
 
 
-def server(root: Path, host: str, port: int, token: str) -> ThreadingHTTPServer:
-    return ThreadingHTTPServer((host, port), handler(root, token))
+def server(root: Path, host: str, port: int, token: str, into: Path | None = None) -> ThreadingHTTPServer:
+    return ThreadingHTTPServer((host, port), handler(root, token, into))
 
 
 class TooMuch(tarfile.TarError):
@@ -149,12 +180,32 @@ def unpack(held: tarfile.TarFile, target: Path) -> None:
         raise Cut("the copy was cut off or its files changed while they were read")
 
 
-def fetch(url: str, token: str, account: str, stream: str, into: Path) -> Path:
-    """Fetch the stream's folder from a file server into `into` as a store of its own; the folder written."""
+def request(url: str, token: str, path: str, names: Mapping[str, str], method: str = "GET") -> urllib.request.Request:
+    return urllib.request.Request(
+        f"{url}{path}?{urllib.parse.urlencode(names)}", headers={"Authorization": f"Bearer {token}"}, method=method
+    )
+
+
+def kept_at(url: str, token: str, account: str, stream: str) -> list[str]:
+    """The names of the whole copies from before a start that a file server holds of the stream, the oldest first."""
+    with DIRECT.open(request(url, token, "/kept", {"account": account, "stream": stream}), timeout=ASKED_S) as answer:
+        found: list[str] = json.load(answer)
+    return found
+
+
+def settle(url: str, token: str) -> None:
+    """Tell a file server that every kept stream leads: it keeps only its newest copy from before a start."""
+    with DIRECT.open(request(url, token, "/settled", {}, "POST"), timeout=ASKED_S):
+        pass
+
+
+def fetch(url: str, token: str, account: str, stream: str, into: Path, kept_name: str = "") -> Path:
+    """Fetch the stream's folder from a file server into `into` as a store of its own, as it stands or as the named
+    copy from before a start holds it; the folder written."""
     target = into / "jetstream" / account / "streams" / stream
     target.mkdir(parents=True)
-    names = urllib.parse.urlencode({"account": account, "stream": stream})
-    asked = urllib.request.Request(f"{url}/copy?{names}", headers={"Authorization": f"Bearer {token}"})
+    names = {"account": account, "stream": stream} | ({"kept": kept_name} if kept_name else {})
+    asked = request(url, token, "/copy", names)
     with DIRECT.open(asked, timeout=FETCH_S) as answer, tarfile.open(fileobj=answer, mode="r|") as held:  # NOSONAR
         unpack(held, target)
     return target
@@ -166,4 +217,5 @@ if __name__ == "__main__":
         print(keep(Path(sys.argv[2]), Path(sys.argv[3]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
     else:
         address, _, number = sys.argv[2].rpartition(":")
-        server(Path(sys.argv[1]), address, int(number), Path(sys.argv[3]).read_text().strip()).serve_forever()
+        before = Path(sys.argv[4]) if len(sys.argv) > 4 else None
+        server(Path(sys.argv[1]), address, int(number), Path(sys.argv[3]).read_text().strip(), before).serve_forever()

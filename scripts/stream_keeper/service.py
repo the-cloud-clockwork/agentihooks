@@ -121,6 +121,7 @@ class Keeper:
         self.since, self.unready = dict[str, float](), dict[str, float]()
         self.said = dict[str, str]()
         self.failed, self.changed = "", False
+        self.settled_at, self.unanswered = set[str](), dict[str, str]()
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.held_gate = self.remembered()
         for name, step in self.unfinished().items():
@@ -192,22 +193,39 @@ class Keeper:
                 before = [one for one in kept if files.folder(one, stream.account, stream.name)]
                 if store.startswith("http"):
                     token = Path(settings.token_file).read_text().strip()
-                    files.fetch(store, token, stream.account, stream.name, folder / server)
-                    alone.stand_alone(folder / server / "jetstream")
-                    copies[server] = folder / server
+                    named = files.kept_at(store, token, stream.account, stream.name) if copy.waiting else []
+                    for stamp in named or [""]:
+                        name = f"{server}@{stamp}" if stamp else server
+                        files.fetch(store, token, stream.account, stream.name, folder / name, stamp)
+                        alone.stand_alone(folder / name / "jetstream")
+                        copies[name] = folder / name
                 for one in before:
                     name = f"{server}@{one.name}"
                     copies[name] = alone.secure(one, folder / name, stream.account, stream.name)
                 if not before and not store.startswith("http"):
                     copies[server] = alone.secure(Path(store), folder / server, stream.account, stream.name)
-            except (OSError, KeyError, tarfile.TarError, alone.NotACopy) as error:
+            except (OSError, KeyError, ValueError, tarfile.TarError, alone.NotACopy) as error:
                 raise CannotFinish(f"the copy of {server} was not secured: {error!r}") from error
         return copies
 
     def settled(self) -> None:
-        """Every kept stream leads and nothing waits for a hand: only the newest copy from before a start stays."""
+        """Every kept stream leads and nothing waits for a hand: only the newest copy from before a start stays, in
+        the folders the keeper reads itself and on every file server. A file server is told once; one that gives no
+        answer is written down once and told again at the next look."""
         for into in self.settings.befores.values():
             files.prune(Path(into))
+        for store in self.settings.stores.values():
+            if not store.startswith("http") or store in self.settled_at:
+                continue
+            try:
+                files.settle(store, Path(self.settings.token_file).read_text().strip())
+            except OSError as error:
+                if self.unanswered.get(store) != repr(error):
+                    self.unanswered[store] = repr(error)
+                    self.note("", "file server not told", {"store": store, "why": repr(error)})
+                continue
+            self.unanswered.pop(store, None)
+            self.settled_at.add(store)
 
     async def hold(self, client: Client) -> int:
         """Hold the gate and remember how it stood; the sequence of the hold."""
@@ -410,6 +428,8 @@ class Keeper:
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
         down, due = self.due(view, now)
+        if down:
+            self.settled_at.clear()
         outcomes = [done for stream in due if (done := await self.tried(client, stream)) is not None]
         stopped = any(self.stopped(name) for name in settings.streams)
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(down) and not stopped:
