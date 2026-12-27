@@ -20,7 +20,9 @@ def test_registered_added_method_check_observes_precise_selection() -> None:
 def test_added_method_check_rejects_missing_or_excessive_selection(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     readers = dep_names.readers
 
-    def broken(manifest: dict[str, Any], changes: list[tuple[str, str, str]], tree: dict[str, str]) -> set[str]:
+    def broken(
+        manifest: dict[str, Any], changes: list[tuple[str, str | None, str | None]], tree: dict[str, str]
+    ) -> set[str]:
         found = readers(manifest, changes, tree)
         source = tree["scripts/use.py"]
         if fault == "missing":
@@ -33,7 +35,7 @@ def test_added_method_check_rejects_missing_or_excessive_selection(monkeypatch: 
             return set(manifest["tests"])
         if fault == "inspection" and "hasattr" in source:
             return set()
-        if fault == "signature" and "def key(" in changes[0][1]:
+        if fault == "signature" and "def key(" in (changes[0][1] or ""):
             return set()
         return found
 
