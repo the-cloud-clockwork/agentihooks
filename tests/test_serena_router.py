@@ -596,7 +596,6 @@ RECORDS_ITS_CACHE = (
 
 
 def _cache(folder: Path, size: int) -> Path:
-    """A symbol cache of `size` bytes in two sparse files, as Serena's symbols and raw symbols."""
     python = folder / "python"
     python.mkdir(parents=True, exist_ok=True)
     for name, part in (("document_symbols.pkl", size - 1024), ("raw_document_symbols.pkl", 1024)):
@@ -607,7 +606,6 @@ def _cache(folder: Path, size: int) -> Path:
 
 @pytest.fixture
 async def recording_pool() -> AsyncIterator[Pool]:
-    """A pool whose backend writes down whether its checkout had a cache when the process started."""
     from hooks.serena_router.pool import BackendConfig, Pool
 
     pool = Pool(BackendConfig(command=(sys.executable, "-c", RECORDS_ITS_CACHE, str(FAKE)), start_timeout=30))
@@ -657,7 +655,7 @@ async def test_a_running_backend_keeps_its_cache_until_its_next_start(
 @pytest.mark.feature("serena-router-clears-oversized-cache")
 @pytest.mark.parametrize("linked", [".serena", ".serena/cache"])
 async def test_a_cache_behind_a_link_is_left_alone(
-    recording_pool: Pool, repo: dict[str, Path], tmp_path: Path, linked: str
+    recording_pool: Pool, repo: dict[str, Path], tmp_path: Path, linked: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     root = repo["a"]
     outside = tmp_path / "outside"
@@ -668,6 +666,7 @@ async def test_a_cache_behind_a_link_is_left_alone(
     assert (await recording_pool.get(root)).alive
     assert link.is_symlink()
     assert len(list(cache.rglob("*.pkl"))) == 2
+    assert "Serena symbol cache" not in caplog.text
 
 
 @pytest.mark.feature("serena-router-clears-oversized-cache")
