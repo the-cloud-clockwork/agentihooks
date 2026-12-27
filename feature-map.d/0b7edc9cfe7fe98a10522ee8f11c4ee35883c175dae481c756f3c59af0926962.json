@@ -26,6 +26,9 @@
     "tests/context/test_operator_typed_turn.py::test_a_ledger_that_takes_no_question_gives_the_plain_refusal",
     "tests/context/test_operator_typed_turn.py::test_the_question_tool_shuts_ten_minutes_after_he_typed",
     "tests/context/test_operator_typed_turn.py::test_the_permission_prompt_shuts_ten_minutes_after_an_ordinary_prompt",
-    "tests/context/test_operator_typed_turn.py::test_operator_off_and_a_restart_close_his_turn_at_once"
+    "tests/context/test_operator_typed_turn.py::test_operator_off_and_a_restart_close_his_turn_at_once",
+    "tests/test_operator_typed_turn_check.py::test_the_check_passes_on_the_installed_code",
+    "tests/test_operator_typed_turn_check.py::test_the_check_fails_when_his_turn_does_not_open_or_end_as_ordered",
+    "tests/test_operator_typed_turn_check.py::test_the_check_fails_when_an_automated_prompt_erases_his_turn"
   ]
 }
