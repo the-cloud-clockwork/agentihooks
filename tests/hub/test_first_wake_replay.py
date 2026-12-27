@@ -6,7 +6,9 @@ import statistics
 import threading
 import time
 from collections import defaultdict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,16 @@ def _table(title: str, rows: list[list[str]]) -> str:
     return "\n".join([title, *lines])
 
 
+@contextmanager
+def _served(root: Path, servers: int) -> Iterator[str]:
+    if servers == 1:
+        with nats_server.running(root / "nats") as url:
+            yield url
+        return
+    with nats_server.cluster(root / "servers", servers) as urls:
+        yield urls[0]
+
+
 @pytest.mark.parametrize("servers", [1, 3])
 @pytest.mark.parametrize("write_ms", [0, 20, 50])
 def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: Any) -> None:
@@ -45,8 +57,8 @@ def test_replay(write_ms: int, servers: int, tmp_path: Path, monkeypatch: pytest
     calls: dict[str, list[float]] = defaultdict(list)
     guard = threading.Lock()
     monkeypatch.setattr(nats_scope, "SCOPED_STATE_BUCKETS", ())
-    with nats_server.cluster(tmp_path / "servers", servers) as urls:
-        config = BusConfig(backend="nats", url=urls[0], scoped=True, replicas=servers)
+    with _served(tmp_path, servers) as url:
+        config = BusConfig(backend="nats", url=url, scoped=True)
         old = nats.open_bus(config)
         began = time.monotonic()
         reactors = [_quiet(reactor) for reactor in registry.configured(old)]
