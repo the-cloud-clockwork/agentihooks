@@ -22,6 +22,8 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 from hooks.context import profile_chain, quarantine
+from hooks.mcp._library import OWN_HOME
+from hooks.mcp._session import header
 from scripts.claude_config import claude_home, claude_json
 from scripts.instruction_register import operator_rules
 from scripts.profiles import (
@@ -39,7 +41,7 @@ from scripts.profiles import (
     sources,
 )
 from scripts.swarm import brain_binding
-from scripts.targets._common import _atomic_write, _install_module, agents_skills_home, build_persona
+from scripts.targets._common import MCP_SERVER_NAME, _atomic_write, _install_module, agents_skills_home, build_persona
 from scripts.targets.claude_target import settings_document
 from scripts.targets.codex_hook_trust import rebase_state, trusted_state
 from scripts.targets.codex_target import codex_home
@@ -929,8 +931,27 @@ def render_codex(
     return out
 
 
+def _copilot_config(
+    bundle: Path | None, dirs: list[tuple[str, Path]], out: Path, current: dict[str, Any]
+) -> dict[str, Any]:
+    from scripts.targets.copilot_target import CopilotAdapter
+
+    declared = _mcp_servers("copilot", bundle, dirs)
+    if shared := declared.get(MCP_SERVER_NAME):
+        declared[MCP_SERVER_NAME] = {
+            **shared,
+            "headers": {**shared.get("headers", {}), header(OWN_HOME["copilot"]): str(out)},
+        }
+    direct = declared.get(brain_binding.SERVER, {})
+    if direct.keys().isdisjoint(("tools", "excludeTools")):
+        declared = brain_server.without_direct(declared, current.get(brain_server.KEY, ()))
+    return {
+        "mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(declared)
+    }
+
+
 def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (), strict: bool = True) -> Path | None:
-    from scripts.targets.copilot_target import CopilotAdapter, copilot_home
+    from scripts.targets.copilot_target import copilot_home
 
     claude_fresh = render_claude(name, force=force, overlays=overlays, strict=strict) is None
     bundle, dirs = _bundle(), _chain(name, overlays)
@@ -938,13 +959,9 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (),
     below = _codex_skills(bundle, dirs, current)[0] if doctrine.KEY in current else {}
     if below:
         current["skills"] = {skill: str(path) for skill, path in below.items()}
-    config: dict[str, Any] = {
-        "mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(
-            _mcp_servers("copilot", bundle, dirs)
-        )
-    }
     root = cast(Path, profile_dir(name, overlays))
     out = root / "copilot"
+    config = _copilot_config(bundle, dirs, out, current)
     if (
         not force
         and claude_fresh
@@ -957,11 +974,7 @@ def render_copilot(name: str, force: bool = False, overlays: Sequence[str] = (),
         root = cast(Path, render_claude(name, force=True, overlays=overlays, strict=strict)).parent
         out = root / "copilot"
         bundle, dirs = _bundle(), _chain(name, overlays)
-        config = {
-            "mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(
-                _mcp_servers("copilot", bundle, dirs)
-            )
-        }
+        config = _copilot_config(bundle, dirs, out, current)
     out.mkdir()
     _link(out / "copilot-instructions.md", root / "claude" / "CLAUDE.md")
     if doctrine.KEY in current:
