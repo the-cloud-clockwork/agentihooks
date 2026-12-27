@@ -12,6 +12,17 @@ from tests.events.nats_server import binary
 WAY_AT_ONE_COPY = ("begun", "lowered", "raised", "led")
 
 
+def _starter_tails(tmp_path: Path, report: dict[str, Any], tail: int = 4000) -> str:
+    """The last bytes of the hub's and the tasks starter's own logs, for a failed whole play."""
+    folder = tmp_path / str(report.get("cuts", 1) - 1) / "starters"
+    found = []
+    for name in ("hub", "tasks"):
+        path = folder / f"{name}.log"
+        if path.is_file():
+            found.append(f"\n--- {name}.log ---\n{path.read_text(errors='replace')[-tail:]}")
+    return "".join(found)
+
+
 def leaderless(tmp_path: Path) -> dict[str, Any]:
     """Play the night's cut without the keeper until it meets the fault: every copy of both record streams waits
     and none leads."""
@@ -99,14 +110,15 @@ def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_
 @pytest.mark.timeout(700)
 def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate(tmp_path: Path) -> None:
     report = gate.played(tmp_path, power.SCENES["night-whole"], gate.WITHIN_S, binary())
+    told = power.told(report) + _starter_tails(tmp_path, report)
 
-    assert gate.misses(report) == [], power.told(report)
+    assert gate.misses(report) == [], told
     starters = report["starters"]
     assert starters["exits"] == [] and starters["exits_before_the_cut"] == []
     assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "tasks", "worker"]
     on_records = [after for name, after in starters["at_work_after_s"].items() if name != "hub"]
     assert min(on_records) > power.KEEPER_HELD_S
-    assert len(report["tasks"]) == 3, power.told(report)
+    assert len(report["tasks"]) == 3, told
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
