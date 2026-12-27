@@ -29,6 +29,11 @@
     "tests/hub/test_refused_claims.py::test_a_refused_claim_is_forgotten_once_a_field_it_is_judged_by_changed",
     "tests/hub/test_refused_claims.py::test_a_claim_that_lands_forgets_the_refused_one",
     "tests/hub/test_refused_claims.py::test_a_ledger_that_could_not_answer_the_claim_holds_nothing",
-    "tests/hub/test_refused_claims.py::test_a_refused_claim_nobody_tried_again_is_forgotten_after_an_hour"
+    "tests/hub/test_refused_claims.py::test_a_refused_claim_nobody_tried_again_is_forgotten_after_an_hour",
+    "tests/feature_checks/test_preempt_spares_pushed_work.py::test_the_registered_check_proves_the_installed_preemption",
+    "tests/feature_checks/test_preempt_spares_pushed_work.py::test_a_set_time_does_not_change_the_answer",
+    "tests/feature_checks/test_preempt_spares_pushed_work.py::test_the_check_refuses_another_time_for_pushed_work",
+    "tests/feature_checks/test_preempt_spares_pushed_work.py::test_the_check_refuses_an_outage_task_that_moves_nobody",
+    "tests/feature_checks/test_preempt_spares_pushed_work.py::test_the_check_refuses_an_ask_for_a_task_no_hive_takes"
   ]
 }
