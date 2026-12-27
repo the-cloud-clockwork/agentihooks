@@ -36,6 +36,7 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         },
         "comparison": "ahead",
         "expired": False,
+        "log": "[gw0] [100%] PASSED tests/swarm/test_example.py::test_one\n",
         "reads": [],
         "downloads": [],
     }
@@ -52,6 +53,8 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             return {"status": state["comparison"]}
         if "/actions/workflows/" in path:
             return {"workflow_runs": [state["run"]]}
+        if "/jobs?" in path:
+            return {"jobs": [{"id": 8, "name": "short / tests leg 1", "conclusion": "success"}], "total_count": 1}
         if "/artifacts?" in path:
             return {
                 "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-2", "expired": state["expired"]}],
@@ -61,6 +64,8 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     def download(self: Any, path: str, *, deadline: Any) -> bytes:
         state["downloads"].append(path)
+        if path.endswith("/logs"):
+            return state["log"].encode()
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, "w") as output:
             output.writestr("focused-leg-1.json", json.dumps(state["record"]))
@@ -85,7 +90,8 @@ def test_tests_only_landing_closes_on_its_executed_green_dev_tests(proof: dict[s
     ]
     assert close() == ""
     assert any("/actions/workflows/dev-push.yml/runs?" in path for path in proof["reads"])
-    assert proof["downloads"] == [f"{ROOT}actions/artifacts/9/zip"]
+    assert f"{ROOT}actions/artifacts/9/zip" in proof["downloads"]
+    assert f"{ROOT}actions/jobs/8/logs" in proof["downloads"]
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
@@ -173,3 +179,17 @@ def test_an_expired_record_cannot_prove_execution(proof: dict[str, Any]) -> None
 def test_a_green_leg_must_cover_every_changed_test_file(proof: dict[str, Any]) -> None:
     proof["files"].append({"filename": "tests/swarm/test_second.py"})
     assert close()
+
+
+@pytest.mark.parametrize("log", ["", "[gw0] SKIPPED tests/swarm/test_example.py::test_one\n"])
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_a_selected_but_unexecuted_test_file_stays_refused(proof: dict[str, Any], log: str) -> None:
+    proof["log"] = log
+    assert close()
+
+
+@pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
+def test_unrelated_skips_do_not_hold_executed_changed_tests(proof: dict[str, Any]) -> None:
+    proof["record"]["counts"] = {"passed": 3, "skipped": 1}
+    proof["log"] += "[gw0] SKIPPED tests/swarm/test_other.py::test_unrelated\n"
+    assert close() == ""
