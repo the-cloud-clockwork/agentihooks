@@ -276,9 +276,9 @@ def test_second_block_pays_for_its_separator():
     from hooks.context.injection_budget import fit
 
     out = fit([("alert", "a" * 400), ("enforcement", "r" * 399), ("brain", "b" * 300)], 1000)
-    assert out.startswith("a" * 400 + "\n" + "r" * 399 + "\n[context budget: left out brain")
+    assert out.startswith("a" * 400 + "\n" + "r" * 399 + "\n[context budget: left out task recall")
     out = fit([("alert", "a" * 400), ("enforcement", "r" * 400), ("brain", "b" * 300)], 1000)
-    assert out.startswith("a" * 400 + "\n" + "r" * 399 + "\n[context budget: left out brain")
+    assert out.startswith("a" * 400 + "\n" + "r" * 399 + "\n[context budget: left out task recall")
     assert "shortened enforcements" in out
 
 
