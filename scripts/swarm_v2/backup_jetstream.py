@@ -20,7 +20,7 @@ from typing import IO, Any, Protocol
 import nats as nats_client
 from nats.aio.client import Client
 from nats.js import JetStreamContext, api
-from nats.js.errors import APIError, NotFoundError
+from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 
 from hooks.memory import archive
 from scripts.events import nats_batch
@@ -40,6 +40,9 @@ WINDOW = 2048
 SETTLE_S = 60.0
 STAGING_S = 0.1
 FORGET_S = 0.3
+HEARD_S = 30.0
+ASKED_S = 2.0
+AGAIN_S = 0.05
 MORE = 100_000
 TRIES = 6
 LAG_S = 2.0
@@ -51,6 +54,7 @@ REMOVED = ("DEL", "PURGE")
 NO_PEERS = 10005
 NO_CLUSTER = 10074
 TOO_FEW_SERVERS = (NO_PEERS, NO_CLUSTER)
+OTHER_STREAM = 10060
 FACTS = ("first_seq", "last_seq", "messages", "digest", "keys")
 NOT_EMPTY = "the restore target already holds an agentihooks stream; restore into an empty server or force it"
 SHIFTED = "a restored message landed on another sequence than the captured one; the restore stopped"
@@ -478,6 +482,28 @@ async def _created(js: JetStreamContext, stream: api.StreamConfig, replicas: int
     return await js.add_stream(stream, num_replicas=replicas)  # pyright: ignore[reportUnknownMemberType]
 
 
+async def _heard(js: JetStreamContext, subject: str) -> None:
+    """Wait until the server this restore talks to passes a write to ``subject`` on to its new stream.
+
+    Another server can lead the stream. Its answer to the create and its interest in the subjects of the stream come
+    over two connections, so the answer can be first, and a write is refused or lost until the interest is there. The
+    question is a write meant for another stream: the leader refuses it and stores nothing. After HEARD_S the last
+    error is raised."""
+    stop = time.monotonic() + HEARD_S
+    while True:
+        try:
+            await js.publish(subject, b"", timeout=ASKED_S, headers={api.Header.EXPECTED_STREAM: GAP})
+        except (NoStreamResponseError, TimeoutError):
+            if time.monotonic() >= stop:
+                raise
+            await asyncio.sleep(AGAIN_S)
+            continue
+        except APIError as error:
+            if error.err_code != OTHER_STREAM:
+                raise
+        return
+
+
 async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], server: Server) -> None:
     js = bus.js
     config = api.StreamConfig.from_response(entry["config"])
@@ -493,6 +519,7 @@ async def _restored(bus: _Bus, store: Store, name: str, entry: dict[str, Any], s
         duplicate_window=STAGING_S,
     )
     created = await _created(js, staging, *server.counts(config))
+    await _heard(js, gap)
     interest = config.retention == api.RetentionPolicy.INTEREST
     if interest:
         await _consumers_added(js, name, entry["consumers"])

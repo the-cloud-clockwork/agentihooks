@@ -258,6 +258,6 @@ def test_a_restore_into_a_stream_nobody_listens_for_ends_in_the_error(
         return info
 
     monkeypatch.setattr(backup_jetstream, "_created", gone)
-    monkeypatch.setattr(backup_jetstream, "HEARD_S", 0.5, raising=False)
+    monkeypatch.setattr(backup_jetstream, "HEARD_S", 0.5)
     with pytest.raises(NoStreamResponseError):
         backup_jetstream.drill(store, copy, backup_jetstream.Server(target))
