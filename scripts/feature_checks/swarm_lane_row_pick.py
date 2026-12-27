@@ -2,6 +2,7 @@
 one picked, its own functions played by node over three tasks held in memory."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -47,8 +48,9 @@ def played(script: str) -> dict[str, Any]:
     node = shutil.which("node")
     if node is None:
         raise CannotTell("cannot tell, this machine has no node to run the page script")
+    env = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
     try:
-        done = subprocess.run([node, "-e", script], env={}, capture_output=True, text=True, timeout=WITHIN_S)
+        done = subprocess.run([node, "-e", script], env=env, capture_output=True, text=True, timeout=WITHIN_S)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CannotTell(f"cannot tell, node gave no answer: {type(error).__name__}") from error
     return json.loads(done.stdout) if done.returncode == 0 else {}
