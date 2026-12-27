@@ -824,13 +824,14 @@ jobs:
           searched=""
           if [[ "$GITHUB_REF_NAME" != dev ]]; then
             published=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-baseline&per_page=100" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "dev") | .workflow_run.id')
-            gates=$(for page in 1 2 3; do graded_runs "$filter&event=workflow_dispatch&per_page=100&page=$page" || exit 1; done)
+            gates=$(for page in 1 2 3; do graded_runs "$filter&per_page=100&page=$page" || exit 1; done)
             gates=$(awk 'NR == FNR { kept[$1]; next } $1 in kept' <(echo "$published") - <<< "$gates")
-            for page in {1..10}; do
-              commits=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=${wanted:-$GRADED}&per_page=100&page=$page" --jq '.[].sha')
-              [[ -n "$commits" ]] || break
+            if [[ -n "$gates" ]]; then
+              git init -q --bare "$RUNNER_TEMP/history"
+              git -C "$RUNNER_TEMP/history" fetch -q --no-tags --filter=tree:0 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "${wanted:-$GRADED}"
+              commits=$(git -C "$RUNNER_TEMP/history" rev-list FETCH_HEAD)
               restore "$(awk 'NR == FNR { runs[$2] = runs[$2] $0 "\n"; next } { printf "%s", runs[$1] }' <(echo "$gates") - <<< "$commits")"
-            done
+            fi
             searched=" No ancestor of it has one either, so no test shard starts."
           fi
           echo "::error::No measured dev push Tests run for base $BASE kept live durations-merged and coverage-baseline artifacts with successful measuring and publishing jobs.$searched"
