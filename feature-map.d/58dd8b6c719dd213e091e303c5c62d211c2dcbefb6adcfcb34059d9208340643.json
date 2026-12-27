@@ -17,6 +17,10 @@
     "tests/ci/test_coverage_loss.py::test_head_inventory_is_collected_before_instrumentation_and_timed_tests",
     "tests/ci/test_coverage_loss.py::test_the_proof_and_the_gate_take_their_durations_from_the_same_list",
     "tests/ci/test_coverage_loss.py::test_every_leg_restores_the_one_list_the_plan_recorded",
-    "tests/ci/test_coverage_loss.py::test_a_leg_judges_the_restored_list_and_invents_no_duration"
+    "tests/ci/test_coverage_loss.py::test_a_leg_judges_the_restored_list_and_invents_no_duration",
+    "tests/ci/test_proof_durations.py::test_the_registered_check_holds_on_the_jobs_as_they_are",
+    "tests/ci/test_proof_durations.py::test_the_check_fails_on_the_form_before_the_fix",
+    "tests/ci/test_proof_durations.py::test_the_check_fails_once_a_step_that_hands_the_list_over_is_gone_or_weakened",
+    "tests/ci/test_proof_durations.py::test_the_check_fails_once_the_full_check_keeps_its_durations_elsewhere"
   ]
 }
