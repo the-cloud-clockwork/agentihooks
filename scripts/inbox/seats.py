@@ -26,6 +26,7 @@ DEFAULT_LEARNED_CAP = 200
 SCAN_PAGE = 1000
 LEARNED_CLAIM_S = 60  # pragma: no mutate
 EXITS_RELIST_S = 900  # pragma: no mutate
+EXITS_PAGE = 2000
 MEMORY_KINDS = ("history", "recaps", "learned")
 MATURITIES = ("data", "note", "insight", "canon")
 DEFAULT_MATURITY = "note"
@@ -42,6 +43,15 @@ class SeatError(RuntimeError):
 class Occupancy:
     occupant: str
     generation: int
+
+
+@dataclass(frozen=True)
+class ExitsPage:
+    """Names of one page of the whole listing with their seats, and how many names the listing covered with it, 0 at
+    its end."""
+
+    seats: list[tuple[str, str]]
+    after: int
 
 
 def seat_address(slug: str, seat: str) -> str:
@@ -181,18 +191,35 @@ class SeatRegistry:
         return f"{self.seat_index(slug)}:unsettled"
 
     def exits_listed(self, slug: str) -> str:
-        """The key marking that a full listing filled the unsettled names; without it the next sweep lists every
-        seated name again. It ends after EXITS_RELIST_S, so an agent that a process of an older release seated, or sent
-        mail to after its exit was settled, is found then."""
+        """The key marking that a full listing filled the unsettled names; without it each sweep lists a page of the
+        seated names. It ends after EXITS_RELIST_S, so an agent that a process of an older release seated, or sent
+        mail to after its exit was settled, is found by the next listing."""
         return f"{self.seat_index(slug)}:exits-listed"
 
     def _swept_key(self, slug: str) -> str:
         return f"{self.seat_index(slug)}:swept"
 
-    def unsettled_seats(self, slug: str) -> list[tuple[str, str]] | None:
-        """Each unsettled name with its seat, or None when every seated name has to be listed."""
-        if not self.redis.exists(self.exits_listed(slug)):
+    def exits_cursor(self, slug: str) -> str:
+        """The key that holds how many names of the whole listing its pages covered so far."""
+        return f"{self.seat_index(slug)}:exits-cursor"
+
+    def exits_page(self, slug: str) -> ExitsPage | None:
+        """The next EXITS_PAGE names of the whole listing that point to a seat, the old style names and then every
+        minted name, or None while the marker stands. Only their seat pointers are read."""
+        if self.redis.exists(self.exits_listed(slug)):
             return None
+        start = int(self.redis.get(self.exits_cursor(slug)) or 0)
+        ends = start + EXITS_PAGE
+        old = self._legacy_names(slug)
+        registry = naming.NameRegistry(self.redis)
+        minted = registry.minted(slug)
+        named = minted[max(start - len(old), 0) : max(ends - len(old), 0)]
+        resolved = registry.resolve_many(named)
+        names = [*old[start:ends], *(resolved[name] for name in named)]
+        seats = [(name, seat) for name, seat in zip(names, self._known_seats(names)) if seat]
+        return ExitsPage(seats, ends if ends < len(old) + len(minted) else 0)
+
+    def unsettled_seats(self, slug: str) -> list[tuple[str, str]]:
         names: list[str] = sorted(self.redis.smembers(self.unsettled_key(slug)))
         return [(name, seat) for name, seat in zip(names, self._known_seats(names)) if seat]
 
@@ -204,9 +231,17 @@ class SeatRegistry:
         if names:
             self.redis.srem(self.unsettled_key(slug), *names)
 
-    def list_exits(self, slug: str, unsettled: Collection[str]) -> None:
+    def list_exits(self, slug: str, unsettled: Collection[str], after: int) -> None:
+        """Keep the names a page of the whole listing found unsettled and where the listing goes on; after its last
+        page the marker stands."""
         self.reopen_exits(slug, unsettled)
-        self.redis.set(self.exits_listed(slug), 1, ex=EXITS_RELIST_S)
+        if after:
+            self.redis.set(self.exits_cursor(slug), after)
+            return
+        with self.redis.pipeline() as pipe:
+            pipe.delete(self.exits_cursor(slug))
+            pipe.set(self.exits_listed(slug), 1, ex=EXITS_RELIST_S)
+            pipe.execute()
 
     def swept_seats(self, slug: str, seats: set[str]) -> set[str]:
         """Every seat a sweep found an agent on, with seats, which it adds."""
@@ -216,7 +251,7 @@ class SeatRegistry:
         return held | seats
 
     def sweep_keys(self, slug: str) -> list[str]:
-        return [self.unsettled_key(slug), self.exits_listed(slug), self._swept_key(slug)]
+        return [self.unsettled_key(slug), self.exits_listed(slug), self.exits_cursor(slug), self._swept_key(slug)]
 
     def _known_seats(self, names):
         return [seat or "" for seat in self.redis.mget([f"{PREFIX}-of:{name}" for name in names])] if names else []

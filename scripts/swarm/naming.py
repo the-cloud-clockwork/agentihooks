@@ -582,6 +582,18 @@ class NameRegistry:
         if row and not row["retired_at"]:
             self.note(name, retired_at=at)
 
+    def minted(self, slug: str) -> list[str]:
+        """Every name the swarm was given, read without a name row: the legacy name list, then each number of each
+        counter."""
+        legacy = self.names_state.legacy
+        code = self.code_of(slug)
+        if not code:
+            return []
+        listed = legacy.lrange(self.key("names", code), 0, -1) if legacy is not None else []
+        known = set(listed)
+        counted = (build(kind, code, n) for kind, top in sorted(self._seq(code).items()) for n in range(1, top + 1))
+        return [*listed, *(name for name in counted if name not in known)]
+
     def names(self, slug):
         """The legacy name list first, then names the counters minted since, in spawn order."""
         legacy = self.names_state.legacy

@@ -195,7 +195,7 @@ def _old_keys(store: Any, slug: str) -> set[str]:
     from scripts.swarm import master_lock
 
     found = {*store.redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE)}
-    found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug)}
+    found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.seats.exits_cursor(slug)}
     return found - marks(store, slug) - {master_lock.key(store, slug)}
 
 

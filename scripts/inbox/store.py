@@ -524,6 +524,11 @@ class InboxStore:
         """Gone agents whose exit this world settled, with no mail opened at any of them since."""
         return set(self.redis.smembers(self.key(SETTLED_EXITS)))
 
+    def settled_among(self, names: list[str]) -> set[str]:
+        """Those of names whose exit this world holds as settled, asked by name."""
+        held = self.redis.smismember(self.key(SETTLED_EXITS), names) if names else []
+        return {name for name, found in zip(names, held) if found}
+
     def _reopen_exit(self, pipe: Any, address: str) -> None:
         """Mail opens at address: an agent's exit there is unsettled again, and the exits sweep reads which. The notes
         end together a day after the first, so those of a swarm no sweep reads go; a full listing finds a lost one."""

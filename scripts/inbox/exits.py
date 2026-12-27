@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
     from types import SimpleNamespace
 
+    from scripts.inbox.seats import ExitsPage
     from scripts.inbox.store import InboxStore, Item
     from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 
@@ -323,17 +324,18 @@ def notice_address(inbox: "InboxStore", item: "Item") -> str:
 
 def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Callable[[], dict]") -> list[str]:
     """live_rows reads the ledger's tasks at sweep time: a task closed after the tick's own read settles as closed.
-    Returns a line for each world skipped this pass because its Redis timed out or dropped."""
+    Returns a line for each world skipped this pass because its Redis timed out or dropped, and one for a page of the
+    whole listing left out for the same reason."""
     worlds = _WorldPass(inbox.worlds())
     _take_reopened(worlds, slug, store)
-    unsettled = store.seats.unsettled_seats(slug)
-    seats = store.seats.agent_seats(slug) if unsettled is None else unsettled
+    seats = store.seats.unsettled_seats(slug)
+    page, fresh, left_out = _listed_page(worlds, slug, store, {name for name, _ in seats})
+    seats = [*seats, *fresh]
     live = [agent for agent in store.agents(slug) if agent.state != "finished"]
     active = {agent.name for agent in live}
     store.seats.reopen_exits(slug, active - {name for name, _ in seats})
     tasks = {row.get("claimed_by"): row for row in live_rows().values()}
-    settled = _settled_everywhere(worlds) if unsettled is None else set[str]()
-    gone = [(name, seat) for name, seat in seats if name not in active and name not in settled]
+    gone = [(name, seat) for name, seat in seats if name not in active]
     outcomes = store.seats.exits([name for name, _ in gone])
     pending = gone
     for _ in range(len(gone)):
@@ -351,17 +353,18 @@ def sweep(inbox: "InboxStore", slug: str, store: "RedisStore", live_rows: "Calla
             goes_to, exit_text = _gone_exit(seat, tasks.get(name, {}).get("state"), outcomes[name])
             settle(inbox, name, goes_to, exit_text, worlds)
     marked = _mark_settled(worlds, [name for name, _ in pending])
-    held = store.seats.swept_seats(slug, {seat for _, seat in seats})
+    listed = page.seats if page is not None else []
+    held = store.seats.swept_seats(slug, {seat for _, seat in [*seats, *listed]})
     if not worlds.skipped:
-        if unsettled is None:
-            store.seats.list_exits(slug, {name for name, _ in seats} - settled - marked)
+        if page is not None:
+            store.seats.list_exits(slug, {name for name, _ in fresh} - marked, page.after)
         store.seats.close_exits(slug, marked)
     if _all_quiet(worlds, held | {agent.seat for agent in live if agent.seat}):
-        return worlds.skipped
+        return [*worlds.skipped, *left_out]
     _move_seat_mail(inbox, worlds, live)
     for world in list(worlds.up):
         worlds.run(world, lambda w: _settle_world_seats(w, slug, store, held, live, active))
-    return worlds.skipped
+    return [*worlds.skipped, *left_out]
 
 
 def _take_reopened(worlds: "_WorldPass", slug: str, store: "RedisStore") -> None:
@@ -403,10 +406,32 @@ def forget_swarm(inbox: "InboxStore", slug: str, store: "RedisStore") -> None:
         worlds.run(world, lambda w: w.take_reopened(names))
 
 
-def _settled_everywhere(worlds: "_WorldPass") -> set[str]:
-    """Gone agents every reachable world already found settled, which the sweep does not read again."""
-    found = [s for world in list(worlds.up) if (s := worlds.run(world, lambda w: w.settled_exits())) is not None]
+def _settled_everywhere(worlds: "_WorldPass", names: list[str]) -> set[str]:
+    """Those of names every reachable world already found settled, which the sweep does not read again."""
+    found = [s for world in list(worlds.up) if (s := worlds.run(world, lambda w: w.settled_among(names))) is not None]
     return set.intersection(*found) if found else set()
+
+
+def _listed_page(
+    worlds: "_WorldPass", slug: str, store: "RedisStore", known: set[str]
+) -> "tuple[ExitsPage | None, list[tuple[str, str]], list[str]]":
+    """One page of the whole listing while its marker is missing: the page, those of its names that are neither known
+    from the short list nor settled in every world, and a line for a page whose read failed. A pass that skipped a
+    world takes no name from its page."""
+    from scripts.events.bus import CallRanOut
+    from scripts.storage.errors import StoreGone, StoreSilent
+
+    try:
+        page = store.seats.exits_page(slug)
+    except (StoreGone, StoreSilent, CallRanOut) as exc:
+        line = f"left a page of the whole listing of exits out of this pass: its store timed out or dropped: {exc}"
+        print(line, file=sys.stderr)
+        return None, [], [line]
+    if page is None:
+        return None, [], []
+    fresh = [entry for entry in page.seats if entry[0] not in known]
+    settled = _settled_everywhere(worlds, [name for name, _ in fresh]) if fresh else set[str]()
+    return page, [] if worlds.skipped else [entry for entry in fresh if entry[0] not in settled], []
 
 
 def _mark_settled(worlds: "_WorldPass", names: list[str]) -> set[str]:
