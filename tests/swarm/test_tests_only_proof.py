@@ -72,7 +72,7 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             output.writestr("focused-leg-1.json", json.dumps(state["record"]))
         return archive.getvalue()
 
-    def fetch(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[bytes]:
+    def fetch(caller: str, args: list[str], **options: Any) -> subprocess.CompletedProcess[Any]:
         content = download(None, args[1], deadline=None)
         return subprocess.CompletedProcess(args, 0, content.decode() if options.get("text") else content)
 

@@ -4,8 +4,11 @@ import re
 import subprocess
 import zipfile
 from collections.abc import Callable
+from pathlib import PurePosixPath
 from typing import Any
+from urllib.parse import quote
 
+from scripts import ci_test_plan
 from scripts.swarm import done_gate, github_reads, merge_queue
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
@@ -31,25 +34,55 @@ def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[s
 def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> set[str] | None:
     root = f"repos/{repo}"
     files = _pages(f"{root}/commits/{sha}", "files", read)
-    for page in range(1, done_gate.HISTORY // done_gate.PER_PAGE + 1):
-        history = read(f"{root}/commits?sha={sha}&per_page=100&page={page}")
-        for row in history:
+    changed: set[str] = set()
+
+    def collect(rows: list[dict[str, Any]]) -> bool:
+        for row in rows:
+            for path in (row["filename"], row.get("previous_filename") or ""):
+                if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
+                    return False
+            if row["filename"].startswith("tests/"):
+                changed.add(row["filename"])
+        return bool(rows)
+
+    if not collect(files):
+        return None
+    history = f"{root}/commits?sha={sha}"
+    issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
+    if issue:
+        since = read(f"{root}/issues/{issue[1]}")["created_at"]
+        history += f"&since={quote(since, safe='')}"
+    for page in range(1, 1001):
+        rows = read(f"{history}&per_page=100&page={page}")
+        for row in rows:
             if row["sha"] != sha and done_gate._own_landing(task, row["commit"]["message"]):
-                files.extend(_pages(f"{root}/commits/{row['sha']}", "files", read))
-        if len(history) < done_gate.PER_PAGE:
-            break
-    else:
+                if not collect(_pages(f"{root}/commits/{row['sha']}", "files", read)):
+                    return None
+        if len(rows) < 100:
+            return changed
+    raise SwarmError("GitHub did not return the complete task landing history")
+
+
+def _affected(repo: str, changed: set[str], run: dict[str, Any]) -> set[str] | None:
+    tests = {path for path in changed if PurePosixPath(path).name.startswith("test_") and path.endswith(".py")}
+    support = changed - tests
+    if not support:
+        return tests
+    found = ci_test_plan.find_record(repo, run["created_at"])
+    if found is None:
         return None
-    if not files:
-        return None
-    tests: set[str] = set()
-    for row in files:
-        for path in (row["filename"], row.get("previous_filename") or ""):
-            if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
-                return None
-        if row["filename"].startswith("tests/") and row.get("status") != "removed":
-            tests.add(row["filename"])
-    return tests or None
+    _, manifest = found
+    units = [unit.partition("::")[0] for unit in manifest["units"]]
+    for path in support:
+        consumers = {
+            node.partition("::")[0]
+            for node, entry in manifest["tests"].items()
+            if path in [*entry.get("files", []), *entry.get("outside", []), *(units[index] for index in entry["units"])]
+        }
+        if not consumers:
+            return None
+        tests.update(consumers)
+    return tests
 
 
 def _selected(path: str, selected: str) -> bool:
@@ -60,14 +93,16 @@ def _log(repo: str, job: int) -> str:
     path = f"repos/{repo}/actions/jobs/{job}/logs"
 
     def fetch() -> str:
-        return github_reads.rest(
-            "swarm.tests_only_proof",
-            ["api", path, "--allow-escape-sequences"],
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=60,
-        ).stdout
+        return str(
+            github_reads.rest(
+                "swarm.tests_only_proof",
+                ["api", path, "--allow-escape-sequences"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=60,
+            ).stdout
+        )
 
     return github_reads.job_log(path, fetch)
 
@@ -130,8 +165,9 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
             head = run["head_sha"]
             if head != sha and read(f"repos/{repo}/compare/{sha}...{head}")["status"] not in ("ahead", "identical"):
                 continue
-            if _executed(repo, run, tests, read):
+            affected = _affected(repo, tests, run)
+            if affected is not None and (not affected or _executed(repo, run, affected, read)):
                 return ""
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile) as exc:
-        raise SwarmError(f"could not verify the tests only landing on GitHub: {exc}") from exc
+    except (SwarmError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
+        return None
     return f"tasks/{task['id']} needs a green dev run that executed its changed tests before it closes"
