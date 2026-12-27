@@ -55,7 +55,7 @@ def checked() -> bool:
         store.start_execution(slug, home)
         store.seats.occupy(front, returning, 1)
         live.add(returning)
-        idle.beat(store.redis, slug, returning, idle.WORKING, at)
+        cast(Any, idle).beat(store.redis, slug, returning, idle.WORKING, at)
         stand_in.give_back(slug, config, store, runtime, at)
         return (
             stand_in.acting_seat(store.redis, slug) == front
