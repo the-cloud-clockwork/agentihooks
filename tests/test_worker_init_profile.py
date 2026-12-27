@@ -3,7 +3,6 @@ import contextlib
 import io
 import json
 import re
-import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -81,7 +80,7 @@ def test_worker_init_changes_profile_then_passes_start_check(
 ) -> None:
     commands = re.findall(r'"\$\{install_env\[@\]\}" agentihooks init ([^\n]+)', START.read_text())
     command = next(line for line in commands if ('"${bundle[@]}"' in line) == (route == "bundle"))
-    flags = ["--exact-profile"] if "--exact-profile" in shlex.split(command) else []
+    flags = ["--exact-profile"] if re.search(r"(?<!\S)--exact-profile(?=\s|;|$)", command) else []
     run_init(monkeypatch, ["--profile", requested, *flags])
     worker_check(monkeypatch, requested)
     state = json.loads(installed_home.read_text())

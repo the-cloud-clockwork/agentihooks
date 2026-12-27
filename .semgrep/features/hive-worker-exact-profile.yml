@@ -7,4 +7,4 @@ rules:
       include:
         - /deploy/worker/start.sh
         - hive-worker-exact-profile.test.sh
-    pattern-regex: '(?m)^(?![ \t]*(?:echo|printf)\b)[^\n#]*\bagentihooks[ \t]+init\b(?![^\n]*--exact-profile(?:[ \t;]|$))[^\n]*'
+    pattern-regex: '(?m)^(?![ \t]*(?:#|echo\b|printf\b))[^\n]*\bagentihooks[ \t]+init\b(?![^\n]*--exact-profile(?:[ \t;]|$))[^\n]*'
