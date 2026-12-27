@@ -1,9 +1,10 @@
 """A fix is done only when a session started after its release shows it, checked by code.
 
-A fix task names one check registered here. Closing it registers the fix as pending until a receipt exists. Only the
-session start path writes a receipt: a freshly started session whose start is strictly later than the moment its
-agentihooks or loaded bundle checkout moved to the running revision, whose revision contains the fix's merge, runs the registered check
-and records what it observed. No command, agent, master or operator writes a receipt.
+A fix task names one check of scripts/feature_checks/registered. Closing it registers the fix as pending until a
+receipt exists. Only the session start path writes a receipt: a freshly started session whose start is strictly later
+than the moment its agentihooks or loaded bundle checkout moved to the running revision, whose revision contains the
+fix's merge, runs the registered check and records what it observed. No command, agent, master or operator writes a
+receipt.
 """
 
 import contextlib
@@ -17,331 +18,17 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, MutableMapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from hooks.context import profile_chain
-from scripts.feature_checks import (
-    agent_list_changes,
-    automated_note,
-    backend_master_attach,
-    better_offer_first,
-    brain_command,
-    brain_connector_counted,
-    brain_proxy_session,
-    brain_server_once,
-    broadcast_held,
-    broadcast_record_ended,
-    browser_build,
-    browser_rules,
-    bundle_codex_version,
-    bundle_digests,
-    bundle_rules_guard,
-    bundle_skill_words,
-    bus_backup_newest,
-    canary_exit_echo,
-    changelog_at_home,
-    chart_old_volume,
-    chart_refuses_redis,
-    chart_store_every_part,
-    claim_check_count,
-    claim_fence_swarm,
-    close_silent_store,
-    closed_send_names,
-    cluster_log_kept,
-    codex_commands_across_disks,
-    codex_limit_files,
-    codex_limit_owner,
-    comment_relay_marks,
-    connector_by_home,
-    controller_herdr_copy,
-    controller_lost_ledger,
-    controller_slow_start,
-    counted_loops,
-    coverage_beside_red,
-    dev_log_calls,
-    dev_push_at_home,
-    dev_push_split,
-    direct_fix_wait,
-    dispatcher_launch_apart,
-    docs_page_selects,
-    doctrine_codex_skills,
-    doctrine_installed_chain,
-    duty_state_shared,
-    ended_agent_sender,
-    expert_effort,
-    expert_launch_apart,
-    expert_on_fable,
-    failed_pass_call,
-    first_write_lists_nothing,
-    fixer_pinned,
-    flake_landing,
-    forced_master_launch,
-    forked_process_bus,
-    fresh_wait_overdue,
-    front_door_lease,
-    front_door_taken_back,
-    gate_attempt_shared,
-    gate_checkout_room,
-    gate_grade_times,
-    gate_head_base,
-    gate_missing_helper,
-    gate_newest_proven,
-    gate_record_kept,
-    gate_reports_carried,
-    gate_reuse_marks,
-    gate_steps_kept,
-    gate_stored_first,
-    gate_unpromoted_again,
-    github_reads_staging,
-    github_rule_forms,
-    google_secret_skipped,
-    held_comment_author,
-    held_draft_wake,
-    hidden_test_runs,
-    hive_compare_equal,
-    hive_compare_refusal,
-    hive_fix_close,
-    hive_image_claude,
-    hive_listed_repositories,
-    hive_members_without_redis,
-    hive_pod_order,
-    hive_pod_owner,
-    hive_pod_parts,
-    hive_pod_terminals,
-    hive_silent_store,
-    hive_start_keeps_drain,
-    hive_start_listed,
-    home_by_address,
-    hook_agent_rows,
-    hosted_jobs_exist,
-    hub_bus_open,
-    hub_leases_together,
-    hub_split_leases,
-    inbox_backlog,
-    inbox_wait_retry,
-    install_linked_brain,
-    install_record_lock,
-    intent_ruling_machines,
-    intent_verdict_hives,
-    judge_send_backs,
-    kept_result_layout,
-    killed_master_wakes,
-    lab_broken_batch,
-    lab_build_behind,
-    lab_carried_jobs,
-    lab_count_base_packages,
-    lab_event_kept,
-    lab_failed_unit_reason,
-    lab_finder_depth,
-    lab_flake_feed,
-    lab_folders,
-    lab_grade_links,
-    lab_grade_skipped_only,
-    lab_graded_commit,
-    lab_grades_port,
-    lab_joined_units,
-    lab_kept_facts,
-    lab_kept_sources,
-    lab_limit_per_kind,
-    lab_manifest_search,
-    lab_measured_times,
-    lab_mutation_beside,
-    lab_mutation_cause,
-    lab_native_hang,
-    lab_newer_push,
-    lab_nothing_to_mutate,
-    lab_old_grades,
-    lab_pass_line,
-    lab_quiet_grades,
-    lab_report_reads,
-    lab_retired_checks,
-    lab_rule_packs,
-    lab_sandbox_daily,
-    lab_semgrep_offline,
-    lab_shared_listing,
-    lab_shared_stats,
-    lab_silent_end,
-    lab_start_branches,
-    lab_stats_lanes,
-    lab_type_check_order,
-    lab_ungraded_jobs,
-    landed_branch_leaves,
-    landed_commits,
-    landing_new_proof,
-    landings_lift_hold,
-    lane_cap,
-    lane_refusal_words,
-    lane_settings_stored,
-    late_client_opening,
-    late_look_up,
-    ledger_bytecode,
-    ledger_first_visit,
-    ledger_light_imports,
-    ledger_reads_commit_first,
-    ledger_release,
-    ledger_stop_order,
-    left_claim_ends,
-    limit_expert,
-    lockdown_typed_words,
-    login_clock_starts,
-    login_end_warned,
-    login_page_clicked,
-    login_renewed,
-    loop_duties_short,
-    lost_answer,
-    lost_timer_start,
-    manifest_parts_merged,
-    master_crossing,
-    master_lane_harness,
-    master_login_refused,
-    master_remote_control,
-    master_resume_lock,
-    master_revive_elsewhere,
-    mcp_changed_code,
-    mcp_lean_start,
-    memory_owner_unnamed,
-    memory_packs_projects,
-    merge_own_gate,
-    message_server_version,
-    module_groups_gone,
-    mutation_beside,
-    mutation_copy_links,
-    mutation_hang_limit,
-    mutation_kept_price,
-    mutation_left_files,
-    mutation_lost_part,
-    mutation_part_again,
-    mutation_traces_reaching,
-    new_store_copies,
-    offer_removed_unerased,
-    one_agent_count,
-    one_mutation_run,
-    operator_setup_no_redis,
-    operator_words,
-    overlay_skills,
-    page_burst_load,
-    page_keeps_focus,
-    page_keeps_lab,
-    page_words,
-    pages_from_home,
-    paneless_master,
-    passing_receipt_kept,
-    phases_told_together,
-    plain_profile,
-    plan_global_first,
-    planner_canary_shell,
-    plant_expected_text,
-    plant_name_refused,
-    plant_test_pair,
-    prepush_docs_words,
-    prepush_fresh_checks,
-    priority_sweep_writes,
-    progress_email_any_machine,
-    progress_email_doc_copy,
-    progress_email_hour,
-    progress_email_pair,
-    progress_email_store,
-    promotion_close_batch,
-    promotion_sonar_coverage,
-    proof_own_ledger,
-    proof_own_store,
-    proof_wait,
-    protected_grader_later_only,
-    queued_refusal_told,
-    queued_reply_told,
-    quick_crew_names,
-    quiet_dev_chart,
-    quiet_flag_hives,
-    quoted_message_text,
-    quoted_words,
-    record_sweep_pages,
-    red_round_blame,
-    refused_agent_token,
-    release_notes_cut,
-    release_tag_newest,
-    release_text_writer,
-    remote_paneless_master,
-    removed_hook_text,
-    repaired_loops,
-    reply_wait_stores,
-    resend_refused,
-    restored_store_copies,
-    review_keyword_refused,
-    rollout_drain_wait,
-    rollout_halt,
-    rollout_lost_result,
-    rollout_two_pods,
-    rule_landing_closes,
-    scheduler_holder,
-    seat_cron_slot,
-    seat_cron_text,
-    seat_crons_after_stop,
-    seat_feed_round,
-    seat_mail_stores,
-    seat_timer_moves,
-    seat_words_claim,
-    serena_idle_loop,
-    server_reload,
-    session_cron_refused,
-    shard_check_closing,
-    shell_script_trigger,
-    sidecar_guard,
-    size_scan_pool,
-    slave_seat_mail,
-    slot_rule_words,
-    smoke_limit,
-    snapshots_time_index,
-    sonar_findings_named,
-    stack_own_database,
-    stall_alert_retry,
-    stand_in_mail,
-    stand_in_operator_answers,
-    stand_in_record,
-    stats_job_count,
-    status_quiet_member,
-    stop_order_places,
-    swarm_key_reads,
-    swarm_lane_read,
-    swarm_lane_row_pick,
-    swarm_lane_shares,
-    sweep_histories,
-    time_bound,
-    timed_init_env,
-    timer_package_build,
-    told_record,
-    type_gate_borders,
-    urgent_fresh_wait,
-    urgent_hold_names,
-    wait_ends_leases,
-    waiting_line_kept,
-    week_only_banner,
-    week_only_caps,
-    week_only_handoff,
-    week_only_ranking,
-    woken_slave_revive_lock,
-    worker_tools_copy,
-    workflow_secret_names,
-)
+from scripts.feature_checks import register
 from scripts.inbox.record_step import step
 from scripts.storage.errors import NotPermitted
-from scripts.swarm import (
-    coverage_ruling_check,
-    fresh_checks,
-    full_hive_offer_check,
-    hash_pages,
-    herdr_resume_check,
-    join_answer_check,
-    lab_backlog_check,
-    lab_job_charge_check,
-    lab_room_check,
-    lab_start_check,
-    recorded_launch_check,
-    records_default_check,
-)
+from scripts.swarm import hash_pages, lab_start_check
 from scripts.swarm.store import ROOT, SwarmError
 
 if TYPE_CHECKING:
@@ -377,7 +64,7 @@ class Runtime:
     published_ms: int
 
 
-def _delivery_week() -> bool:
+def delivery_week() -> bool:
     from scripts.swarm import delivery_week
 
     pulls: list[dict[str, Any]] = [
@@ -404,7 +91,7 @@ def _delivery_week() -> bool:
     )
 
 
-def _feature_restriction() -> bool:
+def feature_restriction() -> bool:
     from scripts.swarm import change_class
 
     feature = {"territory": ["scripts/tick/steps"], "claimed_by": ""}
@@ -414,7 +101,7 @@ def _feature_restriction() -> bool:
     )
 
 
-def _slave_lane_held() -> bool:
+def slave_lane_held() -> bool:
     """Whether a task held for the slave seat is not ready for a worker while a free one is, and the ledger takes a
     slave as its claimant and refuses an engineer."""
     from scripts.swarm import readiness
@@ -437,7 +124,7 @@ def _slave_lane_held() -> bool:
     return False
 
 
-def _hive_pod_identity() -> bool:
+def hive_pod_identity() -> bool:
     """Whether the hub writes the pod a launch report names on the agent record, and a quiet pod is told from the
     sibling that keeps its hive beating, each only while pod identity is switched on."""
     from types import SimpleNamespace
@@ -502,12 +189,12 @@ def _relinked(named: dict[str, str], others: list[dict[str, Any]]) -> list[tuple
     return seen
 
 
-def _plan_relinked_slice() -> bool:
+def plan_relinked_slice() -> bool:
     """Whether a task linked to its own plan and back takes its slice's lines in each, and its slice record back."""
     return _relinked({}, []) == [(True, "3-4", ""), (True, "2-3", "slices/phase.first")]
 
 
-def _plan_relinked_named_slice() -> bool:
+def plan_relinked_named_slice() -> bool:
     """Whether a link back to the phase's plan that names the held slice gives its slice record, and is refused while
     another open task holds that slice."""
     named = {"plan_slice": "first"}
@@ -517,18 +204,20 @@ def _plan_relinked_named_slice() -> bool:
     return free == [away, (True, "2-3", "slices/phase.first")] and held == [away, (False, "3-4", "")]
 
 
-def _receipt_rule() -> bool:
+def receipt_rule() -> bool:
     published = Runtime("o/r", "abc", 1000)
     return not admits(published, 1000) and admits(published, 1001)
 
 
-def _status_mail_open_pulls() -> bool:
+def status_mail_open_pulls() -> bool:
     """Whether the loaded bundle's progress email keeps an open pull request in flight, keeps one whose state cannot be
     read and marks it, drops a merged one, and names no task the operator cut as a blocker."""
     from contextlib import redirect_stdout
     from io import StringIO
     from os import environ
     from unittest.mock import Mock, patch
+
+    from scripts.swarm import fresh_checks
 
     collect = cast(Any, fresh_checks)._progress_email_collect()
     if collect is None:
@@ -574,7 +263,7 @@ def _status_mail_open_pulls() -> bool:
     return in_flight == [("Open", False), ("Unreadable", True)] and blockers == ["Held"]
 
 
-def _unloaded_repo_fix() -> bool:
+def unloaded_repo_fix() -> bool:
     """Whether a fix landed in a repository no live hive loads needs no receipt, while one in a bundle a hive reports,
     and one judged while a hive has not reported, are registered as pending."""
     from unittest.mock import Mock, patch
@@ -601,7 +290,7 @@ def _unloaded_repo_fix() -> bool:
     return asked == (False, True, True) and kept.hset.call_count == 2
 
 
-def _late_store_receipt() -> bool:
+def late_store_receipt() -> bool:
     """Whether a start the store did not answer is kept, and a later tool call hands its receipts, with that start, to
     a process of its own."""
     from tempfile import TemporaryDirectory
@@ -633,14 +322,14 @@ def _late_store_receipt() -> bool:
         return waited and recorded.call_args == call(None, "probe", "startup", 1_000_000)
 
 
-def _thread_patch_scan_offline() -> bool:
+def thread_patch_scan_offline() -> bool:
     """Whether the shared Thread patch scan asks for no newer Semgrep version, a request a CI lab unit cannot make."""
     from scripts import ci_thread_patches
 
     return "--disable-version-check" in ci_thread_patches.command(ci_thread_patches.RULE)
 
 
-def _hold_expiry() -> bool:
+def hold_expiry() -> bool:
     """Whether a number that did not move retires a hold, a hold retired under another number is watched again from a new
     baseline, and a window with a landing and no pull request measures the red dev push runs per landing."""
     from types import SimpleNamespace
@@ -681,7 +370,7 @@ def _hold_expiry() -> bool:
     )
 
 
-def _root_slot_count() -> bool:
+def root_slot_count() -> bool:
     from types import SimpleNamespace
 
     from scripts.swarm import admission_view, readiness
@@ -715,7 +404,7 @@ def _root_slot_count() -> bool:
     return view.waiting("probe", lambda: []) == 2 and len(reads) == 1
 
 
-def _hive_start_probe() -> bool:
+def hive_start_probe() -> bool:
     """Whether a first start probe reading with a pod not ready leaves the scratch lease for a passing retry to free."""
     from types import SimpleNamespace
 
@@ -758,7 +447,7 @@ def _hive_start_probe() -> bool:
     return not released() and released()
 
 
-def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
+def fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     """Whether the shipped branch model holds the rule Fast to dev, gate at main and the tiers rule derives from it."""
     title = "Fast to dev, gate at main"
     model = (package / "manifestos" / "CI-MANIFESTO.md").read_text(encoding="utf-8")
@@ -766,13 +455,13 @@ def _fast_to_dev(package: Path = SOURCE / "profiles" / "package") -> bool:
     return f"\n**{title}**" in model.partition("\n## 3. ")[2].partition("\n## ")[0] and title in tiers
 
 
-def _branch_lanes_checkout() -> bool:
+def branch_lanes_checkout() -> bool:
     from scripts import ci_checkout_imports
 
     return not ci_checkout_imports.absent(SOURCE)
 
 
-def _changed_tests_one_fetch() -> bool:
+def changed_tests_one_fetch() -> bool:
     """Whether the list of changed tests, made in a clone that left old contents behind, is right and took one fetch."""
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
@@ -805,7 +494,7 @@ def _changed_tests_one_fetch() -> bool:
     return found == tuple(f"{name}::test_it" for name in names) and len(fetches) == 1
 
 
-def _load_shard_median_ratio() -> bool:
+def load_shard_median_ratio() -> bool:
     from scripts import ci_load_ratio
 
     noisy = ([1.000, 0.994, 0.907, 0.999, 1.264], [1.113, 0.982, 0.995, 1.013, 1.005])
@@ -817,7 +506,7 @@ def _load_shard_median_ratio() -> bool:
     )
 
 
-def _ledger_life_leftovers() -> bool:
+def ledger_life_leftovers() -> bool:
     from tempfile import TemporaryDirectory
     from unittest.mock import patch
 
@@ -835,7 +524,7 @@ def _ledger_life_leftovers() -> bool:
         return [row["created_at"] for row in rows] == [None] and closes and logged.called
 
 
-def _quota_pass_recovery() -> bool:
+def quota_pass_recovery() -> bool:
     from contextlib import nullcontext
     from types import SimpleNamespace
     from unittest.mock import Mock, patch
@@ -866,7 +555,7 @@ def _quota_pass_recovery() -> bool:
     return stored == ["stored"] and readings == [reset]
 
 
-def _slave_reply_route() -> bool:
+def slave_reply_route() -> bool:
     from types import SimpleNamespace
     from unittest.mock import patch
 
@@ -889,7 +578,7 @@ def _slave_reply_route() -> bool:
     return (routed("working"), routed("ended")) == (name, "master@probe-swarm")
 
 
-def _memory_packs_by_owner() -> bool:
+def memory_packs_by_owner() -> bool:
     """Whether a context pack and a lesson made from sessions of two owners open with the right to both, and answer a
     reader of one owner as if they did not exist."""
     from tempfile import TemporaryDirectory
@@ -922,7 +611,7 @@ def _memory_packs_by_owner() -> bool:
     return opened == ["held", "held"] and narrow == [missing, missing]
 
 
-def _hive_request_names_pod() -> bool:
+def hive_request_names_pod() -> bool:
     """Whether a hive names its pod in its refresh and join requests while pod identity is on, and in neither while it
     is off."""
     from tempfile import TemporaryDirectory
@@ -948,7 +637,7 @@ def _hive_request_names_pod() -> bool:
     return posted("") == [plain] * 2 and posted("true") == [{**plain, "member": registry.member_name()}] * 2
 
 
-def _slave_placement_refusal() -> bool:
+def slave_placement_refusal() -> bool:
     from unittest.mock import Mock, patch
 
     from scripts.swarm.store import AgentRecord, SwarmConfig
@@ -991,7 +680,7 @@ def _slave_placement_refusal() -> bool:
     )
 
 
-def _fable_swarm_launch() -> bool:
+def fable_swarm_launch() -> bool:
     from contextlib import redirect_stderr
     from io import StringIO
     from tempfile import TemporaryDirectory
@@ -1042,7 +731,7 @@ def _fable_swarm_launch() -> bool:
                 return launched == args and not output.getvalue()
 
 
-def _seat_launch_lines_kept() -> bool:
+def seat_launch_lines_kept() -> bool:
     """Whether the result line of a seat launch stays stored when the step that read it fails and until the pass takes
     the return of the step that reports it, and is reported no more after that."""
     from contextlib import suppress
@@ -1081,7 +770,7 @@ def _seat_launch_lines_kept() -> bool:
         launch_lines.REMOVALS.reset(token)
 
 
-def _agent_member_unwritten() -> bool:
+def agent_member_unwritten() -> bool:
     """Whether an updated agent record without a pod name is stored with no member key, which an older reader refuses,
     and one with a name keeps it."""
     from dataclasses import replace
@@ -1108,7 +797,7 @@ def _agent_member_unwritten() -> bool:
     return "member" not in bare and bare["pane_id"] == "w1:p1" and AgentRecord(**named).member == "probe-0"
 
 
-def _doctor_dev_workflow_no_checkout() -> bool:
+def doctor_dev_workflow_no_checkout() -> bool:
     """Whether the Doctor finds a red dev workflow by the repository name in the settings of a swarm whose checkout
     folder is missing, and reports a failed read as a failed detector."""
     from functools import partial
@@ -1193,7 +882,7 @@ def _lab_client(records: _LabRecords) -> Any:
     return StoreClient(lambda: cast(Any, records))
 
 
-def _lab_queue_reads_changes() -> bool:
+def lab_queue_reads_changes() -> bool:
     """Whether an ask of a lab worker after one claim is sent a few records and names the same jobs in order without the
     claimed one, and the whole queue is read again once the connection was lost."""
     from scripts.ci_lab.queue import Queue
@@ -1219,7 +908,7 @@ def _lab_queue_reads_changes() -> bool:
     return claimed and first == names and after == again == names[1:] and changed < 10 and whole > waiting
 
 
-def _lab_keep_reads_changes() -> bool:
+def lab_keep_reads_changes() -> bool:
     """Whether the lab scheduler stores a changed grade of many units from the copy its pass read, sent a few records,
     and another scheduler reads that grade whole."""
     from scripts.ci_lab import scheduler
@@ -1237,7 +926,7 @@ def _lab_keep_reads_changes() -> bool:
     return records.sent - before < 40 and other.grade("run") == state
 
 
-def _lab_load_reads_changes() -> bool:
+def lab_load_reads_changes() -> bool:
     """Whether a second load build of the lab scheduler with nothing changed gives the same figures from a few records,
     one after a claim counts that unit as running, and one after a lost connection reads every waiting unit again."""
     from scripts.ci_lab import scheduler
@@ -1270,470 +959,7 @@ def _lab_load_reads_changes() -> bool:
     return counted and moved and dict(after.running) == {"promotion": 1} and max(quiet, changed) < 40 and sent > waiting
 
 
-CHECKS: dict[str, Callable[[], bool]] = {
-    "agent-list-reads-changes": agent_list_changes.followed,
-    "agent-member-unwritten": _agent_member_unwritten,
-    "another-seat-mail-stores": seat_mail_stores.named,
-    "automated-note-sent-once": automated_note.sent_once,
-    "backend-master-attach": backend_master_attach.attached,
-    "better-offer-first": better_offer_first.taken_first,
-    "blocked-task-reopens": fresh_checks.blocked_task_reopens,
-    "brain-command-asks-connector": brain_command.asks_connector,
-    "brain-connector-counted": brain_connector_counted.counted,
-    "brain-proxy-refused-session": brain_proxy_session.kept,
-    "brain-server-once-per-home": brain_server_once.lists_brain_once,
-    "branch-lanes-checkout-imports": _branch_lanes_checkout,
-    "broadcast-record-forgets-ended-session": broadcast_record_ended.forgets,
-    "browser-build-environment": browser_build.judged,
-    "browser-rules-told-once": browser_rules.told_once,
-    "bundle-codex-version-checked": bundle_codex_version.refused,
-    "bundle-doctrine-digested": bundle_digests.digested,
-    "bundle-enforcement-ends": fresh_checks.bundle_enforcement_ends,
-    "bundle-github-rules-guarded": bundle_rules_guard.judged,
-    "bundle-skill-round-words": bundle_skill_words.free_of_rounds,
-    "bus-backup-newest-copy": bus_backup_newest.told,
-    "canary-exit-echo": canary_exit_echo.passes,
-    "changed-tests-one-fetch": _changed_tests_one_fetch,
-    "chart-old-volume-stops": chart_old_volume.stops,
-    "chart-refuses-redis": chart_refuses_redis.refused,
-    "chart-store-every-part": chart_store_every_part.told,
-    "claim-check-answers-in-time": claim_check_count.told,
-    "claim-fence-own-swarm": claim_fence_swarm.told,
-    "cleanup-batched-reads": fresh_checks.cleanup_batched_reads,
-    "close-survives-silent-store": close_silent_store.survives,
-    "closed-message-leaves-no-send-name": closed_send_names.ended,
-    "codex-commands-across-disks": codex_commands_across_disks.copied,
-    "codex-ended-rows": fresh_checks.codex_ended_rows,
-    "codex-limit-bounds-repository-files": codex_limit_files.named,
-    "codex-limit-keeps-his-value": codex_limit_owner.kept,
-    "comment-relay-marks": comment_relay_marks.refused,
-    "commit-close-outcome": fresh_checks.commit_close_outcome,
-    "connector-by-home-only": connector_by_home.by_home,
-    "counted-check-loop-refused": counted_loops.refused,
-    "seat-github-wait-refused": counted_loops.seats_refused,
-    "controller-herdr-registry-copy": controller_herdr_copy.released,
-    "controller-skips-lost-ledger": controller_lost_ledger.ticks_on,
-    "controller-start-slow-store": controller_slow_start.rides_out,
-    "cut-holds-and-groups": fresh_checks.cut_holds_and_groups,
-    "delivery-week-median": _delivery_week,
-    "direct-fix-waits-alone": direct_fix_wait.alone,
-    "direct-landing-ends-flake": flake_landing.settled,
-    "dispatcher-launch-apart": dispatcher_launch_apart.apart,
-    "docs-page-selects-check": docs_page_selects.selected,
-    "doctor-dev-workflow-no-checkout": _doctor_dev_workflow_no_checkout,
-    "doctrine-check-codex-skills": doctrine_codex_skills.read,
-    "doctrine-check-installed-chain": doctrine_installed_chain.read,
-    "duty-state-shared": duty_state_shared.shared,
-    "done-recheck-dev-commit": fresh_checks.done_recheck_dev_commit,
-    "documentation-own-evidence": fresh_checks.documentation_own_evidence,
-    "ended-agent-sender-told": ended_agent_sender.told_once,
-    "exits-batched-reads": fresh_checks.exits_batched_reads,
-    "expert-effort-kept": expert_effort.kept,
-    "expert-landing-and-note": fresh_checks.expert_landing_and_note,
-    "expert-launch-apart": expert_launch_apart.apart,
-    "expert-room-hold": fresh_checks.expert_room_hold,
-    "expert-room-leaves-offers": full_hive_offer_check.expert_room_left,
-    "expert-runs-on-fable": expert_on_fable.held,
-    "failed-pass-names-call": failed_pass_call.named,
-    "fast-to-dev-rule": _fast_to_dev,
-    "fable-swarm-launch": _fable_swarm_launch,
-    "feature-restriction": _feature_restriction,
-    "first-write-lists-nothing": first_write_lists_nothing.held,
-    "fix-check-asks-service": fresh_checks.fix_check_asks_service,
-    "fix-check-names-command": fresh_checks.fix_check_names_command,
-    "fresh-receipt-rule": _receipt_rule,
-    "fresh-wait-overdue": fresh_wait_overdue.raised,
-    "front-door-lease": front_door_lease.stops_and_returns,
-    "front-door-taken-back": front_door_taken_back.counted,
-    "full-hive-takes-no-offer": full_hive_offer_check.left_to_others,
-    "github-reads-own-staging": github_reads_staging.whole,
-    "github-rule-hidden-forms": github_rule_forms.refused,
-    "google-secret-skipped": google_secret_skipped.skipped,
-    "graphql-protection-refused": fresh_checks.graphql_protection_refused,
-    "hand-started-master-record": fresh_checks.hand_started_master_record,
-    "hive-code-names": fresh_checks.hive_code_names,
-    "hive-compare-equal": hive_compare_equal.tells_needed_name,
-    "hive-compare-refusal": hive_compare_refusal.refused,
-    "hive-fix-close-waits": hive_fix_close.waits,
-    "hive-gone-pod-fence": hive_pod_owner.gone_pod_fence,
-    "hive-holds-listed-repositories": hive_listed_repositories.holds,
-    "hive-image-claude-names-opus": hive_image_claude.named,
-    "hive-image-release": fresh_checks.hive_image_release,
-    "hive-members-without-redis": hive_members_without_redis.holds,
-    "hive-one-pod-resume": hive_pod_owner.one_pod_resume,
-    "hive-pod-identity": _hive_pod_identity,
-    "hive-pod-order": hive_pod_order.in_order,
-    "hive-pod-owner-acts": hive_pod_owner.left_to_owner,
-    "hive-pod-parts": hive_pod_parts.read_as_one,
-    "hive-proof-cluster-log": cluster_log_kept.kept,
-    "hive-proof-failed-start": cluster_log_kept.ends_at_once,
-    "hive-release-heals-lost-result": rollout_lost_result.healed,
-    "hive-release-waits-for-drain": rollout_drain_wait.waited_out,
-    "hive-rollout-start-probe": _hive_start_probe,
-    "hive-silent-store": hive_silent_store.beats_again,
-    "hive-store-outage": fresh_checks.hive_store_outage,
-    "home-served-by-address": home_by_address.served,
-    "ledger-equivalence-holds-the-release": ledger_release.held,
-    "ledger-first-visit-warm": ledger_first_visit.read_ahead,
-    "ledger-light-imports": ledger_light_imports.light,
-    "ledger-reads-commit-first": ledger_reads_commit_first.ended,
-    "ledger-start-from-bytecode": ledger_bytecode.kept,
-    "ledger-stop-order-kept": ledger_stop_order.kept,
-    "hold-expiry-verdict": _hold_expiry,
-    "host-copy-in-pieces": fresh_checks.host_copy_in_pieces,
-    "hosted-jobs-still-exist": hosted_jobs_exist.kept,
-    "hook-caches-without-redis": fresh_checks.hook_caches_without_redis,
-    "hooks-read-own-rows": hook_agent_rows.by_name,
-    "hub-bus-open-before-ready": hub_bus_open.before_ready,
-    "hub-leases-side-by-side": hub_leases_together.together,
-    "hub-split-leases-one-home": hub_split_leases.one_home,
-    "how-we-work-open": fresh_checks.how_we_work_open,
-    "inbox-backlog-one-list": inbox_backlog.listed,
-    "inbox-every-hive": fresh_checks.inbox_every_hive,
-    "inbox-wait-tries-again": inbox_wait_retry.goes_on,
-    "install-keeps-linked-brain": install_linked_brain.kept,
-    "install-record-lock": install_record_lock.held,
-    "intent-own-text": fresh_checks.intent_own_text,
-    "intent-ruling-every-machine": intent_ruling_machines.reached,
-    "intent-verdict-over-hives": intent_verdict_hives.reached,
-    "join-check-small-read": fresh_checks.join_check_small_read,
-    "join-reports-open-only": fresh_checks.join_reports_open_only,
-    "judge-send-backs-per-case": judge_send_backs.counted_per_case,
-    "manifesto-runner-pools": fresh_checks.manifesto_runner_pools,
-    "master-count-lanes": fresh_checks.master_count_lanes,
-    "master-crossing-message": master_crossing.crosses,
-    "master-fallback-slow-start": fresh_checks.master_fallback_slow_start,
-    "master-fence-before-fallback": fresh_checks.master_fence_before_fallback,
-    "master-google-grant": fresh_checks.master_google_grant,
-    "master-google-launch": fresh_checks.master_google_launch,
-    "master-lane-harness": master_lane_harness.holds,
-    "master-loop-pooled-item": fresh_checks.master_loop_pooled_item,
-    "master-remote-control-seats": master_remote_control.numbered,
-    "master-revive-elsewhere": master_revive_elsewhere.served,
-    "kept-result-layout": kept_result_layout.outlives,
-    "killed-master-wakes-its-slave": killed_master_wakes.woken,
-    "master-without-pane-resumes": paneless_master.resumed,
-    "remote-master-without-pane-resumes": remote_paneless_master.resumed,
-    "woken-slave-revive-lock": woken_slave_revive_lock.kept_and_locked,
-    "master-resume-takes-lock": master_resume_lock.locked,
-    "forced-master-launch-detached": forced_master_launch.detached,
-    "forked-process-own-bus": forked_process_bus.own_connection,
-    "master-seat-words": fresh_checks.master_seat_words,
-    "hive-pod-terminals": hive_pod_terminals.reached,
-    "hive-request-names-pod": _hive_request_names_pod,
-    "hive-start-keeps-drain": hive_start_keeps_drain.holds,
-    "hive-start-listed-swarm": hive_start_listed.holds,
-    "held-comment-author": held_comment_author.signed,
-    "held-draft-wakes-once": held_draft_wake.once,
-    "memory-owner-finds-unnamed": memory_owner_unnamed.owner_only,
-    "memory-packs-by-owner": _memory_packs_by_owner,
-    "memory-packs-kept-per-owner": memory_packs_projects.kept_apart,
-    "mcp-server-changed-code": mcp_changed_code.one_state,
-    "mcp-server-hard-link": mcp_changed_code.linked,
-    "mcp-server-lean-start": mcp_lean_start.lean,
-    "mcp-server-reload": server_reload.answered,
-    "merge-waits-own-gate": merge_own_gate.held,
-    "message-kept-nats-timeout": fresh_checks.message_kept_nats_timeout,
-    "missing-skill-home": fresh_checks.missing_skill_home,
-    "package-fastmcp-doctrine": fresh_checks.package_fastmcp_doctrine,
-    "master-start-keeps-session": fresh_checks.master_start_keeps_session,
-    "message-server-version": message_server_version.started,
-    "message-step-expiry": fresh_checks.message_step_expiry,
-    "module-groups-gone": module_groups_gone.gone,
-    "monitor-stored-reading": fresh_checks.monitor_stored_reading,
-    "mutation-copy-links": mutation_copy_links.kept,
-    "mutation-hang-limit": mutation_hang_limit.held,
-    "rule-landing-closes": rule_landing_closes.closes,
-    "mutation-beside-release": mutation_beside.released,
-    "mutation-kept-results": fresh_checks.mutation_kept_results,
-    "mutation-price-from-kept-rows": mutation_kept_price.priced,
-    "mutation-left-files": mutation_left_files.taken_again,
-    "mutation-lost-part": mutation_lost_part.graded,
-    "manifest-parts-merged": manifest_parts_merged.whole_or_none,
-    "mutation-part-run-again": mutation_part_again.run_again,
-    "mutation-traces-reaching-tests": mutation_traces_reaching.picked,
-    "nats-member-accounts": fresh_checks.nats_member_accounts,
-    "new-stores-three-copies": new_store_copies.held,
-    "restored-stores-three-copies": restored_store_copies.held,
-    "lab-count-base-packages": lab_count_base_packages.lent_to_the_base_alone,
-    "lab-count-outside-turn": fresh_checks.lab_count_outside_turn,
-    "lab-gate-grade-times": gate_grade_times.told,
-    "gate-attempt-shared": gate_attempt_shared.agreed,
-    "gate-jobs-hold-slow-checkout": gate_checkout_room.held,
-    "gate-keeps-newest-proven": gate_newest_proven.kept,
-    "gate-notices-missing-document": gate_missing_helper.document_noticed,
-    "gate-notices-missing-helper": gate_missing_helper.noticed,
-    "gate-notices-second-missing-file": gate_missing_helper.second_file_noticed,
-    "unpromoted-gate-starts-again": gate_unpromoted_again.started_again,
-    "gate-record-outlives-deciding-jobs": gate_record_kept.kept_past_deciding_jobs,
-    "gate-record-outlives-owners": gate_record_kept.kept,
-    "gate-reports-carried": gate_reports_carried.carried,
-    "gate-reuses-unmarked-tests": gate_reuse_marks.precise,
-    "lab-gate-head-base": gate_head_base.matched,
-    "lab-gate-named-base": gate_head_base.followed,
-    "lab-gate-head-steps": gate_steps_kept.held,
-    "lab-gate-stored-first": gate_stored_first.kept,
-    "lab-grade-links-open-port": lab_grade_links.open_port,
-    "lab-grade-skipped-only": lab_grade_skipped_only.kept,
-    "lab-grade-times-readable": lab_measured_times.readable,
-    "lab-graded-commit-read": lab_graded_commit.judged,
-    "lab-grades-on-metrics-port": lab_grades_port.answered,
-    "lab-carried-jobs-held": lab_carried_jobs.held_only,
-    "lab-event-kept": lab_event_kept.kept,
-    "lab-joins-small-test-files": lab_joined_units.joined,
-    "lab-manifest-one-search": lab_manifest_search.held_once,
-    "lab-pass-line-adds-up": lab_pass_line.adds_up,
-    "lab-measured-times-kept": lab_measured_times.kept,
-    "lab-mutation-beside": lab_mutation_beside.kept,
-    "lab-mutation-names-cause": lab_mutation_cause.named,
-    "lab-nothing-to-mutate-at-once": lab_nothing_to_mutate.at_once,
-    "lab-failed-unit-names-reason": lab_failed_unit_reason.named,
-    "lab-finder-as-editable-install": lab_finder_depth.as_an_editable_install,
-    "lab-heavy-unit-room": lab_room_check.room_kept,
-    "lab-job-memory-charge": lab_job_charge_check.side_by_side,
-    "lab-lease-backlog": lab_backlog_check.room_for_a_full_pod,
-    "lab-flakes-before-repair-dropped": lab_flake_feed.dated,
-    "lab-flakes-in-tick-budget": lab_flake_feed.counted,
-    "lab-missing-inputs-named": fresh_checks.lab_missing_inputs_named,
-    "lab-plant-expected-text": plant_expected_text.told_apart,
-    "lab-plant-retry-pair": plant_test_pair.retry_proven,
-    "lab-plant-test-pair": plant_test_pair.proven,
-    "lab-plant-unknown-name-refused": plant_name_refused.refused_by_name,
-    "lab-plant-without-delivery": fresh_checks.lab_plant_without_delivery,
-    "lab-keep-reads-changes": _lab_keep_reads_changes,
-    "lab-load-reads-changes": _lab_load_reads_changes,
-    "lab-queue-reads-changes": _lab_queue_reads_changes,
-    "lab-quiet-pass-reads-no-unit-record": lab_quiet_grades.unread,
-    "lab-release-lists-refs-once": lab_shared_listing.once,
-    "lab-report-large-pages": lab_report_reads.quick,
-    "lab-scheduler-first-start": lab_start_check.started_at_first_try,
-    "lab-new-folder-named": lab_folders.named,
-    "lab-newer-push-ends-mutation": lab_newer_push.ended,
-    "lab-new-heads-before-old-grades": lab_old_grades.in_parts_after_new_heads,
-    "lab-old-dev-grade-lets-go": lab_newer_push.let_go,
-    "lab-retired-grade-ends-its-checks": lab_retired_checks.ended,
-    "lab-start-keeps-branch-grades": lab_start_branches.kept,
-    "lab-rule-packs-kept": lab_rule_packs.kept,
-    "lab-semgrep-offline": lab_semgrep_offline.kept,
-    "lab-kept-facts": lab_kept_facts.changed_file_read_again,
-    "lab-kept-sources": lab_kept_sources.changed_source_read_again,
-    "lab-limit-per-kind": lab_limit_per_kind.named,
-    "lab-shared-stats": lab_shared_stats.taken,
-    "lab-stopped-trace-shared": lab_shared_stats.kept_when_stopped,
-    "lab-stats-side-by-side": lab_stats_lanes.side_by_side,
-    "lab-silent-end-told": lab_silent_end.told,
-    "lab-broken-batch-is-red": lab_broken_batch.told_apart,
-    "lab-build-behind": lab_build_behind.told,
-    "lab-native-hang-ends": lab_native_hang.ended,
-    "lab-stale-test-names": fresh_checks.lab_stale_test_names,
-    "lab-type-check-leases-ahead": lab_type_check_order.kept,
-    "lab-unbuilt-head-refused": fresh_checks.lab_unbuilt_head_refused,
-    "lab-unexpanded-grade": fresh_checks.lab_unexpanded_grade,
-    "lab-names-ungraded-jobs": lab_ungraded_jobs.named,
-    "late-client-keeps-fast-opening": late_client_opening.kept,
-    "late-store-receipt": _late_store_receipt,
-    "launch-check-store-error": fresh_checks.launch_check_store_error,
-    "limit-names-its-expert": limit_expert.named,
-    "live-agents-sampled": fresh_checks.live_agents_sampled,
-    "landed-branch-leaves-github": landed_branch_leaves.leaves,
-    "landing-asks-new-type-proof": landing_new_proof.asks,
-    "landing-tries-again": fresh_checks.landing_tries_again,
-    "landed-commits-counted": landed_commits.counted,
-    "landings-lift-hold": landings_lift_hold.lifted,
-    "lane-cap-at-hub-claim": lane_cap.holds,
-    "lane-refusal-words": lane_refusal_words.holds,
-    "lane-settings-stored": lane_settings_stored.stored,
-    "left-claim-ends": left_claim_ends.ends,
-    "local-session-names-one-read": fresh_checks.local_session_names_one_read,
-    "lockdown-typed-words-only": lockdown_typed_words.holds,
-    "login-clock-starts-renewal": login_clock_starts.started,
-    "login-end-warned": login_end_warned.warned,
-    "login-page-clicked": login_page_clicked.clicked,
-    "login-quota-account": fresh_checks.login_quota_account,
-    "login-renewed-beside-holder": login_renewed.renewed,
-    "loop-duties-short": loop_duties_short.short,
-    "lost-answer-settled": lost_answer.told_as_it_ends,
-    "lost-answer-shared-record": lost_answer.told_in_shared_record,
-    "master-login-refused": master_login_refused.refused,
-    "master-slot-kept": fresh_checks.master_slot_kept,
-    "lost-hive-keeps-lease": fresh_checks.lost_hive_keeps_lease,
-    "lost-timer-start": lost_timer_start.runs_again,
-    "offer-removed-unerased": offer_removed_unerased.marked,
-    "one-agent-count": one_agent_count.equal,
-    "one-mutation-run": one_mutation_run.single,
-    "operator-setup-no-redis": operator_setup_no_redis.completes,
-    "overlay-skills-listed": overlay_skills.listed,
-    "page-burst-during-load": page_burst_load.read_again,
-    "page-keeps-focus": page_keeps_focus.kept,
-    "page-keeps-lab": page_keeps_lab.kept,
-    "ledger-page-state-once": page_words.said_once,
-    "pages-published-at-home": pages_from_home.published,
-    "passing-receipt-kept": passing_receipt_kept.kept,
-    "phases-told-together": phases_told_together.once,
-    "plain-profile-on-demand": plain_profile.on_demand,
-    "plan-own-document": fresh_checks.plan_own_document,
-    "plan-own-slice-record": fresh_checks.plan_own_slice_record,
-    "plan-relinked-named-slice": _plan_relinked_named_slice,
-    "plan-relinked-slice": _plan_relinked_slice,
-    "planner-canary-shell": planner_canary_shell.proven,
-    "planner-outbox-folder": fresh_checks.planner_outbox_folder,
-    "prepush-docs-words": lambda: prepush_docs_words.refuses(),
-    "prepush-fresh-checks": lambda: prepush_fresh_checks.told(),
-    "prepush-line-limit": fresh_checks.prepush_line_limit,
-    "prepush-map-entries": fresh_checks.prepush_map_entries,
-    "prepush-type-proof": fresh_checks.prepush_type_proof,
-    "prepush-untested-module": fresh_checks.prepush_untested_module,
-    "priorities-sweep-in-writes": priority_sweep_writes.every_one_cleared,
-    "priorities-sweep-past-refusal": priority_sweep_writes.goes_past_a_refusal,
-    "private-pools-without-oracle": fresh_checks.private_pools_without_oracle,
-    "promotion-close-in-batches": promotion_close_batch.bounded,
-    "promotion-fixer-closes-pinned": fixer_pinned.by_a_test_only,
-    "promotion-red-quoting-outage": fresh_checks.promotion_red_quoting_outage,
-    "promotion-sonar-without-coverage": promotion_sonar_coverage.told_apart,
-    "promotion-unread-unit-log": fresh_checks.promotion_unread_unit_log,
-    "proof-session-own-ledger": proof_own_ledger.holds,
-    "proof-session-own-store": proof_own_store.holds,
-    "proof-wait-reads-type-gate": proof_wait.reads_type_gate,
-    "protected-grader-later-only": protected_grader_later_only.holds,
-    "dev-log-few-git-calls": dev_log_calls.few,
-    "dev-push-jobs-at-home": dev_push_at_home.holds,
-    "changelog-jobs-at-home": changelog_at_home.holds,
-    "dev-push-red-told": fresh_checks.dev_push_red_told,
-    "dev-push-short-gate-promotes": dev_push_split.split,
-    "red-round-names-cancelled": red_round_blame.named_first,
-    "refused-agent-token-line": refused_agent_token.told,
-    "scheduled-run-failure-told": fresh_checks.scheduled_run_failure_told,
-    "lab-sandbox-daily": lab_sandbox_daily.holds,
-    "push-stop-late-push-mark": fresh_checks.push_stop_late_push_mark,
-    "progress-email-acting-pair": progress_email_pair.only_the_acting_pair_sends,
-    "progress-email-check-any-machine": progress_email_any_machine.holds,
-    "progress-email-doc-copy": progress_email_doc_copy.holds,
-    "progress-email-keeps-hour": progress_email_hour.kept,
-    "progress-email-letter-case": fresh_checks.progress_email_letter_case,
-    "progress-email-list-read-again": fresh_checks.progress_email_list_read_again,
-    "progress-email-shared-record": progress_email_store.shared,
-    "status-mail-open-pulls": _status_mail_open_pulls,
-    "swarm-key-reads": swarm_key_reads.read,
-    "swarm-lane-read": swarm_lane_read.reads,
-    "swarm-lane-row-pick": swarm_lane_row_pick.picked,
-    "swarm-lane-shares": swarm_lane_shares.answers,
-    "queued-refusal-told": queued_refusal_told.told,
-    "queued-reply-told": queued_reply_told.told,
-    "quick-crew-names": quick_crew_names.kept,
-    "quick-master-grace": fresh_checks.quick_master_grace,
-    "quick-room-after-read": fresh_checks.quick_room_after_read,
-    "quick-short-limit-and-place": fresh_checks.quick_short_limit_and_place,
-    "quiet-dev-chart": quiet_dev_chart.published_once,
-    "quiet-flag-over-hives": quiet_flag_hives.reached,
-    "quiet-records-outlive-roll": quiet_flag_hives.outlived,
-    "quota-late-look-up": late_look_up.quick,
-    "quote-skips-pasted-text": quoted_words.typed_alone,
-    "quoted-message-text": quoted_message_text.read_as_text,
-    "hidden-test-runs": hidden_test_runs.refused,
-    "quota-refresh-answer": fresh_checks.quota_refresh_answer,
-    "quota-refreshed-notice": fresh_checks.quota_refreshed_notice,
-    "ledger-life-leftovers": _ledger_life_leftovers,
-    "rollout-halt-by-release": rollout_halt.listed,
-    "rollout-two-pods": rollout_two_pods.waits_for_both,
-    "root-slot-count-one-gate-read": _root_slot_count,
-    "quota-pass-recovery": _quota_pass_recovery,
-    "slave-reply-route": _slave_reply_route,
-    "slave-placement-refusal": _slave_placement_refusal,
-    "load-shard-median-ratio": _load_shard_median_ratio,
-    "reap-batched-reads": fresh_checks.reap_batched_reads,
-    "refresh-job-ends-itself": fresh_checks.refresh_job_ends_itself,
-    "refresh-job-no-checkout": fresh_checks.refresh_job_no_checkout,
-    "refused-token-unshown": fresh_checks.openbao_header_refusal,
-    "launch-slot-refusals": fresh_checks.launch_slot_refusals,
-    "login-folder-current": fresh_checks.login_folder_current,
-    "operator-behavior-words": operator_words.kept,
-    "ops-commit-close": fresh_checks.ops_commit_close,
-    "batch-read-current": fresh_checks.batch_read_current,
-    "record-sweep-pages": record_sweep_pages.paged,
-    "release-notes-cut": release_notes_cut.counted,
-    "release-tag-newest": release_tag_newest.held,
-    "release-text-writer": release_text_writer.kept,
-    "removed-hook-text": removed_hook_text.silent,
-    "reply-wait-every-store": reply_wait_stores.found,
-    "resend-skips-refused": resend_refused.goes_on,
-    "review-keyword-refused": review_keyword_refused.refused,
-    "recorded-launch-kept": recorded_launch_check.recorded_launch_kept,
-    "records-by-default": records_default_check.records_by_default,
-    "join-answer-own-bus": join_answer_check.sends_own_bus,
-    "compose-bus-login": join_answer_check.names_password,
-    "scheduler-names-holder": scheduler_holder.named,
-    "scope-ruling-verdict": fresh_checks.scope_ruling_verdict,
-    "coverage-beside-red-shard": coverage_beside_red.named,
-    "coverage-ruling-verdict": coverage_ruling_check.coverage_ruling_verdict,
-    "weaken-ruling-verdict": coverage_ruling_check.weaken_ruling_verdict,
-    "herdr-pane-own-account": herdr_resume_check.herdr_pane_own_account,
-    "herdr-pane-own-login": herdr_resume_check.herdr_pane_own_login,
-    "herdr-resume-reported": herdr_resume_check.herdr_resume_reported,
-    "seat-cron-slot-kept": seat_cron_slot.kept,
-    "seat-cron-text-once": seat_cron_text.once,
-    "seat-crons-end-with-swarm": seat_crons_after_stop.cancelled,
-    "seat-timer-moves": seat_timer_moves.moved,
-    "seat-feed-asks-once": seat_feed_round.once,
-    "seat-launch-lines-kept": _seat_launch_lines_kept,
-    "seat-words-one-claim": seat_words_claim.once_per_image,
-    "serena-router-idle-loop": serena_idle_loop.survives,
-    "service-loops-survive-errors": repaired_loops.survives,
-    "session-cron-refused": session_cron_refused.refused,
-    "shard-check-closing-step": shard_check_closing.folded,
-    "shared-inbox-new-swarm": fresh_checks.shared_inbox_new_swarm,
-    "shell-script-trigger": shell_script_trigger.named,
-    "sidecar-size-guard": sidecar_guard.held,
-    "size-cap-current-dev": fresh_checks.size_cap_current_dev,
-    "size-scan-four-processes": size_scan_pool.held,
-    "slave-lane-held": _slave_lane_held,
-    "slave-mail-flood": slave_seat_mail.notices_end,
-    "slave-seat-mail-kept": slave_seat_mail.kept,
-    "slot-rule-words": slot_rule_words.stated,
-    "smoke-job-holds-slow-checkout": smoke_limit.held,
-    "snapshots-time-index": snapshots_time_index.born,
-    "sonar-findings-named": sonar_findings_named.named,
-    "stack-own-database": stack_own_database.kept,
-    "stall-alert-logged-and-retried": stall_alert_retry.kept,
-    "stand-in-operator-answers": stand_in_operator_answers.only_the_acting_seat,
-    "stand-in-record": stand_in_record.one_acts,
-    "stand-in-seat-mail": stand_in_mail.moved,
-    "standing-broadcast-sent-once": broadcast_held.sent_once,
-    "stats-jobs-count-fixed-time": stats_job_count.counted,
-    "status-batched-reads": fresh_checks.status_batched_reads,
-    "status-quiet-member": status_quiet_member.own_only,
-    "step-starvation-rounds": fresh_checks.step_starvation_rounds,
-    "stop-order-ends-hub-and-controller": stop_order_places.kept,
-    "storage-own-errors": fresh_checks.storage_own_errors,
-    "sweep-histories-past-events": sweep_histories.past_events,
-    "test-plan-global-first": plan_global_first.kept,
-    "test-time-bound": time_bound.named,
-    "thread-patch-scan-offline": _thread_patch_scan_offline,
-    "tick-master-start-keeps-session": fresh_checks.tick_master_start_keeps_session,
-    "timed-init-env": timed_init_env.unset,
-    "timer-service-package-build": timer_package_build.followed,
-    "told-record-names-section": told_record.names_section,
-    "transfer-write-retries": fresh_checks.transfer_write_retries,
-    "troubleshoot-commit-close": fresh_checks.troubleshoot_commit_close,
-    "tune-commit-close": fresh_checks.tune_commit_close,
-    "type-gate-borders": type_gate_borders.kept,
-    "unloaded-repo-fix-closes": _unloaded_repo_fix,
-    "unmarked-landing-judged": fresh_checks.unmarked_landing_judged,
-    "unstarted-session-freed": fresh_checks.unstarted_session_freed,
-    "urgent-fresh-wait-named": urgent_fresh_wait.named,
-    "urgent-hold-hive-names": urgent_hold_names.named,
-    "wait-ends-own-leases": wait_ends_leases.taken,
-    "waiting-line-kept": waiting_line_kept.kept,
-    "warm-writer-loads-first": fresh_checks.warm_writer_loads_first,
-    "week-only-account-ranking": week_only_ranking.ordered,
-    "week-only-quota-banner": week_only_banner.told,
-    "week-only-quota-handoff": week_only_handoff.quiet,
-    "week-only-worker-caps": week_only_caps.kept,
-    "work-sources-read": fresh_checks.work_sources_read,
-    "worker-question-route": fresh_checks.worker_question_route,
-    "worker-tools-cut-goes-on": worker_tools_copy.cut_goes_on,
-    "worker-tools-registry-copy": worker_tools_copy.read_first,
-    "workflow-secret-names": workflow_secret_names.told_apart,
-}
+CHECKS: MutableMapping[str, Callable[[], bool]] = register.Register()
 
 
 def admits(runtime: Runtime, started_ms: int) -> bool:

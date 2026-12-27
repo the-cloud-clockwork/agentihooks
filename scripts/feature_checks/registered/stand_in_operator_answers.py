@@ -1,0 +1,3 @@
+from scripts.feature_checks import stand_in_operator_answers
+
+check = stand_in_operator_answers.only_the_acting_seat

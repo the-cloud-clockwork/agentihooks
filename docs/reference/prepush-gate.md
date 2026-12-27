@@ -533,16 +533,29 @@ not fall within 48 hours.
 
 ## Fresh session checks notice
 
-A check registered in `scripts/swarm/fresh_proof.py` runs in `tests/swarm/test_fresh_proof.py` with all the others, and
-that test needs a stand-in for whatever a new check reads. No test runs on this machine, so whoever changes a check runs
+Each fresh session check registers in a file of its own in `scripts/feature_checks/registered`. The file is named after
+the check, with underscores for dashes, so `lane-cap-at-hub-claim` stands in `lane_cap_at_hub_claim.py`:
+
+```python
+from scripts.feature_checks import lane_cap
+
+check = lane_cap.holds
+```
+
+The list is read from those files, so nothing else names a new check and two landings that each add one touch no file of
+each other. A file whose check cannot be imported fails that one check only.
+
+A registered check runs in `tests/swarm/test_fresh_proof.py` with all the others, and that test needs a stand-in for
+whatever a new check reads. No test runs on this machine, so whoever changes a check runs
 that test on the branch before landing:
 
 ```bash
 gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests=tests/swarm/test_fresh_proof.py
 ```
 
-A check with `--landing`, as `agentihooks swarm <id> land` runs it, asks GitHub for that run when the landing changes the
-register, `scripts/swarm/fresh_checks.py`, a `scripts/swarm/*_check.py` module or a file under `scripts/feature_checks`.
+A check with `--landing`, as `agentihooks swarm <id> land` runs it, asks GitHub for that run when the landing changes
+`scripts/swarm/fresh_proof.py`, `scripts/swarm/fresh_checks.py`, a `scripts/swarm/*_check.py` module or a file under
+`scripts/feature_checks`, the registrations included.
 Any other landing asks nothing. It reads the last 30 `proofs.yml` runs of the branch and takes the test paths of a run
 from its `proof-reports` artifact, which GitHub keeps for 7 days. A run counts when this clone holds its commit, it ran
 the whole file, named itself or by its folder, and the commit makes the same change to those files as `HEAD`. The change
