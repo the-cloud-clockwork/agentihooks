@@ -161,7 +161,7 @@ def test_missing_repository_reads_count_their_folder(tmp_path: Path, operation: 
         resource.write_text("{}")
     (folder / "reads.jsonl").write_text(recorder.line(node, recorder.shared_relative()) + "\n")
     reads, _ = measured_resource_reads(folder, [node], {"missing.json"})
-    assert reads[node] == ["./"]
+    assert reads[node] == (["./", "missing.json"] if appears else ["./"])
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
@@ -179,7 +179,7 @@ def test_a_missing_python_metadata_probe_keeps_its_folder_after_the_file_appears
     resource.write_text("value = 1\n")
     (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
     reads, _ = measured_resource_reads(folder, [node], {"missing.py"})
-    assert reads[node] == ["./"]
+    assert reads[node] == ["./", "missing.py"]
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
