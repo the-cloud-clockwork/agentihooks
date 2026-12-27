@@ -231,6 +231,7 @@ class Records:
         self._consumers = self._api == nkey.DEFAULT_API
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
+        self._ready_for_writes = False
 
     @property
     def _by_consumer(self) -> bool:
@@ -254,6 +255,7 @@ class Records:
             allow_msg_ttl=True,
         )
         self._run(nats_replicas.create(self._bus._js, replicas, self._stream, config))
+        self._ready_for_writes = True
 
     def _run(self, call: Any) -> Any:
         since = time.monotonic()
@@ -683,6 +685,9 @@ class Records:
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
     async def _publish(self, messages: list[Message], name: str) -> int | None:
+        if not self._ready_for_writes:
+            await nats_replicas.ready(self._bus._js, self._stream)
+            self._ready_for_writes = True
         nc = self._bus._nc
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
