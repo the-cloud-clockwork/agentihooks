@@ -1,6 +1,6 @@
 from argparse import ArgumentParser, Namespace
 from collections.abc import Mapping
-from typing import Any, cast
+from typing import cast
 
 
 def add_arguments(parser: ArgumentParser) -> None:
@@ -18,13 +18,16 @@ def validate(args: Namespace) -> Namespace:
     return args
 
 
-def select(args: Namespace, profile_name: str, previous_record: Mapping[str, Any], state: Mapping[str, Any]) -> str:
+def select(
+    args: Namespace, profile_name: str, previous_record: Mapping[str, object], state: Mapping[str, object]
+) -> str:
     if getattr(args, "exact_profile", False):
         return profile_name
     chain = [p.strip() for p in profile_name.split(",") if p.strip()]
-    entries = cast(list[dict[str, Any]], state.get("linked_profiles", []))
-    linked = {e.get("name") for e in entries if isinstance(e, dict)}
-    for name in (p.strip() for p in previous_record.get("profile", "").split(",")):
+    entries = cast(list[object], state.get("linked_profiles", []))
+    linked = {cast(dict[str, object], e).get("name") for e in entries if isinstance(e, dict)}
+    previous_profile = cast(str, previous_record.get("profile", ""))
+    for name in (p.strip() for p in previous_profile.split(",")):
         if name in linked and name not in chain:
             chain.append(name)
     return ",".join(chain)

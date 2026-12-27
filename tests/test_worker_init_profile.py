@@ -130,3 +130,23 @@ def test_ordinary_init_still_recalls_linked_profiles(
     run_init(monkeypatch, arguments)
     state = json.loads(installed_home.read_text())
     assert {record["profile"] for record in state["targets"]["global"].values()} == {expected}
+
+@pytest.mark.feature("hive-worker-exact-profile")
+@pytest.mark.parametrize("linked_name", ["brain", "XXXX"])
+def test_available_link_without_a_previous_chain_is_not_installed(
+    installed_home: Path, monkeypatch: pytest.MonkeyPatch, linked_name: str
+) -> None:
+    state = json.loads(installed_home.read_text())
+    state.pop("targets")
+    state["linked_profiles"][0]["name"] = linked_name
+    installed_home.write_text(json.dumps(state))
+    run_init(monkeypatch, ["--profile", "requested"])
+    state = json.loads(installed_home.read_text())
+    assert {record["profile"] for record in state["targets"]["global"].values()} == {"requested"}
+
+
+@pytest.mark.feature("hive-worker-exact-profile")
+def test_legacy_init_call_keeps_linked_profiles(installed_home: Path) -> None:
+    install.cmd_init_unified(argparse.Namespace(profile="requested", bundle=None, install_target="claude"))
+    state = json.loads(installed_home.read_text())
+    assert state["targets"]["global"]["claude"]["profile"] == "requested,brain"
