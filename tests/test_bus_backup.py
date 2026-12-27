@@ -119,6 +119,8 @@ def test_backup_source_uses_available_memory_and_keeps_the_disk_fallback(
     assert source.startswith("127.0.0.1:")
     settings = json.loads((tmp_path / "source.conf").read_text())["jetstream"]
     assert Path(settings["store_dir"]).is_relative_to(storage_root)
+    if storage_root == tmp_path:
+        assert Path(settings["store_dir"]) == tmp_path / "source"
     assert settings["max_file_store"] == nats_server.STORE_LIMIT
 
 

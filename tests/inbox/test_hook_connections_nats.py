@@ -264,6 +264,8 @@ def test_tls_server_uses_available_memory_and_keeps_the_disk_fallback(
     config = (tmp_path / "tls.conf").read_text()
     store = config.split('store_dir: "', 1)[1].split('"', 1)[0]
     assert Path(store).is_relative_to(storage_root)
+    if storage_root == tmp_path:
+        assert Path(store) == tmp_path / "js"
     assert f"max_file_store: {nats_server.STORE_LIMIT}" in config
 
 
