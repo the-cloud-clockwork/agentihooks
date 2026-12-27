@@ -406,6 +406,54 @@ def test_a_task_without_repositories_works_in_the_checkout_it_names(
 
 
 @pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize("territory", [".github/workflows/proofs.yml", ".github", ".github: workflows"])
+def test_a_workflow_folder_keeps_the_swarm_repository_and_earlier_branch(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, territory: str
+) -> None:
+    p = repositories
+    p.bundle = p.bundle.rename(p.bundle.parent / ".github")
+    (p.swarm / ".github" / "workflows").mkdir(parents=True)
+    root = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)["worktree"]
+    git(root, "branch", "-m", "prior-task-branch")
+    p.task["branch"] = "prior-task-branch"
+    p.task["repository_branches"] = {str(p.swarm): "prior-task-branch"}
+    p.task["territory"] = [territory]
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert (fields["worktree"], fields["repository"], fields["branch"]) == (
+        root,
+        str(p.swarm),
+        "prior-task-branch",
+    )
+    monkeypatch.chdir(p.swarm)
+    assert publish.publishing_root(str(p.swarm), p.task, p.agent)[:2] == (Path(root), p.swarm)
+    assert [found[2] for found in publish.task_worktrees(str(p.swarm), p.task, p.agent)] == [Path(root)]
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
+@pytest.mark.parametrize("declared", ["path", "github"])
+def test_a_full_repository_declaration_wins_over_the_swarm_folder(
+    repositories: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, declared: str
+) -> None:
+    p = repositories
+    p.bundle = p.bundle.rename(p.bundle.parent / ".github")
+    (p.swarm / ".github" / "workflows").mkdir(parents=True)
+    p.task.update(
+        territory=[".github/workflows/proofs.yml"],
+        repositories=[str(p.bundle) if declared == "path" else "https://github.com/example/.github"],
+    )
+
+    fields = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    root = Path(f"{p.bundle}-worktree")
+    assert (fields["worktree"], fields["repository"]) == (str(root), str(p.bundle))
+    monkeypatch.chdir(p.swarm)
+    assert publish.publishing_root(str(p.swarm), p.task, p.agent)[:2] == (root, p.bundle)
+    assert [found[2] for found in publish.task_worktrees(str(p.swarm), p.task, p.agent)] == [root]
+
+
+@pytest.mark.feature("prepare-worktree-of-the-task")
 def test_block_sees_work_left_in_the_swarm_repository_and_records_the_named_checkout(
     repositories: SimpleNamespace,
 ) -> None:
