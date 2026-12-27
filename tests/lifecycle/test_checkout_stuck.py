@@ -151,6 +151,18 @@ def test_without_a_swarm_on_the_checkout_nothing_is_sent_until_one_runs(
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
+@pytest.mark.parametrize(("state", "told"), [("paused", [SEAT]), ("stopped", [])])
+def test_a_paused_swarm_still_hears_of_its_checkout_and_a_stopped_one_does_not(
+    checkout: Path, home: Path, swarms: RedisStore, sent: Mock, state: str, told: list[str]
+) -> None:
+    _works_on(swarms, checkout)
+    swarms.update(SWARM, state=state)
+    (checkout / "a.txt").write_text("local edit\n")
+    _sweep(checkout)
+    assert [call.args[0] for call in sent.call_args_list] == told
+
+
+@pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_store_that_does_not_answer_leaves_the_notice_for_the_next_sweep(
     checkout: Path, home: Path, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
