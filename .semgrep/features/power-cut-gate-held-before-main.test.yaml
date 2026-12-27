@@ -1,0 +1,22 @@
+jobs:
+  # ruleid: power-cut-gate-held-before-main
+  promotion-ready:
+    needs: [gate-required, tick-scale]
+    if: ${{ !cancelled() && needs.gate-required.result == 'success' && needs.tick-scale.result == 'success' }}
+    runs-on: ubuntu-latest
+  # ruleid: power-cut-gate-held-before-main
+  promote:
+    needs: [gate-required, power-cut, promotion-ready]
+    if: ${{ !cancelled() && needs.gate-required.result == 'success' && needs.promotion-ready.result == 'success' }}
+    uses: ./.github/workflows/promote.yml
+  # ok: power-cut-gate-held-before-main
+  power-cut:
+    needs: admission
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' }}
+    runs-on: ubuntu-latest
+  kept:
+    # ok: power-cut-gate-held-before-main
+    promote:
+      needs: [gate-required, power-cut, promotion-ready]
+      if: ${{ !cancelled() && needs.power-cut.result == 'success' && needs.promotion-ready.result == 'success' }}
+      uses: ./.github/workflows/promote.yml

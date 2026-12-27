@@ -1,0 +1,34 @@
+name: Power cut gate
+description: Play the power cut of 26 December 2026 five times in a row on throwaway message servers of this runner and fail when the stream keeper does not bring both record streams back whole in each play. No machine is touched.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install the pinned nats server
+      uses: ./.github/actions/nats-server
+    - name: Install dependencies
+      shell: bash
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
+    - name: Play the cut five times in a row and fail when one play falls short of the way back
+      shell: bash
+      env:
+        PROOF_REPORT_DIR: ${{ runner.temp }}/power-cut
+      run: python -m tests.chaos.gate --plays 5 --report "$PROOF_REPORT_DIR/power-cut.json"
+    - name: Preserve the plays
+      if: always()
+      uses: ./.github/actions/retry-upload
+      with:
+        after-cancel: true
+        name: power-cut
+        path: ${{ runner.temp }}/power-cut
+        if-no-files-found: warn
+        retention-days: 7

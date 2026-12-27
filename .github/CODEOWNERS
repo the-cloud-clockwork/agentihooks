@@ -95,6 +95,9 @@
 /tests/ledger_load/memory.py @nestorcolt
 /tests/ledger_load/median.py @nestorcolt
 /tests/tick_scale/gate.py @nestorcolt
+/tests/chaos/gate.py @nestorcolt
+/tests/chaos/test_power_cut_gate.py @nestorcolt
+/.github/actions/power-cut/ @nestorcolt
 /tests/ledger_load/hierarchy_paired.py @nestorcolt
 /tests/ledger_load/shard.py @nestorcolt
 /tests/ledger_load/budget.py @nestorcolt

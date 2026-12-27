@@ -45,6 +45,7 @@ BUDGETS = {
     "ledger-equivalence": 480,
     "feature-suite": 180,
     "hierarchy-cpu": 15 * 60,
+    "power-cut": 30 * 60,
     "tick-scale": 30 * 60,
     "tick-pattern-tree": 120,
     "brain-smoke": 90,

@@ -1,4 +1,112 @@
 {
+ "tests/chaos/test_power_cut_gate.py::plays": {
+  "assertions": 1,
+  "calls": 5,
+  "cases": 1,
+  "texts": [
+   "67fd46c93ead799b"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_a_cut_that_did_not_meet_the_fault_is_played_again_and_one_that_is_not_back_ends_the_play": {
+  "assertions": 7,
+  "calls": 14,
+  "cases": 1,
+  "texts": [
+   "16673c8e0312c397",
+   "2993f18ba5f2e8d5",
+   "5169c802b79bacb2",
+   "62b9e2535785ee1b",
+   "7515b87cc60ceb53",
+   "869ea919aae5154f",
+   "917fbf09f662230a"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_a_play_in_which_the_keeper_brought_both_streams_back_whole_has_no_miss": {
+  "assertions": 3,
+  "calls": 6,
+  "cases": 1,
+  "texts": [
+   "20d20f89ebe261e0",
+   "6ded0ef85c6353c9",
+   "d8570a06173f0445"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_every_way_a_play_falls_short_of_the_way_back_is_named": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 11,
+  "texts": [
+   "593aaabb3238739a"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_action_plays_five_cuts_in_a_row_through_the_gate_module_and_keeps_every_play": {
+  "assertions": 6,
+  "calls": 6,
+  "cases": 1,
+  "texts": [
+   "020892aa4c7e873f",
+   "33b05c8ab69fc976",
+   "5e90383b3a47ffc4",
+   "60bf7f226d4900c3",
+   "7bbe47b07c8a27b3",
+   "ab9faff1f3ed2d03"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_fresh_session_check_fails_once_the_gate_is_skipped_weakened_or_removed": {
+  "assertions": 3,
+  "calls": 7,
+  "cases": 9,
+  "texts": [
+   "45acea8fea6a9c07",
+   "b0507eb53fb19f2b",
+   "fc5f1ef0768ccc73"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_fresh_session_check_holds_on_the_workflows_as_they_are": {
+  "assertions": 2,
+  "calls": 1,
+  "cases": 1,
+  "texts": [
+   "48ecf3d976faaf62",
+   "5bd404f5817a7138"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_full_check_before_main_plays_the_power_cut_and_no_release_goes_out_without_it_green": {
+  "assertions": 6,
+  "calls": 8,
+  "cases": 1,
+  "texts": [
+   "46a5302675797471",
+   "6e9d1a7c3d8bfc54",
+   "78371838fe5ec6e2",
+   "89904df33d07c2cc",
+   "8fc156974dc1d6b0",
+   "adbddacff93acb3b"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_gate_fails_when_one_play_of_the_row_falls_short_and_names_it": {
+  "assertions": 4,
+  "calls": 8,
+  "cases": 1,
+  "texts": [
+   "66c3e2a278fa5340",
+   "7301edb422cd4fb8",
+   "b430b9096378083d",
+   "ff3a2e85b84e38d2"
+  ]
+ },
+ "tests/chaos/test_power_cut_gate.py::test_the_gate_plays_the_cuts_in_a_row_names_the_slowest_and_passes_when_none_falls_short": {
+  "assertions": 5,
+  "calls": 9,
+  "cases": 1,
+  "texts": [
+   "0c9e0d8c11ccc036",
+   "2b68c058c21ab88e",
+   "7164aaa3904c63fb",
+   "8bf973e1e0c15c77",
+   "f49c2c3951cb5f21"
+  ]
+ },
  "tests/context/test_branch_guard.py::TestBranchGuard::_assert_blocked": {
   "assertions": 1,
   "calls": 2,
