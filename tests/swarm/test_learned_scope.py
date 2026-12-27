@@ -1,3 +1,5 @@
+import json
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -7,6 +9,33 @@ from scripts.swarm import priming_trace, prompt
 from scripts.tick.steps.place import primed
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_cli import env, run  # noqa: F401
+
+
+def _write_without_index(store: Any, seat: str, text: str) -> None:
+    entry = {"occupant": "previous occupant", "text": text, "at": 1, "maturity": "canon"}
+    store.redis.rpush(store.memory.key(seat, "learned"), json.dumps(entry))
+
+
+def _record_scans(
+    store: Any, monkeypatch: pytest.MonkeyPatch, seen: Callable[[], None] = lambda: None
+) -> list[dict[str, object]]:
+    scans: list[dict[str, object]] = []
+    scan = store.redis.scan_iter
+
+    def recorded(**options: Any) -> Any:
+        scans.append(options)
+        seen()
+        return scan(**options)
+
+    monkeypatch.setattr(store.redis, "scan_iter", recorded)
+    return scans
+
+
+def _index_no_vectors(monkeypatch: pytest.MonkeyPatch) -> None:
+    def none(memory: Any, address: str, embedder: Any = None) -> tuple[()]:
+        return ()
+
+    monkeypatch.setattr("scripts.instruction_register.swarm.reindex_notes", none)
 
 
 @pytest.mark.feature("swarm-learned-scope")
@@ -147,152 +176,111 @@ def test_scoped_memory_reads_learned_lists_without_listing_agent_pointers(
     ]
 
 
-@pytest.mark.feature("swarm-learned-scope")
-def test_scoped_memory_asks_redis_only_for_the_swarm_learned_keys(
-    env: tuple[Any, Any, Any],  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from scripts.inbox.seats import PREFIX, SCAN_PAGE, SeatMemory
-
-    store, _, _ = env
-    store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
-    scans: list[dict[str, object]] = []
-    scan = store.redis.scan_iter
-
-    def recorded(**options: Any) -> Any:
-        scans.append(options)
-        return scan(**options)
-
-    monkeypatch.setattr(store.redis, "scan_iter", recorded)
-    rows = SeatMemory(store.redis).scoped("sw", "eng-1@sw")
-    assert [row["text"] for row in rows] == ["own note"]
-    assert scans == [{"match": f"{PREFIX}:*@sw:learned", "count": SCAN_PAGE}]
-
-
-@pytest.mark.feature("swarm-learned-scope")
-def test_scoped_memory_reads_the_index_after_its_first_scan(
+@pytest.mark.feature("swarm-learned-index")
+def test_scoped_memory_reads_the_index_and_neither_scans_nor_writes(
     env: tuple[Any, Any, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from scripts.inbox.seats import SeatMemory
 
     store, _, _ = env
-    store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
     memory = SeatMemory(store.redis)
-    memory.scoped("sw", "eng-1@sw")
+    store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
+    _write_without_index(store, "ci-1@sw", "unindexed canon")
+    before = set(store.redis.scan_iter())
+    scans = _record_scans(store, monkeypatch)
+    rows = memory.scoped("sw", "eng-1@sw")
+    assert [row["text"] for row in rows] == ["own note"]
+    assert scans == []
+    assert set(store.redis.scan_iter()) == before
+
+
+@pytest.mark.feature("swarm-learned-index")
+def test_scoped_memory_loads_each_seat_learn_adds_to_the_index(
+    env: tuple[Any, Any, Any],  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.inbox.seats import SeatMemory
+
+    store, _, _ = env
+    memory = SeatMemory(store.redis)
+    scans = _record_scans(store, monkeypatch)
+    store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
+    assert [row["text"] for row in memory.scoped("sw", "eng-1@sw")] == ["own note"]
     store.memory.learn("ci-1@sw", "previous occupant", "later canon", 2, "canon")
     store.memory.learn("x@eng-1@sw", "previous occupant", "two at canon", 3, "canon")
-    scans: list[dict[str, object]] = []
-    scan = store.redis.scan_iter
-
-    def recorded(**options: Any) -> Any:
-        scans.append(options)
-        return scan(**options)
-
-    monkeypatch.setattr(store.redis, "scan_iter", recorded)
     rows = memory.scoped("sw", "eng-1@sw")
     assert [(row["seat"], row["text"]) for row in rows] == [("ci-1@sw", "later canon"), ("eng-1@sw", "own note")]
     assert scans == []
     assert store.redis.smembers(memory.learned_index("sw")) == {"eng-1@sw", "ci-1@sw", "x@eng-1@sw"}
 
 
-@pytest.mark.feature("swarm-learned-scope")
-def test_notes_written_before_the_index_load_through_one_scan(
+@pytest.mark.feature("swarm-learned-index")
+def test_reindex_finds_a_list_without_an_index_entry_through_one_claimed_scan(
     env: tuple[Any, Any, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
-
-    from scripts.inbox.seats import LEARNED_RESCAN_S, PREFIX, SCAN_PAGE, SeatMemory
+    from scripts.inbox.seats import LEARNED_CLAIM_S, PREFIX, SCAN_PAGE, SeatMemory
 
     store, _, _ = env
     memory = SeatMemory(store.redis)
-    entry = {"occupant": "previous occupant", "text": "older canon", "at": 1, "maturity": "canon"}
-    store.redis.rpush(memory.key("ci-1@sw", "learned"), json.dumps(entry))
-    store.redis.rpush(memory.key("ci-1@sw-doctor", "learned"), json.dumps(entry))
-    scans: list[dict[str, object]] = []
-    scan = store.redis.scan_iter
-
-    def recorded(**options: Any) -> Any:
-        scans.append(options)
-        return scan(**options)
-
-    monkeypatch.setattr(store.redis, "scan_iter", recorded)
-    first = memory.scoped("sw", "eng-1@sw")
-    again = memory.scoped("sw", "eng-1@sw")
-    marker = f"{memory.learned_index('sw')}:listed"
-    assert [(row["seat"], row["text"]) for row in first] == [("ci-1@sw", "older canon")]
-    assert again == first
+    claim = f"{memory.learned_index('sw')}:claim"
+    _write_without_index(store, "ci-1@sw", "older canon")
+    _write_without_index(store, "ci-1@sw-doctor", "doctor canon")
+    _index_no_vectors(monkeypatch)
+    held: list[int] = []
+    scans = _record_scans(store, monkeypatch, lambda: held.append(store.redis.ttl(claim)))
+    assert memory.reindex("sw") == {"ci-1@sw": ()}
+    rows = memory.scoped("sw", "eng-1@sw")
+    assert [(row["seat"], row["text"]) for row in rows] == [("ci-1@sw", "older canon")]
     assert scans == [{"match": f"{PREFIX}:*@sw:learned", "count": SCAN_PAGE}]
-    assert store.redis.get(marker) == "1"
-    assert 0 < store.redis.ttl(marker) <= LEARNED_RESCAN_S
-    assert not store.redis.exists(f"{memory.learned_index('sw')}:claim")
+    assert len(held) == 1 and 0 < held[0] <= LEARNED_CLAIM_S
+    assert store.redis.smembers(memory.learned_index("sw")) == {"ci-1@sw"}
+    assert not store.redis.exists(claim)
 
 
-@pytest.mark.feature("swarm-learned-scope")
-def test_an_expired_scan_marker_loads_notes_written_without_the_index(
+@pytest.mark.feature("swarm-learned-index")
+def test_reindex_reads_the_index_alone_while_another_holds_the_claim(
     env: tuple[Any, Any, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
-
     from scripts.inbox.seats import SeatMemory
 
     store, _, _ = env
     memory = SeatMemory(store.redis)
+    claim = f"{memory.learned_index('sw')}:claim"
     store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
-    memory.scoped("sw", "eng-1@sw")
-    entry = {"occupant": "older release", "text": "unindexed canon", "at": 2, "maturity": "canon"}
-    store.redis.rpush(memory.key("ci-1@sw", "learned"), json.dumps(entry))
-    scans: list[dict[str, object]] = []
-    scan = store.redis.scan_iter
-
-    def recorded(**options: Any) -> Any:
-        scans.append(options)
-        return scan(**options)
-
-    monkeypatch.setattr(store.redis, "scan_iter", recorded)
-    held = memory.scoped("sw", "eng-1@sw")
-    store.redis.delete(f"{memory.learned_index('sw')}:listed", f"{memory.learned_index('sw')}:claim")
-    expired = memory.scoped("sw", "eng-1@sw")
-    assert [row["text"] for row in held] == ["own note"]
-    assert [row["text"] for row in expired] == ["unindexed canon", "own note"]
-    assert len(scans) == 1
+    _write_without_index(store, "ci-1@sw", "unindexed canon")
+    store.redis.set(claim, "another", ex=30)
+    _index_no_vectors(monkeypatch)
+    scans = _record_scans(store, monkeypatch)
+    assert memory.reindex("sw") == {"eng-1@sw": ()}
+    assert scans == []
+    assert store.redis.get(claim) == "another"
 
 
-@pytest.mark.feature("swarm-learned-scope")
-def test_a_failed_scan_leaves_the_index_unlisted_and_a_held_claim_reads_the_index(
+@pytest.mark.feature("swarm-learned-index")
+def test_a_failed_scan_releases_the_claim_and_the_next_reindex_finds_the_list(
     env: tuple[Any, Any, Any],  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import json
-
-    from scripts.inbox.seats import LEARNED_CLAIM_S, SeatMemory
+    from scripts.inbox.seats import SeatMemory
 
     store, _, _ = env
     memory = SeatMemory(store.redis)
-    index = memory.learned_index("sw")
-    store.memory.learn("eng-1@sw", "previous occupant", "own note", 1, "note")
-    entry = {"occupant": "older release", "text": "unindexed canon", "at": 2, "maturity": "canon"}
-    store.redis.rpush(memory.key("ci-1@sw", "learned"), json.dumps(entry))
-    scan = store.redis.scan_iter
+    _write_without_index(store, "ci-1@sw", "unindexed canon")
+    _index_no_vectors(monkeypatch)
 
     def lost(**options: Any) -> Any:
         raise TimeoutError("scan timed out")
 
-    monkeypatch.setattr(store.redis, "scan_iter", lost)
-    with pytest.raises(TimeoutError):
-        memory.scoped("sw", "eng-1@sw")
-    held = memory.scoped("sw", "eng-1@sw")
-    assert not store.redis.exists(f"{index}:listed")
-    assert store.redis.get(f"{index}:claim") == "1"
-    assert 0 < store.redis.ttl(f"{index}:claim") <= LEARNED_CLAIM_S
-    assert [row["text"] for row in held] == ["own note"]
-    store.redis.delete(f"{index}:claim")
-    monkeypatch.setattr(store.redis, "scan_iter", scan)
-    retried = memory.scoped("sw", "eng-1@sw")
-    assert [row["text"] for row in retried] == ["unindexed canon", "own note"]
-    assert store.redis.exists(f"{index}:listed")
+    with monkeypatch.context() as patch:
+        patch.setattr(store.redis, "scan_iter", lost)
+        with pytest.raises(TimeoutError):
+            memory.reindex("sw")
+    assert not store.redis.exists(f"{memory.learned_index('sw')}:claim")
+    assert memory.reindex("sw") == {"ci-1@sw": ()}
+    assert [row["text"] for row in memory.scoped("sw", "eng-1@sw")] == ["unindexed canon"]
 
 
 @pytest.mark.feature("swarm-learned-scope")
