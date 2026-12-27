@@ -701,6 +701,7 @@ def test_a_plan_that_touches_the_gates_stays_weakened_until_the_ruling_names_it(
     refused = weak.done()
     assert not refused.allowed
     assert "only when it says weaken" in refused.reason
+    assert lines_named(refused) == [COVERED_LINE]
     assert weak.calls == 1
     weak.answers["weakens"] = 0.7
     named = covering(at=NOW + 20, text="Covered: It does not Weaken the gate, it repairs it.")

@@ -70,16 +70,15 @@ DETAIL = ("stage", "criterion", "model", "definition", "definition_digest")
 CHUNK_QUESTIONS = ("underdelivers", "overdelivers")
 LIFTS = {
     "added_scope": (
-        "Work outside the task or the phase is lifted by a comment on the task that starts with In scope: and names "
-        "that work."
+        "Work outside the task or the phase needs a comment on the task that starts with In scope: and names that work."
     ),
     "missing_work": (
-        "Missing work is lifted by a line of a comment on the task that starts with Covered: and says why the plan "
-        "covers the task."
+        "Missing work needs a line of a comment on the task that starts with Covered: and says why the plan covers the "
+        "task."
     ),
     "weakened": (
-        "A weakened phase is lifted by a line of a comment on the task that starts with Covered: and gives the reason; "
-        "on a plan that touches the gates themselves only when it says weaken."
+        "A weakened phase needs a line of a comment on the task that starts with Covered: and gives the reason; on a "
+        "plan that touches the gates themselves it counts only when it says weaken."
     ),
 }
 RETRACE = (
@@ -812,8 +811,7 @@ def _plan_verdict(
 
 
 def _findings(state: dict[str, Any], answers: dict[str, Any], thresholds: dict[str, float]) -> dict[str, bool]:
-    """Return which kinds of fault a plan has, by the ruling that lifts them: scope it adds, by a scope ruling, and
-    work it leaves out or a phase it weakens, each only while no coverage ruling lifted it."""
+    """Return the kinds of fault that stand on a plan: scope it adds, work it leaves out and a phase it weakens."""
     if _stage(state) != "plan":
         return {}
     faults = {name for name, _ in _plan_faults(state, answers, thresholds)}
@@ -883,8 +881,8 @@ def fix_steps(slug: str) -> str:
 
 
 def _retrace_steps(slug: str, record: dict[str, Any]) -> str:
-    """Return the ruling that lifts each finding of the refused plan in ``record``; one stored without a finding has
-    added scope, the only kind an earlier version did not mark."""
+    """Return the ruling each finding of the refused plan in ``record`` needs. A record that marks neither missing work
+    nor a weakened phase was refused for added scope, also when it was stored before that had a mark."""
     found = [text for name, text in LIFTS.items() if name in record] or [LIFTS["added_scope"]]
     return " ".join([*found, RETRACE.format(slug=slug)])
 
