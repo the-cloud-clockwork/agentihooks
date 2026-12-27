@@ -278,6 +278,11 @@ def _instructions(environ: Mapping[str, str]) -> str:
     return _EXPERT_INSTRUCTIONS if _expert(environ) else _INSTRUCTIONS
 
 
+def instructions(slug: str, environ: Mapping[str, str]) -> str:
+    """How this agent of swarm ``slug`` writes its handoff and hands it over, for any order that asks for one."""
+    return _instructions(environ).format(slug=slug)
+
+
 def _quick(environ: Mapping[str, str]) -> Member | None:
     return find_member(environ)
 

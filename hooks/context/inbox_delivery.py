@@ -1,7 +1,7 @@
 import os
 from collections.abc import Mapping, MutableMapping
 
-from hooks.context import quota_refresh, worker_mode
+from hooks.context import drain_order, quota_refresh, worker_mode
 from hooks.targets import is_codex_memory_thread
 from scripts.inbox import cron_text
 from scripts.inbox.cli import identity
@@ -25,8 +25,12 @@ def pending_context(session_id: str, environ: Mapping[str, str] | None = None, c
     if replaced := seat_fence.refusal(store.redis, me):
         return replaced
     quota_refresh.shown(session_id, store.confirm_shown(me, started))
-    messages = [_render(cron_text.shown(store, item)) for item in claim(store, me)]
-    if reminder := _settlement_context(store, me, started, os.environ if environ is None else environ):
+    claimed = claim(store, me)
+    held = store.unsettled(me, now_ms())
+    order, covered = drain_order.given(session_id, [*held, *claimed], environ)
+    messages = [order] if order else []
+    messages += [_render(cron_text.shown(store, item)) for item in claimed if item.id not in covered]
+    if reminder := _settlement_context(store, me, held, started, os.environ if environ is None else environ):
         messages.append(reminder)
     return "\n\n".join(messages)
 
@@ -76,9 +80,9 @@ def _render(item):
     return f"=== INBOX: message {item.id} from {item.sender} ===\n{item.text}\n{instruction}"
 
 
-def _settlement_context(store, me, started, environ):
+def _settlement_context(store, me, held, started, environ):
     window = window_ms(environ)
-    items = store.unsettled(me, started - window)
+    items = [item for item in held if item.updated_at <= started - window]
     if not items:
         return ""
     key = store.key("settlement-reminder", store.names.resolve(me))

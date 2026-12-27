@@ -27,6 +27,7 @@ from scripts.hive import (
     registry,
     reports,
 )
+from scripts.hive.drain_repeat import Repeats
 from scripts.hive.handoff_order import ORDER, ROLL, SENDER, is_drain_order
 from scripts.hive.purge import FINISHED, forget, hosted, on_hive
 from scripts.hive.purge import keys as _keys
@@ -201,15 +202,17 @@ def drain(store: "RedisStore", plan: Plan, host: Host) -> list[str]:
         master_notice.drained(store, plan.hive, drained)
     inbox = InboxStore(store.redis)
     ordered: dict[tuple[str, str], str] = {}
+    repeats = Repeats()
     seen: dict[tuple[str, str], "AgentRecord"] = {}
     deadline = host.clock() + plan.wait_s
     while remaining := hosted(store, plan.hive):
         seen.update(((slug, agent.name), agent) for slug, agent in remaining)
         _order(inbox, ordered, remaining, ORDER, plan.hive)
+        repeats.run(inbox, ordered, _undocumented(store, remaining), ORDER, plan.hive, host.clock())
         if host.clock() >= deadline:
             break
         host.sleep(POLL_S)
-    _withdraw(inbox, ordered, REMOVED.format(hive=plan.hive))
+    _withdraw(inbox, [*ordered.values(), *repeats.sent.values()], REMOVED.format(hive=plan.hive))
     handed = sorted(name for (slug, name), agent in seen.items() if agent.task and _handed(store, slug, agent))
     released, retired = release(store, plan.hive, host)
     lines = [
@@ -290,14 +293,16 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     else:
         record = _answered(host, end, lambda: registry.update(client, hive, ["draining=yes"], drain=drain))
         _answered(host, end, lambda: master_notice.drained(store, hive, record))
-    inbox, ordered = InboxStore(client), dict[tuple[str, str], str]()
+    inbox, ordered, repeats = InboxStore(client), dict[tuple[str, str], str](), Repeats()
     handoff_s = max(wait_s - RECOVERY_S, min(wait_s, RECOVERY_S))
     deadline = host.clock() + handoff_s
 
     def look() -> list[tuple[str, "AgentRecord"]]:
         found = _unhanded(store, client, hive, leaving, int(host.wall() * 1000))
         if found:
-            _order(inbox, ordered, _undocumented(store, found), ROLL, hive)
+            waiting = _undocumented(store, found)
+            _order(inbox, ordered, waiting, ROLL, hive)
+            repeats.run(inbox, ordered, waiting, ROLL, hive, host.clock())
         return found
 
     while remaining := _answered(host, end, look):
@@ -307,7 +312,8 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
-    _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
+    sent = [*ordered.values(), *repeats.sent.values()]
+    _answered(host, end, lambda: _withdraw(inbox, sent, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
@@ -331,9 +337,9 @@ def _answered(host: Host, end: float, step: Callable[[], T]) -> T:
     return step()
 
 
-def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
+def _withdraw(inbox: "InboxStore", item_ids: list[str], reason: str) -> None:
     worlds = inbox.worlds()
-    for item_id in ordered.values():
+    for item_id in item_ids:
         for world in worlds:
             world.settle(item_id, SENDER, "cancel", reason)
 
