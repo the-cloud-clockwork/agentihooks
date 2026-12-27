@@ -108,7 +108,7 @@ def through_lab(root: Path, route: LabRoute, fields: dict[str, str], head: str) 
 
 
 def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -> str:
-    done = git_https.run(argv, cwd=root, env=env)
+    done = git_https.run(argv, cwd=root) if env is None else git_https.run(argv, cwd=root, env=env)
     if done.returncode:
         raise SwarmError(f"{shlex.join(argv)} failed: {done.stderr.strip() or done.stdout.strip()}")
     return done.stdout
@@ -198,18 +198,23 @@ def local_repository(value: str, repo: str) -> Path:
     return found.pop()
 
 
+def same_owner(path: Path, repo: str) -> bool:
+    """Whether the checkout's origin belongs to the owner of the swarm repository's origin."""
+    home = stack.origin_key(repo) if Path(repo).is_dir() else stack.repo_key(repo)
+    owner = home.rpartition("/")[0]
+    return bool(owner) and stack.origin_key(str(path)).rpartition("/")[0] == owner
+
+
 def named_repositories(task: dict[str, Any], repo: str) -> list[Path]:
     """Return the checkouts a task without a repositories list names: by the first word of its territory entries, else
     by its recorded branch, its pull request or its issue. A checkout of another owner than the swarm repository's never
     counts."""
     areas = [re.split(r"[\s/:]", entry.strip(), maxsplit=1)[0] for entry in task.get("territory") or []]
     links = [re.split(r"/(?:pull|issues)/", task.get(key) or "")[0] for key in ("branch_repo", "pr_url", "issue_url")]
-    owner = (stack.origin_key(repo) if Path(repo).is_dir() else stack.repo_key(repo)).rpartition("/")[0]
     for names in (areas, *([link] for link in links)):
         matches = [checkouts_named(repository_name(name), repo) for name in dict.fromkeys(names) if name]
-        found = [path for match in matches if len(match) == 1 for path in match]
-        if own := [path for path in found if owner and stack.origin_key(str(path)).rpartition("/")[0] == owner]:
-            return own
+        if found := [path for match in matches if len(match) == 1 for path in match if same_owner(path, repo)]:
+            return found
     return []
 
 
