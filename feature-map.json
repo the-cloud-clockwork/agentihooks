@@ -13766,6 +13766,7 @@
         "tests/quick/test_quick_hooks.py::test_a_quick_member_at_the_compact_limit_is_told_to_hand_off_into_its_seat",
         "tests/quick/test_quick_hooks.py::test_past_the_hard_gate_a_quick_member_may_only_read_write_its_handoff_and_hand_off",
         "tests/quick/test_quick_hooks.py::test_a_pending_quick_seat_closes_with_its_pane_kept_and_relaunches",
+        "tests/quick/test_handoff_command_path.py::test_a_successor_uses_its_hook_install_when_the_shell_lost_its_path",
         "tests/quick/test_quick_hooks.py::test_init_agent_runs_in_a_given_pane_without_opening_or_owning_it",
         "tests/quick/test_quick_hooks.py::test_a_quick_seat_launcher_exports_its_quick_variables",
         "tests/quick/test_quick_skills.py::test_each_quick_skill_passes_the_skill_gate",
