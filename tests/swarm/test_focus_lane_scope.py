@@ -4,7 +4,16 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import blockers, claim_hold, dispatcher, focus_push, focused_urgent, freeze
+from scripts.swarm import (
+    blockers,
+    claim_hold,
+    dispatcher,
+    focus_push,
+    focused_urgent,
+    freeze,
+    fresh_proof,
+    swarm_lanes,
+)
 from scripts.swarm.health import focus_check, stall_blockers
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_stats
@@ -189,3 +198,21 @@ def test_the_rank_worker_copy_reads_the_lanes_the_whole_ledger_reads() -> None:
     copied = dispatcher.rank_payload(found).doc
     assert dispatcher.guarded(doc, "") == {"hot", "page", "read"}
     assert dispatcher.guarded(copied, "") == {"hot", "page", "read"}
+
+
+@pytest.mark.parametrize(
+    ("broken", "stand_in"),
+    [
+        ("", None),
+        ("one lane for every task", lambda doc: {row["id"]: 1 for row in doc["tasks"]}),
+        ("a lane of its own for every task", lambda doc: {row["id"]: at for at, row in enumerate(doc["tasks"])}),
+    ],
+)
+@pytest.mark.feature("swarm-lane-focus-scope")
+def test_the_registered_check_passes_and_fails_once_the_hold_ignores_the_lanes(
+    monkeypatch: pytest.MonkeyPatch, broken: str, stand_in: Any
+) -> None:
+    check = fresh_proof.CHECKS["swarm-lane-focus-scope"]
+    if broken:
+        monkeypatch.setattr(swarm_lanes, "work_lanes", stand_in)
+    assert check() is (broken == "")
