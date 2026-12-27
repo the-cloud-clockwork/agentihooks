@@ -11,8 +11,9 @@ before a push, in this order: `ruff check`, `ruff format --check`, the size
 and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
-coordination module, the [module groups page stage](#module-groups-page-stage) and, for a push that
-touches a public page, the [public page words stage](#public-page-words-stage). The strict type gate and the touched tests run only with
+coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
+changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage) and, for a
+push that touches a public page, the [public page words stage](#public-page-words-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
 and over the whole tree at promotion. `agentihooks swarm <id> publish` runs it after its
 commit with `--branch` set to the branch it pushes and, until `dev` holds the
@@ -499,6 +500,35 @@ module groups page: 1 new faults
 It grades the committed `HEAD` and names only the faults the merge base does not have, so a module another push left out
 does not refuse yours. The stage is left out of every other push and of a repository without the page or
 without `scripts/module_groups.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Dead code list stage
+
+`tests/DEAD_CODE_ALLOWLIST.json` holds, per file, how many names under `hooks/` and `scripts/` nothing uses. A push that
+removes or renames such a name leaves the count too high. This stage refuses it before the push:
+
+```text
+dead code list: 1 errors in 1 listed files
+::error::scripts/tool.py no longer defines lost, which tests/DEAD_CODE_ALLOWLIST.json still counts; write the list anew and commit it: uv run --no-project --with vulture==2.14 python -m scripts.dead_code --write
+```
+
+It measures nothing. It takes the functions and classes each touched file of the list no longer defines and asks whether
+any file used them, by the name rule of the measurement: a name in a string or a comment and a plain import are no use.
+It compares with the last commit of the branch that changed the list, else with the merge base, so a list written after
+the removal passes.
+
+| Not refused | Why |
+|---|---|
+| A name some file used | The list never counted it. |
+| An unused name renamed to another unused one in the same file | The count stays right. |
+| A dunder name, or a method of a class with a base | The measurement can hold it for used though no line names it. |
+
+When the command leaves the list as it was, the file gained another unused name in the meantime; delete that name and
+write the list again. The measurement itself stays with the [type proof](#type-proof-notice). The stage is left out of a
+push that touches no file of the list and of a repository without the list or without
+`scripts/ci_prepush/dead_names.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
