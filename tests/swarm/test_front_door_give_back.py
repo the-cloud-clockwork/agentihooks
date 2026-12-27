@@ -1,6 +1,7 @@
 """The front door takes its duties back once its home hive beats again and a master of its own works there."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -10,7 +11,7 @@ import pytest
 from scripts.hive import front_beat, reports
 from scripts.inbox.store import InboxStore, Item
 from scripts.swarm import idle, master_move, progress_email, seat_fence, tick
-from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
+from scripts.swarm.store import MASTER, SLAVE, RedisStore
 from scripts.swarm_v2 import lease_file, masters, stand_in
 from scripts.tick import registry
 from scripts.tick.steps import masters as master_steps
@@ -29,7 +30,7 @@ class World:
     def __init__(self, swarm: RedisStore, now: SimpleNamespace) -> None:
         self.store, self.now, self.runtime = swarm, now, FakeRuntime()
         masters.MasterSeats(swarm.redis).set_count("sw", 2)
-        times = {"started_at": LAUNCHED, "launched_at": LAUNCHED}
+        times: dict[str, Any] = {"started_at": LAUNCHED, "launched_at": LAUNCHED}
         self.front = seated(swarm, on="root", **times)
         self.second = seated(swarm, "master-2", on="spare", **times)
         seated(swarm, "slave", on="root", lane=SLAVE, **times)
@@ -38,6 +39,7 @@ class World:
             idle.beat(swarm.redis, "sw", agent.name, idle.WORKING, NOW - 1)
         self.runtime.live |= {self.second.name, beside.name}
         hive(swarm, "root", NOW)
+        front_beat.renew(swarm.redis, "root")
         to = stand_in.Candidate(SECOND, "spare")
         assert stand_in.open_record(swarm.redis, "sw", 0, to, "root", "hive root is silent", NOW)
         self.item = InboxStore(swarm.redis, keep_seat=True).send("operator", FRONT, "how far along")
@@ -65,8 +67,8 @@ class World:
         """One pass of the step; who acts is asked of the record and of the lease file of hive root."""
         box: dict[str, Any] = {"config": self.store.config("sw")}
         state = {"slug": "sw", "store": self.store, "ledger": None, "runtime": self.runtime, "now_ms": self.now.ms}
-        step = {found.name: found for found in registry.steps()}["front door give back"]
-        said = step.call(tick, {**state, "box": box}.__getitem__)
+        steps: dict[str, Any] = {step.name: step for step in registry.steps()}
+        said = steps["front door give back"].call(tick, {**state, "box": box}.__getitem__)
         self.one_acts()
         return [*said, *([str(box["raised"])] if "raised" in box else [])]
 
@@ -143,7 +145,7 @@ def test_each_master_gets_one_note_and_the_operator_none(world: World) -> None:
         "hive root is silent",
         "last progress email went out at 1970-01-01 02:47 UTC",
         "1 line of the operator answered",
-        "1 item still open",
+        "1 item is still open",
     ):
         assert words in told
 
@@ -179,8 +181,8 @@ def test_a_front_door_that_died_with_its_machine_starts_again_at_home_and_master
     assert world.acting() == SECOND
 
     started = next(agent for agent in world.store.agents("sw") if agent.name == name)
-    placed = AgentRecord(**{**started.__dict__, "hive": "root", "state": "working"})
-    world.store.put_agent("sw", placed)
+    placed = replace(started, hive="root", runtime_target={"host_id": "root"}, state="working")
+    world.store.start_execution("sw", placed, world.front.execution_id)
     idle.beat(world.store.redis, "sw", name, idle.WORKING, world.now.ms)
     assert world.run()
     assert world.acting() == FRONT
@@ -188,7 +190,7 @@ def test_a_front_door_that_died_with_its_machine_starts_again_at_home_and_master
 
 @pytest.mark.feature("front-door-give-back")
 def test_a_session_its_hive_has_not_named_for_long_enough_is_not_ended(world: World) -> None:
-    world.front = AgentRecord(**{**world.front.__dict__, "launched_at": world.now.ms})
+    world.front = replace(world.front, launched_at=world.now.ms)
     world.store.put_agent("sw", world.front)
     for _ in range(2):
         world.beat(started_at=world.now.ms + 1)

@@ -408,8 +408,9 @@ def _front_at_home(store: RedisStore, slug: str, record: StandIn) -> AgentRecord
     from scripts.swarm import seat_fence
 
     for agent in store.agents(slug):
-        leads = masters.is_lead(slug, agent) and agent.state != "finished" and host(agent) == record.home
-        if leads and not seat_fence.replaced(store.redis, slug, agent.name):
+        leads = agent.lane == MASTER and agent.seat in ("", seat_address(slug, MASTER))
+        here = leads and agent.state != "finished" and host(agent) == record.home
+        if here and not seat_fence.replaced(store.redis, slug, agent.name):
             return agent
     return None
 
