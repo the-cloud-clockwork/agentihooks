@@ -18,12 +18,14 @@ THREE, ONE_DOWN, ALONE = (3, 3), (3, 2), (1, 1)
 
 
 class _Server:
-    """The replica count each stream was last given, on a cluster of so many servers with so many of them up."""
+    """The replica count each stream was last given, on a cluster of so many servers with so many of them up. The first
+    ``late`` writes to a new stream find nobody who listens."""
 
     add_consumer: Any = None
 
-    def __init__(self, servers: int, up: int) -> None:
-        self.servers, self.up = servers, up
+    def __init__(self, servers: int, up: int, late: int) -> None:
+        self.servers, self.up, self.late = servers, up, late
+        self.unheard = 0
         self.counts: dict[str, int] = {}
         self.landed = 0
 
@@ -35,7 +37,7 @@ class _Server:
 
         if num_replicas > self.servers:
             raise APIError(code=500, err_code=NOT_CLUSTERED, description="not clustered")
-        self.counts[stream.name], self.landed = num_replicas, 0
+        self.counts[stream.name], self.landed, self.unheard = num_replicas, 0, self.late
         peers = [SimpleNamespace(offline=number >= self.up) for number in range(1, num_replicas)]
         return SimpleNamespace(
             config=SimpleNamespace(num_replicas=num_replicas),
@@ -45,8 +47,11 @@ class _Server:
 
     async def publish(self, subject: str, data: bytes, timeout: float, headers: dict[str, str] | None) -> Any:
         from nats.js.api import Header
-        from nats.js.errors import APIError
+        from nats.js.errors import APIError, NoStreamResponseError
 
+        if self.unheard:
+            self.unheard -= 1
+            raise NoStreamResponseError
         if Header.EXPECTED_STREAM in (headers or {}):
             raise APIError(code=400, err_code=OTHER_STREAM, description="expected stream does not match")
         self.landed += 1
@@ -69,12 +74,12 @@ def _parts() -> dict[str, bytes]:
     return {"chunk": json.dumps([record]).encode(), "set": json.dumps({"streams": streams}).encode()}
 
 
-def _restored(servers: int, up: int) -> tuple[list[int], list[str]]:
+def _restored(servers: int, up: int, late: int = 0) -> tuple[list[int], list[str]]:
     """The copies of the listed inbox, the listed bucket and the plain one, and the streams the lines name."""
     from scripts.events.config import COPIED_STORES_ENV, copied_stores
     from scripts.swarm_v2 import backup_jetstream
 
-    stand_in = _Server(servers, up)
+    stand_in = _Server(servers, up, late)
 
     async def session(server: backup_jetstream.Server, work: Callable[[Any], Awaitable[Any]]) -> Any:
         return await work(SimpleNamespace(js=stand_in, client=None))
@@ -90,3 +95,13 @@ def _restored(servers: int, up: int) -> tuple[list[int], list[str]]:
 def held() -> bool:
     fewer = ([1, 1, 1], [INBOX, NAMES])
     return (_restored(*THREE), _restored(*ONE_DOWN), _restored(*ALONE)) == (([3, 3, 1], []), fewer, fewer)
+
+
+def waited() -> bool:
+    """Every store is restored though the server hears of each new stream only after two writes to it."""
+    from nats.js.errors import NoStreamResponseError
+
+    try:
+        return _restored(*THREE, late=2) == ([3, 3, 1], [])
+    except NoStreamResponseError:
+        return False
