@@ -23,8 +23,6 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
-import yaml
-
 from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
@@ -108,7 +106,7 @@ _CLAUDE_SUBDIR = ".claude"
 _USER_BUNDLE_ENV = "AGENTIHOOKS_USER_BUNDLE_PATH"
 _SHARED_BUNDLE_ENV = "AGENTIHOOKS_SHARED_BUNDLE_PATH"
 _BUNDLE_LABELS = {"root": "bundle", "shared": "shared bundle", "user": "user bundle"}
-_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr")
+_IDENTITY_STATE_KEYS = ("bundle", "shared_bundle", "user_bundle", "linked_profiles", "herdr", "connectors")
 _CLAUDE_MD_NAME = "CLAUDE.md"
 _MCP_JSON_NAME = ".mcp.json"
 
@@ -490,12 +488,6 @@ def _state_add_mcp(mcp_path: Path) -> None:
         paths.append(path_str)
         state["mcpFiles"] = paths
         _save_state(state)
-
-
-def _state_get_mcp_lib() -> Path | None:
-    """Return the saved MCP library directory, or None if not set."""
-    val = _load_state().get("mcpLibPath")
-    return Path(val) if val else None
 
 
 # ---------------------------------------------------------------------------
@@ -1284,76 +1276,18 @@ def _link_profile_list() -> None:
         print(f"    linked: {linked_at}")
 
 
-# ---------------------------------------------------------------------------
-# Connector helpers
-# ---------------------------------------------------------------------------
-
-
-def _load_connectors(profile_name: str) -> tuple[dict, list[str], list[str]]:
-    """Load linked connectors and return merged (env_dict, deny_list, disabled_servers) for *profile_name*.
-
-    Connectors are external directories registered in state.json that provide
-    per-profile permissions.deny rules, disabledMcpjsonServers, and env var
-    overrides. They are additive only — they append rules and merge env vars.
-    """
+def _drop_old_connectors() -> None:
+    """Take the entries of the removed connector command out of the install record and name each one."""
     state = _load_state()
-    connectors = state.get("connectors", {})
-    if not connectors:
-        return {}, [], []
-
-    merged_env: dict[str, str] = {}
-    merged_deny: list[str] = []
-    merged_disabled_servers: list[str] = []
-
-    for name, info in connectors.items():
-        conn_dir = Path(info["path"])
-        conn_yml = conn_dir / "connector.yml"
-        if not conn_yml.exists():
-            _cprint(f"  [WARN] Connector '{name}' at {conn_dir} missing connector.yml — skipping")
-            continue
-        if not conn_dir.is_dir():
-            _cprint(f"  [WARN] Connector '{name}' path {conn_dir} not found — skipping")
-            continue
-
-        try:
-            meta = yaml.safe_load(conn_yml.read_text())
-        except Exception as exc:
-            _cprint(f"  [WARN] Connector '{name}' connector.yml parse error: {exc} — skipping")
-            continue
-
-        # Base env (applied to all profiles)
-        base_env = (meta.get("base") or {}).get("env", {})
-        merged_env.update(base_env)
-
-        # Profile-specific settings (fall back to "default" if exact profile missing)
-        profile_dir = conn_dir / "profiles" / profile_name
-        if not profile_dir.is_dir():
-            fallback = conn_dir / "profiles" / "default"
-            if fallback.is_dir():
-                _cprint(f"  [--] Connector '{name}': no profile '{profile_name}', falling back to 'default'")
-                profile_dir = fallback
-        if profile_dir.is_dir():
-            perms_file = profile_dir / "permissions.json"
-            if perms_file.exists():
-                try:
-                    perms = json.loads(perms_file.read_text())
-                    merged_deny.extend(perms.get("deny", []))
-                    merged_disabled_servers.extend(perms.get("disabledMcpjsonServers", []))
-                except (json.JSONDecodeError, OSError) as exc:
-                    _cprint(f"  [WARN] Connector '{name}' permissions.json error: {exc}")
-
-            env_file = profile_dir / "env.json"
-            if env_file.exists():
-                try:
-                    env_data = json.loads(env_file.read_text())
-                    merged_env.update(env_data)
-                except (json.JSONDecodeError, OSError) as exc:
-                    _cprint(f"  [WARN] Connector '{name}' env.json error: {exc}")
-
-    return merged_env, merged_deny, merged_disabled_servers
-
-
-# ---------------------------------------------------------------------------
+    if not state.get("connectors"):
+        return
+    entries: dict[str, dict[str, str]] = state.pop("connectors")
+    _save_state(state)
+    for name, info in entries.items():
+        _cprint(
+            f"  [WARN] Connector '{name}' ({info.get('path')}) left the install record and nothing of it applies any "
+            "more. Move its deny rules and env values into a profile of your bundle, see docs/connectors.md."
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1928,88 +1862,12 @@ def _seed_user_env_file() -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# --loadenv: install agentihooksenv alias into ~/.bashrc (managed block)
+# The managed block of ~/.bashrc
 # ---------------------------------------------------------------------------
 
 _BASHRC = Path.home() / ".bashrc"
 _BLOCK_START = "# === agentihooks ==="
 _BLOCK_END = "# === end-agentihooks ==="
-
-
-def _cmd_loadenv(env_file: Path, exec_cmd: list[str], *, force: bool = False) -> None:
-    """Write a managed alias block into ~/.bashrc so `agentienv` sources the .env."""
-    if not env_file.is_file():
-        _cprint(f"[!!] env file not found: {env_file}", file=sys.stderr)
-        sys.exit(1)
-
-    env_dir = env_file.parent
-    block = (
-        f"{_BLOCK_START}\n"
-        f"agentienv() {{\n"
-        f'  if [ ! -f "{env_file}" ]; then\n'
-        f'    echo "[agentienv] no .env found at {env_file} — skipping"\n'
-        f"    return 0\n"
-        f"  fi\n"
-        f"  set -a\n"
-        f'  . "{env_file}" 2>/dev/null || {{ echo "[agentienv] ERROR: failed to source {env_file}"; set +a; return 1; }}\n'
-        f"  _aih_count=1\n"
-        f'  for f in "{env_dir}"/*.env; do\n'
-        f'    [ -f "$f" ] && [ "$f" != "{env_file}" ] && {{\n'
-        f'      . "$f" 2>/dev/null || echo "[agentienv] WARNING: failed to source $f"\n'
-        f"      _aih_count=$((_aih_count + 1))\n"
-        f"    }}\n"
-        f"  done\n"
-        f"  set +a\n"
-        f'  echo "[agentienv] loaded $_aih_count env file(s) from {env_dir}"\n'
-        f"}}\n"
-        f"agentienv\n"
-        f"# alias: launch claude with profile flags + env\n"
-        f'alias agenti="agentihooks claude"\n'
-        f"{_BLOCK_END}\n"
-    )
-
-    bashrc_text = _BASHRC.read_text(encoding="utf-8") if _BASHRC.exists() else ""
-
-    if _BLOCK_START in bashrc_text:
-        # Replace existing block
-        lines = bashrc_text.splitlines(keepends=True)
-        new_lines = []
-        inside = False
-        for line in lines:
-            if line.rstrip() == _BLOCK_START:
-                inside = True
-                new_lines.append(block)
-            elif line.rstrip() == _BLOCK_END:
-                inside = False
-            elif not inside:
-                new_lines.append(line)
-        _BASHRC.write_text("".join(new_lines), encoding="utf-8")
-        _cprint(f"[OK] Updated agentihooks block in {_BASHRC}")
-    else:
-        # Append new block
-        sep = "\n" if bashrc_text and not bashrc_text.endswith("\n") else ""
-        _BASHRC.write_text(bashrc_text + sep + block, encoding="utf-8")
-        _cprint(f"[OK] Added agentihooks block to {_BASHRC}")
-
-    print()
-    print("Now reload your shell and use:")
-    print("  source ~/.bashrc")
-    print("  agentienv")
-    print()
-
-    _prompt_install_requirements(force=force)
-
-
-def _find_requirements_files() -> list[Path]:
-    """Return requirements.txt files found in ~/.agentihooks/ and mcpLibPath."""
-    candidates: list[Path] = []
-    for search_dir in [AGENTIHOOKS_STATE_DIR, _state_get_mcp_lib()]:
-        if search_dir is None:
-            continue
-        req = search_dir / "requirements.txt"
-        if req.is_file() and req not in candidates:
-            candidates.append(req)
-    return candidates
 
 
 def _detect_venv() -> Path | None:
@@ -2059,8 +1917,8 @@ def _detect_venv() -> Path | None:
     # 3. Venv beside the repo — WORKSPACE level first, then repo level. The
     #    workspace venv is the one the fleet installs into and the one hooks
     #    actually run under; a repo-local .venv is usually incidental (`uv run`
-    #    creates one), and letting it win means `--loadenv` installs
-    #    dependencies into an interpreter no hook ever executes. The probe
+    #    creates one), and letting it win means dependencies are installed
+    #    into an interpreter no hook ever executes. The probe
     #    alone cannot separate them — both can `import hooks` — so the order is
     #    load-bearing and the probe only demotes a candidate that is unusable.
     tier3 = [Path(base) / ".venv" / "bin" / "python" for base in (AGENTIHOOKS_ROOT.parent, AGENTIHOOKS_ROOT)]
@@ -2102,56 +1960,6 @@ def _python_can_import_hooks(python_path: Path | str) -> bool:
         return result.returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
-
-
-def _prompt_install_requirements(*, force: bool = False) -> None:
-    """Discover requirements.txt files and offer to install each with uv.
-
-    *force* skips venv detection and installs into system Python (for Docker/CI).
-    """
-    import subprocess
-
-    req_files = _find_requirements_files()
-    if not req_files:
-        return
-
-    uv = shutil.which("uv")
-    if not uv:
-        _cprint("  [!!] uv not found — skipping requirements install.")
-        return
-
-    for req in req_files:
-        try:
-            answer = input(f"Found {req} — install with uv? [y/N] ").strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print("\nSkipped.")
-            return
-
-        if answer != "y":
-            _cprint("  [--] Skipped.")
-            continue
-
-        if force:
-            python = Path(sys.executable)
-            print(f"  [..] Installing into system Python ({python}) ...")
-        else:
-            python = _detect_venv()
-            if python is None:
-                _cprint("  [!!] No virtual environment found.")
-                print("       Create and activate one first:")
-                print("         python3 -m venv .venv && source .venv/bin/activate")
-                print("       Or use --force to install into system Python (Docker/CI).")
-                print("       Then re-run: agentihooks --loadenv")
-                continue
-            print(f"  [..] Installing into {python.parent.parent} ...")
-        result = subprocess.run(
-            [uv, "pip", "install", "--python", str(python), "-r", str(req)],
-            capture_output=False,
-        )
-        if result.returncode == 0:
-            _cprint(f"  [OK] Installed {req}")
-        else:
-            _cprint(f"  [!!] uv pip install failed (exit {result.returncode})")
 
 
 # ---------------------------------------------------------------------------
@@ -2384,6 +2192,7 @@ def install_global(args: argparse.Namespace) -> None:
     _refuse_inside_rendered_home()
     with _sync_lock():
         _install_global_inner(args)
+        _drop_old_connectors()
 
 
 def _install_global_inner(args: argparse.Namespace) -> None:

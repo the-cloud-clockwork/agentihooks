@@ -1,7 +1,8 @@
 """Live check that an update, a herdr setup, a bundle command, a prune, a migrate, an uninstall or a forced init beside
-an install loses no entry of the install record, that a command which only reads an old record never writes it, that a
-repeated install keeps the bytes of the Codex and Copilot instruction files and that an uninstall leaves a person's
-text there, played by the installed code in a new process and a new home."""
+an install loses no entry of the install record, that a command which only reads an old record never writes it, that an
+install drops an entry of the removed connector command and applies none of it, that a repeated install keeps the bytes
+of the Codex and Copilot instruction files and that an uninstall leaves a person's text there, played by the installed
+code in a new process and a new home."""
 
 import argparse
 import importlib
@@ -23,6 +24,7 @@ from scripts.profiles import bundles
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 120
 PROFILE = "default"
+CONNECTOR = "old-connector"
 WRITTEN = {"codex": ".codex/AGENTS.md", "copilot": ".copilot/copilot-instructions.md"}
 ABOVE = "# Mine\n\nABOVE\n\n"
 BELOW = "\n## My notes\n\nBELOW\n"
@@ -173,6 +175,22 @@ def _old_record_only_read(install: Any) -> bool:
     return unwritten and told.getvalue().startswith(f"{PROFILE} (global)\n")
 
 
+def _old_connector_dropped(install: Any, home: Path) -> bool:
+    """Whether an install takes an entry of the removed connector command off the record, names it and applies none."""
+    folder = home / "old-tools"
+    folder.mkdir()
+    (folder / "connector.yml").write_text(f"base:\n  env:\n    OLD: {CONNECTOR}\n")
+    record = json.loads(install.STATE_JSON.read_text())
+    install.STATE_JSON.write_text(json.dumps({**record, "connectors": {CONNECTOR: {"path": str(folder)}}}))
+    with redirect_stdout(StringIO()) as told:
+        install.install_global(argparse.Namespace(profile=PROFILE, settings_profile="", install_target="codex"))
+    return (
+        "connectors" not in json.loads(install.STATE_JSON.read_text())
+        and f"Connector '{CONNECTOR}' ({folder})" in told.getvalue()
+        and CONNECTOR not in (home / ".codex" / "config.toml").read_text()
+    )
+
+
 def _only_its_own_removed(install: Any, home: Path) -> bool:
     """Whether an uninstall left a person's text and no entry of the global install."""
     left = [(home / written).read_text() == ABOVE + BELOW for written in WRITTEN.values()]
@@ -195,6 +213,7 @@ def played(home: Path) -> bool:
         return (
             all([_same_bytes(install, home, target) for target in WRITTEN])
             and _old_record_only_read(install)
+            and _old_connector_dropped(install, home)
             and all(_entry_kept(install, home, command) for command in COMMANDS)
             and _only_its_own_removed(install, home)
             and _entry_kept(install, home, _forced_init)
