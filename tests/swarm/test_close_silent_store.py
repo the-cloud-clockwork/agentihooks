@@ -5,7 +5,8 @@ import json
 import subprocess
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -14,7 +15,7 @@ import pytest
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
 from scripts.storage.errors import NotPermitted, StoreError, StoreGone, StoreSilent
-from scripts.swarm import cli, doc_report, waits
+from scripts.swarm import cli, doc_report, fresh_proof, waits
 from scripts.swarm.store import RedisStore, SwarmError
 from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
@@ -32,6 +33,31 @@ STEPS = {
 ERRORS = (StoreGone("cut"), StoreSilent("no answer"))
 CLOSES = [*(("waiting", step) for step in (NOTICES, SEAT, MAIL)), *(("done", step) for step in STEPS)]
 MISSED = [(close, (step, error)) for close, step in CLOSES for error in ERRORS]
+
+
+@pytest.fixture(autouse=True)
+def no_github(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    gh = tmp_path / "gh"
+    gh.write_text('#!/usr/bin/env bash\nset -euo pipefail\nprintf called > "$0.called"\nexit 97\n')
+    gh.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=":")
+    yield
+    assert not (tmp_path / "gh.called").exists(), "close test invoked gh"
+
+
+@pytest.mark.feature("close-survives-silent-store")
+def test_the_commit_read_keeps_its_github_command(monkeypatch: pytest.MonkeyPatch) -> None:
+    calls: list[tuple[list[str], dict[str, Any]]] = []
+    answer = {"files": [{"filename": "scripts/swarm/cli.py"}]}
+
+    def command(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+        calls.append((argv, kwargs))
+        return subprocess.CompletedProcess(argv, 0, json.dumps(answer), "")
+
+    monkeypatch.setattr(fresh_proof, "subprocess", SimpleNamespace(run=command))
+    path = f"repos/o/r/commits/{'a' * 40}?per_page=100&page=1"
+    assert fresh_proof._read(path) == answer
+    assert calls == [(["gh", "api", path], {"capture_output": True, "text": True, "timeout": 20})]
 
 
 def pauses(monkeypatch: pytest.MonkeyPatch) -> list[float]:
