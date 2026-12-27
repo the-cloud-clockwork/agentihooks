@@ -38,7 +38,7 @@ class Closing(Poster):
             self.attempts.append(gate)
             if self.active == self.together:
                 self.released.set()
-        self.released.wait(1)
+        self.released.wait(10)
         with self.lock:
             self.active -= 1
             if gate == self.refused and self.refusal is not None:
