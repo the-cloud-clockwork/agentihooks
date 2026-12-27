@@ -12,7 +12,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.memory import open_bus
 from scripts.hub import lease, registry, runner
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("lone-hub-holds-back-polls")]
+pytestmark = pytest.mark.unit
 
 WAITING = ("record-sweep", "preemption")
 NAMES = (*WAITING, "readiness")
@@ -58,6 +58,7 @@ def bus() -> Bus:
     return cast(Bus, open_bus(BusConfig()))
 
 
+@pytest.mark.feature("lone-hub-holds-back-polls")
 def test_a_lone_hub_holds_back_the_polls_that_can_wait_until_another_hub_answers_the_claims(
     bus: Bus, now: list[int]
 ) -> None:
@@ -69,6 +70,7 @@ def test_a_lone_hub_holds_back_the_polls_that_can_wait_until_another_hub_answers
     assert hub.polled() == ALL
 
 
+@pytest.mark.feature("lone-hub-holds-back-polls")
 def test_a_hub_that_stays_alone_holds_them_back_for_two_minutes_from_when_it_took_the_loops(
     bus: Bus, now: list[int]
 ) -> None:
@@ -85,6 +87,7 @@ def test_a_hub_that_stays_alone_holds_them_back_for_two_minutes_from_when_it_too
     assert hub.polled() == ALL
 
 
+@pytest.mark.feature("lone-hub-holds-back-polls")
 def test_a_held_back_loop_keeps_its_lease_and_handles_its_events(bus: Bus, now: list[int]) -> None:
     hub = Hub(bus, lambda: now[0], lambda: False)
     event = Envelope("e1", "record-sweep.requested", "s", "task", "t1", 1, 0, "a", {})
@@ -96,5 +99,6 @@ def test_a_held_back_loop_keeps_its_lease_and_handles_its_events(bus: Bus, now: 
     assert held is not None and held.holder == "a"
 
 
+@pytest.mark.feature("lone-hub-holds-back-polls")
 def test_a_hub_that_no_other_can_relieve_polls_every_loop_at_once(bus: Bus, now: list[int]) -> None:
     assert Hub(bus, lambda: now[0], None).polled() == ALL
