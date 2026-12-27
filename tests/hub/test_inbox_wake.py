@@ -635,6 +635,25 @@ def test_a_missing_message_cancels_cleanly(rig):
     assert rig.herdr.prompts == []
 
 
+@pytest.mark.feature("inbox-wake-record-ends")
+def test_a_message_disappearing_after_the_open_check_cancels_without_a_wake(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    item, _ = send(rig)
+    opened = rig.reactor._open
+
+    def disappear(item_id: str) -> bool:
+        was_open = bool(opened(item_id))
+        rig.inbox.redis.delete(rig.inbox.key("item", item_id))
+        return was_open
+
+    monkeypatch.setattr(rig.reactor, "_open", disappear)
+    advance(rig, 1000)
+    [cancelled] = rig.bus.events.consumer("vanished-proof", "swarm.*.deadline.cancelled").fetch(10, 0)
+    assert cancelled.event.data["key"] == item.id
+    assert rig.herdr.prompts == []
+
+
 @pytest.mark.feature("inbox-wake-timer-cancel")
 def test_operator_escalation_cancels_the_timer_with_a_stable_target(rig):
     item, _ = send(rig, "boss")

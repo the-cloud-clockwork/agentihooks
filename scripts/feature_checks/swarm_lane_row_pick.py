@@ -33,28 +33,33 @@ SHOWN: dict[str, Any] = {
 }
 
 
-def _function(script: str, name: str) -> str:
+def function_of(script: str, name: str) -> str:
+    """The source of one top level function of a page script, empty when the script has none of that name."""
     found = re.search(rf"^(?:export )?(function {name}\(.*?^}}$)", script, re.MULTILINE | re.DOTALL)
     return found.group(1) if found else ""
 
 
-def shown(render: str, state: str) -> dict[str, Any]:
-    """What the picks of these page scripts show and send, empty when the row has none or it does not run; CannotTell
-    on a machine without a program that runs it."""
+def played(script: str) -> dict[str, Any]:
+    """What node prints for a script, empty when it does not run; CannotTell on a machine without a program that runs
+    it."""
     from scripts.swarm.lab_start_check import CannotTell
 
-    if PLACED not in _function(render, "taskRow"):
-        return {}
     node = shutil.which("node")
     if node is None:
         raise CannotTell("cannot tell, this machine has no node to run the page script")
-    parts = [_function(state, "pendingOf"), _function(state, "swarmLane"), _function(render, "lanePick")]
-    script = STANDINS + "\n".join(parts) + PLAY
     try:
         done = subprocess.run([node, "-e", script], env={}, capture_output=True, text=True, timeout=WITHIN_S)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CannotTell(f"cannot tell, node gave no answer: {type(error).__name__}") from error
     return json.loads(done.stdout) if done.returncode == 0 else {}
+
+
+def shown(render: str, state: str) -> dict[str, Any]:
+    """What the picks of these page scripts show and send, empty when the row has none or it does not run."""
+    if PLACED not in function_of(render, "taskRow"):
+        return {}
+    parts = [function_of(state, "pendingOf"), function_of(state, "swarmLane"), function_of(render, "lanePick")]
+    return played(STANDINS + "\n".join(parts) + PLAY)
 
 
 def picked() -> bool:

@@ -369,6 +369,7 @@ STREAM_PARTS = (
     "done_today",
     "compact_limit",
     "admission",
+    "swarm_lanes",
 )
 
 

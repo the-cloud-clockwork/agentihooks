@@ -1,6 +1,7 @@
 """Launch a quick seat's agent into its own herdr pane, first at quick up and again after each handoff."""
 
 import contextlib
+import functools
 import subprocess
 import sys
 import time
@@ -229,11 +230,12 @@ def relaunch(
     return "unbound" if pending else "started"
 
 
-def end_agent(name: str) -> None:
-    """End the agent session called ``name`` and keep its herdr pane; whether it ended shows as the pane going bare."""
+def end_agent(name: str, pane_id: str) -> None:
+    """End the agent session called ``name`` that runs in ``pane_id`` and keep the pane; one in any other pane lives
+    on. Whether it ended shows as the pane going bare."""
     command = [sys.executable, "-m", "scripts.terminate_agent", name, "--type", "any", "--force-shared", "--keep-pane"]
     with contextlib.suppress(subprocess.TimeoutExpired):
-        subprocess.run(command, capture_output=True, check=False, timeout=END_TIMEOUT_S)
+        subprocess.run([*command, "--pane", pane_id], capture_output=True, check=False, timeout=END_TIMEOUT_S)
 
 
 def force(
@@ -242,14 +244,15 @@ def force(
     base: Mapping[str, str],
     *,
     bare: Callable[[str], bool | None],
-    end: Callable[[str], None] = end_agent,
+    end: Callable[[str], None] | None = None,
     start: Start = init_agent,
     sleep: Callable[[float], None] = time.sleep,
 ) -> str:
     """End a seat's live but unusable agent with its pane kept, then start its successor; the outcome.
 
     The agent is ended by the seat's saved name, then by its session when the pane is still busy, as the first
-    master's session never carried that name.
+    master's session never carried that name. Only a session in the seat's own pane is ended; with none there, nothing
+    is ended and the seat starts anew.
 
     The seat reads launching while its agent is ended, so no tick starts a successor the end could reach; the
     successor then waits up to WAIT_BARE_S for the pane to return to a bare shell. A seat being launched already
@@ -266,9 +269,10 @@ def force(
             if not recipe.stop(paths.seat_dir(folder, seat.seat)):
                 return "unbound"
         else:
-            end(seat.name)
+            ending = end or functools.partial(end_agent, pane_id=seat.pane_id)
+            ending(seat.name)
             if seat.session_id and not bare(seat.pane_id):
-                end(seat.session_id)
+                ending(seat.session_id)
     finally:
         registry.set_state(folder, seat_name, registry.PENDING)
     return relaunch(folder, seat_name, base, bare=bare, start=start, sleep=sleep)

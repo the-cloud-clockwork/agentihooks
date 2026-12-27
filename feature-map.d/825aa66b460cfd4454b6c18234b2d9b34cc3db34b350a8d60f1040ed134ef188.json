@@ -15,6 +15,7 @@
     "tests/tick/test_quota_single_reading.py::test_settings_or_panic_that_change_during_the_quota_reading_store_nothing",
     "tests/tick/test_quota_single_reading.py::test_an_error_of_the_quota_reading_itself_is_raised_as_it_is",
     "tests/tick/test_quota_integration.py::test_one_quota_reading_reaches_the_runtime_behind_its_wrappers_and_stores_a_decision",
-    "tests/swarm/test_fresh_proof.py::test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice"
+    "tests/swarm/test_fresh_proof.py::test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice",
+    "tests/tick/test_quota_parent_path.py::test_a_bounded_quota_read_with_an_ended_deadline_reads_nothing"
   ]
 }

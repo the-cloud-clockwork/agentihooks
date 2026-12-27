@@ -2,7 +2,6 @@ import asyncio
 import base64
 import functools
 import hashlib
-import json
 import logging
 import os
 import re
@@ -32,7 +31,7 @@ from nats.js.errors import (
 )
 from nats.js.kv import KeyValue
 
-from . import nats_batch, nats_payload, nats_replicas, nkey, request_counts
+from . import nats_batch, nats_payload, nats_remove, nats_replicas, nkey, request_counts
 from .bus import (
     CALLS_UNTIL,
     NO_RESPONDERS,
@@ -742,11 +741,7 @@ class NatsWorkQueue:
         return True
 
     async def _delete(self, sequence: int) -> None:
-        """Removes one message without the server's erase, which rewrites and syncs its whole storage block and which
-        the client's own delete always asks for."""
-        subject = f"{self._js._prefix}.STREAM.MSG.DELETE.{self._stream}"  # pyright: ignore[reportPrivateUsage]
-        asked = json.dumps({"seq": sequence, "no_erase": True}).encode()
-        await self._js._api_request(subject, asked)  # pyright: ignore[reportPrivateUsage]
+        await nats_remove.remove(self._js, self._stream, sequence)
 
     async def _get(self, sequence: int) -> api.RawStreamMsg | None:
         try:

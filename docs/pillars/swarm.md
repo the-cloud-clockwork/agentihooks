@@ -105,7 +105,9 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   notice (`Not logged in · Run /login` or `Login reached its time limit`) below its input box, with its seat ready
   or pending, is ended with its pane
   kept and its seat held launching, then started again; `agentihooks quick relaunch --force <seat> --folder
-  <folder>` does the same for one seat, the master included, from any shell and from the seat's own pane. It
+  <folder>` does the same for one seat, the master included, from any shell and from the seat's own pane. Both end
+  only a session that runs in the pane recorded for the seat: one of the same name in another pane lives on, and
+  with none in the seat's pane nothing is ended and the seat starts anew. The quick tick
   never types into a pane at a bare shell, where herdr
   can still report the exited agent idle and the shell would run the text as a command, nor into a busy pane or
   one holding typed text. It never nudges the master and retries a prompt herdr did not take on the next round.
@@ -9031,6 +9033,18 @@ change as a follow up. A set is stamped and recorded as a `swarm lane set` event
 
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).
+
+The metrics column of the ledger page shows a row for each lane, such as `14 tasks · 5 of 6 agents`, with the intent line
+of the lane as its hover text:
+
+| Figure | What it counts |
+|---|---|
+| Tasks | The unfinished tasks in scope that work in the lane. |
+| Agents | The live engineer, CI, planner and review agents whose task works in the lane. |
+| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or an open task no unfinished task holds back. |
+
+The figures come with each published swarm status, as `swarm_lanes`. Without them a row counts the tasks of the ledger
+by the lane they carry and names no agents.
 
 ## Focus
 
