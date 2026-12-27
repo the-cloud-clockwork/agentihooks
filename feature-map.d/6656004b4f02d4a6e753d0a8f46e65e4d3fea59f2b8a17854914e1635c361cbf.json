@@ -1,10 +1,14 @@
 {
   "id": "scheduler-finished-rows",
   "origin": "inventory",
-  "behaviour": "An insert, an idle pass or recovery removes fired, cancelled and stopped rows one hour after their due time regardless of owner. Recent results and unstarted user timers remain available.",
+  "behaviour": "An insert, an idle pass or recovery removes fired, cancelled, stopped and stale rows one hour after their due time regardless of owner. Only pending rows become stale, so cancellation during delivery remains cancelled. Recent results and unstarted user timers remain available, and due timers and crons deliver once.",
   "seam": "scripts.scheduler.core.abandoned, Scheduler._new and Scheduler.run_due, scripts.scheduler.commands.show_stopwatch",
   "tests": [
     "tests/scheduler/test_bounded_history.py::test_finished_rows_leave_no_payload_for_any_owner",
-    "tests/scheduler/test_bounded_history.py::test_a_finished_stopwatch_can_be_read_until_the_age_limit"
+    "tests/scheduler/test_bounded_history.py::test_a_finished_stopwatch_can_be_read_until_the_age_limit",
+    "tests/scheduler/test_stale_records.py::test_cancellation_between_claim_and_delivery_stays_cancelled",
+    "tests/scheduler/test_stale_records.py::test_cancellation_during_a_stale_write_retry_stays_cancelled",
+    "tests/scheduler/test_stale_records.py::test_stale_records_retire_at_the_one_hour_boundary",
+    "tests/scheduler/test_stale_records.py::test_old_due_timer_and_cron_deliver_once_during_retirement"
   ]
 }
