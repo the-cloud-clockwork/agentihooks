@@ -18,6 +18,8 @@ from pathlib import Path
 NAME = re.compile(r"^[A-Za-z0-9$_=-][A-Za-z0-9$_=.-]*$")
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 FETCH_S = 600.0
+MOST_FILES = 100_000
+MOST_BYTES = 64 << 30
 
 
 def folder(root: Path, account: str, stream: str) -> Path | None:
@@ -48,7 +50,7 @@ def handler(root: Path, token: str) -> type[BaseHTTPRequestHandler]:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "application/x-tar")
             self.end_headers()
-            with tarfile.open(fileobj=self.wfile, mode="w|") as out:
+            with tarfile.open(fileobj=self.wfile, mode="w|") as out:  # NOSONAR: writes an archive, expands nothing
                 out.add(found, arcname=".", filter=lambda member: member if member.isfile() or member.isdir() else None)
 
         def log_message(self, format: str, *args: object) -> None:
@@ -61,14 +63,31 @@ def server(root: Path, host: str, port: int, token: str) -> ThreadingHTTPServer:
     return ThreadingHTTPServer((host, port), handler(root, token))
 
 
+class TooMuch(tarfile.TarError):
+    """An answer holds more files or bytes than the folder of a stream may."""
+
+
+def unpack(held: tarfile.TarFile, target: Path) -> None:
+    """Write the files of the tar below `target`, and stop before the one that passes `MOST_FILES` or `MOST_BYTES`."""
+    count = size = 0
+    for member in held:
+        count, size = count + 1, size + member.size
+        if count > MOST_FILES or size > MOST_BYTES:
+            raise TooMuch(f"more than {MOST_FILES} files or {MOST_BYTES} bytes")
+        held.extract(member, target, filter="data")
+
+
 def fetch(url: str, token: str, account: str, stream: str, into: Path) -> Path:
     """Fetch the stream's folder from a file server into `into` as a store of its own; the folder written."""
     target = into / "jetstream" / account / "streams" / stream
     target.mkdir(parents=True)
     names = urllib.parse.urlencode({"account": account, "stream": stream})
     asked = urllib.request.Request(f"{url}/copy?{names}", headers={"Authorization": f"Bearer {token}"})
-    with DIRECT.open(asked, timeout=FETCH_S) as answer, tarfile.open(fileobj=answer, mode="r|") as held:
-        held.extractall(target, filter="data")
+    with (
+        DIRECT.open(asked, timeout=FETCH_S) as answer,
+        tarfile.open(fileobj=answer, mode="r|") as held,  # NOSONAR: uncompressed, count and size bounded
+    ):
+        unpack(held, target)
     return target
 
 
