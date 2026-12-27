@@ -17,7 +17,7 @@ LOOKUP = "Find the dev push run of the dispatched base"
 LATER, BASE, NEAR, FAR, HEAD, TIP = (letter * 40 for letter in "abcdef")
 ANCESTRY = (BASE, NEAR, FAR)
 REASON = "no test shard starts"
-TERM = re.compile(r"([\w.-]+) (==|!=) '([^']*)'")
+TERM = re.compile(r"(?<![\w.-])([\w.-]++) (==|!=) '([^']*+)'")
 GH = """gh() {
   local body
   case "$2" in
@@ -27,11 +27,15 @@ GH = """gh() {
     */actions/artifacts*) body=$(jq -c .published <<< "$GITHUB") ;;
     *"/runs?"*page=[23]) body='{"workflow_runs": []}' ;;
     *"/runs?"*) body=$(jq -c .gates <<< "$GITHUB") ;;
-    *"/commits?"*page=1) body=$(jq -c .history <<< "$GITHUB") ;;
-    *"/commits?"*) body='[]' ;;
-    */commits/*) body=$(jq -c '.history[0]' <<< "$GITHUB") ;;
+    */commits/*) body=$(jq -n --arg sha "$BASE" '{sha: $sha}') ;;
   esac
   jq -r "${@: -1}" <<< "$body"
+}
+git() {
+  case "$*" in
+    *" fetch "*" $BASE") fetched=yes ;;
+    *" rev-list "*) [[ -z "$fetched" ]] || jq -r '.history[]' <<< "$GITHUB" ;;
+  esac
 }
 """
 
@@ -58,12 +62,13 @@ def looked_up(root: Path, measured: tuple[str, ...], branch: str = "feature") ->
         "jobs": _measured(),
         "gates": {"workflow_runs": gates},
         "published": {"artifacts": published},
-        "history": [{"sha": commit} for commit in ANCESTRY],
+        "history": ANCESTRY,
     }
     with tempfile.TemporaryDirectory() as folder:
         output = Path(folder) / "output"
         output.touch()
         run = {"GITHUB_REPOSITORY": "o/r", "GITHUB_REF_NAME": branch, "GITHUB_OUTPUT": str(output)}
+        run |= {"GITHUB_SERVER_URL": "https://github.invalid", "RUNNER_TEMP": folder}
         env = {**os.environ, **run, "BASE": BASE, "GRADED": HEAD, "GITHUB": json.dumps(github)}
         ended = subprocess.run(["bash", "-e", "-c", GH + script], env=env, capture_output=True, text=True, timeout=30)
         taken = re.search(r"^sha=(\w+)$", output.read_text(), re.MULTILINE)
