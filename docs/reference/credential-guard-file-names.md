@@ -66,14 +66,15 @@ A narrowed search also leaves out templates named `.env.<suffix>`, such as
 names or counts run unchanged, and so does the Glob tool.
 
 Three cases stay open. Where the call can not be changed, a search of a file held
-in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed shell search does not leave out
-`.aws/credentials`. A search inside a container or over `ssh` runs
-unchanged unless it names a credential file or a home directory.
+in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed
+shell search does not leave out `.aws/credentials`. A search inside a container
+or over `ssh` runs unchanged unless it names a credential file or a home
+directory.
 
-The excludes name the shell startup and history files too. Claude Code 2.1.355
-and later open no prompt for such an exclude. Claude Code 2.1.259 asks for a yes
-when a `Read` deny rule covers one of these names, so on a version that old
-carry no such rule.
+The excludes name the shell startup and history files too. Measured on
+Claude Code 2.1.355 and 2.1.358, such an exclude opens no prompt. Claude Code
+2.1.259 asks for a yes when a `Read` deny rule covers one of these names, so do
+not add such a rule on a version that old.
 
 ## What is refused
 

@@ -12,7 +12,7 @@ positional operand, a ``<`` redirect target, an option value, a ``git`` revision
 inside an interpreter one-liner. Naming the file (``find -name .env``) is not a read.
 A recursive search over a tree holding a credential file gets exclusions injected under
 ``allow_rewrite``; otherwise the guard blocks. The exclusions name the shell rc files too:
-Claude Code 2.1.355 and later open no prompt for them, not even beside a deny rule on one.
+Claude Code 2.1.355 and 2.1.358 open no prompt for them, not even beside a deny rule on one.
 
 ``evaluate(payload, ...)`` returns a ``Verdict``; ``decide(payload)`` is the block-only view
 used by the standalone launcher. The module has no intra-package imports so it also runs by
