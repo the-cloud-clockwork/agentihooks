@@ -185,3 +185,68 @@ def test_head_measurements_keep_gate_collection_and_crash_status() -> None:
         assert f"-p no:{plugin}" in unit["run"]
         assert f"-p no:{plugin}" in measure["run"]
     assert run.get("continue-on-error", False) is False
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+@pytest.mark.parametrize("measured", [True, False])
+def test_head_node_hook_reaches_pytest_without_a_reserved_environment_write(tmp_path: Path, measured: bool) -> None:
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    steps = action["runs"]["steps"]
+    measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
+    run = next(step for step in steps if step.get("name") == "Run selected tests")
+    environment = tmp_path / "github-env"
+    observed = tmp_path / "node-options"
+    binary = tmp_path / "python"
+    binary.write_text(
+        f"#!{sys.executable}\n"
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "if sys.argv[1:3] == ['-m', 'scripts.ci_cpu_quota']:\n"
+        "    print(1)\n"
+        "elif sys.argv[1] == '-c':\n"
+        "    Path(os.environ['OBSERVED_NODE_OPTIONS']).write_text(os.environ.get('NODE_OPTIONS', ''))\n"
+        "    print('1 passed')\n"
+    )
+    binary.chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}:{os.environ['PATH']}",
+        "GITHUB_ENV": str(environment),
+        "GITHUB_WORKSPACE": str(ROOT),
+        "COVERAGE_SHARD": "1",
+        "RUNNER_TEMP": str(tmp_path),
+        "TEST_PATHS": "tests/",
+        "GITHUB_EVENT_NAME": "workflow_dispatch",
+        "NODE_OPTIONS": "--trace-warnings",
+        "OBSERVED_NODE_OPTIONS": str(observed),
+    }
+    env.pop("COVERAGE_NODE_OPTIONS", None)
+    if measured:
+        subprocess.run(["bash", "-e", "-c", measure["run"]], cwd=tmp_path, env=env, check=True)
+        for line in environment.read_text().splitlines():
+            key, _, value = line.partition("=")
+            assert key != "NODE_OPTIONS", "GitHub refuses NODE_OPTIONS in its environment file"
+            env[key] = value
+    result = subprocess.run(["bash", "-e", "-c", run["run"]], cwd=tmp_path, env=env, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert observed.read_text() == (f"--require {ROOT}/tests/node_capture.cjs" if measured else "--trace-warnings")
+
+
+@pytest.mark.feature("coverage-loss-proof-on-dev")
+def test_head_inventory_is_collected_before_instrumentation_and_timed_tests(tmp_path: Path) -> None:
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    steps = action["runs"]["steps"]
+    inventory = next(step for step in steps if "collected.json" in step.get("run", ""))
+    measure = next(step for step in steps if step.get("name", "").startswith("Measure every test"))
+    assert inventory["if"] == measure["if"]
+    assert steps.index(inventory) < steps.index(measure)
+    tests = tmp_path / "tests"
+    tests.mkdir()
+    (tests / "test_inventory.py").write_text("def test_inventory():\n    assert False\n")
+    env = {**os.environ, "PYTHONPATH": str(ROOT)}
+    env.pop("PYTEST_ADDOPTS", None)
+    result = subprocess.run(
+        ["bash", "-e", "-c", inventory["run"]], cwd=tmp_path, env=env, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads((tmp_path / "collected.json").read_text()) == ["tests/test_inventory.py::test_inventory"]

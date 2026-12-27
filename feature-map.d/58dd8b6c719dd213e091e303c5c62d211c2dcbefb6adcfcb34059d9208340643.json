@@ -12,6 +12,8 @@
     "tests/ci/test_coverage_loss.py::test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_dependency",
     "tests/ci/test_coverage_loss.py::test_the_proof_uses_the_canonical_gate_base_and_grader",
     "tests/ci/test_coverage_loss.py::test_head_measurements_keep_gate_collection_and_crash_status",
-    "tests/test_ci_lone_artifact_download.py::test_a_lone_coverage_head_artifact_is_reported_as_unjudged"
+    "tests/test_ci_lone_artifact_download.py::test_a_lone_coverage_head_artifact_is_reported_as_unjudged",
+    "tests/ci/test_coverage_loss.py::test_head_node_hook_reaches_pytest_without_a_reserved_environment_write",
+    "tests/ci/test_coverage_loss.py::test_head_inventory_is_collected_before_instrumentation_and_timed_tests"
   ]
 }
