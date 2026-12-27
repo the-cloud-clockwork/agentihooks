@@ -64,6 +64,13 @@ class FakeReader:
     pushes: dict[str, tuple[int, str]] = field(default_factory=dict[str, tuple[int, str]])
     plants_failing: list[OSError] = field(default_factory=list[OSError])
     asked: list[str] = field(default_factory=list[str])
+    running: list[tuple[int, HeadEvent]] = field(default_factory=list[tuple[int, HeadEvent]])
+    gates_failing: list[OSError] = field(default_factory=list[OSError])
+
+    def gates(self, repo: str) -> list[tuple[datetime, HeadEvent]]:
+        if self.gates_failing:
+            raise self.gates_failing.pop()
+        return [(EPOCH + timedelta(milliseconds=at_ms), event) for at_ms, event in self.running]
 
     def plant(self, sha: str, at_ms: int, actor: str = ACTOR) -> None:
         self.tips[f"{PLANT_PREFIX}{sha}"] = sha
@@ -502,6 +509,7 @@ def test_the_service_scheduler_lists_its_open_pull_requests_through_the_lab_app(
     monkeypatch.setattr(scheduler, "worker_pods", lambda environ: FakeKube())
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", none_open)
     monkeypatch.setattr(open_pulls.OpenPulls, "plants", lambda self, repo: {})
+    monkeypatch.setattr(open_pulls.OpenPulls, "gates", lambda self, repo: [])
     environ = {
         scheduler.contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),

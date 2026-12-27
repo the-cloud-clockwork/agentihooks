@@ -2375,8 +2375,17 @@ ends the reads of that reconciliation, prints `cannot read the push of <head> to
 request number, and its lane is the head, as for a delivered plant push. A failed listing prints
 `cannot list the plant branches of <repo>: <error>`.
 
+The same reconciliation lists the gate runs in progress on `dev` of each served repository, one request
+each, since the completed `lab-authority` check is the only event that names a gate head: one GitHub
+never sent, the receiver lost, or the scheduler ended because GitHub refused the read of its run would
+leave the gate without a grade. A run that started at least three minutes ago (`ASKED_MS`) and whose
+head the lab holds neither waiting nor graded in the lane `gate/<head>` is taken in with the commit and
+base its title names and the actor that started it. The grade of the same commit as a push to `dev`
+does not count, because every gate head has one. The scheduler prints `reconciled <head> of <repo>: no
+head event reached the lab`, or `cannot list the gate runs of <repo>: <error>` for a listing that fails.
+
 The lab reconciles a head once. Each head a reconciliation takes in is remembered at
-`agentihooks-ci:reconciled:<repository>|<head>`, a key that expires after a day (`FRESH_MS`), the
+`agentihooks-ci:reconciled:<repository>|<head>`, for a gate head `<repository>|gate/<head>`, a key that expires after a day (`FRESH_MS`), the
 longest its commit can stay a candidate, and a remembered head is no candidate. The key is written
 once the pass has put every reconciled head through the intake, so a pass that stops inside the
 intake remembers none and its heads are taken in again. A plant head whose dev merge base cannot be
@@ -4638,12 +4647,14 @@ named by `AGENTIHOOKS_LAB_APP` on the head, `lab/<gate>` with the base's `check_
 `success` and `skipped` publish as posted (`PASSED`); any other completed conclusion publishes
 `failure`. A check run that is absent, from another App or still
 running is polled every 60 seconds (`POLL_S`) until the 1200 second wait (`WAIT_S`) ends, then
-publishes `failure`. The step prints one `lab_<gate>=<result>` line per gate.
+publishes `missing`, which passes no gate, and the step prints one error line that names the check:
+`::error::The verdict of lab/<gate> never came: ...`, for a check the lab never posted for this commit
+and base or had not finished. The step prints one `lab_<gate>=<result>` line per gate.
 
 `python -m scripts.ci_lab_verdict current <grader root> <repo> <head> <app>` reads those checks once
 more, without a wait, and returns the `NEEDS` JSON of `Gate — Required` with each `lab_<gate>` as it
 stands at that moment. A check that is missing, still running, from another App or, on a gate run,
-graded against another base publishes `failure`. `Gate — Required` runs it before its script, from
+graded against another base publishes `missing` with the same error line. `Gate — Required` runs it before its script, from
 the gate's base revision. The `lab_<gate>` of a gate whose GitHub job ran and ended other than
 `success` or `skipped` is returned empty, so that job's own result decides and a green lab grade
 never replaces a red check. A read GitHub does not answer, for the rate limit, a timeout, a network
@@ -4658,7 +4669,8 @@ every other gate to read `skipped`:
 |---|---|---|
 | `success` | Passes | Red |
 | `skipped` | Red | Passes |
-| `failure`: a red, neutral or missing lab verdict | Red | Red |
+| `failure`: a red or neutral lab verdict | Red | Red |
+| `missing`: no completed lab check for this commit and base | Red | Red |
 | Empty or not published, as for a listed gate with no `lab_<gate>` output | The Actions job's own result decides | The Actions job's own result decides |
 
 The head requires `select`, `collect`, `test-count`, `lint`, `lint-actions`, `type-gate`, `docs`,
@@ -4705,7 +4717,7 @@ The feature map entry `lab-skipped-authoritative-gates` holds the behaviour: the
 
 | Symptom | Cause | Check |
 |---|---|---|
-| `lab-verdict` prints `lab_<gate>=failure` about 20 minutes in for a gate the head does not run, and `Gate — Required` is red | No completed `lab/<gate>` check run of the lab App reached the head: the lab has not graded it, or the check came from another App | The `gh api` read above shows each run's `app.slug` and `conclusion`; `GET /grades/<sha>` shows whether a grade of the head exists |
+| `lab-verdict` prints `lab_<gate>=missing` about 20 minutes in for a gate the head does not run, and `Gate — Required` is red | No completed `lab/<gate>` check run of the lab App reached the head: the lab has not graded it, or the check came from another App | The `gh api` read above shows each run's `app.slug` and `conclusion`; `GET /grades/<sha>` shows whether a grade of the head exists |
 | `Gate — Required` prints `Every gate required for this event must succeed and other gates must be skipped.` while `lab_<gate>=skipped` | The head requires the gate: see the required list above | The `select` job's `scope` output; take the gate out of `lab.authoritative` by pull request until the lab grades it on pull requests |
 | A head pushed to `refs/grade/<task>` shows no `lab/<gate>` check run on GitHub | The scheduler left the post to the relay, which relays only a green grade | The scheduler prints `left <gate> completed on <head> to the relay`; the relay prints `held <head> for <branch>: grade <run> is <conclusion>, failed units <units>` for a red grade |
 | A listed gate gets no lab check and its Actions job runs | `tests/ci_lab/static_gate_exclusions.json` at the base names a step of its job | The `authoritative` line the authority step prints leaves the gate out |
