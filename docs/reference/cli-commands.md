@@ -501,6 +501,27 @@ no register the command fails and names what is missing.
 
 ---
 
+## `agentihooks swarm <slug> set` for swarm lanes
+
+Set the shares and the intent lines of a swarm's numbered lanes, and move work between them. Only the operator and a
+master may; see [Swarm lanes](../pillars/swarm.md#swarm-lanes) for when to open one and
+[Swarm lane settings](configuration.md#swarm-lane-settings) for the values.
+
+```bash
+agentihooks swarm my-swarm set lane-weights=60,20,20                    # shares of lanes 1, 2 and 3
+agentihooks swarm my-swarm set "lane-2-intent=Repair the CI runners"    # what the lane is for
+agentihooks swarm my-swarm set lane-2-intent=                           # clear it
+agentihooks api --slug my-swarm --as master@my-swarm phase set p-runners swarm_lane=2
+agentihooks api --slug my-swarm --as master@my-swarm task set t42 swarm_lane=2
+agentihooks api --slug my-swarm --as master@my-swarm phase add p-docs "Docs" --swarm-lane 3
+agentihooks api --slug my-swarm --as master@my-swarm task add t43 "Fix the runner image" --lane eng --phase p-runners --swarm-lane 2
+```
+
+`agentihooks swarm my-swarm status` prints the weights and each intent. With `--json`, `swarm_lanes` holds the
+unfinished tasks, the agents, the share and the intent of each lane.
+
+---
+
 ## `agentihooks claude` / `agenti`
 
 Launch Claude Code on one of the `AH_CC_TOKEN_<slug>` accounts, with
