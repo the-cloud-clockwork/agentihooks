@@ -44,9 +44,14 @@ BATCH_SECONDS = 60.0
 UNLISTED = "unlisted"
 
 
+def _text_digest(text: str) -> str:
+    """Return the sha256 of a record's text."""
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
 def _digest(record: object) -> str:
     """Return the sha256 of a record's canonical JSON."""
-    return hashlib.sha256(json.dumps(record, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    return _text_digest(json.dumps(record, sort_keys=True, separators=(",", ":")))
 
 
 def _member(name: str, value: str | None) -> str:
@@ -216,7 +221,7 @@ def fingerprints(
                 found.append(f'"units":{{{ran}}}')
                 if loaded is not None:
                     found.insert(1, _member("loaded", loaded))
-            keys[test] = hashlib.sha256(f"{{{','.join(found)}}}".encode()).hexdigest()
+            keys[test] = _text_digest(f"{{{','.join(found)}}}")
     return keys
 
 
