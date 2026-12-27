@@ -1,7 +1,7 @@
 """Live check that a login signed with the installed controller claims may ask any stream to leave a message server and
 no hive member login may, read from the signed logins themselves."""
 
-from typing import Any
+from typing import Any, cast
 
 MOVE = "$JS.API.STREAM.PEER.EVACUATE.PROBE"
 
@@ -20,4 +20,4 @@ def only_the_controller() -> bool:
         nats_grant.member_claims("UPROBE"),
         nats_grant.member_claims("UPROBE", ("probe",), member="probe", master=True, state_admin=True),
     )
-    return _may_move(nats_grant.controller_claims()) and not any(map(_may_move, members))
+    return _may_move(cast(Any, nats_grant).controller_claims()) and not any(map(_may_move, members))
