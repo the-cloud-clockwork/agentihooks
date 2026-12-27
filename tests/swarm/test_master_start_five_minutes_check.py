@@ -3,7 +3,8 @@ from typing import Any
 import pytest
 
 from scripts import init_agent
-from scripts.feature_checks.registered import master_start_keeps_five_minutes
+from scripts.feature_checks import master_start_keeps_five_minutes
+from scripts.feature_checks.registered import master_start_keeps_five_minutes as registration
 from scripts.swarm import fresh_proof, naming, runtime
 
 NAME = "master-start-keeps-five-minutes"
@@ -11,7 +12,7 @@ NAME = "master-start-keeps-five-minutes"
 
 @pytest.mark.feature("stored-login-launch-deadline")
 def test_installed_launch_deadline_check_is_registered_and_passes() -> None:
-    assert fresh_proof.CHECKS[NAME] is master_start_keeps_five_minutes.check
+    assert fresh_proof.CHECKS[NAME] is registration.check is master_start_keeps_five_minutes.holds
     assert fresh_proof.CHECKS[NAME]()
 
 
