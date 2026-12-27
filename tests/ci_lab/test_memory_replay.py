@@ -9,8 +9,6 @@ import pytest
 from scripts import dep_manifest
 from scripts.ci_lab import memory_replay
 
-pytestmark = pytest.mark.feature("lab-scheduler-archive-memory-replay")
-
 
 @pytest.fixture
 def archive(tmp_path: Path) -> Path:
@@ -31,6 +29,7 @@ def archive(tmp_path: Path) -> Path:
 
 
 @pytest.mark.parametrize("join", [False, True])
+@pytest.mark.feature("lab-scheduler-archive-memory-replay")
 def test_replay_preserves_every_batch_record_and_reports_its_retained_size(archive: Path, join: bool) -> None:
     with zipfile.ZipFile(archive) as packed:
         manifest = dep_manifest.unpack(json.loads(packed.read("packed.json")))
@@ -40,6 +39,7 @@ def test_replay_preserves_every_batch_record_and_reports_its_retained_size(archi
     assert len(payloads) == (1 if join else 2)
 
 
+@pytest.mark.feature("lab-scheduler-archive-memory-replay")
 def test_replay_reports_each_stage_before_the_next_allocation(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
     result = memory_replay.replay(archive)
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
@@ -61,6 +61,7 @@ def test_replay_reports_each_stage_before_the_next_allocation(archive: Path, cap
     assert result["payload_sha256"] == hashlib.sha256("".join(payloads).encode()).hexdigest()
 
 
+@pytest.mark.feature("lab-scheduler-archive-memory-replay")
 def test_cli_replays_the_supplied_archive(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert memory_replay.main([str(archive), "--join"]) == 0
     reports: list[dict[str, Any]] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
