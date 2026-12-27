@@ -648,7 +648,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/jobs/proofs/focused-tests
         with:
-          context: '{"paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false, "coverage": ${{ toJSON(matrix.leg) }}}'
+          context: '{"paths": "tests/", "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": true, "browser": true, "replay": false}'
 
   coverage-loss-report:
     if: ${{ !cancelled() && inputs.proof == 'coverage-loss' && needs.coverage-loss-plan.outputs.authoritative == 'true' }}
@@ -657,7 +657,7 @@ jobs:
     with:
       pool: standard
       recipe: job
-      command: '{"job": "proofs/coverage-loss", "minutes": 15, "mode": "report"}'
+      command: '{"job": "proofs/coverage-loss", "minutes": 15, "mode": "report", "landing": "", "before": ""}'
     secrets:
       TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
       TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}

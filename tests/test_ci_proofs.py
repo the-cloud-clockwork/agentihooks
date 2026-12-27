@@ -35,7 +35,9 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
     assert inputs["proof"]["type"] == "choice"
     assert inputs["proof"]["required"] is True
     gate = {key for key in workflow["jobs"] if key.startswith(("gate-mutation", "mutation-"))} - {"mutation-stats"}
-    assert set(inputs["proof"]["options"]) - {"type-gate", "mutation-gate"} == set(workflow["jobs"]) - {
+    assert set(inputs["proof"]["options"]) - {"type-gate", "mutation-gate", "coverage-loss"} == set(
+        workflow["jobs"]
+    ) - {
         *gate,
         "branch-type-gate",
         "branch-dead-code",
@@ -45,6 +47,9 @@ def test_proofs_dispatch_cannot_satisfy_required_tests() -> None:
         "tests-plan",
         "tests-leg",
         "queue-evidence-verify",
+        "coverage-loss-plan",
+        "coverage-loss-head",
+        "coverage-loss-report",
     }
     verifier = workflow["jobs"]["queue-evidence-verify"]
     assert verifier["needs"] == "queue-evidence"
@@ -743,6 +748,7 @@ def test_each_leg_runs_its_planned_paths_with_the_focused_steps_and_its_own_arti
     }
     held = "fromJSON(inputs.context).leg"
     assert uploads == {
+        "Retain the optional proof's head measurement": f"coverage-loss-head-${{{{ {held} }}}}",
         "Retain nested proof reports": (
             f"${{{{ {held} && format('proof-reports-leg-{{0}}-attempt-{{1}}', {held}, github.run_attempt) "
             "|| 'proof-reports' }}"

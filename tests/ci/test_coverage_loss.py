@@ -136,7 +136,9 @@ def test_the_optional_proof_collects_all_head_tests_without_a_round_or_gate_depe
     assert jobs["coverage-loss-head"]["needs"] == "coverage-loss-plan"
     context = jobs["coverage-loss-head"]["steps"][-1]["with"]["context"]
     assert '"paths": "tests/"' in context
-    assert '"coverage"' in context
+    action = yaml.safe_load((ROOT / ".github/jobs/proofs/focused-tests/action.yml").read_text())
+    measure = next(step for step in action["runs"]["steps"] if step.get("name", "").startswith("Measure every test"))
+    assert measure["if"] == "github.event.inputs.proof == 'coverage-loss'"
     assert "!cancelled()" in jobs["coverage-loss-report"]["if"]
     for name in ("test.yml", "dev-push.yml", "dev-short.yml"):
         assert "coverage-loss" not in (ROOT / ".github/workflows" / name).read_text()
