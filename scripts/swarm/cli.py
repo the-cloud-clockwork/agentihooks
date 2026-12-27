@@ -2344,7 +2344,9 @@ def _leave_waiting(store: RedisStore, slug: str, agent: AgentRecord, link: str) 
     print(json.dumps(found))
 
 
-def _workflow_proof(store, slug, agent, ledger, row):
+def _workflow_proof(
+    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, row: dict[str, Any]
+) -> dict[str, Any] | None:
     workspace = row.get("workspace")
     notes = workflow_task.exhausted_notes(workspace)
     if notes is None:
@@ -2389,7 +2391,7 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
     named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
-    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, named=named)
+    left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after_save.AfterBlock(named))
     cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
         ledger.comment(args.slug, agent.task, HELD_NOTE.format(count=sum(p["commits"] for p in held)), by=agent.name)
@@ -2417,7 +2419,7 @@ def _dev_red_run(store, slug):
     return red_run
 
 
-def cmd_trace_plan(store, args):
+def cmd_trace_plan(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     ledger = LedgerClient()
     doc = ledger.state(args.slug)

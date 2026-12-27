@@ -3,7 +3,8 @@ an answer is asked again for a short time, and what it never took is named inste
 
 import time
 from collections.abc import Callable, Iterable
-from typing import Any, TypedDict, Unpack
+from dataclasses import dataclass, field
+from typing import Any
 
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
@@ -19,11 +20,15 @@ AGAIN = "the message server stayed silent, so nothing reopens the task by itself
 Step = tuple[str, Callable[[], object]]
 
 
-class AfterBlock(TypedDict, total=False):
+@dataclass(frozen=True)
+class AfterBlock:
     """What the steps after a block take: the answer of ``prerequisite_wait.named``, and a retry other than RETRY_S."""
 
-    named: dict[str, Any]
-    retry_s: float
+    named: dict[str, Any] = field(default_factory=dict[str, Any])
+    retry_s: float | None = None
+
+
+PLAIN = AfterBlock()
 
 
 def done(
@@ -52,18 +57,17 @@ def block_agent(
     note: str,
     ledger: LedgerClient,
     red_run: int | None = None,
-    **after: Unpack[AfterBlock],
+    after: AfterBlock = PLAIN,
 ) -> dict[str, str]:
     """Save the task of ``agent`` as blocked by ``note``, then end the agent and record what reopens the task. A block
     on the dev Tests run ``red_run`` gives its claim back uncounted. Returns ``run``'s answer."""
     dev_red.hold(store.redis, slug, agent.task, red_run)
     ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)
     ledger.comment(slug, agent.task, note, by=agent.name)
-    named = after.get("named", {})
     steps = _leaving(store, slug, agent, "a block", "blocked its task and exited", red_run is not None)
-    if named or waits.PULL_URL.search(note):
-        steps.insert(0, (REOPENING, lambda: prerequisite_wait.hold(store, slug, agent, note, named)))
-    return run(steps, after.get("retry_s"))
+    if after.named or waits.PULL_URL.search(note):
+        steps.insert(0, (REOPENING, lambda: prerequisite_wait.hold(store, slug, agent, note, after.named)))
+    return run(steps, after.retry_s)
 
 
 def _leaving(

@@ -64,10 +64,10 @@ def _done(store: MagicMock, agent: Any) -> str:
 
 
 def _blocked(store: MagicMock, agent: Any) -> str:
-    from scripts.swarm import cli
+    from scripts.swarm import after_save, cli
 
-    behind = {"generation": 1, "target": "t2", "tasks": ["t2"]}
-    return cli.block_agent(store, SLUG, agent, "waits on t2", MagicMock(), named=behind).get("left", "")
+    behind = after_save.AfterBlock({"generation": 1, "target": "t2", "tasks": ["t2"]})
+    return cli.block_agent(store, SLUG, agent, "waits on t2", MagicMock(), after=behind).get("left", "")
 
 
 @contextmanager
