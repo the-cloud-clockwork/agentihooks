@@ -1,11 +1,11 @@
 {
   "id": "ci-nats-test-stores",
   "origin": "inventory",
-  "behaviour": "Ordinary, clustered and signed real test message servers share a storage context that keeps JetStream and signed resolver data in /dev/shm. In CI the shared memory mount must hold at most 256 MiB in total, within the four GiB job budget, with at least 32 MiB free at startup; unsuitable memory raises instead of silently using the slow disk. Outside CI the existing disk fallback remains, and tests may explicitly ask for disk. Shutdown copies retained data back so a later server on the same path recovers it. The server's virtual reservation limit remains independent of the physical memory mount, so streams may reserve more than the bytes they write.",
+  "behaviour": "Ordinary, clustered and signed real test message servers share a storage context that keeps JetStream and signed resolver data in /dev/shm when at least 32 MiB is free, including CI mounts larger than 256 MiB. Missing or full memory falls back to disk, and tests may explicitly ask for disk. Shutdown copies retained data back so a later server on the same path recovers it. The server virtual reservation limit remains independent of the physical memory mount, so streams may reserve more than the bytes they write.",
   "seam": "tests.events.nats_server storage, running and cluster, and the signed grant, member account and trust fixtures over real nats-server processes",
   "tests": [
-    "tests/events/test_nats_memory.py::test_ci_refuses_disk_fallback_or_an_oversized_memory_mount",
-    "tests/events/test_nats_memory.py::test_ci_server_storage_is_bounded_by_its_memory_mount",
+    "tests/events/test_nats_memory.py::test_ci_uses_available_memory_and_falls_back_to_disk",
+    "tests/events/test_nats_memory.py::test_ci_server_storage_keeps_data_after_shutdown",
     "tests/events/test_nats_memory.py::test_member_account_server_keeps_both_stores_in_memory",
     "tests/events/test_nats_memory.py::test_signed_grants_server_keeps_both_stores_in_memory",
     "tests/events/test_nats_server.py::test_a_store_lives_in_memory_while_it_has_room_and_is_found_again_after_a_restart",

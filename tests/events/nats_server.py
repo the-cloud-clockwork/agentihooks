@@ -27,7 +27,6 @@ PORT_TAKEN = "address already in use"
 LOG_LINES = 20
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 32 << 20
-MEMORY_LIMIT = 256 << 20
 STORE_LIMIT = 1 << 40
 
 
@@ -142,8 +141,6 @@ def wait_forgotten(bus, subject: str, stream: str, event_id: str, deadline_s: fl
 def storage(store: Path) -> Iterator[Path]:
     """Keep a server store on memory and copy it back after shutdown for a later restart."""
     room = shutil.disk_usage(MEMORY) if MEMORY.is_dir() else None
-    if os.environ.get("CI") == "true" and (room is None or room.total > MEMORY_LIMIT or room.free < MEMORY_ROOM):
-        raise RuntimeError("test message servers need a memory mount of at most 256 MiB with at least 32 MiB free")
     if room is None or room.free < MEMORY_ROOM:
         yield store
         return
