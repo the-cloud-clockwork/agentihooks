@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import inspect
 import multiprocessing
 import os
 import time
@@ -112,34 +111,16 @@ def test_a_late_read_that_marks_the_swarm_live_is_caught(
 
 @pytest.mark.parametrize("turn", range(20))
 @pytest.mark.parametrize("burners", [0, 4], indirect=True)
+@REASONS
 @ANSWERS
-def test_natural_runs(
-    browser: Any, live: Any, answer: Any, burners: None, turn: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = parts._until
-
-    def until(page: Any, ready: Callable[[], object]) -> None:
-        started = time.perf_counter()
-        try:
-            real(page, ready)
-        except AssertionError:
-            seen = inspect.getclosurevars(ready).nonlocals
-            print("MISSING", sorted(seen["others"] - seen["answered"]), "held", len(seen["held"]))
-            print("RESOURCE", bool(parts.server.HUB.resource(parts.SLUG, "swarm")))
-            raise
-        finally:
-            print(f"UNTIL {time.perf_counter() - started:.2f}s")
-
-    monkeypatch.setattr(parts, "_until", until)
+def test_natural_runs(browser: Any, live: Any, answer: Any, reason: str | None, burners: None, turn: int) -> None:
     before, started = kernel(), time.perf_counter()
     try:
-        CASE(browser, live, *answer, None)
+        CASE(browser, live, *answer, reason)
     finally:
         after = kernel()
         moved = {name: after[name] - before[name] for name in KERNEL}
-        line = f"NATURAL {time.perf_counter() - started:.2f}s cpus={os.cpu_count()} {moved}"
-        print(line)
         folder = Path(os.environ.get("PROOF_REPORT_DIR") or "test-results")
         folder.mkdir(parents=True, exist_ok=True)
         with (folder / f"natural-{os.getpid()}.txt").open("a") as report:
-            report.write(line + "\n")
+            report.write(f"NATURAL {time.perf_counter() - started:.2f}s cpus={os.cpu_count()} {moved}\n")
