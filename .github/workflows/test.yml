@@ -787,37 +787,53 @@ jobs:
           else
             runs=$(graded_runs "$filter&per_page=20")
           fi
-          while read -r run head; do
-            [[ -n "$run" ]] || continue
-            kept=" "
-            for name in durations-merged coverage-baseline; do
-              kept+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=$name" --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")') "
+          restore() {
+            local run head kept name ancestry jobs
+            while read -r run head; do
+              [[ -n "$run" ]] || continue
+              kept=" "
+              for name in durations-merged coverage-baseline; do
+                kept+="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=$name" --jq '[.artifacts[] | select(.expired | not) | .name] | join(" ")') "
+              done
+              if [[ "$kept" == *" durations-merged "* && "$kept" == *" coverage-baseline "* ]]; then
+                ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...dev" --jq .status)
+                [[ "$ancestry" == ahead || "$ancestry" == identical ]] || continue
+                jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=30" --paginate --jq '.jobs[]')
+                if [[ "$jobs" == *' / admission"'* ]]; then
+                  jobs=$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --page-size 30)
+                fi
+                if ! jq -s -e '
+                  [.[] | select(.name | startswith("unit ("))] as $units |
+                  ($units | length > 0 and all(.[]; .conclusion == "success") and
+                    (map(.name) == ["unit (3.12, copy)"] or (map(.name | capture("^unit \\((?<v>[^,]+), (?<s>[0-9]+)\\)$")? // {v: "", s: "0"} | .s |= tonumber) |
+                      group_by(.v) | all(.[]; map(.s) | sort == [range(1; length + 1)])))) and
+                  any(.[];
+                    .name == "coverage-baseline" and .conclusion == "success" and
+                    any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
+                    any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))' <<< "$jobs" > /dev/null; then
+                  continue
+                fi
+                echo "Restoring dev durations and the coverage baseline for base $BASE from measured dev push run $run on $head"
+                echo "id=$run" >> "$GITHUB_OUTPUT"
+                echo "sha=$head" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            done <<< "$1"
+          }
+          restore "$runs"
+          searched=""
+          if [[ "$GITHUB_REF_NAME" != dev ]]; then
+            published=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=coverage-baseline&per_page=100" --jq '.artifacts[] | select((.expired | not) and .workflow_run.head_branch == "dev") | .workflow_run.id')
+            gates=$(for page in 1 2 3; do graded_runs "$filter&event=workflow_dispatch&per_page=100&page=$page" || exit 1; done)
+            gates=$(awk 'NR == FNR { kept[$1]; next } $1 in kept' <(echo "$published") - <<< "$gates")
+            for page in {1..10}; do
+              commits=$(gh api "repos/$GITHUB_REPOSITORY/commits?sha=${wanted:-$GRADED}&per_page=100&page=$page" --jq '.[].sha')
+              [[ -n "$commits" ]] || break
+              restore "$(awk 'NR == FNR { runs[$2] = runs[$2] $0 "\n"; next } { printf "%s", runs[$1] }' <(echo "$gates") - <<< "$commits")"
             done
-            if [[ "$kept" == *" durations-merged "* && "$kept" == *" coverage-baseline "* ]]; then
-              ancestry=$(gh api "repos/$GITHUB_REPOSITORY/compare/$head...dev" --jq .status)
-              [[ "$ancestry" == ahead || "$ancestry" == identical ]] || continue
-              jobs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?per_page=30" --paginate --jq '.jobs[]')
-              if [[ "$jobs" == *' / admission"'* ]]; then
-                jobs=$(python -m scripts.ci_budget.jobs "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs" --page-size 30)
-              fi
-              if ! jq -s -e '
-                [.[] | select(.name | startswith("unit ("))] as $units |
-                ($units | length > 0 and all(.[]; .conclusion == "success") and
-                  (map(.name) == ["unit (3.12, copy)"] or (map(.name | capture("^unit \\((?<v>[^,]+), (?<s>[0-9]+)\\)$")? // {v: "", s: "0"} | .s |= tonumber) |
-                    group_by(.v) | all(.[]; map(.s) | sort == [range(1; length + 1)])))) and
-                any(.[];
-                  .name == "coverage-baseline" and .conclusion == "success" and
-                  any(.steps[]?; .name == "Compute the coverage baseline" and .conclusion == "success") and
-                  any(.steps[]?; .name == "Publish the passed dev coverage baseline" and .conclusion == "success"))' <<< "$jobs" > /dev/null; then
-                continue
-              fi
-              echo "Restoring dev durations and the coverage baseline for base $BASE from measured dev push run $run on $head"
-              echo "id=$run" >> "$GITHUB_OUTPUT"
-              echo "sha=$head" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          done <<< "$runs"
-          echo "::error::No measured dev push Tests run for base $BASE kept live durations-merged and coverage-baseline artifacts with successful measuring and publishing jobs."
+            searched=" No ancestor of it has one either, so no test shard starts."
+          fi
+          echo "::error::No measured dev push Tests run for base $BASE kept live durations-merged and coverage-baseline artifacts with successful measuring and publishing jobs.$searched"
           exit 1
 
       - name: Download the dev durations
@@ -1575,6 +1591,7 @@ jobs:
         include: ${{ fromJSON(github.event_name == 'merge_group' && format('[{0}]', needs.split.outputs.queue_312) || '[]') }}
         # The queue plan's include adds back every leg above its floor of twelve that the queue split asks for.
         exclude:
+          - python-version: ${{ github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/dev' && needs.select.result != 'success' && '3.12' || '' }}
           - {python-version: &queue-floor "${{ github.event_name == 'merge_group' && '3.12' || '' }}", shard: 13}
           - {python-version: *queue-floor, shard: 14}
           - {python-version: *queue-floor, shard: 15}
