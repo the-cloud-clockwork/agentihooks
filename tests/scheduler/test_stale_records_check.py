@@ -2,6 +2,7 @@ from typing import Any
 
 import pytest
 
+from scripts.feature_checks.registered import scheduler_stale_records_go
 from scripts.scheduler import core
 from scripts.scheduler.lease import Lease
 from scripts.swarm import fresh_proof
@@ -13,6 +14,7 @@ NAME = "scheduler-stale-records-go"
 @pytest.mark.feature("scheduler-finished-rows")
 def test_stale_records_check_is_registered_and_passes() -> None:
     assert NAME in fresh_proof.CHECKS
+    assert fresh_proof.CHECKS[NAME] is scheduler_stale_records_go.check
     assert fresh_proof.CHECKS[NAME]()
 
 
