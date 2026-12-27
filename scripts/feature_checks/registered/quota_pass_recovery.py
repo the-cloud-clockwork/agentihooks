@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from typing import Any
 
 
@@ -10,7 +11,8 @@ def quota_pass_recovery() -> bool:
     from scripts.tick import cpu_worker, quota_path
     from scripts.tick.deadline import Deadline
 
-    slug = naming.proof_slug(
+    proof_slug: Callable[[dict[str, str]], str] = getattr(naming, "proof_slug")
+    slug = proof_slug(
         {
             "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "323133", 1),
             "AGENTIHOOKS_SWARM_TASK": "quota-check-reads-lock",
