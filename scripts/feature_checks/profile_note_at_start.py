@@ -49,7 +49,7 @@ def played(folder: Path) -> bool:
         rules_refresh.started({"session_id": SESSION, "source": "startup"})
         for name, text in REFRESHES:
             _rendered(folder, name, text)
-            rules_refresh.write_refresh_marker(PROFILE, "", home=PROFILE)
+            rules_refresh.write_refresh_marker(PROFILE, "", home=PROFILE)  # pyright: ignore[reportUnknownMemberType]
             rules_refresh.maybe_inject(SESSION)
             heard.append(len(told))
     return heard == [0, 1, 1, 2]
