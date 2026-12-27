@@ -23,6 +23,8 @@ from hooks.context.shell_commands import (
     unwrap,
 )
 
+__all__ = ["Located", "filled", "revealed", "_hidden", "_shell_text", "_written"]
+
 Located = list[tuple[list[str], list[str]]]
 
 _XARGS_VALUES = {
