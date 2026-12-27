@@ -364,16 +364,19 @@ class Pool:
                 self.dismiss()
             raise
 
-    def discard(self, raw: Any) -> None:
-        """Close ``raw`` and free its slot, never keeping it idle."""
-        raw.close()
+    def discard(self, raw: Any, hold: lock_timing.Hold | None = None) -> None:
+        with request_metrics.step("close"):
+            raw.close()
+        lock_timing.finish(hold, "close")
         self._release()
 
-    def give(self, raw: Any) -> None:
-        try:
-            raw.rollback()
-        except errors().Error:
-            raw.close()
+    def give(self, raw: Any, hold: lock_timing.Hold | None = None) -> None:
+        with request_metrics.step("close"):
+            try:
+                raw.rollback()
+            except errors().Error:
+                raw.close()
+        lock_timing.finish(hold, "close")
         with self.lock:
             if not raw.closed and len(self.idle) < KEPT:
                 self.idle.append(raw)
@@ -501,19 +504,18 @@ class Connection:
 
     def close(self) -> None:
         self._after_commit.clear()
-        with request_metrics.step("close"):
-            if self.export is None:
-                self.pool.give(self.raw)
-            else:
-                try:
-                    if self.export.drop(self.raw):
-                        self.pool.discard(self.raw)
-                    else:
-                        self.pool.give(self.raw)
-                finally:
-                    self.pool.dismiss()
-        hold, self._hold = getattr(self, "_hold", None), None
-        lock_timing.finish(hold, "close")
+        hold = getattr(self, "_hold", None)
+        if self.export is None:
+            self.pool.give(self.raw, hold)
+        else:
+            try:
+                if self.export.drop(self.raw):
+                    self.pool.discard(self.raw, hold)
+                else:
+                    self.pool.give(self.raw, hold)
+            finally:
+                self.pool.dismiss()
+        self._hold = None
 
     def __enter__(self):
         return self

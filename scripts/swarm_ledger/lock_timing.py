@@ -28,6 +28,7 @@ class Hold:
     process_id: int = field(default_factory=os.getpid)
     native_thread_id: int = field(default_factory=threading.get_native_id)
     operation: str = "unknown"
+    finished: bool = False
     phases: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
@@ -73,8 +74,9 @@ def emit(record: dict[str, Any]) -> None:
 
 
 def finish(hold: Hold | None, outcome: str) -> None:
-    if hold is None:
+    if hold is None or hold.finished:
         return
+    hold.finished = True
     if CURRENT.get() is hold:
         CURRENT.set(None)
     try:

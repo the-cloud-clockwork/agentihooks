@@ -75,6 +75,8 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Clock, list[dict
     clock = Clock()
     records: list[dict[str, Any]] = []
     monkeypatch.setattr(lock_timing, "sample", clock.read)
+    monkeypatch.setattr(request_metrics.time, "perf_counter", lambda: clock.wall)
+    monkeypatch.setattr(request_metrics.time, "thread_time", lambda: clock.cpu)
     monkeypatch.setattr(lock_timing, "emit", records.append)
     monkeypatch.setattr(postgres, "application_name", lambda: "controller@test-host")
     yield clock, records
@@ -276,8 +278,21 @@ def test_connection_cleanup_confirms_release_after_failed_commit(
     clock, records = measured
     raw = Raw(clock)
     found = connection(raw)
+    class DelayedCondition:
+        def __enter__(self) -> None:
+            clock.advance(20.0, 5.0, 1.0)
+
+        def __exit__(self, kind: Any, value: Any, traceback: Any) -> None:
+            pass
+
+        def notify(self) -> None:
+            pass
+
     found.pool = postgres.Pool.__new__(postgres.Pool)
-    monkeypatch.setattr(postgres.Pool, "give", lambda pool, connection: connection.rollback())
+    found.pool.idle = []
+    found.pool.opened = 1
+    monkeypatch.setattr(found.pool, "lock", DelayedCondition(), raising=False)
+    monkeypatch.setattr(raw, "closed", False, raising=False)
     found.lock_ledger("test-ledger")
     clock.advance(1.1, 0.3, 0.2)
     raw.fail_commit = True
