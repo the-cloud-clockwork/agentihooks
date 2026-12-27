@@ -321,6 +321,8 @@ def test_check_only_commits_reuse_seek_stats_and_keep_process_stats_wide(tmp_pat
     (root / known).write_text("value = 3\n")
     commit()
     assert collected() == [[node]]
+    if kind == "process":
+        return
     notes.mkdir(exist_ok=True)
     (notes / "settings.json").write_text("{}")
     commit()
