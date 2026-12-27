@@ -219,7 +219,7 @@ async def whole(js: JetStreamContext, stream: str, policy: DeliverPolicy, last: 
     reached = above = 0
     for tries_left in range(LIST_TRIES - 1, -1, -1):
         found = await listed(js, stream, policy)
-        reached = found[-1][0] if found else 0
+        reached = max((sequence for sequence, _ in found), default=0)
         above = 0 if reached >= last else await beyond(js, stream, reached)
         if not 0 < above <= last:
             return found
