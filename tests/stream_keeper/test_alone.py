@@ -1,6 +1,7 @@
 import asyncio
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import nats
 import pytest
@@ -64,6 +65,8 @@ def test_a_copy_of_a_named_account_is_served_under_that_account(tmp_path: Path) 
 
     with alone.opened(copy, binary(), "ACME") as url:
         assert asyncio.run(listed(url)).subjects == last
+    with alone.opened(copy, binary(), "ACME") as again:
+        assert urlsplit(again).password not in (None, "keeper", urlsplit(url).password)
 
 
 def test_a_damaged_copy_is_refused_and_left_as_it_is(tmp_path: Path) -> None:

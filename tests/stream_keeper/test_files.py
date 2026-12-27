@@ -1,3 +1,4 @@
+import tarfile
 import threading
 import urllib.error
 from collections.abc import Iterator
@@ -30,6 +31,20 @@ def test_the_folder_of_a_stream_is_fetched_whole_as_a_store_of_its_own(served: s
     assert target == tmp_path / "copy" / "jetstream" / "ACME" / "streams" / "KV_kept"
     assert (target / "meta.inf").read_text() == '{"name":"KV_kept"}'
     assert (target / "msgs" / "1.blk").read_bytes() == b"\x00records\xff" * 1000
+
+
+@pytest.mark.parametrize(("most_files", "most_bytes"), [(3, 1 << 20), (100, 8999)])
+def test_a_copy_with_more_files_or_bytes_than_a_stream_may_hold_is_refused_before_the_rest_is_written(
+    served: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, most_files: int, most_bytes: int
+) -> None:
+    monkeypatch.setattr(files, "MOST_FILES", most_files)
+    monkeypatch.setattr(files, "MOST_BYTES", most_bytes)
+
+    with pytest.raises(files.TooMuch) as refused:
+        files.fetch(served, "the token", "ACME", "KV_kept", tmp_path / "copy")
+
+    assert isinstance(refused.value, tarfile.TarError)
+    assert not list((tmp_path / "copy").rglob("1.blk"))
 
 
 @pytest.mark.parametrize(
