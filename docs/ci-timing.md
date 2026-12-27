@@ -1930,7 +1930,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `helm-kind.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `hierarchy-cpu.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
-| `image-cleanup.yml` | weekly, dispatch | own events | keep: lists the container images nothing uses and deletes them when a run by hand asks for it | none yet, new on 26 December 2026 |
+| `image-cleanup.yml` | weekly, dispatch | own events | keep: deletes the container images nothing uses, at most 400 a week, and only lists them when started by hand without asking for more | none yet, new on 26 December 2026 |
 | `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
 | `lab-sandbox.yml` | daily, dispatch | own events, a person or agent | keep: its daily run proves on the newest `dev` head that the lab sandbox refuses writes, and holds neither `dev` nor `main` | none yet, new on 26 December |
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |

@@ -171,6 +171,20 @@ def test_an_image_younger_than_fourteen_days_keeps_its_older_parts(github: GitHu
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+def test_a_hive_image_stays_forty_five_days_with_its_parts(
+    github: GitHub, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    hive = "agentihooks-hive-worker"
+    monkeypatch.setattr(cleanup, "PACKAGES", (APP, hive))
+    github.add(1, days=44)
+    github.add(2, days=60, package=hive)
+    github.add(3, parts=(2,), days=44, package=hive)
+    github.add(4, days=46, package=hive)
+    assert run(tmp_path) == 0
+    assert github.deleted == [1, 4]
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
 def test_an_image_the_cluster_ran_is_kept_with_its_parts(github: GitHub, tmp_path: Path) -> None:
     github.add(1)
     github.add(2, parts=(1,))
@@ -389,7 +403,7 @@ def test_an_answer_cut_short_stops_its_package_and_not_the_run(
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None:
+def test_the_workflow_deletes_weekly_and_by_hand_only_when_asked() -> None:
     path = Path(__file__).parents[1] / ".github/workflows/image-cleanup.yml"
     workflow = yaml.safe_load(path.read_text())
     assert workflow[True]["schedule"] == [{"cron": "20 5 * * 0"}]
@@ -402,5 +416,5 @@ def test_the_workflow_lists_weekly_and_deletes_only_when_asked_by_hand() -> None
         "permission-packages": "read",
     }
     step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
-    assert step["env"]["APPLY"] == "${{ inputs.delete && 'yes' || '' }}"
+    assert step["env"]["APPLY"] == "${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}"
     assert step["run"].endswith(" ${APPLY:+--apply}")
