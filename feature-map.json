@@ -249,8 +249,8 @@
         "tests/ci_lab/test_scheduler_budget_classes.py::test_finished_urgent_work_keeps_runtime_metrics_and_queue_admission",
         "tests/ci_lab/test_scheduler_budget_classes.py::test_merge_group_leases_after_historical_spend_and_counts_slot_seconds_once",
         "tests/ci_lab/test_scheduler.py::test_backfill_leases_only_slots_left_after_more_urgent_units",
-        "tests/ci_lab/test_scheduler.py::test_urgent_admission_skips_capacity_reads_and_still_prunes_offers",
-        "tests/ci_lab/test_scheduler.py::test_backfill_reads_capacity_after_urgent_units_once_without_counting_them_twice",
+        "tests/ci_lab/test_gate_admission.py::test_urgent_admission_skips_capacity_reads_and_still_prunes_offers",
+        "tests/ci_lab/test_gate_admission.py::test_backfill_reads_capacity_after_urgent_units_once_without_counting_them_twice",
         "tests/ci_lab/test_scheduler.py::test_a_newer_backfill_head_drops_the_pending_units_of_the_older_one",
         "tests/ci_lab/test_scheduler_seat_keeping.py::test_main_leases_work_after_the_legacy_daily_budget_was_spent",
         "tests/ci_lab/test_metrics.py::test_backfill_slots_never_raise_the_slots_wanted_gauge"
