@@ -20,10 +20,10 @@ def thawed(value: object) -> object:
     return json.loads(encode(value))
 
 
-def writing(document: Fragment, left: dict[str, Any] | None = None) -> dict[str, Any]:
-    """A private copy of the stored ledger for one write, keeping what no write changed in left, an earlier copy."""
+def writing(document: Fragment, earlier: dict[str, Any] | None = None) -> dict[str, Any]:
+    """A private copy of the stored ledger for one write, keeping what no write changed in an earlier copy."""
     parts = cast(dict[str, Fragment], document.parts)
-    known: dict[str, Any] = left or {"_meta": {}}
+    known: dict[str, Any] = earlier or {"_meta": {}}
     meta = {
         key: dict(cast(dict[str, object], part.value)) if key == "stamps" else copied(part, known["_meta"].get(key))
         for key, part in cast(dict[str, Fragment], parts["_meta"].parts).items()
