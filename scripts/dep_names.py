@@ -53,6 +53,12 @@ WALKS = re.compile(
     r"""|\b(?:autospec|spec|spec_set)=[A-Za-z_]|\b(\w+)\.__dict__\b"""
 )
 BUILT = re.compile(r"\b(?:getattr|hasattr|attrgetter|methodcaller)\(\s*(?:[^,\"'()]+,\s*)?(?![\"'\s])")
+MARKS = (ast.expr_context, ast.operator, ast.unaryop, ast.boolop, ast.cmpop)
+LEAVES = (ast.Name, ast.Constant)
+SILENCES = (ast.Expr, ast.arg, ast.AnnAssign, ast.FunctionDef, ast.AsyncFunctionDef)
+SPEAKS = (ast.Name, ast.Attribute, ast.Constant, ast.Call, ast.ImportFrom)
+STORES = (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor, ast.comprehension)
+HANDING = (*STORES, ast.Call, ast.Dict, ast.arguments, ast.FunctionDef, ast.AsyncFunctionDef)
 NO_NAME: frozenset[str] = frozenset()
 TOP = "tests/conftest.py"
 HANDS = 400
@@ -207,24 +213,63 @@ def _silent(node: ast.AST) -> list[ast.AST]:
     return [part for part in parts if isinstance(part, (ast.Constant, ast.Name))]
 
 
-def scan(nodes: Iterable[ast.AST], imported: dict[str, str]) -> Body:
-    """Read nodes given with every parent before its children."""
+class Parts:
+    """The nodes of a syntax tree without its contexts and operators, which name nothing. Each node is asked once for
+    the parts below it and for the names it binds, and every walk of a part of the tree reads that."""
+
+    def __init__(self, tree: ast.Module) -> None:
+        self.below: dict[ast.AST, list[ast.AST]] = {}
+        self.nodes = self.walk(tree)
+        self.binding = {node: pairs for node in self.nodes if (pairs := _binding(node))}
+
+    def walk(self, node: ast.AST) -> list[ast.AST]:
+        """Return a node and all below it in the order of ast.walk."""
+        found = [node]
+        for part in found:
+            if isinstance(part, LEAVES):
+                continue
+            if (known := self.below.get(part)) is None:
+                known = [child for child in ast.iter_child_nodes(part) if not isinstance(child, MARKS)]
+                self.below[part] = known
+            found += known
+        return found
+
+    def bound(self, nodes: Iterable[ast.AST]) -> dict[str, set[str]]:
+        found: defaultdict[str, set[str]] = defaultdict(set)
+        for node in nodes:
+            for name, origin in self.binding.get(node, ()):
+                found[name].add(origin)
+        return dict(found)
+
+    def drop(self) -> None:
+        """Let the tree go: the functions inside a reader hold it in a circle, and the planner collects none."""
+        self.below, self.binding, self.nodes = {}, {}, []
+
+
+def scan(nodes: Iterable[ast.AST], imported: dict[str, str], reaches: bool = True) -> Body:
+    """Read nodes given with every parent before its children, for their loose names alone when no reach is asked."""
     found: set[tuple[str, Base]] = set()
     loose: set[str] = set()
     silent: set[int] = set()
     held: set[int] = set()
     for node in nodes:
-        silent.update(id(part) for part in _silent(node))
+        if isinstance(node, SILENCES):
+            silent.update(id(part) for part in _silent(node))
+            continue
+        if not isinstance(node, SPEAKS):
+            continue
         if known := _looked_up(node):
             part, word, base = known
             silent.add(id(part))
             held.add(id(base))
-            found.add((word, _base(base, imported)))
+            if reaches:
+                found.add((word, _base(base, imported)))
         if isinstance(node, ast.Attribute):
             held.add(id(node.value))
         if id(node) in silent:
             continue
-        found |= _named(node, imported)
+        if reaches:
+            found |= _named(node, imported)
         if isinstance(node, (ast.Name, ast.Attribute)) and isinstance(node.ctx, ast.Load) and id(node) not in held:
             loose.add(_base(node, imported))
     return Body(frozenset(found), frozenset(name for name in loose if not name.startswith(UNKNOWN)))
@@ -243,8 +288,9 @@ def _whole(node: ast.AST | None) -> list[ast.expr]:
 class Hands:
     """The flows of one function, or of one statement outside any."""
 
-    def __init__(self, scope: str, origins: dict[str, set[str]], imported: dict[str, str]) -> None:
+    def __init__(self, scope: str, origins: dict[str, set[str]], imported: dict[str, str], parts: Parts) -> None:
         self.scope = scope
+        self.parts = parts
         self.origins = origins
         self.imported = imported
         self.flows: set[Flow] = set()
@@ -325,7 +371,7 @@ class Hands:
 
     def fixture(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
         if any("fixture" in ast.unparse(mark) for mark in node.decorator_list):
-            for part in ast.walk(node):
+            for part in self.parts.walk(node):
                 if isinstance(part, (ast.Return, ast.Yield)):
                     self.name(part.value, node.name, anywhere=True)
 
@@ -339,19 +385,13 @@ def _taker(node: ast.FunctionDef | ast.AsyncFunctionDef, scope: str) -> Taker:
 
 
 def handed(
-    tree: ast.Module, imported: dict[str, str]
+    tree: ast.Module, imported: dict[str, str], parts: Parts
 ) -> tuple[frozenset[Flow], dict[str, list[Taker]], frozenset[str]]:
     """Return what the functions of a file hand on, what each function and class of it takes, and the parameters, each
     after the function it belongs to, that only a caller gives a value."""
     flows: set[Flow] = set()
     takers: defaultdict[str, list[Taker]] = defaultdict(list)
     given: set[str] = set()
-
-    def bound(nodes: Iterable[ast.AST]) -> dict[str, set[str]]:
-        found: defaultdict[str, set[str]] = defaultdict(set)
-        for name, origin in (pair for node in nodes for pair in _binding(node)):
-            found[name].add(origin)
-        return dict(found)
 
     def visit(node: ast.stmt, prefix: str) -> None:
         if isinstance(node, ast.ClassDef):
@@ -362,28 +402,30 @@ def handed(
             named = [field.id for field in fields if isinstance(field, ast.Name)]
             takers[node.name] += starts or ([(ANYWHERE, ("self", *named))] if named else [])
             return
-        inside = list(ast.walk(node))
+        inside = parts.walk(node)
         scope = f"{prefix}{node.name}" if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) else ""
-        hands = Hands(scope, shared | bound(inside) if scope else shared, imported)
+        hands = Hands(scope, shared | parts.bound(inside) if scope else shared, imported, parts)
         for part in inside:
-            hands.read(part)
+            if isinstance(part, HANDING):
+                hands.read(part)
             if isinstance(part, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 takers[part.name].append(_taker(part, scope))
         flows.update(hands.flows)
-        kept = bound(part for part in inside if not isinstance(part, ast.arg))
-        given.update(f"{scope}:{part.arg}" for part in inside if isinstance(part, ast.arg) and part.arg not in kept)
+        if asked := [part.arg for part in inside if isinstance(part, ast.arg)]:
+            kept = parts.bound(part for part in inside if not isinstance(part, ast.arg))
+            given.update(f"{scope}:{name}" for name in asked if name not in kept)
 
     functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
-    shared = bound(part for node in tree.body if node not in functions for part in ast.walk(node))
+    shared = parts.bound(part for node in tree.body if node not in functions for part in parts.walk(node))
     shared |= {node.name: {ANYWHERE} for node in functions}
     for node in tree.body:
         visit(node, "")
     return frozenset(flows), dict(takers), frozenset(given)
 
 
-def _bound(node: ast.AST) -> set[str]:
+def _bound(nodes: Iterable[ast.AST]) -> set[str]:
     found: set[str] = set()
-    for part in ast.walk(node):
+    for part in nodes:
         if isinstance(part, (ast.Name, ast.Attribute, ast.Subscript)) and isinstance(part.ctx, (ast.Store, ast.Del)):
             root: ast.AST = part
             while isinstance(root, (ast.Attribute, ast.Subscript)):
@@ -440,10 +482,8 @@ def read(text: str) -> Module:
     statements: list[Statement] = []
     functions: dict[str, Function] = {}
     tree = ast.parse(text)
-    nodes = list(ast.walk(tree))
-    origins: defaultdict[str, set[str]] = defaultdict(set)
-    for name, origin in (pair for node in nodes for pair in _binding(node)):
-        origins[name].add(origin)
+    parts = Parts(tree)
+    origins = parts.bound(parts.nodes)
     imported = {name: min(found) for name, found in origins.items() if len(found) == 1}
     unsure = {origin for found in origins.values() if len(found) > 1 for origin in found}
 
@@ -451,30 +491,34 @@ def read(text: str) -> Module:
         return "\n".join(lines[first - 1 : last])
 
     def state(
-        binds: frozenset[str], text: str, parts: Iterable[ast.AST], imports: bool = False, method: str = ""
+        binds: frozenset[str], text: str, nodes: Iterable[ast.AST], imports: bool = False, method: str = ""
     ) -> None:
-        body = scan((node for part in parts for node in ast.walk(part)), imported)
-        statements.append(Statement(binds, text, words(text), body, imports, method))
+        statements.append(Statement(binds, text, words(text), scan(nodes, imported), imports, method))
+
+    def below(roots: Iterable[ast.AST]) -> Iterable[ast.AST]:
+        return (part for root in roots for part in parts.walk(root))
 
     def visit(node: ast.stmt, prefix: str, owner: str, bare: bool = False) -> None:
         if isinstance(node, (ast.Import, ast.ImportFrom)):
             origin = f"{node.level} {node.module or ''}" if isinstance(node, ast.ImportFrom) else "0"
             for alias in node.names:
                 name = owner or (alias.asname or alias.name).split(".")[0]
-                parts = [ast.ImportFrom(node.module, [alias], node.level)] if isinstance(node, ast.ImportFrom) else []
-                state(frozenset({name}), f"{origin} {alias.name} {alias.asname or ''}", parts, imports=True)
+                alone = [ast.ImportFrom(node.module, [alias], node.level)] if isinstance(node, ast.ImportFrom) else []
+                state(frozenset({name}), f"{origin} {alias.name} {alias.asname or ''}", alone, imports=True)
             return
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
             first = min([node.lineno, *(mark.lineno for mark in node.decorator_list)])
             head = source(first, max(node.lineno, node.body[0].lineno - 1))
             if isinstance(node, ast.ClassDef):
-                state(frozenset({owner or node.name}), head, [*node.decorator_list, *node.bases, *node.keywords])
-                alone = not (owner or node.bases or node.keywords or node.decorator_list)
+                roots = [*node.decorator_list, *node.bases, *node.keywords]
+                state(frozenset({owner or node.name}), head, below(roots))
+                bare = not (owner or roots)
                 for child in node.body:
-                    visit(child, f"{prefix}{node.name}.", owner or node.name, alone)
+                    visit(child, f"{prefix}{node.name}.", owner or node.name, bare)
                 return
-            parts = [*node.decorator_list, node.args, *([node.returns] if node.returns else [])]
-            state(frozenset({owner or node.name}), head, parts, method=_shape(node) if bare and _plain(node) else "")
+            roots = [*node.decorator_list, node.args, *([node.returns] if node.returns else [])]
+            method = _shape(node) if bare and _plain(node) else ""
+            state(frozenset({owner or node.name}), head, below(roots), method=method)
             name, body = prefix + node.name, source(first, node.end_lineno or first)
             held, texts = functions.get(name, Function(frozenset(), ()))
             functions[name] = Function(held | words(body), (*texts, body))
@@ -483,14 +527,16 @@ def read(text: str) -> Module:
             isinstance(node, ast.Expr) and isinstance(node.value, ast.Constant)
         ):
             return
-        text = source(node.lineno, node.end_lineno or node.lineno)
-        state(frozenset({owner} if owner else _bound(node)), text, [node])
+        text, nodes = source(node.lineno, node.end_lineno or node.lineno), parts.walk(node)
+        state(frozenset({owner} if owner else _bound(nodes)), text, nodes)
 
     for node in tree.body:
         visit(node, "", "")
-    starred = any(isinstance(node, ast.ImportFrom) and node.names[0].name == "*" for node in nodes)
-    loose = scan(nodes, imported).loose | frozenset(unsure - {ANYWHERE})
-    return Module(tuple(statements), functions, imported, loose, starred, *handed(tree, imported))
+    starred = any(isinstance(node, ast.ImportFrom) and node.names[0].name == "*" for node in parts.nodes)
+    loose = scan(parts.nodes, imported, reaches=False).loose | frozenset(unsure - {ANYWHERE})
+    found = Module(tuple(statements), functions, imported, loose, starred, *handed(tree, imported, parts))
+    parts.drop()
+    return found
 
 
 def body(found: Function, imported: dict[str, str]) -> Body:
