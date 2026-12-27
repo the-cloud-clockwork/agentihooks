@@ -186,24 +186,25 @@ def test_a_read_does_not_wait_for_a_message_that_went_before_it_was_sent(
 ) -> None:
     """Flow control stops the server about 2 MiB into the 7 MB it holds, and then the last message but one goes."""
     create = nats_batch._consumer  # pyright: ignore[reportPrivateUsage]
-    js, names = filled._js, [f"$KV.batch.big{number}" for number in range(8)]
+    js, names = filled._js, [f"big.{number}" for number in range(8)]
 
     async def meanwhile(*args: Any) -> Any:
         sub, info = await create(*args)
         while sub.pending_msgs < 2:
             await asyncio.sleep(0.01)
-        await js.delete_msg("KV_batch", 9)
+        await js.delete_msg("BIG", 7)
         return sub, info
 
+    filled._loop.run(js.add_stream(name="BIG", subjects=["big.>"]))
     for name in names:
         filled._loop.run(js.publish(name, b"x" * 900_000))
     monkeypatch.setattr(nats_batch, "_consumer", meanwhile)
     began = time.monotonic()
     if read == "stream":
-        assert filled._loop.run(_sequences(js, "KV_batch")) == [1, 2, 3, 4, 5, 6, 7, 8, 10]
+        assert filled._loop.run(_sequences(js, "BIG")) == [1, 2, 3, 4, 5, 6, 8]
     else:
-        found = filled._loop.run(nats_batch.last_per_subject(js, "KV_batch", names, paced=True))
-        assert list(found) == [name for name in names if name != "$KV.batch.big6"]
+        found = filled._loop.run(nats_batch.last_per_subject(js, "BIG", names, paced=True))
+        assert list(found) == [name for name in names if name != "big.6"]
     assert time.monotonic() - began < nats_batch.TIMEOUT_S / 2
 
 
