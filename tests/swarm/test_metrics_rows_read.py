@@ -1,8 +1,11 @@
 import json
+import os
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -11,6 +14,7 @@ import pytest
 from scripts.feature_checks import snapshots_time_index
 from scripts.swarm import fresh_proof, metrics_ledger
 
+ROOT = Path(__file__).resolve().parents[2]
 IMAGE = "clickhouse/clickhouse-server:24.1-alpine"
 FIRST_MS = 1_790_000_000_000
 READING_MS = 5 * 60 * 1000
@@ -25,6 +29,17 @@ SELECT concat('snapshot:', '{ledger}', ':', toString(at), ':', hex(sipHash64(ite
        {first} + intDiv(number, {items}) * {step} AS at, 'tasks', if(item_number % 2 = 0, 'open', 'done'),
        toString(number % {items} AS item_number), toFloat64(number % 97)
 FROM numbers({start}, {count})
+"""
+SLOW_DOCKER = """#!/usr/bin/env bash
+set -euo pipefail
+if [[ "$1" == run ]]; then sleep 7; fi
+if [[ "$1 $2" == "exec -i" ]]; then
+  sql="$(cat)"
+  case "$sql" in
+    *"use_skip_indexes = 0"*) cat "$ANSWERS/answer-0.json" ;;
+    *"use_skip_indexes = 1"*) cat "$ANSWERS/answer-1.json" ;;
+  esac
+fi
 """
 DAY_PANEL = """
 SELECT ledger, ts_ms, count() AS readings, sumIf(value, state = 'open') AS open FROM swarm.ledger_snapshots
@@ -108,6 +123,29 @@ def test_a_replayed_day_is_counted_once_and_still_read_by_time_after_a_merge(cli
     assert found == whole
     assert {row["readings"] for row in found} == {str(ITEMS)}
     assert rows * 10 <= all_rows
+
+
+@pytest.mark.feature("ledger-snapshots-read-by-time")
+def test_a_container_start_slower_than_the_time_limit_does_not_fail_the_day_of_snapshots(tmp_path: Path) -> None:
+    data = [{"ledger": "alpha", "ts_ms": str(at), "readings": str(ITEMS), "open": 1} for at in range(DAY_READINGS)]
+    for indexed, rows_read in enumerate((100, 10)):
+        answer = {"data": data, "statistics": {"rows_read": rows_read}}
+        (tmp_path / f"answer-{indexed}.json").write_text(json.dumps(answer))
+    docker = tmp_path / "docker"
+    docker.write_text(SLOW_DOCKER)
+    docker.chmod(0o755)
+    case = f"{Path(__file__).relative_to(ROOT)}::{test_a_day_of_snapshots_reads_a_tenth_of_the_rows_and_the_same_numbers.__name__}"
+    options = ["-q", "-p", "no:cacheprovider", "-p", "no:xdist", "--timeout=5", "--timeout-method=thread"]
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", *options, case],
+        cwd=ROOT,
+        env={**os.environ, "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}", "ANSWERS": str(tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=50,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "1 passed" in done.stdout
 
 
 @pytest.mark.feature("ledger-snapshots-read-by-time")
