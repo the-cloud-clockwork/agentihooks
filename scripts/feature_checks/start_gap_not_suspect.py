@@ -24,6 +24,10 @@ class Store:
         self.states.append(agent.state)
 
 
+def _unanswered(_agent: AgentRecord) -> PaneObservation:
+    return PaneObservation("unknown")
+
+
 def _marked(after_ms: int) -> bool:
     """Whether a tick look ``after_ms`` past the admission writes the agent down as suspect."""
     agent = AgentRecord(
@@ -37,8 +41,8 @@ def _marked(after_ms: int) -> bool:
         started_at=ADMITTED_AT,
     )
     store = Store()
-    silent = SimpleNamespace(observe=lambda _agent: PaneObservation("unknown"))
-    tick._watch_remote(SLUG, store, None, silent, {}, agent, ADMITTED_AT + after_ms)
+    engine: Any = tick
+    engine._watch_remote(SLUG, store, None, SimpleNamespace(observe=_unanswered), {}, agent, ADMITTED_AT + after_ms)
     return tick.SUSPECT in store.states
 
 
