@@ -298,6 +298,10 @@ def test_checkout_destinations_cannot_overlap() -> None:
 
 @pytest.mark.feature("protected-execution-admission-only")
 def test_admission_selects_no_executor_and_returns_only_its_decision() -> None:
+    import re
+
+    from scripts.ci_lab.expressions import holds
+
     assert select("admission", {}) == "recipe=admission\nbase=\n"
     contract = candidate_contract()
     called = contract["on"]["workflow_call"]
@@ -308,8 +312,12 @@ def test_admission_selects_no_executor_and_returns_only_its_decision() -> None:
         )
     for name, job in contract["jobs"].items():
         if name != "admission":
-            selected = "command" if name == "execute" else name.removeprefix("execute_")
-            decision = "needs.admission.outputs.recipe == '" + selected + "'"
-            assert job["if"] == "${{ " + decision + " }}" or job["if"].startswith("${{ (" + decision + ") && ")
-            assert selected != "admission"
+            for runner in ("anton-oss-light", "ubuntu-latest"):
+                context = {"recipe": "admission", "runner": runner}
+                condition = re.sub(
+                    r"contains\(fromJSON\('([^']+)'\), needs\.admission\.outputs\.(recipe|runner)\)",
+                    lambda match: "true" if context[match[2]] in json.loads(match[1]) else "false",
+                    job["if"],
+                )
+                assert not holds(condition, {"needs.admission.outputs.recipe": "admission"}), name
     assert "execute_admission" not in contract["jobs"]
