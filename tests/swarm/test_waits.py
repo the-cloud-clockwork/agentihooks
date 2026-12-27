@@ -2450,3 +2450,36 @@ def test_the_waits_end_pass_journals_its_push_pass_each_resolution_with_its_hold
         ("scripts.swarm.waits._save_wait", ME, "p0"),
         ("scripts.inbox.store.InboxStore.send", ME, "p0"),
     ]
+
+
+@pytest.mark.feature("swarm-checked-waits")
+def test_a_wait_on_a_time_lasts_past_it_and_ends_once_it_came(
+    started: tuple[RedisStore, Any], tick: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store, _ = started
+    monkeypatch.setattr(waits.time, "time", lambda: 1.0)
+    assert run("sw", "--as", ME, "wait", "--on", "time", "1970-01-01T14:00Z") == 0
+    assert held(store)["on"] == {"kind": "time", "target": "1970-01-01T14:00Z"}
+    assert held(store)["until"] == 15 * 60 * 60_000
+    tick.hold("time", "1970-01-01T01:00Z")
+    monkeypatch.setattr(waits.time, "time", lambda: 3_599.0)
+    assert tick.end() == []
+    monkeypatch.setattr(waits.time, "time", lambda: 3_600.0)
+    assert tick.end() == [f"ended the wait of {ME}: time 1970-01-01T01:00Z, now reached"]
+
+
+@pytest.mark.feature("swarm-checked-waits")
+@pytest.mark.parametrize(
+    ("target", "problem"),
+    [
+        ("08:15", "wait on time needs a time with its date and zone, as 2026-12-27T08:15Z, not 08:15"),
+        ("2026-12-27T08:15", "wait on time needs a time with its date and zone, as 2026-12-27T08:15Z"),
+        ("1970-01-01T00:00Z", "the time 1970-01-01T00:00Z has passed"),
+        ("1970-01-02T00:01Z", "the time 1970-01-02T00:01Z is more than 24 hours away"),
+    ],
+)
+def test_a_wait_on_a_time_nobody_can_reach_is_refused(
+    monkeypatch: pytest.MonkeyPatch, target: str, problem: str
+) -> None:
+    monkeypatch.setattr(waits.time, "time", lambda: 1.0)
+    assert waits.target_problem("time", target, "t1", {}, None).startswith(problem)

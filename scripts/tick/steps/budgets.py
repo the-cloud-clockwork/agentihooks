@@ -167,6 +167,7 @@ FLOORS: dict[str, Timing] = {
     "master drain order": Timing(LIGHT_S, CRITICAL_S),
     "stand in mail": Timing(LIGHT_S, CRITICAL_S),
     "front door give back": Timing(LIGHT_S, CRITICAL_S),
+    "long waits": Timing(LIGHT_S, CRITICAL_S),
 }
 
 

@@ -1,0 +1,251 @@
+"""A worker whose wait cannot end soon is logged, or hung on a waiting task and asked for its handoff."""
+
+import json
+from collections.abc import Callable
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from scripts.gates import log as gate_log
+from scripts.inbox.store import InboxStore
+from scripts.swarm import idle, long_wait, waits
+from scripts.swarm.ledger_events import PullRequest
+from scripts.swarm.store import AgentRecord, RedisStore
+from tests.store_double import StoreDouble
+
+pytestmark = pytest.mark.unit
+
+ME = "engineer@a1b2c3-0001"
+URL = "https://github.com/o/r/pull/7"
+MINUTE = 60_000
+NOW = 1_798_000_000_000
+AWAY = "2026-12-23T07:26:40+00:00"
+CHECKS = {"kind": "checks", "target": URL, "head": "first"}
+TIME = {"kind": "time", "target": AWAY}
+
+
+class Ledger:
+    def __init__(self, rows: dict[str, dict[str, Any]]) -> None:
+        self.rows, self.told = rows, dict[str, str]()
+
+    def add_task(self, slug: str, fields: dict[str, Any], by: str) -> None:
+        assert fields["task"] not in self.rows
+        self.rows[fields["task"]] = {**fields, "id": fields["task"], "state": "open"}
+
+    def update_task(
+        self, slug: str, task: str, fields: dict[str, Any], if_state: tuple[str, ...], if_match: dict[str, Any]
+    ) -> dict[str, Any]:
+        row = self.rows[task]
+        if row["state"] in if_state and all(row.get(key) == value for key, value in if_match.items()):
+            row.update(fields)
+        return dict(row)
+
+    def finish_tasks(
+        self, slug: str, texts: dict[str, str], fields: dict[str, Any], by: str, if_state: tuple[str, ...]
+    ) -> set[str]:
+        for task in texts:
+            assert self.rows[task]["state"] in if_state
+            self.rows[task].update(fields)
+        self.told.update(texts)
+        return set(texts)
+
+
+class Rig:
+    def __init__(self, mode: str, lane: str = "eng") -> None:
+        self.store: Any = RedisStore(StoreDouble())
+        self.gates = {"long-wait": mode} if mode else {}
+        self.inbox = InboxStore(self.store.redis)
+        self.pulls: dict[str, PullRequest] = {}
+        row = {"id": "t1", "state": "claimed", "claimed_by": ME, "claim_generation": 3, "phase": "p1"}
+        self.rows: dict[str, dict[str, Any]] = {
+            "t1": {**row, "depends_on": ["t0"]},
+            "t2": {"id": "t2", "state": "open"},
+        }
+        self.ledger = Ledger(self.rows)
+        self.store.put_agent("sw", AgentRecord(ME, lane, "t1", seat="eng-1@sw", state="working"))
+
+    def wait(self, minutes: int, on: dict[str, Any] | None = None, at: int = NOW, reason: str = "a build") -> None:
+        idle.declare_wait(self.store.redis, "sw", ME, at + minutes * MINUTE, reason, at, on)
+
+    def run(self, now: int = NOW) -> list[str]:
+        self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
+        reads = waits.Reads(self.rows, self.inbox, self.pulls.get, self.pulls.get)
+        return long_wait.run(long_wait.Pass(self.store, "sw", self.ledger, reads, now))
+
+    def asked(self) -> list[str]:
+        return [item.text for item in self.inbox.inbox("eng-1@sw")]
+
+    def waiting(self) -> list[str]:
+        return [task for task in self.rows if "-wait-" in task]
+
+
+@pytest.fixture
+def rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Rig]:
+    monkeypatch.setattr(gate_log, "swarm_home", lambda: tmp_path)
+    return Rig
+
+
+FEATURE = pytest.mark.feature("swarm-long-wait-frees-place")
+
+
+@FEATURE
+def test_a_wait_for_a_time_three_hours_away_hangs_the_task_and_asks_for_the_handoff(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(240, TIME)
+    assert len(held.run()) == 1
+    [waiting] = held.waiting()
+    assert held.rows["t1"]["depends_on"] == ["t0", waiting]
+    assert (held.rows[waiting]["lane"], held.rows[waiting]["kind"], held.rows[waiting]["phase"]) == (
+        "slave",
+        "ops",
+        "p1",
+    )
+    [text] = held.asked()
+    assert "swarm sw park <doc>" in text and f"it waits until {AWAY}" in text
+
+
+@FEATURE
+def test_an_agent_whose_handoff_has_not_arrived_keeps_its_place_and_is_asked_once(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(240, TIME)
+    held.run()
+    assert held.run(NOW + 5 * MINUTE) == []
+    assert len(held.asked()) == 1 and len(held.waiting()) == 1
+    assert held.rows["t1"]["claimed_by"] == ME and held.rows["t1"]["state"] == "claimed"
+    assert [agent.state for agent in held.store.agents("sw")] == ["working"]
+
+
+@FEATURE
+def test_the_log_only_default_logs_each_long_wait_once_and_touches_nothing(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    before = json.dumps(held.rows)
+    held.wait(240, TIME)
+    assert held.run() == [f"would free the place of {ME}: it waits until {AWAY}"]
+    assert held.run(NOW + MINUTE) == []
+    assert json.dumps(held.rows) == before and held.asked() == []
+    [row] = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+    assert (row["gate"], row["kind"], row["agent"], row["task"]) == ("long-wait", "observe", ME, "t1")
+    assert gate_log.recent("sw") or gate_log.gate_log_path("sw").exists()
+
+
+@FEATURE
+def test_the_off_mode_logs_nothing(rig: Callable[..., Rig]) -> None:
+    held = rig("off")
+    held.wait(240, TIME)
+    assert held.run() == []
+
+
+@FEATURE
+@pytest.mark.parametrize(
+    ("minutes", "on", "age", "long"),
+    [
+        (30, None, 0, False),
+        (31, None, 0, True),
+        (720, {"kind": "task", "target": "t2"}, 0, True),
+        (720, CHECKS, 60, False),
+        (720, CHECKS, 61, True),
+        (720, {"kind": "reply", "target": "abc"}, 60, False),
+        (720, {"kind": "reply", "target": "abc"}, 61, True),
+        (720, {"kind": "merge", "target": URL}, 61, True),
+    ],
+)
+def test_what_a_wait_is_on_decides_when_it_is_long(
+    rig: Callable[..., Rig], minutes: int, on: dict[str, Any] | None, age: int, long: bool
+) -> None:
+    held = rig("")
+    held.wait(minutes, on)
+    assert bool(held.run(NOW + age * MINUTE)) is long
+
+
+@FEATURE
+def test_a_time_half_an_hour_away_keeps_the_place(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    at = waits.time_ms(AWAY) - 30 * MINUTE
+    held.wait(90, TIME, at)
+    assert held.run(at) == []
+
+
+@FEATURE
+def test_waits_declared_again_on_one_thing_count_as_one_wait(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    for start in (0, 25, 50):
+        held.wait(25, at=NOW + start * MINUTE)
+    assert held.run(NOW + 60 * MINUTE) == []
+    assert held.run(NOW + 61 * MINUTE) == [f"would free the place of {ME}: it has waited 61 minutes on a build"]
+
+
+@FEATURE
+def test_a_wait_on_another_thing_or_after_a_pause_starts_again(rig: Callable[..., Rig]) -> None:
+    held = rig("")
+    held.wait(25)
+    held.wait(720, CHECKS, NOW + 25 * MINUTE)
+    assert held.run(NOW + 70 * MINUTE) == []
+    late = rig("")
+    late.wait(25)
+    late.wait(25, at=NOW + 40 * MINUTE)
+    assert late.run(NOW + 62 * MINUTE) == []
+
+
+@FEATURE
+@pytest.mark.parametrize("lane", ["master", "slave", "expert", "dispatch"])
+def test_masters_slaves_and_experts_are_never_asked(rig: Callable[..., Rig], lane: str) -> None:
+    held = rig("enforce", lane)
+    held.wait(240, TIME)
+    assert held.run() == [] and held.asked() == [] and held.waiting() == []
+
+
+@FEATURE
+def test_a_lost_claim_hangs_nothing_and_asks_nobody(rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch) -> None:
+    held = rig("enforce")
+    held.wait(240, TIME)
+    monkeypatch.setattr(held.ledger, "update_task", lambda *args, **guards: {"depends_on": ["t0"]})
+    assert held.run() == [] and held.asked() == []
+
+
+@FEATURE
+@pytest.mark.parametrize("mode", ["enforce", "", "off"])
+def test_the_waiting_task_closes_when_the_wait_ends_in_every_mode(rig: Callable[..., Rig], mode: str) -> None:
+    held = rig("enforce")
+    held.wait(720, {"kind": "task", "target": "t2"})
+    held.run()
+    [waiting] = held.waiting()
+    idle.end_wait(held.store.redis, "sw", ME, NOW + MINUTE)
+    held.gates = {"long-wait": mode} if mode else {}
+    assert held.run(NOW + MINUTE) == []
+    held.rows["t2"]["state"] = "done"
+    assert held.run(NOW + 2 * MINUTE) == [f"closed the waiting task {waiting}: task t2, now done"]
+    assert held.rows[waiting]["state"] == "done" and held.rows[waiting]["proof"]["output"] == "task t2, now done"
+    assert held.run(NOW + 3 * MINUTE) == []
+
+
+@FEATURE
+def test_a_bare_wait_ends_with_its_time(rig: Callable[..., Rig]) -> None:
+    held = rig("enforce")
+    held.wait(45)
+    held.run()
+    [waiting] = held.waiting()
+    assert held.run(NOW + 45 * MINUTE) == [f"closed the waiting task {waiting}: its time passed"]
+
+
+@FEATURE
+def test_a_failed_agent_leaves_the_others_their_turn(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = rig("enforce")
+    other = "engineer@a1b2c3-0002"
+    held.rows["t3"] = {"id": "t3", "state": "claimed", "claimed_by": other, "claim_generation": 0, "phase": "p1"}
+    held.store.put_agent("sw", AgentRecord(other, "eng", "t3", state="working"))
+    held.wait(45)
+    idle.declare_wait(held.store.redis, "sw", other, NOW + 45 * MINUTE, "a build", NOW)
+    add = held.ledger.add_task
+
+    def refuse(slug: str, fields: dict[str, Any], by: str) -> None:
+        if fields["task"].startswith("t1-"):
+            raise ValueError("refused")
+        add(slug, fields, by)
+
+    monkeypatch.setattr(held.ledger, "add_task", refuse)
+    assert len(held.run()) == 1 and held.waiting() == [f"t3-wait-{NOW // 1000}"]
+    assert f"long wait of {ME} failed: refused" in capsys.readouterr().err

@@ -471,3 +471,23 @@ registry.register(
         feature="tick-progress-heads",
     )
 )
+
+
+def _long_waits(tick: Any, get: Callable[[str], Any]) -> list[str]:
+    """Return the actions of the long waits step, given the tick module and a reader of the pass state."""
+    return []
+
+
+registry.register(
+    CallStep(
+        "long waits",
+        "wrapper events",
+        _long_waits,
+        needs=frozenset(),
+        reads=frozenset(),
+        writes=frozenset(),
+        lane=Lane("slow"),
+        effects=frozenset({"inbox", "ledger"}),
+        feature="tick-long-waits",
+    )
+)

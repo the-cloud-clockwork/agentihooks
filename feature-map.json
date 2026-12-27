@@ -6489,12 +6489,14 @@
     {
       "id": "swarm-checked-waits",
       "origin": "inventory",
-      "behaviour": "A checked wait lasts until the tick ends it once its thing resolves and tells the agent; a bare wait is capped at sixty minutes.",
+      "behaviour": "A checked wait lasts until the tick ends it once its thing resolves and tells the agent; a bare wait is capped at sixty minutes; a wait on a time ends once that time came.",
       "seam": "agentihooks swarm wait and the tick wait pass",
       "tests": [
         "tests/swarm/test_waits.py::test_a_wait_on_checks_lasts_until_the_tick_ends_it",
         "tests/swarm/test_waits.py::test_the_tick_ends_a_checks_wait_once_and_tells_the_agent",
-        "tests/swarm/test_waits.py::test_a_bare_wait_is_capped_at_sixty_minutes"
+        "tests/swarm/test_waits.py::test_a_bare_wait_is_capped_at_sixty_minutes",
+        "tests/swarm/test_waits.py::test_a_wait_on_a_time_lasts_past_it_and_ends_once_it_came",
+        "tests/swarm/test_waits.py::test_a_wait_on_a_time_nobody_can_reach_is_refused"
       ]
     },
     {

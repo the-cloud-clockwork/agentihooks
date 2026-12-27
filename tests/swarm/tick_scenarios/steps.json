@@ -64,6 +64,9 @@
   "live agents": [
    "running"
   ],
+  "long waits": [
+   "running"
+  ],
   "master drain order": [
    "running"
   ],
