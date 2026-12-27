@@ -26,6 +26,7 @@ import re
 import shlex
 import sys
 from collections.abc import Callable, Mapping
+from glob import glob as matching_paths
 from typing import NamedTuple
 
 SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
@@ -185,8 +186,6 @@ GIT_VALUE_FLAGS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace"}
 ACCESS_ENV = r"(?:(?:agentihooks\s+access|-m\s+scripts\.access_env)\s+env\b|access_env\.(?:main|values)\s*\()"
 
 NON_CONTENT_GREP = re.compile(r"(?:^|\s)-[A-Za-z]*[clLq]")
-RECURSIVE_GREP_FLAG = re.compile(r"(?:^|\s)(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive|--dereference-recursive)(?=\s|$)")
-NO_IGNORE_FLAG = re.compile(r"(?:^|\s)(?:-[A-Za-z]*u[A-Za-z]*|--no-ignore\S*)(?=\s|$)")
 
 SENSITIVE_FRAGMENT = re.compile(
     r"[\w./~-]*(?:"
@@ -237,10 +236,37 @@ PAREN_OPENERS = ("$(", "<(")
 NESTED_OPENS = ("(", "'", '"', "`")
 CLOSERS = {"(": ")", "'": "'", '"': '"', "`": "`"}
 MAX_SUBSTITUTION_DEPTH = 8
-VERB_PREFIX = re.compile(
-    r"^(\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:sudo\s+(?:-\S+\s+)*|command\s+)?(?:\S*/)?(grep|egrep|fgrep|rg))(?=\s)"
-)
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
+
+GREP_STYLE = frozenset({"grep", "egrep", "fgrep", "rgrep", "ugrep", "ug"})
+GLOB_BLIND = frozenset({"rg", "ag", "ack"})
+SEARCH_VERBS = GREP_STYLE | GLOB_BLIND
+ALWAYS_RECURSIVE = GLOB_BLIND | {"rgrep", "ugrep", "ug", "git"}
+SEARCH_KEYWORDS = frozenset({"if", "then", "else", "elif", "while", "until", "do", "!", "{"})
+SEARCH_LAUNCHERS = frozenset(LAUNCHERS) - {"busybox"}
+DURATION = re.compile(r"[\d.]+[smhd]?")
+SEARCH_VALUE_FLAGS = {"rg": "efABCmdgtTMjEr", "ag": "ABCGmpW", "ack": "ABCm", "git": "efABCmO"}
+LONG_VALUE_OPTIONS = frozenset(
+    "--after-context --before-context --context --directories --exclude --exclude-dir --exclude-from --file --glob "
+    "--iglob --include --max-count --max-depth --regexp --replace --type --type-not".split()
+)
+NAMES_ONLY_FLAGS = {"rg": "clq"}
+NAMES_ONLY_OPTIONS = frozenset(
+    "--count --count-matches --files --files-with-matches --files-without-match --name-only --quiet --silent "
+    "--type-list".split()
+)
+PATTERN_OPTIONS = frozenset({"-e", "--regexp", "-f", "--file"})
+GREP_FILTERS = frozenset({"--include", "--exclude"})
+RG_FILTERS = frozenset({"-g", "--glob", "--iglob"})
+GIT_EXCLUDED = re.compile(r":(?:/?[!^]|\([^)]*\bexclude\b[^)]*\))(.*)", re.S)
+STARTUP_FILE_TYPES = frozenset({"sh", "zsh", "all"})
+EXPANDED_OPERAND = re.compile(r"[*?\[$`]")
+EXCLUDED_NOTE = "credential files excluded from recursive search"
+BRACES = re.compile(r"\{([^{}]*)\}")
+SHELL_WORD = re.compile(r"(?:[^\s'\"\\]|\\.|'[^']*'|\"(?:\\.|[^\"\\])*\")+|['\"]", re.S)
+REDIRECT_WORD = re.compile(r"(?:\d*|&)(?:>>|>\||>&|<<<|<<|<&|[<>])")
+COMMAND_PART = re.compile(r"\\.|'[^']*'|\"(?:\\.|[^\"\\])*\"|\s+\d*[<>&]|\s+#|.", re.S)
+COMMAND_STOP = re.compile(r"\s+(?:\d*[<>&]|#)|[<>&]")
 
 
 def split_outside_quotes(delim, text):
@@ -470,7 +496,9 @@ ALTERNATIVE = {
         "execution instead of printing it."
     ),
     KIND_RECURSIVE: (
-        "Exclude credential files from the search:\n  grep " + GREP_EXCLUDES + " …\n  rg " + RG_EXCLUDES + " …"
+        "Exclude credential files from the search, after its own filters:\n  grep " + GREP_EXCLUDES + " …\n"
+        "  rg " + RG_EXCLUDES + " …\n  git grep … " + GIT_EXCLUDES + "\n  Grep tool, glob: " + GREP_TOOL_EXCLUDES + "\n"
+        "Leave out any other file named above by its name. Give rg a folder, not a shell glob."
     ),
 }
 
@@ -530,15 +558,30 @@ def decide_read(tool_input, ctx=None):
     return ALLOW
 
 
-def decide_grep(tool_input, ctx=None):
-    for field in ("path", "glob", "pattern"):
-        value = tool_input.get(field) or ""
+def grep_tool_globs(glob: str) -> list[str]:
+    """The globs of a Grep tool call: split at spaces, and at commas outside a part with braces."""
+    return [
+        part for word in glob.split() for part in ([word] if "{" in word and "}" in word else word.split(",")) if part
+    ]
+
+
+def decide_grep(tool_input: Mapping[str, object], ctx: "Context | None" = None) -> Verdict:
+    ctx = ctx or Context()
+    path, glob, pattern = (str(tool_input.get(field) or "") for field in ("path", "glob", "pattern"))
+    filters = glob_filters(grep_tool_globs(glob))
+    for value in (path, pattern, *(part for wanted, part in filters.parts if wanted)):
         kind = sensitive_kind(value)
         if kind:
             return Verdict(
-                block=block("searching the contents of {}".format(value), kind, value if field == "path" else None)
+                block=block("searching the contents of {}".format(value), kind, value if value == path else None)
             )
-    return ALLOW
+    if tool_input.get("output_mode") != "content" or os.path.isfile(ctx.resolve(path or ".")):
+        return ALLOW
+    if ctx.allow_rewrite:
+        return Verdict(rewrite={"glob": f"{glob} {GREP_TOOL_EXCLUDES}".strip()}, note=EXCLUDED_NOTE)
+    if tool_input.get("type") and tool_input["type"] not in STARTUP_FILE_TYPES:
+        return ALLOW
+    return recursive_verdict([path or "."], ctx, filters)
 
 
 def counts_only(stage):
@@ -1139,13 +1182,14 @@ def checks_verdict(segment: str, checks: tuple[Callable[[str], "str | None"], ..
 
 
 class Context:
-    def __init__(self, cwd="", recursive=False, allow_rewrite=False):
+    def __init__(self, cwd: str = "", recursive: bool = False, allow_rewrite: bool = False) -> None:
         self.cwd = cwd
         self.recursive = recursive
         self.allow_rewrite = allow_rewrite
-        self.find_filters = None
+        self.find_filters: list[str] | None = None
+        self.find_roots: list[str] = []
 
-    def resolve(self, path):
+    def resolve(self, path: str) -> str:
         path = os.path.expanduser(path.strip().strip("'\""))
         if os.path.isabs(path):
             return path
@@ -1238,7 +1282,7 @@ def git_operand_tokens(body):
         rest = body[i + 1 :]
         if tok == "grep":
             rest = ["-e"] + rest if not any(t in PATTERN_FLAGS for t in rest) else rest
-        return rest
+        return [t for t in rest if not GIT_EXCLUDED.match(t)]
     return None
 
 
@@ -1312,41 +1356,46 @@ def filters_verdict(filters):
     return True
 
 
-def recursive_verdict(kind_hint, roots, ctx, no_ignore=False):
-    """Walk *roots* for credential files; block when one is present."""
-    if not ctx.recursive:
-        return ALLOW
+def opened_paths(roots: list[str], ctx: Context) -> list[str]:
+    paths: list[str] = []
     for root in roots:
         resolved = ctx.resolve(root)
-        if not resolved or not os.path.isdir(resolved):
-            continue
-        found, capped = tree_has_sensitive(resolved)
+        paths.extend(matching_paths(resolved) if GLOB_CHARS.search(root) else [resolved] if resolved else [])
+    return paths
+
+
+def recursive_verdict(roots: list[str], ctx: Context, filters: "Filters | None" = None, deep: bool = True) -> Verdict:
+    """Walk *roots* for credential files the caller's own filters let in; block when one is present."""
+    if not ctx.recursive:
+        return ALLOW
+    filters = filters or NO_FILTERS
+    for path in opened_paths(roots, ctx):
+        if os.path.isfile(path):
+            found, capped = path if sensitive_kind(path) and filters.lets_in(path) else None, False
+        else:
+            found, capped = tree_has_sensitive(path, filters, deep)
         if found:
             return Verdict(block=block("searching a tree that holds {}".format(found), KIND_RECURSIVE))
-        if capped and no_ignore:
-            return Verdict(
-                block=block("searching a tree too large to verify with ignore files disabled", KIND_RECURSIVE)
-            )
+        if capped and any(filters.lets_in(name) for name in CAPPED_PROBES):
+            return Verdict(block=block("searching a tree too large to verify", KIND_RECURSIVE))
     return ALLOW
 
 
 SCAN_PRUNE = {".git", ".hg", "node_modules", ".venv", "venv", "__pycache__", "dist", "build"}
-SCAN_MAX_DEPTH = 6
-SCAN_MAX_ENTRIES = 20000
+SCAN_MAX_ENTRIES = 200_000
+CAPPED_PROBES = (".env", ".env.local", "stack.env", *sorted(CREDENTIAL_FILES))
 HOME_ROOTS = re.compile(r"^(/|/home|/home/[^/]+|/root)/?$")
 
 
-def tree_has_sensitive(root):
+def tree_has_sensitive(root: str, filters: "Filters", deep: bool = True) -> tuple[str | None, bool]:
     seen = 0
-    base_depth = root.rstrip("/").count("/")
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames if d not in SCAN_PRUNE]
-        if dirpath.count("/") - base_depth >= SCAN_MAX_DEPTH:
-            dirnames[:] = []
+        dirnames[:] = [d for d in dirnames if deep and d not in SCAN_PRUNE]
         for name in filenames:
             seen += 1
-            if sensitive_kind(name) or (name == "credentials" and dirpath.endswith(".aws")):
-                return os.path.join(dirpath, name), False
+            path = os.path.join(dirpath, name)
+            if sensitive_kind(path) and filters.lets_in(path):
+                return path, False
             if seen >= SCAN_MAX_ENTRIES:
                 return None, True
     return None, False
@@ -1355,11 +1404,6 @@ def tree_has_sensitive(root):
 def is_home_root(path):
     expanded = os.path.expanduser(path.strip().strip("'\""))
     return path.strip("'\"") in ("~", "$HOME", "${HOME}") or bool(HOME_ROOTS.match(expanded))
-
-
-def rewrite_stage(stage_text, verb):
-    excludes = RG_EXCLUDES if verb == "rg" else GREP_EXCLUDES
-    return VERB_PREFIX.sub(lambda m: m.group(1) + " " + excludes, stage_text, count=1)
 
 
 def stage_substitutions_verdict(stage_text: str, ctx: Context) -> Verdict:
@@ -1406,15 +1450,16 @@ def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
 
     if verb == "find":
         ctx.find_filters = find_filters(toks)
+        ctx.find_roots = find_roots(toks)
         for i, t in enumerate(toks[:-1]):
-            if t in FIND_EXEC_FLAGS and toks[i + 1].split("/")[-1] in READER_VERBS:
-                return find_fed_verdict(ctx, find_roots(toks))
+            if t in FIND_EXEC_FLAGS and toks[i + 1].split("/")[-1] in READER_VERBS - SEARCH_VERBS:
+                return find_fed_verdict(ctx)
         return ALLOW
 
     if verb == "xargs":
         rest = [t for t in toks[verb_index(toks) + 1 :] if not t.startswith("-")]
-        if rest and rest[0].split("/")[-1] in READER_VERBS:
-            return find_fed_verdict(ctx, ["."]) if ctx.find_filters is not None else ALLOW
+        if rest and rest[0].split("/")[-1] in READER_VERBS - SEARCH_VERBS:
+            return find_fed_verdict(ctx) if ctx.find_filters is not None else ALLOW
         return ALLOW
 
     if verb in INTERPRETERS:
@@ -1437,37 +1482,316 @@ def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
         for op in operands:
             if glob_could_match_sensitive(op):
                 return read_block(op, KIND_DOTENV)
-        return ALLOW
-
-    if verb in GREP_FAMILY:
-        recursive = verb in ("rg", "ack") or bool(RECURSIVE_GREP_FLAG.search(stage_text))
-        if not recursive:
-            return ALLOW
-        for op in operands:
-            if is_home_root(op):
-                return Verdict(block=block("searching the whole home directory ({})".format(op), KIND_RECURSIVE))
-        targets = [op for op in operands if not os.path.isfile(ctx.resolve(op) or "")] if ctx.cwd else operands
-        if operands and not targets:
-            return ALLOW
-        if ctx.allow_rewrite and verb != "ack":
-            return Verdict(
-                rewrite=rewrite_stage(stage_text, verb), note="credential files excluded from recursive search"
-            )
-        return recursive_verdict(
-            KIND_RECURSIVE, targets or ["."], ctx, no_ignore=bool(NO_IGNORE_FLAG.search(stage_text))
-        )
 
     return ALLOW
 
 
-def find_fed_verdict(ctx, roots):
-    safe = filters_verdict(ctx.find_filters or [])
+class Filters(NamedTuple):
+    """The caller's own file filters in order, each wanted or not, and whether a file none of them names stays out."""
+
+    parts: tuple[tuple[bool, str], ...] = ()
+    narrowed: bool = False
+
+    def lets_in(self, path: str) -> bool:
+        for wanted, pattern in reversed(self.parts):
+            if pattern_names(pattern, path, wanted):
+                return wanted
+        return not self.narrowed
+
+
+NO_FILTERS = Filters()
+
+
+def expand_braces(pattern: str) -> list[str]:
+    m = BRACES.search(pattern)
+    if not m:
+        return [pattern]
+    return [
+        whole
+        for part in m.group(1).split(",")
+        for whole in expand_braces(pattern[: m.start()] + part + pattern[m.end() :])
+    ]
+
+
+def pattern_names(pattern: str, path: str, wanted: bool) -> bool:
+    """Whether a filter names the file; one that keeps files out counts only when it does so in every folder."""
+    name = os.path.basename(path)
+    for option in expand_braces(pattern):
+        if wanted or "/" not in option:
+            if fnmatch.fnmatchcase(name, option.rpartition("/")[2] or "*"):
+                return True
+        elif option.startswith("**/") and fnmatch.fnmatchcase("/" + path, "*/" + option[3:]):
+            return True
+    return False
+
+
+def glob_filters(globs: list[str]) -> Filters:
+    parts = tuple((not glob.startswith("!"), glob.removeprefix("!")) for glob in globs)
+    return Filters(parts, any(wanted for wanted, _ in parts))
+
+
+class ShellWord(NamedTuple):
+    text: str
+    end: int
+
+
+def shell_words(stage_text: str) -> list[ShellWord]:
+    """The words of a stage's command and where each ends, without redirects, a comment or a subshell's last bracket."""
+    words: list[ShellWord] = []
+    target_next = False
+    for m in SHELL_WORD.finditer(stage_text):
+        raw = m.group()
+        if raw == "&" or raw.startswith("#"):
+            break
+        redirect = REDIRECT_WORD.match(raw)
+        if target_next or redirect:
+            target_next = bool(redirect and redirect.end() == len(raw))
+            continue
+        extra = 0 if set(raw) & set("'\"\\") else max(raw.count(")") - raw.count("("), 0)
+        raw = raw[: len(raw) - extra] if raw.endswith(")" * extra) else raw
+        words.append(ShellWord(" ".join(tokens_of(raw)), m.start() + len(raw)))
+    return words
+
+
+def command_end(text: str, start: int) -> int:
+    """Where the command holding *start* ends: before a redirect, a comment, an ampersand or its subshell's bracket."""
+    depth = 0
+    for m in COMMAND_PART.finditer(text, start):
+        part = m.group()
+        if part == "(":
+            depth += 1
+        elif part == ")":
+            if not depth:
+                return m.start()
+            depth -= 1
+        elif not depth and COMMAND_STOP.fullmatch(part):
+            return m.start()
+    return len(text)
+
+
+class Search(NamedTuple):
+    """A content search in a stage: its verb, the verb's place among the words and the arguments after it."""
+
+    verb: str
+    at: int
+    args: tuple[str, ...]
+    fed: bool = False
+    remote: bool = False
+    folder: str = ""
+
+
+def command_name(word: str) -> str:
+    return word.lstrip("(").split("/")[-1]
+
+
+def leads_command(words: list[str], i: int) -> bool:
+    """Whether the word stands before the command it starts: a shell keyword, a launcher or a launcher's option."""
+    word, name = words[i], command_name(words[i])
+    if name == "command":
+        return words[i + 1 : i + 2] not in (["-v"], ["-V"])
+    if not name or name in SEARCH_KEYWORDS or name in SEARCH_LAUNCHERS or ASSIGNMENT.match(word):
+        return True
+    return i > 0 and (word.startswith("-") or words[i - 1].startswith("-") or bool(DURATION.fullmatch(word)))
+
+
+def find_search(words: list[str]) -> Search | None:
+    for i, word in enumerate(words):
+        name = command_name(word)
+        fed = any(command_name(before) == "xargs" for before in words[:i])
+        if name in SEARCH_VERBS:
+            return Search(name, i, tuple(words[i + 1 :]), fed)
+        if name == "git":
+            return git_search(words, i, fed)
+        if name == "find":
+            return exec_search(words, i)
+        if name in WRAPPERS:
+            return remote_search(words[i:], i)
+        if not leads_command(words, i):
+            return None
+    return None
+
+
+def git_search(words: list[str], git: int, fed: bool) -> Search | None:
+    folder = ""
+    i = git + 1
+    while i < len(words) and words[i].startswith("-"):
+        if words[i] == "-C" and i + 1 < len(words):
+            folder = os.path.join(folder, words[i + 1])
+        i += 2 if words[i] in GIT_VALUE_FLAGS else 1
+    if words[i : i + 1] != ["grep"]:
+        return None
+    return Search("git", i, tuple(words[i + 1 :]), fed, folder=folder)
+
+
+def exec_search(words: list[str], find: int) -> Search | None:
+    for i in range(find + 2, len(words)):
+        if words[i - 1] in FIND_EXEC_FLAGS and command_name(words[i]) in SEARCH_VERBS:
+            args = words[i + 1 :]
+            ends = [args.index(end) for end in (";", "+") if end in args]
+            return Search(command_name(words[i]), i, tuple(args[: min(ends, default=len(args))]), fed=True)
+    return None
+
+
+def remote_search(words: list[str], wrapper: int) -> Search | None:
+    inner = inner_command(words)
+    if not inner or command_name(inner[0]) not in SEARCH_VERBS:
+        return None
+    at = wrapper + len(words) - len(inner)
+    return Search(command_name(inner[0]), at, tuple(inner[1:]), remote=True)
+
+
+class Option(NamedTuple):
+    name: str
+    value: str
+    last: int
+
+
+def short_options(args: tuple[str, ...], i: int, takes_value: str) -> list[Option]:
+    """The options of one short cluster; the first that takes a value ends it, with the rest or the next word."""
+    found: list[Option] = []
+    for k, flag in enumerate(args[i][1:], 2):
+        if flag not in takes_value:
+            found.append(Option("-" + flag, "", i))
+            continue
+        attached = args[i][k:]
+        if attached or i + 1 >= len(args):
+            return [*found, Option("-" + flag, attached, i)]
+        return [*found, Option("-" + flag, args[i + 1], i + 1)]
+    return found
+
+
+def search_arguments(search: Search) -> tuple[list[Option], list[str]]:
+    """The options and the other words of a search, each option with its value and the place of its last word."""
+    takes_value = SEARCH_VALUE_FLAGS.get(search.verb, "efABCmdD")
+    options: list[Option] = []
+    others: list[str] = []
+    i = 0
+    while i < len(search.args):
+        word = search.args[i]
+        if word == "--":
+            others.extend(search.args[i + 1 :])
+            break
+        if word.startswith("--"):
+            name, eq, value = word.partition("=")
+            if not eq and name in LONG_VALUE_OPTIONS and i + 1 < len(search.args):
+                i, value = i + 1, search.args[i + 1]
+            options.append(Option(name, value, i))
+        elif word.startswith("-") and len(word) > 1:
+            options.extend(short_options(search.args, i, takes_value))
+            i = options[-1].last
+        else:
+            others.append(word)
+        i += 1
+    return options, others
+
+
+def prints_names_only(search: Search, options: list[Option]) -> bool:
+    flags = {"-" + flag for flag in NAMES_ONLY_FLAGS.get(search.verb, "clLq")}
+    return any(option.name in flags or option.name in NAMES_ONLY_OPTIONS for option in options)
+
+
+def is_recursive(search: Search, options: list[Option]) -> bool:
+    return search.verb in ALWAYS_RECURSIVE or any(
+        option.name in ("-r", "-R")
+        or option.name.startswith(("--rec", "--deref"))
+        or (option.name in ("-d", "--directories") and option.value.startswith("rec"))
+        for option in options
+    )
+
+
+def caller_filters(search: Search, options: list[Option], operands: list[str]) -> Filters:
+    if search.verb == "git":
+        paths = [(True, op) for op in operands if GLOB_CHARS.search(op)]
+        kept_out = [(False, m.group(1)) for word in search.args if (m := GIT_EXCLUDED.match(word))]
+        wanted = paths if len(paths) == len(operands) else []
+        return Filters((*wanted, *kept_out), bool(wanted))
+    if search.verb in GREP_STYLE:
+        parts = [(o.name == "--include", o.value) for o in options if o.name in ("--include", "--exclude")]
+        return Filters(tuple(parts), bool(parts) and parts[0][0])
+    if search.verb != "rg" or search.fed:
+        return NO_FILTERS
+    globs = sorted((o for o in options if o.name in RG_FILTERS), key=lambda option: option.name == "--iglob")
+    return glob_filters([option.value for option in globs])
+
+
+def search_roots(search: Search, options: list[Option], operands: list[str], ctx: Context) -> list[str]:
+    """The operands that may open files the command does not name; empty when the search reads only named files."""
+    if search.fed:
+        return ctx.find_roots or ["."]
+    paths = [os.path.join(search.folder, op) for op in operands]
+    if search.verb == "git":
+        folders = [path for path in paths if os.path.isdir(ctx.resolve(path))]
+        only_files = bool(paths) and all(os.path.isfile(ctx.resolve(path)) for path in paths)
+        return [] if only_files else folders or [search.folder or "."]
+    if not paths:
+        return ["."] if is_recursive(search, options) else []
+    if is_recursive(search, options):
+        return [path for path in paths if not os.path.isfile(ctx.resolve(path))]
+    return [path for path in paths if EXPANDED_OPERAND.search(path) or os.path.isdir(ctx.resolve(path))]
+
+
+def with_excludes(stage_text: str, words: list[ShellWord], search: Search, options: list[Option]) -> str:
+    """The stage with the credential files excluded after the caller's own filters, so no later filter wins."""
+    if search.verb == "git":
+        end, excludes = command_end(stage_text, words[search.at].end), GIT_EXCLUDES
+    else:
+        names = RG_FILTERS if search.verb == "rg" else GREP_FILTERS
+        last = max((option.last for option in options if option.name in names), default=-1)
+        end = words[search.at + 1 + last].end
+        excludes = RG_EXCLUDES if search.verb == "rg" else GREP_EXCLUDES
+        if any(option.name == "--iglob" for option in options):
+            excludes = excludes.replace("-g ", "--iglob ")
+    return f"{stage_text[:end]} {excludes}{stage_text[end:]}"
+
+
+def search_verdict(stage_text: str, ctx: Context) -> Verdict:
+    """The verdict on a content search in the stage: rewritten or refused when it may open a credential file."""
+    words = shell_words(stage_text)
+    search = find_search([word.text for word in words])
+    if search is None:
+        return ALLOW
+    options, others = search_arguments(search)
+    if prints_names_only(search, options):
+        return ALLOW
+    others = [word for word in others if search.verb != "git" or not GIT_EXCLUDED.match(word)]
+    operands = others if any(option.name in PATTERN_OPTIONS for option in options) else others[1:]
+    tok, kind = first_sensitive([*operands, *(o.value for o in options if o.name in ("-f", "--file"))])
+    if kind:
+        return read_block(tok, kind)
+    if search.fed and ctx.find_filters and filters_verdict(ctx.find_filters) is not False:
+        return find_fed_verdict(ctx)
+    roots = search_roots(search, options, operands, ctx)
+    v = search_roots_verdict(search, roots, ctx)
+    if v.block or search.remote or not roots:
+        return v
+    if ctx.allow_rewrite and (search.verb not in GLOB_BLIND or (search.verb == "rg" and not search.fed)):
+        return Verdict(rewrite=with_excludes(stage_text, words, search, options))
+    deep = search.fed or is_recursive(search, options)
+    return recursive_verdict(roots, ctx, caller_filters(search, options, operands), deep)
+
+
+def search_roots_verdict(search: Search, roots: list[str], ctx: Context) -> Verdict:
+    """Refuse a home directory, and a credential file a shell glob hands to a tool whose own globs skip named files."""
+    for root in roots:
+        if is_home_root(root):
+            return Verdict(block=block(f"searching the whole home directory ({root})", KIND_RECURSIVE))
+    if search.verb not in GLOB_BLIND or search.remote or not ctx.recursive:
+        return ALLOW
+    for path in opened_paths(roots, ctx):
+        if sensitive_kind(path) and os.path.isfile(path):
+            return Verdict(block=block(f"searching files that include {path}", KIND_RECURSIVE))
+    return ALLOW
+
+
+def find_fed_verdict(ctx: Context) -> Verdict:
+    filters = ctx.find_filters or []
+    safe = filters_verdict(filters)
     if safe is None:
-        tok, kind = first_sensitive(ctx.find_filters)
-        return read_block(tok or ctx.find_filters[0], kind or KIND_DOTENV)
+        tok, kind = first_sensitive(filters)
+        return read_block(tok or filters[0], kind or KIND_DOTENV)
     if safe:
         return ALLOW
-    return recursive_verdict(KIND_RECURSIVE, roots, ctx)
+    return recursive_verdict(ctx.find_roots or ["."], ctx)
 
 
 def script_verdict(stage_text: str, ctx: Context) -> Verdict:
@@ -1476,7 +1800,8 @@ def script_verdict(stage_text: str, ctx: Context) -> Verdict:
         v = decide_bash({"command": script}, Context(ctx.cwd, ctx.recursive))
         if v.block:
             return v
-    return stage_verdict(stage_text, ctx)
+    v = stage_verdict(stage_text, ctx)
+    return v if v.block else search_verdict(stage_text, ctx)
 
 
 def runs_input_script(stage_text: str) -> bool:
@@ -1517,6 +1842,7 @@ def heredoc_body_verdict(heredoc: re.Match[str], runs_script: bool, ctx: Context
 
 def segment_verdict(segment: str, ctx: Context) -> Verdict:
     ctx.find_filters = None
+    ctx.find_roots = []
     parts = split_outside_quotes(STAGE_DELIM, segment)
     changed = False
     for i in range(0, len(parts), 2):
@@ -1594,7 +1920,7 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
     if changed:
         return Verdict(
             rewrite={"command": unmask_heredocs("".join(parts), heredocs)},
-            note="credential files excluded from recursive search",
+            note=EXCLUDED_NOTE,
         )
     return ALLOW
 
