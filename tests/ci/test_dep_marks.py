@@ -193,7 +193,7 @@ def test_a_failed_look_at_a_file_the_harness_writes_marks_nothing(tmp_path: Path
         f"def test_look{number}():\n    {look}\n" for number, look in enumerate(looks)
     )
     found = marks(tmp_path, {"test_sample.py": script + "def test_missing():\n    Path('absent.json').exists()\n"})
-    assert found.pop("test_missing") == [("read.failed:absent.json", "test_sample.py")]
+    assert found.pop("test_missing") == []
     assert found == {f"test_look{number}": [] for number in range(len(looks))}
 
 
@@ -253,11 +253,11 @@ def test_a_name_opened_below_a_folder_descriptor_is_judged_by_its_real_place(
         "test_removes": [],
         "test_removed_after": [],
         "test_reads": [],
-        "test_missing": [("read.failed:pages/two.md", "test_sample.py")],
+        "test_missing": [],
     }
     [report] = (root / "inputs").glob("*.jsonl")
     files = {line["test"].split("::")[1]: line["files"] for line in map(json.loads, report.read_text().splitlines())}
-    assert (files["test_removes"], files["test_reads"]) == ([], ["pages/one.md"])
+    assert (files["test_removes"], files["test_reads"], files["test_missing"]) == ([], ["pages/one.md"], ["pages/"])
 
 
 WRAPPER = (

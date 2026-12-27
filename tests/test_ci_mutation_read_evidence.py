@@ -126,16 +126,14 @@ def test_read_audit_does_not_add_subject_metadata_probes(tmp_path: Path, exists:
     with patch("os.stat", wraps=os.stat) as metadata:
         recorder.audit("open", (str(resource), "r", 0))
         assert metadata.call_count == 0
-    assert bool(recorder.current[1]) is not exists
+    assert not recorder.current[1]
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
 @pytest.mark.parametrize("operation", ["stat", "lstat", "open"])
 @pytest.mark.parametrize("scope", ["node", "shared", "fixture"])
 @pytest.mark.parametrize("appears", [False, True])
-def test_failed_repository_reads_emit_incomplete_evidence(
-    tmp_path: Path, operation: str, scope: str, appears: bool
-) -> None:
+def test_missing_repository_reads_count_their_folder(tmp_path: Path, operation: str, scope: str, appears: bool) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     folder = tmp_path / "inputs"
@@ -163,11 +161,11 @@ def test_failed_repository_reads_emit_incomplete_evidence(
         resource.write_text("{}")
     (folder / "reads.jsonl").write_text(recorder.line(node, recorder.shared_relative()) + "\n")
     reads, _ = measured_resource_reads(folder, [node], {"missing.json"})
-    assert reads[node] is None
+    assert reads[node] == ["./"]
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
-def test_a_failed_python_metadata_probe_stays_incomplete_after_the_file_appears(tmp_path: Path) -> None:
+def test_a_missing_python_metadata_probe_keeps_its_folder_after_the_file_appears(tmp_path: Path) -> None:
     folder = tmp_path / "inputs"
     folder.mkdir()
     resource = tmp_path / "missing.py"
@@ -181,7 +179,7 @@ def test_a_failed_python_metadata_probe_stays_incomplete_after_the_file_appears(
     resource.write_text("value = 1\n")
     (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
     reads, _ = measured_resource_reads(folder, [node], {"missing.py"})
-    assert reads[node] is None
+    assert reads[node] == ["./"]
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
@@ -230,6 +228,103 @@ def test_a_failed_read_recollects_when_the_absent_file_is_added(tmp_path: Path) 
     subprocess.run(["git", "-C", str(root), "add", "settings.json"], check=True)
     collect_cached_stats(root, cache, {}, [node], [], collect)
     assert calls == [[node], [node]]
+
+
+@pytest.mark.feature("mutation-stats-read-evidence")
+@pytest.mark.parametrize("kind", ["missing", "removed", "process"])
+def test_check_only_commits_reuse_seek_stats_and_keep_process_stats_wide(tmp_path: Path, kind: str) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    registry = "scripts/feature_checks/registered"
+    known = f"{registry}/known.py"
+    node = "tests/test_sample.py::test_value"
+    for name, text in {
+        "scripts/__init__.py": "",
+        "scripts/feature_checks/__init__.py": "",
+        f"{registry}/__init__.py": "",
+        known: "value = 1\n",
+        "scripts/sample.py": (
+            "from pkgutil import iter_modules\nfrom scripts.feature_checks import registered\n"
+            "def value():\n    return list(iter_modules(registered.__path__))\n"
+        ),
+        "tests/test_sample.py": "from scripts.sample import value\nfrom scripts.feature_checks.registered import known\n",
+    }.items():
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+
+    def commit() -> None:
+        subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+        subprocess.run(
+            [
+                "git",
+                "-C",
+                str(root),
+                "-c",
+                "user.name=CI",
+                "-c",
+                "user.email=ci@example.invalid",
+                "commit",
+                "-qm",
+                "check",
+            ],
+            check=True,
+        )
+
+    commit()
+    folder = tmp_path / "inputs"
+    folder.mkdir()
+    notes = root / "notes"
+    notes.mkdir()
+    recorder = DepInputs(folder, root)
+    recorder.tests[node] = [set(), set()]
+    recorder.fixtures[node] = set()
+    recorder.current = recorder.tests[node]
+    if kind == "removed":
+        recorder.current[0].add(str(notes) + "/")
+        notes.rmdir()
+    else:
+        with pytest.raises(FileNotFoundError):
+            recorder.metadata(os.stat, notes / "settings.json")
+        if kind == "process":
+            recorder.current[1].add("subprocess.Popen")
+    (folder / "reads.jsonl").write_text(recorder.line(node, set()) + "\n")
+    reads, _ = measured_resource_reads(folder, [node], set())
+    calls: list[list[str]] = []
+
+    def collect(chosen: list[str]) -> list[dict[str, object]]:
+        calls.append(chosen)
+        return [
+            {
+                "status": 0,
+                "tests": {"scripts.sample.x_value": chosen},
+                "durations": {item: 1 for item in chosen},
+                "cpu": len(chosen),
+                "dependencies": {item: ["scripts/sample.py", known] for item in chosen},
+                "reads": {item: reads[node] for item in chosen},
+            }
+        ]
+
+    cache = tmp_path / "cache"
+
+    def collected() -> list[list[str]]:
+        calls.clear()
+        collect_cached_stats(root, cache, {}, [node], [], collect)
+        return list(calls)
+
+    assert collected() == [[node]]
+    (root / registry / "added.py").write_text("value = 2\n")
+    commit()
+    after_check = collected()
+    assert after_check == ([[node]] if kind == "process" else []), f"{kind}: check-only recollected {after_check}"
+    (root / known).write_text("value = 3\n")
+    commit()
+    assert collected() == [[node]]
+    notes.mkdir(exist_ok=True)
+    (notes / "settings.json").write_text("{}")
+    commit()
+    assert collected() == [[node]]
 
 
 @pytest.mark.feature("mutation-stats-read-evidence")
