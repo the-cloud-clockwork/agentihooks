@@ -476,7 +476,7 @@ Every builder except `stack.origin_source_control` uses the current folder as `r
 
 | Command | Port operations | Deadline | On a failed call |
 |---|---|---|---|
-| `swarm park` | `change` on each dependency pull request, to tell whether it merged into dev before picking the stacked base | 60 s each | `SwarmError` naming the read |
+| `swarm park` | `change` on each dependency pull request, to tell whether it merged into dev before picking the stacked base; a dependency whose link is a commit is read by `ledger_events.landed` instead, outside the port | 60 s each | `SwarmError` naming the read |
 | `swarm park`, task without a recorded issue | `issues_enabled` on the origin repository; `True` refuses the park with `the repo has issues; open one and run swarm issue before parking` | 60 s | `SwarmError("cannot tell whether the repo has issues: <detail>")` |
 | `swarm park`, task with a recorded issue | `comment` on that issue with the parked branch, its dependencies and the stacked base, posted after the ledger note | 60 s | `SwarmError("could not comment on the issue: <detail>")` |
 | `swarm publish` | `change` on the task's recorded pull request: whether it is closed, and whether it merged from the task's own branch (`head_branch`) | 60 s | `SwarmError` naming the read |

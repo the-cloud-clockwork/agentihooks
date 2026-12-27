@@ -9,6 +9,7 @@
     "tests/swarm/test_stack.py::test_park_keeps_the_dependency_branch_until_its_pull_request_merges_into_dev",
     "tests/swarm/test_stack.py::test_park_stacks_on_dev_when_the_commit_an_open_dependency_landed_by_is_on_dev",
     "tests/swarm/test_stack.py::test_park_keeps_the_dependency_branch_while_its_commit_is_not_on_dev",
-    "tests/swarm/test_stack.py::test_park_refuses_when_github_gives_no_answer_for_the_dependency_commit"
+    "tests/swarm/test_stack.py::test_park_refuses_when_github_gives_no_answer_for_the_dependency_commit",
+    "tests/swarm/test_stack.py::test_the_fresh_check_fails_once_every_commit_is_judged_alike"
   ]
 }
