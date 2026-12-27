@@ -278,7 +278,7 @@ def test_a_rerun_the_queue_refuses_to_move_keeps_no_rows_and_stores_the_red_verd
     run.tick(1000)
     (first,) = run.lease()
     run.finish(first, scheduler.FAILED, REPORT)
-    monkeypatch.setattr(run.engine.queue, "retry", lambda job: False)
+    monkeypatch.setattr(run.engine.queue, "retry", lambda job, rank: False)
     run.tick(1100)
     assert run.store.get(item.kind, item.key) == Verdict(item.kind, item.key, False, False, 3.0)
     assert kept(run) == []

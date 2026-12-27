@@ -9,6 +9,7 @@ import pytest
 
 from scripts.ci_lab import scheduler
 from scripts.ci_lab.manifests import FetchPending, FetchUnanswered
+from scripts.ci_lab.queue import GATE
 from scripts.ci_lab.units import Priority
 from scripts.ci_lab.worktrees import Mirror
 from scripts.ci_mutation import scope
@@ -322,6 +323,47 @@ def test_a_crashed_mutation_unit_a_dev_push_needs_too_runs_again_in_the_class_of
     assert jobs.pending() == [dev, grant.job, scheduler.job_id(HEAD_B, audit)]
     again = jobs.job(grant.job)
     assert again is not None and (again.rank, again.attempts) == (Priority.PROMOTION, 1)
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+@pytest.mark.parametrize("dev_first", [True, False])
+@pytest.mark.parametrize("crashed", [True, False])
+def test_a_unit_a_dev_push_and_a_pull_request_need_comes_back_in_the_class_that_leases_first(
+    lab: Callable[..., Run], dev_first: bool, crashed: bool
+) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    pushes: list[dict[str, str]] = [
+        {"lane": "dev"},
+        {"lane": "pr-1", "event": "pull_request", "action": "synchronize"},
+    ]
+    first, second = pushes if dev_first else pushes[::-1]
+    run.push(HEAD_A, **first)
+    run.tick(1000)
+    [grant] = run.lease(ttl_ms=100)
+    run.push(HEAD_A, **second)
+    run.tick(1050)
+
+    if crashed:
+        run.finish(grant, "crash")
+    run.tick(1100)
+
+    again = run.engine.queue.job(grant.job)
+    assert again is not None and (again.state, again.rank, again.attempts) == ("pending", Priority.PROMOTION, 1)
+
+
+@pytest.mark.feature("lab-reaped-unit-leases-next")
+def test_a_lost_unit_of_a_release_gate_keeps_its_lead_when_a_dev_push_needs_it_too(lab: Callable[..., Run]) -> None:
+    run = lab({HEAD_A: plan({"lint": (unit(1),)})})
+    run.push(HEAD_A, lane="gate", event="gate")
+    run.tick(1000)
+    [grant] = run.lease(ttl_ms=100)
+    run.push(HEAD_A, lane="dev")
+    run.tick(1050)
+
+    run.tick(1100)
+
+    again = run.engine.queue.job(grant.job)
+    assert again is not None and (again.state, again.rank, again.lag) == ("pending", Priority.PULL_REQUEST, -GATE)
 
 
 @pytest.mark.feature("lab-pull-mutation-capacity")

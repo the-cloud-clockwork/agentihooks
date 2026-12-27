@@ -2,12 +2,14 @@
   "id": "lab-reaped-unit-leases-next",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lost-type-unit-delay",
-  "behaviour": "A CI lab unit whose lease expired leases next in its class, the most urgent one of the live grades that need it, instead of last, so its one recovery starts, and a second loss is reported, without waiting out the queue again. Reaped units keep their reap order and a distinct place, a mutation or demoted unit leads only the marked half of its class, no unit passes a more urgent class, and a retried unit that ended without a verdict still goes to the back, of the most urgent class that needs it.",
+  "behaviour": "A CI lab unit whose lease expired leases next in its class, the one that leases first of the live grades that need it, instead of last, so its one recovery starts, and a second loss is reported, without waiting out the queue again. Reaped units keep their reap order and a distinct place, a mutation or demoted unit leads only the marked half of its class, no unit passes a more urgent class, and a retried unit that ended without a verdict still goes to the back, of the class chosen the same way.",
   "seam": "scripts.ci_lab.queue.Queue.reap observed on Queue.pending and Queue.pending, on NATS records, and scripts.feature_checks.lab_returned_class.in_the_class_that_needs_it, registered in scripts.swarm.fresh_proof.CHECKS",
   "tests": [
     "tests/ci_lab/test_queue.py::test_reaped_jobs_lease_next_in_their_class_in_reap_order_and_a_retried_one_last",
     "tests/ci_lab/test_queue.py::test_a_reaped_mutation_job_leads_the_mutation_jobs_and_stays_behind_the_rest_of_its_class",
     "tests/ci_lab/test_queue.py::test_a_reaped_job_takes_the_class_it_is_given_and_keeps_its_mark_when_that_is_its_own",
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_unit_a_dev_push_and_a_pull_request_need_comes_back_in_the_class_that_leases_first",
+    "tests/ci_lab/test_scheduler_pull_mutation.py::test_a_lost_unit_of_a_release_gate_keeps_its_lead_when_a_dev_push_needs_it_too",
     "tests/ci_lab/test_returned_class_check.py::test_the_registered_check_fails_once_a_returned_unit_keeps_its_old_class",
     "tests/ci_lab/test_queue_steps_nats.py::test_a_reaped_job_is_placed_a_quarter_band_ahead_and_a_retried_one_at_its_new_sequence_number"
   ]
