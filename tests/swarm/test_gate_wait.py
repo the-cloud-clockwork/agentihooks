@@ -53,7 +53,7 @@ def test_a_starter_waits_through_silent_and_held_records_and_goes_on_with_the_op
     said = capsys.readouterr().err.splitlines()
     assert [line.startswith("hub: ") for line in said] == [True] * 4
     assert (SILENT in said[0], HELD in said[1], HELD in said[2]) == (True, True, True)
-    assert said[3] == "hub: the swarm's records answer with an open gate after 7s"
+    assert said[3] == "hub: what it waited for answers after 7s"
 
 
 @pytest.mark.feature("starters-wait-for-the-record-gate")

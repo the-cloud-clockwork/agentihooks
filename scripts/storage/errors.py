@@ -16,6 +16,10 @@ class LoginRefused(StoreGone):
     """The store refused the login."""
 
 
+class NoSettings(StoreGone):
+    """This process holds no settings that reach the store: trying again changes nothing."""
+
+
 class StoreSilent(StoreError):
     """The store did not answer in time."""
 

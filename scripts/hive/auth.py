@@ -110,6 +110,10 @@ class HiveError(Exception):
     pass
 
 
+class HiveAway(HiveError):
+    """The hive endpoint did not answer, or answered that its own store did not."""
+
+
 class NoMember(HiveError):
     pass
 
