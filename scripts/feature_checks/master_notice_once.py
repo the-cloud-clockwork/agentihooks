@@ -55,10 +55,13 @@ def _episode(seated: bool, visible: bool = True) -> bool:
             key = idle.key(SLUG, "heartbeat", name, f"{scope.root(hive)}:swarm")
             store.redis.set(key, json.dumps({"at": NOW, "state": "working"}))
 
+        def no_launch() -> list[str]:
+            return []
+
         if seated:
             bind()
         for at in (NOW, NOW + 1, NOW + 2):
-            master_tick.run(SLUG, store, ledger, runtime, at, lambda: [], {})
+            master_tick.run(SLUG, store, ledger, runtime, at, no_launch, {})
             master_start.failed(store, SLUG, "front door launch refused", at)
             master_alarm.run(SLUG, store, runtime, "", {}, at)
         if seated:
@@ -68,7 +71,7 @@ def _episode(seated: bool, visible: bool = True) -> bool:
             return False
         bind()
         for at in (NOW + 3, NOW + 4, NOW + 5):
-            master_tick.run(SLUG, store, ledger, runtime, at, lambda: [], {})
+            master_tick.run(SLUG, store, ledger, runtime, at, no_launch, {})
             master_alarm.run(SLUG, store, runtime, "", {}, at)
         return sent == [(worker, down), (worker, master_alarm.BACK.format(slug=SLUG))]
 
