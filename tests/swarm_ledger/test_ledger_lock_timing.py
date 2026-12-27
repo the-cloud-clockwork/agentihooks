@@ -249,3 +249,21 @@ def test_a_slow_holder_emits_exactly_one_json_line(caplog: pytest.LogCaptureFixt
     messages = [row.message for row in caplog.records if row.message.startswith("ledger-lock ")]
     assert len(messages) == 1
     assert json.loads(messages[0].removeprefix("ledger-lock ")) == record
+
+
+@pytest.mark.feature("ledger-lock-holder-timing")
+def test_scheduler_counter_reads_this_threads_runqueue_and_tolerates_its_absence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def counters(path: Any) -> str:
+        assert str(path) == "/proc/thread-self/schedstat"
+        return "8000000000 2500000000 4\n"
+
+    monkeypatch.setattr(lock_timing.Path, "read_text", counters)
+    assert lock_timing.sample().queued == pytest.approx(2.5)
+
+    def absent(path: Any) -> str:
+        raise OSError("schedstat unavailable")
+
+    monkeypatch.setattr(lock_timing.Path, "read_text", absent)
+    assert lock_timing.sample().queued is None
