@@ -224,7 +224,8 @@ def send_notice(notify: str, text: str) -> bool:
     try:
         result = subprocess.run(argv, env=env, capture_output=True, text=True, timeout=30)
     except subprocess.TimeoutExpired:
-        result = subprocess.CompletedProcess(argv, 124, "", "timed out")
+        _errors.append(f"notice to {notify}: timed out")
+        return False
     return _succeeded(f"notice to {notify}", result)
 
 
@@ -338,7 +339,7 @@ def _schedule(python: str, root: str) -> str:
 
     try:
         swarm = os.environ.get("AGENTIHOOKS_SWARM")
-        notify = _given(os.environ.get(NOTIFY_ENV, "")) or (f"master@{swarm}" if swarm else "")
+        notify = _given(os.environ.get(NOTIFY_ENV) or "") or (f"master@{swarm}" if swarm else "")
         from hooks.config import AGENTIHOOKS_HOME
 
         payload = json.dumps({"python": python, "root": root, "notify": notify, "home": str(AGENTIHOOKS_HOME)})

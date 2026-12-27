@@ -4,9 +4,10 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -126,14 +127,18 @@ def test_an_address_the_install_was_given_wins_over_the_running_swarm(
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
-def test_a_failed_init_is_told_to_the_master_seat(
+def test_a_failed_init_is_told_once_to_the_master_seat_until_one_works(
     origin: Path, checkout: Path, home: Path, swarms: RedisStore, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _works_on(swarms, checkout)
     _commit(origin, "a.txt", "2\n")
-    monkeypatch.setattr(reinstall, "run_init", Mock(return_value=False))
-    _sweep(checkout)
+    monkeypatch.setattr(reinstall, "run_init", Mock(side_effect=[False, False, True]))
+    for _ in range(2):
+        _sweep(checkout)
+        assert _state(home) == {"agentihooks init": "failed"}
     sent.assert_called_once_with(SEAT, reinstall.INIT_FAILED)
+    _sweep(checkout)
+    assert _state(home) == {}
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
@@ -273,13 +278,20 @@ def test_a_refused_notice_of_a_stuck_checkout_is_sent_by_the_next_sweep(
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
-def test_a_count_git_does_not_give_is_told_without_the_reason_of_another_clone(
+def test_a_count_git_answers_without_two_numbers_is_told_without_a_reason(
     checkout: Path, home: Path, swarms: RedisStore, sent: Mock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _works_on(swarms, checkout)
-    monkeypatch.setattr(reinstall, "ahead_behind", Mock(return_value=None))
+    real = reinstall._git  # pyright: ignore[reportPrivateUsage]
+
+    def short(cwd: Path, *args: str, timeout: int = 60) -> subprocess.CompletedProcess[str]:
+        if args[0] == "rev-list":
+            return subprocess.CompletedProcess(["git", *args], 0, "1\n", "")
+        return real(cwd, *args, timeout=timeout)
+
+    monkeypatch.setattr(reinstall, "_git", short)
     for _ in range(3):
-        _sweep(checkout)
+        assert _sweep(checkout).decision is reinstall.Decision.FETCH_FAILED
     sent.assert_called_once_with(
         SEAT,
         f"Fleet reinstall sweep could not bring {checkout} to origin/dev 3 times in a row: git gave no reason",
@@ -303,19 +315,32 @@ def test_an_install_outside_a_swarm_never_stores_the_operator_as_the_address(
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
-@pytest.mark.parametrize(("status", "taken"), [(0, True), (1, False)])
+@pytest.mark.parametrize(("status", "taken", "logged"), [(0, True, []), (1, False, [f"notice to {SEAT}: refused"])])
 def test_a_notice_counts_as_sent_only_when_the_inbox_took_it(
-    monkeypatch: pytest.MonkeyPatch, status: int, taken: bool
+    monkeypatch: pytest.MonkeyPatch, status: int, taken: bool, logged: list[str]
 ) -> None:
-    done = subprocess.CompletedProcess(["send"], status, "", "refused")
-    monkeypatch.setattr(reinstall.subprocess, "run", Mock(return_value=done))
+    errors: list[str] = []
+    ran = Mock(return_value=subprocess.CompletedProcess(["send"], status, "", "refused"))
+    monkeypatch.setattr(reinstall, "_errors", errors)
+    monkeypatch.setattr(reinstall.subprocess, "run", ran)
     assert reinstall.send_notice(SEAT, "text") is taken
+    ran.assert_called_once_with(
+        [sys.executable, "-m", "scripts.inbox.cli", "send", SEAT, "text"],
+        env=ANY,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert errors == logged
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
 def test_a_notice_that_times_out_counts_as_not_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    errors: list[str] = []
+    monkeypatch.setattr(reinstall, "_errors", errors)
     monkeypatch.setattr(reinstall.subprocess, "run", Mock(side_effect=subprocess.TimeoutExpired("send", 30)))
     assert reinstall.send_notice(SEAT, "text") is False
+    assert errors == [f"notice to {SEAT}: timed out"]
 
 
 @pytest.mark.feature("checkout-stuck-reaches-master")
