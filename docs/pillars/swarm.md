@@ -105,7 +105,9 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
   notice (`Not logged in · Run /login` or `Login reached its time limit`) below its input box, with its seat ready
   or pending, is ended with its pane
   kept and its seat held launching, then started again; `agentihooks quick relaunch --force <seat> --folder
-  <folder>` does the same for one seat, the master included, from any shell and from the seat's own pane. It
+  <folder>` does the same for one seat, the master included, from any shell and from the seat's own pane. Both end
+  only a session that runs in the pane recorded for the seat: one of the same name in another pane lives on, and
+  with none in the seat's pane nothing is ended and the seat starts anew. The quick tick
   never types into a pane at a bare shell, where herdr
   can still report the exited agent idle and the shell would run the text as a command, nor into a busy pane or
   one holding typed text. It never nudges the master and retries a prompt herdr did not take on the next round.

@@ -147,7 +147,8 @@ the name.
 
 Of an engineer's seat: `agentihooks quick relaunch <seat> --folder <folder>
 --force`. It ends the engineer's live but unusable agent with its pane kept,
-then starts its successor the same way `quick up` did.
+then starts its successor the same way `quick up` did. Only a session in the
+seat's own pane is ended; one of the same name in another pane lives on.
 
 Of the master's seat, the same command works, also when its session died
 without a handoff: `agentihooks quick relaunch master --folder <folder>

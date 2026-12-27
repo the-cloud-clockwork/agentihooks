@@ -828,6 +828,7 @@ agentihooks terminate-agent ci@abc-0815 --stand-down --swarm <slug>
 | `--stand-down` | Stand down one managed Codex conversation instead of signalling a process |
 | `--swarm <slug>` | Swarm whose Codex records the stand-down reads; without it, the swarm the agent name belongs to |
 | `--term-timeout` | Seconds to wait after SIGTERM, and again after SIGKILL (default 3) |
+| `--pane <pane>` | Match only the sessions that run in this pane of the caller's herdr server, whatever their name, session UUID or PID |
 | `--keep-pane` | Leave the agent's herdr pane open after it exits |
 | `--now` | End a master the operator typed to inside the last 300 seconds, or whose answer to him still runs. Without it the command refuses, prints that the master stays in its seat and exits 2, with `--dry-run` too. The ledger page's Terminate passes it |
 | `--json` | Print the resolution report as one JSON object |
@@ -1151,7 +1152,7 @@ agentihooks quick send <seat> "<text>"    # post to another seat through the roo
 agentihooks quick room                    # the room lines sent to this seat since it last read
 agentihooks quick handoff [<doc>]         # check that the successor can start, accept this seat's Handoff v2; it starts in this pane
 agentihooks quick relaunch <seat> --folder <quick folder>   # start a pending seat's successor
-agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs
+agentihooks quick relaunch <seat> --folder <quick folder> --force   # start the seat again, the master included, ending an agent that still runs in its pane
 agentihooks quick relaunch <seat> --name <name> [--folder <quick folder>]   # end the seat's session and start it again under this name, kept at every later start
 agentihooks quick relaunch <seat> --folder <quick folder> --keep-trying   # try again for about 15 minutes, each reason printed in the pane
 agentihooks quick relaunch <seat> --folder <quick folder> --adopt   # seat this live session and its pane as the seat's occupant
