@@ -509,6 +509,16 @@ def test_a_reading_outside_the_outage_does_not_stand_for_one_inside() -> None:
 
 
 @pytest.mark.feature("stand-in-evidence")
+def test_a_reading_between_the_stamp_and_the_write_of_a_takeover_shows_nobody_acting() -> None:
+    record = stood_in()
+    early = stand_in_reading(10.01, FRONT, 4, "", front_sessions=[], acting_sessions=[], may_act=[])
+    record["during"].insert(0, early)
+    assert grade(record, live=True)["accepted"] is True
+    early.update(hive="root", may_act=[FRONT])
+    assert refusal(record) == "during: master@sw acts on root against the history"
+
+
+@pytest.mark.feature("stand-in-evidence")
 def test_mail_given_back_at_the_return_is_no_silent_seat() -> None:
     record = stood_in()
     late = record["crons"]["completion-check"]["receipts"][-1]

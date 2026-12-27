@@ -289,7 +289,7 @@ def validate_stand_in(record: dict[str, Any], front: str) -> Outage:
     if not any(reading["may_act"] == [reading["seat"]] for reading in seen):
         raise EvidenceError("during: missing reading while another master acts")
     for reading in seen:
-        if outage.silent(reading["at"], reading["seat"], reading["hive"]):
+        if reading["may_act"] and outage.silent(reading["at"], reading["seat"], reading["hive"]):
             raise EvidenceError(f"during: {reading['seat']} acts on {reading['hive']} against the history")
     return outage
 
