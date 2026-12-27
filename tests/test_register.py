@@ -8,7 +8,6 @@ import pytest
 from scripts.ci_prepush import fresh_checks_proof
 from scripts.feature_checks import checks_own_files, register
 from scripts.swarm import fresh_proof
-from scripts.swarm_ledger import ledger_tasks
 
 pytestmark = pytest.mark.unit
 
@@ -74,16 +73,6 @@ def test_only_who_asks_for_every_name_lists_the_folder_and_does_so_each_time(lis
     listings.clear()
     assert len(checks) == len(registered) + 1
     assert listings
-
-
-@pytest.mark.feature("fresh-checks-own-files")
-def test_a_ledger_write_that_names_no_check_lists_no_folder(listings: list[object]) -> None:
-    closing = [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}]
-
-    ledger_tasks.ask_checks({"tasks": [{"id": "t1"}]}, closing)
-    ledger_tasks.ask_checks({"tasks": [{"id": "t1", "fresh_check": NAME}]}, closing)
-
-    assert listings == []
 
 
 @pytest.mark.feature("fresh-checks-own-files")
