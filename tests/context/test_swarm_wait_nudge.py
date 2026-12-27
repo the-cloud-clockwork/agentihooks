@@ -414,6 +414,66 @@ def test_a_worker_cannot_wait_or_read_one_run_again_in_a_loop_over_read_items(wo
         nudge.check_github_watch(_bash(command))
 
 
+POLLS = ["while true; do gh pr checks 7; sleep 30; done", "for i in 1 2 3; do gh pr checks 7; sleep 30; done"]
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize("poll", POLLS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "agentihooks msg reply 5 'POLL'",
+        'agentihooks msg reply 5 "POLL was refused" 2>&1 | tail -1',
+        "agentihooks msg reply 5 \"$(cat <<'E'\nPOLL\nE\n)\"",
+        "TEXT='POLL'; agentihooks msg reply 5 \"$TEXT\"",
+        "git commit -m $'Refuse this:\\n' -m 'POLL'",
+        "gh pr checks 7; echo 'POLL'; bash build.sh",
+        "cat > page.md <<'E'\nPOLL\nE\ntail -1 page.md",
+        'cat > page.md <<"E"\nPOLL\nE',
+        "cat > page.md <<E\n$(date)\nPOLL\nE",
+        "cat > page.md <<'E' && bash build.sh\nPOLL\nE",
+        "python3 - <<'E'\nseen = ['POLL']\nE",
+    ],
+)
+def test_a_worker_keeps_a_command_that_only_quotes_a_loop(worker: object, command: str, poll: str) -> None:
+    nudge.check_github_watch(_bash(command.replace("POLL", poll)))
+
+
+@pytest.mark.feature("swarm-worker-check-polling-refused")
+@pytest.mark.parametrize("poll", POLLS)
+@pytest.mark.parametrize(
+    "command",
+    [
+        "bash -c 'POLL'",
+        'timeout 900 /bin/bash -lc "POLL"',
+        "sh -c 'POLL'",
+        "$SHELL -c 'POLL'",
+        "eval 'POLL'",
+        'ssh host "POLL"',
+        "bash <<< 'POLL'",
+        ". <(echo 'POLL')",
+        "echo 'POLL' | sh",
+        "echo 'POLL' > /dev/stdout | tee log | ssh host bash",
+        "bash <<'E'\nPOLL\nE",
+        "ssh host <<'E'\nPOLL\nE",
+        "cat <<'E' | sh\nPOLL\nE",
+        "bash -c \"$(cat <<'E'\nPOLL\nE\n)\"",
+        "TEXT='POLL'; eval \"$TEXT\"",
+        "for text in 'POLL'; do bash -c \"$text\"; done",
+        "cat > poll.sh <<'E'\nPOLL\nE\nbash poll.sh",
+        "cat > ./poll.sh <<'E' && chmod +x poll.sh && ./poll.sh\nPOLL\nE",
+        'agentihooks msg reply 5 "$(POLL)"',
+        'agentihooks msg reply 5 "`POLL`"',
+        "cat > page.md <<E\n$(POLL)\nE",
+        "echo 'done with one' && POLL",
+        'await tools.exec_command({cmd:"POLL"});',
+    ],
+)
+def test_a_worker_cannot_hand_a_loop_to_whatever_runs_it(worker: object, command: str, poll: str) -> None:
+    with pytest.raises(hook_manager.BlockAction, match="polls what the swarm already waits on"):
+        nudge.check_github_watch(_bash(command.replace("POLL", poll)))
+
+
 @pytest.mark.parametrize("tool_input", [{}, {"command": ""}, {"command": None, "cmd": ""}])
 def test_empty_monitor_commands_are_allowed(worker, tool_input):
     assert nudge.check_github_watch({"tool_name": "Monitor", "tool_input": tool_input}) is None
