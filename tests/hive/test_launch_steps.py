@@ -155,6 +155,7 @@ def test_launches_side_by_side_never_share_their_steps(capsys: pytest.CaptureFix
                 together.wait(10)
                 launch_steps.mark(f"{name}-{step}")
             launch_steps.launched(f"{name}-login")
+            launch_steps.mark("init-agent")
             launch_steps.report("rig", name, f"agent-{name}", "hive-a", True)
 
     threads = [Thread(target=launch, args=(name,)) for name in ("a", "b", "c")]

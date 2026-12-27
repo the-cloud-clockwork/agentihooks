@@ -6,7 +6,7 @@ import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
     from scripts.swarm_v2.runtime.base import Outcome, SpawnRequest
@@ -89,11 +89,11 @@ def report(swarm: str, task: str, agent: str, hive: str, live: bool) -> dict[str
 
 def spawn(runtime: Any, request: "SpawnRequest", hive: str) -> "tuple[Outcome, dict[str, int]]":
     """The outcome of the runtime's spawn and the total to record; the line is printed however the spawn ends."""
-    live = False
+    live, asked = False, cast(Any, request)
     try:
         outcome: Outcome = runtime.spawn(request)
         live = outcome.ok
     finally:
         mark("bind")
-        timed = report(request.config.slug, request.task.get("id", ""), request.name, hive, live)
+        timed = report(asked.config.slug, asked.task.get("id", ""), asked.name, hive, live)
     return outcome, timed
