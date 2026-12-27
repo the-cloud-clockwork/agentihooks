@@ -21,7 +21,7 @@ from scripts.inbox.records import Records
 
 from . import nats_server
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("new-store-takes-its-first-write")]
+pytestmark = pytest.mark.unit
 
 Opened = tuple[str, Callable[[], Any]]
 
@@ -71,6 +71,7 @@ def _written(url: str, replicas: int, kind: str, name: str) -> tuple[str, int]:
 @pytest.mark.timeout(180)
 @pytest.mark.parametrize(("size", "replicas", "rounds"), [(2, 1, 1), (3, 3, 3)], ids=["one-copy", "three-copies"])
 @pytest.mark.parametrize("kind", list(KINDS))
+@pytest.mark.feature("new-store-takes-its-first-write")
 def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_late_of_it(
     tmp_path: Path, kind: str, size: int, replicas: int, rounds: int
 ) -> None:
@@ -85,6 +86,7 @@ def test_a_new_store_takes_its_first_write_though_the_connected_server_hears_lat
 
 
 @pytest.mark.timeout(120)
+@pytest.mark.feature("new-store-takes-its-first-write")
 def test_a_store_that_exists_opens_without_a_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     sent: list[str] = []
     publish = JetStreamContext.publish
@@ -144,6 +146,7 @@ REFUSED = APIError(code=400, err_code=10060, description="expected stream does n
     ],
     ids=["heard", "heard-late", "login-may-not-write", "late-and-no-answer", "exists", "one-server"],
 )
+@pytest.mark.feature("new-store-takes-its-first-write")
 def test_a_create_asks_until_a_new_store_is_heard_of_and_no_longer(
     clustered: bool, did_create: bool, answers: list[Exception], asked: int
 ) -> None:
@@ -153,6 +156,7 @@ def test_a_create_asks_until_a_new_store_is_heard_of_and_no_longer(
     assert {one.args for one in js.publish.await_args_list} <= {("s._check.heard", b"")}
 
 
+@pytest.mark.feature("new-store-takes-its-first-write")
 def test_a_store_nobody_listens_for_is_still_opened_after_a_while(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(nats_replicas, "HEARD_S", 0.1, raising=False)
     js, made = _created(True, True, NoStreamResponseError())
