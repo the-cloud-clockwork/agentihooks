@@ -6,11 +6,7 @@ import pytest
 from hooks.context.branch_guard import check_branch_guard, check_commit_on_main
 from hooks.hook_manager import BlockAction
 
-pytestmark = [
-    pytest.mark.unit,
-    pytest.mark.feature("branch-guard-text-a-shell-runs"),
-    pytest.mark.usefixtures("outside_a_guarded_repository"),
-]
+pytestmark = [pytest.mark.unit, pytest.mark.usefixtures("outside_a_guarded_repository")]
 
 SESSION = "shell-text"
 PIPED = (
@@ -76,6 +72,7 @@ def _commit(command: str, cwd: Path) -> None:
     check_commit_on_main({"tool_input": {"command": command}, "cwd": str(cwd), "session_id": SESSION})
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", PIPED)
 @pytest.mark.parametrize(("git", "refusal"), JUDGED)
 def test_text_piped_into_a_shell_is_refused(form: str, git: str, refusal: str) -> None:
@@ -83,6 +80,7 @@ def test_text_piped_into_a_shell_is_refused(form: str, git: str, refusal: str) -
         _check(form.format(git=git))
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", HANDED)
 @pytest.mark.parametrize(("git", "refusal"), JUDGED)
 def test_text_handed_to_a_shell_is_refused(form: str, git: str, refusal: str) -> None:
@@ -90,12 +88,14 @@ def test_text_handed_to_a_shell_is_refused(form: str, git: str, refusal: str) ->
         _check(form.format(git=git))
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", DATA)
 @pytest.mark.parametrize("git", [git for git, _ in JUDGED])
 def test_text_that_is_only_data_passes(form: str, git: str) -> None:
     _check(form.format(git=git))
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", (*PIPED, *HANDED))
 @pytest.mark.parametrize("git", ["cd {home}/on-main && git commit -m x", "git -C {home}/on-main commit -m x"])
 def test_a_commit_in_shell_text_is_judged_in_the_folder_it_names(home: Path, form: str, git: str) -> None:
@@ -103,15 +103,18 @@ def test_a_commit_in_shell_text_is_judged_in_the_folder_it_names(home: Path, for
         _commit(form.format(git=git.format(home=home)), home / "on-dev")
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", (*PIPED, *HANDED))
 def test_a_commit_in_shell_text_passes_on_another_branch(home: Path, form: str) -> None:
     _commit(form.format(git=f"cd {home}/on-dev && git commit -m x"), home / "on-dev")
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 @pytest.mark.parametrize("form", DATA)
 def test_a_commit_named_in_data_is_not_judged_in_the_folder_it_names(home: Path, form: str) -> None:
     _commit(form.format(git=f"cd {home}/on-main && git commit -m x"), home / "on-dev")
 
 
+@pytest.mark.feature("branch-guard-text-a-shell-runs")
 def test_a_text_that_prints_itself_without_end_is_judged_and_left() -> None:
     _check('A=\'A=%s; printf "$A" "$A" | bash\'; printf "$A" "$A" | bash')
