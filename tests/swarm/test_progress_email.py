@@ -8,7 +8,8 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
+from unittest.mock import Mock
 
 import pytest
 
@@ -17,6 +18,7 @@ from scripts.events.redis_state import RedisStateStore
 from scripts.inbox.store import InboxStore
 from scripts.scheduler import commands
 from scripts.scheduler.core import Scheduler
+from scripts.seat_brief import sources
 from scripts.swarm import progress_email, seat_crons, store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_v2 import stand_in
@@ -387,6 +389,37 @@ def test_a_session_outside_a_swarm_is_kept_by_its_name_alone(
     assert record is not None
     sender = progress_email.sent_by(record)
     assert sender is not None and (sender["seat"], sender["agent"]) == ("", "slave-on-workstation")
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_sender_known_by_an_older_name_is_kept_by_its_current_one(
+    redis: Any,
+    move: Callable[[str], Path],
+    sit: Callable[[str], None],
+    email: Command,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    folder(move("workstation"), stamp(5))
+    sit("slave")
+    current = os.environ["AGENTIHOOKS_AGENT_NAME"]
+    cast(Any, RedisStore(redis)).names.alias("older-name", current)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", "older-name")
+    assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    sender = json.loads(email("read")[1])["history"]["sender"]
+    assert (sender["seat"], sender["agent"]) == (SLAVE, current)
+
+
+@pytest.mark.feature("status-mail-keeps-sender")
+def test_a_mail_that_left_is_recorded_without_a_name_while_the_agents_cannot_be_read(
+    move: Callable[[str], Path], sit: Callable[[str], None], email: Command, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    folder(move("workstation"), stamp(5))
+    sit("slave")
+    with monkeypatch.context() as broken:
+        broken.setattr(sources.RedisSeat, "agent", Mock(side_effect=ConnectionError("no answer")))
+        assert email("sent", given={"left": 3, "commits": []}) == (0, "recorded")
+    assert json.loads(email("read")[1])["history"]["sender"] is None
+    assert email("due") == (0, "no")
 
 
 @pytest.mark.feature("status-mail-keeps-sender")
