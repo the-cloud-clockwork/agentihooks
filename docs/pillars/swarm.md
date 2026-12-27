@@ -1310,9 +1310,9 @@ python -m scripts.inbox.closed_life --apply
 ```
 
 The first command prints counts and writes nothing. Both list the names of the inbox messages alone and then read
-them a hundred at a time with half a second between, so with 90,000 messages one takes 15 to 20 minutes. What the
-second one gives an end cannot be brought back once the seven days are over. Until then `python -m
-scripts.inbox.closed_life --undo --apply` takes the end off again, and a later `--apply` gives it again.
+them a hundred at a time with half a second between, an estimated 15 to 20 minutes for 90,000 messages. What the
+second one gives an end cannot be brought back once the seven days are over. Until then
+`python -m scripts.inbox.closed_life --undo --apply` takes the end off again, and a later `--apply` gives it again.
 
 To end those messages sooner, name the time the `--apply` ran and the seconds they still get. Only a message whose
 seven days began in that time, and that had been closed for over seven days by then, is touched; its id leaves the

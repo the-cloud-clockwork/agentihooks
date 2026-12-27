@@ -33,7 +33,7 @@ def redis() -> Any:
 
 @pytest.fixture(autouse=True)
 def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(closed_life, "PAUSE_S", 0, raising=False)
+    monkeypatch.setattr(closed_life, "PAUSE_S", 0)
 
 
 @pytest.fixture
@@ -317,8 +317,8 @@ def test_the_one_time_command_pauses_between_its_pages(redis: Any, monkeypatch: 
     from types import SimpleNamespace
 
     pauses: list[float] = []
-    monkeypatch.setattr(closed_life, "PAUSE_S", 0.25, raising=False)
-    monkeypatch.setattr(closed_life, "time", SimpleNamespace(sleep=pauses.append), raising=False)
+    monkeypatch.setattr(closed_life, "PAUSE_S", 0.25)
+    monkeypatch.setattr(closed_life, "time", SimpleNamespace(sleep=pauses.append))
     _older_release(redis, "", 201)
     _older_release(redis, "m1", 1)
     closed_life.run(redis, False, now_ms())
