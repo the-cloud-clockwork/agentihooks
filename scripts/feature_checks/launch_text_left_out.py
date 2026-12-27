@@ -11,7 +11,7 @@ from scripts.swarm import naming
 
 NAME = naming.build("engineer", "323133", 1)
 SESSION = NAME
-SLUG = naming.proof_slug({"AGENTIHOOKS_AGENT_NAME": NAME, "AGENTIHOOKS_SWARM_TASK": "launch-text"})
+SLUG = cast(Any, naming).proof_slug({"AGENTIHOOKS_AGENT_NAME": NAME, "AGENTIHOOKS_SWARM_TASK": "launch-text"})
 LAUNCH = f"{binding.PROMPT}\n\nRead the assigned task and continue."
 HIS = "Keep the complete words I type.\nInclude this second line and its punctuation!"
 
@@ -42,13 +42,13 @@ def left_out() -> bool:
                     with patch.object(account_sessions, "agent_pid", return_value=process.pid):
                         if hooks._operator_words({"session_id": SESSION, "prompt": LAUNCH}):
                             return False
-                        with operator_words._store() as connection:
+                        with cast(Any, operator_words)._store() as connection:
                             if connection.execute("SELECT words FROM entries").fetchall():
                                 return False
                         if "--resume" in arguments:
                             if not hooks._operator_words({"session_id": SESSION, "prompt": HIS}):
                                 return False
-                            with operator_words._store() as connection:
+                            with cast(Any, operator_words)._store() as connection:
                                 words = connection.execute("SELECT words FROM entries ORDER BY id").fetchall()
                             return words == [(HIS,)] and operator_words.message(NAME, HIS) == HIS
                 finally:
