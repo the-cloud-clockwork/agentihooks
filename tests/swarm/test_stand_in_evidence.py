@@ -64,10 +64,10 @@ def outage(play: Round, evidence: Path) -> dict[str, Any]:
     progress_email.change(
         play.store, "repo", Path.home(), lambda kept: progress_email.sent(kept, report, play.now.ms / 1000)
     )
-    idle.phoned(play.store.redis, "sw", play.second.name, play.now.ms)
+    idle.prompted(play.store.redis, "sw", play.second.name, play.now.ms)
     idle.answered(play.store.redis, "sw", play.second.name, play.now.ms + SECOND_MS)
     play.after(MINUTE)
-    collect(evidence, "during", "sw")
+    collect(evidence, "during", "sw", "it answered on the phone")
     pass_minutes(play, 30)
     play.beating.add("root")
     for _ in range(4):

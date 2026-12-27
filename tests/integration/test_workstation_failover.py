@@ -232,6 +232,7 @@ def stand_in_reading(minutes: float, seat: str, epoch: int, hive: str, **changes
         "epoch": epoch,
         "hive": hive,
         "front_sessions": ["root"] if home else [],
+        "acting_sessions": [hive],
         "may_act": [seat],
         "masters": {FRONT: "root", SECOND: "spare"} if home else {SECOND: "spare"},
         "mail": {"sent_at": after_eight(-200), "due_at": after_eight(40)},
@@ -254,7 +255,7 @@ def stood_in() -> dict[str, Any]:
         taker = SECOND if cron.master else SECOND_SLAVE
         receipts = [stand_in_receipt(slot, taker) for slot in slots if slot < after_eight(80)]
         crons[cron.name] = {"slots": slots, "receipts": receipts}
-    phone = {"seat": SECOND, "hive": "spare", "asked_at": after_eight(30), "answered_at": after_eight(31)}
+    phone = {"seat": SECOND, "hive": "spare", "receipt": "it answered 47 open tasks", "talks": True}
     mail = {"sent_at": after_eight(44), "due_at": after_eight(284)}
     return {
         "scenario": "stand-in",
@@ -389,7 +390,23 @@ def mail_without_check(record: dict[str, Any]) -> None:
 
 
 def phone_silent(record: dict[str, Any]) -> None:
-    record["during"][1]["phone"]["answered_at"] = None
+    record["during"][1]["phone"] = None
+
+
+def phone_unbacked(record: dict[str, Any]) -> None:
+    record["during"][1]["phone"]["talks"] = False
+
+
+def two_in_the_acting_seat(record: dict[str, Any]) -> None:
+    record["during"][0]["acting_sessions"] = ["spare", "third"]
+
+
+def no_slot(record: dict[str, Any]) -> None:
+    record["crons"]["safety-nudge"]["receipts"][0]["slot"] = None
+
+
+def no_epoch(record: dict[str, Any]) -> None:
+    del record["history"][0]["epoch"]
 
 
 @pytest.mark.feature("stand-in-evidence")
@@ -416,6 +433,10 @@ def phone_silent(record: dict[str, Any]) -> None:
         (mail_not_sent, "mail: due during the outage and not sent"),
         (mail_without_check, "mail: missing sender"),
         (phone_silent, "phone: missing answer of the acting master"),
+        (phone_unbacked, "phone: missing answer of the acting master"),
+        (two_in_the_acting_seat, "during: more than one session in the acting seat master-2@sw"),
+        (no_slot, "cron safety-nudge: fired with no slot due"),
+        (no_epoch, "malformed stand in record: KeyError('epoch')"),
     ],
 )
 def test_each_stand_in_fault_is_refused_for_its_own_reason(

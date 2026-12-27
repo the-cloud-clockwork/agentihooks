@@ -11,7 +11,7 @@ from scripts.inbox.relay import RELAYED
 from scripts.inbox.seats import seat_address
 from scripts.inbox.store import Gone, InboxStore, Item
 from scripts.scheduler.model import next_due
-from scripts.swarm import idle, master_start, progress_email, seat_crons
+from scripts.swarm import master_start, operator_grace, progress_email, seat_crons
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore
 from scripts.swarm_v2 import masters, stand_in
 
@@ -20,11 +20,11 @@ LOOK_BACK_MS = 24 * 3600 * 1000
 Entries = list[dict[str, Any]]
 
 
-def add(record: dict[str, Any], phase: str, store: RedisStore) -> dict[str, Any]:
+def add(record: dict[str, Any], phase: str, store: RedisStore, phone: str = "") -> dict[str, Any]:
     """Put one reading of the swarm into the record and return it; the after reading also brings the history of the
     stand in record, the master launches and the cron receipts since the before reading."""
     slug, now_ms = record["slug"], int(time.time() * 1000)
-    found = reading(store, slug, now_ms)
+    found = reading(store, slug, now_ms, phone)
     if phase == "during":
         record.setdefault("during", []).append(found)
         return found
@@ -38,21 +38,23 @@ def add(record: dict[str, Any], phase: str, store: RedisStore) -> dict[str, Any]
     return found
 
 
-def reading(store: RedisStore, slug: str, now_ms: int) -> dict[str, Any]:
+def reading(store: RedisStore, slug: str, now_ms: int, phone: str = "") -> dict[str, Any]:
     held, leased = stand_in.current(store.redis, slug), stand_in.leased_by(store.redis, slug)
     front = seat_address(slug, MASTER)
     acting = held.seat if held.state else front
     live = [agent for agent in store.agents(slug) if agent.lane == MASTER and _live(store, agent, now_ms)]
+    sitting = [agent for agent in live if (agent.seat or front) == acting]
     return {
         "at": now_ms,
         "seat": acting,
         "epoch": held.epoch,
         "hive": held.hive if held.state else leased,
         "front_sessions": [host(agent) for agent in live if (agent.seat or front) == front],
+        "acting_sessions": [host(agent) for agent in sitting],
         "may_act": [acting] * bool(held.state) + [front] * bool(leased),
         "masters": {agent.seat or front: host(agent) for agent in live},
         "mail": _mail(store, slug),
-        "phone": _phone(store, slug, [agent for agent in live if (agent.seat or front) == acting]),
+        "phone": _phone(store, slug, sitting, phone, now_ms),
     }
 
 
@@ -74,14 +76,14 @@ def _mail(store: RedisStore, slug: str) -> dict[str, Any] | None:
     return {"sent_at": sent and int(sent * 1000), "due_at": due and int(due * 1000)}
 
 
-def _phone(store: RedisStore, slug: str, acting: list[AgentRecord]) -> dict[str, Any] | None:
-    """When the operator last typed to the acting master while it ran with Remote Control and when it last ended a turn.
-    The store keeps no text and no device, so this shows an answered line, not that his phone got the answer."""
-    for agent in acting:
-        if asked := idle.last_phone(store.redis, slug, agent.name):
-            answered = idle.last_answer(store.redis, slug, agent.name)
-            return {"seat": agent.seat, "hive": host(agent), "asked_at": asked, "answered_at": answered}
-    return None
+def _phone(store: RedisStore, slug: str, acting: list[AgentRecord], receipt: str, now_ms: int) -> dict[str, Any] | None:
+    """The answer of the acting master the drill saw on his phone, in the words of whoever saw it, and whether the store
+    says too that the operator talks to that master now. The store keeps no reply, so it cannot give the receipt."""
+    if not receipt or not acting:
+        return None
+    agent = acting[0]
+    talks = operator_grace.held(store.redis, slug, agent.name, now_ms)
+    return {"seat": agent.seat, "hive": host(agent), "receipt": receipt, "talks": talks}
 
 
 def launches(executions: list[AgentRecord], slug: str, start: int, end: int) -> list[dict[str, Any]]:
