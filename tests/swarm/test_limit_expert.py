@@ -165,3 +165,49 @@ def test_the_fresh_check_fails_once_a_limit_names_no_expert_or_any_expert_counts
         assert not check()
     with patch.object(limits, "leave", return_value=None):
         assert not check()
+
+
+@pytest.mark.feature("order-time-limits")
+def test_another_mission_never_opens_the_swarm_builders(
+    monkeypatch: pytest.MonkeyPatch, mission_file: Path, store: RedisStore
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    store.update("sw", gates={"order-expert": "enforce"})
+    limits.hold("sw", ORDER, DUE, SET)
+    assert (
+        guard.deny_reason({"tool_name": "Bash", "tool_input": {"command": "agentihooks swarm sw expert start m.md"}})
+        == ""
+    )
+    start(monkeypatch, mission_file, GOOD, EARLY)
+    reason = guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
+    assert ORDER in reason and HELD in reason
+    assert names()[0][0] == ""
+
+
+@pytest.mark.feature("order-time-limits")
+def test_an_ended_named_expert_closes_builders_until_another_starts_on_the_order(
+    monkeypatch: pytest.MonkeyPatch, mission_file: Path, store: RedisStore
+) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    store.update("sw", gates={"order-expert": "enforce"})
+    limits.hold("sw", ORDER, DUE, SET)
+    start(monkeypatch, mission_file, ON_ORDER, EARLY)
+    builder = {"tool_name": "Agent", "tool_input": {"name": "builder"}}
+    assert guard.deny_reason(builder) == ""
+    expert_lineage.stop(store, "sw", "expert-1", MASTER, "order work ended", int(LATE.timestamp() * 1000))
+    assert names()[0][0] == "expert-1"
+    assert ORDER in guard.deny_reason(builder)
+    start(monkeypatch, mission_file, GOOD, LATE)
+    assert ORDER in guard.deny_reason(builder)
+    start(monkeypatch, mission_file, ON_ORDER, LATE)
+    assert guard.deny_reason(builder) == ""
+    assert names()[0][0] == "expert-3"
+
+
+@pytest.mark.feature("order-time-limits")
+def test_a_plain_expert_subagent_is_not_a_running_lineage(monkeypatch: pytest.MonkeyPatch, store: RedisStore) -> None:
+    monkeypatch.setattr("scripts.swarm.store.connect", lambda: store)
+    store.update("sw", gates={"order-expert": "enforce"})
+    limits.hold("sw", ORDER, DUE, SET)
+    assert guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "doc-expert", "prompt": ORDER}}) == ""
+    assert ORDER in guard.deny_reason({"tool_name": "Agent", "tool_input": {"name": "builder"}})
