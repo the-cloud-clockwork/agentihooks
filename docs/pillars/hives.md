@@ -1633,10 +1633,11 @@ A Claude login account takes sessions up to one ceiling, the `AGENTIHOOKS_HIVE_S
 hub, until its week is exhausted: under 5% of its week a hive reports 0 and the account closes for every hive. Its
 five hour window never bounds the cap.
 The hub answers each slot request with its own ceiling, whatever ceiling the asking hive or pane reports, and sends it
-with the answer to every heartbeat and with every admission. A hive takes that value over in its own environment and
-hands it to the panes it opens, so a hive started with an older value lowers it for nobody, and a hive that has just
-started judges an admitted task's accounts by the hub's ceiling before its first heartbeat is answered. The hub offers a hive a task only while the
-account slot would grant the seat, counting the sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
+with the answer to every heartbeat and with every task it admits; an offer it holds carries none. A hive takes that
+value over in its own environment and hands it to the panes it opens, so a hive started with an older value lowers it
+for nobody, and a hive that has just started judges an admitted task's accounts by the hub's ceiling before its first
+heartbeat is answered. The hub offers a hive a task only while the account slot would grant the seat, counting the
+sessions of every hive as the slot does. Worker admission under a hive or cluster spawn backend reads every Claude
 row this way, interactive slots included. The hive's own worker spawn reads the same cap: `session_bands.worker_cap`
 is the one computation, and the lane spokes and the launches of claimed starts spawn through `capacity.worker_accounts`, so the
 hub never admits a seat the hive spawn refuses. Launches routed by one machine's own processes read the same week.
