@@ -1,5 +1,5 @@
 """Lab health for the Doctor: an unreachable lab, mismatches on an authoritative gate, gates that cannot be read, a
-predicted pull request grading wait above its limit and a verdict cache hit ratio under its floor."""
+predicted hotfix, merge group or dev grading wait above its limit and a verdict cache hit ratio under its floor."""
 
 import json
 import re
@@ -64,7 +64,7 @@ def _unreachable(slug: str, block: dict[str, Any], now_ms: int) -> Finding:
 
 
 def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[Finding]:
-    """The fresh reading's pull request grading wait as a finding when it runs past the limit."""
+    """The fresh reading's hotfix, merge group or dev grading wait as a finding when it runs past the limit."""
     minutes = lab_capacity.behind(block, now_ms)
     if minutes <= limit:
         return []
@@ -73,8 +73,8 @@ def _behind(slug: str, block: dict[str, Any], now_ms: int, limit: int) -> list[F
             BEHIND,
             slug,
             lab_capacity.BEHIND.format(minutes=minutes),
-            (f"pull request grading predicted wait {minutes} minutes", f"capacity read at {block['at']}"),
-            f"a predicted pull request grading wait above {limit} minutes",
+            (f"hotfix, merge group or dev grading predicted wait {minutes} minutes", f"capacity read at {block['at']}"),
+            f"a predicted hotfix, merge group or dev grading wait above {limit} minutes",
             minutes,
         )
     ]
