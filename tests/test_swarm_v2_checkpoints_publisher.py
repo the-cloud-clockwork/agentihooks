@@ -17,8 +17,8 @@ EVIDENCE = Path(__file__).parents[1] / "evidence" / "SV2-CKP-04"
 
 
 @pytest.fixture
-def root(tmp_path):
-    return tmp_path / "durable"
+def root(memory_path):
+    return memory_path / "durable"
 
 
 def test_publish_promotes_verified_checkpoints_in_sequence(root):
