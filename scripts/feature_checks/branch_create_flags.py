@@ -24,8 +24,8 @@ def _refused(command: str) -> bool:
 
     try:
         branch_guard.check_branch_guard({"tool_name": "Bash", "tool_input": {"command": command}})
-    except BlockAction:
-        return True
+    except BlockAction as refusal:
+        return "branch creation is disabled" in str(refusal)
     return False
 
 

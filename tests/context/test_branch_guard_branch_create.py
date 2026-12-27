@@ -57,6 +57,7 @@ CREATING = [
     "git switch -qc x",
     "git switch -qfC x",
     "git switch -cx",
+    'git switch "-c" x',
     "git switch --quiet --create x",
     "git switch --create=x",
     "git switch --cre x",
@@ -104,6 +105,16 @@ def test_the_registered_check_passes_also_under_a_signal(monkeypatch: pytest.Mon
 @pytest.mark.feature("branch-guard-create-flag-any-order")
 def test_the_check_fails_once_a_create_flag_passes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(branch_guard, "check_branch_guard", lambda payload: None)
+    assert branch_create_flags.found_in_any_order() is False
+
+
+@pytest.mark.feature("branch-guard-create-flag-any-order")
+def test_the_check_fails_once_only_another_guard_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(payload: dict[str, object]) -> None:
+        if payload["tool_input"] in [{"command": command} for command in branch_create_flags.REFUSED]:
+            raise BlockAction("another guard")
+
+    monkeypatch.setattr(branch_guard, "check_branch_guard", refuse)
     assert branch_create_flags.found_in_any_order() is False
 
 
