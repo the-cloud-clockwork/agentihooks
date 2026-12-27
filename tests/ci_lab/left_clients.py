@@ -2,8 +2,12 @@
 
 import threading
 from collections.abc import Iterator
+from contextlib import ExitStack, contextmanager
 
 import pytest
+
+from scripts.events import nats
+from scripts.events.config import BusConfig
 
 CLIENT_THREAD = "agentihooks-nats-bus"
 
@@ -19,3 +23,18 @@ def none_left() -> Iterator[None]:
     yield
     left = len(_open_clients() - before)
     assert left == 0, f"the test left {left} NATS clients open"
+
+
+@contextmanager
+def closing() -> Iterator[None]:
+    """Close every NATS bus opened in the block at its end, also one whose opener raised after it connected."""
+    open_bus = nats.open_bus
+    with ExitStack() as opened, pytest.MonkeyPatch.context() as patched:
+
+        def recorded(config: BusConfig) -> nats.NatsBus:
+            bus = open_bus(config)
+            opened.callback(bus.close)
+            return bus
+
+        patched.setattr(nats, "open_bus", recorded)
+        yield

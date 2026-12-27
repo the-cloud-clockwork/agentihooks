@@ -24,6 +24,7 @@ from scripts.events.bus import Bus, BusClosed, StateConflict, StateEntry, StateR
 from scripts.events.config import BusConfig
 from scripts.hub import registry, runner
 from tests.ci_lab import test_scheduler as fixtures
+from tests.ci_lab.left_clients import closing
 from tests.ci_lab.left_clients import none_left as none_left
 from tests.ci_lab.test_scheduler import HEAD_A, SUITE_MANIFEST, Port, Run, fake_redis, key, plan, ref, unit
 from tests.ci_lab.test_scheduler import lab as lab
@@ -487,7 +488,7 @@ def test_a_merge_group_asks_for_the_verdicts_of_its_suite_in_one_call(tmp_path: 
 
 @pytest.fixture
 def url(tmp_path: Path) -> Iterator[str]:
-    with nats_server.running(tmp_path / "jetstream") as running:
+    with nats_server.running(tmp_path / "jetstream") as running, closing():
         yield running
 
 
