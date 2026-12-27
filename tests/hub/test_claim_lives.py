@@ -58,6 +58,40 @@ def test_a_counted_start_clears_the_harness_its_earlier_launch_failed_on(rig):
     assert rig.store.failed_harness(SLUG, "t1") == ""
 
 
+@pytest.mark.feature("hub-pending-admission-preserves-codex-launch")
+def test_a_tick_look_between_the_codex_bind_and_its_start_leaves_the_start_to_be_recorded(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.codex_session import supervisor
+    from scripts.swarm import commands
+    from scripts.swarm.pane import PaneObservation
+    from scripts.swarm.store import APP_SERVER_TRANSPORT
+    from scripts.tick.steps import agents as agents_step
+
+    rig.store.update(SLUG, codex_inbox_transport=APP_SERVER_TRANSPORT)
+    admitted = rig.admitter.admit(SLUG, ask())
+    execution = admitted["task"]["execution_id"]
+    pending = rig.store.execution(SLUG, execution)
+    monkeypatch.setattr(commands, "hive_id", lambda: admitted["hive"])
+    agent = AgentRecord(pending.name, "eng", "t1", seat=pending.seat)
+    supervisor.admit(
+        rig.store, supervisor.Launch(SLUG, agent, "/repo", "", {}, execution_id=execution), supervisor.Deps()
+    )
+    bound = rig.store.execution(SLUG, execution)
+    assert (bound.state, bound.harness, bound.launched_at) == ("starting", "codex", 0)
+
+    monkeypatch.setattr(commands, "hive_id", lambda: "hub")
+    runtime = SimpleNamespace(observe=lambda agent: PaneObservation("unknown"))
+    rows = {"t1": {**rig.rows["t1"], "state": "claimed", "claimed_by": pending.name}}
+    judging = agents_step._Reaping(SLUG, rig.store, rig.ledger, runtime, rows, set(), 23_000)
+    assert agents_step._reap_agent(judging, bound) == []
+
+    claims.Claims(rig.store).handle(started(admitted))
+
+    [recorded] = rig.store.agents(SLUG)
+    assert (recorded.state, recorded.pane_id, recorded.launched_at) == ("working", "w1:p3", 7_000)
+
+
 @pytest.mark.feature("events-started-working")
 def test_an_admitted_then_started_agent_is_working_with_its_pane_and_launch_time(rig):
     admitted = rig.admitter.admit(SLUG, ask())
