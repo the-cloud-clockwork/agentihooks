@@ -142,6 +142,7 @@ class Mended:
 
     written: dict[str, tuple[str, int]] = field(default_factory=dict)
     raced: list[str] = field(default_factory=list)
+    lapsing: set[str] = field(default_factory=set)
 
 
 async def write_back(
@@ -154,6 +155,8 @@ async def write_back(
         held = await at(readers[server], stream, sequence)
         if now := await put(live, held, shown):
             done.written[subject] = (held.digest, now)
+            if TTL in held.headers:
+                done.lapsing.add(subject)
         else:
             done.raced.append(subject)
 
@@ -172,8 +175,8 @@ async def missing(
     left: frozenset[str],
 ) -> list[str]:
     """Read back: the subjects of the copies that the live stream does not hold as a copy held them. A subject is
-    held when it shows the copy's sequence, when the record written back is read with the same headers and body, or
-    when a write after the stream came back replaced it. Subjects in `left` are not asked for."""
+    held when it shows the copy's sequence, when the record written back is read with the same headers and body, when
+    a write after the stream came back replaced it, or when it was written back with a lifetime and has ended since. Subjects in `left` are not asked for."""
     lost = list[str]()
     for subject, (sequence, _) in sorted(wanted.items()):
         shown = now.subjects.get(subject, 0)
@@ -182,7 +185,8 @@ async def missing(
         if subject in done.written:
             digest, put_at = done.written[subject]
             read = await last(live, stream, subject) if shown == put_at else None
-            if shown < put_at or (read is not None and read.digest != digest):
+            ended = shown == 0 and subject in done.lapsing
+            if (shown < put_at and not ended) or (read is not None and read.digest != digest):
                 lost.append(subject)
         elif shown != sequence and not floor.newer(shown):
             lost.append(subject)

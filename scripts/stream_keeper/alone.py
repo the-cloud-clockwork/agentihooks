@@ -22,12 +22,13 @@ from nats.aio.client import Client
 from nats.js import JetStreamContext
 from nats.js.api import DeliverPolicy
 
+from scripts.stream_keeper.files import STATE_FILE, listing
+
 WORD = (1 << 64) - 1
 START = (
     (0xDBE6D5D5FE4CCE2F, 0xA4093822299F31D0, 0x13198A2E03707344, 0x243F6A8885A308D3),
     (0x3BD39E10CB0EF593, 0xC0ACF169B5F18A8C, 0xBE5466CF34E90C6C, 0x452821E638D01377),
 )
-STATE_FILE = "index.db"
 LISTENS_S, QUIET_S = 30.0, 5.0
 MOST_WAITING = 8 << 20
 
@@ -155,6 +156,7 @@ def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
     word = secrets.token_urlsafe(24)
     login = {"user": "keeper", "password": word}
     users = {} if account == "$G" else {"accounts": {account: {"jetstream": True, "users": [login]}}}
+    config.touch(mode=0o600)
     config.write_text(json.dumps({"listen": f"127.0.0.1:{port}", "jetstream": {"store_dir": str(store)}} | users))
     with (store / "alone.log").open("w") as log:
         process = subprocess.Popen([binary, "-c", str(config)], stdout=log, stderr=subprocess.STDOUT)
@@ -170,6 +172,7 @@ def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
                 if time.monotonic() > stop:
                     raise NotACopy(f"the lone server on {store} did not listen") from None
                 time.sleep(0.05)
+        config.unlink()
         yield f"nats://127.0.0.1:{port}" if account == "$G" else f"nats://keeper:{word}@127.0.0.1:{port}"
     finally:
         process.terminate()
@@ -207,8 +210,13 @@ async def held(client: Client, stream: str) -> Held:
 
 
 def secure(source: Path, into: Path, account: str, stream: str) -> Path:
-    """Copy one stream of the store `source` into the folder `into` as a store of its own, ready to stand alone."""
+    """Copy one stream of the store `source` into the folder `into` as a store of its own, ready to stand alone; a
+    copy during which the server wrote to the stream is none."""
+    folder = source / "jetstream" / account / "streams" / stream
     target = into / "jetstream" / account / "streams" / stream
-    shutil.copytree(source / "jetstream" / account / "streams" / stream, target)
+    before = listing(folder)
+    shutil.copytree(folder, target)
+    if listing(folder) != before:
+        raise NotACopy(f"the files of {stream} changed while they were copied")
     stand_alone(into / "jetstream")
     return into
