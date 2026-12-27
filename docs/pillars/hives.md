@@ -4194,10 +4194,11 @@ the answers to the operator's items. The `master move fail over` step (`takeover
 them:
 
 1. It waits until the hive is silent past `master-move-grace` and the [front door lease](#front-door-lease) has run out
-   in the store. It waits on while the operator talks to a front door whose hooks still report, and while a numbered
-   master is still starting on another hive.
+   in the store. It waits on while the operator talks to a front door whose hooks still report. When no other master is
+   live yet but a numbered one is starting on another hive, it waits for that one until its start deadline.
 2. It opens the stand in record. At that one write the right to act changes sides. It writes no fence, no recovery
-   handoff and no pending move, so a session that was only cut off can come back.
+   handoff and no pending move, and the tick keeps the records of the old front door and its slave however long the
+   silence lasts, so a session that was only cut off goes on as it is.
 3. It moves the open items of `master@<id>` and `slave@<id>` to the acting master and its slave, and sends the acting
    master one item that names its duties. It writes to the operator only in answer to him.
 

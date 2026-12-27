@@ -167,6 +167,8 @@ def test_the_full_round_has_one_acting_seat_at_every_step_and_launches_nobody(pl
         assert play.acting() == SECOND
     assert len(play.told(SECOND)) == 1
     assert (play.runtime.masters, play.runtime.spawned) == ([], [])
+    kept = play.states()
+    assert [kept.get(agent.name) for agent in (play.front, play.slave)] == ["working", "working"]
 
     play.beating.add("root")
     for _ in range(4):

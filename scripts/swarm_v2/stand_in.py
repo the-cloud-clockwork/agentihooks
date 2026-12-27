@@ -173,6 +173,15 @@ def seated(store: RedisStore, slug: str, live: set[str], doc: dict[str, Any]) ->
     return next((agent.name for agent in sitting if master_start.seated(agent, live, doc)), "")
 
 
+def keeps_record(redis: Any, slug: str, agent: AgentRecord) -> bool:
+    """Whether the agent is the front door or its slave on the home hive another master stands in for, whose record
+    outlasts the silence so that a session that was only cut off goes on as it is."""
+    if agent.seat not in (seat_address(slug, MASTER), seat_address(slug, SLAVE)):
+        return False
+    record = current(redis, slug)
+    return bool(record.state) and host(agent) == record.home
+
+
 def end(redis: Any, slug: str, now_ms: int) -> None:
     """Close the record at whatever epoch it holds, for the operator's own replace order."""
     while (record := current(redis, slug)).state and not close_record(redis, slug, record.epoch, now_ms):

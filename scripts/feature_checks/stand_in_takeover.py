@@ -4,29 +4,19 @@ the grace, over a store in memory. It reads and writes nothing of a real swarm o
 import os
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any, NamedTuple, cast
+from typing import Any, cast
 from unittest.mock import patch
 
 SLUG, HOME, AWAY = "probe", "home", "spare"
 NOW_MS = 1_800_000_000_000
 FRONT, SECOND, OPERATOR = f"master@{SLUG}", f"master-2@{SLUG}", "operator"
 
+WANTED = ([FRONT, SECOND, SECOND], SECOND, 1, 0, "working")
 
-class Played(NamedTuple):
+
+def played() -> tuple[list[str], str, int, int, str]:
     """Who acts before the grace, past it and on the next pass, who holds the operator's item, how often the acting
     master was told, how many masters were fenced and the state of the front door."""
-
-    acting: list[str]
-    item_at: str
-    told: int
-    fenced: int
-    front: str
-
-
-WANTED = Played([FRONT, SECOND, SECOND], SECOND, 1, 0, "working")
-
-
-def played() -> Played:
     from scripts.events import state
     from scripts.hive import registry, scope
     from scripts.inbox import bus, record_bell
@@ -69,7 +59,7 @@ def played() -> Played:
         told = sum(note.sender == stand_in.TAKER for note in inbox.open_items(SECOND))
         fenced: int = store.redis.hlen(master_move.fenced(HOME))
         front = next((agent.state for agent in store.agents(SLUG) if agent.name == names[0]), "gone")
-        return Played(acting, inbox.get(item.id).address, told, fenced, front)
+        return acting, inbox.get(item.id).address, told, fenced, front
 
 
 def taken_over() -> bool:

@@ -38,7 +38,7 @@ def settle(
 ) -> Switch:
     """Open, pass on or close the record for the masters whose hives are lost, before any of them is failed over."""
     record = stand_in.current(store.redis, slug)
-    fronts = [(master, age) for master, age in lost if masters.is_lead(slug, master)]
+    fronts = [(master, age) for master, age in lost if _leads(slug, master)]
     held = frozenset(master.name for master, _ in fronts)
     if record.state:
         return _go_on(slug, config, store, lost, runtime, now_ms)
@@ -63,7 +63,7 @@ def settle(
 
 def stands_ready(store: RedisStore, slug: str, master: AgentRecord, now_ms: int) -> bool:
     """Whether another master takes the duties once the home hive of this front door master falls silent."""
-    if not masters.is_lead(slug, master):
+    if not _leads(slug, master):
         return False
     away = [a for a in store.agents(slug) if a.lane == MASTER and a.name != master.name and host(a) != host(master)]
     if not away:
@@ -83,7 +83,7 @@ def _go_on(
     """Keep the front door's record while a stand in acts. One whose own hive is lost hands the duties to the next
     candidate; with none left the record closes and the front door is failed over."""
     record = stand_in.current(store.redis, slug)
-    fronts = frozenset(master.name for master, _ in lost if masters.is_lead(slug, master))
+    fronts = frozenset(master.name for master, _ in lost if _leads(slug, master))
     if not record.state:
         return Switch([], fronts)
     acting = [master for master, _ in lost if master.seat == record.seat]
@@ -109,6 +109,10 @@ def _go_on(
         return Switch([], both)
     stand_in.return_mail(store, slug)
     return Switch([f"no master is left to stand in after {record.seat}, so the stand in ends"])
+
+
+def _leads(slug: str, agent: AgentRecord) -> bool:
+    return masters.is_lead(slug, agent)  # pyright: ignore[reportUnknownMemberType]
 
 
 def silent_ms(store: RedisStore, config: SwarmConfig, hive: str, now_ms: int) -> int:
@@ -143,7 +147,7 @@ def _starting(slug: str, store: RedisStore, away: str, now_ms: int) -> bool:
     return any(
         agent.lane == MASTER
         and agent.state == STARTING
-        and not masters.is_lead(slug, agent)
+        and not _leads(slug, agent)
         and host(agent) != away
         and now_ms - (agent.launched_at or agent.started_at) < master_start.deadline_ms(agent)
         and _beats(store, host(agent), now_ms)
