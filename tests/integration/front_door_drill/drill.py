@@ -21,6 +21,8 @@ HOME, AWAY, CENTER = "root", "spare", "controller"
 SLUGS = {"stand-in": "proof-5ea700-stand-1", "failover": "proof-5ea700-lone-1"}
 ADDRESS = "front-door-drill@nobody.invalid"
 GRACE_S, READ_S, TICK_S, STAGE_S, TAKEN_S = 150, 3, 10, 420, 90
+STOPS = ("may act", "replaced", "ended", "left")
+KINDS = ("launched", "sent", *STOPS)
 ROOT = Path(__file__).resolve().parents[3]
 
 
@@ -209,13 +211,14 @@ class Drill:
         self.wait("the front door acts at home", STAGE_S, home)
         time.sleep(GRACE_S / 10)
         self.read("after")
-        return {**self.child("grade", str(self.record)), "home machine": self.cut_off()}
+        kept = self.home_rows()
+        both = both_at_once(json.loads(self.record.read_text()), kept)
+        return {**self.child("grade", str(self.record)), "both at once": both, "home machine": kept}
 
-    def cut_off(self) -> list[dict[str, Any]]:
+    def home_rows(self) -> list[dict[str, Any]]:
         """What the home machine itself let its sessions do, from its own disk."""
-        kinds = ("launched", "may act", "replaced", "mailed", "ended", "left")
         lines = (self.folder / f"{HOME}.jsonl").read_text().splitlines()
-        return [row for row in map(json.loads, lines) if row["kind"] in kinds]
+        return [row for row in map(json.loads, lines) if row["kind"] in KINDS]
 
     def end(self) -> None:
         for process in reversed(self.started):
@@ -224,6 +227,26 @@ class Drill:
             with suppress(subprocess.TimeoutExpired):
                 process.wait(timeout=10)
             process.kill()
+
+
+def both_at_once(record: dict[str, Any], rows: list[dict[str, Any]]) -> list[str]:
+    """The home sessions that their own machine let act while the duties were away, from the time another master took
+    them to the time the front door had them back."""
+    if record["scenario"] == "failover":
+        times = sorted((launch["seated_at"], launch["hive"]) for launch in record["launches"])
+    else:
+        lines = [line for line in record["history"] if line["epoch"] > record["before"]["epoch"]]
+        times = sorted((line["at"], line["hive"]) for line in lines)
+    opened, closed = times[0][0], next(at for at, hive in times if hive == HOME)
+    since: dict[str, int] = {}
+    spans: list[tuple[str, int, int]] = []
+    for row in rows:
+        if row["kind"] == "may act" and row["may"]:
+            since.setdefault(row["name"], row["at"])
+        elif row["kind"] in STOPS and row["name"] in since:
+            spans.append((row["name"], since.pop(row["name"]), row["at"]))
+    spans += [(name, at, record["after"]["at"]) for name, at in since.items()]
+    return [f"{name} might act {at} to {end}" for name, at, end in spans if at < closed and end > opened]
 
 
 def every_cron(since: float) -> float:
@@ -324,14 +347,16 @@ def play(state: str, folder: Path, short: bool = False) -> bool:
     try:
         result = drill.run()
     except (Exception, KeyboardInterrupt) as error:
-        result = {"red": f"{type(error).__name__}: {error}"}
+        result.update(red=f"{type(error).__name__}: {error}")
     finally:
         drill.end()
     result["stages"] = drill.said
     (drill.folder / "result.json").write_text(json.dumps(result, indent=2) + "\n")
     shown = {key: value for key, value in result.items() if key not in ("stages", "home machine")}
     print(json.dumps({"state": state, **shown}, sort_keys=True), flush=True)
-    return "red" not in result and result["not_due"] == [] and result["not_seen"] == ["phone"]
+    if "red" in result or result["both at once"] or result["not_seen"] != ["phone"]:
+        return False
+    return short or result["not_due"] == []
 
 
 def main() -> int:

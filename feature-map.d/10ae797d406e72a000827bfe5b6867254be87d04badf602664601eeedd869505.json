@@ -27,6 +27,8 @@
     "tests/integration/test_workstation_failover.py::test_each_fault_of_a_launched_front_door_is_refused_for_its_own_reason",
     "tests/integration/test_workstation_failover.py::test_a_record_of_a_drill_is_graded_and_is_no_live_proof",
     "tests/swarm/test_stand_in_evidence.py::test_the_command_names_the_state_and_marks_a_drill",
-    "tests/swarm/test_stand_in_evidence.py::test_a_lone_front_door_replaced_on_another_hive_is_read_from_the_store_and_graded"
+    "tests/swarm/test_stand_in_evidence.py::test_a_lone_front_door_replaced_on_another_hive_is_read_from_the_store_and_graded",
+    "tests/integration/front_door_drill/test_front_door_drill.py::test_a_home_machine_that_stopped_its_front_door_in_time_shows_nothing",
+    "tests/integration/front_door_drill/test_front_door_drill.py::test_a_home_front_door_that_might_act_beside_the_other_one_is_named"
   ]
 }

@@ -241,7 +241,7 @@ class Session:
             outbox.write(json.dumps({"to": to, "by": self.name, "seat": self.seat, "at": now}) + "\n")
         report: dict[str, Any] = {"left": 1, "commits": []}
         change(store, repo, home, lambda kept: progress_email.sent(kept, report, time.time(), (self.seat, self.name)))
-        note("mailed", name=self.name, seat=self.seat, to=to)
+        note("sent", name=self.name, seat=self.seat, to=to)
 
     def hand_off(self) -> None:
         """Leave the seat with a handoff through the command every master uses."""
