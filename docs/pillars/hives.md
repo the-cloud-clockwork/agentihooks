@@ -3524,13 +3524,18 @@ Inside the process the hive:
    runtime's detail.
 4. Checks the record and the claim again. When a successor claimed the task during the resume, it closes the new pane
    and answers `failed` with `identity`.
-5. Records the new pane and launch time on the agent record and resets its idle count to zero. A failed write closes
-   the new pane and answers `failed` with `error: <exception type>`.
+5. Records the new pane and launch time on the agent record and resets its idle count to zero. A record that names a
+   process names the one the resume started from then on. When that process cannot be read, the hive ends it and
+   answers `failed` with `ambiguous`. A failed write ends it too and answers `failed` with `error: <exception type>`.
 6. Answers `done`.
 
 The hub checks the ledger task row, its claim generation and the seat before it orders a resume. The hive checks the
 execution record and the task claim before and after the resume. A successor's work is therefore never resumed by
 the old agent: a successor's claim, or a newer launch that replaced the record, makes the hive answer `identity`.
+
+A later retire order therefore ends the process that runs now. When the record still names an earlier process, the
+hive ends the one that runs the agent's own conversation. It answers `done` only once no such process is left, else
+`failed` with `process <number> of <agent> still runs`, and the next pass asks again.
 
 #### Upgrading for the hub resume
 

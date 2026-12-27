@@ -16,7 +16,7 @@ from scripts.swarm.execution import relaunched_at
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger_workspace
 from scripts.swarm_v2.runtime.base import Outcome, Recovery, SpawnRequest, Status
-from scripts.swarm_v2.runtime.process import launch_target
+from scripts.swarm_v2.runtime.process import launch_target, reopened_process
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
@@ -398,7 +398,13 @@ class Consumer:
             return RECORDED
         if order.execution_id:
             self._fence_launch(order)
-        outcome = self.runtime.terminate(agent, tuple(reaper.scratch_homes(order.slug, agent.task)))
+        homes = tuple(reaper.scratch_homes(order.slug, agent.task))
+        outcome = self.runtime.terminate(agent, homes)
+        if outcome.ok and (left := reopened_process(agent)) is not None:
+            named = {**agent.runtime_target, **launch_target(left.pid, self.runtime.namespace(), {left.pid: left})}
+            outcome = self.runtime.terminate(replace(agent, runtime_target=named), homes)
+            if outcome.ok and reopened_process(agent) is not None:
+                return Ack(FAILED, agent.runtime_target, f"process {left.pid} of {agent.name} still runs")
         if outcome.ok:
             return Ack(DONE, agent.runtime_target)
         return Ack(FAILED, agent.runtime_target, outcome.detail or outcome.status.value)
@@ -479,7 +485,8 @@ class Consumer:
             return Ack(FAILED, {"host_id": self.hive}, refused) if refused else self._reopen(order, held)
 
     def _reopen(self, order: CommandOrder, held: AgentRecord) -> Ack:
-        """Reopen the conversation of ``held`` in a new pane once no process carries its name, and record that pane."""
+        """Reopen the conversation of ``held`` in a new pane once no process carries its name, and record that pane and
+        the process started in it."""
         runtime: Any = self.runtime
         store: Any = self.store
         reopened = expert_lineage.resumed(store, order.slug, held)
@@ -493,9 +500,14 @@ class Consumer:
         if not outcome.ok:
             return Ack(FAILED, {"host_id": self.hive}, outcome.detail or outcome.status.value)
         placed = outcome.value
+        try:
+            live = replace(held, pane_id=placed.pane_id, runtime_target=self._resumed_target(held, placed))
+        except SwarmError:
+            runtime.terminate(replace(held, pane_id=placed.pane_id, runtime_target={"host_id": self.hive}))
+            return Ack(FAILED, {"host_id": self.hive}, "ambiguous")
         current: Any = self._holding(order)
         if current is None:
-            runtime.terminate(replace(held, pane_id=placed.pane_id))
+            runtime.terminate(live)
             return FOREIGN
         launched = relaunched_at(current, placed.launched_at or lease.now_ms(store))
         try:
@@ -504,6 +516,7 @@ class Consumer:
             spawn_counts.record(store, order.slug, current.harness, current.name, launched)
             moved: dict[str, Any] = {
                 "pane_id": placed.pane_id,
+                "runtime_target": live.runtime_target,
                 "launched_at": launched,
                 "idle_ticks": 0,
                 **pod_identity.own(),
@@ -511,9 +524,18 @@ class Consumer:
             relaunched = dead_resume.relaunched(current, placed, launched) if current.lane == MASTER else current
             store.put_agent(order.slug, replace(relaunched, **moved))
         except Exception:
-            runtime.terminate(replace(held, pane_id=placed.pane_id))
+            runtime.terminate(live)
             raise
         return Ack(DONE, {"host_id": self.hive})
+
+    def _resumed_target(self, held: AgentRecord, placed: Any) -> dict[str, Any]:
+        """The target of ``held`` naming the process its resume started, as a launch names its own; a record that names
+        no process stays without one."""
+        target: dict[str, Any] = held.runtime_target
+        if not target.get("pid"):
+            return target
+        pid = placed.profile_decision.get("validation", {}).get("pid")
+        return {**target, **launch_target(pid, self.runtime.namespace(), self.runtime.table())}
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
