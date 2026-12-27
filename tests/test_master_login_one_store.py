@@ -1019,6 +1019,7 @@ def test_removing_a_slot_removes_the_login_kept_aside_beside_it(monkeypatch: pyt
 SEATS = {"master@rig-1": 1, "slave@rig-1": 2}
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
 @pytest.mark.parametrize(
     ("here", "held", "used", "moves"),
     [

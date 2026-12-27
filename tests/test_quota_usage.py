@@ -271,6 +271,7 @@ def test_an_interactive_session_snapshot_names_its_account(monkeypatch: pytest.M
     assert ["account" in saved[name] for name in ("two", "three", "four")] == [True, False, False]
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
 @pytest.mark.parametrize(
     ("marker", "holds", "account", "strayed"),
     [

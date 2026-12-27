@@ -1796,6 +1796,7 @@ def test_a_repainted_status_line_never_renews_the_reading_the_hive_reports(
         assert observed["one"][0] == expected
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
 def test_the_hive_reports_no_reading_of_a_session_whose_login_was_replaced_by_one_of_another_account(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

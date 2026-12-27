@@ -656,6 +656,8 @@ def _claude_snapshots(observed: dict) -> None:
             continue
         try:
             data = json.loads(quota_usage._snapshot_path(session).read_text())
+            if data.get("strayed"):
+                continue
             at = float(data["updated_at"])
             windows = data["rate_limits"]
             five = windows.get("five_hour", {})
