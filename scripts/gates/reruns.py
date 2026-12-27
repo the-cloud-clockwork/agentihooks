@@ -5,7 +5,7 @@ import re
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Any
 
 from scripts.gates import log
@@ -104,7 +104,7 @@ class RerunBudget:
     def __init__(self, cap=RERUN_CAP, jobs=gh_jobs):
         self.cap, self.jobs = cap, jobs
 
-    def matches(self, call):
+    def matches(self, call: Call) -> bool:
         return call.tool == "Bash" and "gh" in call.command and "rerun" in call.command
 
     def decide(self, call: Call, who: Who, state: Verdicts) -> Decision:
@@ -121,10 +121,3 @@ class RerunBudget:
             reason = f"CI reruns {spent} of {self.cap} on head {head[:12]}"
             log.append(state.slug, log.Row.of(self.name, "count", who, call.tool, reason), state.home)
         return Decision()
-
-
-def released(payload: dict[str, Any], home: Path | None = None) -> None:
-    """Give back the CI reruns counted for a call the PreToolUse hook denied, since a denied call never runs."""
-    call = Call.from_payload(payload)
-    if RerunBudget().matches(call):
-        Budget(Who.from_env().swarm, RerunBudget.name, home).refund(call.tool_use_id)

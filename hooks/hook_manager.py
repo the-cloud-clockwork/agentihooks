@@ -1210,9 +1210,9 @@ def _swarm_tool_end(payload: dict) -> None:
 
 
 def _denied_tool_end(payload: dict[str, Any]) -> None:
-    """A denied call never runs: end it for the stall clock, then give back the CI reruns the reruns gate counted."""
+    """A denied call never runs: end it for the stall clock, then give back what the counting gates spent on it."""
     _swarm_tool_end(payload)
-    from scripts.gates.reruns import released
+    from scripts.gates.denied import released
 
     released(payload)
 
