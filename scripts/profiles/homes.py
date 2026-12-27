@@ -106,9 +106,9 @@ def adopt_rollouts(root: Path, name: str) -> Path:
 
 
 def _adopt(path: Path, target: Path) -> None:
+    """Copy a rollout, since a live home keeps writing its own; the newer copy wins and a vanished one is left out."""
     staged = target.with_name(f".{target.name}.{os.getpid()}")
     try:
-        # A live home keeps writing its rollouts, so they are copied and the newer copy wins.
         if path.is_symlink() or (target.exists() and target.stat().st_mtime >= path.stat().st_mtime):
             return
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -129,12 +129,12 @@ def has_codex_rollout(root: Path, name: str, conversation_id: str) -> bool:
 
 
 def _held(home: Path, live: list[Path]) -> bool:
-    """Whether an old home stays: inside the launch grace or in use. One another render removed does not."""
+    """Whether an old home stays: in use, or inside the grace, since a launch reads its home before its harness
+    process exists to hold it. A home another render removed does not."""
     try:
         changed = home.stat().st_mtime
     except FileNotFoundError:
         return False
-    # A launch reads its home before its harness process exists to hold it.
     return time.time() - changed < GRACE_SECONDS or any(path.is_relative_to(home.resolve()) for path in live)
 
 
