@@ -6,10 +6,11 @@ from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from scripts.ci_lab import expand_mutation, mutation_build, pass_times, scheduler, sources
+from scripts.ci_lab import expand_mutation, expand_tests, mutation_build, pass_times, scheduler, sources
 from scripts.ci_lab.intake import GradeRequest
 from scripts.ci_lab.manifests import FetchPending
 from scripts.ci_lab.objects import LocalObjects
@@ -421,6 +422,36 @@ def test_the_child_of_a_preparation_reads_only_the_sources_that_differ_from_the_
     assert kept[0]
     assert kept[1] == kept[0]
     assert len(kept[2] - kept[1]) == 1
+
+
+@pytest.mark.feature("lab-mutation-keys-only-the-tests-it-names")
+def test_the_mutant_units_key_only_the_tests_that_ran_a_changed_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    suite = fixtures._suite(tmp_path, fixtures.DELIVERY["lab"])
+    fixtures._git(suite.repo, "switch", "-q", "-c", "agent", suite.base)
+    head = fixtures._commit(suite.repo, {"scripts/alpha.py": fixtures.ALPHA.replace("return 1", "return 7")})
+    other = {"tests/test_other.py::test_run": {"units": [2], "files": [], "escapes": True}}
+    manifest: dict[str, Any] = {
+        **fixtures.SUITE_MANIFEST,
+        "units": [*fixtures.SUITE_MANIFEST["units"], "scripts/alpha.pyx::run"],
+        "tests": {**fixtures.SUITE_MANIFEST["tests"], **other},
+    }
+    contents = fixtures._contents(suite, head)
+    every = expand_tests.fingerprints(manifest, contents)
+    keyed: list[dict[str, str]] = []
+    real = expand_tests.fingerprints
+
+    def keying(asked: dict[str, Any], tree: dict[str, bytes]) -> dict[str, str]:
+        keyed.append(real(asked, tree))
+        return keyed[-1]
+
+    monkeypatch.setattr(expand_tests, "fingerprints", keying)
+    found = mutation_build.mutants(suite.repo, manifest, contents, suite.base, head)
+    assert keyed == [{test: every[test] for test in fixtures.SUITE_MANIFEST["tests"]}]
+    monkeypatch.setattr(expand_tests, "fingerprints", lambda *_: every)
+    assert found[1]
+    assert mutation_build.mutants(suite.repo, manifest, contents, suite.base, head) == found
 
 
 @pytest.mark.feature("lab-preparation-parts-line")
