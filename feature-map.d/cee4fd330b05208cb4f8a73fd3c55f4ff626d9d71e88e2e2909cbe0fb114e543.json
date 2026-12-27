@@ -14,6 +14,7 @@
     "tests/acceptance/test_master_seat_words.py::test_no_hook_and_no_gate_before_a_tool_call_reads_the_pane",
     "tests/swarm/test_typed_time.py::test_the_hive_tells_a_tick_on_another_machine_of_his_unsent_text",
     "tests/swarm/test_typed_time.py::test_the_hive_tells_a_tick_on_another_machine_when_his_unsent_text_went_away",
+    "tests/swarm/test_typed_time.py::test_a_full_disk_at_the_look_that_finds_his_text_gone_only_moves_the_start_to_the_next_look",
     "tests/swarm/test_typed_time.py::test_the_hive_tells_nothing_of_a_master_whose_process_ended",
     "tests/swarm/test_unsent.py::test_only_text_he_wrote_counts",
     "tests/swarm/test_unsent.py::test_a_pane_that_cannot_be_read_counts",

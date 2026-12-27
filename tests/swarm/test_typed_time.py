@@ -477,6 +477,33 @@ def test_the_hive_tells_a_tick_on_another_machine_when_his_unsent_text_went_away
 
 
 @pytest.mark.feature("master-unsent-text-holds")
+def test_a_full_disk_at_the_look_that_finds_his_text_gone_only_moves_the_start_to_the_next_look(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import os
+
+    errors: Any = import_module("scripts.storage.errors")
+    typed_time: Any = import_module("scripts.swarm.typed_time")
+
+    def full(*_arguments: object) -> None:
+        raise OSError("no space left on device")
+
+    _writes(monkeypatch, os.getpid())
+    typed_time.resend(rig.redis)
+    _writes(monkeypatch, os.getpid(), "")
+    rig.clock.ms = AT + 39_000
+    with monkeypatch.context() as patch:
+        patch.setattr(typed_time, "_write", full)
+        with pytest.raises(errors.StoreRefused):
+            typed_time.resend(rig.redis)
+    rig.clock.ms = AT + 54_000
+    typed_time.resend(rig.redis)
+    rig.elsewhere()
+    assert _held(rig, AT + 353_999)
+    assert not _held(rig, AT + 354_000)
+
+
+@pytest.mark.feature("master-unsent-text-holds")
 def test_the_hive_tells_nothing_of_a_master_whose_process_ended(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
