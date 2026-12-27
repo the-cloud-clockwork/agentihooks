@@ -2,7 +2,7 @@
   "id": "brain-server-once-per-home",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-server-once-per-home",
-  "behaviour": "A rendered Claude, Codex or Copilot home leaves the direct brain server out when the shared server lists the brain connector's tools for it, in a bound swarm launch only for the bound origin; a proxy that is off, down or away and a home that does not name the brain keep the direct server. Copilot keeps an explicitly filtered direct brain. The question is asked from the Python of the installed command, so a render from another one gets the same answer.",
+  "behaviour": "A rendered Claude, Codex or Copilot home leaves the direct brain server out when the shared server lists the brain connector's tools for it, in a bound swarm launch only for the bound origin; a proxy that is off, down or away and a home that does not name the brain keep the direct server. Copilot keeps the direct brain when it or the shared entry has an explicit native tool filter. The question is asked from the Python of the installed command, so a render from another one gets the same answer.",
   "seam": "the server list and stamp of scripts.profiles.render homes against a running hooks.mcp server",
   "tests": [
     "tests/profiles/test_brain_server_once.py::test_a_home_served_by_the_proxy_lists_the_shared_server_and_no_direct_brain",
@@ -10,6 +10,7 @@
     "tests/profiles/test_brain_server_once.py::test_a_home_that_does_not_name_the_brain_keeps_the_direct_one",
     "tests/profiles/test_brain_server_once.py::test_copilot_names_its_role_home_and_leaves_out_the_served_direct_brain",
     "tests/profiles/test_brain_server_once.py::test_copilot_keeps_an_explicit_direct_brain_filter",
+    "tests/profiles/test_brain_server_once.py::test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered",
     "tests/profiles/test_brain_server_once.py::test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to",
     "tests/profiles/test_brain_server_once.py::test_a_bound_launch_is_answered_after_another_test_linked_a_file_the_server_loaded",
     "tests/profiles/test_brain_server_once.py::test_the_direct_brain_is_back_at_the_next_render_after_the_proxy_went_away",

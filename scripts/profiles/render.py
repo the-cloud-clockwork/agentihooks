@@ -943,7 +943,9 @@ def _copilot_config(
             "headers": {**shared.get("headers", {}), header(OWN_HOME["copilot"]): str(out)},
         }
     direct = declared.get(brain_binding.SERVER, {})
-    if direct.keys().isdisjoint(("tools", "excludeTools")):
+    if direct.keys().isdisjoint(("tools", "excludeTools")) and declared.get(MCP_SERVER_NAME, {}).keys().isdisjoint(
+        ("tools", "excludeTools")
+    ):
         declared = brain_server.without_direct(declared, current.get(brain_server.KEY, ()))
     return {"mcpServers": cast(Callable[[dict[str, Any]], dict[str, Any]], CopilotAdapter().mcp_entries)(declared)}
 

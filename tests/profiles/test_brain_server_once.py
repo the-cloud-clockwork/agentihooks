@@ -287,6 +287,26 @@ def test_copilot_keeps_an_explicit_direct_brain_filter(
 
 
 @pytest.mark.feature("brain-server-once-per-home")
+@pytest.mark.parametrize("policy", [{"tools": []}, {"tools": ["doctrine_read"]}, {"excludeTools": ["brain_feed"]}])
+def test_copilot_keeps_the_direct_brain_when_the_shared_entry_is_filtered(
+    brain: dict[str, Path], serve: Serve, policy: dict[str, list[str]]
+) -> None:
+    serve("on")
+    shared = _servers("copilot")["agentihooks"]
+    _write(
+        brain["profiles"] / "dc-base" / ".copilot" / "mcp-config.json",
+        json.dumps({"mcpServers": {"agentihooks": {**shared, **policy}}}),
+    )
+    _commit(brain["bundle"], "filter the shared server")
+
+    servers = _servers("copilot")
+
+    assert servers["agentibrain"]["url"] == DIRECT["url"]
+    for key, value in policy.items():
+        assert servers["agentihooks"][key] == value
+
+
+@pytest.mark.feature("brain-server-once-per-home")
 def test_a_bound_launch_gives_up_its_entry_only_for_the_brain_it_is_bound_to(
     brain: dict[str, Path], world: dict[str, Any], serve: Serve, monkeypatch: pytest.MonkeyPatch
 ) -> None:
