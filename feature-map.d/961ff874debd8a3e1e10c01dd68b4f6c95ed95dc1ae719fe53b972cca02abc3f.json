@@ -1,0 +1,13 @@
+{
+  "id": "lab-old-grade-close-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-old-grade-close-together",
+  "behaviour": "A superseded retained grade closes its open checks concurrently with at most four GitHub requests in flight. Each successful close is recorded once and only refused closes retry after the existing hold. Ordinary grade posts remain serial and GitHub rate-limit waits stay in the client.",
+  "seam": "Scheduler._post",
+  "tests": [
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_three_old_grade_checks_close_together_once",
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_old_grade_closes_have_at_most_four_requests_in_flight",
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_only_the_refused_old_grade_close_is_retried",
+    "tests/ci_lab/test_scheduler_old_grade_posts.py::test_normal_grade_posts_remain_serial"
+  ]
+}
