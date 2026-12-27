@@ -15,7 +15,7 @@ from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_server as server
 from scripts.swarm_ledger.events import Hub
 from scripts.swarm_ledger.ledger_server import swarm_status as read_swarm_status
-from tests.swarm_ledger.ledger_page import open_body
+from tests.swarm_ledger.ledger_page import load_module, open_body
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
 from tests.swarm_ledger.test_page_events import SLUG, stub_page
 from tests.swarm_ledger.test_page_events import live as page_live
@@ -189,8 +189,8 @@ def test_an_empty_or_partial_stream_swarm_keeps_the_parts_already_read(browser: 
         "agents": [{"name": "engineer readable", "lane": "eng", "status": "working", "profile": "frontend"}],
     }
     paused = {"config": {**SWARM["config"], "state": "paused"}, "tasks": {}}
-    context, page, _ = stub_page(browser, [(doc, full, "full"), (doc, paused if partial else None, "next")])
-    page.locator("#tab-swarm").click()
+    answers = [(doc, full, "full"), (doc, paused if partial else None, "next")]
+    context, page, _ = stub_page(browser, answers, "#swarm")
     page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
     if partial:
         page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'paused'", timeout=10000)
@@ -233,8 +233,7 @@ def test_live_whole_value_swarm_patches_keep_read_parts_and_granular_deletes_rem
     context.on("request", lambda request: requests.append(request.url))
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}")
-    page.locator("#tab-swarm").click()
+    page.goto(f"{base}/{SLUG}#swarm")
     page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('engineer readable')")
     server.HUB.publish(SLUG, "swarm", None)
     page.wait_for_function(
@@ -288,8 +287,7 @@ def test_initial_swarm_reads_and_partial_streams_share_parts_in_either_order(
     context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
-    page.locator("#tab-swarm").click()
+    page.goto(f"{base}/{SLUG}#swarm", wait_until="domcontentloaded")
     page.wait_for_function("part => ['config', part, 'events'].every(name => window.heldSwarmReads?.[name])", arg=part)
     if first == "swarm":
         pending["config"].fulfill(status=200, json={"data": full["config"]})
@@ -319,11 +317,8 @@ def _until(page: Any, ready: Callable[[], object]) -> None:
     raise AssertionError("the page never got there")
 
 
-LOAD_READ_STATE = """async () => {
-  window.readState = await import(new URL("read_state.js", document.querySelector('script[type="module"]').src));
-}"""
 STREAM_DRAWN_AND_AGENTS_HELD = """() => {
-  const { readNames, readPending } = window.readState;
+  const { readNames, readPending } = window.read_state;
   const names = readNames("swarm/");
   return window.agentsHeld && !names.includes("swarm/config")
     && names.filter((name) => readPending(name)).join() === "swarm/agents"
@@ -359,7 +354,7 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
     page.goto(f"{base}/{SLUG}#swarm")
-    page.evaluate(LOAD_READ_STATE)
+    load_module(page, "read_state")
     page.wait_for_function(STREAM_DRAWN_AND_AGENTS_HELD)
     if reason is None:
         server.HUB.publish(SLUG, "swarm", None)
@@ -393,8 +388,7 @@ def test_a_stream_that_comes_back_without_a_change_ends_only_the_loss_of_the_con
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}")
-    page.locator("#tab-swarm").click()
+    page.goto(f"{base}/{SLUG}#swarm")
     page.wait_for_function("() => document.querySelector('#swarm-state').textContent === 'running'")
     _until(page, lambda: server.HUB.resource(SLUG, "swarm"))
     if gone:
@@ -437,8 +431,7 @@ def test_a_stream_deletion_invalidates_a_pending_part_reply(browser: Any, live: 
     context.route(f"{base}/api/v1/ledgers/{SLUG}/events", hold)
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}", wait_until="domcontentloaded")
-    page.locator("#tab-swarm").click()
+    page.goto(f"{base}/{SLUG}#swarm", wait_until="domcontentloaded")
     page.wait_for_function("() => ['agents', 'events'].every(name => window.heldSwarmReads?.[name])")
     pending["events"].fulfill(
         status=200,
@@ -478,8 +471,7 @@ def test_one_failed_source_keeps_the_other_parts_on_the_scratch_page(
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}")
-    page.locator("#tab-swarm").click()
+    page.goto(f"{base}/{SLUG}#swarm")
     try:
         page.wait_for_function("() => document.querySelector('#swarm-agents').textContent.includes('proof engineer 4')")
         assert page.locator("#swarm-state").text_content() == "running"

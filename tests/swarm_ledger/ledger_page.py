@@ -201,6 +201,17 @@ def show(tab, html, url=PAGE_URL, ledger=None, swarm=None):
         loaded(tab)
 
 
+def load_module(tab: Any, name: str) -> None:
+    """Load a page module as window[name], since wait_for_function takes the promise of an async check as true."""
+    tab.evaluate(
+        """async name => {
+          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
+          window[name] = await import(new URL(`${name}.js`, main));
+        }""",
+        name,
+    )
+
+
 def loaded(tab):
     """Wait until the page applied the stream's first ledger state."""
     tab.wait_for_function(

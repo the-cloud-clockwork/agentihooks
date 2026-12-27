@@ -4,7 +4,15 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 
 from tests.swarm_ledger.chrome import launch
-from tests.swarm_ledger.ledger_page import fulfill_events, is_events, ledger_state, loaded, serve_modules, shell_html
+from tests.swarm_ledger.ledger_page import (
+    fulfill_events,
+    is_events,
+    ledger_state,
+    load_module,
+    loaded,
+    serve_modules,
+    shell_html,
+)
 
 URL = "http://ledger.test/outline-filter"
 PHASES = [{"id": "p1", "title": "Build it", "done": False}, {"id": "p2", "title": "Ship it", "done": False}]
@@ -183,11 +191,10 @@ def test_a_fresh_viewer_sees_the_answered_questions_closed_and_a_saved_choice_wi
     page.locator("#ol-sec-phases").evaluate("box => { box.open = false; }")
     page.locator("#ol-sec-questions").evaluate("box => { box.open = true; }")
     page.click("#questions-box > summary")
+    load_module(page, "config")
     page.wait_for_function(
-        """async () => {
-          const main = document.querySelector("script[type=module][src$='/js/main.js']").src;
-          const {FOLD_KEY} = await import(new URL("config.js", main));
-          const saved = JSON.parse(localStorage.getItem(FOLD_KEY) || "{}");
+        """() => {
+          const saved = JSON.parse(localStorage.getItem(config.FOLD_KEY) || "{}");
           return saved["ol-sec-questions"] === true && saved["questions-box"] === true && saved["ol-sec-phases"] === false;
         }"""
     )
