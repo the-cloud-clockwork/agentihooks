@@ -27,6 +27,10 @@ def returned() -> tuple[list[str], str, dict[str, int]]:
 
     lab, now, acting = cast(Any, fresh_proof), [NOW_MS], list[str]()
     store: Any = RedisStore(lab._lab_client(lab._LabRecords()))
+
+    def beating(_client: object, _hive: str) -> dict[str, int]:
+        return {"heartbeat_at": now[0]}
+
     with (
         TemporaryDirectory() as folder,
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
@@ -35,7 +39,7 @@ def returned() -> tuple[list[str], str, dict[str, int]]:
         patch.object(bus, "publish"),
         patch.object(record_bell, "publish"),
         patch.object(progress_email, "read", return_value=None),
-        patch.object(registry, "show", lambda *_: {"heartbeat_at": now[0]}),
+        patch.object(registry, "show", beating),
         patch.object(stand_in, "time", SimpleNamespace(time=lambda: now[0] / 1000)),
     ):
         store.create(SwarmConfig(SLUG, "/repo", 1, 0))
@@ -45,7 +49,7 @@ def returned() -> tuple[list[str], str, dict[str, int]]:
             place: dict[str, Any] = {"hive": hive, "runtime_target": {"host_id": hive}, "started_at": NOW_MS - 1}
             store.start_execution(SLUG, AgentRecord(name, MASTER, seat.partition("@")[0], seat=seat, **place))
             store.seats.occupy(seat, name, 1)
-            idle.beat(store.redis, SLUG, name, idle.WORKING, NOW_MS)
+            cast(Any, idle).beat(store.redis, SLUG, name, idle.WORKING, NOW_MS)
             names.append(name)
         inbox = InboxStore(store.redis)
         item = inbox.send(OPERATOR, FRONT, "a question")
