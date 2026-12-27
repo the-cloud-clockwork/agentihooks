@@ -11130,7 +11130,9 @@
       "tests": [
         "tests/inbox/test_scoped_publish.py::test_scoped_member_send_selects_swarm_before_state_and_only_falls_back_on_failure",
         "tests/inbox/test_scoped_publish.py::test_scoped_nats_member_sends_without_root_state_or_redis_fallback",
-        "tests/inbox/test_scoped_publish.py::test_mail_to_a_swarm_the_login_does_not_cover_asks_the_server_nothing"
+        "tests/inbox/test_scoped_publish.py::test_mail_to_a_swarm_the_login_does_not_cover_asks_the_server_nothing",
+        "tests/swarm/test_uncovered_swarm_mail_check.py::test_the_check_passes_on_the_code_as_it_is",
+        "tests/swarm/test_uncovered_swarm_mail_check.py::test_the_check_fails_when_the_login_is_not_asked"
       ]
     },
     {
