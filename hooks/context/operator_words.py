@@ -18,7 +18,7 @@ from fnmatch import fnmatchcase
 from typing import Any
 
 from hooks.common import log
-from hooks.context import master_coding, scheduled_prompts
+from hooks.context import master_coding, pane_texts, scheduled_prompts
 from hooks.context.swarm_heartbeat import is_operator_prompt
 from scripts.swarm import typed_time
 
@@ -464,7 +464,11 @@ def heard(payload, environ=None, now=None):
 
 
 def _his(payload: dict[str, Any], env: Any, now: float | None) -> bool:
-    if scheduled_prompts.fired(payload.get("session_id") or "", payload.get("prompt")):
+    session = payload.get("session_id") or ""
+    if scheduled_prompts.fired(session, payload.get("prompt")):
+        name, slug, seated = _speaker(env, session)
+        if pane_texts.spend(session, payload.get("prompt")) and name and slug and not seated:
+            _opening(name, session)
         return False
     if env.get("AGENTIHOOKS_AGENT_NAME") or master_coding.seat(payload.get("session_id")):
         return heard(payload, env, now)

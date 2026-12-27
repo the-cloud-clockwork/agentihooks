@@ -129,6 +129,7 @@ def test_one_send_to_several_agents_is_left_out_in_each_of_them() -> None:
         "ls",
         f'git commit -m "herdr agent prompt {PANE} {TEXT}"',
         f'herdr agent prompt w4:p9 "{TEXT}"',
+        f'P=w4:p9; herdr agent prompt "$P" "{TEXT}"',
         f'herdr agent prompt {PANE} "{TEXT} now"',
         f'herdr agent prompt {PANE} "$(cat how.txt)"',
         f"herdr pane send-keys {PANE} Enter",

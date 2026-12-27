@@ -1464,14 +1464,10 @@ def _check_shell_guards(payload: dict[str, Any]) -> None:
     check_local_tests(payload)
     check_github_watch(payload)
     check_approval(payload)
-    from hooks.context.session_cron_guard import refusal as _session_cron_refusal
+    from hooks.context import blocker_window, session_cron_guard
 
-    if _cron_refusal := _session_cron_refusal(payload):
-        raise BlockAction(_cron_refusal)
-    from hooks.context.blocker_window import checked as _blocker_checked
-
-    if _blocker_block := _blocker_checked(payload):
-        raise BlockAction(_blocker_block)
+    if _refusal := session_cron_guard.refusal(payload) or blocker_window.checked(payload):
+        raise BlockAction(_refusal)
     if payload.get("tool_name") != "Bash":
         return
     with _shell_guard("branch_guard"):
@@ -1491,6 +1487,10 @@ def _check_shell_guards(payload: dict[str, Any]) -> None:
         from hooks.context.venv_guard import check_venv_guard
 
         check_venv_guard(payload)
+    with _shell_guard("pane_texts"):
+        from hooks.context.pane_texts import remember
+
+        remember(payload)
 
 
 def _fit_pretool(blocks: list[tuple[str, str]]) -> str:

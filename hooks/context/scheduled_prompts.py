@@ -11,6 +11,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
+from hooks.context import pane_texts
+
 SCHEDULERS = ("CronCreate", "ScheduleWakeup")
 KEPT = 50
 NOTIFICATION = "<task-notification>"
@@ -94,9 +96,11 @@ def _store(owner: str, prompt: str) -> bool:
 
 
 def fired(session_id: str, prompt: object) -> bool:
-    """True when the prompt is one this session or its agent process scheduled for itself."""
+    """True when the prompt is one this session or its agent process scheduled for itself, or an agent typed here."""
     text = _norm(prompt)
-    return bool(session_id and text) and any(text in _load(owner) for owner in _owners(session_id))
+    if not (session_id and text):
+        return False
+    return any(text in _load(owner) for owner in _owners(session_id)) or pane_texts.typed(session_id, prompt)
 
 
 def forget(payload: dict[str, Any]) -> None:
