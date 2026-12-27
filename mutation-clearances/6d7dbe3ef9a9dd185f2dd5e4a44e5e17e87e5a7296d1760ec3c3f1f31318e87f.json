@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/ready.py:scripts.swarm.ready.x_ahead:24fadcd73c9ce2427cd102a95f8d0384a76ce945a13f4ff9d07ff26816b4c26d": {
+    "reader": "standards_reader",
+    "reason": "Replaces the reread field of the Pass that ahead builds with None. run.reread is read only outside ahead's call tree of _turn and record, so the field is never dereferenced on this path and no output changes."
+  }
+}

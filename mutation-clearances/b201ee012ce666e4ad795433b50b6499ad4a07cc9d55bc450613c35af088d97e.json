@@ -1,0 +1,6 @@
+{
+  "scripts/swarm/ready.py:scripts.swarm.ready.x_ahead:f8bcef1f667d049453006f6bb217f357ffe7c704c80fcc6f1d6a9c706ae8be99": {
+    "reader": "standards_reader",
+    "reason": "Replaces the github field of the Pass that ahead builds with None. Within ahead the Pass is consumed only by _turn, which reads run.ledger, run.store, run.slug and run.now_ms; run.github is read only on merge pass, advance, unmergeable and done gate paths that ahead never reaches, so no output changes."
+  }
+}
