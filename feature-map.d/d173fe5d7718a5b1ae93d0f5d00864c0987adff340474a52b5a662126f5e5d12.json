@@ -1,0 +1,14 @@
+{
+  "id": "emit-through-inbox",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox",
+  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and leaves no text for a hook to inject.",
+  "seam": "Broadcast and channel commands, session list and the session inbox hook",
+  "tests": [
+    "tests/inbox/test_channel_send.py::test_a_broadcast_is_read_in_the_inbox_of_every_live_session",
+    "tests/inbox/test_channel_send.py::test_a_broadcast_leaves_no_text_for_a_hook_to_inject",
+    "tests/inbox/test_channel_send.py::test_a_sub_agent_gets_no_item_since_it_reads_no_inbox",
+    "tests/inbox/test_channel_send.py::test_a_channel_message_reaches_only_the_sessions_that_listen",
+    "tests/inbox/test_channel_send.py::test_a_wildcard_session_hears_every_channel"
+  ]
+}
