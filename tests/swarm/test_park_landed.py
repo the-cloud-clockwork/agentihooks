@@ -5,11 +5,10 @@ from pathlib import Path
 import pytest
 
 from scripts.swarm import stack
-from tests.swarm.memory_fixture import tmp_path
 from tests.swarm.test_cli import env
 from tests.swarm.test_stack import AGENT, Parked, _dev_answers, park, parked
 
-_fixture = env, tmp_path, parked
+_fixture = env, parked
 
 
 def git(root: Path, *args: str) -> str:
