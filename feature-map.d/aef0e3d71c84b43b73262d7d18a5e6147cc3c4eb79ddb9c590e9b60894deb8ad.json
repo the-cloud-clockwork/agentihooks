@@ -1,0 +1,10 @@
+{
+  "id": "swarm-wait-reminder-real-commands",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-wait-reminder-real-commands",
+  "behaviour": "The wait reminder judges commands that run while ignoring quoted wait text and preserving direct, remote and substituted waits.",
+  "seam": "hooks.context.swarm_wait_nudge.nudge",
+  "tests": [
+    "tests/context/test_wait_reminder_commands.py::test_executed_waits_keep_the_reminder"
+  ]
+}
