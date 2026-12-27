@@ -630,11 +630,11 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
     spawns = "\n".join(
         (
             "import ctypes, os, sys, threading",
-            "blocks = [b'x' * int(sys.argv[1])]",
+            "blocks = [b'x' * int(sys.argv[1]), *(b'x' * 4 * 1024**2 * n for n in range(1, 8))]",
             "def grow():",
-            "    while sys.stdin.buffer.read(1):",
-            "        blocks.append(b'x' * 1024**2)",
-            "        print('grown', flush=True)",
+            "    while change := sys.stdin.buffer.read(1):",
+            "        blocks.append(b'x' * 1024**2) if change == b'+' else blocks.pop()",
+            "        print('changed', flush=True)",
             "threading.Thread(target=grow, daemon=True).start()",
             "libc = ctypes.CDLL(None)",
             "actions = ctypes.create_string_buffer(1024)",
@@ -659,17 +659,17 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
             held = sandbox._held
             readings = []
 
-            def before_growth(process: Path) -> tuple[int, sandbox._Memory]:
+            def before_change(process: Path) -> tuple[int, sandbox._Memory]:
                 value = held(process)
                 readings.append((process.name, value))
                 assert parent.stdin is not None and parent.stdout is not None
-                parent.stdin.write(b"x")
+                parent.stdin.write(b"+" if moment % 2 else b"-")
                 parent.stdin.flush()
                 assert select.select([parent.stdout], [], [], 30)[0]
-                assert parent.stdout.readline() == b"grown\n"
+                assert parent.stdout.readline() == b"changed\n"
                 return value
 
-            monkeypatch.setattr(sandbox, "_held", before_growth)
+            monkeypatch.setattr(sandbox, "_held", before_change)
             measured = sandbox.tree_bytes(parent.pid)
             assert size <= measured < 2 * size, (moment, measured, readings)
         finally:
@@ -677,17 +677,26 @@ def test_a_helper_that_has_not_started_its_program_yet_counts_no_memory_of_its_p
 
 
 @pytest.mark.feature("lab-unit-memory-of-whole-tree")
-def test_a_real_overrun_in_independent_children_still_counts() -> None:
+@pytest.mark.parametrize("child", ["a forked copy with its own memory", "a helper that started its program"])
+def test_a_real_overrun_in_independent_children_still_counts(child: str) -> None:
     from scripts.ci_lab import sandbox
 
     size = 256 * 1024**2
-    forks = (
-        "import os, sys, time; child = os.fork(); "
-        "block = b'x' * (int(sys.argv[1]) + (1024**2 if child == 0 else 0)); "
-        "os.write(1, b'.'); time.sleep(30)"
-    )
+    program = {
+        "a forked copy with its own memory": (
+            "import os, sys, time; child = os.fork(); "
+            "block = b'x' * (int(sys.argv[1]) + (1024**2 if child == 0 else 0)); "
+            "os.write(1, b'.'); time.sleep(30)"
+        ),
+        "a helper that started its program": (
+            "import os, subprocess, sys, time; block = b'x' * int(sys.argv[1]); "
+            'held = \'import os, sys, time; block = b"x" * int(sys.argv[1]); os.write(1, b"."); time.sleep(30)\'; '
+            "subprocess.Popen([sys.executable, '-c', held, sys.argv[1]]); "
+            "os.write(1, b'.'); time.sleep(30)"
+        ),
+    }[child]
     with subprocess.Popen(
-        [sys.executable, "-c", forks, str(size)], stdout=subprocess.PIPE, start_new_session=True
+        [sys.executable, "-c", program, str(size)], stdout=subprocess.PIPE, start_new_session=True
     ) as parent:
         try:
             assert parent.stdout is not None
