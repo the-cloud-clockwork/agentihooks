@@ -1,0 +1,6 @@
+{
+  "tests/test_install.py::TestLoadenvBashrcBlock::test_idempotent_double_run": {
+    "reader": "Standards reader",
+    "reason": "The head deletes the functions these tests call; no command has reached them since the loadenv flag left the command line, and the folder they read from the install record is written nowhere."
+  }
+}
