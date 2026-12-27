@@ -323,6 +323,16 @@ def held_push(cwd: str, branch: str, slug: str) -> str | None:
 
 
 def checked(payload: Any) -> str | None:
+    """The refusal of a running stop of landings, else what pretool says; a store silent for the first is not asked
+    again, so the call waits for it once."""
+    from hooks.context import landing_stop
+    from scripts.storage.errors import StoreSilent
+
+    try:
+        if held := landing_stop.checked(payload):
+            return held
+    except StoreSilent:
+        return None
     tool_input: dict[str, Any] = payload.get("tool_input") or {}
     notice, block = pretool(
         str(payload.get("tool_name") or ""),

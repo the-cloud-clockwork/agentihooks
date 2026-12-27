@@ -82,6 +82,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/instructions_loaded.py` | Counts in the injection trace each instruction file Claude Code loads after the start | Seen on 25 December, 11:55 UTC: one `instructions` row in the injection file of a session, for a file loaded from a nested folder | works |
 | `hooks/context/keep_going.py` | Lifts a master's context limit on the operator's typed words, takes a waiting handoff back and makes it count again | Played on 26 December: `context_recycle` refused a command of a master past its context limit, and let it through after the typed words `keep going`. The handoff taken back is not seen | works |
 | `hooks/context/kubectl_mutation_guard.py` | Refuses live changes to a cluster | 1 live refusal, last on 7 December | works |
+| `hooks/context/landing_stop.py` | Support of `blocker_window` and `prod_lockdown`: holds a push to `dev` and a merge into it while a stop of landings runs | Takes the mark of `blocker_window` | works |
 | `hooks/context/ledger_request.py` | Support of `prod_lockdown` | Takes the mark of `prod_lockdown` | works |
 | `hooks/context/local_test_guard.py` | Refuses local test and mutation runs | 66 live refusals, last on 24 December | works |
 | `hooks/context/master_checkpoints.py` | Keeps what the operator types to a master with the master's answer, one checkpoint each, and tells the master of his time limits | Played on 26 December: the question typed to a master and its answer were kept as one checkpoint, and nothing was kept for an engineer | works |
