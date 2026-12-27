@@ -932,9 +932,7 @@ class SQLiteLedgerRepository:
                     return task_write.update(self, held, slug, op, gate)
 
     def event_log(self, connection: Any, slug: str) -> list[dict[str, object]]:
-        """The stored event log inside a write, taken from the ledger copy this process holds and the events written
-        since; read whole without a copy, or when the copy is newer than the store or a write since it is not on
-        record."""
+        """The stored event log as the open write transaction sees it."""
         cached, generation = self._cache.get(self._key(slug)), stored_generation(connection, slug)
         if cached is None or cached.generation > generation:
             return read_events(connection, slug)
