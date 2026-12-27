@@ -4,6 +4,7 @@ launch back, a tick pass leaves a claimable task to the hub, and a new or unmark
 import ast
 import re
 import symtable
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
@@ -155,18 +156,18 @@ def _findings(rel: str, text: str) -> Iterator[str]:
 
 def launch_findings(root: Path) -> list[str]:
     """Every place in the scripts tree under ``root`` that brings the tick launch back, and every file that does not
-    parse. Only a file whose text holds a scan word is read into a tree, the costly part; any other gets a syntax
-    check."""
+    compile. Only a file whose text holds a scan word, lookalike letters folded as Python folds them in names, is read
+    into a tree, the costly part; any other gets a syntax check."""
     found: list[str] = []
     for path in sorted((root / "scripts").rglob("*.py")):
         rel, text = path.relative_to(root).as_posix(), path.read_text(encoding="utf-8")
         try:
-            if SCAN_WORDS.search(text):
+            if SCAN_WORDS.search(unicodedata.normalize("NFKC", text)):
                 found += _findings(rel, text)
             else:
                 symtable.symtable(text, rel, "exec")
         except SyntaxError as broken:
-            found.append(f"{rel}: does not parse: {broken}")
+            found.append(f"{rel}: does not compile: {broken}")
     return found
 
 
