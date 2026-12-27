@@ -28,12 +28,16 @@ class Processes:
         return True
 
 
+def _agent(*given: Any) -> Any:
+    return given[-1]
+
+
 def _reopened(running: Processes) -> Any:
     store: Any = MagicMock()
     runtime: Any = MagicMock()
     ledger: Any = MagicMock()
     store.config.return_value = SimpleNamespace(state="running")
-    store.start_execution.side_effect = lambda _slug, agent: agent
+    store.start_execution.side_effect = _agent
     placed = Placed("w0:p2", "claude", launched_at=2, profile_decision={"validation": {"pid": 22}})
     runtime.resume.return_value = placed
     initial = AgentRecord(
@@ -49,7 +53,7 @@ def _reopened(running: Processes) -> Any:
         runtime_target={"host_id": HIVE},
         profile_decision={"validation": {"pid": 11}},
     )
-    first = LocalHerdrRuntime(runtime, namespace=lambda: NAMESPACE, table=lambda: running.table).admit(
+    first: Any = LocalHerdrRuntime(runtime, namespace=lambda: NAMESPACE, table=lambda: running.table).admit(
         store, SLUG, initial
     )
     if first.runtime_target.get("pid") != 11 or first.runtime_target.get("pid_start") != 1:
@@ -58,7 +62,7 @@ def _reopened(running: Processes) -> Any:
     with (
         patch.object(dead_resume, "_owns", return_value=True),
         patch.object(dead_resume, "_reason", return_value=""),
-        patch.object(expert_lineage, "resumed", side_effect=lambda _store, _slug, agent: agent),
+        patch.object(expert_lineage, "resumed", side_effect=_agent),
         patch.object(spawn_counts, "record"),
         patch("scripts.hive.reports.host", return_value=""),
         patch("hooks.proc.processes", side_effect=lambda: running.table),
