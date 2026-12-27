@@ -27,7 +27,7 @@ pytestmark = pytest.mark.unit
 def test_first_admission_records_its_process(store: RedisStore, plant: Callable[..., Any]) -> None:
     name = store.next_name("sw", "eng")
     child = plant(env={"AGENTIHOOKS_AGENT_NAME": name})
-    agent = AgentRecord(name, "eng", "t1", profile_decision={"validation": {"pid": child.pid}})
+    agent = AgentRecord(name, "eng", "t1", seat="eng-1@sw", profile_decision={"validation": {"pid": child.pid}})
 
     saved = LocalHerdrRuntime(FakeRuntime()).admit(store, "sw", agent)
 
@@ -47,6 +47,7 @@ def test_local_reopen_records_the_process_it_started(
         name,
         lane,
         "t1",
+        seat=f"{lane}-1@sw",
         conversation_id="saved-conversation",
         profile="engineer",
         started_at=at,
@@ -55,6 +56,7 @@ def test_local_reopen_records_the_process_it_started(
     )
     runtime: Any = FakeRuntime()
     original = LocalHerdrRuntime(runtime).admit(store, "sw", record)
+    store.seats.occupy(original.seat, name, at)
     ledger = tasks(("t1", "eng"))
     ledger.rows["t1"].update(state="claimed", claimed_by=name)
     assert store.claim("sw", "t1", name, 600_000)
@@ -89,6 +91,18 @@ def test_local_reopen_records_the_process_it_started(
 def _reap(hives: Hives, reused: bool = False) -> Ack:
     agent = hives.agent
     order = CommandOrder("reap-current", "reap_execution", "sw", agent.name, agent.execution_id, agent.generation)
+    receipt = Orders(hives.store.redis).launch_receipt(THERE, "sw", agent.execution_id, agent.generation)
+    if not hives.store.redis.hexists(receipt, "ack"):
+        hives.store.redis.hset(
+            receipt,
+            mapping={
+                "ack": Ack(
+                    "live",
+                    agent.runtime_target,
+                    execution={"pane_id": agent.pane_id},
+                ).encode()
+            },
+        )
     with hives.monkeypatch.context() as there:
         there.setenv("SWARM_HIVE_ID", THERE)
         runtime = HerdrRuntime(herdr=lambda args: hives.herdr(args, {}))
