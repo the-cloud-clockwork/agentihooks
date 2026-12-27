@@ -3264,7 +3264,6 @@ jobs:
         if: ${{ !cancelled() && steps.self-plant.outputs.changed == 'true' }}
         env:
           PYTEST_DISABLE_PLUGIN_AUTOLOAD: '1'
-          REPORT_ONLY_UNTIL: '2026-12-26T22:00:00Z'
         run: |
           grader="$RUNNER_TEMP/grader/tests/mutation_self_plant/plant.py"
           if [[ ! -f "$grader" ]]; then
@@ -3285,10 +3284,6 @@ jobs:
               echo "::error::The mutation gate self plant failed in $mode mode."
             fi
           done
-          if [[ "$failed" == 1 && "$(date -u +%FT%TZ)" < "$REPORT_ONLY_UNTIL" ]]; then
-            echo "::warning::A failed self plant is only reported until $REPORT_ONLY_UNTIL; after that it fails this job."
-            exit 0
-          fi
           exit "$failed"
 
   type-gate:
