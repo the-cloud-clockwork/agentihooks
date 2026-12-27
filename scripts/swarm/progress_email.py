@@ -220,6 +220,18 @@ def _session(store: RedisStore) -> tuple[str, str, str] | None:
     return (session.slug, agent.seat, agent.name) if agent else (session.slug, "", "")
 
 
+def _sender(store: RedisStore, name: str) -> tuple[str, str] | None:
+    """The seat and agent of this session, the given name standing for an agent without a seat. None while the agents
+    cannot be read: a mail that left must be recorded, or it goes out again."""
+    from scripts.swarm import fencing
+
+    try:
+        _, seat, agent = _session(store) or ("", "", "")
+    except fencing.unavailable():
+        return None
+    return seat, agent or name
+
+
 def may_send(store: RedisStore) -> bool:
     """Whether this session may send the email: a session outside a swarm, or the agent in the seat that acts as front
     door or in its slave seat. An agent that holds no seat may not."""
@@ -259,8 +271,7 @@ def main(argv: list[str]) -> int:
                 settings(record, given, now)
                 return 0, "saved"
             case "sent":
-                _, seat, name = _session(store) or ("", "", "")
-                sent(record, given, now, (seat, name or by))
+                sent(record, given, now, _sender(store, by))
                 return 0, "recorded"
             case _:
                 hidden = () if args.address else ("recipient",)
