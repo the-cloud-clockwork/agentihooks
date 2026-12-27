@@ -6187,7 +6187,8 @@
         "tests/swarm/test_launch_report_retention.py::test_held_launch_keeps_its_report_and_is_judged",
         "tests/swarm/test_launch_report_retention.py::test_cleanup_drops_the_report_once_its_task_has_no_current_agent",
         "tests/swarm/test_launch_report_retention.py::test_cleanup_preserves_live_and_held_tasks_even_after_an_older_agent_ended",
-        "tests/swarm/test_launch_report_retention.py::test_cleanup_expires_old_reports_at_the_central_retention_age"
+        "tests/swarm/test_launch_report_retention.py::test_cleanup_expires_old_reports_at_the_central_retention_age",
+        "tests/swarm/test_launch_reports_dropped_check.py::test_registered_cleanup_check_drops_ended_reports_and_keeps_live_and_held"
       ]
     },
     {
