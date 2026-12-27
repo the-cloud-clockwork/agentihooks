@@ -9,6 +9,8 @@
     "tests/scheduler/test_stale_records.py::test_cancellation_between_claim_and_delivery_stays_cancelled",
     "tests/scheduler/test_stale_records.py::test_cancellation_during_a_stale_write_retry_stays_cancelled",
     "tests/scheduler/test_stale_records.py::test_stale_records_retire_at_the_one_hour_boundary",
-    "tests/scheduler/test_stale_records.py::test_old_due_timer_and_cron_deliver_once_during_retirement"
+    "tests/scheduler/test_stale_records.py::test_old_due_timer_and_cron_deliver_once_during_retirement",
+    "tests/scheduler/test_stale_records_check.py::test_stale_records_check_is_registered_and_passes",
+    "tests/scheduler/test_stale_records_check.py::test_stale_records_check_detects_each_repaired_regression"
   ]
 }
