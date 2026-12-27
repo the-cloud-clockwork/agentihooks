@@ -36,7 +36,7 @@ def test_hash_pages_bound_live_record_values_and_finish_after_empty_pages() -> N
     held.whole.clear()
     cursor, found, sizes = 0, {}, []
     for _ in range(100):
-        cursor, page = client.hscan("reports", cursor, count=3)
+        cursor, page = client.hash_page("reports", cursor, count=3)
         sizes.append(len(page))
         found.update(page)
         if not cursor:
@@ -74,5 +74,12 @@ def test_hash_pages_preserve_long_fields_and_overflow_values() -> None:
     expected = {"task-" + "x" * 1000: "v" * (PIECE + 10), **{f"task-{number}": "ok" for number in range(30)}}
     client.hset("reports", mapping=expected)
     held.whole.clear()
-    assert dict(client.hscan_iter("reports", match="task-*", count=2)) == expected
+    cursor, found = 0, {}
+    for _ in range(100):
+        cursor, page = client.hash_page("reports", cursor, match="task-*", count=2)
+        found.update(page)
+        if not cursor:
+            break
+    assert cursor == 0
+    assert found == expected
     assert held.whole == []
