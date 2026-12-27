@@ -28,8 +28,8 @@ REFUSED = (
     "Rewrite it in plain words and send it again."
 )
 HANDED = (
-    "The ledger page did not show your message {id} to the operator: {door} acts as front door now. "
-    "His line went to {door}, which answers him; do not send yours again."
+    "The ledger page did not show your message {id} to the operator: {door} acts as front door now "
+    "and answers him. Do not send yours again."
 )
 UNSHOWN = (
     "Your message {id} to the operator has not reached the ledger page: {reason}. "
@@ -207,7 +207,7 @@ def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> boo
 
 
 def tell_handed(inbox: InboxStore, item: Item, acting: str) -> None:
-    """Tell the sender that its line went to the acting seat. The note stays at the sender's own seat: moved to the
+    """Tell the sender that the acting seat answers the operator now. The note stays at the sender's own seat: moved to the
     acting seat with the rest of the front door's mail, it would tell that seat not to answer."""
     own = InboxStore(inbox.redis, persist=inbox.persist, keep_seat=True)
     own.send(BY, item.sender, HANDED.format(id=item.id, door=acting), ref=f"{stand_in.NOTE}{item.id}", fyi=True)

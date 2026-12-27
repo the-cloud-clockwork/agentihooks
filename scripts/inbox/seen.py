@@ -37,10 +37,10 @@ class SeenMarks:
         self.redis = redis
 
     @staticmethod
-    def key(name):
+    def key(name: str, world: str | None = None) -> str:
         from scripts.hive import scope
 
-        return f"{prefix(scope.member())}:seen:{name}"
+        return f"{prefix(scope.member() if world is None else world)}:seen:{name}"
 
     def mark(self, name: str, ref: str) -> bool:
         """True when this call is the first to show the write to name; False while a delivery owner holds name."""
@@ -77,7 +77,7 @@ class SeenMarks:
         """Drop the mark that name was shown the write, in each hive world that can hold it."""
         resolved = NameRegistry(self.redis).resolve(name)
         for world in worlds:
-            self.redis.srem(f"{prefix(world)}:seen:{resolved}", ref)
+            self.redis.srem(self.key(resolved, world), ref)
 
     def seen_many(self, pairs: list[tuple[str, str]]) -> set[tuple[str, str]]:
         if not pairs:
