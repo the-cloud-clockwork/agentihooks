@@ -8,6 +8,7 @@
     "tests/swarm/test_refused_write_copy_check.py::test_the_registered_check_passes_on_the_write_as_it_is",
     "tests/swarm/test_refused_write_copy_check.py::test_the_check_fails_once_the_copy_is_dropped_given_back_changed_or_made_whole_again",
     "tests/swarm_ledger/test_refused_write_copy.py::test_the_write_after_a_refused_one_copies_no_whole_ledger",
+    "tests/swarm_ledger/test_refused_write_copy.py::test_a_refused_first_write_of_a_process_leaves_the_copy_it_made",
     "tests/swarm_ledger/test_refused_write_copy.py::test_the_copy_given_back_is_the_stored_ledger_and_shares_only_stamp_records",
     "tests/swarm_ledger/test_refused_write_copy.py::test_no_refused_change_reaches_the_ledger_with_the_next_write",
     "tests/swarm_ledger/test_refused_write_copy.py::test_a_write_of_another_process_after_a_refused_one_is_not_lost",
