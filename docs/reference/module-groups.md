@@ -381,7 +381,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub service
 
-- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
+- `scripts/hub`: `__init__`, `free_hub`, `inbox_wake`, `inbox_wake_store`, `lease`, `owned_leases`, `projector`, `reconciler`, `registry`, `runner`, `slots`, `split_loops`, `thread_cost`, `timers`
 
 ### Hub admission and lifecycle
 
