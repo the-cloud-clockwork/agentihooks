@@ -25,7 +25,7 @@ def _readers(
         "tests/test_client.py": "def test_one():\n    pass\n\ndef test_two():\n    pass\n",
     }
     manifest: dict[str, Any] = {
-        "units": ["scripts/use.py::lookup", "scripts/catch.py::caller"],
+        "units": ["scripts/use.py::lookup", f"scripts/catch.py::{catch_unit}"],
         "loading": [],
         "tests": {
             "tests/test_client.py::test_one|run": {"units": [0, 1]},
@@ -149,3 +149,16 @@ def test_a_loading_inspector_does_not_stand_for_every_test() -> None:
         "tests": {"tests/test_client.py::test_one|run": {"units": []}},
     }
     assert dep_names.readers(manifest, [("scripts/box.py", old, new)], tree) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("called", ["assertRaises", "assertRaisesRegex", "assert_raises"])
+def test_error_assertion_helpers_keep_the_method_lookup(called: str) -> None:
+    caught = f"def caller(call):\n    return case.{called}(AttributeError, call)\n"
+    assert _readers("return box.key()", caught) == {"tests/test_client.py::test_one|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+def test_a_recorded_context_manager_exit_keeps_the_method_lookup() -> None:
+    caught = "class Guard:\n    def __exit__(self, kind, error, traceback):\n        return True\n"
+    assert _readers("return box.key()", caught, catch_unit="Guard.__exit__") == {"tests/test_client.py::test_one|run"}
