@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       delete:
-        description: Delete the listed versions, at most 400 a run; off prints the list only
+        description: Delete the listed versions, at most 400 a run, as the weekly run does; off prints the list only
         type: boolean
         default: false
 
@@ -46,7 +46,7 @@ jobs:
         env:
           READ_TOKEN: ${{ steps.app-token.outputs.token }}
           GITHUB_TOKEN: ${{ github.token }}
-          APPLY: ${{ inputs.delete && 'yes' || '' }}
+          APPLY: ${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}
         run: python -m scripts.ci_image_cleanup ${APPLY:+--apply}
       - name: Keep the list
         if: ${{ always() }}
