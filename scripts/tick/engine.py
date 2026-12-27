@@ -79,8 +79,8 @@ class StepRecord:
 
     @property
     def outcome(self) -> str:
-        """Return skipped when its interval had not elapsed, failed when the step raised, held when its earlier run was
-        alive, cut when its lane ended while it ran inside its budget, late when it ran past its budget or was left
+        """Return skipped when its interval had not elapsed, failed when the step raised, held when its earlier run
+        had not ended, cut when its lane ended while it ran inside its budget, late when it ran past its budget or was left
         running at it, else ok."""
         if self.rested:
             return SKIPPED
