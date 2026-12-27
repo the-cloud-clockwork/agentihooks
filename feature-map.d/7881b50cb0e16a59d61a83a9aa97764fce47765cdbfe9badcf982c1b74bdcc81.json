@@ -52,6 +52,11 @@
     "tests/test_dep_names.py::test_an_import_circle_leads_to_a_module_whichever_name_is_asked_first",
     "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_sees_every_file_named",
     "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_fails_once_the_limit_cuts_inside_a_wave",
-    "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_fails_once_a_name_of_the_circle_is_told_no"
+    "tests/swarm/test_planner_one_list_check.py::test_the_registered_check_fails_once_a_name_of_the_circle_is_told_no",
+    "tests/test_dep_names_added.py::test_a_method_lookup_without_a_caught_error_keeps_passed_tests",
+    "tests/test_dep_names_added.py::test_a_catch_in_any_executed_function_keeps_the_method_reader",
+    "tests/test_dep_names_added.py::test_an_unrelated_error_handler_does_not_make_a_method_lookup_reachable",
+    "tests/test_dep_names_added.py::test_a_plain_local_or_keyword_named_key_does_not_lookup_a_method",
+    "tests/test_dep_names_added.py::test_class_inspection_keeps_the_tests_that_executed_it"
   ]
 }
