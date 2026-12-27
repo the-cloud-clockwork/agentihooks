@@ -42,6 +42,8 @@ def test_serve_names_the_seconds_of_a_slow_pass_and_of_its_steps(
 ) -> None:
     run = lab({HEAD_A: plan({"lint": (unit(1),)})}, quiet_ms=0)
     run.push(HEAD_A)
+    memory = pass_times.memory_trace
+    monkeypatch.setattr(memory, "TRACE", memory.Trace(lambda: memory.Reading(1024**2, 0, 1024**2)))
     out = Stdout()
     monkeypatch.setattr(sys, "stdout", out)
     hotfixes = run.engine.ports.hotfixes
@@ -52,7 +54,10 @@ def test_serve_names_the_seconds_of_a_slow_pass_and_of_its_steps(
 
     monkeypatch.setattr(run.engine, "ports", replace(run.engine.ports, hotfixes=slow))
     assert scheduler.serve(run.engine, CountingRelay(out), 0.25, 1, lambda: 2.5, lambda _: None) == 0
-    assert slow_lines(out) == ["pass took 40.0 s: intake 40.0 s in 1"]
+    lines = slow_lines(out)
+    assert len(lines) == 1
+    assert lines[0].startswith("pass took 40.0 s: intake 40.0 s in 1; sampled peak:")
+    assert "parent 1 MiB, children 0 MiB, tree 1 MiB" in lines[0]
 
 
 @pytest.mark.feature("lab-scheduler-slow-pass-line")
