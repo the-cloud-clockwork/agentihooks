@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-pytest_plugins = ["tests.gates.test_claim_stop_executor", "tests.gates.test_claim_stop_scheduler_startup"]
+pytest_plugins = ["tests.gates.test_claim_stop_executor"]
 BURN = "while True: pass"
 
 
