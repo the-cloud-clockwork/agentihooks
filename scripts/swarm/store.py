@@ -1009,7 +1009,7 @@ class RedisStore:
 
     def export(self, slug: str) -> dict[str, Any]:
         """Everything the swarm holds: its own keys, its fencing document, its seats and memory, its inbox addresses."""
-        from scripts.swarm import fencing, master_lock
+        from scripts.swarm import fencing
 
         self.config(slug)
         restore_parts.check(self, slug)
@@ -1018,8 +1018,7 @@ class RedisStore:
         own = [
             key
             for key in scanned
-            if key not in {self.key(slug, "tick-lock"), master_lock.key(self, slug)}
-            and (key == transfers or not key.endswith(":transfers"))
+            if key != self.key(slug, "tick-lock") and (key == transfers or not key.endswith(":transfers"))
         ]
         seats = self.seats.swarm_keys(slug)
         named = set(self.seats.agent_names(slug)) | {row["name"] for row in self.names.names(slug)}
