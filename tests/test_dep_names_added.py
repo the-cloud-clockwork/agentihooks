@@ -180,3 +180,21 @@ def test_a_commented_fixture_header_is_not_a_wildcard_method_lookup() -> None:
         "tests": {"tests/test_client.py::test_one|run": {"units": []}},
     }
     assert dep_names.readers(manifest, [("scripts/box.py", old, new)], tree) == set()
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("inspection", ["inspect.signature(call)", "call.__defaults__", "call.__code__.co_varnames"])
+def test_method_metadata_in_another_executed_function_keeps_the_lookup(inspection: str) -> None:
+    caught = f"import inspect\ndef caller(call):\n    return {inspection}\n"
+    assert _readers("return box.key", caught, signature=True) == {"tests/test_client.py::test_one|run"}
+
+
+@pytest.mark.feature("gate-follows-changed-names")
+@pytest.mark.parametrize("kind", ["staticmethod", "classmethod", "async"])
+def test_method_kind_changes_keep_the_general_method_rule(kind: str) -> None:
+    head = "    async def key(self):" if kind == "async" else f"    @{kind}\n    def key(self):"
+    old = f"class Box:\n    value = 1\n{head}\n        return 1\n"
+    assert _readers("return type(box.key)", old_source=old) == {
+        "tests/test_client.py::test_one|run",
+        "tests/test_client.py::test_two|run",
+    }

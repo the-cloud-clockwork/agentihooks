@@ -86,6 +86,9 @@ ITSELF = "="
 EVERY = "*"
 
 
+SHAPE = re.compile(r"\b(?:signature|getfullargspec|getargspec|__defaults__|__kwdefaults__|__code__|__get__)\b")
+
+
 class Body(NamedTuple):
     reach: Reach
     loose: frozenset[str]
@@ -622,6 +625,10 @@ def changed_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     return changed
 
 
+def _method_kinds(heads: list[str]) -> set[tuple[str, str]]:
+    return {(head.split()[1], head.rsplit("] ", 1)[-1]) for head in heads}
+
+
 def gained_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
     if old is None or new is None:
         return {}
@@ -636,6 +643,10 @@ def gained_methods(old: str | None, new: str | None) -> dict[str, set[str]]:
             method
             for method in methods & after.get(name, {}).keys()
             if method not in other
+            and (
+                not before.get(name, {}).get(method)
+                or _method_kinds(before[name][method]) == _method_kinds(after[name][method])
+            )
             and not any(
                 "property" in words(head) for head in [*after[name][method], *before.get(name, {}).get(method, [])]
             )
@@ -729,10 +740,10 @@ def _walks_internal(node: ast.Call, called: str, imported: dict[str, str]) -> bo
 
 
 @cache
-def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset[str], bool]:
+def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset[str], bool, bool]:
     tree = _method_tree(text)
     if tree is None:
-        return frozenset({"*"}), frozenset({"*"}), True
+        return frozenset({"*"}), frozenset({"*"}), True, True
     imported, shadowed = _method_context(source)
     shadowed |= frozenset(_bound(ast.walk(tree)))
     nodes = list(ast.walk(tree))
@@ -760,9 +771,8 @@ def method_facts(text: str, source: str = "") -> tuple[frozenset[str], frozenset
         named, observed = _attribute_names(node, called)
         reads.update(named)
         asks.update(observed)
-    if shape or reads.intersection({"__code__", "__defaults__", "__kwdefaults__", "__get__"}):
-        asks.update(reads)
-    return frozenset(reads), frozenset(asks), handles
+    shape |= bool(reads.intersection({"__code__", "__defaults__", "__kwdefaults__", "__get__"}))
+    return frozenset(reads), frozenset(asks), handles, shape
 
 
 def spoken(text: str, own: set[str]) -> tuple[set[str], set[str]]:
@@ -997,6 +1007,7 @@ class Names:
         self.gained: set[str] = set()
         self.lookups: set[str] = set()
         self.inspections: set[str] = set()
+        self.metadata: set[str] = set()
         self.derived = [words(bases) for text in tree.values() for bases in DERIVED.findall(text) if "," in bases]
         for path, text in tree.items():
             self.homes[_called(path)].add(path)
@@ -1457,6 +1468,7 @@ class Names:
                 path not in named
                 and not WALKS.search(text)
                 and not BUILT.search(text)
+                and not SHAPE.search(text)
                 and not re.search(
                     r"\b(?:getattr|hasattr|getattr_static|getmembers|getmembers_static|signature|suppress|raises)\b",
                     text,
@@ -1490,6 +1502,7 @@ class Names:
                     or not aliases.isdisjoint(found.words)
                     or WALKS.search(found.text)
                     or BUILT.search(found.text)
+                    or SHAPE.search(found.text)
                 )
                 and (
                     self.observes(module, found.text, self.gained, text) or self.accesses(found.text, self.gained, text)
@@ -1500,11 +1513,11 @@ class Names:
                 if (
                     self.gained.isdisjoint(found.words)
                     and aliases.isdisjoint(found.words)
-                    and not any(WALKS.search(part) or BUILT.search(part) for part in found.texts)
+                    and not any(WALKS.search(part) or BUILT.search(part) or SHAPE.search(part) for part in found.texts)
                 ):
                     continue
                 if aliases.isdisjoint(found.words) and not any(
-                    self.tells(module, part, self.gained) for part in found.texts
+                    self.tells(module, part, self.gained) or SHAPE.search(part) for part in found.texts
                 ):
                     continue
                 unit = f"{path}::{name}"
@@ -1512,17 +1525,19 @@ class Names:
                     self.inspections.add(unit)
                 if any(self.accesses(part, self.gained, text) for part in found.texts):
                     self.lookups.add(unit)
+                if any(method_facts(part, text)[3] for part in found.texts):
+                    self.metadata.add(unit)
                 if unit in self.loading and (unit in self.lookups or unit in self.inspections):
                     self.used(path, [], {name})
 
     @staticmethod
     def accesses(text: str, methods: set[str], source: str = "") -> bool:
-        reads, _, _ = method_facts(text, source)
+        reads, _, _, _ = method_facts(text, source)
         return "*" in reads or not methods.isdisjoint(reads)
 
     @staticmethod
     def observes(module: Module, text: str, methods: set[str], source: str = "") -> bool:
-        _, asks, _ = method_facts(text, source)
+        _, asks, _, _ = method_facts(text, source)
         if "*" in asks or not methods.isdisjoint(asks):
             return True
         if WALKS.search(text):
@@ -1568,10 +1583,10 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         return set()
 
     @cache
-    def flags(unit: str) -> tuple[bool, bool, bool]:
+    def flags(unit: str) -> tuple[bool, bool, bool, bool]:
         path, _, name = unit.partition("::")
         if path not in names.tree:
-            return False, False, False
+            return False, False, False, False
         module = read(names.tree[path])
         if name == dep_manifest.MODULE:
             texts = tuple(found.text for found in module.statements if not found.imports)
@@ -1586,7 +1601,7 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
             and method_facts(text, names.tree[path])[2]
             for text in texts
         )
-        return reached in names.lookups, reached in names.inspections, caught
+        return reached in names.lookups, reached in names.inspections, caught, reached in names.metadata
 
     indexed = [flags(unit) for unit in manifest["units"]]
     affected: set[str] = set()
@@ -1597,7 +1612,8 @@ def method_readers(manifest: dict[str, Any], names: Names) -> set[str]:
         lookup = own[0] or any(value[0] for value in ran)
         inspection = own[1] or any(value[1] for value in ran)
         caught = own[2] or any(value[2] for value in ran)
-        if inspection or lookup and caught:
+        metadata = own[3] or any(value[3] for value in ran)
+        if inspection or lookup and (caught or metadata):
             affected.add(test)
     return affected
 
