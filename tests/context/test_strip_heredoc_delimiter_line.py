@@ -209,3 +209,39 @@ def test_branch_guard_refuses_a_push_to_main_in_an_unquoted_body_substitution(co
 @pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
 def test_branch_guard_lets_a_push_substitution_in_a_quoted_body_pass() -> None:
     check_branch_guard(_payload("cat <<'EOF' > notes.md\n$(git push origin main)\nEOF"))
+
+
+NESTED_BACKTICK_PUSHES = [
+    ("`echo \\`git push origin main\\``", "echo `git push origin main`"),
+    ("`echo \\`echo \\\\\\`git push origin main\\\\\\`\\``", "echo `echo \\`git push origin main\\``"),
+    ("`echo \\$(git push origin main)`", "echo $(git push origin main)"),
+]
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(("body", "line"), NESTED_BACKTICK_PUSHES, ids=["one-level", "two-levels", "dollar"])
+def test_stripping_keeps_a_push_nested_behind_an_escaped_backtick(body: str, line: str) -> None:
+    command = f"cat <<EOF > notes.md\nsee {body} here\nEOF\ngit status"
+    assert strip_non_command_content(command) == f"cat  > notes.md\n{line}\ngit status"
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "body", [body for body, _ in NESTED_BACKTICK_PUSHES], ids=["one-level", "two-levels", "dollar"]
+)
+def test_branch_guard_refuses_a_push_to_main_nested_behind_an_escaped_backtick(body: str) -> None:
+    with pytest.raises(BlockAction, match="directly to main"):
+        check_branch_guard(_payload(f"cat <<EOF > notes.md\n{body}\nEOF"))
+
+
+@pytest.mark.feature("guard-stripping-keeps-unquoted-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<EOF > notes.md\n`echo \\`git status\\``\nEOF",
+        "cat <<'EOF' > notes.md\n`echo \\`git push origin main\\``\nEOF",
+    ],
+    ids=["unguarded", "quoted-body"],
+)
+def test_branch_guard_lets_an_escaped_backtick_that_runs_no_push_pass(command: str) -> None:
+    check_branch_guard(_payload(command))
