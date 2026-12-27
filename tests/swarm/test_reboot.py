@@ -435,9 +435,10 @@ def test_an_engineer_terminated_before_the_restart_stays_ended_and_the_reap_fini
 
 @pytest.mark.feature("swarm-reboot-leaves-terminated-ended")
 def test_a_master_terminated_before_the_restart_stays_ended_while_the_cut_off_engineer_resumes_once(
-    store: RedisStore, rebooted: tuple[FakeLedger, ResumingRuntime]
+    store: RedisStore, rebooted: tuple[FakeLedger, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ledger, runtime = rebooted
+    monkeypatch.setattr(tick_module.reaper, "scratch_homes", lambda slug, task: [f"{slug}/{task}"])
     eng = next(a for a in _local(store).values() if a.lane == "eng")
     master = next(a for a in _local(store).values() if a.lane == MASTER)
     deliberate_exit.record(store, "sw", master.name, 600)
@@ -449,6 +450,14 @@ def test_a_master_terminated_before_the_restart_stays_ended_while_the_cut_off_en
     assert [a.name for a in runtime.resumed] == [eng.name]
     assert _local(store)[master.name] == master
     assert deliberate_exit.recorded(store, "sw", master.name)
+
+    rows = {task_id: dict(row) for task_id, row in ledger.rows.items()}
+    ended = agent_steps._reap("sw", store, ledger, runtime, rows, tick_module.STARTUP_GRACE_MS + 901)
+
+    assert f"retired {master.name} after a deliberate terminate" in ended
+    assert set(_local(store)) == {eng.name}
+    assert not deliberate_exit.recorded(store, "sw", master.name)
+    assert [a.name for a in runtime.resumed] == [eng.name]
 
 
 def test_a_planned_record_taken_with_the_last_automatic_snapshot_wins(store, rebooted):

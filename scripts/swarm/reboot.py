@@ -150,8 +150,8 @@ def boot_pass(
 def _boot_pass(
     slug: str, store: RedisStore, ledger: Any, runtime: Any, now_ms: int, current: str | None = None
 ) -> list[str]:
-    """On the first tick of a new boot, reopen each recorded local agent that lost its process; one terminated on purpose
-    is left to the reap, which finishes its end.
+    """On the first tick of a new boot, reopen each recorded local agent that lost its process; one terminated on
+    purpose is left to the reap, which finishes its end.
 
     The boot counts as handled once the herdr server answered, so a failed start retries on the next tick."""
     current = boot_id() if current is None else current
