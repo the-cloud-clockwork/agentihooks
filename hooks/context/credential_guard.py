@@ -258,7 +258,7 @@ NAMES_ONLY_OPTIONS = frozenset(
 PATTERN_OPTIONS = frozenset({"-e", "--regexp", "-f", "--file"})
 GREP_FILTERS = frozenset({"--include", "--exclude"})
 RG_FILTERS = frozenset({"-g", "--glob", "--iglob"})
-GIT_EXCLUDED = re.compile(r":(?:/?[!^]|\([^)]*\bexclude\b[^)]*\))(.*)", re.S)
+PATHSPEC_MAGIC = re.compile(r":(?:/?[!^]|\(([^)]*)\))")
 STARTUP_FILE_TYPES = frozenset({"sh", "zsh", "all"})
 EXPANDED_OPERAND = re.compile(r"[*?\[$`]")
 EXCLUDED_NOTE = "credential files excluded from recursive search"
@@ -1267,6 +1267,14 @@ def operands_of(toks, verb, pattern_first=False):
     return out
 
 
+def excluded_pathspec(word: str) -> str | None:
+    """The pattern of a git pathspec that keeps files out, or None for any other word."""
+    m = PATHSPEC_MAGIC.match(word)
+    if not m or (m.group(1) is not None and "exclude" not in m.group(1).split(",")):
+        return None
+    return word[m.end() :]
+
+
 def git_operand_tokens(body: list[str]) -> list[str] | None:
     i = 0
     while i < len(body):
@@ -1282,7 +1290,7 @@ def git_operand_tokens(body: list[str]) -> list[str] | None:
         rest = body[i + 1 :]
         if tok == "grep":
             rest = ["-e"] + rest if not any(t in PATTERN_FLAGS for t in rest) else rest
-        return [t for t in rest if not GIT_EXCLUDED.match(t)]
+        return [t for t in rest if excluded_pathspec(t) is None]
     return None
 
 
@@ -1702,7 +1710,7 @@ def is_recursive(search: Search, options: list[Option]) -> bool:
 def caller_filters(search: Search, options: list[Option], operands: list[str]) -> Filters:
     if search.verb == "git":
         paths = [(True, op) for op in operands if GLOB_CHARS.search(op)]
-        kept_out = [(False, m.group(1)) for word in search.args if (m := GIT_EXCLUDED.match(word))]
+        kept_out = [(False, spec) for word in search.args if (spec := excluded_pathspec(word)) is not None]
         wanted = paths if len(paths) == len(operands) else []
         return Filters((*wanted, *kept_out), bool(wanted))
     if search.verb in GREP_STYLE:
@@ -1753,7 +1761,7 @@ def search_verdict(stage_text: str, ctx: Context) -> Verdict:
     options, others = search_arguments(search)
     if prints_names_only(search, options):
         return ALLOW
-    others = [word for word in others if search.verb != "git" or not GIT_EXCLUDED.match(word)]
+    others = [word for word in others if search.verb != "git" or excluded_pathspec(word) is None]
     operands = others if any(option.name in PATTERN_OPTIONS for option in options) else others[1:]
     tok, kind = first_sensitive([*operands, *(o.value for o in options if o.name in ("-f", "--file"))])
     if kind:
