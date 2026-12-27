@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from scripts.inbox.store import Contended, DuplicateItem, Gone, InboxError, InboxStore, new_item_id
+from scripts.inbox.store import Contended, DuplicateItem, Gone, InboxError, InboxStore, Item, new_item_id
 
 FOLDER = "inbox-outbox"
 NAME = "inbox-outbox.jsonl"
@@ -545,7 +545,7 @@ class Post:
     item: str = ""
 
 
-def post(store, message: Post):
+def post(store: Any, message: Post) -> Item | None:
     """A send from swarm code, written now or queued on a Redis error; the live item, or None while it waits queued."""
     args = {"address": message.address, "text": message.text, "ref": message.ref, "fyi": message.fyi}
     entry = record("post", message.sender, {**args, "task": message.task}, item=message.item)
