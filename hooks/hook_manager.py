@@ -2562,7 +2562,9 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
 
 def on_subagent_stop(payload: dict[str, Any]) -> None:
     """Handle SubagentStop event — capture brain markers from subagent output."""
-    agent_id = payload.get("agent_id") or payload.get("session_id", "")
+    agent_id = payload.get("agent_id")
+    if not agent_id:
+        return
     transcript_path = payload.get("agent_transcript_path") or payload.get("transcript_path", "")
     last_msg = payload.get("last_assistant_message", "")
     log("Subagent stopped", {"agent_id": agent_id})
