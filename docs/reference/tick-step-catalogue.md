@@ -88,7 +88,7 @@ How a step is added is in [Tick engine steps](tick-engine-steps.md#adding-a-step
 | health findings | wrapper events | slow | 8 | 60 | tick view | coordination, host | tick-health-findings-worker |
 | hive rollout halt | wrapper events | slow | 2 | 600 | none | host, inbox | hive-rollout-halt-alert |
 | ledger event pass | wrapper events | slow | 2 | 60 | tick view | none | none |
-| long waits | wrapper events | slow | 2 | 60 | tick view | inbox, ledger | tick-long-waits |
+| long waits | wrapper events | slow | 2 | 60 | page relay, tick view | inbox, ledger | tick-long-waits |
 | master loop | wrapper events | tick | 2 | 120 | live agents, tick view | coordination, inbox | master-loop-seat-inbox |
 | merge pass | wrapper events | tick | 2 | 60 | tick view | none | none |
 | overrun pass | wrapper events | tick | 2 | 60 | live agents | none | none |

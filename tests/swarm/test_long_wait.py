@@ -28,7 +28,7 @@ NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 TIME = {"kind": "time", "target": AWAY}
-MOST_REQUESTS = 13
+MOST_REQUESTS = 10
 
 
 class Ledger:
@@ -99,20 +99,19 @@ class Rig:
         self.store.redis.hset(self.store.key("sw", "hosts"), name, hive)
 
     def asks(self, now: int) -> tuple[int, dict[str, int]]:
-        """The store requests one pass makes after the tick read the hive members, and its commands by the key they
-        name."""
+        """The store requests one pass makes after the tick read the hive members and the agents, and its commands by
+        the key they name."""
         made, kinds = store_calls.Count(), Counter[str]()
+        agents = host.listed(self.store, "sw")
         with scope.one_pass():
             scope.joined(self.store.redis)
             self.store.redis.server.on_command = lambda *command: kinds.update([" ".join(map(str, command[:2]))])
             with store_calls.into(made):
-                self.run(now)
+                self.step(agents, now)
         return made.calls, dict(kinds)
 
     def run(self, now: int = NOW) -> list[str]:
-        self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
-        reads = waits.Reads(self.rows, self.inbox, self.pulls.get, self.pulls.get)
-        return long_wait.run(long_wait.Pass(self.store, "sw", self.ledger, reads, now))
+        return self.step(host.listed(self.store, "sw"), now)
 
     def step(self, agents: list[AgentRecord] | None, now: int = NOW) -> list[str]:
         """One run of the tick step in a pass that stored ``agents``."""

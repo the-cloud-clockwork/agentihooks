@@ -58,6 +58,7 @@ class Pass:
     ledger: Any
     reads: waits.Reads
     now_ms: int
+    agents: list[AgentRecord]
 
     def key(self, name: str) -> str:
         return str(self.store.key(self.slug, name))
@@ -130,9 +131,9 @@ def _waiting(
 ) -> tuple[list[tuple[AgentRecord, dict[str, Any]]], dict[str, dict[str, str]]]:
     """Each worker that holds its claim and waits now, with its wait, and by name the stored waits of them all."""
     redis = work.store.redis
-    agents: list[AgentRecord] = [
+    agents = [
         agent
-        for agent in work.store.agents(work.slug)
+        for agent in work.agents
         if agent.task not in closed and quiet.holding(agent, work.reads.rows)  # pyright: ignore[reportUnknownMemberType]
     ]
     names = [agent.name for agent in agents]

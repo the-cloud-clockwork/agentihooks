@@ -33,7 +33,7 @@ from scripts.tick.engine import SLOW, cadence_s, interval_s
 from scripts.tick.pool import CLOSING_LANE
 from scripts.tick.step import Lane
 from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, hook_domains, pass_domains
-from scripts.tick.steps.host import held, viewed
+from scripts.tick.steps.host import held, listed, viewed
 
 Get = Callable[[str], Any]
 
@@ -478,9 +478,11 @@ registry.register(
 
 def _long_waits(cli: Any, get: Get) -> list[str]:
     """Return what the pass logged, handed over or closed of the waits that cannot end soon."""
-    slug = get("slug")
+    slug, agents = get("slug"), get("agents")
+    if agents is None:
+        agents = listed(get("store"), slug)
     reads = waits.Reads(get("rows"), get("inbox"), get("view"), _reread(get), Verdicts(slug, intent.NAME))
-    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms())
+    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms(), agents)
     found: list[str] = cli.skip_refused(long_wait.run, work)
     return found
 
@@ -490,8 +492,8 @@ registry.register(
         "long waits",
         "wrapper events",
         held(viewed("long waits", _long_waits)),
-        needs=VIEWED,
-        reads=VIEW | ROWS,
+        needs=VIEWED | {"page relay"},
+        reads=VIEW | ROWS | pass_domains("agents"),
         writes=frozenset(),
         lane=Lane("slow"),
         effects=frozenset({"inbox", "ledger"}),
