@@ -15,13 +15,13 @@ from tests.swarm_ledger.narrow_write_cases import SETTLE, claim_op, created, row
 
 SLUG = "held"
 MANY = 300
+EVENT = {"at": 5, "by": "swarm", "kind": "commented", "target": "chat", "rev": 1}
 NOTE = {"op": "add", "id": "note", "thread": "chat", "text": "said elsewhere", "by": "swarm"}
 
 
 def logged(count: int) -> Callable[[dict[str, Any]], None]:
     def prepare(document: dict[str, Any]) -> None:
-        first = document["_meta"]["events"][0]
-        document["_meta"]["events"] = [{**first, "id": f"e{index}"} for index in range(count)]
+        document["_meta"]["events"] = [{**EVENT, "text": f"word {index}"} for index in range(count)]
 
     return prepare
 
