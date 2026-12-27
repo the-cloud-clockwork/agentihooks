@@ -300,19 +300,19 @@ class LaunchSlots:
 
     def refresh_reported(self, now_ms: int) -> None:
         """Keep each live hive's reported rows of executions placed on that hive alive across two controller ticks,
-        for members, whose Redis users cannot refresh them."""
-        import json
-
+        for members, whose Redis users cannot refresh them. A hive whose report cannot be read keeps the row of every
+        execution placed on it."""
         from scripts.hive import registry
-        from scripts.swarm import lease
+        from scripts.swarm import agent_lists, lease
         from scripts.swarm.store import RedisStore
 
         store = RedisStore(self.redis)
         placed = {agent.execution_id: agent.hive for slug in store.slugs() for agent in store.agents(slug)}
         for hive in registry.hives(self.redis):
             if registry.live(hive, now_ms):
-                report = json.loads(self.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}")
-                reported = [execution for ids in report.get("_executions", {}).values() for execution in ids]
+                report, readable = agent_lists.processes(self.redis, hive["id"])
+                reported = [execution for ids in (report or {}).get("_executions", {}).values() for execution in ids]
+                running = reported if readable else placed
                 self.refresh(
-                    [execution for execution in reported if placed.get(execution) == hive["id"]], 2 * lease.tick_ms()
+                    [execution for execution in running if placed.get(execution) == hive["id"]], 2 * lease.tick_ms()
                 )

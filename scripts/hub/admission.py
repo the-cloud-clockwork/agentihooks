@@ -568,7 +568,10 @@ class Admission:
         if not stored:
             return ""
         hold = json.loads(stored)
-        if hold["capacity"] != self._capacity(slug, request["hive"]):
+        kept, now = hold["capacity"], self._capacity(slug, request["hive"])
+        if now[1] is None:
+            now[1] = kept[1]
+        if kept != now:
             redis.delete(key)
             return ""
         return f"{REFUSAL_HELD}: {hold['reason']}"
@@ -609,15 +612,17 @@ class Admission:
 
     def _capacity(self, slug: str, hive: str) -> list[Any]:
         """The hive's reported account caps, session counts and release, the swarm's latest ended agent that had
-        started and the swarm effort range, which a refusal hold waits to see change."""
+        started and the swarm effort range, which a refusal hold waits to see change. The session counts are None while
+        the hive's report cannot be read."""
         from scripts.hive import registry
 
         redis: Any = cast(Any, self.store).redis
         record: dict[str, Any] = registry.show(redis, hive) or {}
-        sessions: dict[str, Any] = json.loads(redis.get(f"{registry.key(hive)}:sessions") or "{}")
+        sessions, readable = agent_lists.processes(redis, hive)
         slots: list[dict[str, Any]] = record.get("slots") or []
         caps = sorted([slot["harness"], slot["account"], slot.get("cap")] for slot in slots)
-        counts = sorted([name, count] for name, count in sessions.items() if isinstance(count, int))
+        reported = sorted([name, count] for name, count in (sessions or {}).items() if isinstance(count, int))
+        counts = reported if readable else None
         return [caps, counts, self._ended(slug), list(effort_range.of(self.store.config(slug))), record.get("version")]
 
     def _ended(self, slug: str) -> list[Any]:

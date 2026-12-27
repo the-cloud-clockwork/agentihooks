@@ -1,4 +1,3 @@
-import json
 import time
 from collections.abc import Callable
 from functools import partial
@@ -81,15 +80,14 @@ def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[A
     for hive in hives:
         hive["live"] = registry.live(hive, now_ms)
         hive["admission_unreadable"] = refused.get(hive["id"], "")
-        sessions: dict[str, Any] = (
-            json.loads(store.redis.get(f"{registry.key(hive['id'])}:sessions") or "{}") if hive["live"] else {}
-        )
+        sessions = ports.hive().reports.slot_sessions(store.redis, hive["id"]) if hive["live"] else {}
         hive["name"] = ports.hive().hive_names.called(store.redis, hive)
         hive["agents_at"] = hive["heartbeat_at"]
         hive["agents"] = sum(counted[hive["id"]].values())
         hive["master"] = leads.get(hive["id"])
         hive["slots"] = [
-            {**slot, "agents": sessions.get(f"{slot['harness']}:{slot['account']}", 0)} for slot in hive["slots"]
+            {**slot, "agents": None if sessions is None else sessions.get(f"{slot['harness']}:{slot['account']}", 0)}
+            for slot in hive["slots"]
         ]
     return hives
 
