@@ -296,15 +296,17 @@ def test_status_keeps_a_hub_admitted_agent_on_a_remote_hive_without_a_runtime_ta
 
 def test_status_raises_a_base_miss_as_a_finding(store: RedisStore) -> None:
     from types import SimpleNamespace
+    from typing import cast
 
     from scripts.swarm import launch_check
+    from scripts.swarm.runtime import Runtime
 
     store.create(SwarmConfig("sw", "/repo", 1, 1))
     agent = AgentRecord("engineer@a1b2c3-0001", "eng", "t1")
     store.put_agent("sw", agent)
     found = {"base": {"expected": "package:engineer", "actual": "engineer"}}
     saved = launch_check.record(store, "sw", agent, found, 10, 60_000)
-    runtime = SimpleNamespace(live_names=lambda: {agent.name})
+    runtime = cast(Runtime, SimpleNamespace(live_names=lambda: {agent.name}))
     report = status.status_report(store, "sw", {"tasks": []}, runtime=runtime)
     assert report["launch_checks"] == [saved]
     assert [f["id"].split("/")[1] for f in report["findings"]] == ["base"]

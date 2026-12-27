@@ -520,7 +520,9 @@ class RecordStore:
                 selected = selected[:count]
                 after = selected[-1][1] + 1
             table.parts.load(part for part, _ in selected)
-            fields = {member for part, _ in selected for member in (table.parts.held.get(part) or {})}
+            fields = {
+                member for part, _ in selected for member in cast(dict[str, Any], table.parts.held.get(part) or {})
+            }
             return after, table.some(fields)
 
 

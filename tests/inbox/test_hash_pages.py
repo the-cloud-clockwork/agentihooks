@@ -4,7 +4,7 @@ from typing import Any
 import pytest
 
 from scripts.inbox.record_client import StoreClient
-from scripts.inbox.record_layout import PIECE
+from scripts.inbox.record_layout import INLINE_ITEMS, PIECE
 from scripts.inbox.records import Record
 from tests.inbox.test_record_client import Moving
 
@@ -30,12 +30,12 @@ class Paged(Moving):
 def test_hash_pages_bound_live_record_values_and_finish_after_empty_pages() -> None:
     held = Paged()
     client = StoreClient(lambda: held)
-    expected = {f"task-{number}": f"report-{number}" for number in range(40)}
+    expected = {f"task-{number}": f"report-{number}" for number in range(INLINE_ITEMS + 1)}
     client.hset("reports", mapping=expected)
     client.hset("other", mapping={f"extra-{number}": "x" for number in range(25)})
     held.whole.clear()
     cursor, found, sizes = 0, {}, []
-    for _ in range(100):
+    for _ in range(len(expected) + 100):
         cursor, page = client.hash_page("reports", cursor, count=3)
         sizes.append(len(page))
         found.update(page)
