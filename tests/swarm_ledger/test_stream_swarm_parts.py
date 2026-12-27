@@ -319,16 +319,6 @@ def _until(page: Any, ready: Callable[[], object]) -> None:
     raise AssertionError("the page never got there")
 
 
-STREAM_DRAWN_AND_AGENTS_HELD = """async () => {
-  const main = document.querySelector('script[type="module"]').src;
-  const reads = await import(new URL("read_state.js", main));
-  const names = reads.readNames("swarm/");
-  return window.agentsHeld && !names.includes("swarm/config")
-    && names.filter((name) => reads.readPending(name)).join() === "swarm/agents"
-    && document.querySelector("#swarm-state").textContent === "running";
-}"""
-
-
 @pytest.mark.feature("ledger-stream-swarm-parts")
 @pytest.mark.parametrize("reason", [None, ""], ids=["stream", "no-reason"])
 @pytest.mark.parametrize(
@@ -346,18 +336,20 @@ def test_a_part_read_that_ends_after_the_swarm_was_lost_leaves_it_marked_as_lost
     base, status = live
     full = status["value"]
     status["value"] = {name: value for name, value in full.items() if name != "agents"}
+    listed = re.search(r"SWARM_PARTS = \[(.*?)\]", EVENTS_JS.read_text(encoding="utf-8"), re.DOTALL)
+    assert listed
+    others = {*re.findall(r'"(\w+)"', listed[1])} - {"agents"}
     context = browser.new_context(viewport={"width": 1920, "height": 1080})
     held: list[Any] = []
-
-    def hold(route: Any) -> None:
-        held.append(route)
-        route.request.frame.evaluate("() => { window.agentsHeld = true; }")
-
-    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents?*", hold)
+    answered: set[str] = set()
+    context.on("response", lambda response: answered.add(response.url.split("?")[0].rsplit("/", 1)[1]))
+    context.route(f"{base}/api/v1/ledgers/{SLUG}/swarm/agents?*", lambda route: held.append(route))
     page = context.new_page()
     page.on("pageerror", lambda error: print(error.stack))
-    page.goto(f"{base}/{SLUG}#swarm")
-    page.wait_for_function(STREAM_DRAWN_AND_AGENTS_HELD)
+    page.goto(f"{base}/{SLUG}")
+    page.locator("#tab-swarm").click()
+    _until(page, lambda: held and others <= answered and server.HUB.resource(SLUG, "swarm"))
+    page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     if reason is None:
         server.HUB.publish(SLUG, "swarm", None)
     else:
