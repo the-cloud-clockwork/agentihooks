@@ -1156,6 +1156,14 @@
    "8701db235e2e771b"
   ]
  },
+ "tests/test_credential_guard.py::test_a_backtick_substitution_ends_at_an_unescaped_backtick": {
+  "assertions": 1,
+  "calls": 1,
+  "cases": 5,
+  "texts": [
+   "94d9fe6b0a73a35b"
+  ]
+ },
  "tests/test_credential_guard.py::test_a_brace_in_the_last_segment_of_a_proc_environ_path_is_refused": {
   "assertions": 1,
   "calls": 3,
@@ -1170,6 +1178,15 @@
   "cases": 4,
   "texts": [
    "5f14a71b0f82deae",
+   "c8255937adffc2e6"
+  ]
+ },
+ "tests/test_credential_guard.py::test_a_credential_read_after_escaped_literal_backticks_stays_refused": {
+  "assertions": 2,
+  "calls": 4,
+  "cases": 1,
+  "texts": [
+   "41f1fcd984f7eef3",
    "c8255937adffc2e6"
   ]
  },
@@ -1197,6 +1214,15 @@
   "cases": 34,
   "texts": [
    "5f14a71b0f82deae",
+   "c8255937adffc2e6"
+  ]
+ },
+ "tests/test_credential_guard.py::test_a_credential_read_nested_behind_an_escaped_backtick_is_refused": {
+  "assertions": 2,
+  "calls": 5,
+  "cases": 8,
+  "texts": [
+   "41f1fcd984f7eef3",
    "c8255937adffc2e6"
   ]
  },
@@ -1435,6 +1461,14 @@
   "cases": 2,
   "texts": [
    "66a9a475d63b149c"
+  ]
+ },
+ "tests/test_credential_guard.py::test_an_escaped_backtick_that_reads_no_credential_passes": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 3,
+  "texts": [
+   "a76f47343f702669"
   ]
  },
  "tests/test_credential_guard.py::test_an_escaped_quote_does_not_end_a_multi_line_value": {
