@@ -5,7 +5,6 @@ from pathlib import Path
 import pytest
 
 from scripts.feature_checks import doctrine_codex_skills
-from scripts.profiles import doctrine_check
 from scripts.swarm import fresh_proof
 
 pytestmark = pytest.mark.unit
@@ -21,9 +20,9 @@ def test_the_registered_check_passes_in_a_new_process() -> None:
 @pytest.mark.parametrize(
     ("name", "broken", "expected"),
     [
-        ("_skill_folder", None, True),
-        ("_skill_folder", lambda home, name: home / "skills" / name, False),
-        ("_link_faults", lambda *_: [], False),
+        ("doctrine.skill_folder", None, True),
+        ("doctrine.skill_folder", lambda home, name: home / "skills" / name, False),
+        ("doctrine_check._link_faults", lambda *_: [], False),
     ],
 )
 def test_the_check_fails_once_the_shared_folder_is_not_read_or_a_real_fault_is_hidden(
@@ -32,7 +31,7 @@ def test_the_check_fails_once_the_shared_folder_is_not_read_or_a_real_fault_is_h
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     if broken is not None:
-        monkeypatch.setattr(doctrine_check, name, broken)
+        monkeypatch.setattr(f"scripts.profiles.{name}", broken)
     assert doctrine_codex_skills.played(tmp_path) is expected
 
 
