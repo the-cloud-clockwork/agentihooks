@@ -11,6 +11,7 @@ from typing import Any, cast
 
 import pytest
 
+from scripts.feature_checks import register
 from scripts.swarm import fresh_proof
 from scripts.swarm import store as swarm_store
 from scripts.swarm_ledger import ledger_server, ledger_tasks, request_metrics
@@ -163,6 +164,18 @@ def test_only_a_closing_fix_is_asked_about(service: Service) -> None:
     assert service.asked == []
     ledger_tasks.ask_checks(doc, [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}])
     assert service.asked == ["/api/v1/fresh-checks"]
+
+
+@pytest.mark.feature("fresh-checks-own-files")
+def test_a_close_lists_the_registered_checks_for_no_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    listed: list[object] = []
+    monkeypatch.setattr(register, "iter_modules", lambda path: listed.append(path) or ())
+    closing = [{"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}]
+
+    for task in ({"id": "t1"}, fix(fresh_check="fresh-receipt-rule")):
+        ledger_tasks.ask_checks({"tasks": [task]}, closing)
+
+    assert listed == []
 
 
 @pytest.mark.feature("fresh-check-judged-by-service")

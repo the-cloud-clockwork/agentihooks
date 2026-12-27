@@ -891,7 +891,7 @@ def ask_checks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> None:
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
     named = {{**task, **closing[task["id"]]}.get(proof.FIELD) for task in doc.get("tasks", []) if task["id"] in closing}
-    if named - {None, "", *proof.CHECKS}:
+    if any(check and check not in proof.CHECKS for check in named):
         proof.served()
 
 
