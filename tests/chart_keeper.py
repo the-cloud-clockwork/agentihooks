@@ -32,7 +32,10 @@ SETTINGS = {
     "leaderless_s": 20,
     "lead_on": "nats-1",
     "look_only": True,
+    "mends_history": False,
+    "alert_url": "",
 }
+DRILL = "http://ntfy.test/anton-drill"
 COMMAND = ["python", "-m", "scripts.stream_keeper", "/etc/keeper/settings.json"]
 COPY = ["cp", "/usr/local/bin/nats-server", "/server/nats-server"]
 MOUNTS = {"rescue": "/rescue", "server": "/server", "settings": "/etc/keeper", "token": "/var/run/keeper"}
@@ -96,6 +99,19 @@ def settings_of(text: str) -> tuple[dict[str, Any], str]:
     return json.loads(held["data"]["settings.json"]), marks.get("checksum/settings", "")
 
 
+def extra_setting_problems(chart: str) -> list[str]:
+    """Whether the topic a release names for the keeper's alerts, and whether a release that asks to mend a history,
+    reach its settings."""
+    found = []
+    told = render(chart, *ON, "--set", f"streamKeeper.alertUrl={DRILL}")
+    if told.returncode or settings_of(told.stdout)[0] != {**SETTINGS, "alert_url": DRILL}:
+        found.append(f"the topic a release names for the keeper's alerts does not reach its settings: {told.stderr}")
+    mends = render(chart, *ON, "--set", "streamKeeper.mendsHistory=true")
+    if mends.returncode or settings_of(mends.stdout)[0] != {**SETTINGS, "mends_history": True}:
+        found.append(f"a release that asks to mend a history does not reach its settings: {mends.stderr}")
+    return found
+
+
 def problems(chart: str) -> list[str]:
     looking, acting = render(chart, *ON), render(chart, *ON, "--set", "streamKeeper.acts=true")
     if looking.returncode or acting.returncode:
@@ -115,6 +131,7 @@ def problems(chart: str) -> list[str]:
         found.append(f"the keeper's settings are {looks}, expected {SETTINGS}")
     if acts != {**SETTINGS, "look_only": False}:
         found.append(f"a keeper that acts reads {acts}, expected the same settings with look_only false")
+    found += extra_setting_problems(chart)
     if not mark or mark == other:
         found.append("a change of the settings does not start the keeper's pod again")
     found += pod_problems(chart, looking.stdout)

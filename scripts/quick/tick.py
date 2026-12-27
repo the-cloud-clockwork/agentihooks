@@ -118,9 +118,11 @@ def _open_stages(folder: Path, seat: str) -> bool:
     return done < total
 
 
-def _room_notice(folder: Path, seat: registry.Seat, herdr: Herdr) -> bool:
+def _room_notice(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> bool:
     """Tell the seat of its unread lines when one is newer than the line told last; the stamp holds that line's place,
     and one past every unread line is from a room that is gone or was read, so it starts again at zero."""
+    if text:
+        return herdr.prompt(seat.pane_id, text)
     places = room.places(folder, seat.seat)
     newest = places[-1] if places else 0
     told = _stamp(folder, seat.seat, "room.told")
@@ -153,12 +155,12 @@ def _busy(seat: registry.Seat, herdr: Herdr) -> str:
     return "skipped-typed" if herdr.typed(seat.pane_id) else ""
 
 
-def tell(folder: Path, seat: registry.Seat, herdr: Herdr) -> str:
+def tell(folder: Path, seat: registry.Seat, herdr: Herdr, text: str = "") -> str:
     """Tell an idle seat, with nothing typed in its pane, that room lines wait for it; the outcome."""
     why = _busy(seat, herdr)
     if why:
         return why
-    return "room" if _room_notice(folder, seat, herdr) else "idle"
+    return "room" if _room_notice(folder, seat, herdr, text) else "idle"
 
 
 def _ready_seat(folder: Path, seat: registry.Seat, herdr: Herdr, now: float) -> str:
@@ -191,6 +193,12 @@ def _kept_going(folder: Path, seat: registry.Seat) -> bool:
     return seat.seat == MASTER and seat.state == registry.PENDING and grace.withdrawn(folder)
 
 
+def _missed(folder: Path, seat: registry.Seat) -> bool:
+    """Whether a schedule fired for a seat whose handoff waits and its session was not told of that line yet."""
+    fired = room.fired(folder, seat.seat) if seat.state == registry.PENDING else []
+    return bool(fired) and fired[-1][0] > _number(_stamp(folder, seat.seat, "room.told"))
+
+
 def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch, now: float, force: Relaunch) -> str:
     if seat.state == registry.PENDING:
         shell = herdr.bare(seat.pane_id)
@@ -198,7 +206,9 @@ def _outcome(folder: Path, seat: registry.Seat, herdr: Herdr, relaunch: Relaunch
             return f"relaunched-{relaunch(folder, seat.seat)}"
         if _kept_going(folder, seat):
             return _ready_seat(folder, seat, herdr, now)
-        return _forced(folder, seat, herdr, force, shell) or "pending"
+        if signed_out := _forced(folder, seat, herdr, force, shell):
+            return signed_out
+        return tell(folder, seat, herdr) if _missed(folder, seat) else "pending"
     if seat.state == registry.LAUNCHING and herdr.bare(seat.pane_id) and registry.release(folder, seat.seat):
         return f"relaunched-{relaunch(folder, seat.seat)}"
     if seat.state != registry.READY:
@@ -250,7 +260,7 @@ def checks(environ: Mapping[str, str], herdr: Herdr | None = None, now: float | 
         for text in limits.notices(str(folder), datetime.fromtimestamp(at, UTC)):
             room.post(folder, "time-limits", MASTER, text, int(at))
         check = completion.start(folder, environ, at)
-        works = master.state == registry.READY or _kept_going(folder, master)
+        works = master.state == registry.READY or _kept_going(folder, master) or _missed(folder, master)
         outcome = tell(folder, master, live) if works else master.state
         rows.append({"folder": str(folder), "seat": MASTER, "check": check, "outcome": outcome})
     return rows

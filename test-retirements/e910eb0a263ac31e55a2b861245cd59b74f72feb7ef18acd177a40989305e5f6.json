@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_baseline_lookup.py::test_lookup_finds_the_artifacts_past_the_first_page_of_a_crowded_run[merge-group]": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

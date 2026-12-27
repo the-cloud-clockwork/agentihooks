@@ -1,0 +1,15 @@
+{
+  "id": "lone-hub-holds-back-polls",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-first-minute-admissions",
+  "behaviour": "A hub that runs the background loops and answers the claims alone, as the one fresh hub of a roll does, holds back the record sweep and the preemption pass until another hub answers the claims, at most two minutes from when it took each loop; it keeps their leases and handles their events, and a hub no other can relieve holds back nothing.",
+  "seam": "scripts.hub.runner.HubRunner with the free hub known to scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_lone_hub_polls.py::test_a_lone_hub_holds_back_the_polls_that_can_wait_until_another_hub_answers_the_claims",
+    "tests/hub/test_lone_hub_polls.py::test_a_hub_that_stays_alone_holds_them_back_for_two_minutes_from_when_it_took_the_loops",
+    "tests/hub/test_lone_hub_polls.py::test_a_held_back_loop_keeps_its_lease_and_handles_its_events",
+    "tests/hub/test_lone_hub_polls.py::test_a_hub_that_no_other_can_relieve_polls_every_loop_at_once",
+    "tests/hub/test_lone_hub_polls.py::test_a_running_hub_learns_from_the_claims_lease_when_another_hub_answers",
+    "tests/hub/test_lone_hub_polls.py::test_a_clock_set_back_holds_no_poll_back"
+  ]
+}

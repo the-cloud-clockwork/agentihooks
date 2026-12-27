@@ -509,6 +509,31 @@ def _within(value: str, base: Path | None, roots: list[Path]) -> bool:
     return target is not None and any(target.is_relative_to(root) for root in roots)
 
 
+def _extraction_within(value: str, base: Path | None, roots: list[Path]) -> bool:
+    target = _located(value, base)
+    if target is None:
+        return False
+    root = next((root for root in roots if target.is_relative_to(root)), None)
+    if root is None:
+        return False
+    try:
+        if not target.exists():
+            return True
+        folders = [target]
+        seen = {target}
+        while folders:
+            for entry in folders.pop().iterdir():
+                resolved = entry.resolve()
+                if not resolved.is_relative_to(root):
+                    return False
+                if resolved not in seen and resolved.is_dir():
+                    seen.add(resolved)
+                    folders.append(resolved)
+    except (OSError, RuntimeError):
+        return False
+    return True
+
+
 def _moved(words: list[str], base: Path | None) -> Path | None:
     """The folder a cd, pushd or popd moves to, or None when only run time knows it."""
     targets = [word for word in words[1:] if not word.startswith("-") or word == "-"]
@@ -762,6 +787,22 @@ def _unzip_targets(words: list[str], operands: list[str]) -> list[str]:
     return [_folder(path) for path in _named(options, UNZIP_FOLDERS) or [HERE]]
 
 
+def _extraction_reason(words: list[str], base: Path | None, roots: list[Path]) -> str:
+    head = _name(words)
+    if head == "tar":
+        options = _options(_tar_words(words), TAR_LETTERS, TAR_VALUES)
+        names = {name for name, _ in options}
+        targets = [] if names & TAR_STREAMS or not names & TAR_EXTRACTS else _tar_extracted(options)
+    elif head == "unzip":
+        targets = _unzip_targets(words, [])
+    else:
+        return ""
+    for target in targets:
+        if not _extraction_within(target, base, roots):
+            return f"extracts into an unsafe folder {target}"
+    return ""
+
+
 TOOLS: dict[str, Callable[[list[str], list[str]], list[str]]] = {
     **dict.fromkeys(WRITERS, _plain_targets),
     **dict.fromkeys(COPIES, _copy_targets),
@@ -925,6 +966,7 @@ def _command_reason(simple: Simple, words: list[str], base: Path | None, roots: 
     outside = [value for value in simple.targets + _write_targets(words) if not _within(value, base, roots)]
     return (
         (f"writes {outside[-1]}" if outside else "")
+        or _extraction_reason(words, base, roots)
         or _head_reason(words)
         or _git_reason(words)
         or _nested_reason(words, base, roots)

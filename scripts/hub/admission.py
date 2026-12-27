@@ -18,7 +18,7 @@ from typing import Any, cast
 
 from packaging.version import InvalidVersion, Version
 
-from scripts import updater
+from scripts import session_bands, updater
 from scripts.events.bus import SERVE_WAITED_MS
 from scripts.handoff import envelope, transfers
 from scripts.hive import account_slots, agent_hives, pod_identity, pod_owner
@@ -30,7 +30,7 @@ from scripts.hub.admission_keys import claiming as claiming_key
 from scripts.inbox import store_calls
 from scripts.inbox.record_step import Moved, as_one
 from scripts.routing import master_account
-from scripts.swarm import admission_view, effort_range, offer_quota, readiness, successor_fill
+from scripts.swarm import admission_view, agent_lists, effort_range, offer_quota, readiness, successor_fill
 from scripts.swarm.capacity import Account
 from scripts.swarm.execution import TERMINAL_STATES
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
@@ -314,10 +314,13 @@ class Admission:
             return {hive_admission.HELD: older}
         timer.mark("release")
         try:
-            return self._admitted(slug, request, started, timer)
+            answer = self._admitted(slug, request, started, timer)
         except Moved:
             refused(slug, request, SWARM_BUSY)
             return {hive_admission.HELD: SWARM_BUSY}
+        if answer is None or hive_admission.HELD in answer:
+            return answer
+        return {**answer, **session_bands.ceiling_answer(os.environ)}
 
     def _admitted(self, slug: str, request: dict[str, Any], started: int, timer: _StepTimer) -> dict[str, Any] | None:
         offer, redis = self._key(slug, request), self.store.redis
@@ -686,10 +689,10 @@ class Admission:
         experts = bool(record) and placement.hosts(expert_launch.LANE, record)
         if cap is None and not experts:
             return ""
-        live = 0
+        listed = agent_lists.everywhere(slugs, self.store.execution_registry.agents)
+        live = agent_lists.unlisted(cast(Any, self.store).redis, hive, listed, cap or 0)
         waiting: list[tuple[str, str]] = []
-        for slug in slugs:
-            agents = self.store.execution_registry.agents(slug)
+        for slug, agents in listed.rows.items():
             live += sum(
                 1
                 for agent in agents

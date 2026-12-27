@@ -206,20 +206,24 @@ def read_calls(command: str) -> Located:
 
 
 def unread_change(command: str) -> bool:
-    """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository."""
+    """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository. The
+    command is read as written too, since a token variable inside an address is a part nobody can read."""
     return any(
         _unread_request(words)
-        for view in github_endpoint.views(command)
+        for text in {command, github_endpoint.login_marked(command)}
+        for view in github_endpoint.views(text)
         for words in _resolved([found for found, _ in read_calls(view)], view)
     )
 
 
 def _unread_request(words: list[str]) -> bool:
-    """Whether a simple command sends such a change with gh api or curl."""
+    """Whether a simple command sends such a change with gh api or curl. A curl call that carries a GitHub login counts
+    as one to GitHub when its whole address is out of sight."""
     api = [call[1:] for call in _calls(words, "gh") if call[:1] == ["api"]]
+    curl = _calls(words, "curl")
     requests = [(call, [f"{API_ROOT}/{_endpoint(call).removeprefix(API_ROOT)}"]) for call in api]
-    requests += [(call, call) for call in _calls(words, "curl")]
-    return any(
+    requests += [(call, call) for call in curl]
+    return any(_methods(call) - READS and github_endpoint.hides_login_target(call) for call in curl) or any(
         github_endpoint.hides_change(address, methods)
         for methods, addresses in ((_methods(call) - READS, addresses) for call, addresses in requests)
         for address in addresses

@@ -75,16 +75,18 @@ def test_an_agent_an_older_release_seated_and_lost_between_sweeps_is_found_by_th
 def test_a_restore_makes_the_next_sweep_list_every_name(store: RedisStore) -> None:
     store.seats.occupy(SEAT, "sw-eng-1", 1)
     exits.sweep(InboxStore(store.redis), "sw", store, dict)
-    assert store.seats.unsettled_seats("sw") is not None
+    assert store.seats.exits_page("sw") is None
+    store.redis.set(store.seats.exits_cursor("sw"), 7)
     store.restore("sw", json.loads(json.dumps(store.export("sw"))))
-    assert store.seats.unsettled_seats("sw") is None
+    page = store.seats.exits_page("sw")
+    assert page is not None and page.seats == [("sw-eng-1", SEAT)]
 
 
 @pytest.mark.feature("tick-pass-reads-by-index")
 def test_a_sweep_cut_off_before_it_marks_its_listing_has_kept_the_seats(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def killed(slug: str, unsettled: set[str]) -> None:
+    def killed(slug: str, unsettled: set[str], after: int) -> None:
         raise KeyboardInterrupt
 
     store.seats.occupy(SEAT, "sw-eng-1", 1)
@@ -92,7 +94,7 @@ def test_a_sweep_cut_off_before_it_marks_its_listing_has_kept_the_seats(
     with pytest.raises(KeyboardInterrupt):
         exits.sweep(InboxStore(store.redis), "sw", store, dict)
     assert store.seats.swept_seats("sw", set()) == {SEAT}
-    assert store.seats.unsettled_seats("sw") is None
+    assert store.seats.exits_page("sw") is not None
 
 
 @pytest.mark.feature("tick-pass-reads-by-index")

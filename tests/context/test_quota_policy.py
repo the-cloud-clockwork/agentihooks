@@ -1,11 +1,13 @@
 """Tests for hooks.context.quota_policy — deterministic handoff / stop."""
 
+import json
 import time
 from dataclasses import replace
 from unittest.mock import patch
 
 import pytest
 
+from hooks import hook_manager
 from hooks.context import quota_policy as qp
 from scripts import session_bands
 from scripts.routing.reservation import SlotGate
@@ -1072,3 +1074,152 @@ def test_the_slot_gate_closes_handoff_targets_at_70_percent_left() -> None:
         qp.Candidate("spare", 90.0, 0, 0.0, 6),
     ]
     assert [c.reserved for c in qp.reserved(candidates, _slot_gate())] == [True, False, False, False]
+
+
+ORDERED = "quota-order"
+STEP = "2. Run: agentihooks init-agent --handoff"
+BETA = qp.Candidate("beta", 40.0, 0, 1_800_000_000.0, 2)
+HANDOFF = qp.Decision("handoff", "week", "alpha", 98.5, None, BETA, (BETA,))
+STOP = qp.Decision("stop", "week", "alpha", 98.5, None, None, ())
+
+
+def _decides(monkeypatch: pytest.MonkeyPatch, decision: qp.Decision) -> None:
+    monkeypatch.setattr(qp, "evaluate", lambda session: decision)
+
+
+def _call(capsys: pytest.CaptureFixture[str], session: str = ORDERED, **fields: str) -> str:
+    capsys.readouterr()
+    hook_manager.on_pre_tool_use(
+        {"session_id": session, "tool_name": "Unknown", "tool_input": {}, "cwd": "/repo", **fields}
+    )
+    out = capsys.readouterr().out
+    return json.loads(out)["hookSpecificOutput"].get("additionalContext", "") if out.strip() else ""
+
+
+class TestOrderWholeOnce:
+    @pytest.fixture(autouse=True)
+    def quiet(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from hooks import config
+        from hooks.targets import emitter
+
+        monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
+        monkeypatch.setattr(emitter, "_forced", True)
+        for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
+            monkeypatch.setattr(config, flag, False)
+        monkeypatch.setattr(config, "SECRETS_MODE", "off")
+        monkeypatch.setattr(config, "QUOTA_USAGE_INJECTION_ENABLED", False)
+        monkeypatch.setattr(hook_manager, "_request_trace_flush", lambda payload, reason: None)
+        monkeypatch.setattr(qp, "handed_off_block", lambda session: None)
+        _decides(monkeypatch, HANDOFF)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_the_order_is_whole_once_and_then_one_line(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert STEP in _call(capsys)
+        for _ in range(3):
+            again = _call(capsys)
+            assert again.startswith("QUOTA HANDOFF REQUIRED") and STEP not in again
+            assert len(again.splitlines()) == 1 and len(again) < 300
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_moving_numbers_do_not_make_a_new_order(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        assert STEP in _call(capsys)
+        later = replace(BETA, week_used=47.0, sessions=1, observed_at=time.time())
+        _decides(monkeypatch, replace(HANDOFF, week_used=99.0, target=later, others=(later,)))
+        again = _call(capsys)
+        assert STEP not in again and "99.0% used" in again
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_another_route_account_or_action_is_told_whole(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _call(capsys)
+        _decides(monkeypatch, replace(HANDOFF, target=replace(BETA, account="gamma")))
+        assert STEP not in _call(capsys)
+        _decides(monkeypatch, replace(HANDOFF, target=replace(BETA, account="api")))
+        assert "--route api" in _call(capsys)
+        _decides(monkeypatch, replace(HANDOFF, account="delta"))
+        assert STEP in _call(capsys)
+        _decides(monkeypatch, STOP)
+        assert "No other account has room" in _call(capsys)
+        again = _call(capsys)
+        assert again.startswith("QUOTA STOP") and "No other account has room" not in again
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_compaction_brings_the_whole_order_back(self, capsys: pytest.CaptureFixture[str]) -> None:
+        _call(capsys)
+        assert STEP not in _call(capsys)
+        hook_manager.on_pre_compact({"session_id": ORDERED})
+        assert STEP in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_sub_agent_does_not_use_up_the_order_of_its_parent(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert STEP in _call(capsys, agent_id="helper")
+        assert STEP in _call(capsys)
+        assert STEP not in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    @pytest.mark.parametrize("before", [True, False])
+    def test_a_sub_agent_gets_the_whole_order_after_its_parent(
+        self, capsys: pytest.CaptureFixture[str], before: bool
+    ) -> None:
+        assert STEP in _call(capsys)
+        for _ in range(2):
+            helper = (
+                _call(capsys, agent_id="helper")
+                if before
+                else qp.posttool_context(ORDERED, "Unknown", "/repo", "helper") or ""
+            )
+            assert STEP in helper
+        assert STEP not in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_claim_never_counts_for_an_order_another_process_put_on_record_since(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        first = qp.pretool(ORDERED, "Unknown", "/repo")[1] or ""
+        _decides(monkeypatch, STOP)
+        assert "No other account has room" in (qp.pretool(ORDERED, "Unknown", "/repo")[1] or "")
+        qp.claim_told(ORDERED, first)
+        assert "No other account has room" in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_an_order_the_budget_cut_is_told_whole_again(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fit = hook_manager._fit_pretool
+        monkeypatch.setattr(hook_manager, "_fit_pretool", lambda blocks: fit(blocks)[:80])
+        _call(capsys)
+        monkeypatch.setattr(hook_manager, "_fit_pretool", fit)
+        assert STEP in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_session_without_an_id_always_gets_it_whole(self, capsys: pytest.CaptureFixture[str]) -> None:
+        assert STEP in _call(capsys, session="")
+        assert STEP in _call(capsys, session="")
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_prompt_and_a_tool_call_share_the_record(
+        self, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        seen: list[str] = []
+        monkeypatch.setattr("hooks.common.inject_context", lambda text, **_options: seen.append(text))
+        for _ in range(2):
+            hook_manager._prompt_quota_policy({"cwd": "/repo"}, ORDERED, False)
+        assert [STEP in text for text in seen] == [True, False]
+        assert STEP not in _call(capsys)
+
+    @pytest.mark.feature("quota-order-whole-once")
+    def test_a_codex_session_gets_it_whole_once_after_a_tool(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        seen: list[str] = []
+        monkeypatch.setenv("AGENTIHOOKS_TARGET", "codex")
+        monkeypatch.setattr("hooks.common.inject_context", lambda text, **_options: seen.append(text))
+        for name in ("_inject_inbox", "_inject_quota_refresh", "_inject_refocus"):
+            monkeypatch.setattr(hook_manager, name, lambda *_a, **_k: None)
+        for _ in range(2):
+            hook_manager.on_pre_tool_use({"session_id": ORDERED, "tool_name": "Unknown", "tool_input": {}})
+            hook_manager._inject_after_tool({"session_id": ORDERED, "tool_name": "Unknown", "cwd": "/repo"})
+        orders = [text for text in seen if text.startswith("QUOTA HANDOFF REQUIRED")]
+        assert [STEP in text for text in orders] == [True, False]

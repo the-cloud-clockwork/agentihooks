@@ -229,7 +229,6 @@ def test_find_roots_are_scanned_when_xargs_feeds_the_search(
         "command -v rg",
         "echo grep -r NEEDLE .",
         "git log --grep=NEEDLE",
-        "docker exec box grep -r NEEDLE /srv",
         "find . -name '*.py' | xargs grep -n NEEDLE",
         "grep -n NEEDLE .env.example",
     ],

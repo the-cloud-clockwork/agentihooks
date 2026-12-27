@@ -1,0 +1,56 @@
+rules:
+  - id: wait-takes-every-error-for-away
+    languages: [python]
+    severity: ERROR
+    message: Name what is away with scripts.swarm.gate_wait.unanswered, because a start that waits on every OSError or URLError also waits for ever on an answer below 500, a certificate that does not check and a CA it cannot read, as the controller's first step and the join told to wait did on 27 December 2026.
+    pattern-either:
+      - pattern: |
+          $WAIT.reached(..., away=lambda $E: True, ...)
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  $WAIT.reached(..., away=lambda $E: isinstance($E, $KIND), ...)
+              - pattern: |
+                  $WAIT.reached(..., away=lambda $E: isinstance($E, (..., $KIND, ...)), ...)
+          - metavariable-regex:
+              metavariable: $KIND
+              regex: ^((urllib\.error\.)?URLError|OSError|Exception|BaseException)$
+      - patterns:
+          - pattern-either:
+              - pattern: |
+                  try:
+                      ...
+                  except (..., OSError, ...) as $E:
+                      raise $AWAY(...) from $E
+              - pattern: |
+                  try:
+                      ...
+                  except OSError as $E:
+                      raise $AWAY(...) from $E
+              - pattern: |
+                  try:
+                      ...
+                  except (..., OSError, ...) as $E:
+                      raise $AWAY(...)
+              - pattern: |
+                  try:
+                      ...
+                  except OSError as $E:
+                      raise $AWAY(...)
+              - pattern: |
+                  try:
+                      ...
+                  except (..., OSError, ...):
+                      raise $AWAY(...)
+              - pattern: |
+                  try:
+                      ...
+                  except OSError:
+                      raise $AWAY(...)
+          - metavariable-regex:
+              metavariable: $AWAY
+              regex: ^(\w+\.)*HiveAway$
+    paths:
+      include:
+        - /scripts/
+        - wait-takes-every-error-for-away.py

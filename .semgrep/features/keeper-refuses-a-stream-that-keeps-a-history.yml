@@ -1,0 +1,21 @@
+rules:
+  - id: keeper-refuses-a-stream-that-keeps-a-history
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The stream keeper's steps keep the newest record of each subject. That is whole for a store that keeps one
+      record a subject; for a stream that keeps a history, as the events stream that holds three copies since
+      27 December 2026, they would drop every older record. Start a repair only where the stream's own settings were
+      asked first: test the stream's `history` in the same function and refuse it before `repair` is called.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-refuses-a-stream-that-keeps-a-history.test.py
+    patterns:
+      - pattern: $KEEPER.repair($CLIENT, $STREAM)
+      - pattern-not-inside: |
+          async def $STEP(...):
+              ...
+              if $STREAM.history:
+                  ...
+              ...

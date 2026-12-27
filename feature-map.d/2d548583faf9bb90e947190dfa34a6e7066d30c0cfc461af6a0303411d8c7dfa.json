@@ -6,7 +6,7 @@
   "seam": "scripts.ci_lab_verdict.verdicts over a scripted check run fetch and a fake clock",
   "tests": [
     "tests/test_ci_lab_verdict.py::test_pending_then_success_polls_until_complete",
-    "tests/test_ci_lab_verdict.py::test_absent_verdict_fails_at_the_deadline",
-    "tests/test_ci_lab_verdict.py::test_pending_verdict_fails_at_the_deadline"
+    "tests/test_ci_lab_verdict.py::test_an_absent_verdict_is_missing_at_the_deadline",
+    "tests/test_ci_lab_verdict.py::test_a_pending_verdict_is_missing_at_the_deadline"
   ]
 }

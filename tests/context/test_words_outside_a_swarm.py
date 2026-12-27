@@ -192,6 +192,67 @@ def test_a_store_that_was_away_gets_his_words_later(
     assert _shared() == [TYPED]
 
 
+@pytest.fixture
+def no_bus(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A session outside a swarm: it knows that his words are kept on the bus and has no settings of a bus."""
+    for name in ("AGENTIHOOKS_BUS", "AGENTIHOOKS_BUS_URL", "AGENTIHOOKS_BUS_CREDENTIALS", "AGENTIHOOKS_HOME"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("AGENTIHOOKS_STATE_BUS_BUCKETS", operator_words.BUCKET)
+    monkeypatch.setattr(operator_words, "_SHARED", [])
+
+
+@pytest.mark.feature("words-outside-a-swarm-shared")
+@pytest.mark.usefixtures("no_bus")
+def test_a_session_with_no_bus_shares_through_the_saved_settings_of_the_root_hive(
+    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from tests.events import nats_server
+
+    with nats_server.running(tmp_path / "jetstream") as url:
+        saved = Path.home() / ".agentihooks" / "root-bus" / "bus.env"
+        saved.parent.mkdir(parents=True)
+        saved.write_text(f"AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL={url}\n")
+        started()
+        _said(TYPED)
+        monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+        monkeypatch.setenv("AGENTIHOOKS_BUS_URL", url)
+        operator_words._SHARED.clear()
+        assert _shared() == [TYPED]
+        operator_words._SHARED.clear()
+
+
+@pytest.mark.feature("words-outside-a-swarm-shared")
+@pytest.mark.usefixtures("no_bus")
+@pytest.mark.parametrize("settings", ["", "AGENTIHOOKS_BUS=memory\n"])
+def test_words_wait_on_the_machine_while_no_bus_is_known(
+    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch, settings: str
+) -> None:
+    saved = Path.home() / ".agentihooks" / "root-bus" / "bus.env"
+    saved.parent.mkdir(parents=True)
+    saved.write_text(settings)
+    started()
+    _said(TYPED)
+    reached = memory.open_bus(memory.BusConfig()).state(operator_words.BUCKET)
+    monkeypatch.setattr(operator_words, "_SHARED", [reached])
+    operator_words.recorded("*")
+    assert _shared() == [TYPED]
+
+
+@pytest.mark.feature("words-outside-a-swarm-shared")
+def test_words_a_session_with_no_bus_marked_as_sent_are_sent_once_more(
+    started: Callable[..., None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started()
+    _said(TYPED)
+    with operator_words._store() as connection:
+        connection.execute("PRAGMA user_version = 0")
+    for expected in ([TYPED], []):
+        reached = memory.open_bus(memory.BusConfig()).state(operator_words.BUCKET)
+        monkeypatch.setattr(operator_words, "_SHARED", [reached])
+        operator_words.recorded("*")
+        assert _shared() == expected
+
+
 @pytest.mark.feature("words-outside-a-swarm-shared")
 def test_a_word_that_is_also_an_option_of_the_launch_is_still_his(started: Callable[..., None]) -> None:
     started("--model", "opus", "--", LAUNCH)

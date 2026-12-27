@@ -4,6 +4,7 @@ import json
 import time
 from bisect import bisect_right
 from collections.abc import Callable, Iterator, Mapping, Sequence, Set
+from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import partial
 from itertools import batched
@@ -298,8 +299,11 @@ class Queue:
                 getattr(pipe, command)(key, some)
             for job in some:
                 stage(job, pipe)
-            with self.joined.holds.taken(self.turn, name), part("queue write"):
-                answers = pipe.execute()[len(reads) :]
+            with ExitStack() as held:
+                with part("queue turn"):
+                    held.enter_context(self.joined.holds.taken(self.turn, name))
+                with part("queue write"):
+                    answers = pipe.execute()[len(reads) :]
             changed += [job for job, answer in zip(some, answers) if answer]
         return changed
 

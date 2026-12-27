@@ -2,9 +2,12 @@
   "id": "starters-wait-for-the-record-gate",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
-  "behaviour": "A process that starts on the swarm's records while they do not answer or their gate is held waits inside for as long as it takes, at a pause of at most five seconds, and goes on with the open gate: the hub, the hive endpoint, the controller, the controller's credential step and a join told to wait. None of them ends when the grace window of a running outage is over, so none is started again after a growing pause. A refused login, an empty store beside its old volume and missing settings still end the start at once, and a Semgrep rule refuses a start deadline taken from the grace window.",
-  "seam": "scripts.swarm.gate_wait.reached, used by scripts.hub.runner.main, scripts.hive.cli._reached_redis, _issued_controller and the join command, and scripts.swarm.controller._reached",
+  "behaviour": "A process that starts on the swarm's records while they do not answer or their gate is held waits inside for as long as it takes, at a pause of at most five seconds, and goes on with the open gate: the hub, the hive endpoint, the controller, the controller's credential step and a join told to wait. None of them ends when the grace window of a running outage is over, so none is started again after a growing pause. In the chart the controller's first step waits the same way with no count of tries, the hive endpoint's pod has a day to start before its probes may end it, and a worker pod joins with the wait. With no API port the controller's live command passes for as long as its start waits. A join told to wait gives the refresh lock back between its tries. A refused login, an empty store beside its old volume and missing settings still end the start at once, as do a ledger or a hive endpoint that answers below 500, fails its certificate check, is named by an address whose port is no number or answers plain HTTP to TLS, a controller's first step with no ledger address, and a hive endpoint its own store refuses, and a Semgrep rule refuses a start deadline taken from the grace window.",
+  "seam": "scripts.swarm.gate_wait.reached, unanswered and controller_ready, used by the chart's first step of the controller, scripts.hub.runner.main, scripts.hive.cli._reached_redis, _issued_controller and the join command, and scripts.swarm.controller._reached, scripts.swarm_v2.control_service.starting with the live action of scripts.swarm.controller, and scripts.hive.server",
   "semgrep_rule": "starters-wait-for-the-record-gate",
+  "rules": [
+    "wait-takes-every-error-for-away"
+  ],
   "tests": [
     "tests/swarm/test_gate_wait.py::test_a_starter_waits_through_silent_and_held_records_and_goes_on_with_the_open_gate",
     "tests/swarm/test_gate_wait.py::test_a_starter_outwaits_the_grace_window_at_a_pause_that_stays_short",
@@ -13,6 +16,15 @@
     "tests/test_swarm_redis_grace.py::test_startup_waits_for_as_long_as_the_store_stays_away",
     "tests/swarm_ledger/test_controller_credential.py::test_the_hive_controller_command_waits_for_as_long_as_the_store_stays_away",
     "tests/hub/test_start_waits.py::test_the_hub_waits_at_its_start_for_as_long_as_the_records_stay_away",
-    "tests/hive/test_join_waits.py::test_a_join_told_to_wait_asks_again_while_the_hive_endpoint_is_away"
+    "tests/hive/test_join_waits.py::test_a_join_told_to_wait_asks_again_while_the_hive_endpoint_is_away",
+    "tests/test_swarm_chart_start_waits.py::test_the_pods_of_the_chart_wait_for_the_swarms_records_without_a_restart",
+    "tests/swarm/test_endpoint_away.py::test_the_controllers_first_step_waits_for_the_records_and_then_for_the_ledger",
+    "tests/swarm/test_endpoint_away.py::test_the_controllers_first_step_ends_at_once_on_a_ledger_answer_that_waiting_cannot_change",
+    "tests/swarm/test_start_live.py::test_the_live_command_passes_past_the_grace_window_for_as_long_as_the_start_waits",
+    "tests/hive/test_join_waits.py::test_a_join_told_to_wait_gives_the_refresh_lock_back_between_its_tries",
+    "tests/hive/test_server.py::test_a_store_that_refuses_the_endpoint_itself_is_a_refusal_no_join_waits_on",
+    "tests/swarm/test_endpoint_away.py::test_an_address_whose_port_is_no_number_is_not_away_as_urllib_raises_it",
+    "tests/swarm/test_endpoint_away.py::test_tls_spoken_to_a_plain_port_is_not_away_as_urllib_raises_it",
+    "tests/swarm/test_endpoint_away.py::test_the_controllers_first_step_ends_at_once_without_a_ledger_address"
   ]
 }

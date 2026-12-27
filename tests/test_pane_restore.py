@@ -371,7 +371,7 @@ def test_without_a_conversation_the_launch_starts_fresh_with_no_prompt_and_no_se
 
 @pytest.mark.feature("pane-restore")
 @pytest.mark.parametrize(
-    ("command", "bare"),
+    ("command", "alone"),
     [
         ("cd /srv && agenti", ""),
         ("agenti | tee log", ""),
@@ -380,20 +380,24 @@ def test_without_a_conversation_the_launch_starts_fresh_with_no_prompt_and_no_se
         ("agenti --route `pick`", ""),
         ("agenti --route $(pick)", ""),
         ("agenti > out.txt", ""),
-        ("smith claude ultra", ""),
         ("claude 'unterminated", ""),
-        ("env -u HOME claude", ""),
+        ("smith claude ultra", f"smith claude ultra --resume {NOW}"),
+        ("env -u HOME claude", f"env -u HOME claude --resume {NOW}"),
         ("claude --brand-new-option value", f"claude --resume {NOW}"),
         ("EFFORT=1 agenti --brand-new-option value --effort high", f"EFFORT=1 agenti --resume {NOW}"),
     ],
 )
-def test_a_line_that_cannot_be_read_safely_falls_back_to_the_stored_command(command: str, bare: str) -> None:
+def test_a_line_that_cannot_be_read_safely_falls_back_to_the_stored_command(command: str, alone: str) -> None:
     alias = "agentihooks claude" if "agenti" in command else ""
     plan = pane_restore.compose(_run(command, alias=alias, resume=STORED), NOW, CLAUDE)
     assert plan == pane_restore.Plan(line=f"agentihooks claude --route work --resume {NOW}")
-    alone = pane_restore.compose(_run(command, alias=alias), NOW, CLAUDE)
-    assert alone.line == bare
-    assert bool(alone.reason) is not bool(bare)
+    without = pane_restore.compose(_run(command, alias=alias), NOW, CLAUDE)
+    assert without.line == (alone or command)
+    assert (NOW in without.reason) is not bool(alone)
+    unread = pane_restore.compose(_run("claude 'unterminated", resume=("claude",)), NOW, CLAUDE)
+    assert unread == pane_restore.Plan(
+        reason="the typed line cannot be read safely and the session stored no command for it"
+    )
 
 
 @pytest.mark.feature("pane-restore")
@@ -763,7 +767,7 @@ def test_a_restore_with_nothing_to_run_says_why(tmp_path: Path, capsys: pytest.C
     status, launch = _main(["restore"], _environ(tmp_path))
     assert (status, launch.ran) == (1, [])
     assert PANE in capsys.readouterr().err
-    _journal(tmp_path, _start("cd /srv && agenti"), _agent(NOW, resume=()), END)
+    _journal(tmp_path, _start("", kind="private"), END)
     status, launch = _main(["restore"], _environ(tmp_path))
     assert (status, launch.ran) == (1, [])
     assert capsys.readouterr().err.strip()

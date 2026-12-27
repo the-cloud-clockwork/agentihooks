@@ -1,11 +1,14 @@
+import importlib
+import inspect
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+from http.server import ThreadingHTTPServer
 from pathlib import Path
-from typing import Any
+from typing import Any, get_args, get_origin
 
 import pytest
 import yaml
@@ -385,6 +388,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/test-clock-read-at-load.yml",
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
         ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
+        ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -450,6 +454,31 @@ def test_the_declared_wait_rule_reaches_every_test_file_with_a_bound_of_a_third_
         "$UNTIL > 0 and $UNTIL < 334",
         "$LIFE > 0 and $LIFE < 334",
     ]
+
+
+def _product_makers_of_threaded_servers() -> list[str]:
+    made = []
+    for path in (_ROOT / "scripts").rglob("*.py"):
+        if not re.search(r"\) -> .*\bThreadingHTTPServer\b", path.read_text()):
+            continue
+        module = importlib.import_module(".".join(path.relative_to(_ROOT).with_suffix("").parts))
+        for name, function in inspect.getmembers(module, inspect.isfunction):
+            returned = function.__annotations__.get("return")
+            kinds = get_args(returned) if get_origin(returned) is tuple else (returned,)
+            if function.__module__ == module.__name__ and not name.startswith("_") and ThreadingHTTPServer in kinds:
+                made.append(f"{module.__name__}.{name}")
+    return sorted(made)
+
+
+@pytest.mark.feature("test-server-close-waits-for-requests")
+def test_the_joined_server_rule_reaches_every_test_file_and_names_functions_that_make_such_a_server() -> None:
+    name = ".semgrep-incidents/test-server-close-leaves-request-threads.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    makers = [
+        entry["pattern"].removesuffix("(...)") for entry in rule["pattern-either"][0]["patterns"][0]["pattern-either"]
+    ]
+    assert makers == ["http.server.ThreadingHTTPServer", *_product_makers_of_threaded_servers()]
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"

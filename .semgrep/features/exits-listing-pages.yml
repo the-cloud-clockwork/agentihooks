@@ -1,0 +1,24 @@
+rules:
+  - id: feature-exits-listing-pages
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The exits sweep works from its short list of unsettled names and, while the marker of a whole listing is missing,
+      reads one page of at most two thousand names a pass: their seat pointers, and their settled marks asked by name.
+      A sweep that lists every seated name or every settled name of a world at once grows with every name the swarm
+      mints: on 27 December 2026 it read 67409 name rows in one call bound to thirty seconds and as many seat pointers,
+      ended as a silent store after a minute and lost four tick passes.
+    paths:
+      include:
+        - /scripts/inbox/exits.py
+        - /scripts/inbox/seats.py
+    pattern-either:
+      - pattern: $STORE.seats.agent_seats(...)
+      - pattern: $STORE.seats.agent_names(...)
+      - pattern: $WORLD.settled_exits(...)
+      - pattern: $REDIS.smembers($WORLD.key(SETTLED_EXITS))
+      - patterns:
+          - pattern: EXITS_PAGE = $SIZE
+          - metavariable-comparison:
+              metavariable: $SIZE
+              comparison: $SIZE > 2000

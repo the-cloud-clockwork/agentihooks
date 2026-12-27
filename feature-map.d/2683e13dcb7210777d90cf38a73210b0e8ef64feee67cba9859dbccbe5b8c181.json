@@ -2,7 +2,7 @@
   "id": "manifest-shard-parts",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3119",
-  "behaviour": "On a gate run each unit shard builds its own part of the test dependency record, so after the last shard the record job only merges small parts instead of downloading and reading every shard's coverage. The merged record equals one build over the coverage of every shard. When every unit shard passed, the merge refuses fewer than twenty parts, and it refuses parts of different commits and parts without any input report, so the gate never ends green on an incomplete record. A shard whose tests were all reused hands over an empty part.",
+  "behaviour": "On a gate run each unit shard builds its own part of the test dependency record, so after the last shard the record job only merges small parts instead of downloading and reading every shard's coverage. The merged record equals one build over the coverage of every shard. When every unit shard passed, the merge refuses fewer than twenty parts, and it refuses parts of different commits and parts without any input report, so the gate never ends green on an incomplete record. A shard whose tests were all reused hands over an empty part. A shard that is red for a failing test hands over its part too. When a shard gave none, such as one that lost its runner, the record job stores no record, says how many parts came and stays green, so no reader plans from a record that misses files.",
   "seam": "python -m scripts.dep_manifest merge, and the part steps of the unit job with the build step of the dep-manifest job in the Tests workflow",
   "tests": [
     "tests/test_dep_manifest.py::test_each_gate_shard_hands_over_its_part_and_a_green_suite_needs_every_part",
@@ -11,6 +11,7 @@
     "tests/test_dep_manifest.py::test_a_shard_that_reused_every_test_still_builds_its_empty_part",
     "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_passes_and_prints_nothing",
     "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_fails_once_a_missing_part_still_makes_a_record",
-    "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_fails_once_the_merge_loses_a_part"
+    "tests/swarm/test_manifest_parts_merged_check.py::test_the_parts_check_fails_once_the_merge_loses_a_part",
+    "tests/test_dep_manifest.py::test_a_gate_stores_its_record_only_when_every_shard_gave_its_part"
   ]
 }

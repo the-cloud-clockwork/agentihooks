@@ -5,19 +5,17 @@ unclaimed while its lane is full and accounts show free seats, raise an alert; t
 one still open two more limits later reaches the operator's Priorities and ntfy.
 """
 
-import base64
 import functools
-import http.client
 import json
 import os
 import sys
-import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import dataclass, fields
 from typing import Any, cast
 
 from scripts.hive import join_report
 from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
+from scripts.ntfy import ntfy
 from scripts.swarm import capacity, freeze, idle, outage, ready, timing, waits
 from scripts.swarm.health.findings import MINUTE_MS, Finding
 from scripts.swarm.ledger_events import Mail, PullRequest
@@ -27,9 +25,7 @@ KIND = "stall"
 SENDER = "swarm"
 HELD = ("claimed", "pr")
 NTFY = "AGENTIHOOKS_STALL_NTFY_URL"
-NTFY_USER, NTFY_PASS = "NTFY_USER", "NTFY_PASS"
 ANTON_ALERTS = "https://ntfy.homeofanton.com/anton-alerts"
-TITLE, AUTHORIZATION, TIMEOUT_S = "Title", "Authorization", 10
 QUEUED, SEEN, ALERTS, ALERTED_KEY = "stall-queued", "stall-seen", "stall-alerts", "stall-alerted"
 ANSWERED, UNSENT = "stall-answered", "unsent"
 NOT_TRIED = "sent on the next pass, since another alert of this pass was refused"
@@ -75,22 +71,6 @@ def limits(environ=None):
         if raw and raw.isdigit() and int(raw) > 0:
             values[field.name] = int(raw)
     return Limits(**values)
-
-
-def ntfy(
-    url: str, title: str, text: str, environ: Mapping[str, str], opener: Callable[..., Any] = urllib.request.urlopen
-) -> str:
-    """An empty answer when posted, else why not."""
-    headers = {TITLE: title, "User-Agent": "agentihooks"}
-    user, password = environ.get(NTFY_USER), environ.get(NTFY_PASS)
-    if user and password:
-        headers[AUTHORIZATION] = "Basic " + base64.b64encode(f"{user}:{password}".encode()).decode()
-    request = urllib.request.Request(url, data=text.encode(), headers=headers)
-    try:
-        with opener(request, timeout=TIMEOUT_S):
-            return ""
-    except (OSError, ValueError, http.client.HTTPException) as exc:
-        return f"ntfy failed: {exc}"
 
 
 @dataclass(frozen=True)

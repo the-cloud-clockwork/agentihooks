@@ -51,6 +51,7 @@ KIND_SHELLRC = "shellrc"
 KIND_CREDENTIAL = "credential"
 KIND_ENVIRONMENT = "environment"
 KIND_RECURSIVE = "recursive"
+KIND_REMOTE = "remote"
 
 
 def sensitive_kind(token):
@@ -232,6 +233,7 @@ STAGE_DELIM = re.compile(r"(?<!\|)\|(?!\|)")
 SUBSTITUTION_OPEN = re.compile(r"\$\(|<\(|`")
 BODY_SUBSTITUTION_OPEN = re.compile(r"\\.|\$\(|`", re.S)
 BACKTICK = re.compile("`")
+BACKTICK_ESCAPE = re.compile(r"\\([`$\\])")
 FIRST_CLOSE = re.compile(r"[^()]*\)")
 PAREN_OPENERS = ("$(", "<(")
 NESTED_OPENS = ("(", "'", '"', "`")
@@ -322,11 +324,29 @@ def paren_close(text: str, start: int) -> int | None:
     return None
 
 
+def is_escaped(text: str, index: int) -> bool:
+    """Whether an odd run of backslashes stands right before the character at index."""
+    start = index
+    while start and text[start - 1] == "\\":
+        start -= 1
+    return (index - start) % 2 == 1
+
+
+def backtick_close(text: str, start: int) -> int | None:
+    """Index of the unescaped backtick closing the one at start; an escaped one pairs only with an escaped next one."""
+    literal = is_escaped(text, start)
+    for tick in BACKTICK.finditer(text, start + 1):
+        if is_escaped(text, tick.start()) == literal:
+            return tick.start()
+        if literal:
+            return None
+    return None
+
+
 def substitution_close(text: str, opened: re.Match[str]) -> int | None:
-    """Index closing the substitution an opener starts: its balanced parenthesis, else its first one, or next backtick."""
+    """Index closing the substitution an opener starts: its balanced parenthesis, else its first one, or its backtick."""
     if opened.group() == "`":
-        close = BACKTICK.search(text, opened.end())
-        return close.start() if close else None
+        return backtick_close(text, opened.start())
     if opened.group() not in PAREN_OPENERS:
         return None
     balanced = paren_close(text, opened.end())
@@ -337,7 +357,7 @@ def substitution_close(text: str, opened: re.Match[str]) -> int | None:
 
 
 def substitutions(text: str, opener: re.Pattern[str] = SUBSTITUTION_OPEN) -> list[str]:
-    """The body of each outermost command or process substitution in the text, read to its close."""
+    """The body of each outermost command or process substitution in the text, read to its close as bash reads it."""
     bodies: list[str] = []
     end = 0
     for opened in opener.finditer(text):
@@ -345,7 +365,9 @@ def substitutions(text: str, opener: re.Pattern[str] = SUBSTITUTION_OPEN) -> lis
             continue
         close = substitution_close(text, opened)
         if close is not None:
-            bodies.append(text[opened.end() : close])
+            body = text[opened.end() : close]
+            unescape = opened.group() == "`" and not is_escaped(text, opened.start())
+            bodies.append(BACKTICK_ESCAPE.sub(r"\1", body) if unescape else body)
             end = close + 1
     return bodies
 
@@ -500,6 +522,14 @@ ALTERNATIVE = {
         "Exclude credential files from the search, after its own filters:\n  grep " + GREP_EXCLUDES + " …\n"
         "  rg " + RG_EXCLUDES + " …\n  git grep … " + GIT_EXCLUDES + "\n  Grep tool, glob: " + GREP_TOOL_EXCLUDES + "\n"
         "Leave out any other file named above by its name. Give rg a folder, and a list of files to grep."
+    ),
+    KIND_REMOTE: (
+        "Name the kind of file to search. This form also runs with the small grep of a container:\n"
+        "  find <folder> -type f -name '*.py' -exec grep -n <pattern> {} +\n"
+        "Several kinds:  find <folder> -type f \\( -name '*.py' -o -name '*.yml' \\) -exec grep -n <pattern> {} +\n"
+        "A full grep takes --include='*.py', or every one of these excludes:\n"
+        "  grep -rn " + GREP_EXCLUDES + " --exclude=credentials <pattern> <folder>\n"
+        "To search files you name, leave out the recursive flag. To list the files that match, use grep -rl."
     ),
 }
 
@@ -1330,12 +1360,7 @@ def shell_scripts(toks: list[str]) -> list[str]:
     toks = unwrapped(toks)
     if verb_of(toks) not in SHELLS:
         return []
-    i = verb_index(toks)
-    return [
-        word
-        for flag, word in zip(toks[i + 1 :], toks[i + 2 :])
-        if flag.startswith("-") and not flag.startswith("--") and "c" in flag
-    ]
+    return dash_c_scripts(toks[verb_index(toks) :])
 
 
 def find_filters(toks):
@@ -1845,6 +1870,230 @@ def find_fed_verdict(ctx: Context) -> Verdict:
     return recursive_verdict(ctx.find_roots or ["."], ctx)
 
 
+CONTAINER_RUNNERS = frozenset({"docker", "podman", "nerdctl", "docker-compose", "podman-compose"})
+CLUSTER_RUNNERS = frozenset({"kubectl", "oc"})
+REMOTE_RUNNERS = CONTAINER_RUNNERS | CLUSTER_RUNNERS | {"ssh"}
+REMOTE_SUBCOMMANDS = frozenset({"exec", "run"})
+REMOTE_SHELLS = SHELLS | {"ash", "su"}
+CONTAINER_SWITCHES = "diqtPT"
+SSH_SWITCHES = "46AaCfGgKkMNnqsTtVvXxYy"
+LONG_SWITCHES = frozenset(
+    "--build --detach --init --interactive --no-deps --no-healthcheck --no-tty --no-TTY --oom-kill-disable "
+    "--privileged --publish-all --quiet --quiet-pull --read-only --remove-orphans --rm --service-ports --stdin --tty "
+    "--use-aliases".split()
+)
+FED_READERS = (READER_VERBS | SEARCH_VERBS) - {"git", "cp", "tar", "scp", "rsync", "sftp"}
+FIND_FILE_FLAGS = frozenset({"-name", "-iname", "-path", "-ipath", "-wholename", "-iwholename"})
+FIND_NEGATIONS = frozenset({"!", "-not"})
+FIND_ALTERNATIVES = frozenset({"-o", "-or", ","})
+REMOTE_PROBES = (*CAPPED_PROBES, ".aws/credentials")
+REMOTE_DELIM = re.compile(r"&&|\|\||;|\n|(?<![<>])&(?!>)")
+QUOTE_OR_SUBSTITUTION = re.compile(r"\\.|['\"`]|\$\(|<\(", re.S)
+LIFTED = "substituted"
+
+
+class Started(NamedTuple):
+    """The command a stage starts behind its keywords and launchers, and whether xargs feeds it file names."""
+
+    words: tuple[str, ...]
+    fed: bool
+
+    @property
+    def name(self) -> str:
+        return command_name(self.words[0])
+
+
+def lifted_substitutions(text: str) -> tuple[str, list[str]]:
+    """The text with each substitution its own shell runs replaced by a word, and their bodies; single quotes hold none."""
+    kept: list[str] = []
+    bodies: list[str] = []
+    start = i = 0
+    quoted = False
+    while found := QUOTE_OR_SUBSTITUTION.search(text, i):
+        part, i = found.group(), found.end()
+        if part == '"':
+            quoted = not quoted
+        elif part == "'" and not quoted:
+            i = text.find("'", i) + 1 or len(text)
+        elif part in ("`", *PAREN_OPENERS):
+            close = substitution_close(text, found)
+            if close is not None:
+                body = text[found.end() : close]
+                bodies.append(BACKTICK_ESCAPE.sub(r"\1", body) if part == "`" else body)
+                kept += [text[start : found.start()], LIFTED]
+                start = i = close + 1
+    return "".join([*kept, text[start:]]), bodies
+
+
+def started_command(stage_text: str) -> Started | None:
+    """The search, find, shell or remote runner a stage starts, or None for any other command."""
+    words = [word.text for word in shell_words(stage_text)]
+    fed = False
+    for i, word in enumerate(words):
+        name = command_name(word)
+        if name in SEARCH_VERBS | REMOTE_SHELLS | REMOTE_RUNNERS | {"find", "git"} or (fed and name in FED_READERS):
+            return Started(tuple(words[i:]), fed)
+        fed = fed or name == "xargs"
+        if name != "busybox" and not leads_command(words, i):
+            return None
+    return None
+
+
+def takes_next_word(option: str, switches: str) -> bool:
+    """Whether the word after an option is its value, given the letters that take none."""
+    if option.startswith("--"):
+        return "=" not in option and option not in LONG_SWITCHES
+    return option.startswith("-") and len(option[1:].lstrip(switches)) == 1
+
+
+def past_options(words: tuple[str, ...], i: int, switches: str) -> int:
+    """The index of the first word at or after i that is no option, no value of one and no closing double dash."""
+    while i < len(words) and words[i].startswith("-") and words[i] != "--":
+        i += 2 if takes_next_word(words[i], switches) else 1
+    return i + (words[i : i + 1] == ("--",))
+
+
+def subcommand_index(words: tuple[str, ...]) -> int | None:
+    """Where a runner's exec or run stands; one right behind an option that takes a value counts only when alone."""
+    found = [i for i, word in enumerate(words) if word in REMOTE_SUBCOMMANDS]
+    plain = [i for i in found if not takes_next_word(words[i - 1], CONTAINER_SWITCHES)]
+    return next(iter(plain or found), None)
+
+
+def remote_command(words: tuple[str, ...]) -> str | None:
+    """The shell text a container, cluster or ssh runner starts on the other machine; empty when it names no command."""
+    name = command_name(words[0])
+    if name == "ssh":
+        host = past_options(words, 1, SSH_SWITCHES)
+        return " ".join(words[past_options(words, host + 1, SSH_SWITCHES) :])
+    at = subcommand_index(words)
+    if name not in REMOTE_RUNNERS or at is None:
+        return None
+    target = past_options(words, at + 1, CONTAINER_SWITCHES)
+    if name in CLUSTER_RUNNERS:
+        return shlex.join(words[past_options(words, target + 1, CONTAINER_SWITCHES) :])
+    options = [part for word in words[at:target] for part in word.split("=", 1)]
+    entry = [value for flag, value in zip(options, options[1:]) if flag == "--entrypoint"]
+    return shlex.join([*entry, *words[target + 1 :]])
+
+
+def dash_c_scripts(words: tuple[str, ...] | list[str]) -> list[str]:
+    """The scripts a shell's words give it with -c."""
+    return [
+        word
+        for flag, word in zip(words[1:], words[2:])
+        if flag.startswith("-") and not flag.startswith("--") and "c" in flag
+    ]
+
+
+def find_lets_in(words: tuple[str, ...]) -> bool:
+    """Whether an alternative of a find expression can hand a credential file to the command it feeds."""
+    end = next((i for i, word in enumerate(words) if word in FIND_EXEC_FLAGS), len(words))
+    alternatives: list[list[str]] = [[]]
+    for word, following in zip(words[:end], [*words[1:end], ""]):
+        if word in FIND_NEGATIONS and following == "(":
+            return True
+        if word in FIND_ALTERNATIVES:
+            alternatives.append([])
+        else:
+            alternatives[-1].append(word)
+    return any(not find_keeps_out(tests, path) for tests in alternatives for path in REMOTE_PROBES)
+
+
+def find_keeps_out(tests: list[str], path: str) -> bool:
+    """Whether a name test among those a file must all pass rejects the path."""
+    for before, flag, value in zip(["", *tests], tests, tests[1:]):
+        if flag in FIND_FILE_FLAGS:
+            wanted = before not in FIND_NEGATIONS
+            pattern = value.lower() if flag.startswith("-i") else value
+            if pattern_names(pattern, path, wanted) != wanted:
+                return True
+    return False
+
+
+def search_lets_in(search: Search) -> bool:
+    """Whether a search prints lines and its own filters let a credential file in."""
+    options, others = search_arguments(search)
+    patterned = any(option.name in PATTERN_OPTIONS for option in options)
+    if prints_names_only(search, options) or not (others or patterned):
+        return False
+    others = [word for word in others if search.verb != "git" or excluded_pathspec(word) is None]
+    filters = caller_filters(search, options, others if patterned else others[1:])
+    return any(filters.lets_in(path) for path in REMOTE_PROBES)
+
+
+def fed_command_prints(words: tuple[str, ...], listing: tuple[str, ...] | None) -> bool:
+    """Whether a command that find or xargs hands file names prints lines of a credential file among them."""
+    parts = tokens_of(" ".join(words))
+    at = next((i for i, part in enumerate(parts) if command_name(part) in FED_READERS), None)
+    if at is None:
+        return False
+    name = command_name(parts[at])
+    if name in SEARCH_VERBS:
+        if not search_lets_in(Search(name, at, tuple(parts[at + 1 :]), fed=True)):
+            return False
+    elif listing is None:
+        return False
+    return listing is None or find_lets_in(listing)
+
+
+def opens_credentials(run: Started, listing: tuple[str, ...] | None) -> bool:
+    """Whether a command on another machine is a recursive search its own filters do not keep off credential files."""
+    if run.name == "find":
+        starts = [i + 1 for i, word in enumerate(run.words) if word in FIND_EXEC_FLAGS]
+        ends = [next((i for i in range(at, len(run.words)) if run.words[i] in (";", "+")), None) for at in starts]
+        return any(fed_command_prints(run.words[at:end], run.words) for at, end in zip(starts, ends))
+    if run.fed:
+        return fed_command_prints(run.words, listing)
+    search = Search(run.name, 0, run.words[1:])
+    if run.name == "git":
+        search = git_search(list(run.words), 0, False)
+    if search is None or search.verb not in SEARCH_VERBS | {"git"}:
+        return False
+    return is_recursive(search, search_arguments(search)[0]) and search_lets_in(search)
+
+
+def nested_scripts(run: Started, remote: bool) -> tuple[list[tuple[str, bool]], bool]:
+    """The scripts a command runs, each with whether another machine runs it, and whether it reads one from its input
+    there."""
+    if run.name in REMOTE_SHELLS:
+        return [(script, remote) for script in dash_c_scripts(run.words)], remote
+    text = remote_command(run.words)
+    if text is None:
+        return [], False
+    return [(text, True)], not text or runs_input_script(text)
+
+
+def remote_search_verdict(command: str, remote: bool = False) -> Verdict:
+    """Refuse a recursive search another machine runs, whose files no scan here sees, unless the command itself keeps
+    credential files out."""
+    masked, heredocs = mask_heredocs(command.replace("\\\n", " "))
+    plain, bodies = lifted_substitutions(masked)
+    scripts = [(body, remote) for body in bodies]
+    for segment in split_outside_quotes(REMOTE_DELIM, plain)[::2]:
+        listing: tuple[str, ...] | None = None
+        fed_script = False
+        for stage in split_outside_quotes(STAGE_DELIM, segment)[::2]:
+            run = started_command(stage)
+            if run is None:
+                continue
+            if remote and opens_credentials(run, listing):
+                return Verdict(block=block("searching files on another machine that no scan here can see", KIND_REMOTE))
+            if run.name == "find":
+                listing = run.words
+            found, reads_input = nested_scripts(run, remote)
+            scripts += found
+            fed_script = fed_script or reads_input
+        if fed_script:
+            indexes = [int(token.group(1)) for token in HEREDOC_TOKEN.finditer(segment)]
+            scripts += [(heredocs[index].group(4), True) for index in indexes if index < len(heredocs)]
+    for script, there in scripts:
+        v = remote_search_verdict(script, there)
+        if v.block:
+            return v
+    return ALLOW
+
+
 def script_verdict(stage_text: str, ctx: Context) -> Verdict:
     """The stage's verdict once each -c script a shell in it runs is checked as a command first."""
     for script in shell_scripts(tokens_of(stage_text)):
@@ -1948,6 +2197,8 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
         return Verdict(block=reason)
     command, heredocs = mask_heredocs(command)
     v = substitutions_verdict(command, ctx)
+    if not v.block:
+        v = remote_search_verdict(str(tool_input["command"]))
     if v.block:
         return v
     parts = split_outside_quotes(SEGMENT_DELIM, command)

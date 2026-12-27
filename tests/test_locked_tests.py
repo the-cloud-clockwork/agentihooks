@@ -685,7 +685,10 @@ def test_grading_without_a_base_is_refused(capsys):
 def test_the_repository_manifest_matches_its_locked_tests():
     measured = locked_tests.measure(_ROOT)
     assert not [key for key, entry in measured.items() if entry["disabled"]]
-    assert locked_tests.load(_ROOT) == {
+    recorded = locked_tests.load(_ROOT) or {}
+    for entry in recorded.values():
+        entry.pop("retired", None)
+    assert recorded == {
         key: {field: entry[field] for field in (*locked_tests.FIELDS, locked_tests.TEXTS)}
         for key, entry in measured.items()
     }

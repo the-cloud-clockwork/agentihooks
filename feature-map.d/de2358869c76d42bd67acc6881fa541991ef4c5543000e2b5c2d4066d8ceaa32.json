@@ -1,0 +1,25 @@
+{
+  "id": "master-login-dead-sessions-move",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/phases/p-master-login-expiry",
+  "behaviour": "Masters and slaves that can only show Login expired on a login of another account are healed from the record: where the slot is the one the masters use now, the hive's mirror names it so, every live holder of it is a master or a slave and no other Claude session reads it, the login here is older than the stored one by its own dates, its access ended and it holds no renewal key, the sync takes the stored login under them, keeps the former login aside and notes the sessions beside the slot. A session that still works, a worker and any other slot stay. At its next beat the hive service of that machine leaves one information line at the front door seat under the session's own name, then writes the account of the slot into the swarm record of each noted session it hosts and prints one log line; a line or a record that failed is tried again next beat, both with session and slot and without the account; it writes the record again where it names the old account again, and settles the note once none of its sessions holds the slot. No reader of the process account gets an exception: the tick's own check then asks such a master for its handoff and retires such a slave, with the operator hold of a master in force, so the 70 percent rule reads the master's record. Until it ends, such a session files no quota reading: its snapshot is marked and the hive reports none of it.",
+  "seam": "scripts.master_claude_login.former, sync, moved and unnote; scripts.hive.login_screens.moves and beat; scripts.routing.login_expiry.moved; hooks.context.quota_usage.strayed, reading_account and record_rate_limits; scripts.hive.daemon._claude_snapshots; the play scripts.feature_checks.login_moved_sessions",
+  "semgrep_rule": "feature-master-login-dead-sessions-move",
+  "live_check": [
+    "python",
+    "-m",
+    "scripts.feature_checks.login_moved_sessions"
+  ],
+  "tests": [
+    "tests/test_master_login_one_store.py::test_masters_and_slaves_whose_login_ended_for_good_take_the_stored_login_of_another_account_and_are_noted",
+    "tests/test_quota_usage.py::test_a_session_whose_login_slot_holds_another_account_by_now_files_no_reading_and_marks_its_snapshot",
+    "tests/hive/test_daemon.py::test_the_hive_reports_no_reading_of_a_session_whose_login_was_replaced_by_one_of_another_account",
+    "tests/hive/test_login_screens.py::test_the_record_of_a_session_whose_login_moved_names_the_account_of_its_slot_and_the_front_door_is_told_once",
+    "tests/hive/test_login_screens.py::test_a_beat_settles_the_moved_sessions_before_it_reads_the_screens",
+    "tests/hive/test_login_screens.py::test_the_play_of_moved_sessions_on_a_throwaway_folder_holds",
+    "tests/hive/test_login_screens.py::test_a_line_that_was_not_delivered_and_a_record_that_was_not_written_are_tried_again_next_beat",
+    "tests/swarm/test_moved_session_tick.py::test_a_master_whose_record_the_hive_moved_to_the_account_of_its_slot_is_asked_for_its_handoff",
+    "tests/swarm/test_moved_session_tick.py::test_a_moved_master_the_operator_talks_to_keeps_its_seat_and_is_asked_for_nothing",
+    "tests/swarm/test_moved_session_tick.py::test_a_slave_whose_record_the_hive_moved_to_the_account_of_its_slot_is_retired"
+  ]
+}

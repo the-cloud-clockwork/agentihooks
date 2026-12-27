@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 
 import nats
@@ -94,6 +95,24 @@ def test_a_stream_made_anew_holds_nothing_that_counts_below_the_hold() -> None:
     assert [anew.newer(sequence) for sequence in (0, 25, 26)] == [False, False, True]
     live = alone.Held(21, 26, {K1: 22, K2: 26})
     assert mend.lacking({K1: (5, "a"), K2: (6, "a"), K3: (7, "a")}, live, anew, frozenset({K3})) == {K1: (5, "a", 22)}
+
+
+@pytest.mark.feature("keeper-writes-a-record-back-plain")
+def test_a_record_of_an_atomic_write_is_written_back_as_one_plain_write() -> None:
+    """The swarm writes its records in atomic batches, and a stored record keeps the batch headers. Sent again they
+    open a batch nobody commits: the servers answer with an empty body and store nothing."""
+    batch = {"Nats-Batch-Id": "one write", "Nats-Batch-Sequence": "1", "Nats-Batch-Commit": "1"}
+    held = mend.Record(K1, {**batch, "KV-Operation": "DEL"}, b"body")
+    sent = dict[str, str]()
+
+    class Live:
+        async def request(self, subject: str, data: bytes, timeout: float, headers: dict[str, str]) -> SimpleNamespace:
+            sent.update(headers)
+            return SimpleNamespace(data=b"" if "Nats-Batch-Id" in headers else b'{"seq": 7}')
+
+    assert asyncio.run(mend.put(cast(Client, Live()), held, 3)) == 7
+    assert sent == {"KV-Operation": "DEL", mend.EXPECTED: "3"}
+    assert held.digest == mend.Record(K1, {"KV-Operation": "DEL"}, b"body").digest
 
 
 def test_a_record_written_back_with_a_lifetime_that_has_ended_since_is_not_missing() -> None:

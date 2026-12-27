@@ -114,7 +114,9 @@ plan state, culture) on the first prompt, after compaction, when it changes and 
 - A second line of the same cron job runs `agentihooks quick tick --checks` every five minutes, for the master alone.
   It tells an idle master of waiting room lines, tells it of a typed time limit at half the time and at the deadline,
   in one message when a short limit ended between two checks, and starts a task completion round when the last one
-  began 30 minutes ago. A quick swarm started before this line existed gets it with
+  began 30 minutes ago. While a seat's handoff waits, both cron lines tell its old session only of a schedule that
+  fired and was not told yet, once it is idle, and the successor's opening prompt lists those nobody read.
+  A quick swarm started before this line existed gets it with
   `agentihooks safety-nudge install`.
 - A task completion round (`agentihooks quick review`) is a process of its own. It gives the lines of the quick folder's
   `completion/list.md` and the last report to a headless session on the master's harness, with the text of the
@@ -416,7 +418,7 @@ default `agentihooks`). Each field holds:
 |---|---|
 | `at` | When the tick sent the ask, in epoch milliseconds; the deadline is `at` plus `AGENTIHOOKS_MASTER_RETIRE_HANDOFF_MINUTES` |
 | `reason` | Why the tick retires the master, such as `its launch check failed on model` or `the swarm is stopping` |
-| `item` | The id of the ask item, sent from `swarm` to the master with ref `master-retire-handoff:<at>`; each ask has its own ref, so the master's seen marks never close a later ask as already shown |
+| `item` | The id of the ask item, sent from `swarm` to the master with ref `master-retire-handoff:<at>`; each ask has its own ref, so the master's seen marks never close a later ask as already shown. The ask stays at the master's own seat while a live slave sits beside it, unlike the swarm's other items for a master seat, because only that master can write its handoff |
 | `world` | The inbox the ask was written to: the hive member whose keys hold the master's inbox, or empty for the controller's own inbox |
 
 Every tick that would retire the master reads its request:
@@ -1194,8 +1196,9 @@ minutes at a lower wanted count:
 
 1. The tick sends each extra backend master an inbox item from `swarm`: write a Handoff v2 for the lead master, run
    `agentihooks swarm <id> handoff <doc>` and stop. The tick prints
-   `asked <agent> to hand off retiring seat master-2@<id>`. From the ask on, the claimants of the retiring seat's
-   tasks belong to the front door: it messages them, and the retiring master no longer does.
+   `asked <agent> to hand off retiring seat master-2@<id>`. The ask stays at that master's own seat while a live
+   slave sits beside it. From the ask on, the claimants of the retiring seat's tasks belong to the front door: it
+   messages them, and the retiring master no longer does.
 2. When that master has left its seat, the tick retires the seat. Its handoff document reaches `master@<id>` as an
    inbox item. Every open item still at the seat is redirected to `master@<id>`, except the retire request, which
    is withdrawn. The tick prints `retired master seat master-2@<id> after <seconds> seconds`.
@@ -1306,9 +1309,10 @@ python -m scripts.inbox.closed_life
 python -m scripts.inbox.closed_life --apply
 ```
 
-The first command prints counts and writes nothing. What the second one gives an end cannot be brought back once the
-seven days are over. Until then `python -m scripts.inbox.closed_life --undo --apply` takes the end off again,
-and a later `--apply` gives it again.
+The first command prints counts and writes nothing. Both list the names of the inbox messages alone and then read
+them a hundred at a time with half a second between, an estimated 15 to 20 minutes for 90,000 messages. What the
+second one gives an end cannot be brought back once the seven days are over. Until then
+`python -m scripts.inbox.closed_life --undo --apply` takes the end off again, and a later `--apply` gives it again.
 
 To end those messages sooner, name the time the `--apply` ran and the seconds they still get. Only a message whose
 seven days began in that time, and that had been closed for over seven days by then, is touched; its id leaves the
@@ -1487,7 +1491,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set placement-mode=anton-first\|round-robin placement-nodes=N` | How worker launches pick a hive. `anton-first`, the default, places by `prefer` rank, then the share of capacity in use. `round-robin` keeps the first N live hives by id that list the swarm's repo (`placement-nodes=0`, the default, keeps them all) and gives each eng, ci, plan or dispatch launch to the kept hive running the fewest agents, for load runs. Masters, qa and frontend, and tasks pinned to a hive or the workstation, keep `anton-first`. Applies on the next tick. See [Round robin placement for load runs](hives.md#round-robin-placement-for-load-runs). |
 | `agentihooks swarm <id> set master-move-grace=SECONDS` | How long the hive running the master may stay without a heartbeat before the tick moves the master. Default 300, at least 150. The front door stops its own duties 60 seconds before it; see [Front door lease](hives.md#front-door-lease). Past it another live master takes the duties of a front door on its home hive; see [When the workstation goes](hives.md#when-the-workstation-goes). For every other master, and with no other master live, and while the runtime does not see the master live, the tick records a recovery handoff that names its unknowns, bumps the master seat generation, fences the old execution on that hive and starts the successor on a live hive chosen by hive placement, or unpinned when no hive qualifies. A hive that never beat, or whose record is gone, never moves its master. A returning hive terminates each fenced execution by its recorded process group before it writes its heartbeat, and claims no starts while one still runs. See [Automatic failover](hives.md#automatic-failover). |
 | `agentihooks swarm <id> set snapshot-minutes=N` | While the swarm runs, a background job the tick starts writes an automatic snapshot every N minutes to `~/.agentihooks/swarm/<id>/snapshots/auto-<ms>.json` and removes the oldest past ten ([Automatic snapshot job](#automatic-snapshot-job)). Default 30; a swarm without the setting takes `AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES`; 0 turns automatic snapshots off. `snapshot.json` from `snapshot` and `stop` is separate and never pruned. The Helm chart's controller sets `AGENTIHOOKS_SWARM_SNAPSHOT_MINUTES` to 0, so a swarm it runs takes no automatic snapshot unless it sets `snapshot-minutes`. |
-| `agentihooks swarm <id> shutdown` | Before a planned workstation shutdown: takes `snapshot.json`, writes `reboot.json` beside it naming every local agent of this machine with its seat, task, conversation, profile, overlays, harness, model, effort and account, and asks each master to save its Handoff v2 to `master-shutdown-handoff.md` without stopping. The first tick of the next boot (a new kernel boot id for this swarm and hive) starts the herdr server and reopens each agent named by the newest of `reboot.json` and the automatic snapshots in its own conversation and seat, in the pane herdr restored for it when that pane waits at a bare shell with the agent's conversation and in a new pane otherwise, on its account when the last quota reading shows room (a reading past the freshness window counts until one of its windows resets), else on the account the router picks. An agent whose own conversation does not reopen awaits a resume or fresh decision (`restore-decision`). Hive agents are never relaunched. An unplanned power loss recovers the same way from the newest automatic snapshot. |
+| `agentihooks swarm <id> shutdown` | Before a planned workstation shutdown: takes `snapshot.json`, writes `reboot.json` beside it naming every local agent of this machine with its seat, task, conversation, profile, overlays, harness, model, effort and account, and asks each master, at its own seat also while a live slave sits beside it, to save its Handoff v2 to `master-shutdown-handoff.md` without stopping. The first tick of the next boot (a new kernel boot id for this swarm and hive) starts the herdr server and reopens each agent named by the newest of `reboot.json` and the automatic snapshots in its own conversation and seat, in the pane herdr restored for it when that pane waits at a bare shell with the agent's conversation and in a new pane otherwise, on its account when the last quota reading shows room (a reading past the freshness window counts until one of its windows resets), else on the account the router picks. An agent whose own conversation does not reopen awaits a resume or fresh decision (`restore-decision`). Hive agents are never relaunched. An unplanned power loss recovers the same way from the newest automatic snapshot. |
 | `agentihooks swarm <id> set eng-agent=codex eng-model=M eng-effort=E eng-kind=K eng-role=TEXT` | Change one lane field (`ci-` likewise); the next spawn in that lane uses it. |
 | `agentihooks swarm <id> save-template NAME` | Write this swarm's caps, compact limit and lane map as the user template NAME. |
 | `agentihooks swarm <id> send-message TEXT` | Message to every live agent's inbox; never posts to chat. |
@@ -1509,7 +1513,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> renew SEAT NUMBER --reason TEXT [--ttl 2d] [--quote WORDS]` | Give canon note NUMBER on SEAT a new day: it ends seven days later, or after `--ttl`. Above seven days it needs `--quote`, at least three of the operator's words; a master's quote must be in his recorded words. A canon note its time to live ended comes back; a note retired for any other reason, a note below canon and a blank reason are refused. The note keeps each renewal in its `renewals`. Prints the seat, the number and the new end. Only the master, its slave or the operator. |
 | `agentihooks swarm <id> culture set FILE` | The master, its slave or the operator only. The command hands the name its check returned to the swarm store, which refuses a write that names no caller or a caller that is none of these; the store checks the name it is handed and does not find out who is calling. The master or the slave of a Doctor crew passes for the swarm it watches, through `agentihooks doctor <slug> intervene culture` only. Replace the swarm's culture with the file's text and reindex its instruction lines. Every new occupant of every seat, the master included, reads it in its priming chain. |
 | `agentihooks swarm <id> culture add TEXT` | The master, its slave or the operator only. The store checks the caller at the write as it does for `culture set`. Append one instruction line through the instruction register and remove the older lines it supersedes. Headings, blank lines and unrelated instructions keep their formatting. Gateway failure retains the new line. |
-| `agentihooks swarm <id> reindex` | Master or operator only. Rebuild the instruction index for current culture lines and active learned notes in every seat of this swarm. Remove obsolete vectors and their checkpoints; print the indexed count and failures. |
+| `agentihooks swarm <id> reindex` | Master or operator only. Rebuild the instruction index for current culture lines and active learned notes in every seat of this swarm. Remove obsolete vectors and their checkpoints; print the indexed count and failures. It also finds learned notes that no read shows because their seat is missing from the swarm's learned seat index, as after bringing seat keys in from an older store: one caller at a time scans for them and adds the seats. |
 | `agentihooks swarm <id> culture show` | Print the swarm's culture. |
 | `agentihooks swarm <id> masters-channel say TEXT`, `agentihooks swarm <id> masters-channel read [--all]` | The masters channel (`masters.<id>`): only a session holding one of the swarm's master seats posts and reads; every other caller is refused. Posts are kept in Redis with no expiry. Each `say` post leaves every other occupied master seat an information inbox item from the poster that names the post and the read command, so the other masters receive it at their next tool call; the text stays in the channel. `read` prints the posts the seat has not read and moves the seat's cursor, which its successor inherits; `--all` prints every post. `channel_publish` and `agentihooks channel publish` refuse every `masters.` name, so no post reaches the shared broadcast file. The tick posts each master count change there. |
 
@@ -1980,6 +1984,40 @@ that fail, and a changed plan, task text or phase is judged afresh and needs its
 own. A ruling without a reason, one deleted before the plan is judged on it and
 one of an engineer or ci seat clear nothing; a pass it gave is kept. It reads the verdict of a plan, so it does not reach the verdict
 of a pull request.
+
+### Take a standing finding of a direct landing to its judge
+
+A direct landing has no pull request, so the intent check judges its plan, and a
+finding that stands refuses `swarm done --commit`. Each new commit given to that
+command counts one fix round, and the same commit counts once. Two rounds never
+pass the task by themselves: they take the finding to its judge.
+
+1. Land a fix for the finding and give its commit to `done`, twice at most.
+2. Write your answer as a comment on the task that starts with `Answer:`.
+3. Run `trace-plan`. It counts the commits that are on `dev` and name the task or
+   its issue, sends the finding, the commits and your answer to the judge once,
+   and prints the wait to run.
+4. The judge writes one comment on the task, with a reason after the colon.
+5. Run `trace-plan` again. It reads that word.
+
+| Comment of the judge | What follows |
+|---|---|
+| `Intent met: <why>` | The verdict is a pass and `done` closes the task. |
+| `Intent unmet: <what is missing>` | The verdict stays a fail with that text, and two new rounds begin. |
+
+The judge is the agent or master seat the task's contract named when the plan
+first failed. A contract that names no live agent and no master seat, in free
+text or as the operator, sends the question to `master@<slug>`, and so does one
+that names the agent holding the task or an agent that has ended since. For a
+master seat the word of any master or slave counts, and the operator's always
+does. A comment written before the question, edited or deleted, and one of the
+agent that holds the task count for nothing.
+
+Once the judge was asked, a changed plan or a scope ruling has nothing judged
+again; a `Covered:` line of the judge still does. A changed task text or phase is
+judged afresh and starts new rounds. The rounds, the question and the word sit in
+the shared plan verdict, so every machine reads the same ones. A pull request
+keeps its own rounds.
 
 ## Parking on a dependency already merged into dev
 
@@ -3941,6 +3979,14 @@ next row, up to twenty minutes; sum those spans for minutes with swap above
 ninety percent while room was above zero. The `reason` column and the tick's
 `holding spawns: host memory room N` line name the hold.
 
+`room`, `room_known` and `room_reason` carry the room and reason of the status
+line `host room N: reason`, as the tick last granted it; an unknown room is
+`room` -1 with `room_known` 0. A deployed controller (`AGENTIHOOKS_DEPLOYMENT`
+other than `local`) never samples its own node: memory, load, swap, `agent_mb`
+and `live_agents` read 0 there, as they do when a local node cannot be read.
+Leave out rows with `available_mb` 0 when you chart a machine and read `room`
+instead.
+
 The tick row is written every pass. The ledger and swarm collectors, host
 samples included, run at most once per `AGENTIHOOKS_METRICS_EVERY_MINUTES`
 (default 10) per swarm, and a held sample counts for up to twenty minutes or
@@ -5781,19 +5827,17 @@ A loop over GitHub check status polls what the swarm already waits on. Run agent
 
 The same poll written as a counted `for` loop, as in `for i in $(seq 1 60); do gh run view 123 --json status; sleep 30; done`, is refused with the same text. A loop counts when it sleeps and repeats the same read, also around an inner loop over several runs. One pass over several runs, a loop with no `sleep`, a log read, and a single `gh run list` stay allowed. A pass counts as a pass when the read names the loop's own variable; a copy of it under another name is not followed.
 
-A `while read` loop can be such a pass too, as in `gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[].id' | while read id; do gh api repos/o/r/check-runs/$id/annotations; done`. It stays allowed when the command holds no `sleep`, a `gh` command in each loop around a check read names that loop's own item, every check read names an item, and no loop holds the same read twice. Two different reads of one item, such as its status and then its jobs, are one pass, as in a `for` loop. A `read` with a time limit, an `until` loop and a pass that an outer loop repeats stay refused.
+A `while read` loop can be such a pass too, as in `gh api repos/o/r/actions/runs/123/jobs --jq '.jobs[].id' | while read id; do gh api repos/o/r/check-runs/$id/annotations; done`. It stays allowed when no loop of the command holds a `sleep`, a `gh` command in each loop around a check read names that loop's own item, every check read names an item, and no loop holds the same read twice. Two different reads of one item, such as its status and then its jobs, are one pass, as in a `for` loop. A `read` with a time limit, an `until` loop and a pass that an outer loop repeats stay refused.
 
 The guard judges what the shell would run. Loop text inside a quoted argument or a here document of a command that does not run it, such as a message reply or a page written to a file, is allowed. The text counts as a loop when a shell gets it: through `bash -c`, `sh`, `eval`, `ssh` or a program that runs its text, such as `trap`, `watch` or `tmux`, through a pipe or a here document into one of them, through a variable or a file that a shell of the same command names, or inside a command substitution. A command the bash parser cannot read is judged whole.
 
-In a counted loop the refusal also covers a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`, and a loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`. A loop that lists runs gets a text of its own:
+The refusal also covers a check read inside quotes with a parenthesis in it, as in `[ "$(gh run view 123 --json status --jq '(.status)')" = completed ]`, in every one of these loops, a `while` or `until` loop with an inner `for` loop over several runs in its condition, and a counted loop with a `sleep` that lists runs, through `gh run list` or the runs of a workflow in `gh api`. A loop that lists runs gets a text of its own:
 
 ```text
 A loop that lists runs asks GitHub again and again for one run. gh workflow run prints the link of the run it starts; after a push, read the link with a single gh run list. Then run agentihooks swarm my-swarm wait --on checks <run url> and end the turn; the swarm ends the wait when the run finishes and tells you through the inbox.
 ```
 
-A `while` or `until` loop with such a quoted read, or with an inner `for` loop over several runs inside its condition, is only logged for now and still runs. It leaves one row, `nested-check-loop`, in the swarm's gate log, with the text a refused loop gets. A pass that reads each run once and a log read leave no row.
-
-A GitHub command inside a loop counts only when a shell runs it. One that stands in single quotes or in a comment, as in `echo '$(gh run view 123 --json status)'`, is text: the loop is neither refused nor logged for it.
+A GitHub command inside a loop counts only when a shell runs it. One that stands in single quotes or in a comment, as in `echo '$(gh run view 123 --json status)'`, is text, and the loop is not refused for it.
 
 ##### Full `gh run view` refusal
 
@@ -8688,7 +8732,7 @@ ledger sends nothing.
 | A task still in `pr` 10 minutes after its pull request merged | Its engineer, told to run `done`; at 20 minutes the master |
 | A task's pull request closed without merging | Its engineer |
 | A task's pull request with red checks and no push for 20 minutes | Its engineer, once per push |
-| A master asks the question tool when the operator has not typed in its pane for 10 minutes | The operator's Priorities: a hook before the tool denies it and adds each question with its options as a ledger question, and the denial tells the master they moved. A prompt that still sits open past three ticks shows as a `master blocked on prompt` finding in `swarm status` |
+| A master asks the question tool when the operator has not typed in its pane for 10 minutes | The operator's Priorities: a hook before the tool denies it and adds each question with its options as a ledger question, and the denial tells the master they moved. When the ledger takes no question from an agent, the master gets the plain refusal and holds the question. A prompt that still sits open past three ticks shows as a `master blocked on prompt` finding in `swarm status` |
 
 A follow up already closed or flagged for the operator is not raised. Pull request state comes from `gh pr view`;
 a pull request `gh` cannot read is skipped until a later tick. An engineer that is gone falls back to the master.
@@ -9029,6 +9073,10 @@ Every task carries a queue rank: `urgent`, `high`, `normal` or `low`. A task wit
 before ranks existed included, counts as `normal`. `next` is accepted as an alias and stores `urgent`, the top
 rank; it puts a task first in the queue until someone changes its rank again.
 
+A rank acts inside a swarm lane (see [Swarm lanes](#swarm-lanes)): it orders the tasks of the lane and moves none to
+another. An `urgent` task goes ahead of the lane shares, except a follow up that nothing the operator said lifts; see
+[Offer order](hives.md#offer-order).
+
 The tick orders claimable tasks highest rank first. Within a rank, a task with a longer critical path goes first:
 the longest chain of open tasks waiting on it. One exception: an S task that unblocks another open task (one whose
 other dependencies are all done), or is the last task of its phase not yet done, goes ahead of the rest of its rank.
@@ -9058,7 +9106,13 @@ engineer or CI agent is refused, and so is a phase the ledger does not hold. The
 `task moved` event. Each intent verdict records the phase it was judged under, and a verdict from another phase is
 judged again on the next tick against the task's current phase.
 
-## Swarm lane
+## Swarm lanes
+
+A swarm runs up to three numbered swarm lanes side by side. Lane 1 holds the main order; lanes 2 and 3 keep other work
+moving beside it. Each lane runs its own queue and is owed a share of the worker agents, `60,20,20` by default. A lane
+with nothing ready lends its share, and no agent is stopped for a share (see [Offer order](hives.md#offer-order)).
+
+### The lane of a task
 
 A task and a phase can carry a swarm lane, `swarm_lane`, one of `1`, `2` and `3`. It is a separate field from `lane`,
 the role lane that says which kind of agent claims the task. The first of these that has a value is the lane of a task:
@@ -9070,12 +9124,38 @@ the role lane that says which kind of agent claims the task. The first of these 
 
 A follow up task is filed with no value of its own.
 
-Set it with `agentihooks api task add ... --swarm-lane N`, `phase add ... --swarm-lane N`, `task set ID swarm_lane=N` or
-`phase set ID swarm_lane=N`. Only the operator and a master may set it; any other author is refused and proposes the
-change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
+Set it with `swarm_lane=N` on `task set` and `phase set`, with `--swarm-lane N` on `task add` and `phase add`, or with
+the lane pick on a task row of the ledger page. Only the operator and a master may set it; any other author is refused
+and proposes the change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
 
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).
+
+### When a master opens a lane
+
+A master opens lane 2 or 3 for one of two reasons:
+
+- work parallel to the main order and different in scope;
+- work the main order holds that unblocks others.
+
+Everything else stays in lane 1, and there are never more than three lanes. A master never moves work out of a lane to
+get around a focus of the operator unless the operator says so.
+
+The intent line comes first, so every agent of the lane reads what it is for, then the phase moves:
+
+```bash
+agentihooks swarm my-swarm set "lane-2-intent=Repair the CI runners while the release goes on"
+agentihooks api --slug my-swarm --as master@my-swarm phase set p-runners swarm_lane=2
+agentihooks api --slug my-swarm --as master@my-swarm task set t42 swarm_lane=2   # one task alone
+agentihooks swarm my-swarm set lane-weights=50,30,20                             # other shares
+agentihooks swarm my-swarm status --json | jq .swarm_lanes                       # tasks, agents, share and intent
+agentihooks swarm my-swarm set lane-2-intent=                                    # clear it once the work is done
+```
+
+An agent on lane 2 or 3 work reads the intent line in its opening prompt. A master reads one line for each open lane,
+with its weight, unfinished tasks and intent, in its opening prompt, its handoff and its refocus block.
+
+### Lane figures on the ledger page
 
 The metrics column of the ledger page shows a row for each lane, such as `14 tasks · 5 of 6 agents`, with the intent line
 of the lane as its hover text:
@@ -9091,7 +9171,7 @@ by the lane they carry and names no agents.
 
 ## Focus
 
-**Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task of the [swarm lanes](#swarm-lane) where it covers open work, and the other lanes keep running; any other focus only orders claims. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.
+**Focused** tasks form an ordered queue and are claimed first, in queue order. A focus the operator wrote or that carries his words holds every other task of the [swarm lanes](#swarm-lanes) where it covers open work, and the other lanes keep running; any other focus only orders claims. A focus acts inside a swarm lane: it orders the claims there and moves no task to another lane. A focus never stops work already claimed. Write one with `agentihooks swarm <id> focus TARGET` and end it with `unfreeze TARGET` (see [Commands](#commands) for targets and who may write them). The operator cut the freeze on 14 December (points E3 and E54 of his doc): the command, the page button and the freeze a new follow up task was filed with are gone, the ledger refuses a freeze an older client sends, and the tick's `freeze expiry` step drops the rows still stored.
 
 - **Focus** appends the target to the focus queue; `--top` puts it first and `--bottom` appends it. Focusing a target already in the queue with `--top` or `--bottom` moves it to that end; without either it keeps its place. `--only` drops every other focus, so the target and everything under it are the whole queue. Without the operator's words a focus may not name a follow up task itself; one on a wider target takes the follow ups under it along, and the claim order keeps those last. A focus on a plan lane task is stored on its phase, so it keeps covering the tasks its planner adds once the plan task is done: masters focus the phase. `unfreeze` on the plan task still clears that focus.
 - A task's place in the focus queue is the position of the first focus record that covers it, by node address in its ancestry or by a `lane:` or `kind:` selector; a task no focus covers comes after every focused one. The hub reads these places on each readiness pass and offers focused tasks first, by rank band and then by place (see [Offer order](hives.md#offer-order) and [Focus ranks in offer order](../reference/tick-adapters.md#focus-ranks-in-offer-order)).
@@ -9585,8 +9665,8 @@ live ledger, ticks on the live one.
   master answers with `agentihooks msg reply <message> "<text>"` and posts its own updates with
   `agentihooks swarm <id> say --to operator "<text>"`.
 - Agents: `agentihooks swarm <id> say "<text>"`, optionally `--to <agent name>`, `master`, `eng` or `ci`.
-- In a pane: every swarm agent, master included, starts operator off, with replies held to twenty words and the
-  question tool refused, until the operator types `operator on` in that pane. See
+- In a pane: every swarm agent, master included, starts operator off, with the question tool refused, until the
+  operator types `operator on` in that pane. In a master pane any prompt he types also opens it, until that turn ends. See
   [Operator presence](../reference/operator-presence.md).
 
 Every addressed message goes through the agent inbox, with one item per recipient, sent by the real author;

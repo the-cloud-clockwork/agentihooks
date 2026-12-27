@@ -35,6 +35,7 @@ BATCH_LIMIT = 1000
 GATE = "_gate"
 TOGETHER = 500
 NAMED = 8
+LISTED = 400
 ANSWER_BYTES = 8 * 1024 * 1024
 ANSWERS = 3
 FEW_BYTES = 1024 * 1024
@@ -61,6 +62,7 @@ LIFE = "Nats-TTL"
 OPERATION = "KV-Operation"
 DELETE = "DEL"
 CHANGED = frozenset({10071, 10164})
+INCOMPLETE = 10176
 BOOT_CLOCK = getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC)
 ESCAPED = re.compile(rb"=([0-9A-F]{2})")
 
@@ -349,7 +351,8 @@ class Records:
         asked = time.monotonic()
         if asked - self._asked_at < self._believed_s:
             return self._needed
-        newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
+        with store_calls.part("last sequence"):
+            newest = (await nats_batch.newest(self._bus._js, self._stream))[0]
         if not self._believed_s:
             return newest
         self._asked_at = asked
@@ -447,12 +450,24 @@ class Records:
         The server that answers may lag. With beside, a record that is written after the ones below root in the same
         batch, a consumer's answer is asked for again until it holds beside at revision or later. Read by name, a
         page counts only from a server that holds what the leader held when the read began, which is no less."""
-        found = self._run(self._below(f"{root}.>" if root else ">", beside, revision))
+        wanted = f"{root}.>" if root else ">"
+        found = self._run(self._below(wanted, beside, revision))
+        if found is None:
+            found = self._listed(self._prefix + wanted)
+            found.pop(self._prefix + beside, None)
         return {
             subject.removeprefix(self._prefix): Record(nats_payload.expanded(last.data), last.seq)
             for subject, last in found.items()
             if last.headers.get(OPERATION) is None and not subject.startswith(f"{self._prefix}{CHECKS}.")
         }
+
+    def _listed(self, wanted: str) -> dict[str, nats_batch.Last]:
+        """The last message of each subject that matches wanted, read by name: the names in one call, then LISTED of
+        them a call. Each call has the loop's limit for itself, so a long listing costs time and never one limit."""
+        found: dict[str, nats_batch.Last] = {}
+        for page in batched(self._run(self._subjects(wanted)), LISTED):
+            found |= self._run(self._by_name([*page]))
+        return found
 
     def since(self, root: str, after: int, revision: int) -> dict[str, Record] | None:
         """The records below the stored name root written after the sequence after, a dropped one with no value, as a
@@ -471,10 +486,10 @@ class Records:
         found, upto, left = await self._caught_up([wanted], needed, seq=after + 1)
         return found if upto >= least and not left else None
 
-    async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last]:
-        """A reader that asks the leader lists the names there and reads them by name: one request for all below wanted
-        has its server load the block of each record inside one hold of the stream. One that believes the leader for a
-        while, a hook, has no second request for it and asks for them in one answer."""
+    async def _below(self, wanted: str, beside: str, revision: int) -> dict[str, nats_batch.Last] | None:
+        """A reader that asks the leader lists the names there and reads them by name, for which this answers None: one
+        request for all below wanted has its server load the block of each record inside one hold of the stream. One
+        that believes the leader for a while, a hook, has no second request for it and asks for them in one answer."""
         subjects = [self._prefix + wanted, *([self._prefix + beside] if beside else [])]
         if self._believed_s:
             leader = asyncio.ensure_future(self._newest())
@@ -483,9 +498,7 @@ class Records:
                 found.pop(self._prefix + beside, None)
                 return found
         if not self._by_consumer:
-            found = await self._by_name(await self._subjects(self._prefix + wanted))
-            found.pop(self._prefix + beside, None)
-            return found
+            return None
         for _ in range(LAGS):
             found = await nats_batch.last_per_subject(self._bus._js, self._stream, subjects, paced=True)
             mark = found.pop(self._prefix + beside, None) if beside else None
@@ -496,7 +509,8 @@ class Records:
 
     def notes(self, root: str) -> dict[str, dict[str, str]]:
         """The headers of every record held below the stored name root, none that is held all along left out."""
-        found = self._run(self._headers(f"{self._prefix}{root}.>"))
+        wanted = f"{self._prefix}{root}.>"
+        found = self._run(self._headers(wanted)) if self._by_consumer else self._listed(wanted)
         return {
             subject.removeprefix(self._prefix): last.headers
             for subject, last in found.items()
@@ -514,8 +528,6 @@ class Records:
         return mark
 
     async def _headers(self, wanted: str) -> dict[str, nats_batch.Last]:
-        if not self._by_consumer:
-            return await self._by_name(await self._subjects(wanted))
         mark = await self._mark()
         found, held = await asyncio.gather(
             nats_batch.headers_up_to(self._bus._js, self._stream, [wanted], mark), self._subjects(wanted)
@@ -580,8 +592,11 @@ class Records:
 
     def names(self, *parts: str) -> list[str]:
         """Every key below the key parts name, all of them for no part; one dropped a short while ago is still named."""
-        root = f"{self._prefix}{key_of(*parts)}." if parts else self._prefix
-        subjects = self._run(self._subjects(f"{root}>"))
+        return self.matching(f"{key_of(*parts)}.>" if parts else ">")
+
+    def matching(self, wanted: str) -> list[str]:
+        """The keys a NATS wildcard of stored names holds, one dropped a short while ago too."""
+        subjects = self._run(self._subjects(self._prefix + wanted))
         checks = f"{self._prefix}{CHECKS}."
         return [name.removeprefix(self._prefix) for name in subjects if not name.startswith(checks)]
 
@@ -685,25 +700,38 @@ class Records:
             yield f"{self._prefix}{CHECKS}.{number}", b"", headers
 
     async def _publish(self, messages: list[Message], name: str) -> int | None:
+        """Send messages as one batch and wait for the answer of its commit alone: the server takes the writes of a
+        stream in turn with reads of it, so each answer waited for stands in that line once more. A batch it calls
+        incomplete stored nothing and is sent again, then with a wait for its first answer, which names a refusal."""
         if not self._ready_for_writes:
             await nats_replicas.ready(self._bus._js, self._stream)
             self._ready_for_writes = True
-        nc = self._bus._nc
+        stored = await self._batch(messages, name)
+        error: Any = stored.get("error")
+        if error and len(messages) > 1 and error.get("err_code") == INCOMPLETE:
+            stored = await self._batch(messages, name, started=True)
+            error = stored.get("error")
+        if error:
+            raise APIError.from_error(error)
+        self._wrote(stored)
+        return stored.get("seq")
+
+    async def _batch(self, messages: list[Message], name: str, started: bool = False) -> dict[str, Any]:
+        """The answer to the commit of messages, or with started the refusal of the first of them."""
+        nc, stored = self._bus._nc, dict[str, Any]()
         for number, (subject, data, headers) in enumerate(messages, 1):
             batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
             if number == len(messages):
                 batch["Nats-Batch-Commit"] = "1"
-            elif number > 1:
+            elif number > 1 or not started:
                 await nc.publish(subject, data, headers=batch)
                 continue
-            answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
-            stored: dict[str, Any] = json.loads(answer.data) if answer.data else {}
-            if error := stored.get("error"):
-                raise APIError.from_error(error)
-            if number == len(messages):
-                self._wrote(stored)
-                return stored.get("seq")
-        return None
+            with store_calls.part("commit" if number == len(messages) else "first answer"):
+                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
+            stored |= json.loads(answer.data or b"{}")
+            if "error" in stored:
+                break
+        return stored
 
     @contextmanager
     def _settled(self, step: Step, name: str) -> Generator[None, None, None]:

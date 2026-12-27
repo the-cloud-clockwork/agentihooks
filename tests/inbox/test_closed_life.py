@@ -31,6 +31,11 @@ def redis() -> Any:
     return StoreDouble()
 
 
+@pytest.fixture(autouse=True)
+def no_pause(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(closed_life, "PAUSE_S", 0)
+
+
 @pytest.fixture
 def store(redis: Any) -> InboxStore:
     return InboxStore(redis)
@@ -268,6 +273,69 @@ def test_the_one_time_command_takes_the_life_off_again(store: InboxStore) -> Non
     assert store.redis.zcard(store.key(ENDING)) == 0
     assert store.get(old).text == "kept as it was"
     assert closed_life.run(store.redis, False, now_ms())[closed_life.OLD] == 1
+
+
+def _older_release(redis: Any, world: str, count: int) -> list[str]:
+    """count items an older release closed eight days ago in world, written without their closing."""
+    inbox, at = InboxStore(redis, world=world), now_ms() - 8 * 86_400_000
+    ids = [f"{world or 'own'}:{number}" for number in range(count)]
+    fields = {"id": "", "sender": "alice", "address": "bob", "text": "hi", "created_at": at, "updated_at": at}
+    with redis.pipeline(transaction=False) as pipe:
+        for item_id in ids:
+            pipe.hset(inbox.key("item", item_id), mapping={**fields, "id": item_id, "state": "done"})
+            pipe.rpush(
+                inbox.key("history", item_id), json.dumps({"state": "done", "by": "bob", "reason": "", "at": at})
+            )
+        pipe.execute()
+    return ids
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_gives_more_old_items_an_end_than_one_step_may_change(redis: Any) -> None:
+    ids, central = _older_release(redis, "", 501), InboxStore(redis, world="")
+    done = closed_life.run(redis, True, now_ms())
+    assert (done[closed_life.OLD], done[closed_life.SET], done[closed_life.CHANGED]) == (501, 501, 0)
+    assert all(whole(life) for item_id in (ids[0], ids[-1]) for life in lives(central, item_id)[:2])
+    assert closed_life.run(redis, False, now_ms())[closed_life.ENDS] == 501
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_reads_the_names_of_inbox_items_and_no_headers(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.inbox.record_store import Answering
+
+    _older_release(redis, "", 1)
+    _older_release(redis, "left", 2)
+    redis.set(InboxStore(redis, world="").key("entry", "own:0"), "tasks/t-1")
+    monkeypatch.setattr(Answering, "notes", Mock(side_effect=AssertionError("the headers of the keys were read")))
+    assert closed_life.run(redis, True, now_ms())[closed_life.SET] == 3
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_pauses_between_its_pages(redis: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    pauses: list[float] = []
+    monkeypatch.setattr(closed_life, "PAUSE_S", 0.25)
+    monkeypatch.setattr(closed_life, "time", SimpleNamespace(sleep=pauses.append))
+    _older_release(redis, "", 201)
+    _older_release(redis, "m1", 1)
+    closed_life.run(redis, False, now_ms())
+    assert pauses == [0.25] * 3
+
+
+@pytest.mark.feature("inbox-closed-life")
+def test_the_one_time_command_counts_an_item_that_ended_meanwhile_as_nothing(
+    redis: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    central = InboxStore(redis, world="")
+    [ended_id, _] = _older_release(redis, "", 2)
+    listed = redis.key_names(central.key("item", "*"))
+    redis.delete(central.key("item", ended_id))
+    monkeypatch.setattr(redis, "key_names", lambda pattern: listed if pattern == central.key("item", "*") else [])
+    assert closed_life.run(redis, True, now_ms())[closed_life.SET] == 1
+    assert not redis.exists(central.key("item", ended_id))
 
 
 def _given(first: int, last: int) -> Sooner:

@@ -35,7 +35,8 @@ class FreeHub:
     @property
     def known(self) -> bool:
         """Whether another hub was free of loops when this one last settled, and its lease still runs."""
-        return self._free is not None and self._free.expires_ms > self._clock()
+        free = self._free
+        return free is not None and free.expires_ms > self._clock()
 
     def passed(self, subject: str, data: bytes) -> bytes | None:
         """The free hub's answer to a claim, or None when this hub answers it itself: it is free, no hub is, or the

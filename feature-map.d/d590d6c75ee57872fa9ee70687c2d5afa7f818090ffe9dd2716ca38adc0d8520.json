@@ -1,0 +1,20 @@
+{
+  "id": "profile-homes-side-by-side",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3184",
+  "behaviour": "Two renders of one profile at the same moment both end well. The cleanup of old rendered homes, and the retirement of a profile no longer shipped, pass over a home or a file in it that another process already removed and go on with the rest; a Codex rollout that vanished before or during its adoption leaves the stable one as it was and no half copy; the named link another first render made is accepted; a render goes on when the state file or the login link of the previous home is gone. A home a live session uses stays, and any other read, copy or delete error is still raised.",
+  "seam": "scripts.profiles.homes.collect through promote, scripts.profiles.homes.retire, scripts.profiles.homes.adopt_rollouts, scripts.profiles.render.render_claude in two processes, the fresh session check profile-homes-side-by-side",
+  "tests": [
+    "tests/test_profile_homes.py::test_collect_passes_over_a_home_that_vanished_after_the_listing",
+    "tests/test_profile_homes.py::test_retire_passes_over_a_home_that_vanished_after_the_listing",
+    "tests/test_profile_homes.py::test_a_delete_another_render_shares_still_ends_with_the_home_gone",
+    "tests/test_profile_homes.py::test_the_cleanup_still_raises_any_other_error",
+    "tests/test_profile_homes.py::test_adoption_passes_over_a_rollout_that_vanished",
+    "tests/test_profile_homes.py::test_promote_accepts_the_named_link_another_first_render_made",
+    "tests/test_profile_homes.py::test_two_renders_of_one_profile_side_by_side_both_end_well",
+    "tests/test_profile_homes.py::test_a_render_goes_on_when_another_removes_the_state_it_was_about_to_copy",
+    "tests/test_profile_homes.py::test_a_render_goes_on_when_another_drops_the_login_link_first",
+    "tests/test_profile_homes_side_by_side_check.py::test_the_registered_check_sees_two_renders_end_well",
+    "tests/test_profile_homes_side_by_side_check.py::test_the_registered_check_fails_once_the_cleanup_breaks"
+  ]
+}

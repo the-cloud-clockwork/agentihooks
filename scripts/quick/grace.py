@@ -2,6 +2,7 @@
 the times and his last word kept in the master's seat folder, because a quick swarm asks no store."""
 
 import os
+import subprocess
 import time
 from functools import partial
 from pathlib import Path
@@ -29,13 +30,16 @@ def _now_ms() -> int:
     return time.time_ns() // 1_000_000
 
 
-def keep(folder: Path, moment: str) -> None:
-    """Keep now as the time the operator last typed to the master, it last worked, it answered him or its handoff was
-    accepted. The first turn that ends after his message is the answer to it."""
+def keep(folder: Path, moment: str, words: str = "") -> None:
+    from hooks.secrets import scan
     from scripts.swarm_ledger.ledger_files import atomic_write  # pyright: ignore[reportUnknownVariableType]
 
     if moment == ANSWERED and (_at(folder, ANSWERED) or 0) >= (_at(folder, TYPED) or 1):
         return
+    if moment == TYPED:
+        clean = "".join(char if char.isprintable() else " " for char in words)
+        text = "[message omitted]" if scan(words, mode="strict") else " ".join(clean.split())[:500]
+        atomic_write(_file(folder, "message"), text)
     atomic_write(_file(folder, moment), str(_now_ms()))
 
 
@@ -46,9 +50,24 @@ def keep_word(folder: Path, word: str) -> None:
     atomic_write(_file(folder, WORD), f"{_now_ms()} {word}")
 
 
+def _notice(folder: Path, seat: registry.Seat, text: str) -> None:
+    """Write the reason of a hold into the pane once; a pane that cannot be told changes nothing of the hold."""
+    from hooks.common import log  # pyright: ignore[reportUnknownVariableType]
+    from scripts import herdr_host
+    from scripts.quick import tick
+
+    target = paths.seat_dir(folder, MASTER) / "hold-notice.txt"
+    notice = f"{_at(folder, HANDED)}:{_at(folder, TYPED)}\n{text}"
+    if paths.read_text(target) == notice:
+        return
+    try:
+        if tick.tell(folder, seat, tick.LiveHerdr(dict(os.environ)), text) == "room":
+            target.write_text(notice)
+    except (OSError, subprocess.SubprocessError, herdr_host.HerdrError) as error:
+        log("quick master hold notice not told", {"error": str(error)})
+
+
 def held(folder: Path) -> bool:
-    """Whether the operator typed to the master inside the grace, the answer to his last message still runs, or text he
-    has not sent stands in its input line or was found gone inside the grace."""
     from scripts.swarm import idle, operator_grace, unsent
 
     swarm = registry.load(folder)
@@ -56,14 +75,33 @@ def held(folder: Path) -> bool:
     standing = seat is not None and unsent.stands(seat.pane_id, os.environ, "")
     sent = (_at(folder, TYPED) or 0) > (_at(folder, UNSENT) or 0)
     unsent.restart(standing, sent, _file(folder, STOOD), partial(keep, folder, UNSENT))
-    if _now_ms() < operator_grace.unsent_until(_at(folder, UNSENT)):
-        return True
+    now = _now_ms()
+    draft = now < operator_grace.unsent_until(_at(folder, UNSENT))
     typed = _at(folder, TYPED)
-    if typed is None:
-        return False
-    beat = {"state": idle.WORKING, "at": max(typed, _at(folder, WORKED) or 0)}
-    word = idle.said(paths.read_text(_file(folder, WORD)))
-    return _now_ms() < operator_grace.released_at(typed, _at(folder, ANSWERED), beat, word=word)
+    pending = seat is not None and seat.state == registry.PENDING and not withdrawn(folder)
+    handed = (_at(folder, HANDED) or 0) if pending else 0
+    answered = _at(folder, ANSWERED) or 0
+    until = 0
+    if typed is not None:
+        beat = {"state": idle.WORKING, "at": max(typed, _at(folder, WORKED) or 0)}
+        word = idle.said(paths.read_text(_file(folder, WORD)))
+        until = (
+            typed + operator_grace.GRACE_MS
+            if handed >= typed > answered
+            else operator_grace.released_at(typed, answered, beat, word=word)
+        )
+    holding = draft or now < until
+    if holding and pending and seat is not None:
+        unanswered = typed is not None and typed > max(handed, answered)
+        reason = "unsent text or its five minute grace" if draft else "the five minute typing or answer grace"
+        if unanswered:
+            words = paths.read_text(_file(folder, "message")) or f"message typed at {typed}"
+            reason = f"unanswered operator message: {words}. Answer it before handing off."
+        if handed and now - handed > 900_000:
+            _notice(folder, seat, f"Quick master handoff held over 15 minutes: {reason}")
+        elif unanswered and typed is not None and now >= typed + operator_grace.GRACE_MS:
+            _notice(folder, seat, f"Quick master handoff held for an {reason}")
+    return holding
 
 
 def withdrawn(folder: Path) -> bool:

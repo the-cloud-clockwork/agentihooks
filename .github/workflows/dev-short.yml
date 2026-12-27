@@ -147,4 +147,4 @@ jobs:
           persist-credentials: false
       - uses: ./.github/jobs/proofs/focused-tests
         with:
-          context: '{"paths": ${{ toJSON(matrix.paths) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": false, "browser": true, "replay": false}'
+          context: '{"paths": ${{ toJSON(matrix.paths) }}, "leg": ${{ toJSON(matrix.leg) }}, "existing": false, "history": false, "browser": true}'

@@ -118,6 +118,33 @@ ledger refuses the write when they do not, instead of writing it unlocked;
   scaling, is not counted, so a focused task waiting in a full lane raises no
   finding.
 
+## Swarm lanes
+
+Every task works in swarm lane 1, 2 or 3; lane 1 is the default and holds the
+main order. Each lane runs its own queue, and rank and focus act inside it. Free
+seats go to the lane furthest under its share of the worker agents, a lane with
+nothing ready lends its share, and no agent is stopped for a share.
+
+- Open lane 2 or 3 only for work parallel to the main order and different in
+  scope, or for work the main order holds that unblocks others. There are never
+  more than three lanes; everything else stays in lane 1.
+- Write the intent line first, one line saying what the lane is for:
+  `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`. The
+  agents of the lane and your successor read it.
+- Then move the phase:
+  `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`.
+  Its tasks follow, later ones too, except a task with a lane of its own: `agentihooks api --slug <slug> --as <name> task set <id> swarm_lane=2`
+  moves that one.
+- Never move work to dodge an operator focus without his words. His focus holds
+  only the lanes where it covers open work, so a move out of them lifts his hold.
+- Every loop, read the lanes: `agentihooks swarm <slug> status --json`, key
+  `swarm_lanes`, gives each lane's unfinished tasks, agents, share and intent.
+  When a lane has tasks and no agents, read what holds its tasks.
+- Weights are `agentihooks swarm <slug> set lane-weights=60,20,20` by default:
+  three whole numbers that add up to 100, lane 1 above 0.
+- When a lane's work is done, clear its intent with
+  `agentihooks swarm <slug> set lane-2-intent=`.
+
 ## Join
 
 - `agentihooks seat brief` before your first command: it prints your seat's

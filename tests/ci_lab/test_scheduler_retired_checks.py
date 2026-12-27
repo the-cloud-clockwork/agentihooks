@@ -1,3 +1,4 @@
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
@@ -5,14 +6,15 @@ from pathlib import Path
 import pytest
 import requests
 
-from scripts.ci_lab import checks, scheduler
-from scripts.ci_lab.checks import PostInvalid, PostRefused
+from scripts.ci_lab import checks, pass_times, retired_checks, scheduler
+from scripts.ci_lab.checks import Output, PostInvalid, PostRefused
 from scripts.ci_lab.head_index import HEADS
 from scripts.ci_lab.retry import Policy
 from scripts.github_app import GitAuthRefused
 from tests.ci_lab.test_scheduler import CHECK_RUNS, HEAD_A, HEAD_B, REPO, SLUG, FixtureToken, Run, github, plan, unit
 from tests.ci_lab.test_scheduler import restarted as posting
 from tests.ci_lab.test_scheduler_obsolete_merged import prepared, replace_merged
+from tests.ci_lab.test_scheduler_old_grade_posts import Closing, opened
 from tests.ci_lab.test_scheduler_posts import refusing
 from tests.ci_lab.test_scheduler_push_lane import _unbranched
 from tests.ci_lab.test_scheduler_retire import _listing, _queued
@@ -194,3 +196,49 @@ def test_a_live_run_whose_document_is_gone_posts_nothing(tmp_path: Path) -> None
     again.tick(1100)
     assert len(again.lab.poster.posts) == posts
     assert again.lab.client.hget(scheduler.ORIGINS, old) is None
+
+
+class _FirstAlone(Closing):
+    def post(self, head: str, gate: str, status: str, conclusion: str | None, output: Output, shadow: bool) -> int:
+        if self.attempts:
+            return super().post(head, gate, status, conclusion, output, shadow)
+        self.attempts.append(gate)
+        self.posts.append((head, gate, status, conclusion, output, shadow))
+        return self.seeded[gate]
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("lab-retired-grade-ends-its-checks")
+def test_the_later_checks_of_a_retired_grade_close_together_four_at_a_time(lab: Callable[..., Run]) -> None:
+    run, state = opened(lab, gates=8)
+    poster = _FirstAlone(together=4)
+    run.lab.poster = poster
+    assert retired_checks.cancel(run.engine, state.run, CLOSED) == []
+    assert poster.peak == 4
+    assert Counter(poster.attempts) == Counter(state.runs.keys())
+    assert poster.seeded == state.runs
+    assert [post[2:4] for post in poster.posts] == [("completed", "cancelled")] * 9
+
+
+@pytest.mark.wall_clock
+@pytest.mark.feature("lab-retired-grade-ends-its-checks")
+@pytest.mark.parametrize("error", [PostRefused("held"), GitAuthRefused("held"), OSError("held"), PostInvalid("held")])
+def test_a_refused_later_close_is_named_and_its_siblings_still_close(lab: Callable[..., Run], error: Exception) -> None:
+    run, state = opened(lab, gates=3)
+    poster = _FirstAlone(refusal=error, refused="gate-1")
+    run.lab.poster = poster
+    named = f"cannot end gate-1 of {state.run} on {HEAD_A}: held"
+    assert retired_checks.cancel(run.engine, state.run, CLOSED) == [named]
+    assert Counter(poster.attempts) == Counter(state.runs.keys())
+    assert {post[1] for post in poster.posts} == state.runs.keys() - {"gate-1"}
+
+
+@pytest.mark.feature("lab-scheduler-slow-pass-line")
+def test_a_pass_names_the_closes_of_a_retired_grade_and_then_the_drop_of_its_units(lab: Callable[..., Run]) -> None:
+    run = _opened(lab)
+    _wanted(run).heads[REPO] = set()
+    again = _restarted(run)
+    with pass_times.counted() as steps:
+        again.tick(1100)
+    named = [name for name in steps if name in ("cancel checks", "drop units")]
+    assert named == ["cancel checks", "drop units"]

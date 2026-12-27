@@ -239,7 +239,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "scripts/ci_lab_smoke.py",
         "scripts/ci_lab_verdict.py",
         "scripts/ci_queue_order.py",
-        "scripts/ci_requeue_reuse.py",
         "scripts/ci_marker_vectors.py",
         "scripts/ci_persona_room.py",
         "scripts/ci_mutation/__main__.py",
@@ -329,6 +328,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         "tests/chart_workers.py",
         "tests/ci_charts/api_checker_mutation.py",
         "tests/ci_charts/api_rollout.py",
+        "tests/ci_charts/box_settings.py",
         "tests/ci_charts/chart_pod_templates.py",
         "tests/ci_charts/chart_timers.py",
         "tests/count_floor.py",
@@ -402,8 +402,6 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     if (ROOT / "scripts/ci_wall_clock.py").exists():
         expected.append("scripts/ci_wall_clock.py")
     expected.append("scripts/ci_double_patch.py")
-    if (ROOT / ".github/actions/browser-cache/use-image.sh").exists():
-        expected.append(".github/actions/browser-cache/use-image.sh")
     routing_contracts = [
         "tests/test_ci_anton_runners.py",
         "tests/test_ci_runner_classes.py",

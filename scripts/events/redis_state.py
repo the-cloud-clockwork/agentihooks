@@ -76,6 +76,10 @@ class RedisStateStore:
             return []
         return [_entry(key, raw) for key, raw in zip(keys, self.redis.hmget(self._current, keys))]
 
+    def matching(self, pattern: str) -> list[StateEntry]:
+        found = (_entry(key, raw) for key, raw in self.redis.hscan_iter(self._current, match=pattern))
+        return [entry for entry in found if entry is not None]
+
     def create(self, key: str, value: bytes) -> int:
         return self._write(key, value, None, f"state key {key!r} exists")
 

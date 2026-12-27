@@ -1,0 +1,12 @@
+{
+  "id": "hub-readiness-names-the-missing-stream",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-readiness-one-swarm-boundary",
+  "behaviour": "When a swarm's state stream or lane queue stream is missing on the bus, the error names that stream, so the hub's skipped line for the swarm names both the swarm and the stream while every later swarm still gets its offers.",
+  "seam": "scripts.events.nats_replicas.ready, scripts.events.nats.NatsWorkQueue and scripts.hub.readiness.Readiness.poll",
+  "tests": [
+    "tests/events/test_nats_name_bindings.py::test_a_missing_lane_queue_stream_is_named_when_the_queue_opens",
+    "tests/events/test_nats_state.py::test_a_missing_state_stream_is_named_when_its_store_opens",
+    "tests/hub/test_readiness.py::test_the_skipped_line_names_the_swarm_and_its_missing_stream"
+  ]
+}

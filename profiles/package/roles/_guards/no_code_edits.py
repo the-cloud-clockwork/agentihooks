@@ -3,6 +3,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 PLANNERS = {"master", "planner"}
 BUILTIN_WRITES = {"edit", "write", "notebookedit"}
@@ -78,7 +79,7 @@ def _shell_deny(payload: dict, role: str, home: Path) -> str:
     )
 
 
-def deny_reason(payload: dict, role: str, home: Path) -> str:
+def deny_reason(payload: dict[str, Any], role: str, home: Path) -> str:
     tool = payload["tool_name"].lower()
     if tool == "bash":
         return _shell_deny(payload, role, home)

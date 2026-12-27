@@ -1,0 +1,11 @@
+{
+  "gate": "semgrep/charts/ci-box-settings-reach-the-named-machines-only",
+  "reason": "test_a_node_that_is_not_a_ci_box_fails_the_render: the chart no longer looks a machine up in the refused list, so a refused machine renders",
+  "edits": [
+    {
+      "path": "deploy/helm/agentihooks-ci-box-settings/templates/daemonset.yaml",
+      "before": "{{- if has $node $.Values.refusedNodes }}\n",
+      "after": "{{- if false }}\n"
+    }
+  ]
+}

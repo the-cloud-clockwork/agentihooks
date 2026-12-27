@@ -8,6 +8,7 @@ manual one and the tick still fills its seats.
 """
 
 import json
+from collections.abc import Iterable
 from typing import Any
 
 from scripts.inbox.seats import seat_address
@@ -83,8 +84,12 @@ def run(slug: str, config: SwarmConfig, store: RedisStore, runtime: Any, doc: di
         return master_fill.run(slug, config, store, runtime, doc, now_ms)
     agents = [a for a in store.agents(slug) if a.state != "finished"]
     want = wanted(found, agents) if found else stepped(config.masters_step, agents)
-    acting = stand_in.current(store.redis, slug).seat
-    want = next((index for index in range(want + 1, seats.count(slug) + 1) if _address(slug, index) == acting), want)
+    live = runtime.live_names()
+    acting = {
+        stand_in.current(store.redis, slug).seat,
+        masters.lead_of(slug, [a.seat or _address(slug, 1) for a in agents if a.lane == MASTER and a.name in live]),
+    }
+    want = next((index for index in range(seats.count(slug), want, -1) if _address(slug, index) in acting), want)
     actions = _resize(slug, store, doc, agents, seats.count(slug), want, now_ms)
     count = seats.count(slug)
     actions += _post_owed(slug, store, doc, agents, count, now_ms)
@@ -127,14 +132,23 @@ def _address(slug: str, index: int) -> str:
     return seat_address(slug, masters.seat(index))
 
 
-def _ask(slug, store, occupied, retiring, indexes, want, now_ms):
-    actions, lead = [], _address(slug, 1)
+def _ask(
+    slug: str,
+    store: RedisStore,
+    occupied: dict[str, AgentRecord],
+    retiring: dict[str, list[Any]],
+    indexes: Iterable[int],
+    want: int,
+    now_ms: int,
+) -> list[str]:
+    actions: list[str] = []
+    lead = _address(slug, 1)
     for index in indexes:
         address = _address(slug, index)
         agent = occupied.get(address)
         if agent and address not in retiring:
             text = ASK.format(slug=slug, want=want, address=address, lead=lead)
-            retiring[address] = [now_ms, InboxStore(store.redis).send(SENDER, address, text).id]
+            retiring[address] = [now_ms, InboxStore(store.redis, keep_seat=True).send(SENDER, address, text).id]
             actions.append(f"asked {agent.name} to hand off retiring seat {address}")
     return actions
 

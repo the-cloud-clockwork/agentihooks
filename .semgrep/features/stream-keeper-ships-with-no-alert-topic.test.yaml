@@ -1,0 +1,19 @@
+ringing:
+  streamKeeper:
+    enabled: false
+    # ruleid: stream-keeper-ships-with-no-alert-topic
+    alertUrl: https://ntfy.example/anton-alerts
+drilling:
+  streamKeeper:
+    enabled: false
+    # ruleid: stream-keeper-ships-with-no-alert-topic
+    alertUrl: http://ntfy.example/anton-drill
+shipped:
+  streamKeeper:
+    enabled: false
+    # ok: stream-keeper-ships-with-no-alert-topic
+    alertUrl: ""
+other:
+  stallWatch:
+    # ok: stream-keeper-ships-with-no-alert-topic
+    alertUrl: https://ntfy.example/anton-alerts

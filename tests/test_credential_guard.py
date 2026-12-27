@@ -24,6 +24,7 @@ from hooks.context.credential_guard import (
     dotenv_keys,
     evaluate,
     strip_heredocs,
+    substitutions,
 )
 
 pytestmark = pytest.mark.unit
@@ -1067,6 +1068,67 @@ def test_a_heredoc_substitution_keeps_the_credential_tree_scan(tmp_path: Path) -
 @pytest.mark.feature("credential-guard-heredoc-substitutions")
 def test_a_spelled_heredoc_token_hides_no_later_heredoc_body() -> None:
     reason = decide(_bash('cat <<AHHEREDOC9 "\n" <<EOF\n$(cat .env)\nEOF'))
+
+    assert reason is not None
+    assert reason == decide(_bash("cat .env"))
+
+
+NESTED_BACKTICK_READS = [
+    "`echo \\`cat .env\\``",
+    "`echo \\`echo \\\\\\`cat .env\\\\\\`\\``",
+    "`printf a; echo \\`true; cat .env\\``",
+    "\\` `echo \\`cat .env\\``",
+]
+
+
+@pytest.mark.feature("credential-guard-heredoc-substitutions")
+@pytest.mark.parametrize(
+    ("text", "bodies"),
+    [
+        ("`echo \\`date\\``", ["echo `date`"]),
+        ("`echo \\`echo \\\\\\`date\\\\\\`\\``", ["echo `echo \\`date\\``"]),
+        ("`date` `echo \\`date\\``", ["date", "echo `date`"]),
+        ("`printf \\\\`", ["printf \\"]),
+        ("`echo \\`date", []),
+    ],
+    ids=["one-level", "two-levels", "second", "escaped-backslash", "unclosed"],
+)
+def test_a_backtick_substitution_ends_at_an_unescaped_backtick(text: str, bodies: list[str]) -> None:
+    assert substitutions(text) == bodies
+
+
+@pytest.mark.feature("credential-guard-heredoc-substitutions")
+@pytest.mark.parametrize("command", ["cat <<EOF\n{}\nEOF", "echo {}"], ids=["heredoc", "top-level"])
+@pytest.mark.parametrize("body", NESTED_BACKTICK_READS, ids=["one-level", "two-levels", "segments", "literal-first"])
+def test_a_credential_read_nested_behind_an_escaped_backtick_is_refused(command: str, body: str) -> None:
+    reason = decide(_bash(command.format(body)))
+
+    assert reason is not None
+    assert reason == decide(_bash("cat .env"))
+
+
+@pytest.mark.feature("credential-guard-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "cat <<EOF\n`echo \\`date\\``\nEOF",
+        "cat <<'EOF'\n`echo \\`cat .env\\``\nEOF",
+        "echo `echo \\`date\\``",
+    ],
+    ids=["heredoc", "quoted-heredoc", "top-level"],
+)
+def test_an_escaped_backtick_that_reads_no_credential_passes(command: str) -> None:
+    assert decide(_bash(command)) is None
+
+
+@pytest.mark.feature("credential-guard-heredoc-substitutions")
+@pytest.mark.parametrize(
+    "command",
+    ["echo \\` \\` `cat .env`", "echo \\` `cat .env`", 'ssh h "\\`cat .env; true\\`"'],
+    ids=["after-a-pair", "after-one", "remote-pair"],
+)
+def test_a_credential_read_beside_escaped_literal_backticks_is_refused(command: str) -> None:
+    reason = decide(_bash(command))
 
     assert reason is not None
     assert reason == decide(_bash("cat .env"))

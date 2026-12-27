@@ -1,0 +1,15 @@
+{
+  "id": "master-scale-spares-acting-front-door",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-shrink-spares-acting-front-door",
+  "behaviour": "A master pool shrink preserves the bare master while live and otherwise the lowest numbered live master, while higher seats remain eligible to retire.",
+  "seam": "scripts.swarm_v2.master_scale.run",
+  "tests": [
+    "tests/test_swarm_v2_master_scale.py::test_a_shrink_spares_the_only_live_master_without_the_front_door",
+    "tests/test_swarm_v2_master_scale.py::test_a_shrink_still_retires_seat_two_with_a_live_front_door",
+    "tests/test_swarm_v2_master_scale.py::test_a_shrink_spares_the_lowest_live_master_and_retires_higher_seats",
+    "tests/feature_checks/test_master_count_lanes.py::test_the_registered_master_count_check_accepts_the_installed_shrink",
+    "tests/feature_checks/test_master_count_lanes.py::test_the_master_count_check_refuses_retiring_the_only_live_master",
+    "tests/feature_checks/test_master_count_lanes.py::test_the_master_count_check_refuses_keeping_a_spare_beside_the_front_door"
+  ]
+}

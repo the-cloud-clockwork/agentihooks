@@ -223,7 +223,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Agent retirement and resume
 
-- `scripts/swarm`: `agent_reads`, `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
+- `scripts/swarm`: `agent_lists`, `agent_reads`, `continuation`, `dead_resume`, `deliberate_exit`, `drain_watch`, `held_elsewhere`, `idle`, `lifecycle`, `lifetime`, `overrun`, `reaper`, `recovery_view`, `resume`, `retire_watch`, `revoked_seats`, `run_window`, `seat_heads`, `stale_nudge`
 - `scripts/swarm_v2`: `restore_decisions`, `retention`
 - `scripts/tick/steps`: `agents`
 
@@ -359,7 +359,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Coordination gates
 
-- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `enforcement`, `entry`, `expert_stop`, `first_read`, `front_lease`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
+- `scripts/gates`: `__init__`, `__main__`, `base`, `brain`, `budget`, `build`, `catalog`, `claim_stop`, `denied`, `enforcement`, `entry`, `expert_stop`, `first_read`, `front_lease`, `identity`, `import_failure`, `intent`, `intent_carry`, `intent_history`, `intent_judge`, `lift`, `log`, `modes`, `one_push`, `placement`, `plan_verdicts`, `progress`, `prompts`, `push_stop`, `quiet`, `recon`, `reruns`, `subagents`, `talk`, `verdicts`, `watch`
 
 ### Agent inbox
 
@@ -429,7 +429,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Ledger server and API
 
-- `scripts/swarm_ledger`: `__init__`, `api_service`, `authority_context`, `composition`, `hive_work`, `ledger_authority`, `ledger_clock`, `ledger_files`, `ledger_health`, `ledger_layout`, `ledger_locks`, `ledger_names`, `ledger_route`, `ledger_server`, `ledger_stats`, `ledger_time_left`, `models`, `op_context`, `outbox_host`, `page_assets`, `page_policy`, `page_tips`, `ports`, `request_body`, `request_metrics`, `server_code`, `server_compose`, `server_handoff`, `server_lifetime`, `server_supervisor`, `services`, `warm_writer`, `write_timing`
+- `scripts/swarm_ledger`: `__init__`, `api_service`, `authority_context`, `composition`, `heap_snapshot`, `hive_work`, `ledger_authority`, `ledger_clock`, `ledger_files`, `ledger_health`, `ledger_layout`, `ledger_locks`, `ledger_names`, `ledger_route`, `ledger_server`, `ledger_stats`, `ledger_time_left`, `models`, `op_context`, `outbox_host`, `page_assets`, `page_policy`, `page_tips`, `ports`, `request_body`, `request_metrics`, `server_code`, `server_compose`, `server_handoff`, `server_lifetime`, `server_supervisor`, `services`, `warm_writer`, `write_timing`
 - `scripts/swarm_ledger/adapters`: `__init__`, `hive`, `hooks`, `presence`, `safety_nudge`, `seat_crons`, `swarm`
 - `scripts/swarm_ledger/api`: `__init__`, `admin`, `client`, `errors`, `hives`, `monitor`, `mutations`, `proofs`, `receipts`, `resources`, `routes`, `routing`, `schemas`, `services`, `summary`, `task_list`, `worker_writes`
 

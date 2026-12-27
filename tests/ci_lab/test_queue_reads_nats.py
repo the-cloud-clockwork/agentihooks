@@ -3,11 +3,12 @@
 import random
 import time
 from collections.abc import Iterator
+from threading import Timer
 from typing import Any
 
 import pytest
 
-from scripts.ci_lab import queue
+from scripts.ci_lab import pass_times, queue
 from scripts.events.bus import StateConflict
 from scripts.inbox import store_calls
 from scripts.inbox.records import Records, Step
@@ -17,6 +18,7 @@ from tests.inbox.records_backend import opened
 
 ASKS = 100
 WAITING = 600
+HELD_S = 0.3
 
 
 @pytest.fixture(scope="module")
@@ -118,6 +120,30 @@ def test_taking_many_units_out_asks_the_store_a_few_times_and_keeps_the_order_of
     assert jobs.members("other", "pending") == {*stay}
     assert not any(jobs.held({name: name for name in leave}))
     assert asked.calls <= 12
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_one_write_of_a_lease_waits_for_its_reads_and_for_the_answer_of_its_commit_alone(client: Any) -> None:
+    jobs, asked = queue.Queue(client), store_calls.Count()
+    [name] = jobs.enqueue([unit("u")], "head", {})
+    assert jobs.claim(found(jobs, name), "w", "tok", 100, 50)
+    with store_calls.into(asked):
+        assert jobs.extend(name, "tok", 200)
+    assert {part: calls for part, (_, calls) in asked.parts.items()} == {"last sequence": 1, "commit": 1}
+    assert 0 < asked.parts["commit"][0] < asked.seconds
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_a_pass_names_its_wait_for_the_turn_apart_from_its_write(client: Any) -> None:
+    jobs = queue.Queue(client)
+    names = jobs.enqueue([unit("a"), unit("b")], "head", {})
+    jobs.turn.acquire()
+    Timer(HELD_S, jobs.turn.release).start()
+    with pass_times.counted() as steps:
+        assert jobs.retire(names) == names
+    [waited] = steps["queue turn"]
+    assert waited >= HELD_S * 0.9
+    assert len(steps["queue write"]) == 1
 
 
 @pytest.mark.feature("lab-removal-reads-parts-together")

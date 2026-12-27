@@ -7,6 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -313,3 +314,219 @@ def test_the_grace_is_the_one_of_a_ledger_swarm(seat: Seat, monkeypatch: pytest.
     seat.talked(10)
     assert seat.run("stop") == 0
     assert registry.load(seat.host.folder) is None
+
+
+@pytest.mark.parametrize("second", [299, 300, 301])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_accepted_handoff_releases_from_typing_despite_an_old_answer(seat: Seat, second: int) -> None:
+    from scripts.quick import grace
+
+    seat.answers()
+    seat.clock.seconds = 1
+    seat.types()
+    seat.clock.seconds = 11
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = second + 1
+    seat.works()
+    assert grace.held(seat.host.folder) is (second < 300)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_late_answer_after_an_accepted_handoff_gives_him_five_minutes_and_no_later_stop_adds_any(seat: Seat) -> None:
+    from scripts.quick import grace
+
+    seat.types()
+    seat.clock.seconds = 10
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 290
+    seat.answers()
+    seat.clock.seconds = 400
+    seat.answers()
+    seat.clock.seconds = 589
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 590
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.parametrize("fault", [FileNotFoundError("herdr"), subprocess.TimeoutExpired("herdr", 30)])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_pane_that_cannot_be_told_changes_nothing_of_the_hold(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, fault: Exception
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    asked = Mock(side_effect=fault)
+    monkeypatch.setattr(herdr_host, "prompt", asked)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 320
+    seat.works()
+    assert grace.held(seat.host.folder)
+    asked.assert_called_once()
+    seat.answers()
+    seat.clock.seconds = 620
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_new_unanswered_message_is_named_once_and_keeps_its_grace(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Please explain why the crew has no master")
+    for second in (319, 320, 321):
+        seat.clock.seconds = second
+        seat.works()
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 1
+    assert "Please explain why the crew has no master" in notices[0]
+    seat.answers()
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 621
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_past_fifteen_minutes_explains_its_reason_once(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Please finish the answer before handing off")
+    seat.clock.seconds = 899
+    seat.works()
+    assert grace.held(seat.host.folder)
+    notices.clear()
+    for second in (911, 921):
+        seat.clock.seconds = second
+        seat.works()
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 1
+    assert "15 minutes" in notices[0]
+    assert "unanswered" in notices[0]
+    assert "Please finish the answer before handing off" in notices[0]
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_failed_hold_notice_is_retried_without_repeating_a_successful_notice(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or len(notices) > 1)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 320
+    seat.works()
+    for _ in range(3):
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 2
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_notice_omits_a_message_the_secret_scanner_refuses(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    monkeypatch.setattr("hooks.secrets.scan", lambda text, mode: ["refused"])
+    seat.clock.seconds = 20
+    seat.types("private words that must not be repeated")
+    seat.clock.seconds = 320
+    seat.works()
+    assert grace.held(seat.host.folder)
+    assert "[message omitted]" in notices[0]
+    assert "private words" not in notices[0]
+    assert "private words" not in (paths.seat_dir(seat.host.folder, "master") / "message.at").read_text()
+
+
+@pytest.mark.parametrize("withdrawal", ["adopt", "keep going"])
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_withdrawn_handoff_never_shortens_a_later_answers_grace(seat: Seat, withdrawal: str) -> None:
+    from scripts.quick import grace
+    from scripts.swarm import idle
+
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    if withdrawal == "adopt":
+        registry.set_state(seat.host.folder, "master", registry.READY)
+    else:
+        grace.keep_word(seat.host.folder, idle.KEEP)
+    seat.clock.seconds = 200
+    seat.answers()
+    seat.clock.seconds = 320
+    assert grace.held(seat.host.folder)
+    seat.clock.seconds = 500
+    assert not grace.held(seat.host.folder)
+
+
+@pytest.mark.feature("quick-master-operator-grace")
+def test_each_new_hold_reports_the_same_unanswered_words_once(seat: Seat, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    for start in (0, 1000):
+        seat.clock.seconds = start
+        seat.types()
+        seat.answers()
+        seat.clock.seconds += 10
+        assert seat.run("handoff") == 0
+        seat.clock.seconds += 10
+        seat.types("Explain the remaining work")
+        seat.clock.seconds += 300
+        seat.works()
+        assert grace.held(seat.host.folder)
+        assert grace.held(seat.host.folder)
+    assert len(notices) == 2
+    assert notices[0] == notices[1]
+
+
+@pytest.mark.parametrize(
+    ("alive", "status", "typed"),
+    [(False, "idle", ""), (None, "idle", ""), (True, "working", ""), (True, "idle", "draft")],
+)
+@pytest.mark.feature("quick-master-operator-grace")
+def test_a_hold_notice_never_types_into_a_bare_busy_or_typed_pane(
+    seat: Seat, monkeypatch: pytest.MonkeyPatch, alive: bool | None, status: str, typed: str
+) -> None:
+    from scripts import herdr_host
+    from scripts.quick import grace
+
+    notices: list[str] = []
+    monkeypatch.setattr(herdr_host, "prompt", lambda pane, text, environ: notices.append(text) or True)
+    seat.talked(10)
+    assert seat.run("handoff") == 0
+    seat.clock.seconds = 20
+    seat.types("Explain the remaining work")
+    seat.clock.seconds = 920
+    seat.works()
+    seat.host.alive = alive
+    monkeypatch.setattr(seat.host, "status", lambda pane: status)
+    monkeypatch.setattr(seat.host, "typed", lambda pane: typed)
+    assert grace.held(seat.host.folder)
+    assert not notices

@@ -1,0 +1,6 @@
+{
+  "tests/test_shard_summary.py::test_without_a_pull_request_plan_the_line_is_the_one_printed_before": {
+    "reader": "Standards reader",
+    "reason": "The main test run reuses only passed results of dev; the plan of earlier pull request runs this case held leaves, and the tests of the dev plan stay in the same file."
+  }
+}

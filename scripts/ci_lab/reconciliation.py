@@ -1,4 +1,4 @@
-"""The lab scheduler's reconciliation of open pull request and plant branch heads no head event reached it with.
+"""The lab scheduler's reconciliation of open pull request, plant branch and gate heads no head event reached it with.
 
 `due` and `recent` and `fresh` are the pure bounds of a reconciliation: its cadence, which listed pull requests are
 candidates by how recently they were updated, and which candidate's commit is recent enough to take in. A
@@ -14,21 +14,25 @@ from typing import Any, Protocol
 
 from scripts.ci_lab.git_auth import GITHUB
 from scripts.ci_lab.intake import RECONCILE, reconcile, slug
-from scripts.ci_lab.webhooks import PLANT, HeadEvent
+from scripts.ci_lab.webhooks import GATE, PLANT, HeadEvent
 
 CADENCE_MS = 120_000
 RECENT_MS = 3_600_000
 FRESH_MS = 86_400_000
+ASKED_MS = 180_000
 PER_PASS = 4
 PLANT_READS = 20
+GATE_LANE = f"{GATE}/"
 
 Tip = tuple[str, str, str]
 Found = tuple[list[HeadEvent], list[str]]
+Known = Callable[[str, str], bool]
 
 
 class Reader(Protocol):
     """The reader a reconciliation needs: every open pull request of a repository, the committer date of one of its
-    commits, the head of each plant branch by ref, and the time and actor of the push that left a head on a ref."""
+    commits, the head of each plant branch by ref, the time and actor of the push that left a head on a ref, and the
+    start and head event of each gate run in progress."""
 
     def __call__(self, repo: str) -> list[Mapping[str, Any]]: ...
 
@@ -37,6 +41,8 @@ class Reader(Protocol):
     def plants(self, repo: str) -> dict[str, str]: ...
 
     def pushed(self, repo: str, ref: str, sha: str) -> tuple[datetime, str]: ...
+
+    def gates(self, repo: str) -> list[tuple[datetime, HeadEvent]]: ...
 
 
 def due(last_ms: int | None, now_ms: int) -> bool:
@@ -75,6 +81,30 @@ def line(event: HeadEvent) -> str:
     """Return the line a scheduler prints for a reconciled head, naming its pull request when it has one."""
     pull = f"#{event.pull_number}" if event.pull_number else ""
     return f"reconciled {event.head} of {event.repo}{pull}: no head event reached the lab"
+
+
+def known_as(event: HeadEvent) -> str:
+    """Return the name the lab knows a head by: a gate head's lane, since every gate head was a push to dev before, and
+    any other head itself."""
+    return f"{GATE_LANE}{event.head}" if event.event == GATE else event.head
+
+
+def gates(reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> Found:
+    """Return the heads of the gate runs started at least `ASKED_MS` ago that the lab does not know as gates, each once,
+    and one line for each listing that failed. A younger run's own event is still on its way."""
+    taken: dict[tuple[str, str], HeadEvent] = {}
+    lines: list[str] = []
+    for repo in sorted(served):
+        try:
+            listed = reader.gates(repo)
+        except OSError as error:
+            lines.append(f"cannot list the gate runs of {repo}: {error}")
+            continue
+        for started, event in listed:
+            asked = now_ms - int(started.timestamp() * 1000) >= ASKED_MS
+            if asked and not known(event.repo, known_as(event)):
+                taken.setdefault((event.repo, event.head), event)
+    return list(taken.values()), lines
 
 
 @dataclass
@@ -151,7 +181,7 @@ class Reconciliation:
     pool: ThreadPoolExecutor = field(default_factory=lambda: ThreadPoolExecutor(1))
     searching: Future[Found] | None = None
 
-    def run(self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]) -> Found:
+    def run(self, reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> Found:
         """Return the head events one scheduler pass takes in and the lines it prints: those of the reconciliation
         that is due or, with `beside`, of the search an earlier pass started, once it ended. A head the lab came to know
         while that search ran is left out, and the error that ended a search is raised here."""
@@ -165,18 +195,19 @@ class Reconciliation:
         self.searching = self.pool.submit(self._search, reader, now_ms, served, known)
         return [], []
 
-    def _ended(self, searching: Future[Found], known: Callable[[str, str], bool]) -> Found:
+    def _ended(self, searching: Future[Found], known: Known) -> Found:
         if not searching.done():
             return [], []
         self.searching = None
         events, lines = searching.result()
-        return [event for event in events if not known(event.repo, event.head)], lines
+        return [event for event in events if not known(event.repo, known_as(event))], lines
 
-    def _search(self, reader: Reader, now_ms: int, served: frozenset[str], known: Callable[[str, str], bool]) -> Found:
-        """Return what one reconciliation finds: the heads of the recent pull requests that `known(repo, head)` does not
-        hold, each once however many pull requests carry it, whose commit is fresh, up to `PER_PASS` of them, then the
-        plant branch heads that `PlantPushes` takes in. A commit time is kept while its head stays unknown and
-        listed."""
+    def _search(self, reader: Reader, now_ms: int, served: frozenset[str], known: Known) -> Found:
+        """Return what one reconciliation finds: the gate heads `gates` takes in, the heads of the recent pull requests
+        that `known(repo, head)` does not hold, each once however many pull requests carry it, whose commit is fresh, up
+        to `PER_PASS` of them, then the plant branch heads that `PlantPushes` takes in. A commit time is kept while its
+        head stays unknown and listed."""
+        asking, unlisted = gates(reader, now_ms, served, known)
         pulls, lines = _listed(reader, served)
         unknown: dict[tuple[str, str], HeadEvent] = {}
         for event in reconcile(recent(pulls, now_ms), known):
@@ -197,7 +228,7 @@ class Reconciliation:
         plants, named = self.plants.run(
             reader, now_ms, served, lambda repo, head: (slug(repo), head) in pulled or known(repo, head)
         )
-        return [*taken, *plants], [*lines, *named]
+        return [*asking, *taken, *plants], [*unlisted, *lines, *named]
 
     def _committed_ms(self, reader: Reader, head: tuple[str, str]) -> int:
         if head not in self.commits:

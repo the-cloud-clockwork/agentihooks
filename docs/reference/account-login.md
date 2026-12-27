@@ -193,12 +193,33 @@ another account that is older by its own dates than the stored one is replaced
 by the stored login, way `take`, also by the keeper of a cluster pod, which holds
 it without the renewal key. Each former login is first kept aside, whole, in a
 private file of its own beside the slot, `former-login-<time>.json`; the keeper
-drops such a file once the slot holds the login of its record and the sign in of
-the kept login ended by its own date, when its renewal key is dead. One saved
-without that date stays, and `agentihooks claude login --remove N` removes them
-with the slot. While a session of this machine reads the slot, or a live holder
-claimed it, the login here stays, whatever its state, so no running session
-changes its account.
+drops such a file once the slot holds the login of its record, the sign in of
+the kept login ended by its own date, when its renewal key is dead, and its
+account signed in anew: the record of some slot holds a newer login of that
+account that the service did not refuse. One saved without that date, or whose
+account did not sign in anew, stays, and `agentihooks claude login --remove N`
+removes them with the slot. While a session of this machine reads the slot, or a live holder
+claimed it, the login here stays, whatever its state, with one exception.
+
+Masters and slaves that can only show `Login expired` are healed from the record:
+where the slot is the one the masters use now, every live holder of it is a master
+or a slave, and the login here ended with no renewal key, the stored login is
+taken under them and their names are noted beside the slot. A session that still
+works, a worker and any other slot stay. At its next beat the hive service of that
+machine writes the account of the slot into the swarm record of each such session,
+prints one line and leaves one information line at the front door seat, with
+session and slot. No reader of the process account gets an exception: the tick's
+own check then asks such a master for its handoff, with the operator hold in
+force, and retires such a slave, so the successor starts on the new account and
+the 70 percent rule reads the right one. Until it ends, such a session files no
+quota reading.
+
+```bash
+python -m scripts.feature_checks.login_moved_sessions
+```
+
+The live check plays this on a throwaway folder with made up logins and a made
+up record, and ends with a line that starts with `ok` when every step held.
 Without `OPENBAO_URL` and `OPENBAO_TOKEN` the command refuses with exit 1, and
 a record that could not be read ends it with `record not read`, exit 1, and no
 change. `--read` needs `--sync`, `--sync` needs `--master`, and a slot outside

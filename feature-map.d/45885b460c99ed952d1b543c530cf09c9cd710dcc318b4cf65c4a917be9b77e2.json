@@ -7,7 +7,7 @@
     "tests/context/test_operator_mode.py::test_the_stop_hook_never_refuses_a_long_reply_while_off",
     "tests/context/test_operator_mode.py::test_a_failing_stop_condition_is_logged_and_never_raises_into_the_stop_hook",
     "tests/context/test_operator_mode.py::test_a_typed_worker_turn_while_away_never_lifts_the_away_state",
-    "tests/context/test_operator_mode.py::test_master_pane_prompt_is_present_only_during_quiet_window",
+    "tests/context/test_operator_mode.py::test_after_his_turn_a_master_pane_prompt_is_present_only_during_quiet_window",
     "tests/context/test_operator_mode.py::test_every_swarm_agent_starts_off",
     "tests/context/test_operator_mode.py::test_operator_on_makes_the_operator_present_and_operator_off_away"
   ]

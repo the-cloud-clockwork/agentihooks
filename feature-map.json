@@ -266,18 +266,7 @@
         "tests/test_reused_coverage.py::test_the_coverage_sqlite_runtime_enables_uri_paths",
         "tests/test_reused_coverage.py::test_a_missing_coverage_source_is_never_created",
         "tests/test_reused_coverage.py::test_the_carried_source_rejects_writes_after_attachment",
-        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection",
-        "tests/test_reused_coverage.py::test_coverage_carry_acceptance_rejects_loss_or_no_improvement"
-      ]
-    },
-    {
-      "id": "small-reuse-import-coverage",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-coverage-carry-small-reuse",
-      "behaviour": "Coverage carry preserves unique import time arcs from artifacts that contain none of the reused tests.",
-      "seam": "scripts.ci_branch_coverage.main",
-      "tests": [
-        "tests/test_ci_branch_coverage.py::test_an_artifact_without_reused_tests_keeps_its_unique_import_coverage"
+        "tests/test_reused_coverage.py::test_coverage_attachment_faults_fail_the_readonly_protection"
       ]
     },
     {
@@ -1328,17 +1317,22 @@
       "id": "credential-guard-heredoc-substitutions",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-credential-guard-heredoc-substitution",
-      "behaviour": "The credential guard judges executable dollar and backtick command substitutions in unquoted heredoc bodies like stages, refusing credential reads and preserving recursive tree scans. Quoted delimiters keep their bodies literal for ordinary consumers. Literal body commands, process substitution text, escaped substitution markers and safe substitutions pass. Existing shell consumer checks still apply.",
+      "behaviour": "The credential guard judges executable dollar and backtick command substitutions in unquoted heredoc bodies like stages, refusing credential reads and preserving recursive tree scans. Quoted delimiters keep their bodies literal for ordinary consumers. Literal body commands, process substitution text, escaped substitution markers and safe substitutions pass. A backtick substitution ends only at an unescaped backtick, so a read nested behind an escaped one is refused at any level. Existing shell consumer checks still apply.",
       "seam": "hooks.context.credential_guard.decide and evaluate on Bash heredoc payloads",
       "rules": [
-        "credential-guard-heredoc-substitution"
+        "credential-guard-heredoc-substitution",
+        "backtick-close-ignores-escape"
       ],
       "tests": [
         "tests/test_credential_guard.py::test_an_unquoted_heredoc_credential_substitution_is_refused",
         "tests/test_credential_guard.py::test_a_quoted_heredoc_credential_substitution_stays_literal",
         "tests/test_credential_guard.py::test_an_unquoted_heredoc_without_a_credential_substitution_passes",
         "tests/test_credential_guard.py::test_a_heredoc_substitution_keeps_the_credential_tree_scan",
-        "tests/test_credential_guard.py::test_a_spelled_heredoc_token_hides_no_later_heredoc_body"
+        "tests/test_credential_guard.py::test_a_spelled_heredoc_token_hides_no_later_heredoc_body",
+        "tests/test_credential_guard.py::test_a_backtick_substitution_ends_at_an_unescaped_backtick",
+        "tests/test_credential_guard.py::test_a_credential_read_nested_behind_an_escaped_backtick_is_refused",
+        "tests/test_credential_guard.py::test_an_escaped_backtick_that_reads_no_credential_passes",
+        "tests/test_credential_guard.py::test_a_credential_read_beside_escaped_literal_backticks_is_refused"
       ]
     },
     {
@@ -3469,14 +3463,16 @@
       "id": "quota-notice-per-pass-work",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2887",
-      "behaviour": "The quota notice step's readiness sweeps compute the focus queue once per dispatcher guard call and once per readiness snapshot, and its quota requirements resolve each distinct profile's Claude only answer once per call, so its own CPU stops growing with open tasks times task rows and with ready tasks times profile files; on the live rig-grade-swarm view of 7972 rows and 740 ready tasks the body fell from 14.1 to 1.3 CPU seconds.",
-      "seam": "scripts.swarm.dispatcher.guarded, scripts.swarm.readiness.claimable over a readiness.Snapshot, scripts.swarm.claim_hold.holds given a focus queue, and scripts.swarm.runtime.HerdrRuntime.quota_requirements",
+      "behaviour": "The quota notice step's readiness sweeps compute the focus queue once per dispatcher guard call, once per readiness snapshot and once per rank pass sweep of the claimable tasks, and its quota requirements resolve each distinct profile's Claude only answer once per call, so its own CPU stops growing with open tasks times task rows and with ready tasks times profile files; on the live rig-grade-swarm view of 7972 rows and 740 ready tasks the body fell from 14.1 to 1.3 CPU seconds.",
+      "seam": "scripts.swarm.dispatcher.guarded, scripts.swarm.dispatcher._claimable, scripts.swarm.readiness.claimable over a readiness.Snapshot, scripts.swarm.claim_hold.holds given a focus queue, and scripts.swarm.runtime.HerdrRuntime.quota_requirements",
       "tests": [
         "tests/swarm/test_quota_notice_per_pass.py::test_the_dispatcher_guard_keeps_the_focused_chain_and_drops_held_work",
         "tests/swarm/test_quota_notice_per_pass.py::test_the_dispatcher_guard_computes_the_focus_queue_once_whatever_the_open_task_count",
         "tests/swarm/test_quota_notice_per_pass.py::test_claimable_over_a_snapshot_agrees_with_ready_for_every_task",
         "tests/swarm/test_quota_notice_per_pass.py::test_claimable_computes_the_focus_queue_once_per_snapshot",
         "tests/swarm/test_quota_notice_per_pass.py::test_claim_hold_uses_the_focus_queue_handed_in",
+        "tests/swarm/test_quota_notice_per_pass.py::test_the_rank_pass_agrees_with_ready_for_every_task",
+        "tests/swarm/test_quota_notice_per_pass.py::test_the_rank_pass_computes_the_focus_queue_once_whatever_the_open_task_count",
         "tests/swarm/test_quota_notice_per_pass.py::test_quota_requirements_keep_each_profile_answer",
         "tests/swarm/test_quota_notice_per_pass.py::test_quota_requirements_look_up_each_profile_once_per_call"
       ],
@@ -4482,7 +4478,7 @@
       "origin": "regression",
       "ordered_at": "2026-12-04",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2936",
-      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it, it took the master seat by hand or it sits in a quick swarm seat, known by its launch variables or its herdr pane. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. A quick swarm seat is told the seat cron with its own address, and a schedule aimed at that address posts one line a firing to the quick room and tells the idle pane; an address with no live quick seat is refused. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
+      "behaviour": "No agent creates a recurring schedule owned by its own session, whether the swarm launched it, it took the master seat by hand or it sits in a quick swarm seat, known by its launch variables or its herdr pane. The pre tool hook refuses, on every harness, a native CronCreate call that is recurring or leaves recurring unset (wrapped names included), the agentihooks scheduler tool cron_add aimed at a session, and a shell agentihooks cron add given a session target in any spelling, naming the durable seat cron instead; the scheduler refuses a cron aimed at a session inbox before saving anything, so the command line, the tool server and workflow scheduling all hold the same boundary. A quick swarm seat is told the seat cron with its own address, and a schedule aimed at that address posts one line a firing to the quick room and tells the idle pane; while the seat's handoff waits, a missed firing is told again as soon as the old session can answer, and the successor's opening prompt lists the firings nobody read; an address with no live quick seat is refused. Seat crons, one shot CronCreate and ScheduleWakeup calls, session timers such as the quota wait timer, swarm waits and text that only mentions cron keep working.",
       "seam": "hooks.hook_manager.on_pre_tool_use on each harness, observed as BlockAction or a pass; scripts.scheduler.commands.add_cron through agentihooks cron add and the cron_add tool, observed as the refusal and an empty scheduler",
       "tests": [
         "tests/context/test_session_cron_guard.py::test_a_recurring_schedule_aimed_at_the_session_is_refused",
@@ -4512,6 +4508,11 @@
         "tests/scheduler/test_quick_seat.py::test_a_wake_that_fails_half_way_keeps_one_line_and_the_cron_goes_on",
         "tests/scheduler/test_quick_seat.py::test_one_firing_delivered_twice_posts_one_line",
         "tests/scheduler/test_quick_seat.py::test_a_firing_after_the_quick_swarm_stopped_writes_nothing",
+        "tests/scheduler/test_quick_seat.py::test_a_cron_a_handed_off_master_missed_wakes_it_once_its_old_session_can_answer",
+        "tests/scheduler/test_quick_seat.py::test_the_hourly_round_wakes_a_handed_off_worker_for_a_cron_and_for_no_other_line",
+        "tests/scheduler/test_quick_seat.py::test_the_successor_opens_with_the_crons_nobody_read",
+        "tests/quick/test_cron_through_handoff_check.py::test_the_registered_check_that_a_cron_passes_through_a_handoff_holds_on_this_build",
+        "tests/quick/test_cron_through_handoff_check.py::test_the_check_fails_when_a_cron_is_lost_or_repeated_through_a_handoff",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_session_is_refused_before_it_is_saved",
         "tests/scheduler/test_commands.py::test_a_cron_aimed_at_a_seat_and_a_timer_aimed_at_a_session_still_arm",
         "tests/scheduler/test_commands.py::test_a_session_outside_any_swarm_keeps_its_own_cron",
@@ -6000,19 +6001,6 @@
       ]
     },
     {
-      "id": "feature-suite-pull-request-tier",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-feature-suite-in-queue",
-      "behaviour": "Every pull request touching the ledger store, the tick, the scheduler, the controller, any module the feature suite imports directly, the agentihooks command line and handoff code its scripted agents run, the feature tests or the feature and writer lock workflows runs the feature suite on real Redis and Postgres through the writer lock workflow, which feeds Gate Required, so a change that breaks the suite cannot merge green and fail only at promotion.",
-      "seam": "writer-lock.yml features selection and caller, feature-suite.yml features job",
-      "tests": [
-        "tests/test_ci_feature_suite_pr.py::test_feature_suite_selection",
-        "tests/test_ci_feature_suite_pr.py::test_each_ledger_and_swarm_module_the_ledger_write_cutover_changed_selects_the_feature_suite",
-        "tests/test_ci_feature_suite_pr.py::test_every_module_the_feature_suite_imports_directly_selects_it",
-        "tests/test_ci_feature_suite_pr.py::test_the_feature_suite_feeds_the_required_gate_on_selected_pull_requests"
-      ]
-    },
-    {
       "id": "swarm-tick-pass-scope",
       "origin": "inventory",
       "behaviour": "The host tick skips retired, closed and unavailable ledgers before any tick pass.",
@@ -6278,12 +6266,6 @@
         "tests/swarm/test_learned_scope.py::test_scoped_memory_preserves_live_notes_and_source_ordinals",
         "tests/swarm/test_learned_scope.py::test_scoped_memory_without_matching_notes_is_empty",
         "tests/swarm/test_learned_scope.py::test_scoped_memory_reads_learned_lists_without_listing_agent_pointers",
-        "tests/swarm/test_learned_scope.py::test_scoped_memory_asks_redis_only_for_the_swarm_learned_keys",
-        "tests/swarm/test_learned_scope.py::test_scoped_memory_reads_the_index_after_its_first_scan",
-        "tests/swarm/test_learned_scope.py::test_notes_written_before_the_index_load_through_one_scan",
-        "tests/swarm/test_learned_scope.py::test_an_expired_scan_marker_loads_notes_written_without_the_index",
-        "tests/swarm/test_learned_scope.py::test_a_failed_scan_leaves_the_index_unlisted_and_a_held_claim_reads_the_index",
-        "tests/swarm/test_snapshot.py::test_a_restore_over_a_listed_swarm_loads_learned_notes_a_snapshot_left_out_of_the_index",
         "tests/swarm/test_learned_scope.py::test_learned_help_explains_the_explicit_full_listing"
       ]
     },
@@ -7609,13 +7591,14 @@
       "id": "swarm-launch-bounded-reads",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-bounded-reads-launch",
-      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures.",
+      "behaviour": "The launch path reads its Redis hashes by named field or page by page with a counted hash scan, never in one whole hash read: placement, launch checks, launch jobs, local slots, preemption, prerequisite waits, failed panes, run window marks, the dispatcher red dev hold and sent triggers and remote control failures. The tick judges the agents it lists from their own launch check reports, read by task in one keyed read, never from a scan of every report.",
       "seam": "hash_pages.fields and hash_pages.picked through each launch path reader on a store that refuses a whole hash read",
       "tests": [
         "tests/swarm/test_launch_bounded_reads.py::test_fields_reads_every_field_across_pages",
         "tests/swarm/test_launch_bounded_reads.py::test_fields_stops_after_its_page_bound",
         "tests/swarm/test_launch_bounded_reads.py::test_picked_returns_only_the_named_fields_that_are_set",
         "tests/swarm/test_launch_bounded_reads.py::test_launch_check_reads_pending_checks_and_reports_paged",
+        "tests/swarm/test_launch_bounded_reads.py::test_the_judged_agents_are_read_by_their_tasks_and_never_by_a_scan_of_every_report",
         "tests/swarm/test_launch_bounded_reads.py::test_local_slots_count_and_claim_held_slots_paged",
         "tests/swarm/test_launch_bounded_reads.py::test_preempt_keeps_only_asks_of_live_holders",
         "tests/swarm/test_launch_bounded_reads.py::test_prerequisite_wait_reopen_pass_drops_a_stale_blocked_record",
@@ -9114,23 +9097,11 @@
       ]
     },
     {
-      "id": "queue-sweep-keeps-merged-group-runs",
-      "origin": "regression",
-      "ledger_item": "ledger:rig-grade-swarm/tasks/t-merge-group-cancellations",
-      "behaviour": "A merge group Tests run's select step cancels each older merge group run of the same pull request and each older run whose queue branch is gone, but keeps and logs a run whose head commit is an ancestor of this group's base commit in the full history base checkout, because GitHub deletes a group's branch when the group merges and cancelling that run turned a green merged run's conclusion into cancelled.",
-      "seam": "The Cancel superseded and dead merge queue runs step of the Tests workflow select job",
-      "tests": [
-        "tests/test_ci_queue_supersede.py::test_a_run_whose_group_merged_is_kept_though_its_queue_branch_is_gone",
-        "tests/test_ci_queue_supersede.py::test_older_runs_of_the_same_pull_request_and_older_runs_of_gone_branches_are_cancelled",
-        "tests/test_ci_queue_supersede.py::test_the_sweep_reads_the_full_base_history_checked_out_before_it"
-      ]
-    },
-    {
       "id": "artifact-lookups-past-the-first-page",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-select-artifact-page",
-      "behaviour": "The Tests select job finds the durations-merged artifact of the latest passed dev push run for a merge group, and the durations-merged and coverage-baseline artifacts of a dispatched base's dev push run, and the coverage ratchet finds its base's coverage-baseline artifact, however many artifacts that run holds, because a dev push run held 106 artifacts, a one page listing of 100 left durations-merged out, and every merge group based on it failed the select job.",
-      "seam": "The Find the latest passed dev push run and Find the dev push run of the dispatched base steps of the Tests workflow select job, and the coverage ratchet's Find the run that published the base baseline step",
+      "behaviour": "The Tests select job finds the durations-merged and coverage-baseline artifacts of a dispatched base's dev push run, and the coverage ratchet finds its base's coverage-baseline artifact, however many artifacts that run holds, because a dev push run held 106 artifacts, a one page listing of 100 left durations-merged out, and every merge group based on it failed the select job.",
+      "seam": "The Find the dev push run of the dispatched base step of the Tests workflow select job, and the coverage ratchet's Find the run that published the base baseline step",
       "rules": [
         "run-artifacts-read-one-page"
       ],
@@ -11136,11 +11107,14 @@
       "id": "scoped-member-inbox-publish",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2151",
-      "behaviour": "A scoped hive member selects its swarm before opening inbox state and publishes immediately; only a real bus failure leaves delivery to the Redis recheck.",
+      "behaviour": "A scoped hive member selects its swarm before opening inbox state and publishes immediately; only a real bus failure, or a swarm its login does not cover, for which it asks the server nothing, leaves delivery to the Redis recheck.",
       "seam": "InboxStore.send through SeatPublisher and SeatInbox on a scoped member bus",
       "tests": [
         "tests/inbox/test_scoped_publish.py::test_scoped_member_send_selects_swarm_before_state_and_only_falls_back_on_failure",
-        "tests/inbox/test_scoped_publish.py::test_scoped_nats_member_sends_without_root_state_or_redis_fallback"
+        "tests/inbox/test_scoped_publish.py::test_scoped_nats_member_sends_without_root_state_or_redis_fallback",
+        "tests/inbox/test_scoped_publish.py::test_mail_to_a_swarm_the_login_does_not_cover_asks_the_server_nothing",
+        "tests/swarm/test_uncovered_swarm_mail_check.py::test_the_check_passes_on_the_code_as_it_is",
+        "tests/swarm/test_uncovered_swarm_mail_check.py::test_the_check_fails_when_the_login_is_not_asked"
       ]
     },
     {
@@ -11307,7 +11281,7 @@
       "id": "scheduler-bounded-history",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-headed-hive-oom",
-      "behaviour": "Scheduler waits reap abandoned process timers, prune them on each new timer, skip them when migrating legacy rows, and rewrite an oversized Redis scheduler document once under a process lock to its live timers, so concurrent waiters never each decode it.",
+      "behaviour": "Scheduler passes reap abandoned process timers and each new timer prunes them; reads skip them when migrating legacy rows, and rewrite an oversized Redis scheduler document once under a process lock to its live timers, so concurrent waiters never each decode it.",
       "seam": "Scheduler timer creation and idle dispatch; scripts.events.scheduler_state read, shrink and live",
       "tests": [
         "tests/scheduler/test_bounded_history.py::test_abandoned_only_history_is_reaped_without_new_work",
@@ -12833,6 +12807,22 @@
       ]
     },
     {
+      "id": "read-only-roles-refuse-archive-extraction-through-outside-links",
+      "origin": "regression",
+      "ordered_at": "2026-12-27",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t2899",
+      "behaviour": "Before allowing tar or unzip extraction into a read only seat's scratchpad or own task folder, the guard checks the destination tree and refuses existing links resolving outside the allowed root containing that destination, including nested and dangling outside links and outside links reached through internal directory links. Clean and missing destinations, contained links and contained directory cycles remain allowed. Archive reads, extraction to stdout and archive creation keep their existing behavior.",
+      "seam": "hooks.context.read_only_shell.write_reason through profiles.package.roles._guards.no_code_edits.deny_reason for Bash payloads in qa and reviewer sessions",
+      "tests": [
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_refuses_archive_extraction_through_an_outside_link",
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_extraction_inside_its_root",
+        "tests/profiles/test_read_only_shell.py::test_a_read_only_seat_keeps_archive_reads_and_creation_with_outside_links",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_passes_the_installed_guard",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_rejects_an_indiscriminate_guard",
+        "tests/swarm/test_archive_link_check.py::test_the_archive_link_check_rejects_missing_destination_traversal"
+      ]
+    },
+    {
       "id": "reviewer-role-renders-read-only-for-claude-and-codex",
       "origin": "regression",
       "ordered_at": "2026-11-21",
@@ -14095,7 +14085,7 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-dep-manifest-coverage-slow",
       "behaviour": "The coverage database check reads each database file fully before SQLite opens it, so a downloaded shard database that has left the page cache is read in one pass instead of page by page from a busy node disk.",
-      "seam": "scripts.coverage_check.problem, run by the dep-manifest and unit jobs of the Tests workflow, scripts.ci_branch_coverage and scripts.reused_coverage",
+      "seam": "scripts.coverage_check.problem, run by the dep-manifest and unit jobs of the Tests workflow and by scripts.reused_coverage",
       "tests": [
         "tests/test_reused_coverage.py::test_the_check_reads_each_database_through_before_sqlite_opens_it"
       ]
@@ -14736,7 +14726,8 @@
         "tests/ci_lab/test_scheduler.py::test_a_paused_class_holds_its_heads_but_the_excepted_ones_until_resume",
         "tests/ci_lab/test_scheduler.py::test_a_pause_of_another_class_leaves_pull_request_grading_alone",
         "tests/ci_lab/test_scheduler.py::test_the_hotfix_port_reads_the_heads_the_control_routes_marked",
-        "tests/ci_lab/test_contract.py::test_doc_names_every_lab_route_on_its_port"
+        "tests/ci_lab/test_contract.py::test_doc_names_every_lab_route_on_its_port",
+        "tests/ci_lab/test_silent_client.py::test_a_test_server_closes_beside_a_client_that_never_speaks"
       ]
     },
     {
@@ -15543,11 +15534,9 @@
       "id": "events-smoke-pull-request-tier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-events-smoke-guard",
-      "behaviour": "Every pull request touching the hub, the hive, the tick, the events bus or the swarm readiness, execution, tick and engine migration modules runs the events launch smoke on a real nats-server and a Redis service container through the writer lock workflow, which feeds Gate Required, and the smoke must pass exactly its seam tests.",
-      "seam": "writer-lock.yml events selection and caller, events-smoke.yml smoke job",
+      "behaviour": "The events launch smoke runs on a real nats-server alone and must pass exactly its seam tests.",
+      "seam": "events-smoke.yml smoke job",
       "tests": [
-        "tests/test_ci_events_smoke_pr.py::test_events_smoke_selection",
-        "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_feeds_the_required_gate_on_selected_pull_requests",
         "tests/test_ci_events_smoke_pr.py::test_the_events_smoke_runs_every_seam_on_a_real_nats_server_alone"
       ]
     },
@@ -15705,7 +15694,7 @@
       "id": "operator-presence-automated-prompts",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-presence-cron-prompts",
-      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, opens the reply window, operator on opens the session and operator off closes it; a standalone session keeps the operator present. Inbox mail carries no line once the session was told the whole note.",
+      "behaviour": "A prompt a session scheduled for itself with CronCreate or ScheduleWakeup is never the operator's words: it opens no reply window, never switches operator on or off and is not recorded as his words; the record is kept per session and per agent process, so a cleared session still finds its crons, and it is dropped at session end. Every untyped prompt in a swarm or ledger bound session, cron, wakeup, nudge or swarm delivery, is told it is automated and to write nothing to the operator: the whole note comes with the first such prompt of the session and the first one after a session start or a compaction, one short line with every other one, and the whole note counts as told only once it left the hook; a typed operator prompt carries neither, in a master pane it opens his turn, operator on opens the session and operator off closes it; a standalone session keeps the operator present. Inbox mail carries no line once the session was told the whole note.",
       "seam": "operator_words.typed, operator_mode.notice and operator_mode.automated_told on UserPromptSubmit, operator_mode.reset on SessionStart, scheduled_prompts.record on PostToolUse",
       "tests": [
         "tests/context/test_scheduled_prompts.py::test_a_session_cron_prompt_in_a_swarm_master_is_automated_never_operator_presence",
@@ -15911,11 +15900,10 @@
       "id": "lab-sandbox-bwrap-pull-request-tier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-sandbox-bwrap-ci",
-      "behaviour": "Every pull request touching the lab sandbox module, the static gate and test unit runners that build it, their tests or the writer lock workflow runs those tests on a GitHub hosted runner where bubblewrap can create user and network namespaces, through the writer lock workflow, which feeds Gate Required; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips, so a unit that can write into the grader or base tree turns the pull request red.",
-      "seam": "writer-lock.yml lab-sandbox selection step and lab-sandbox job",
+      "behaviour": "A direct run of the writer lock workflow runs the tests of the lab sandbox module and of the static gate and test unit runners that build it on a GitHub hosted runner where bubblewrap can create user and network namespaces; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips. A gate run skips it.",
+      "seam": "writer-lock.yml lab-sandbox job",
       "tests": [
-        "tests/test_ci_lab_sandbox_pr.py::test_lab_sandbox_selection",
-        "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_job_feeds_the_required_gate_on_selected_pull_requests",
+        "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_installs_bubblewrap_from_the_ubuntu_archive_when_the_runner_lacks_it",
         "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test"
@@ -16691,10 +16679,10 @@
       "id": "branch-coverage-wheel-imports",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t2659",
-      "behaviour": "The branch coverage script and the coverage check and reused coverage modules it runs import from the hooks, scripts and profiles packages the wheel ships, never from the tests package. The coverage check lives in scripts.coverage_check and the reused coverage filter in scripts.reused_coverage.",
-      "seam": "a fresh interpreter whose import system cannot find the tests package imports scripts.ci_branch_coverage, scripts.coverage_check and scripts.reused_coverage",
+      "behaviour": "The coverage check and reused coverage modules import from the hooks, scripts and profiles packages the wheel ships, never from the tests package. The coverage check lives in scripts.coverage_check and the reused coverage filter in scripts.reused_coverage.",
+      "seam": "a fresh interpreter whose import system cannot find the tests package imports scripts.coverage_check and scripts.reused_coverage",
       "tests": [
-        "tests/ci_lab/test_wheel_imports.py::test_the_branch_coverage_script_imports_without_the_tests_package"
+        "tests/ci_lab/test_wheel_imports.py::test_the_reused_coverage_scripts_import_without_the_tests_package"
       ]
     },
     {
@@ -18470,13 +18458,15 @@
       "id": "nats-loop-timeout",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-nats-loop-run-timeout",
-      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises TimeoutError; inbox sends retain pending Redis delivery and defer to the Redis recheck. Calls made inside scripts.events.bus.calls_within share one deadline under that bound, and a call past it is not sent. Healthy results and coroutine errors still propagate.",
-      "seam": "scripts.events.nats._Loop.run and InboxStore.send through SeatPublisher.publish",
+      "behaviour": "A NATS coroutine that never completes cannot hold the caller forever: the loop runner times out within thirty seconds, cancels its future and raises a TimeoutError that names the call and its seconds, which the record store reports as a silent store and never as an unreachable one; a timeout the call raises itself, a late connect handshake too, keeps its kind and stays an unreachable store; inbox sends retain pending Redis delivery and defer to the Redis recheck. Calls made inside scripts.events.bus.calls_within share one deadline under that bound, and a call past it is not sent. Healthy results and coroutine errors still propagate.",
+      "seam": "scripts.events.nats._Loop.run, scripts.inbox.record_store.as_redis around it and InboxStore.send through SeatPublisher.publish",
       "tests": [
         "tests/events/test_nats_loop_timeout.py::test_the_default_runner_bound_preserves_ten_second_requests",
         "tests/events/test_nats_loop_timeout.py::test_a_never_completing_coroutine_times_out_and_is_cancelled",
         "tests/events/test_nats_loop_timeout.py::test_calls_under_one_deadline_share_it_and_a_call_past_it_is_not_sent",
         "tests/events/test_nats_loop_timeout.py::test_healthy_results_and_coroutine_errors_still_reach_the_caller",
+        "tests/events/test_nats_loop_timeout.py::test_a_store_call_past_the_bound_is_a_silent_store_that_names_the_call_and_its_seconds",
+        "tests/events/test_nats_loop_timeout.py::test_a_timeout_a_call_raises_itself_keeps_its_kind_and_stays_an_unreachable_store",
         "tests/events/test_nats_loop_timeout.py::test_an_inbox_send_returns_with_redis_delivery_deferred_after_runner_timeout",
         "tests/events/test_nats_loop_timeout.py::test_an_expired_future_is_bounded_cancelled_and_reraised"
       ],
@@ -19276,6 +19266,11 @@
       "ledger_item": "ledger:rig-grade-swarm/tasks/cut-delete-actions-pr-tier"
     },
     {
+      "id": "nested-check-loop-logged",
+      "reason": "The log only step ended: a while or until loop whose check read is nested is refused instead of written down; counted-check-loop-refused holds it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-run-polling-loops-end"
+    },
+    {
       "id": "open-check-loop-logged",
       "reason": "The log only step ended: a counted loop that lists runs or reads a check inside quotes is refused instead of written down; counted-check-loop-refused holds it.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-run-polling-loops-end"
@@ -19334,6 +19329,26 @@
       "id": "coverage-stability-installs-locked-coverage-first",
       "reason": "The Coverage stability workflow is gone: it read only the first parts of a merge queue run, so it named lines that did run, and since work lands on dev by direct push no commit has two gate runs to compare. The coverage checks before main read every part.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t3214"
+    },
+    {
+      "id": "queue-sweep-keeps-merged-group-runs",
+      "reason": "No ruleset has a merge queue, so the select step that cancelled older queue runs could never start and is gone.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3115"
+    },
+    {
+      "id": "feature-suite-pull-request-tier",
+      "reason": "No pull request run starts the feature suite any more; the gate to main runs it on every release candidate as a job of its own.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
+    },
+    {
+      "id": "small-reuse-import-coverage",
+      "reason": "Nothing carries the coverage of earlier pull request runs any more; small-reuse-compact-coverage holds the import time arcs of the reused dev results.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
+    },
+    {
+      "id": "selected-bundle-review-regressions",
+      "reason": "The planner and the coverage carry that read the bundles of earlier pull request runs left with those runs.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3220"
     }
   ]
 }

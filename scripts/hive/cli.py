@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import fcntl
+import http.client
 import json
 import os
 import subprocess
@@ -31,7 +32,6 @@ RETIRES = (
     "prune-credentials",
     "settle-stores",
 )
-SERVER_FAILED = 500
 ON_REDIS = (
     "this process names a Redis for the swarm's keys, and hives work on NATS records only. Move the keys with release "
     "2.17.1581, the last one that carries the move command (python -m scripts.inbox.records_move), then set "
@@ -111,22 +111,32 @@ def _trust(environ: Mapping[str, str]) -> dict:
     return {}
 
 
+def _unreached(url: str, error: BaseException) -> str:
+    if not isinstance(error, urllib.error.HTTPError):
+        return f"the hive at {url} is unreachable ({error})"
+    try:
+        return json.load(error)["error"]
+    except (ValueError, KeyError, TypeError):
+        return f"HTTP {error.code}"
+
+
 def _post(url: str, path: str, body: dict, action: str, environ: Mapping[str, str]) -> dict:
+    from scripts.swarm import gate_wait
+
     parts = urlsplit(url)
     if parts.scheme != "https" and not server.is_loopback(parts.hostname):
         raise auth.HiveError(f"a {action} off loopback carries credentials, so the hive URL must be https")
     request = urllib.request.Request(url.rstrip("/") + path, data=json.dumps(body).encode())
     try:
-        with urllib.request.urlopen(request, timeout=server.REQUEST_TIMEOUT_S, **_trust(environ)) as response:
+        trust = _trust(environ)
+    except OSError as exc:
+        raise auth.HiveError(f"the ledger CA for the hive at {url} could not be read ({exc})") from exc
+    try:
+        with urllib.request.urlopen(request, timeout=server.REQUEST_TIMEOUT_S, **trust) as response:
             return json.load(response)
-    except urllib.error.HTTPError as exc:
-        try:
-            reason = json.load(exc)["error"]
-        except (ValueError, KeyError, TypeError):
-            reason = f"HTTP {exc.code}"
-        raise (auth.HiveAway if exc.code >= SERVER_FAILED else auth.HiveError)(reason) from exc
-    except (urllib.error.URLError, OSError) as exc:
-        raise auth.HiveAway(f"the hive at {url} is unreachable ({exc})") from exc
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        refusal = auth.HiveAway if gate_wait.unanswered(exc) else auth.HiveError
+        raise refusal(_unreached(url, exc)) from exc
     except ValueError as exc:
         raise auth.HiveError(f"the hive at {url} answered with a body that is not JSON") from exc
 
@@ -158,6 +168,8 @@ def _invite(args: argparse.Namespace) -> str:
         ledger_ca.served(),
         bus_url=args.bus_url,
     )
+    if args.lan:
+        request = invite.on_lan(request, os.environ)
     if signer_path := member_swarms.signer_path(os.environ):
         request = replace(
             request,
@@ -527,6 +539,12 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--like", help="OpenBao record of another hive to copy addresses and the ledger CA from")
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
+    invited.add_argument(
+        "--lan",
+        action="store_true",
+        help="the new hive is on the cluster LAN: take the hive endpoint and ledger address from "
+        "AGENTIHOOKS_HIVE_LAN_URL and AGENTIHOOKS_HIVE_LAN_LEDGER_URL",
+    )
     invited.add_argument(
         "--bus-url",
         help="NATS address the new hive reaches; copied from --like, else the hub signer record, when omitted",
@@ -940,8 +958,7 @@ def _run(args: argparse.Namespace) -> int:
         elif args.command in ("invite", "create", "scope", "move"):
             print({"invite": _invite, "create": _create, "scope": _scope, "move": _move}[args.command](args))
         elif args.command in ("join", "refresh"):
-            with refresh_lock(os.environ):
-                member_id = _joined(args) if args.command == "join" else refresh_env(os.environ)
+            member_id = _joined(args) if args.command == "join" else _refreshed()
             action = "joined" if args.command == "join" else "refreshed the credential of"
             print(f"{action} hive member {member_id}; it is in {registry.home() / auth.ENV_FILE}")
         elif args.command in RETIRES:
@@ -973,15 +990,21 @@ def _run(args: argparse.Namespace) -> int:
     return 0
 
 
+def _refreshed() -> str:
+    with refresh_lock(os.environ):
+        return refresh_env(os.environ)
+
+
 def _joined(args: argparse.Namespace) -> str:
     """Join with the invite; told to wait, ask again for as long as the hive endpoint or its store is away, so a
     worker that starts beside an endpoint still waiting for the swarm's records is back with it."""
-    from functools import partial
-
     from scripts.hive import join
     from scripts.swarm import gate_wait
 
-    enroll = partial(join.enroll, args.invite, os.environ)
+    def enroll() -> str:
+        with refresh_lock(os.environ):
+            return join.enroll(args.invite, os.environ)
+
     if not args.wait:
         return enroll()
     return gate_wait.reached(enroll, "hive join", away=lambda error: isinstance(error, auth.HiveAway))

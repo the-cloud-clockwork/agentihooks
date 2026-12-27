@@ -1,5 +1,8 @@
+import os
 from dataclasses import dataclass
 from pathlib import Path
+
+READ_BYTES = 65536
 
 
 @dataclass(frozen=True)
@@ -14,14 +17,20 @@ class Process:
     argv: tuple[str, ...]
 
 
+def read(path: Path | str) -> bytes:
+    handle = os.open(path, os.O_RDONLY)
+    try:
+        return b"".join(iter(lambda: os.read(handle, READ_BYTES), b""))
+    finally:
+        os.close(handle)
+
+
 def _process(pid: int, proc: Path) -> Process | None:
     try:
-        stat = (proc / str(pid) / "stat").read_text(encoding="utf-8")
+        stat = read(f"{proc}/{pid}/stat").decode("utf-8")
         tail = stat.rsplit(")", 1)[1].split()
-        argv = tuple(
-            item.decode(errors="replace") for item in (proc / str(pid) / "cmdline").read_bytes().split(b"\0") if item
-        )
-        comm = (proc / str(pid) / "comm").read_text(encoding="utf-8").strip()
+        argv = tuple(item.decode(errors="replace") for item in read(f"{proc}/{pid}/cmdline").split(b"\0") if item)
+        comm = read(f"{proc}/{pid}/comm").decode("utf-8").strip()
         return Process(
             pid=pid,
             ppid=int(tail[1]),

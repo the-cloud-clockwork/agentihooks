@@ -327,6 +327,41 @@ def test_handover_records_the_previous_owner_and_retains_earlier_history(linked)
     assert promotion_owner.history("/repo", store.redis) == {WATCHED, DOCTOR}
 
 
+@pytest.mark.feature("checkout-stuck-reaches-master")
+def test_the_running_swarm_of_a_repository_is_read_without_a_write(linked: tuple[RedisStore, SchemaLedger]) -> None:
+    from scripts.swarm import promotion_owner
+
+    store, _ = linked
+    record = promotion_owner.key("/repo")
+    assert promotion_owner.owner("/repo", store) == WATCHED
+    assert promotion_owner.owner("/other", store) == ""
+    assert store.redis.hgetall(record) == {}
+    for _ in range(2):
+        assert promotion_owner.select(DOCTOR, "/repo", store) == WATCHED
+        assert store.redis.hget(record, "previous") == ""
+    store.redis.hset(record, "owner", DOCTOR)
+    assert promotion_owner.owner("/repo", store) == DOCTOR
+    for slug in (WATCHED, DOCTOR):
+        store.update(slug, state="stopped")
+    assert promotion_owner.owner("/repo", store) == ""
+
+
+@pytest.mark.feature("checkout-stuck-reaches-master")
+def test_a_swarm_that_no_longer_runs_records_itself_again_as_the_owner(
+    linked: tuple[RedisStore, SchemaLedger],
+) -> None:
+    from scripts.swarm import promotion_owner
+
+    store, _ = linked
+    record = promotion_owner.key("/repo")
+    for slug in (WATCHED, DOCTOR):
+        store.update(slug, state="paused")
+    assert promotion_owner.select(WATCHED, "/repo", store) == WATCHED
+    assert store.redis.hget(record, "previous") == ""
+    assert promotion_owner.select(WATCHED, "/repo", store) == WATCHED
+    assert store.redis.hgetall(record) == {"owner": WATCHED, "previous": WATCHED, f"swarm:{WATCHED}": WATCHED}
+
+
 def test_newer_local_checkpoint_survives_an_older_shared_checkpoint(linked, monkeypatch):
     from scripts.swarm import promotion_owner
 

@@ -82,7 +82,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     RedisStateStore(found, "scheduler").create(f"{ROOT}.scheduler.half.entries", b"{}")
     found.hset(f"{ROOT}:swarm:state:fencing:current", "rig", "{}")
     found.expire(f"{ROOT}:swarm:rig:reclaims", 60)
-    monkeypatch.setattr(unread_keys, "redis_client", lambda: found)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: found)
     return found
 
 

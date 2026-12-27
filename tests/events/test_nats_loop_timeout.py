@@ -7,12 +7,15 @@ from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
+from nats.errors import TimeoutError as BusTimeout
 
 from scripts.events import memory, nats
 from scripts.events.bus import Bus, Envelope
 from scripts.events.config import BusConfig
 from scripts.inbox import bus
+from scripts.inbox.record_store import as_redis
 from scripts.inbox.store import InboxStore
+from scripts.storage.errors import StoreGone, StoreSilent
 
 
 async def _never_finishes(cancelled: threading.Event) -> None:
@@ -87,8 +90,9 @@ def test_a_never_completing_coroutine_times_out_and_is_cancelled(
 ) -> None:
     loop, futures, cancelled = stalled_loop
     started = time.monotonic()
-    with pytest.raises(TimeoutError):
+    with pytest.raises(TimeoutError, match=r"_never_finishes had no end after \d+\.\d s") as raised:
         loop.run(_never_finishes(cancelled))
+    assert type(raised.value).__name__ == "TimeoutError"
     assert time.monotonic() - started < 5
     assert futures[0].cancelled()
     assert cancelled.wait(10)
@@ -110,7 +114,7 @@ def test_calls_under_one_deadline_share_it_and_a_call_past_it_is_not_sent(
         with pytest.raises(TimeoutError), calls_within(30):
             loop.run(_never_finishes(cancelled))
         late = _never_finishes(cancelled)
-        with pytest.raises(TimeoutError, match="deadline"):
+        with pytest.raises(TimeoutError, match="deadline the calls share passed before _never_finishes"):
             loop.run(late)
     assert time.monotonic() - started < 5
     assert len(futures) == 2
@@ -129,6 +133,38 @@ def test_healthy_results_and_coroutine_errors_still_reach_the_caller() -> None:
         assert loop.run(asyncio.sleep(0, result="result")) == "result"
         with pytest.raises(LookupError, match="^original error$"):
             loop.run(fail())
+    finally:
+        loop.close()
+
+
+@pytest.mark.feature("nats-loop-timeout")
+@pytest.mark.wall_clock
+def test_a_store_call_past_the_bound_is_a_silent_store_that_names_the_call_and_its_seconds(
+    stalled_loop: tuple[nats._Loop, list[Future[Any]], threading.Event],
+) -> None:
+    loop, _, cancelled = stalled_loop
+    words = r"nats timed out: _never_finishes had no end after \d+\.\d s"
+    with pytest.raises(StoreSilent, match=words) as raised, as_redis():
+        loop.run(_never_finishes(cancelled))
+    assert "unreachable" not in str(raised.value)
+
+
+@pytest.mark.feature("nats-loop-timeout")
+def test_a_timeout_a_call_raises_itself_keeps_its_kind_and_stays_an_unreachable_store() -> None:
+    loop = nats._Loop()
+
+    async def unanswered() -> None:
+        raise BusTimeout
+
+    async def late() -> None:
+        raise TimeoutError("the server did not finish the connect handshake")
+
+    try:
+        with pytest.raises(BusTimeout):
+            loop.run(unanswered())
+        with pytest.raises(StoreGone, match="nats is unreachable: the server did not finish") as raised, as_redis():
+            loop.run(late())
+        assert type(raised.value.__cause__) is TimeoutError
     finally:
         loop.close()
 

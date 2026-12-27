@@ -1,0 +1,14 @@
+{
+  "id": "quota-live-slot-gate",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3007",
+  "behaviour": "Live quota JSON and text and the current account table use balance's account slot gate, preserving master marks and the live master only weekly threshold, API exclusions and unavailable census fallback.",
+  "seam": "scripts.agents_quota.main and current_table output through reservation.slot_gate, and the registered quota-slot-gate fresh session probe",
+  "semgrep_rule": "feature-quota-live-slot-gate",
+  "tests": [
+    "tests/test_agents_quota_slot_gate.py::test_live_quota_uses_the_account_slot_gate",
+    "tests/test_agents_quota_slot_gate.py::test_current_quota_keeps_the_balance_slot_gate",
+    "tests/feature_checks/test_quota_slot_gate.py::test_quota_slot_gate_probe_accepts_the_installed_views",
+    "tests/feature_checks/test_quota_slot_gate.py::test_quota_slot_gate_probe_refuses_ungated_views"
+  ]
+}

@@ -225,11 +225,7 @@ def test_lookup_accepts_a_dev_push_run_that_copied_its_queue_units_in_one_job(
 
 
 @pytest.mark.feature("artifact-lookups-past-the-first-page")
-@pytest.mark.parametrize(
-    "selector",
-    [("select", "Find the latest passed dev push run"), *_SELECTORS],
-    ids=["merge-group", "coverage-ratchet", "dispatch"],
-)
+@pytest.mark.parametrize("selector", _SELECTORS, ids=["coverage-ratchet", "dispatch"])
 def test_lookup_finds_the_artifacts_past_the_first_page_of_a_crowded_run(
     lookup: Callable[..., _LookupResult], selector: tuple[str, str]
 ) -> None:

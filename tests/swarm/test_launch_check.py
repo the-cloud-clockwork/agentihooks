@@ -556,14 +556,14 @@ def test_record_report_and_judged(store, launched):
         "held": False,
     }
     assert launch_check.report(store, "sw", "t1")["state"] == "failed"
-    assert launch_check.judged(store, "sw") == set()
+    assert launch_check.judged(store, "sw", [agent]) == set()
     launch_check.record(store, "sw", agent, found, LAUNCH, 0, held=True)
     other = replace(agent, name="pending-one", task="t2")
     launch_check.begin(store, "sw", other, LAUNCH)
-    assert launch_check.judged(store, "sw") == {agent.name, "pending-one"}
+    assert launch_check.judged(store, "sw", [agent]) == {agent.name, "pending-one"}
     launch_check.record(store, "sw", agent, {}, LAUNCH, 0)
     assert launch_check.report(store, "sw", "t1")["state"] == "passed"
-    assert launch_check.judged(store, "sw") == {"pending-one"}
+    assert launch_check.judged(store, "sw", [agent]) == {"pending-one"}
     launch_check.forget(store, "sw", "pending-one")
     assert launch_check.pending(store, "sw") == {}
 

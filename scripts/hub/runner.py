@@ -7,6 +7,7 @@ import socket
 import sys
 import threading
 import traceback
+from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
 from pathlib import Path
@@ -49,6 +50,8 @@ WAITING_S = 40.0
 OPEN_S = 20.0
 SAVED_CHANGES = 200
 SWITCH_INTERVAL_S = 0.0005
+CAN_WAIT = frozenset({"record-sweep", "preemption"})
+ALONE_MS = 120_000
 DETACHED_THREAD = "hub-detached"
 
 
@@ -84,8 +87,12 @@ class HubRunner:
         clock: lease.Clock = lease.wall_ms,
         lease_ttl_ms: int = LEASE_TTL_MS,
         detach: bool = True,
+        free: Callable[[], bool] | None = None,
     ) -> None:
+        """FREE tells whether another hub is free of loops and answers the claims; without it no poll is held back."""
         self._bus = bus
+        self._free, self._clock = free, clock
+        self._taken_ms: dict[str, int] = {}
         self._reactors = list(reactors)
         apart = reactors.detached if detach else frozenset[str]()
         self._main = [reactor for reactor in self._reactors if reactor.name not in apart]
@@ -222,6 +229,8 @@ class HubRunner:
                 print(f"{name}: lease {'taken' if held else 'lost'} by {self._leases[name].holder}")
                 if held:
                     self._holding.add(name)
+                    if name in CAN_WAIT:
+                        self._taken_ms[name] = self._clock()
                     self._split.took(name, self._leases[name].handed)
                 else:
                     self._holding.discard(name)
@@ -295,7 +304,7 @@ class HubRunner:
                 outcomes.append("standby")
                 continue
             outcomes.append(self._deliver(reactor, delivery))
-        if reactor.poll is not None:
+        if reactor.poll is not None and not self._waits(reactor.name):
             try:
                 reactor.poll(guard)
             except Exception:
@@ -303,6 +312,13 @@ class HubRunner:
                 traceback.print_exc()
                 outcomes.append("failed")
         return outcomes
+
+    def _waits(self, name: str) -> bool:
+        """Whether the poll of NAME is held back: this hub answers the claims itself, and it took the loop less than
+        ALONE_MS ago, as the one fresh hub of a roll does until the next one is ready."""
+        if name not in CAN_WAIT or self._free is None or self._free():
+            return False
+        return 0 <= self._clock() - self._taken_ms.get(name, 0) < ALONE_MS
 
     def _deliver(self, reactor: Reactor, delivery: Delivery) -> str:
         event = delivery.event
@@ -480,7 +496,8 @@ def main(argv: list[str]) -> int:
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once)
+    known = None if free is None else lambda: free.known
+    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once, free=known)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
     for beside in filter(None, (keeper, settler, copier, counter)):

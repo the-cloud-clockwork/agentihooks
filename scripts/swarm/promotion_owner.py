@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import subprocess
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
@@ -34,22 +34,32 @@ def key(repo: str) -> str:
     return f"{PREFIX}:promotion-owner:{identity}"
 
 
-def select(slug: str, repo: str, store: RedisStore) -> str:
+def owner(repo: str, store: RedisStore, states: Collection[str] = ("running",)) -> str:
+    """The swarm in one of the states that works on the repository: the recorded one first, then the first that is
+    no Doctor swarm; empty without one. Writes nothing."""
     candidates = {
-        name: config
+        name
         for name in store.slugs()
         if not naming.PROOF_RE.fullmatch(name)
-        and (config := store.config(name)).state == "running"
+        and (config := store.config(name)).state in states
         and repository(config.repo) == repository(repo)
     }
+    recorded = store.redis.hget(key(repo), "owner")
+    if recorded in candidates:
+        return recorded
+    preferred = [name for name in candidates if not (peer := store.peer(name)) or doctor_slug(peer) != name]
+    return min(preferred or candidates, default="")
+
+
+def select(slug: str, repo: str, store: RedisStore) -> str:
     record = key(repo)
     previous = store.redis.hget(record, "owner")
-    if previous in candidates:
-        return previous
-    preferred = [name for name in candidates if not (peer := store.peer(name)) or doctor_slug(peer) != name]
-    owner = min(preferred or candidates or [slug])
-    store.redis.hset(record, mapping={"owner": owner, "previous": previous or "", f"swarm:{owner}": owner})
-    return owner
+    running = owner(repo, store)
+    if running and running == previous:
+        return running
+    chosen = running or slug
+    store.redis.hset(record, mapping={"owner": chosen, "previous": previous or "", f"swarm:{chosen}": chosen})
+    return chosen
 
 
 def history(repo: str, redis: StoreClient) -> set[str]:

@@ -1,0 +1,50 @@
+rules:
+  - id: test-server-close-leaves-request-threads
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A threaded test server closes without waiting for its request threads: the standard ThreadingHTTPServer runs
+      them as daemon threads, which server_close never joins. The thread that answered can lose its last line, and on
+      26 December a release gate went red on one such line. Make the server with JoinedServer of
+      tests/joined_server.py, or pass the server a product function made through its joined(...). A script that runs
+      without the tests package sets daemon_threads = False on the line after it makes the server. Release what a
+      handler waits for before the close.
+    paths:
+      include:
+        - /tests/
+        - test-server-close-leaves-request-threads.py
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: http.server.ThreadingHTTPServer(...)
+              - pattern: scripts.auth.service.server(...)
+              - pattern: scripts.ci_lab.lease_api.bind(...)
+              - pattern: scripts.ci_lab.lease_api.serve(...)
+              - pattern: scripts.ci_lab.lease_api.serve_control(...)
+              - pattern: scripts.ci_lab.metrics.serve(...)
+              - pattern: scripts.ci_lab.metrics.serve_registry(...)
+              - pattern: scripts.ci_lab.scheduler.listen(...)
+              - pattern: scripts.ci_lab.service.serve(...)
+              - pattern: scripts.hive.server.make_server(...)
+              - pattern: scripts.lifecycle.html_server.make_server(...)
+              - pattern: scripts.stream_keeper.files.server(...)
+              - pattern: scripts.swarm_v2.api.server.serve(...)
+              - pattern: scripts.swarm_v2.api.server.serve_tls(...)
+          - pattern-not-inside: tests.joined_server.joined(...)
+          - pattern-not-inside: "[tests.joined_server.joined($EACH) for $EACH in $MADE]"
+          - pattern-not-inside: |
+              $SERVER = $MAKE(...)
+              $SERVER.daemon_threads = False
+      - patterns:
+          - pattern: |
+              class $SERVER(..., http.server.ThreadingHTTPServer, ...):
+                  ...
+          - pattern-not: |
+              class $SERVER(..., http.server.ThreadingHTTPServer, ...):
+                  ...
+                  daemon_threads = False
+                  ...
+      - pattern: daemon_threads = True
+      - pattern: $SERVER.daemon_threads = True
+      - pattern: block_on_close = False
+      - pattern: $SERVER.block_on_close = False

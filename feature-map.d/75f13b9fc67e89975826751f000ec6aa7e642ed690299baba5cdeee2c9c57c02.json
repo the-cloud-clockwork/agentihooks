@@ -1,0 +1,13 @@
+{
+  "id": "venv-active-after-cd",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3298",
+  "behaviour": "Active uv runs and syncs judge the project after later, repeated and subshell directory changes while preserving own-project and unreadable command decisions.",
+  "seam": "check_venv_guard shell command payload",
+  "tests": [
+    "tests/context/test_venv_guard.py::test_active_sync_after_directory_changes_is_refused",
+    "tests/context/test_venv_guard.py::test_active_sync_in_own_project_keeps_passing",
+    "tests/context/test_venv_guard.py::test_unreadable_active_sync_keeps_its_parse_error",
+    "tests/context/test_venv_guard.py::test_quoted_active_flags_keep_their_refusal"
+  ]
+}

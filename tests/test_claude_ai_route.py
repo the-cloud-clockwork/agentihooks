@@ -504,6 +504,47 @@ def test_a_pending_report_on_a_home_without_binding_evidence_still_refuses(
     assert executed == []
 
 
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_a_launch_whose_report_file_is_gone_starts_and_names_the_file_once(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    _slot(1, PREFERRED)
+    _slot(2, SECOND)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+
+    def check(environ: dict[str, str], account: str) -> dict[str, object]:
+        if environ[claude_ai.STORE] == str(login.home(1)):
+            raise native_login.LoginError(native_login.EXPIRED)
+        return dict(native_login.PROOF)
+
+    monkeypatch.setattr(native_login, "check", check)
+    report = tmp_path / "gone-report"
+    claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AGENTIHOOKS_PROFILE_REPORT=str(report)), "")
+    assert [env[claude_ai.STORE] for _, _, env in executed] == [str(login.home(2))]
+    assert capsys.readouterr().err == f"[agenti] profile report {report} is gone; launching without it\n"
+    assert not report.exists()
+
+
+@pytest.mark.feature("claude-ai-manual-launch-rehome-evidence-guard")
+def test_a_broken_report_still_refuses_the_launch(
+    rendered: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    executed: list[tuple[str, list[str], dict[str, str]]],
+    tmp_path: Path,
+) -> None:
+    _slot(1, PREFERRED)
+    monkeypatch.setattr(master_logins, "left", lambda account, now: 50.0)
+    report = tmp_path / "broken-report"
+    report.write_text("{")
+    with pytest.raises(json.JSONDecodeError):
+        claude_ai.launch_claude("/opt/claude", [], _environ(rendered, AGENTIHOOKS_PROFILE_REPORT=str(report)), "")
+    assert executed == []
+
+
 def test_the_claude_launcher_hands_the_route_over_without_holding_the_route_lock(tmp_path, monkeypatch):
     import fcntl
 

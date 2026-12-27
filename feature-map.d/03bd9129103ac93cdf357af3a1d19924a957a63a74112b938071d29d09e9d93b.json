@@ -1,0 +1,19 @@
+{
+  "id": "branch-guard-text-a-shell-runs",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-branch-guard-text-to-shell",
+  "behaviour": "The branch guard judges text that a shell in the same command line runs, piped into it, redirected into it or handed to it as its argument, as it judges a command, and leaves quoted text that is only data unjudged.",
+  "seam": "hooks.context.branch_guard.check_branch_guard",
+  "tests": [
+    "tests/context/test_branch_guard_shell_text.py::test_text_piped_into_a_shell_is_refused",
+    "tests/context/test_branch_guard_shell_text.py::test_text_handed_to_a_shell_is_refused",
+    "tests/context/test_branch_guard_shell_text.py::test_text_that_is_only_data_passes",
+    "tests/context/test_branch_guard_shell_text.py::test_a_commit_in_shell_text_is_judged_in_the_folder_it_names",
+    "tests/context/test_branch_guard_shell_text.py::test_a_commit_in_shell_text_passes_on_another_branch",
+    "tests/context/test_branch_guard_shell_text.py::test_a_commit_named_in_data_is_not_judged_in_the_folder_it_names",
+    "tests/context/test_branch_guard_shell_text.py::test_a_text_that_prints_itself_without_end_is_judged_and_left",
+    "tests/context/test_branch_guard_shell_text.py::test_the_registered_check_passes_on_the_guard",
+    "tests/context/test_branch_guard_shell_text.py::test_the_check_fails_once_no_shell_text_is_read",
+    "tests/context/test_branch_guard_shell_text.py::test_the_check_fails_once_data_is_read_as_shell_text"
+  ]
+}

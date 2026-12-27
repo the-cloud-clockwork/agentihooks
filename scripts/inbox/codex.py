@@ -332,10 +332,15 @@ class Pump:
         self.receipts.recover(self.binding.recipient, self.binding.owner)
         self.next_reconcile = self.timing.clock()
 
+    def _observe(self, message: dict) -> None:
+        thread = (message.get("params") or {}).get("threadId")
+        if not thread or thread == self.binding.thread_id:
+            self.state.observe(message)
+
     def start(self) -> None:
         binding = self.binding
         record = binding.transport.require()
-        binding.connection.listener = self.state.observe
+        binding.connection.listener = self._observe
         self.dispatcher.own(binding.recipient, binding.owner, ttl_s=self._lease_s())
         self.leased = True
         recovered = self.receipts.recover(binding.recipient, binding.owner)

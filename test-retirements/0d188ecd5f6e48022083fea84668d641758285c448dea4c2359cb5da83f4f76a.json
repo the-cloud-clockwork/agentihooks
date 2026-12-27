@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_anton_runners.py::test_each_job_runs_on_its_isolated_anton_pool_only_for_trusted_actors[proofs.yml-coverage-carry]": {
+    "reader": "Standards reader",
+    "reason": "The manual proof that replayed the coverage of old pull request runs leaves, since the three runs it replayed are gone; the docker proof keeps its own test."
+  }
+}

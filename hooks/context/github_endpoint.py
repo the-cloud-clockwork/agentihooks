@@ -3,6 +3,8 @@ a substitution or a brace list. Such an address may still name a ruleset, a bran
 
 import re
 
+from hooks.context.read_only_shell import _options  # pyright: ignore[reportPrivateUsage]
+
 UNREAD = "\0"
 FOLDS = 10
 _UNREAD_PART = re.compile(
@@ -12,6 +14,37 @@ _SUBSTITUTION = re.compile(r"\$\(\([^()]*\)\)|\$\([^()]*\)")
 _ADDRESS = re.compile(
     r"(?:--url=)?(?:https?://)?(?:[^/@]*@)?(?P<host>api\.github\.com(?::\d+)?|\0)(?P<path>[/\0][^?#]*).*",
     re.IGNORECASE | re.DOTALL,
+)
+_UNREAD_WHOLE = re.compile(r"(?:https?://)?(?:[^/@]*@)?\0/?(?:[?#].*)?", re.IGNORECASE | re.DOTALL)
+LOGIN_MARK = "gho_login"
+_LOGIN = re.compile(r"(?<![A-Za-z0-9])(?:gh[oprsu]|github_pat)_\w")
+_TOKEN_READ = re.compile(
+    r"\$\((?:(?!\bgh\s)[^()])*+gh\s++auth\s++token\b[^()]*+\)|`(?:(?!\bgh\s)[^`])*+gh\s++auth\s++token\b[^`]*+`"
+    r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
+    re.IGNORECASE,
+)
+_BODY = re.compile(r"-[dFT]|--(?:data(?:-[a-z]+)?|form(?:-string)?|json|upload-file)")
+_CURL_LETTERS = "AbcCdDeEFhHKmoPQrtTuUwxXyYz"
+_CURL_VALUES = frozenset(
+    f"--{name}"
+    for name in (
+        "abstract-unix-socket alt-svc aws-sigv4 cacert capath cert cert-type ciphers config connect-timeout connect-to "
+        "continue-at cookie cookie-jar create-file-mode crlfile curves data data-ascii data-binary data-raw "
+        "data-urlencode delegation dns-interface dns-ipv4-addr dns-ipv6-addr dns-servers doh-url dump-header ech "
+        "egd-file engine etag-compare etag-save expect100-timeout form form-string ftp-account ftp-alternative-to-user "
+        "ftp-method ftp-port ftp-ssl-ccc-mode happy-eyeballs-timeout-ms haproxy-clientip header help hostpubmd5 "
+        "hostpubsha256 hsts httpsig-algo httpsig-headers httpsig-key httpsig-keyid interface ip-tos ipfs-gateway json "
+        "keepalive-cnt keepalive-time key key-type knownhosts krb libcurl limit-rate local-port login-options mail-auth "
+        "mail-from mail-rcpt max-filesize max-redirs max-time netrc-file noproxy oauth2-bearer output output-dir "
+        "parallel-max parallel-max-host pass pinnedpubkey preproxy proto proto-default proto-redir proxy proxy-cacert "
+        "proxy-capath proxy-cert proxy-cert-type proxy-ciphers proxy-crlfile proxy-header proxy-key proxy-key-type "
+        "proxy-pass proxy-pinnedpubkey proxy-service-name proxy-tls13-ciphers proxy-tlsauthtype proxy-tlspassword "
+        "proxy-tlsuser proxy-user proxy1.0 pubkey quote random-file range rate referer request request-target resolve "
+        "retry retry-delay retry-max-time sasl-authzid service-name sigalgs socks4 socks4a socks5 socks5-gssapi-service "
+        "socks5-hostname speed-limit speed-time ssl-sessions stderr telnet-option tftp-blksize time-cond tls-max "
+        "tls13-ciphers tlsauthtype tlspassword tlsuser trace trace-ascii trace-config unix-socket upload-file "
+        "upload-flags url url-query user user-agent variable vlan-priority write-out"
+    ).split()
 )
 _NUMBER = re.compile(r"[\d\0]+")
 _RULES = ("rulesets", "branches", "protection")
@@ -73,3 +106,24 @@ def hides_change(address: str, methods: set[str]) -> bool:
     if len(parts) == 1 and _may_be(parts[0], "graphql"):
         return True
     return any(_may_name_rule(tail) if tail else methods != {"PATCH"} for tail in _tails(parts))
+
+
+def login_marked(command: str) -> str:
+    """The command with each GitHub token it reads from a variable or from gh written as a mark that no variable of the
+    environment replaces."""
+    return _TOKEN_READ.sub(LOGIN_MARK, command)
+
+
+def hides_login_target(call: list[str]) -> bool:
+    """Whether the words after curl carry a GitHub login, outside the body they send, and name an address that is
+    held whole in something the command does not spell out."""
+    options = _options(["curl", *call], _CURL_LETTERS, _CURL_VALUES)
+    if not any(_LOGIN.search(value) for name, value in options if not _BODY.fullmatch(name)):
+        return False
+    pairs = zip([("", ""), *options], options, strict=False)
+    addresses = [
+        value
+        for (option, before), (name, value) in pairs
+        if name == "--url" or (not name and (option or before[-1:] not in ("<", ">")))
+    ]
+    return any(_UNREAD_WHOLE.fullmatch(_UNREAD_PART.sub(UNREAD, address)) for address in addresses)

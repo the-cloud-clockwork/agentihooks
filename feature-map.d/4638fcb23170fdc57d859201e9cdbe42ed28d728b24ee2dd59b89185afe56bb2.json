@@ -1,0 +1,15 @@
+{
+  "id": "store-client-at-call",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-12",
+  "behaviour": "The operator terminal's store, its setup and the swarm-key and unread-keys commands reach the store client that the swarm store module names when they are called, also when the module was first imported while another client stood under that name, so a stand in store of one test never answers a later test of the same process.",
+  "seam": "scripts.swarm_v2.herdr.publications.connect, scripts.swarm_v2.herdr.operator_setup._swarms, scripts.swarm_key.main and scripts.swarm.unread_keys.main, each on a private copy of its module first run while scripts.swarm.store.redis_client is replaced",
+  "tests": [
+    "tests/test_store_client_at_call.py::test_the_terminal_connects_to_the_client_named_at_the_call",
+    "tests/test_store_client_at_call.py::test_the_terminal_setup_lists_the_swarms_of_the_client_named_at_the_call",
+    "tests/test_store_client_at_call.py::test_a_store_command_opens_the_client_named_at_the_call"
+  ],
+  "rules": [
+    "store-client-copied-at-import"
+  ]
+}

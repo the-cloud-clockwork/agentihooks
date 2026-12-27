@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_requeue_reuse.py::test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint": {
+    "reader": "Standards reader",
+    "reason": "No ruleset has a merge queue, so the head removes the select and split steps only a queue run could start, and this case held one of them."
+  }
+}

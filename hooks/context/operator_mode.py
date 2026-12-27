@@ -1,6 +1,7 @@
 """Whether the operator is present in a session: a bound session starts off, typed operator on turns it on.
 
 The question tool and permission prompts stay off in a bound session until typed operator on; an unbound session always has them.
+In a master pane any prompt he typed opens his turn: he is present until it ends, and the question tool is open.
 
 On lasts until the operator types operator off.
 """
@@ -42,8 +43,8 @@ MASTER_ASK_REFUSAL = (
     "or anywhere else: hold the question until he writes, then answer what he asks."
 )
 PROMPT_REFUSAL = (
-    "Denied {tool}: the operator is not present in this pane, and only his typed operator on opens this prompt. "
-    "Keep working without it."
+    "Denied {tool}: the operator is not present in this pane. Only his typed operator on opens this prompt, or in a "
+    "master pane a prompt he typed. Keep working without it."
 )
 UNATTENDED_REFUSAL = (
     "Denied {tool}: this session runs with permissions skipped and nobody answers a question on its screen. The "
@@ -86,18 +87,20 @@ def _on(state, now):
 
 
 def switch(prompt: str | None) -> str:
-    """The word the prompt switches presence with: operator off anywhere in it, operator on only outside a paste."""
+    """The word the prompt switches presence with: operator off anywhere in it, operator on only outside a paste. A
+    prompt that holds both only mentions them, unless he typed operator off beside a paste."""
     from scripts.swarm.order_limits import typed_only
 
-    def words(text: str) -> list[str]:
-        return SWITCH.findall(" ".join(text.lower().split()))
+    def words(text: str) -> set[str]:
+        return set(SWITCH.findall(" ".join(text.lower().split())))
 
-    if "off" in words(str(prompt)):
+    typed, held = words(typed_only(str(prompt))), words(str(prompt))
+    if {"off"} in (typed, held):
         return "off"
-    return "on" if words(typed_only(str(prompt))) else ""
+    return "on" if typed == held == {"on"} else ""
 
 
-def observe(session_id, prompt, typed, now=None):
+def observe(session_id: str | None, prompt: str | None, typed: bool, now: float | None = None) -> str:
     from hooks.context import operator_expiry
 
     if not session_id:
@@ -108,18 +111,41 @@ def observe(session_id, prompt, typed, now=None):
         state = _load(session_id)
         if word or (typed and _on(state, now)):
             state.update(on=word != "off", at=now)
-        state["turn_at"] = now if typed and word != "off" else None
         if word == "off":
+            state["turn_at"] = None
             state.pop("pane_at", None)
         elif typed:
-            state["pane_at"] = now
+            state.update(turn_at=now, pane_at=now)
         operator_expiry.cancel(session_id, state)
     return word
 
 
+def end_turn(payload: dict[str, Any], began: float | None = None) -> None:
+    """Close his turn at a stop that was let through; the stop of a sub agent leaves it open, and so does a stop that
+    ``began``, on the monotonic clock, before he typed again."""
+    from hooks.common import log
+    from hooks.context import operator_expiry
+
+    session_id = payload.get("session_id")
+    if not session_id or payload.get("agent_id") or not _turn_open(_load(session_id)):
+        return
+    stopped = time.time() - (0.0 if began is None else time.monotonic() - began)
+    try:
+        with operator_expiry.state_lock(session_id):
+            state = _load(session_id)
+            if _turn_open(state) and state["turn_at"] <= stopped:
+                _save(session_id, {**state, "turn_at": None})
+    except OSError as error:
+        log("operator turn not ended", {"error": str(error)})
+
+
+def _turn_open(state: dict[str, Any]) -> bool:
+    return state.get("turn_at") is not None
+
+
 def reset(payload: dict) -> None:
     """Start a session away; a start after compaction keeps its presence. Both are told the away reminder and the whole
-    automated note again."""
+    automated note again. After a clear the next prompt can be his: the launch prompt came before it."""
     from hooks.context import operator_expiry
 
     session_id = payload.get("session_id")
@@ -135,10 +161,14 @@ def reset(payload: dict) -> None:
         state.pop("told", None)
         state.pop("automated", None)
         operator_expiry.cancel(session_id, state)
+    if payload.get("source") == "clear":
+        from hooks.context import operator_words
+
+        operator_words.cleared(session_id)
 
 
 def notice(payload: dict[str, Any], typed: bool, now: float | None = None) -> str:
-    """A prompt's context: its switch notice, the typed reply window, the automated notice and the away reminder,
+    """A prompt's context: its switch notice, the notice of his turn, the automated notice and the away reminder,
     told once each time the session turns away and once again after a compaction."""
     session_id = payload.get("session_id")
     word = observe(session_id, payload.get("prompt"), typed, now)
@@ -146,8 +176,8 @@ def notice(payload: dict[str, Any], typed: bool, now: float | None = None) -> st
     away = _away(session_id, None, now)
     if not away:
         _untold(session_id, "told")
-    if typed and not word and not _heard(session_id) and not away:
-        return "Operator present in this pane during the quiet window. Answer his message."
+    if typed and not word and not away and _attached(os.environ, session_id) and not typed_on(session_id):
+        return "Operator present in this pane until this turn ends. Answer his message."
     automated = ""
     if session_id and not typed and _attached(os.environ, session_id):
         automated = _automated(session_id, payload.get("prompt"))
@@ -198,7 +228,7 @@ def _untold(session_id: str | None, *marks: str) -> None:
             _save(session_id, state)
 
 
-def present(session_id, environ=None, now=None):
+def present(session_id: str | None, environ: Mapping[str, str] | None = None, now: float | None = None) -> bool:
     from scripts.inbox.wake import quiet_ms
 
     env = os.environ if environ is None else environ
@@ -208,9 +238,14 @@ def present(session_id, environ=None, now=None):
     now = time.time() if now is None else now
     if _on(state, now):
         return True
-    _, name = _binding(env, session_id)
+    if not _master(env, session_id):
+        return False
     at = state.get("pane_at")
-    return name.startswith("master@") and at is not None and 0 <= (now - at) * 1000 < quiet_ms(env)
+    return _turn_open(state) or (at is not None and 0 <= (now - at) * 1000 < quiet_ms(env))
+
+
+def _master(env: Mapping[str, str], session_id: str | None) -> bool:
+    return _binding(env, session_id)[1].startswith("master@")
 
 
 def _attached(env: Mapping[str, str], session_id: str | None) -> bool:
@@ -238,8 +273,8 @@ def _binding(env: Mapping[str, str], session_id: str | None) -> tuple[str, str]:
     return slug, bound.get("name") or env.get("AGENTIHOOKS_AGENT_NAME") or "<name>"
 
 
-def question_block(tool_name, session_id, environ=None):
-    """The refusal of the question tool until the operator types operator on, naming what to do instead."""
+def question_block(tool_name: str | None, session_id: str | None, environ: Mapping[str, str] | None = None) -> str:
+    """The refusal of the question tool while no typed prompt opens it, naming what to do instead."""
     env = os.environ if environ is None else environ
     if tool_name != QUESTION_TOOL or _heard(session_id, env):
         return ""
@@ -248,9 +283,15 @@ def question_block(tool_name, session_id, environ=None):
     return refusal.format(slug=slug, name=name)
 
 
-def _heard(session_id, environ=None):
+def _heard(session_id: str | None, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a question may open: operator on, or in a master pane his open turn while it is young enough."""
+    from hooks.context.master_question import WINDOW_SEC
+
     env = os.environ if environ is None else environ
-    return not _attached(env, session_id) or (bool(session_id) and bool(_load(session_id).get("on")))
+    if not _attached(env, session_id) or typed_on(session_id):
+        return True
+    state = _load(session_id) if session_id else {}
+    return _turn_open(state) and time.time() - state["turn_at"] < WINDOW_SEC and _master(env, session_id)
 
 
 def _away(session_id, environ, now=None):

@@ -1,5 +1,6 @@
 """Operator priority preemption asks a holder to push and hand off when urgent or focused work remains claimable
-one tick after its lane fills. Deferred follow ups precede planned work; nondeferred urgent holders are protected.
+one tick after its lane fills, or urgent work one tick after every hive that admits it runs out of room.
+Deferred follow ups precede planned work; nondeferred urgent holders are protected.
 Eligible unfocused holders are preferred. Urgent waiting work falls back to focused nonurgent holders.
 A holder with pushed work is spared for a bounded time, except from a waiting task marked critical, the outage mark.
 Nothing is frozen; the freed seat is held for the waiting task: its lane is reserved
@@ -10,11 +11,12 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import partial
+from functools import cache, partial
 from typing import Any
 
 from scripts.inbox import store as inbox_store
 from scripts.swarm import dispatcher, freeze, hash_pages, plan_cap_floor, swarm_lanes
+from scripts.swarm.probe import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.swarm_ledger import ledger_rank
 from scripts.swarm_ledger.repository import hierarchy
@@ -33,12 +35,14 @@ PUSHED_MINUTES = "AGENTIHOOKS_PREEMPT_PUSHED_MINUTES"
 DEFAULT_PUSHED_MINUTES = 45
 URGENT = "urgent"
 YIELDED = 0.5
-TEXT = (
-    "Operator priority on swarm {slug}: task {waiting} is urgent or focused and waits for a seat while every {lane} "
-    "seat is busy, and your task {task} ranks lower. Push your branch now, write a Handoff v2 with the handoff skill "
+_TEXT = (
+    "Operator priority on swarm {slug}: task {waiting} is urgent or focused and waits for a seat while [held], and "
+    "your task {task} ranks lower. Push your branch now, write a Handoff v2 with the handoff skill "
     "naming where you stopped, run agentihooks swarm {slug} handoff <doc> --reason operator, and stop. Your task "
     "reopens for a later seat and nothing is frozen. Close this message with agentihooks msg close and its id, done."
 )
+TEXT = _TEXT.replace("[held]", "every {lane} seat is busy")
+ROOM_TEXT = _TEXT.replace("[held]", "no hive that takes {lane} work has room for one more agent")
 
 
 def _places(lane: str, task: dict) -> str:
@@ -53,15 +57,21 @@ def _unpushed(task: dict[str, Any], holder: AgentRecord) -> int | None:
     return None
 
 
+def _roomy(lane: str, task: dict[str, Any]) -> frozenset[str]:
+    return frozenset()
+
+
 @dataclass(frozen=True)
 class Placement:
     """probe(lane, task) says why placement refuses the task now, empty when it would place; eligible(lane, task,
     holder) says whether the holder's hive could place the task once the holder leaves; pushed(task, holder) says when
-    the first commit the holder pushed for its own task was written, None when it pushed none."""
+    the first commit the holder pushed for its own task was written, None when it pushed none; crowded(lane, task) names
+    the live hives that admit the task when each of them is out of room, empty while one may have room."""
 
     probe: Callable[[str, dict[str, Any]], str] = _places
     eligible: Callable[[str, dict[str, Any], AgentRecord], bool] = _anywhere
     pushed: Callable[[dict[str, Any], AgentRecord], int | None] = _unpushed
+    crowded: Callable[[str, dict[str, Any]], frozenset[str]] = _roomy
 
 
 @dataclass(frozen=True)
@@ -108,8 +118,12 @@ def probe(runtime, lane: str, task: dict) -> str:
 
 @dataclass(frozen=True)
 class LaneSnapshot:
+    """crowded holds each urgent task of a lane below its cap that no hive has room for, with its lane and the holders
+    on the hives that admit it."""
+
     full: dict[str, tuple[list[dict[str, Any]], list[AgentRecord]]]
     occupancy: tuple[tuple[str, int, int], ...]
+    crowded: tuple[tuple[str, dict[str, Any], list[AgentRecord]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -143,23 +157,39 @@ def _decision(decision: Decision) -> str:
 
 def run(slug: str, config: Any, store: Any, doc: dict, now_ms: int, seats: Seats) -> list[str]:
     """One pass. The order of the tasks and the claim view cost seconds of processor on a large ledger, so they are made
-    once and only for a pass with a full lane."""
+    once and only for a pass with a full lane or an urgent task that no hive has room for."""
     from scripts.swarm import capacity
 
     caps = capacity.caps(capacity.read(store, slug), config, plan_cap_floor.open_plans(doc["tasks"]))
-    agents, full = store.agents(slug), {}
-    dispatched = claims = None
-    occupancy = []
-    for lane, cap in caps.items():
-        holders = [a for a in agents if a.lane == lane and seats.holds(a)]
-        occupancy.append((lane, len(holders), cap))
-        if cap and len(holders) >= cap:
-            if not full:
-                held = swarm_lanes.held_tasks(agents)
-                dispatched = yielding(store, slug, doc, dispatcher.claim_key(config, doc, held))
-                claims = seats.claim_view(slug, store, doc, dispatched)
-            full[lane] = (seats.claimable(slug, store, doc, lane, dispatched, claims), holders)
-    return step(slug, store, seats.rows, doc, LaneSnapshot(full, tuple(occupancy)), now_ms, seats.placement)
+    agents = store.agents(slug)
+    holders = {lane: [a for a in agents if a.lane == lane and seats.holds(a)] for lane in caps}
+    occupancy = tuple((lane, len(holders[lane]), cap) for lane, cap in caps.items())
+
+    @cache
+    def order() -> tuple[Any, Any]:
+        dispatched = yielding(store, slug, doc, dispatcher.claim_key(config, doc, swarm_lanes.held_tasks(agents)))
+        return dispatched, seats.claim_view(slug, store, doc, dispatched)
+
+    def claimable(lane: str) -> list[dict[str, Any]]:
+        return seats.claimable(slug, store, doc, lane, *order())
+
+    full = {lane: (claimable(lane), holders[lane]) for lane, held, cap in occupancy if cap and held >= cap}
+    crowded: list[tuple[str, dict[str, Any], list[AgentRecord]]] = []
+    seated = [a for held in holders.values() for a in held]
+    for lane in (lane for lane, held, cap in occupancy if held < cap):
+        hives = {task["id"]: seats.placement.crowded(lane, task) for task in doc["tasks"] if _urgent_open(task, lane)}
+        if any(hives.values()):
+            crowded += [
+                (lane, task, [a for a in seated if (a.hive or ROOT) in hives[task["id"]]])
+                for task in claimable(lane)
+                if hives.get(task["id"])
+            ]
+    snapshot = LaneSnapshot(full, occupancy, tuple(crowded))
+    return step(slug, store, seats.rows, doc, snapshot, now_ms, seats.placement)
+
+
+def _urgent_open(task: dict[str, Any], lane: str) -> bool:
+    return task.get("lane") == lane and task.get("rank") == URGENT and task.get("state") == "open"
 
 
 def yielding(
@@ -212,38 +242,43 @@ def step(
     snapshot = full if isinstance(full, LaneSnapshot) else LaneSnapshot(full, ())
     back = claim_order.deferred(doc)
     graph, redis = hierarchy.project(doc)[0], store.redis
+    waits = [(lane, task, holders, False) for lane, (ready, holders) in snapshot.full.items() for task in ready]
+    waits += [(lane, task, holders, True) for lane, task, holders in snapshot.crowded]
     holding = {a.name for _, holders in snapshot.full.values() for a in holders}
+    holding |= {a.name for _, _, holders in snapshot.crowded for a in holders}
     seen, asked = redis.smembers(store.key(slug, WAITING)), hash_pages.picked(redis, store.key(slug, ASKED), holding)
     refused = placement_waits.read(store, slug)
     waiting, actions = set(), []
-    for lane, (ready, holders) in snapshot.full.items():
-        for task in (t for t in ready if preferred(t, doc, graph, back)):
-            waiting.add(task["id"])
-            if task["id"] not in seen or _pending(redis, store.key(slug, EPISODE, task["id"]), now_ms):
-                continue
-            if _refused(refused.get(task["id"]), lane, now_ms):
-                continue
-            victim = _victim(
-                [a for a in holders if a.name not in asked and not _recent_victim(slug, store, a.task, now_ms)],
-                rows,
-                doc,
-                graph,
-                back,
-                partial(_askable, placement, lane, task, rows, now_ms),
-                task.get("rank") == URGENT,
-            )
-            if victim is not None and not placement.probe(lane, task):
-                decision = _capture(snapshot, rows[victim.task], task, doc, graph)
-                asked[victim.name] = json.dumps([task["id"], now_ms])
-                redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
-                redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
-                redis.set(store.key(slug, EPISODE, task["id"]), now_ms, px=ANSWER_MS)
-                redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
-                redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
-                actions += [
-                    f"{action} decision={_decision(decision)}"
-                    for action in _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms)
-                ]
+    for lane, task, holders, crowded in waits:
+        if not preferred(task, doc, graph, back):
+            continue
+        waiting.add(task["id"])
+        if task["id"] not in seen or _pending(redis, store.key(slug, EPISODE, task["id"]), now_ms):
+            continue
+        if not crowded and _refused(refused.get(task["id"]), lane, now_ms):
+            continue
+        victim = _victim(
+            [a for a in holders if a.name not in asked and not _recent_victim(slug, store, a.task, now_ms)],
+            rows,
+            doc,
+            graph,
+            back,
+            partial(_askable, placement, lane, task, rows, now_ms),
+            task.get("rank") == URGENT,
+        )
+        if victim is not None and not placement.probe(lane, task):
+            decision = _capture(snapshot, rows[victim.task], task, doc, graph)
+            text = ROOM_TEXT if crowded else TEXT
+            asked[victim.name] = json.dumps([task["id"], now_ms])
+            redis.hset(store.key(slug, ASKED), victim.name, asked[victim.name])
+            redis.hset(store.key(slug, VICTIMS), victim.name, task["id"])
+            redis.set(store.key(slug, EPISODE, task["id"]), now_ms, px=ANSWER_MS)
+            redis.set(store.key(slug, LANE, task["id"]), lane, px=ANSWER_MS)
+            redis.set(store.key(slug, RECENT, victim.task), now_ms, px=VICTIM_MS)
+            actions += [
+                f"{action} decision={_decision(decision)}"
+                for action in _ask(inbox_store.InboxStore(redis), slug, lane, victim, task["id"], now_ms, text)
+            ]
     for task_id in seen - waiting:
         still_open = rows.get(task_id, {}).get("state") == "open"
         if still_open and _pending(redis, store.key(slug, EPISODE, task_id), now_ms):
@@ -349,9 +384,9 @@ def _victim(
 
 
 def _ask(
-    inbox: inbox_store.InboxStore, slug: str, lane: str, victim: AgentRecord, waiting: str, now_ms: int
+    inbox: inbox_store.InboxStore, slug: str, lane: str, victim: AgentRecord, waiting: str, now_ms: int, text: str
 ) -> list[str]:
-    text = TEXT.format(slug=slug, waiting=waiting, lane=lane, task=victim.task)
+    text = text.format(slug=slug, waiting=waiting, lane=lane, task=victim.task)
     item = inbox.send(SENDER, victim.name, text, ref=f"{REF}:{waiting}:{now_ms}", task=victim.task)
     return [f"asked {victim.name} to hand off task {victim.task} for urgent task {waiting} as message {item.id}"]
 

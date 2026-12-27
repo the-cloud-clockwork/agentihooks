@@ -103,8 +103,19 @@ def refused(report: Path) -> bool:
     return json.loads(report.read_text())["state"] == "failed"
 
 
+@functools.cache
+def _name_gone(report: Path) -> None:
+    """Names the missing report once, however often one launch asks for it."""
+    print(f"[agenti] profile report {report} is gone; launching without it", file=sys.stderr)
+
+
 def pending(report: Path) -> bool:
-    return json.loads(report.read_text())["state"] == "pending"
+    try:
+        text = report.read_text()
+    except FileNotFoundError:
+        _name_gone(report)
+        return False
+    return json.loads(text)["state"] == "pending"
 
 
 def process(proc: Path = Path("/proc"), start: int | None = None) -> tuple[int, str, dict[str, str], str]:

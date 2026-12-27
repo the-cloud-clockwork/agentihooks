@@ -23,7 +23,7 @@ from typing import Any
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
-from scripts import balance_cli, conditions_cli, enforcement_cli, platform_compat, runtime_env, tool_deps
+from scripts import balance_cli, conditions_cli, enforcement_cli, init_profiles, platform_compat, runtime_env, tool_deps
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
@@ -1449,16 +1449,6 @@ def _clean_claude_home() -> int:
     return removed
 
 
-def _keep_chained_linked_profiles(profile_name: str, previous_record: dict, state: dict) -> str:
-    """A linked profile in this target's previous chain leaves it only through `link-profile unlink`."""
-    chain = [p.strip() for p in profile_name.split(",") if p.strip()]
-    linked = {e.get("name") for e in state.get("linked_profiles", []) if isinstance(e, dict)}
-    for name in (p.strip() for p in previous_record.get("profile", "").split(",")):
-        if name in linked and name not in chain:
-            chain.append(name)
-    return ",".join(chain)
-
-
 def _refuse_inside_rendered_home() -> None:
     from scripts.profiles import render
 
@@ -1614,7 +1604,7 @@ def cmd_init_unified(args: argparse.Namespace) -> None:
                 existing_chain.append(lname)
         profile_name = ",".join(existing_chain)
 
-    profile_name = _keep_chained_linked_profiles(profile_name, _prev_global, _kept_state if _is_force else _prev_state)
+    profile_name = init_profiles.select(args, profile_name, _prev_global, _kept_state if _is_force else _prev_state)
 
     # Guard: a bare `init` that resolved to 'default' while the managed
     # CLAUDE.md on disk was installed from a different profile means state.json
@@ -5210,7 +5200,7 @@ def main() -> None:
     init_p.add_argument(
         "--user-bundle", default=None, help="Path to the personal user bundle applied beside the root bundle"
     )
-    init_p.add_argument("--profile", dest="init_profile", default=None, help="Profile to use (headless mode)")
+    init_profiles.add_arguments(init_p)
     init_p.add_argument(
         "--target",
         dest="init_target",
@@ -5566,7 +5556,7 @@ notes:
     elif args.command == "init":
         from scripts.init_reporter import run_init
 
-        run_init(args, sys.modules[__name__])
+        run_init(init_profiles.validate(args), sys.modules[__name__])
     elif args.command == "settings-profile":
         _cmd_settings_profile(args)
     elif args.command == "ignore":

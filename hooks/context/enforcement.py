@@ -20,6 +20,7 @@ enforcements.json and is refused without one. Counters are per session in
 """
 
 import functools
+import hashlib
 import json
 import os
 import uuid
@@ -29,6 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from hooks import state_file
 from hooks.compat import fcntl
 from hooks.config import (
     ENFORCEMENT_COUNTER_FILE,
@@ -149,6 +151,8 @@ def _save_delivery_state(state: dict[str, list[str]]) -> None:
 
 
 _SESSION_KEEP = 500
+DIGESTS = "enforcement-digests"
+DIGESTS_KEPT_S = 7 * 86_400.0
 
 
 def _recent(state: dict) -> dict:
@@ -460,7 +464,34 @@ def _claim_unseen_enforcements(
         if claim and unseen:
             state[session_id] = sorted(seen | {entry["id"] for entry in unseen})
             _save_delivery_state(state)
+            _keep_digests(session_id, unseen)
         return unseen
+
+
+def _digest(entry: dict[str, Any]) -> str:
+    return hashlib.sha256(format_enforcement_banner(entry).encode()).hexdigest()
+
+
+def _keep_digests(key: str, told: list[dict[str, Any]]) -> None:
+    """Keep past the end of a session which text of each enforcement it was told; a sub agent is never resumed."""
+    if "/" not in key:
+        digests = {entry["id"]: _digest(entry) for entry in told}
+        state_file.update(DIGESTS, key, DIGESTS_KEPT_S, lambda state: state.update(digests))
+
+
+def _bring_back(session_id: str, cwd: str) -> None:
+    """Count as told what a resumed conversation still holds: every enforcement whose text is the one it was told.
+
+    When that cannot be read nothing counts as told, and the start tells every enforcement again.
+    """
+    from hooks.common import log
+
+    try:
+        kept = state_file.read(DIGESTS, session_id, DIGESTS_KEPT_S) if session_id else {}
+        held = [entry for entry in _tool_entries(cwd) if entry.get("id") in kept] if kept else []
+        _claim_unseen_enforcements(session_id, [entry for entry in held if kept[entry["id"]] == _digest(entry)])
+    except (OSError, ValueError, LookupError, TypeError, AttributeError, RuntimeError, ImportError) as e:
+        log("enforcement resume failed", {"error": str(e)})
 
 
 @functools.lru_cache(maxsize=256)
@@ -576,13 +607,20 @@ def get_session_start_enforcements(session_id: str, cwd: str | Path | None = Non
 
 
 def inject_at_start(payload: dict[str, Any]) -> None:
-    """Tell a starting session or sub agent every enforcement it has not been told; a compact start tells them all again."""
+    """Tell a starting session or sub agent every enforcement it has not been told; a compact start tells them all again.
+
+    A resumed Claude Code session still holds what it was told, so it gets only the new and the changed ones.
+    """
     from hooks.common import inject_context, log
 
     try:
         session_id = payload.get("session_id", "")
         if payload.get("source") == "compact":
             reset_session_delivery(session_id)
+        elif payload.get("source") == "resume" and current_target() == "claude":
+            _bring_back(session_id, payload.get("cwd", ""))
+        elif not payload.get("agent_id"):
+            state_file.drop(DIGESTS, session_id)
         context = get_session_start_enforcements(
             session_id, payload.get("cwd", ""), agent_id=payload.get("agent_id", "")
         )
@@ -684,9 +722,14 @@ def reset_session_counter(session_id: str) -> None:
 
 
 def reset_session_delivery(session_id: str, *, with_agents: bool = False) -> None:
-    """Forget what the session was told; with_agents also forgets every one of its sub agents."""
+    """Forget what the session was told; with_agents, at its end, also forgets every one of its sub agents.
+
+    The digests a resume reads outlive the end of a session and leave with a compaction.
+    """
     if not session_id:
         return
+    if not with_agents:
+        state_file.drop(DIGESTS, session_id)
     with _delivery_lock():
         state = _load_delivery_state()
         drop = [key for key in state if key == session_id or (with_agents and key.startswith(f"{session_id}/"))]

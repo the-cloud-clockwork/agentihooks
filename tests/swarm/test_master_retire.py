@@ -6,8 +6,9 @@ import pytest
 from scripts.inbox import exits
 from scripts.inbox.store import CLOSED, Contended, InboxStore, Item
 from scripts.swarm import launch_check, lifetime, live_binding, master_retire
-from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm.tick import tick
+from scripts.swarm_v2 import slave_seats
 from tests.helpers.seat import seat_owner
 from tests.swarm.test_tick import FakeLedger, FakeRuntime
 
@@ -74,6 +75,37 @@ def test_a_mismatched_live_master_hands_off_before_it_is_retired(swarm):
     assert inbox.get(ask.id).state == "done"
     assert inbox.pending_items(master.seat) == [] and inbox.pending_items(successor) == []
     assert master_retire.reason(store, "sw", master.name) == ""
+
+
+@pytest.mark.feature("handoff-asks-reach-the-master")
+def test_a_master_with_a_live_slave_gets_the_retire_ask_at_its_own_seat(
+    swarm: tuple[RedisStore, FakeRuntime, FakeLedger, AgentRecord],
+) -> None:
+    store, _, _, master = swarm
+    seat = master.seat
+    beside = slave_seats.slave_seat_address("sw", seat)
+    slave = AgentRecord(store.next_name("sw", SLAVE), SLAVE, SLAVE, pane_id="w1:s1", seat=beside, harness="claude")
+    store.put_agent("sw", replace(slave, state="working"))
+    store.seats.occupy(beside, slave.name, 150)
+    assert slave_seats.reroute_item(store.redis, exits.BY, seat) == beside
+    said = master_retire.hold(store, "sw", replace(master, state="working"), "mismatched account", True, 200)
+    assert said == f"asked {master.name} for a handoff before retiring it: mismatched account"
+    inbox = InboxStore(store.redis)
+    held = {address: [item.state for item in inbox.inbox(address) if is_ask(item)] for address in (seat, beside)}
+    assert held == {seat: ["pending"], beside: []}
+
+
+@pytest.mark.feature("handoff-asks-reach-the-master")
+def test_the_live_check_plays_the_ask_beside_a_live_slave_and_fails_once_the_store_gives_the_seat_away(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import retire_ask_seat
+
+    assert retire_ask_seat.main() == 0
+    monkeypatch.setattr(
+        master_retire, "InboxStore", lambda redis, **given: InboxStore(redis, **{**given, "keep_seat": False})
+    )
+    assert retire_ask_seat.main() == 1
 
 
 @pytest.mark.parametrize("minutes", ["", "2"])

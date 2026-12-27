@@ -1,0 +1,17 @@
+{
+  "id": "ledger-heap-snapshot",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-ledger-heap-snapshot",
+  "behaviour": "The ledger server traces its allocations only when LEDGER_HEAP_TRACE names 1 to 10 frames, from before it serves. A signed in read of the ledger's heap resource then returns the 25 largest allocation places with size and count, the resident memory, host and process id of the server and the time, one read at a time; with tracing off it says so, and without a sign in it is refused. The answer holds code places and sizes, never a value.",
+  "seam": "scripts.swarm_ledger.ledger_server.main and GET /api/v1/ledgers/{slug}/heap",
+  "tests": [
+    "tests/swarm_ledger/test_heap_snapshot.py::test_a_signed_in_read_names_the_place_of_a_known_block",
+    "tests/swarm_ledger/test_heap_snapshot.py::test_a_deeper_setting_names_the_callers_with_the_allocating_line_last",
+    "tests/swarm_ledger/test_heap_snapshot.py::test_without_the_setting_nothing_is_traced_and_the_read_says_so",
+    "tests/swarm_ledger/test_heap_snapshot.py::test_a_read_without_a_sign_in_is_refused",
+    "tests/swarm_ledger/test_heap_snapshot.py::test_a_second_read_is_refused_while_one_copies_the_heap",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_registered_check_holds_on_the_read_as_it_is",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_check_fails_once_the_setting_no_longer_decides",
+    "tests/feature_checks/test_ledger_heap_read.py::test_the_check_fails_once_the_read_needs_no_sign_in"
+  ]
+}

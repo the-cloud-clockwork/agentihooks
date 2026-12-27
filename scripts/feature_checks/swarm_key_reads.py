@@ -25,14 +25,15 @@ def _store() -> mock.Mock:
 
 
 def _asked(key: str) -> tuple[int, str]:
-    from scripts import cli_delegates, swarm_key
+    from scripts import cli_delegates
+    from scripts.swarm import store
 
     out, command = io.StringIO(), cli_delegates.delegated_cli(["swarm-key"])
     if command is None:
         return -1, ""
     with (
         mock.patch.dict(os.environ),
-        mock.patch.object(swarm_key, "redis_client", _store),
+        mock.patch.object(store, "redis_client", _store),
         redirect_stdout(out),
         redirect_stderr(io.StringIO()),
     ):

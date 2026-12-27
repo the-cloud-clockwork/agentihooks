@@ -7,6 +7,7 @@ repository it is set up for.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,10 @@ def _no_plants(self: open_pulls.OpenPulls, repo: str) -> dict[str, str]:
     return {}
 
 
+def _no_gates(self: open_pulls.OpenPulls, repo: str) -> list[tuple[datetime, HeadEvent]]:
+    return []
+
+
 @pytest.fixture
 def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., scheduler.Scheduler]:
     monkeypatch.setattr(scheduler.MirrorExpander, "trusted", _trusted)
@@ -94,6 +99,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[..., sc
     monkeypatch.setattr(scheduler, "worker_pods", _pods)
     monkeypatch.setattr(open_pulls.OpenPulls, "__call__", _no_pulls)
     monkeypatch.setattr(open_pulls.OpenPulls, "plants", _no_plants)
+    monkeypatch.setattr(open_pulls.OpenPulls, "gates", _no_gates)
     environ = {
         contract.GIT_MIRROR: str(tmp_path / "node"),
         scheduler.MIRROR_STORE: str(tmp_path / "stores"),

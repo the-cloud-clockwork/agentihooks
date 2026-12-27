@@ -33,6 +33,25 @@ runs:
         LANDING: ${{ fromJSON(inputs.context).landing }}
         BEFORE: ${{ fromJSON(inputs.context).before }}
       run: python -m tests.coverage_loss plan --landing "$LANDING" --before "$BEFORE" --out coverage-loss
+    - name: Look up the newest durations a gate kept
+      id: durations
+      if: fromJSON(inputs.context).mode == 'plan'
+      uses: actions/cache/restore@v4
+      env:
+        SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
+      with:
+        path: ~/dev-durations
+        key: durations-merged-${{ github.sha }}
+        restore-keys: durations-merged-
+        lookup-only: true
+    - name: Record the one durations list every leg splits on
+      if: fromJSON(inputs.context).mode == 'plan'
+      shell: bash -e {0}
+      env:
+        DURATIONS_KEY: ${{ steps.durations.outputs.cache-matched-key }}
+      run: |
+        [[ -n "$DURATIONS_KEY" ]] || echo '::warning::No gate kept its durations, so the proof judges the committed ones.'
+        printf '%s\n' "$DURATIONS_KEY" > coverage-loss/durations-key
     - name: Keep the exact base and scope for the report
       if: fromJSON(inputs.context).mode == 'plan'
       uses: actions/upload-artifact@v4

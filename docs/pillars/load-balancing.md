@@ -676,8 +676,8 @@ need at least two accounts; with one, the session stops.
 
 | Directive | What the agent does | Enforcement |
 |---|---|---|
-| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat; a quick swarm seat runs `agentihooks quick handoff` and stops, keeping its pane and name | Injected on every tool call until done |
-| `QUOTA STOP` | Tells the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` | Injected as an alert on every tool call; no tool is blocked |
+| `QUOTA HANDOFF REQUIRED` | Writes a handoff document, runs `agentihooks init-agent --handoff`, reports where the work moved, stops; a swarm session instead writes its Handoff v2, runs `agentihooks swarm <slug> handoff DOC --reason quota` and stops, keeping its seat; a quick swarm seat runs `agentihooks quick handoff` and stops, keeping its pane and name | Injected whole once, then as one line on every tool call and prompt until done; whole again after a compaction or when the action, the account or the route changes |
+| `QUOTA STOP` | Tells the operator to add another account or say "keep pushing"; a master asks through the inbox for a login slot added with `agentihooks claude login --master` | Injected as an alert, whole once and then as one line on every tool call and prompt; no tool is blocked |
 | `QUOTA PUSH` | Continues on this account until 100% | The operator typed "keep pushing" (or "push to 100") this session, outside a pasted block |
 
 A window whose reset time has passed counts as empty, so a stopped session is

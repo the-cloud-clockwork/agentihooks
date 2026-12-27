@@ -1,8 +1,8 @@
 {
   "id": "pane-restore",
   "origin": "inventory",
-  "behaviour": "Unless AGENTIHOOKS_PANE_RESTORE says off, the first interactive bash of a herdr pane records each typed command in a private journal of that pane and a Claude or Codex session adds its conversation to it; agentihooks pane last shows the record and agentihooks pane restore runs the command again on that conversation, on another route when one is named; the first prompt after a herdr restart reruns an agent launch or an approved command that was still running, names any other command, does nothing when text was typed ahead, never reruns a pane a launcher started and reruns nothing in a pane herdr did not bring back from its saved session; and a session a typed command started reports the pane restore command to herdr, while a session another agent started in the same pane neither writes to the journal nor reports.",
-  "seam": "scripts.pane_restore journal, read, shapes, compose, note_agent, typed_pane, shell_line and main through the agentihooks pane command; scripts/shell/pane_restore.bash in an interactive bash on a pseudo terminal; hooks.lifecycle.herdr_resume resume_argv, holds_pane and kick; hooks.context.account_sessions.started_by; scripts.install._update_bashrc_block",
+  "behaviour": "Unless AGENTIHOOKS_PANE_RESTORE says off, the first interactive bash of a herdr pane records each typed command in a private journal of that pane, the agentihooks launcher adds that the command started a harness and a Claude or Codex session adds its conversation; after a herdr restart the first prompt runs the last command again exactly as typed when it started an agent, whatever command it is and also when that agent had ended, and the launcher inside it goes on with the recorded conversation; another command comes back when it was still running and is on the approved list, and any other one still running is named; agentihooks pane last shows the record and agentihooks pane restore runs it by hand, on another route when one is named; nothing runs when text was typed ahead, in a pane a launcher started or in a pane herdr did not bring back from its saved session; and a session a typed command started reports the pane restore command to herdr, while a session another agent started in the same pane neither writes to the journal nor reports.",
+  "seam": "scripts.pane_restore journal, read, shapes, compose, launching, note_agent, typed_pane, shell_line and main through the agentihooks pane command; scripts/shell/pane_restore.bash in an interactive bash on a pseudo terminal; hooks.lifecycle.herdr_resume resume_argv, holds_pane and kick; hooks.context.account_sessions started_by and agent_command; scripts.claude_login.dispatch and scripts.codex_router.main; scripts.install._update_bashrc_block",
   "tests": [
     "tests/test_pane_restore.py::test_pane_restore_is_on_unless_the_switch_says_off",
     "tests/test_pane_restore.py::test_the_journal_of_a_pane_sits_in_the_agentihooks_home_under_its_socket_and_pane",
@@ -79,6 +79,27 @@
     "tests/test_herdr_resume.py::test_a_session_another_agent_started_in_the_pane_neither_writes_nor_reports",
     "tests/test_herdr_resume.py::test_a_session_outside_a_recording_pane_shell_holds_no_pane",
     "tests/test_herdr_resume.py::test_the_hook_settles_who_holds_the_pane_for_the_detached_reporter",
-    "tests/context/test_account_sessions.py::test_an_agent_is_started_by_a_shell_when_only_shells_sit_between_them"
+    "tests/context/test_account_sessions.py::test_an_agent_is_started_by_a_shell_when_only_shells_sit_between_them",
+    "tests/test_pane_restore_any_command.py::test_any_command_that_started_an_agent_runs_again_exactly_as_typed",
+    "tests/test_pane_restore_any_command.py::test_the_command_stays_the_same_over_many_restarts",
+    "tests/test_pane_restore_any_command.py::test_the_copy_the_pane_shell_took_while_it_started_decides_after_herdr_wrote_its_session_again",
+    "tests/test_pane_restore_any_command.py::test_the_command_herdr_types_runs_the_typed_command_on_the_conversation_herdr_kept",
+    "tests/test_pane_restore_any_command.py::test_a_named_route_and_more_arguments_reach_the_launcher_inside_any_command",
+    "tests/test_pane_restore_any_command.py::test_a_command_whose_agent_reported_no_conversation_yet_runs_again_and_carries_none",
+    "tests/test_pane_restore_any_command.py::test_a_command_whose_launcher_ran_one_answer_or_a_subcommand_does_not_run_again",
+    "tests/test_pane_restore_any_command.py::test_a_command_that_starts_the_harness_itself_gets_the_conversation_behind_it",
+    "tests/test_pane_restore_any_command.py::test_the_launcher_goes_on_with_the_carried_conversation",
+    "tests/test_pane_restore_any_command.py::test_a_launch_that_carries_nothing_keeps_its_arguments",
+    "tests/test_pane_restore_any_command.py::test_the_launcher_tells_the_journal_of_its_pane_what_it_started",
+    "tests/test_pane_restore_any_command.py::test_the_arguments_of_a_command_kept_out_of_history_stay_out_of_the_journal",
+    "tests/test_pane_restore_any_command.py::test_a_launch_that_is_not_the_last_command_of_the_pane_writes_nothing",
+    "tests/test_pane_restore_any_command.py::test_a_journal_that_cannot_be_written_never_stops_a_launch",
+    "tests/test_pane_restore_any_command.py::test_both_launchers_go_through_the_same_step",
+    "tests/test_pane_restore_shell.py::test_the_first_prompt_asks_for_a_restore_when_the_last_command_had_started_an_agent",
+    "tests/test_herdr_resume.py::test_a_run_that_gives_one_answer_leaves_no_agent_in_the_journal",
+    "tests/context/test_account_sessions.py::test_a_program_that_is_no_shell_counts_when_the_agent_sits_on_the_terminal",
+    "tests/test_pane_restore_shell.py::test_a_starting_shell_hands_the_restore_a_copy_of_the_session_herdr_had_saved",
+    "tests/test_pane_restore_any_command.py::test_no_value_of_a_launch_reaches_the_journal",
+    "tests/test_pane_restore_any_command.py::test_only_the_first_launch_of_a_restored_line_goes_on_with_the_conversation"
   ]
 }

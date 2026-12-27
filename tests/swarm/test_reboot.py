@@ -4,16 +4,20 @@ import json
 import os
 import subprocess
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
 from hooks.context import context_recycle
 from scripts.handoff import transfers
+from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, master_lock, reboot, resume, snapshot
+from scripts.swarm import commands, deliberate_exit, master_lock, reboot, resume, snapshot
 from scripts.swarm import tick as tick_module
-from scripts.swarm.store import MASTER, AgentRecord
+from scripts.swarm.store import MASTER, SLAVE, AgentRecord
+from scripts.swarm_v2 import slave_seats
+from scripts.tick.steps import agents as agent_steps
 from tests.swarm.test_dead_resume import ResumingRuntime, seeded
 from tests.swarm.test_tick import tasks
 
@@ -121,6 +125,25 @@ def test_shutdown_records_every_local_agent_and_asks_the_master_for_its_handoff(
     (hive_master,) = [name for name, a in _hive(store).items() if a.lane == MASTER]
     assert InboxStore(store.redis).inbox(hive_master) == []
     assert str(reboot.handoff_path("sw")).endswith("/sw/master-shutdown-handoff.md")
+
+
+@pytest.mark.feature("handoff-asks-reach-the-master")
+def test_shutdown_asks_a_master_with_a_live_slave_at_its_own_seat(
+    store: RedisStore, swarm: tuple[FakeLedger, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _taken(monkeypatch, [])
+    master = next(a for a in _local(store).values() if a.lane == MASTER)
+    beside = slave_seats.slave_seat_address("sw", master.seat)
+    slave = AgentRecord(store.next_name("sw", SLAVE), SLAVE, SLAVE, pane_id="w1:s1", seat=beside, harness="claude")
+    store.put_agent("sw", replace(slave, state="working"))
+    store.seats.occupy(beside, slave.name, 150)
+    assert slave_seats.reroute_item(store.redis, exits.BY, master.seat) == beside
+
+    reboot.prepare(store, "sw", 500)
+
+    inbox = InboxStore(store.redis)
+    asks = {address: [item.text for item in inbox.inbox(address)] for address in (master.seat, beside)}
+    assert asks == {master.seat: [reboot.ASK.format(path=reboot.handoff_path("sw"))], beside: []}
 
 
 def test_shutdown_leaves_a_finished_agent_out_of_the_record_and_unasked(store, swarm, monkeypatch):
@@ -372,6 +395,85 @@ def test_a_finished_recorded_agent_is_not_reopened(store, rebooted):
     assert master.name not in {a.name for a in runtime.resumed}
     assert not any(master.name in action for action in actions)
     assert _local(store)[master.name].state == "finished"
+
+
+@pytest.mark.parametrize("way", ["resume", "successor", "decision"])
+@pytest.mark.feature("swarm-reboot-leaves-terminated-ended")
+def test_an_engineer_terminated_before_the_restart_stays_ended_and_the_reap_finishes_its_end(
+    store: RedisStore,
+    rebooted: tuple[FakeLedger, ResumingRuntime],
+    monkeypatch: pytest.MonkeyPatch,
+    way: str,
+) -> None:
+    ledger, runtime = rebooted
+    monkeypatch.setattr(tick_module.reaper, "scratch_homes", lambda slug, task: [f"{slug}/{task}"])
+    eng = next(a for a in _local(store).values() if a.lane == "eng")
+    master = next(a for a in _local(store).values() if a.lane == MASTER)
+    if way == "successor":
+        store.put_handoff("sw", eng.task, "carry on from the parser", seat=eng.seat)
+    if way == "decision":
+        store.put_agent("sw", replace(eng, conversation_id=""))
+    marked = _local(store)[eng.name]
+    deliberate_exit.record(store, "sw", eng.name, 600)
+
+    actions, _ = _booted(store, ledger, runtime)
+
+    assert actions == [f"resumed {master.name} after the workstation rebooted"]
+    assert [a.name for a in runtime.resumed] == [master.name]
+    assert _local(store)[eng.name] == marked
+    assert store.restored("sw") == []
+    assert deliberate_exit.recorded(store, "sw", eng.name)
+
+    rows = {task_id: dict(row) for task_id, row in ledger.rows.items()}
+    ended = agent_steps._reap("sw", store, ledger, runtime, rows, tick_module.STARTUP_GRACE_MS + 901)
+
+    assert f"retired {eng.name} after a deliberate terminate, task {eng.task} reopened" in ended
+    assert eng.name not in _local(store)
+    assert (ledger.rows[eng.task]["state"], ledger.rows[eng.task]["claimed_by"]) == ("open", "")
+    assert not deliberate_exit.recorded(store, "sw", eng.name)
+    assert [a.name for a in runtime.resumed] == [master.name]
+
+
+@pytest.mark.feature("swarm-reboot-leaves-terminated-ended")
+def test_a_master_terminated_before_the_restart_stays_ended_while_the_cut_off_engineer_resumes_once(
+    store: RedisStore, rebooted: tuple[FakeLedger, ResumingRuntime], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ledger, runtime = rebooted
+    monkeypatch.setattr(tick_module.reaper, "scratch_homes", lambda slug, task: [f"{slug}/{task}"])
+    eng = next(a for a in _local(store).values() if a.lane == "eng")
+    master = next(a for a in _local(store).values() if a.lane == MASTER)
+    deliberate_exit.record(store, "sw", master.name, 600)
+
+    actions, _ = _booted(store, ledger, runtime)
+    again, _ = _booted(store, ledger, runtime)
+
+    assert (actions, again) == ([f"resumed {eng.name} after the workstation rebooted"], [])
+    assert [a.name for a in runtime.resumed] == [eng.name]
+    assert _local(store)[master.name] == master
+    assert deliberate_exit.recorded(store, "sw", master.name)
+
+    rows = {task_id: dict(row) for task_id, row in ledger.rows.items()}
+    ended = agent_steps._reap("sw", store, ledger, runtime, rows, tick_module.STARTUP_GRACE_MS + 901)
+
+    assert f"retired {master.name} after a deliberate terminate" in ended
+    assert set(_local(store)) == {eng.name}
+    assert not deliberate_exit.recorded(store, "sw", master.name)
+    assert [a.name for a in runtime.resumed] == [eng.name]
+
+
+@pytest.mark.feature("swarm-reboot-leaves-terminated-ended")
+def test_the_restart_check_refuses_a_boot_pass_that_never_asks_for_the_terminate_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import reboot_terminated
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["reboot-leaves-terminated-ended"] is reboot_terminated.stays_ended
+    assert reboot_terminated.stays_ended()
+
+    monkeypatch.setattr(reboot, "deliberate_exit", SimpleNamespace(recorded=lambda *_given: False))
+
+    assert not reboot_terminated.stays_ended()
 
 
 def test_a_planned_record_taken_with_the_last_automatic_snapshot_wins(store, rebooted):

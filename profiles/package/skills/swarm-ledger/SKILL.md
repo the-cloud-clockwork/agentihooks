@@ -244,6 +244,11 @@ process runs between passes.
    and its ledger under the name, paused; `agentihooks swarm names check <name>` checks a name first.
 2. Tasks: put them in the content's `tasks` list (`title`, `description`, `phase`, `lane` eng or ci), or add
    them later with `agentihooks api --slug <slug> --as <name> task add <id> <title> --lane eng --phase p1`.
+   The operator or a master can run work beside the main order in swarm lane 2 or 3; without a value it is lane 1.
+   Say what the lane is for with `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`, then move a
+   phase with `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`, or file a task there with
+   `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --swarm-lane 2`.
+   `agentihooks swarm <slug> set lane-weights=60,20,20` sets the shares.
 3. `agentihooks swarm <slug> start`: scales up at once; `pause` stops new spawns, `stop` drains, `stop --now`
    kills every agent and reopens its task. Change caps with `agentihooks swarm <slug> max-eng-agents=3`.
 4. `agentihooks swarm <slug> status` and `agentihooks swarm list` show agents, tasks and state.

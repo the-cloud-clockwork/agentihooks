@@ -10,6 +10,8 @@ import os
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
+from hooks.proc import read
+
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 CODEX_TOKEN_PREFIX = "AH_CX_TOKEN_"
 CODEX_DEFAULT = "default"
@@ -18,6 +20,7 @@ API_MARKER = "AH_ROUTE_API"
 INTERACTIVE_PREFIX = "AH_ROUTE_INTERACTIVE_"
 API_ACCOUNT = "api"
 _SHELLS = frozenset({"sh", "bash", "dash", "zsh", "fish", "ksh"})
+_AGENTS = frozenset({"claude", "codex"})
 _PROC = Path("/proc")
 REMOTE = "--remote"
 VALUE_FLAGS = frozenset(
@@ -101,21 +104,21 @@ def token_accounts(environ: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def _comm(pid: int, proc: Path) -> str | None:
     try:
-        return (proc / str(pid) / "comm").read_text(encoding="utf-8").strip()
+        return read(f"{proc}/{pid}/comm").decode("utf-8").strip()
     except OSError:
         return None
 
 
 def _ppid(pid: int, proc: Path) -> int:
     try:
-        return int((proc / str(pid) / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1])
+        return int(read(f"{proc}/{pid}/stat").decode("utf-8").rsplit(")", 1)[1].split()[1])
     except (OSError, ValueError, IndexError):
         return 0
 
 
 def _cmdline(pid: int, proc: Path) -> list[str]:
     try:
-        raw = (proc / str(pid) / "cmdline").read_bytes()
+        raw = read(f"{proc}/{pid}/cmdline")
     except OSError:
         return []
     return [part.decode(errors="replace") for part in raw.split(b"\0") if part]
@@ -123,7 +126,7 @@ def _cmdline(pid: int, proc: Path) -> list[str]:
 
 def _env_names(pid: int, proc: Path) -> list[str]:
     try:
-        raw = (proc / str(pid) / "environ").read_bytes()
+        raw = read(f"{proc}/{pid}/environ")
     except OSError:
         return []
     names = []
@@ -136,7 +139,7 @@ def _env_names(pid: int, proc: Path) -> list[str]:
 
 def _env_fingerprint(pid: int, proc: Path, name: str) -> str:
     try:
-        raw = (proc / str(pid) / "environ").read_bytes()
+        raw = read(f"{proc}/{pid}/environ")
     except OSError:
         return ""
     for item in raw.split(b"\0"):
@@ -170,16 +173,32 @@ def _shell(pid: int, proc: Path) -> bool:
         return False
 
 
+def _on_terminal(pid: int, proc: Path) -> bool:
+    """Whether a process reads from and writes to a terminal: a session a person sits at, not one a program runs."""
+    try:
+        ends = [os.readlink(proc / str(pid) / "fd" / end) for end in ("0", "1")]
+    except OSError:
+        return False
+    return all(end.startswith(("/dev/pts/", "/dev/tty")) for end in ends)
+
+
+def agent_command(start: int | None = None, proc: Path = _PROC) -> list[str]:
+    """The command line of the agent CLI that ran this hook; empty where the process tree cannot be read."""
+    return _cmdline(agent_pid(start, proc), proc)
+
+
 def started_by(ancestor: int, start: int | None = None, proc: Path = _PROC) -> bool:
-    """Whether the process given started the agent CLI that ran this hook, with shells only between the two. An
-    agent another agent started, or one a background service started, is not started by it. True as well where the
-    process tree cannot be read, so such a platform keeps what it did before."""
+    """Whether the process given started the agent CLI that ran this hook. Between the two sit only shells, or, for an
+    agent on a terminal, any program but another agent, such as a script in some language. An agent another agent
+    started, or one a background service started, is not started by it. True as well where the process tree cannot
+    be read, so such a platform keeps what it did before."""
     agent = agent_pid(start, proc)
     if _comm(agent, proc) is None:
         return True
+    seated = _on_terminal(agent, proc)
     pid = _ppid(agent, proc)
     while pid > 1 and pid != ancestor:
-        if not _shell(pid, proc):
+        if not _shell(pid, proc) and (not seated or _comm(pid, proc) in _AGENTS):
             return False
         pid = _ppid(pid, proc)
     return pid > 1
@@ -255,8 +274,8 @@ def _codex_positionals(argv: list[str]) -> list[str]:
     return rest
 
 
-def _is_codex_session(pid: int, proc: Path) -> bool:
-    argv = _codex_argv(pid, proc)
+def _is_codex_session(pid: int, proc: Path, argv: list[str] | None = None) -> bool:
+    argv = _codex_argv(pid, proc) if argv is None else argv
     if not argv:
         return False
     if "app-server" in argv[0] or SERVERS.intersection(_codex_positionals(argv)[:1]):
@@ -275,8 +294,8 @@ def execution_key(endpoint: str) -> str:
     return path.parent.name if path.name == MANAGED_SOCKET and path.parent.parent.name == MANAGED_RUNTIME else ""
 
 
-def _managed_execution(pid: int, proc: Path) -> str:
-    argv = _codex_argv(pid, proc)
+def _managed_execution(pid: int, proc: Path, argv: list[str] | None = None) -> str:
+    argv = _codex_argv(pid, proc) if argv is None else argv
     if _codex_positionals(argv)[:1] != ["app-server"] or LISTEN not in argv[:-1]:
         return ""
     return execution_key(argv[argv.index(LISTEN) + 1])
@@ -291,9 +310,10 @@ def _codex_processes(proc: Path) -> tuple[dict[int, str], dict[tuple[str, str], 
     except OSError:
         return sessions, managed
     for pid in entries:
-        if _is_codex_session(pid, proc):
+        argv = _codex_argv(pid, proc)
+        if _is_codex_session(pid, proc, argv):
             sessions[pid] = codex_account_from_names(_env_names(pid, proc))
-        elif key := _managed_execution(pid, proc):
+        elif key := _managed_execution(pid, proc, argv):
             managed.setdefault((key, codex_account_from_names(_env_names(pid, proc))), pid)
     return sessions, managed
 

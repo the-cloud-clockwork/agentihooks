@@ -890,7 +890,7 @@ def test_no_seventh_job_other_workflow_or_swapped_condition_is_taken() -> None:
     assert _refused({"gate-required": RESERVED["reuse"][1]}) != []
 
 
-QUEUE_STEPS = {"select": 6, "split": 4, "unit": 6, "unit-rerun": 6}
+QUEUE_STEPS: dict[str, int] = {}
 PROVENANCE = len(ci_reuse.duration_provenance_steps())
 
 

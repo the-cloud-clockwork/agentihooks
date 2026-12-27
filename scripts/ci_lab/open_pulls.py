@@ -9,19 +9,25 @@ a repository for the reader's life.
 
 from collections.abc import Callable, Mapping
 from datetime import datetime, timezone
+from functools import lru_cache
 from typing import Any
 
 import requests
 
+from scripts.ci_gate_dispatch import graded_head, named_base
 from scripts.ci_lab.checks import API, HEADERS, TIMEOUT, Token
-from scripts.ci_lab.intake import slug
+from scripts.ci_lab.intake import RECONCILE, slug
+from scripts.ci_lab.manifests import Actions, GitHub
 from scripts.ci_lab.stale_heads import (
     PLANTS,
     PULLS,
     _pages,  # pyright: ignore[reportPrivateUsage]
     app,
 )
+from scripts.ci_lab.webhooks import GATE, HeadEvent
 
+GATE_RUNS = "actions/runs?branch=dev&event=workflow_dispatch&status=in_progress&per_page=100"
+GATE_FILE = ".github/workflows/test.yml"
 ACTIVITY = "activity"
 COMMITS = "commits"
 UPDATED = "updated_at"
@@ -53,12 +59,21 @@ def _checked(row: Any) -> Mapping[str, Any]:
     return pull
 
 
-class OpenPulls:
-    """The open pull requests, plant branches, commit dates and pushes of the repositories the lab App can read."""
+def _gate(run: Mapping[str, Any]) -> tuple[datetime, HeadEvent]:
+    """Return the start of a gate run and the event its passed authority check would have named its head with."""
+    repo, head, actor = run["repository"]["html_url"], graded_head(dict(run)), run["triggering_actor"]["login"]
+    event = HeadEvent(GATE, repo, head, named_base(run), actor, RECONCILE, lane=f"{GATE}/{head}")
+    return datetime.fromisoformat(run["run_started_at"]), event
 
-    def __init__(self, auth: Callable[[str], Token] = app) -> None:
+
+class OpenPulls:
+    """The open pull requests, plant branches, commit dates, pushes and gate runs in progress of the repositories the
+    lab App can read."""
+
+    def __init__(self, auth: Callable[[str], Token] = app, actions: Callable[[str], GitHub] = Actions) -> None:
         self.auth = auth
         self.tokens: dict[str, Token] = {}
+        self.actions = lru_cache(None)(actions)
 
     def _token(self, slug: str) -> Token:
         if slug not in self.tokens:
@@ -91,6 +106,15 @@ class OpenPulls:
             return datetime.fromisoformat(push["timestamp"]), push["actor"]["login"]
         except (LookupError, TypeError, ValueError, OSError) as error:
             raise OSError(f"the activity of {ref} in {name} cannot be read: {error!r}") from error
+
+    def gates(self, repo: str) -> list[tuple[datetime, HeadEvent]]:
+        """Return the start and the head event of every gate run in progress on the repository's dev branch."""
+        name = slug(repo)
+        try:
+            runs = self.actions(name).json(GATE_RUNS)["workflow_runs"]
+            return [_gate(run) for run in runs if run["path"] == GATE_FILE]
+        except (KeyError, TypeError, ValueError, OSError) as error:
+            raise OSError(f"the gate runs of {name} cannot be read: {error!r}") from error
 
     def committed(self, repo: str, sha: str) -> datetime:
         """Return the aware UTC committer date of one commit of the repository."""

@@ -5,6 +5,7 @@ import os
 import shutil
 import tempfile
 import time
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -80,7 +81,7 @@ def promote(root: Path, name: str, home: Path) -> None:
     staged.replace(pointer)
     collect(root, name)
     named = root / name
-    if not named.exists() and not named.is_symlink():
+    with suppress(FileExistsError):
         named.symlink_to(Path(HOMES) / name / CURRENT)
 
 
@@ -105,12 +106,16 @@ def adopt_rollouts(root: Path, name: str) -> Path:
 
 
 def _adopt(path: Path, target: Path) -> None:
-    # A live home keeps writing its rollouts, so they are copied and the newer copy wins.
-    if path.is_symlink() or (target.exists() and target.stat().st_mtime >= path.stat().st_mtime):
-        return
-    target.parent.mkdir(parents=True, exist_ok=True)
+    """Copy a rollout, since a live home keeps writing its own; the newer copy wins and a vanished one is left out."""
     staged = target.with_name(f".{target.name}.{os.getpid()}")
-    shutil.copy2(path, staged)
+    try:
+        if path.is_symlink() or (target.exists() and target.stat().st_mtime >= path.stat().st_mtime):
+            return
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(path, staged)
+    except FileNotFoundError:
+        staged.unlink(missing_ok=True)
+        return
     staged.replace(target)
 
 
@@ -123,6 +128,25 @@ def has_codex_rollout(root: Path, name: str, conversation_id: str) -> bool:
     )
 
 
+def _held(home: Path, live: list[Path]) -> bool:
+    """Whether an old home stays: in use, or inside the grace, since a launch reads its home before its harness
+    process exists to hold it. A home another render removed does not."""
+    try:
+        changed = home.stat().st_mtime
+    except FileNotFoundError:
+        return False
+    return time.time() - changed < GRACE_SECONDS or any(path.is_relative_to(home.resolve()) for path in live)
+
+
+def _pass_over_missing(_function: object, _path: object, error: BaseException) -> None:
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
+def _remove(home: Path) -> None:
+    shutil.rmtree(home, onexc=_pass_over_missing)
+
+
 def collect(root: Path, name: str) -> None:
     adopt_rollouts(root, name)
     homes = _homes(root, name)
@@ -133,11 +157,8 @@ def collect(root: Path, name: str) -> None:
         old.append(legacy)
     live = live_homes()
     for home in old:
-        # A launch reads its home before its harness process exists to hold it.
-        if time.time() - home.stat().st_mtime < GRACE_SECONDS:
-            continue
-        if not any(path.is_relative_to(home.resolve()) for path in live):
-            shutil.rmtree(home)
+        if not _held(home, live):
+            _remove(home)
 
 
 def retire(root: Path, name: str) -> bool:
@@ -149,16 +170,13 @@ def retire(root: Path, name: str) -> bool:
     if not found and not homes.is_dir() and not named.is_symlink():
         return False
     live = live_homes()
-    for home in found:
-        if time.time() - home.stat().st_mtime < GRACE_SECONDS:
-            return False
-        if any(path.is_relative_to(home.resolve()) for path in live):
-            return False
+    if any(_held(home, live) for home in found):
+        return False
     adopt_rollouts(root, name)
     for home in found:
-        shutil.rmtree(home)
+        _remove(home)
     if homes.is_dir():
-        shutil.rmtree(homes)
+        _remove(homes)
     if named.is_symlink():
-        named.unlink()
+        named.unlink(missing_ok=True)
     return True

@@ -1,0 +1,10 @@
+{
+  "id": "lab-missing-verdict-is-named",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3293",
+  "behaviour": "A lab check that never completed is published as missing and not as a failure of its gate, and the verdict step and the late read each print one error line with the name of the check: the lab posted none for this commit and base, or had not finished it. A missing verdict passes no gate.",
+  "seam": "scripts.ci_lab_verdict.main over scripted check run listings",
+  "tests": [
+    "tests/test_ci_lab_verdict.py::test_a_verdict_that_never_came_is_missing_and_named_in_one_error_line_for_each_check"
+  ]
+}

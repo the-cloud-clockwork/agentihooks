@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import time
+from collections.abc import Callable
 from dataclasses import asdict, replace
 from pathlib import Path
 from typing import Any
@@ -14,7 +15,7 @@ from scripts.handoff import transfers
 from scripts.hive import reports
 from scripts.inbox import exits
 from scripts.inbox.store import InboxStore
-from scripts.swarm import commands, dead_resume, operator_grace, resume, snapshot
+from scripts.swarm import commands, dead_resume, deliberate_exit, operator_grace, resume, snapshot
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore
 
 RECORD = "reboot.json"
@@ -56,7 +57,7 @@ def entry(agent):
     return {field: getattr(agent, field) for field in FIELDS}
 
 
-def prepare(store, slug, now_ms, run=subprocess.run):
+def prepare(store: RedisStore, slug: str, now_ms: int, run: Callable[..., Any] = subprocess.run) -> dict[str, Any]:
     """Record the swarm's local agents and ask each master for its handoff, then snapshot the swarm.
 
     The record lands first because a full snapshot can take minutes and the shutdown may not wait for it."""
@@ -72,7 +73,7 @@ def prepare(store, slug, now_ms, run=subprocess.run):
     target = record_path(slug)
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps(doc))
-    inbox = InboxStore(store.redis)
+    inbox = InboxStore(store.redis, keep_seat=True)
     for master in (a for a in agents if a.lane == MASTER and local(a)):
         inbox.send(exits.BY, master.name, ASK.format(path=handoff_path(slug)))
     snapshot.take(store, slug, now_ms, run)
@@ -149,7 +150,8 @@ def boot_pass(
 def _boot_pass(
     slug: str, store: RedisStore, ledger: Any, runtime: Any, now_ms: int, current: str | None = None
 ) -> list[str]:
-    """On the first tick of a new boot, reopen each recorded local agent that lost its process.
+    """On the first tick of a new boot, reopen each recorded local agent that lost its process; one terminated on
+    purpose is left to the reap, which finishes its end.
 
     The boot counts as handled once the herdr server answered, so a failed start retries on the next tick."""
     current = boot_id() if current is None else current
@@ -159,7 +161,13 @@ def _boot_pass(
         return []
     wanted, live = recorded(store, slug, seen), runtime.live_names()
     lost = [
-        a for a in store.agents(slug) if a.name in wanted and a.name not in live and a.state != "finished" and local(a)
+        a
+        for a in store.agents(slug)
+        if a.name in wanted
+        and a.name not in live
+        and a.state != "finished"
+        and local(a)
+        and not deliberate_exit.recorded(store, slug, a.name)
     ]
     if seen is None or not lost or store.config(slug).state in {"stopped", "stopping"}:
         store.redis.set(key, current)

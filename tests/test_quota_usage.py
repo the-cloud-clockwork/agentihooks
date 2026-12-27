@@ -271,6 +271,38 @@ def test_an_interactive_session_snapshot_names_its_account(monkeypatch: pytest.M
     assert ["account" in saved[name] for name in ("two", "three", "four")] == [True, False, False]
 
 
+@pytest.mark.feature("master-login-dead-sessions-move")
+@pytest.mark.parametrize(
+    ("marker", "holds", "account", "strayed"),
+    [
+        ("AH_ROUTE_INTERACTIVE_masteratexample_com", "master@example.com", "masteratexample_com", False),
+        ("AH_ROUTE_INTERACTIVE_masteratexample_com", "other@example.com", None, True),
+        ("AH_ROUTE_INTERACTIVE_masteratexample_com", "", "masteratexample_com", False),
+        ("AH_CC_TOKEN_one", "other@example.com", "one", False),
+    ],
+    ids=[
+        "its slot holds its account",
+        "its slot holds another account by now",
+        "its slot names no account",
+        "a session on a pool token",
+    ],
+)
+def test_a_session_whose_login_slot_holds_another_account_by_now_files_no_reading_and_marks_its_snapshot(
+    marker: str, holds: str, account: str | None, strayed: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hooks.context.quota_usage as quota_usage
+
+    monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
+    slot = tmp_path / "slot"
+    slot.mkdir()
+    (slot / ".claude.json").write_text(json.dumps({"oauthAccount": {"emailAddress": holds}} if holds else {}))
+    quota_usage.record_rate_limits(
+        "session", _limits(10, 20), {marker: "1", "CLAUDE_SECURESTORAGE_CONFIG_DIR": str(slot)}
+    )
+    saved = json.loads((tmp_path / "quota_usage" / "session.json").read_text())
+    assert (saved.get("account"), saved.get("strayed", False)) == (account, strayed)
+
+
 def test_account_snapshot_is_the_freshest_fresh_snapshot_of_that_account(monkeypatch, tmp_path):
     import hooks.context.quota_usage as quota_usage
 

@@ -3,8 +3,11 @@ import ast
 import hashlib
 import json
 from collections import Counter
+from copy import deepcopy
 from pathlib import Path
+from typing import Any, cast
 
+Entry = dict[str, Any]
 LOCKED = tuple(
     "/".join(parts)
     for parts in (
@@ -15,11 +18,16 @@ LOCKED = tuple(
         ("tests", "test_credential_guard.py"),
         ("tests", "swarm", "test_stability_snapshot.py"),
         ("tests", "chaos", "test_power_cut_gate.py"),
+        ("tests", "chaos", "test_power_cut_whole.py"),
+        ("tests", "chaos", "test_whole_gate.py"),
     )
 )
 MANIFEST = Path("tests/LOCKED_MANIFEST.json")
 FIELDS = ("assertions", "calls", "cases")
 TEXTS = "texts"
+WITHIN = "within"
+RETIRED = "retired"
+RECORD = ("test", "text", "successor", "reason", "task")
 DISABLING = {"skip", "skipif", "xfail", "importorskip", "exit", "_exit", "skipTest", "SkipTest"}
 EXITS = {"exit", "_exit"}
 EXIT_MODULES = {"os", "pytest", "sys"}
@@ -96,8 +104,19 @@ def _assertions(nodes: list[ast.AST], helpers: frozenset[str]) -> int:
     return len(_checks(nodes, helpers))
 
 
-def _texts(checks: list[ast.AST]) -> list[str]:
-    return sorted(hashlib.sha256(ast.dump(node).encode()).hexdigest()[:16] for node in checks)
+def _text(node: ast.AST) -> str:
+    return hashlib.sha256(ast.dump(node).encode()).hexdigest()[:16]
+
+
+def _calls(nodes: list[ast.AST]) -> int:
+    return sum(isinstance(node, ast.Call) for node in nodes)
+
+
+def _own_calls(check: ast.AST, checks: list[ast.AST]) -> int:
+    nodes = [check]
+    for node in nodes:
+        nodes.extend(child for child in ast.iter_child_nodes(node) if child not in checks)
+    return _calls(nodes)
 
 
 def _loop_checks(statements: list[ast.stmt], helpers: frozenset[str]) -> list[ast.AST]:
@@ -176,8 +195,8 @@ def _functions(body: list[ast.stmt], prefix: str, inherited: list[ast.AST]):
             yield from _functions(node.body, f"{prefix}{node.name}::", [*context, *node.decorator_list])
 
 
-def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str] | None = None) -> dict[str, dict]:
-    measured = {}
+def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str] | None = None) -> dict[str, Entry]:
+    measured: dict[str, Entry] = {}
     for name in modules:
         path = tree / name
         if not path.resolve().is_relative_to(tree.resolve()):
@@ -225,9 +244,10 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
             cases = _cases(context, constants)
             measured[key] = {
                 "assertions": len(checks),
-                "calls": sum(isinstance(node, ast.Call) for node in bodies[key]),
+                "calls": _calls(bodies[key]),
                 "cases": cases,
-                TEXTS: _texts(checks),
+                TEXTS: sorted(_text(node) for node in checks),
+                WITHIN: {_text(node): _own_calls(node, checks) for node in checks},
                 "disabled": (
                     not cases
                     or _disables([*bodies[key], *_nodes(context)], skippers)
@@ -239,11 +259,11 @@ def measure(tree: Path, modules: tuple[str, ...] = LOCKED, wanted: frozenset[str
     return measured
 
 
-def named(*manifests: dict) -> tuple[str, ...]:
+def named(*manifests: dict[str, Entry]) -> tuple[str, ...]:
     return tuple(dict.fromkeys([*LOCKED, *(key.split("::")[0] for manifest in manifests for key in manifest)]))
 
 
-def load(tree: Path) -> dict[str, dict] | None:
+def load(tree: Path) -> dict[str, Entry] | None:
     path = tree / MANIFEST
     if not path.is_file():
         return None
@@ -259,13 +279,28 @@ def load(tree: Path) -> dict[str, dict] | None:
         for entry in data.values()
     ):
         raise GradeError(f"{MANIFEST} must map each locked test to its assertions, calls and cases")
-    return data
+    manifest = cast(dict[str, Entry], data)
+    for key, entry in manifest.items():
+        if not _recorded(entry.get(RETIRED, [])):
+            raise GradeError(f"{MANIFEST} retires an assertion under {key} without naming each of {', '.join(RECORD)}.")
+    return manifest
+
+
+def _complete(record: object) -> bool:
+    fields = cast(dict[object, object], record) if isinstance(record, dict) else {}
+    return set(fields) == set(RECORD) and all(isinstance(value, str) and value.strip() for value in fields.values())
+
+
+def _recorded(records: object) -> bool:
+    return isinstance(records, list) and all(_complete(record) for record in cast(list[object], records))
 
 
 def write(tree: Path) -> None:
+    known = load(tree) or {}
     entries = {
         key: {field: entry[field] for field in (*FIELDS, TEXTS)}
-        for key, entry in sorted(measure(tree, named(load(tree) or {})).items())
+        | {RETIRED: records for records in [known.get(key, {}).get(RETIRED)] if records}
+        for key, entry in sorted(measure(tree, named(known)).items())
         if not entry["disabled"]
     }
     (tree / MANIFEST).write_text(json.dumps(entries, indent=1) + "\n")
@@ -281,7 +316,49 @@ def unlocking_configs(tree: Path, modules: tuple[str, ...] = LOCKED) -> list[str
     ]
 
 
-def grade(base: dict, recorded: dict, head: dict) -> list[str]:
+def _lift(floor: Entry, text: str, by: int, within: dict[str, int]) -> None:
+    kept = Counter(floor.get(TEXTS))
+    kept[text] += by
+    floor[TEXTS] = sorted(kept.elements())
+    floor["assertions"] += by
+    floor["calls"] += by * within[text]
+
+
+def retire(
+    base: dict[str, Entry], recorded: dict[str, Entry], head: dict[str, Entry], origin: dict[str, Entry]
+) -> tuple[dict[str, Entry], list[str]]:
+    floors, errors = deepcopy(base), []
+    promoted = [record for floor in base.values() for record in floor.get(RETIRED, [])]
+    for key, entry in sorted(recorded.items()):
+        new = Counter(head.get(key, {}).get(TEXTS)) - Counter(base.get(key, {}).get(TEXTS))
+        for record in entry.get(RETIRED, []):
+            test, text, successor = record["test"], record["text"], record["successor"]
+            if record in promoted or text not in base.get(test, {}).get(TEXTS, []):
+                continue
+            floor = floors.get(test, {TEXTS: []})
+            if floor[TEXTS].count(text) <= head.get(test, {TEXTS: []})[TEXTS].count(text):
+                errors.append(
+                    f"The entry that retires {text} of {test} covers no changed assertion:"
+                    " it still stands or another entry covers it."
+                )
+            elif not new[successor]:
+                errors.append(
+                    f"The entry that retires {text} of {test} names {successor},"
+                    f" which is no new assertion of {key} left to take its place."
+                )
+            else:
+                new[successor] -= 1
+                heir = floors.setdefault(key, {"assertions": 0, "calls": 0, "cases": 1, TEXTS: []})
+                _lift(floor, text, -1, origin[test][WITHIN])
+                _lift(heir, successor, 1, head[key][WITHIN])
+                if not floor[TEXTS] and test not in head:
+                    heir["calls"] += floor["calls"]
+                    heir["cases"] = max(heir["cases"], floor["cases"])
+                    del floors[test]
+    return floors, errors
+
+
+def grade(base: dict[str, Entry], recorded: dict[str, Entry], head: dict[str, Entry]) -> list[str]:
     errors = [
         f"The locked test {key} is skipped, xfailed or returns early."
         for key, found in sorted(head.items())
@@ -338,10 +415,11 @@ def main(argv: list[str] | None = None) -> int:
         modules = named(base, recorded)
         head = measure(args.head, modules)
         configs = unlocking_configs(args.head, modules)
+        floors, refused = retire(base, recorded, head, measure(Path(args.base), modules))
     except (GradeError, ValueError, OSError) as exc:
         print(f"::error::{exc}")
         return 1
-    errors = grade(base, recorded, head) + configs
+    errors = grade(floors, recorded, head) + refused + configs
     print(f"{len(base)} locked tests on the base, {len(head)} measured on the head, {len(errors)} errors")
     for error in errors:
         print(f"::error::{error}")

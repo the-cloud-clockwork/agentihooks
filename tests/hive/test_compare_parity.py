@@ -204,7 +204,7 @@ def test_full_join_environment_does_not_create_shared_setting_gaps(
         [],
         {".env": "BRAIN_URL=fixture\n", ".agentihooks/hive.env": saved.read_text()},
     )
-    assert member["settings"] == ["BRAIN_URL"]
+    assert member["settings"] == ["BRAIN_URL", "SWARM_URL"]
     assert compare(redis, monkeypatch) == 0
     assert "member\tequal\t" in capsys.readouterr().out
 

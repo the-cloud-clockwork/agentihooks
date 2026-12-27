@@ -1,0 +1,11 @@
+rules:
+  - id: power-cut-plays-whole-before-main
+    languages: [yaml]
+    severity: ERROR
+    message: No release goes out without the power cut played whole. In the power-cut job the action of the whole plays follows the action of the keeper's plays at once and runs on the same miss of the input key, so a starter that ends while the records are away fails the job both promotion jobs require.
+    paths:
+      include:
+        - /.github/workflows/test.yml
+        - '*.test.yaml'
+    pattern-regex: >-
+      - uses: \./\.github/actions/power-cut\n\s+if: steps\.key\.outputs\.hit != 'true'\n(?!\s+- uses: \./\.github/actions/power-cut-whole\n\s+if: steps\.key\.outputs\.hit != 'true'\n)

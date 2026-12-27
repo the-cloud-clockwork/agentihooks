@@ -15,17 +15,6 @@ _ROOT = Path(__file__).resolve().parents[1]
 _EVENT = re.compile(r"github\.event_name\s*==\s*'(\w+)'")
 _STRING = re.compile(r"'[^']*'")
 _SIGNS = re.compile(r"[()&|]")
-_LEFT = {
-    "writer-lock.yml/events",
-    "writer-lock.yml/features",
-    "writer-lock.yml/hive-join",
-    "writer-lock.yml/tick",
-    "writer-lock.yml/inputs/Select events launch smoke inputs",
-    "writer-lock.yml/inputs/Select feature suite inputs",
-    "writer-lock.yml/inputs/Select hive join smoke inputs",
-    "writer-lock.yml/inputs/Select lab sandbox inputs",
-    "writer-lock.yml/inputs/Select tick guard inputs",
-}
 
 
 def _split(expression: str, operator: str) -> list[str]:
@@ -81,7 +70,7 @@ def _idle(workflows: Mapping[str, dict[Any, Any]]) -> Iterator[str]:
 
 @pytest.mark.feature("workflow-steps-have-a-starting-event")
 def test_no_job_or_step_waits_for_an_event_that_never_starts_its_workflow() -> None:
-    assert set(_idle(ci_wiring.load(_ROOT))) == _LEFT
+    assert list(_idle(ci_wiring.load(_ROOT))) == []
 
 
 @pytest.mark.feature("workflow-steps-have-a-starting-event")

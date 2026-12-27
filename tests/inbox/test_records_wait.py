@@ -174,3 +174,47 @@ def test_a_read_below_a_name_leaves_out_the_record_beside_it_and_takes_no_page_o
     connection.held = ["$KV.proof.list.r0", "$KV.proof.list.head"]
     assert client(connection).below("list", "list.head", NEWEST) == {"list.r0": Record(b"batch", 1)}
     assert (clock.pauses, connection.asked) == ([0.01], 2)
+
+
+@pytest.fixture
+def loop() -> Iterator[asyncio.AbstractEventLoop]:
+    found = asyncio.new_event_loop()
+    yield found
+    found.close()
+
+
+def paged(connection: Connection, loop: asyncio.AbstractEventLoop, read: list[int]) -> Records:
+    """A client whose runner notes how many names beside the gate each of its calls asked for."""
+
+    def run(call: Any) -> Any:
+        before = len(connection.named)
+        try:
+            return loop.run_until_complete(call)
+        finally:
+            read.append(sum(len(names) - 1 for names in connection.named[before:]))
+
+    config = SimpleNamespace(credentials=None)
+    bus: Any = SimpleNamespace(_config=config, _nc=connection, _js=connection)
+    return Records(bus, "proof", run)
+
+
+@pytest.mark.feature("record-listing-pages")
+def test_a_read_below_a_name_reads_its_records_a_page_a_call(clock: Clock, loop: asyncio.AbstractEventLoop) -> None:
+    keys = [f"list.r{number}" for number in range(2 * records.LISTED + 3)]
+    connection = Connection(clock, [(0.0, NEWEST)] * len(keys))
+    connection.held = [f"$KV.proof.{key}" for key in keys]
+    read: list[int] = []
+    found = paged(connection, loop, read).below("list")
+    assert sorted(found) == sorted(keys)
+    assert [count for count in read if count] == [records.LISTED, records.LISTED, 3]
+
+
+@pytest.mark.feature("record-listing-pages")
+def test_the_headers_below_a_name_are_read_a_page_a_call(clock: Clock, loop: asyncio.AbstractEventLoop) -> None:
+    keys = [f"list.r{number}" for number in range(records.LISTED + 3)]
+    connection = Connection(clock, [(0.0, NEWEST)] * len(keys))
+    connection.held = [f"$KV.proof.{key}" for key in keys]
+    read: list[int] = []
+    found = paged(connection, loop, read).notes("list")
+    assert sorted(found) == sorted(keys)
+    assert [count for count in read if count] == [records.LISTED, 3]

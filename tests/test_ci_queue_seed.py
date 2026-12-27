@@ -13,8 +13,6 @@ from tests.test_ci_anton_runners import resolve
 _ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
-_QUEUE = "github.event_name == 'merge_group'"
-
 
 def _jobs():
     return yaml.safe_load((_ROOT / ".github/workflows/test.yml").read_text())["jobs"]
@@ -60,17 +58,14 @@ def test_queue_runs_restore_the_latest_dev_durations_on_the_app_token():
     job = _jobs().get("durations", _jobs()["select"])
     steps = job["steps"]
     mint = _step(steps, "Mint the tcc main ci App token")
-    find = _step(steps, "Find the latest passed dev push run")
     download = _step(steps, "Download the dev durations")
     upload = _step(steps, "Republish the dev durations")
-    assert find["env"] == {"GH_TOKEN": "${{ steps.app-token.outputs.token }}"}
     assert mint["id"] == "app-token"
-    assert find["if"] == _QUEUE
     assert _runs_on(download, "merge_group") and _runs_on(upload, "merge_group")
     assert download["with"] == {
         "name": "durations-merged",
         "path": "~/dev-durations",
-        "run-id": "${{ steps.dev-run.outputs.id || steps.base-run.outputs.id }}",
+        "run-id": "${{ steps.base-run.outputs.id }}",
         "repository": "${{ github.repository }}",
         "github-token": "${{ steps.app-token.outputs.token }}",
     }
@@ -78,7 +73,7 @@ def test_queue_runs_restore_the_latest_dev_durations_on_the_app_token():
     assert upload["with"]["path"] == "~/dev-durations/"
     assert upload["with"]["include-hidden-files"] is True
     assert upload["with"]["if-no-files-found"] == "error"
-    assert steps.index(mint) < steps.index(find) < steps.index(download) < steps.index(upload)
+    assert steps.index(mint) < steps.index(download) < steps.index(upload)
     assert job["outputs"]["queued"] == "${{ steps.republished.outputs.queued }}"
     assert job["outputs"]["base"] == "${{ steps.base-run.outputs.sha }}"
 
@@ -151,56 +146,6 @@ def test_every_unit_shard_downloads_the_one_republished_dev_durations():
     assert steps.index(download) < steps.index(adopt)
 
 
-@pytest.fixture
-def lookup(tmp_path):
-    find = _step(_jobs().get("durations", _jobs()["select"])["steps"], "Find the latest passed dev push run")
-    tools = tmp_path / "bin"
-    tools.mkdir()
-    gh = tools / "gh"
-    gh.write_text(
-        '#!/usr/bin/env bash\nprintf "%s\\n" "$@" >> "$ARGS"\n'
-        'if [[ "$2" == */artifacts* ]]; then printf "%s" "$FAKE_KEPT"; else printf "%s" "$FAKE_RUN"; fi\n'
-    )
-    gh.chmod(0o755)
-
-    def run(found, kept="sonar-report durations-merged coverage-baseline"):
-        output = tmp_path / "output"
-        output.write_text("")
-        env = dict(
-            os.environ,
-            PATH=f"{tools}:{os.environ['PATH']}",
-            ARGS=str(tmp_path / "args"),
-            FAKE_RUN=found,
-            FAKE_KEPT=kept,
-            GITHUB_OUTPUT=str(output),
-            GITHUB_REPOSITORY="the-cloud-clockwork/agentihooks",
-        )
-        result = subprocess.run(["bash", "-e", "-c", find["run"]], env=env, capture_output=True, text=True)
-        return result, output.read_text(), (tmp_path / "args").read_text().splitlines()
-
-    return run
-
-
-def test_the_lookup_asks_for_successful_dev_push_runs_of_the_tests_workflow(lookup):
-    result, output, args = lookup("37847322607")
-    assert result.returncode == 0, result.stderr
-    assert output == "id=37847322607\n"
-    assert "37847322607" in result.stdout
-    assert args[:2] == [
-        "api",
-        "repos/the-cloud-clockwork/agentihooks/actions/workflows/test.yml/runs?branch=dev&status=success&per_page=20",
-    ]
-    assert '[.workflow_runs[] | select(.event == "push" or .event == "workflow_dispatch")][0].id // empty' in args
-    assert "repos/the-cloud-clockwork/agentihooks/actions/runs/37847322607/artifacts?name=durations-merged" in args
-    assert '[.artifacts[] | select(.expired | not) | .name] | join(" ")' in args
-
-
-def test_a_dev_run_without_a_baseline_still_restores_its_durations(lookup):
-    result, output, _ = lookup("37847322607", kept="durations-merged")
-    assert result.returncode == 0, result.stderr
-    assert output == "id=37847322607\n"
-
-
 @pytest.mark.parametrize(
     "name",
     [
@@ -230,20 +175,6 @@ def test_failed_units_cannot_publish_a_push_baseline():
     job = _jobs()["coverage-baseline"]
     assert "needs.unit.result == 'success'" in job["if"]
     assert job["needs"] in (["unit", "gate-required"], ["unit", "coverage-ratchet"])
-
-
-def test_the_lookup_is_red_when_the_dev_run_kept_no_live_durations(lookup):
-    result, output, _ = lookup("37847322607", kept="coverage-baseline durations-merged-old")
-    assert result.returncode != 0
-    assert "::error::" in result.stdout
-    assert output == ""
-
-
-def test_the_lookup_is_red_when_no_dev_push_run_passed(lookup):
-    result, output, _ = lookup("")
-    assert result.returncode != 0
-    assert "::error::" in result.stdout
-    assert output == ""
 
 
 def _runs_on(step, event):
@@ -277,9 +208,7 @@ def test_dispatch_runs_restore_durations_and_the_base_baseline_on_the_app_token(
         "BASE": "${{ inputs.base }}",
         "GRADED": "${{ github.event.inputs.head || github.sha }}",
     }
-    assert _step(steps, "Download the dev durations")["with"]["run-id"] == (
-        "${{ steps.dev-run.outputs.id || steps.base-run.outputs.id }}"
-    )
+    assert _step(steps, "Download the dev durations")["with"]["run-id"] == ("${{ steps.base-run.outputs.id }}")
     assert _step(steps, "Download the dispatched base's coverage baseline")["with"] == {
         "name": "coverage-baseline",
         "path": "~/coverage-baseline",

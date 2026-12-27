@@ -1,0 +1,28 @@
+jobs:
+  power-cut:
+    steps:
+      - name: Key the declared inputs
+        id: key
+      # ruleid: power-cut-plays-whole-before-main
+      - uses: ./.github/actions/power-cut
+        if: steps.key.outputs.hit != 'true'
+      - name: Save the passed input key
+        if: steps.key.outputs.hit == 'false'
+  softened:
+    steps:
+      # ruleid: power-cut-plays-whole-before-main
+      - uses: ./.github/actions/power-cut
+        if: steps.key.outputs.hit != 'true'
+      - uses: ./.github/actions/power-cut-whole
+        if: false
+      - name: Save the passed input key
+        if: steps.key.outputs.hit == 'false'
+  kept:
+    steps:
+      # ok: power-cut-plays-whole-before-main
+      - uses: ./.github/actions/power-cut
+        if: steps.key.outputs.hit != 'true'
+      - uses: ./.github/actions/power-cut-whole
+        if: steps.key.outputs.hit != 'true'
+      - name: Save the passed input key
+        if: steps.key.outputs.hit == 'false'

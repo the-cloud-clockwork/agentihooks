@@ -2,6 +2,7 @@ import asyncio
 import base64
 import os
 import re
+import secrets
 from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -386,6 +387,68 @@ def test_apply_refuses_with_the_named_reason_when_it_may_not_read_the_room_and_w
     assert captured.out == ""
     assert f"state-copy: refused {reason}" in captured.err
     assert _streams(url) == {}
+
+
+ROUTING_CREATE = "$JS.API.STREAM.CREATE.KV_routing"
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_login_refused_the_store_ends_the_copy_at_the_first_ask_with_the_named_refusal(
+    redis: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _seed(redis)
+    username, password = secrets.token_urlsafe(18), secrets.token_urlsafe(24)
+    refused = {"publish": {"allow": [">"], "deny": ["$JS.API.STREAM.CREATE.>"]}}
+    authorization = {"users": [{"user": username, "password": password, "permissions": refused}]}
+    opened: list[state_copy.NatsTarget] = []
+
+    class Opened(state_copy.NatsTarget):
+        def __init__(self, config: BusConfig) -> None:
+            super().__init__(config)
+            opened.append(self)
+
+    monkeypatch.setattr(state_copy, "NatsTarget", Opened)
+    monkeypatch.setattr(store, "redis_client", lambda: redis)
+    monkeypatch.setenv("AGENTIHOOKS_BUS", "nats")
+    monkeypatch.delenv(CREDENTIALS_ENV, raising=False)
+    monkeypatch.delenv(SWITCH, raising=False)
+    with nats_server.running(tmp_path / "refusing", authorization=authorization) as found:
+        login = found.replace("://", f"://{username}:{password}@")
+        monkeypatch.setenv("AGENTIHOOKS_BUS_URL", login)
+
+        assert state_copy.main(["routing", "--apply"]) == 2
+
+        assert _streams(login) == {}
+    assert [one.violations.subjects for one in opened] == [[ROUTING_CREATE.lower()]]
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert (
+        f"state-copy: refused routing: its store cannot be opened, so nothing is copied; {_named(ROUTING_CREATE)}\n"
+        in captured.err
+    )
+
+
+@pytest.mark.feature("fleet-state-copy")
+def test_a_store_without_a_leader_is_asked_again_and_the_copy_lands(
+    redis: Any, target: state_copy.NatsTarget, url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed(redis)
+    client = getattr(target, "_client")
+    ask = client.request
+    asked: list[str] = []
+
+    async def request(subject: str, *args: Any, **kwargs: Any) -> Any:
+        if subject == ROUTING_CREATE:
+            asked.append(subject)
+            if len(asked) < 3:
+                raise nats_errors.TimeoutError
+        return await ask(subject, *args, **kwargs)
+
+    monkeypatch.setattr(client, "request", request)
+
+    assert state_copy.run(["routing"], "apply", redis, target, {}) == 0
+    assert len(asked) == 3
+    assert _bus_value(url, "routing", "settings") == b'{"dummy": 1}'
 
 
 @pytest.mark.feature("fleet-state-copy")

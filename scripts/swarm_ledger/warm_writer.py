@@ -12,7 +12,6 @@ import subprocess
 import sys
 import threading
 from collections.abc import Generator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -153,16 +152,12 @@ def moved(loaded: str) -> bool:
 def saving_behind(copies: host_entries.Copies | None) -> Generator[None]:
     """Save and drop host copies and count talk on one worker inside, in order, and finish the queued ones before
     leaving."""
-    with ThreadPoolExecutor(1, thread_name_prefix="ledger-copy") as worker:
+    with host_entries.saved_behind(copies) as worker:
         talk.worker = worker
-        if copies is not None:
-            copies.worker = worker
         try:
             yield
         finally:
             talk.worker = None
-            if copies is not None:
-                copies.worker = None
 
 
 def load_saved(repository: Any) -> None:

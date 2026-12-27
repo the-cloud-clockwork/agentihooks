@@ -15,10 +15,7 @@ from typing import Any, cast
 from hooks import secrets
 from scripts.events.config import CREATE_ENV
 from scripts.events.record_names import LOGIN_BUCKET, bucket_of
-from scripts.swarm.store import (
-    redis_client,  # pyright: ignore[reportUnknownVariableType]
-    store_errors,
-)
+from scripts.swarm.store import store_errors
 
 ABSENT, REFUSED = 1, 2
 HIDDEN = "[hidden]"
@@ -89,6 +86,8 @@ def read(redis: Any, key: str, field: str | None, asked: str) -> str | None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    from scripts.swarm.store import redis_client  # pyright: ignore[reportUnknownVariableType]
+
     parser = argparse.ArgumentParser(prog="agentihooks swarm-key", description=__doc__)
     parser.add_argument("key", help="The whole name, such as agentihooks:swarm:<slug>:tick-lock")
     parser.add_argument("field", nargs="?", help="One field of a hash")

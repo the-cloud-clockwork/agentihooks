@@ -2,7 +2,7 @@
   "id": "test-plan-stops-once-nothing-is-left",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3157",
-  "behaviour": "The test planner of a gate spends time only on what can still change its answer. It follows changed names only while at least one percent of the recorded tests are left to reuse, and runs the last few below that without following any, reads the syntax tree of a file once, reads the tree of a wide change in the background, in as many processes as the job has processors and at most four, from the moment a record is chosen and while it still downloads, looks at each file once in a round and stops as soon as a changed name reaches the top conftest.py, which reruns every test. A full check of dev takes the record from the cache the dev push keeps, and downloads it only when the cache does not hold it. It compares a changed file only when the record holds a unit of it, and the command runs without garbage collection. No test is left out that was not before.",
+  "behaviour": "The test planner of a gate spends time only on what can still change its answer. It follows changed names only while at least one percent of the recorded tests are left to reuse, and runs the last few below that without following any, reads the syntax tree of a file once, reads the tree of a wide change in the background, in as many processes as the job has processors and at most four, from the moment a record is chosen and while it still downloads, looks at each file once in a round and stops as soon as a changed name reaches the top conftest.py, which reruns every test. In the Tests workflow it starts right after the install, before the restore of the records the dev push keeps, and leaves its record in a folder of its own, so it never reads a file that restore still unpacks. It compares a changed file only when the record holds a unit of it, and the command runs without garbage collection. No test is left out that was not before.",
   "seam": "scripts.dep_manifest.plan, scripts.dep_manifest.affected_units and scripts.dep_names.readers, run by scripts.ci_test_plan as a command",
   "tests": [
     "tests/test_dep_manifest.py::test_the_plan_asks_for_the_readers_of_changed_names_only_while_a_test_is_left",
@@ -29,6 +29,6 @@
     "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_sees_the_files_read_beside_the_planner",
     "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_fails_once_the_planner_reads_alone",
     "tests/swarm/test_planner_reads_ahead_check.py::test_the_registered_check_fails_once_a_file_read_beside_the_planner_names_nothing",
-    "tests/test_ci_workflow_collect.py::test_the_planner_of_a_dev_gate_takes_the_record_the_dev_push_kept"
+    "tests/test_ci_workflow_collect.py::test_the_planner_of_a_dev_gate_starts_before_the_restore_and_reads_nothing_it_still_unpacks"
   ]
 }

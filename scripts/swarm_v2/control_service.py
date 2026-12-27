@@ -9,7 +9,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 from scripts.hive import auth as hive_auth
-from scripts.swarm import lease, ledger_host, metrics_fleet
+from scripts.swarm import lease, ledger_host, metrics_fleet, redis_grace
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_link, storage
@@ -358,10 +358,14 @@ def starting(environ: Mapping[str, str]) -> Generator[list[ThreadingHTTPServer]]
     servers = [serve(start_api, HOST, int(port))] if port.isdigit() and 0 < int(port) <= MAX_PORT else []
     for server in servers:
         threading.Thread(target=server.serve_forever, name=f"{THREAD}-starting", daemon=True).start()
+    waits = redis_grace.marker(environ, redis_grace.START)
     try:
+        waits.parent.mkdir(parents=True, exist_ok=True)
+        waits.touch()
         yield servers
     finally:
         close(servers)
+        waits.unlink(missing_ok=True)
 
 
 def close(servers: Iterable[ThreadingHTTPServer]) -> None:

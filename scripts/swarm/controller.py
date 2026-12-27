@@ -939,6 +939,9 @@ def _probe(action: str) -> int:
         status = getattr(controller_probes, action)(os.environ, connect())
     except (SwarmError, *store_errors()) as exc:
         if action == "live" and isinstance(exc, (Unreachable, *store_errors())):
+            if redis_grace.marker(os.environ, redis_grace.START).exists():
+                print(f"controller: {exc}; live while the start waits for the store")
+                return 0
             grace = redis_grace.grace_seconds(os.environ)
             down = redis_grace.down_for(path, time())
             if down < grace:

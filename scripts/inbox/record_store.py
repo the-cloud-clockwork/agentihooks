@@ -13,7 +13,7 @@ from functools import partial
 from threading import Lock, get_ident
 from typing import Any, Protocol, cast
 
-from scripts.events.bus import StateConflict, StateRefused
+from scripts.events.bus import CallRanOut, StateConflict, StateRefused
 from scripts.events.record_names import HEADS
 from scripts.inbox import record_commands
 from scripts.inbox.record_layout import ENDS, KIND, PIECE_MARK, Body, Items, Parts, Table, Text, View, head_of
@@ -46,6 +46,8 @@ def as_redis() -> Generator[None, None, None]:
         raise NotPermitted(str(error)) from error
     except BusTimeout as error:
         raise StoreSilent(f"nats did not answer: {error}") from error
+    except CallRanOut as error:
+        raise StoreSilent(f"nats timed out: {error}") from error
     except (BusError, RuntimeError, OSError) as error:
         raise StoreGone(f"nats is unreachable: {error}") from error
 
@@ -488,6 +490,14 @@ class RecordStore:
             if matches(key) and _lives(notes, now) and kind in (None, notes.get(KIND)):
                 found_keys.append(key)
         return found_keys
+
+    def key_names(self, pattern: str) -> list[str]:
+        """The keys below a pattern that ends in :*, listed without a read of any record, so one that ended a moment ago
+        may still be named. Any other * stands for one whole segment."""
+        above = ".".join("*" if part == "*" else key_of(part) for part in pattern.removesuffix(":*").split(":"))
+        with as_redis():
+            found = cast(Records, self.records).matching(f"{HEADS}.{above}.>")
+        return [":".join(parts_of(name)[1:]) for name in found]
 
 
 def _lives(notes: Mapping[str, str], now: int) -> bool:

@@ -11,6 +11,7 @@ import pytest
 
 from scripts.swarm_ledger import api_service, ledger_task_duplicates
 from scripts.swarm_ledger import ledger_server as server
+from scripts.swarm_ledger.repository import host_entries
 
 HOST = "ledger.test"
 
@@ -160,7 +161,7 @@ def test_serve_runs_the_ledger_watch_on_a_daemon_thread(monkeypatch, tmp_path):
     assert [(t["target"].__wrapped__, t["daemon"]) for t in threads[3:]] == [
         (server.follow_shared, True),
         (server.keep_parts, True),
-        (server.keep_commands, True),
+        (server.keep_answers, True),
     ]
     assert steps == [
         "bind",
@@ -269,8 +270,10 @@ def test_a_clock_turn_that_fails_is_reported_and_the_upkeep_goes_on(
     assert capsys.readouterr().err.startswith("ledger clock: read only folder\n")
 
 
+@pytest.mark.feature("ledger-read-waits-for-no-copy-save")
 def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, tmp_path):
-    threads = []
+    threads, saving = [], []
+    copies = SimpleNamespace(worker=None)
 
     class Thread:
         def __init__(self, **kwargs):
@@ -290,7 +293,7 @@ def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, t
             pass
 
         def serve_forever(self, poll_interval):
-            pass
+            saving.append((copies.worker is not None, host_entries.behind))
 
         def drained(self, timeout):
             return True
@@ -305,14 +308,17 @@ def test_serve_follows_a_shared_database_on_its_own_daemon_thread(monkeypatch, t
     monkeypatch.setattr(server.server_lifetime, "watch", lambda *args: threading.Event())
     monkeypatch.setattr(server, "PIDFILE", tmp_path / ".server.pid")
     monkeypatch.setattr(server.storage, "shared", lambda: "postgresql://ledger@db.test/ledger")
+    monkeypatch.setattr(server, "stored", SimpleNamespace(copies=copies))
     server.serve()
+    assert saving == [(True, 200)]
+    assert (copies.worker, host_entries.behind) == (None, 8)
     assert [thread["daemon"] for thread in threads] == [True] * 6
     assert threads[0]["target"].__wrapped__ is server.watch_ledgers
     assert [t["target"] for t in threads[1:3]] == [server.answer_reloads, server.refresh_streams]
     assert [t["target"].__wrapped__ for t in threads[3:]] == [
         server.follow_shared,
         server.keep_parts,
-        server.keep_commands,
+        server.keep_answers,
     ]
 
 

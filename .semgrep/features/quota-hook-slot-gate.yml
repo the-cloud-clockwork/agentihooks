@@ -31,3 +31,24 @@ rules:
       - pattern: from scripts.routing.reservation import other_logins
       - pattern: from scripts.routing.reservation import other_logins_for_worker
       - pattern: from scripts.routing.reservation import LOWEST
+  - id: feature-quota-live-slot-gate
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Live quota output must read the same slot gate as balance, preserving the live master account's
+      weekly reservation ordered on 2026-12-09. Apply with_slot_gate before rendering or serializing rows.
+    paths:
+      include:
+        - /scripts/agents_quota.py
+        - quota-hook-slot-gate.test.py
+    patterns:
+      - pattern: |
+          def main(...):
+              ...
+              $ROWS = _claude(...) + _codex(...)
+              ...
+      - pattern-not: |
+          def main(...):
+              ...
+              $ROWS = with_slot_gate(...)
+              ...

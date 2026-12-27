@@ -1,8 +1,10 @@
 """Deletes old container images of this repository that nothing uses.
 
 A version goes only when it has no tag, is older than KEEP, is no part of a kept image, was not run by the cluster
-and is written nowhere in this repository. The runners cannot reach the cluster, so antoncore saves a daily list of
-the images it ran. The App token only reads; the workflow token deletes, because all workflows share its hourly limit.
+and is written nowhere in this repository. Hive images stay longer: until 24 December 2026 their builds pushed only a
+moving tag, so one the cluster ran before the lists begin leaves no trace. The runners cannot reach the cluster, so
+antoncore saves a daily list of the images it ran. The App token only reads; the workflow token deletes, because all
+workflows share its hourly limit.
 """
 
 import argparse
@@ -22,6 +24,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +41,7 @@ PACKAGES = (
     "charts/agentihooks-swarm",
 )
 KEEP = timedelta(days=14)
+KEEP_LONGER = {"agentihooks-hive-worker": timedelta(days=45)}
 LISTS = f"repos/{ORG}/antoncore/actions/artifacts"
 LIST_BRANCHES = frozenset({"main", "dev"})
 LIST_DAYS = 1
@@ -55,7 +59,7 @@ MANIFESTS = ", ".join(
         "application/vnd.docker.distribution.manifest.v2+json",
     )
 )
-FAILURES = (OSError, KeyError, TypeError, ValueError, RuntimeError)
+FAILURES = (OSError, HTTPException, KeyError, TypeError, ValueError, RuntimeError)
 Parts = dict[str, list[str]]
 
 
@@ -87,7 +91,7 @@ def fetch(url: str, headers: dict[str, str], method: str = "GET") -> bytes:
             if attempt == last or (not asked and error.code != 429 and error.code < 500):
                 raise
             time.sleep(int(asked or 2**attempt))
-        except (urllib.error.URLError, TimeoutError):
+        except (OSError, HTTPException):
             if attempt == last:
                 raise
             time.sleep(2**attempt)
@@ -223,10 +227,9 @@ def inspect(packages: Packages, package: str, in_use: set[str], now: datetime) -
     versions = packages.versions(package)
     if unseen := tags - {tag for version in versions for tag in version.tags}:
         raise RuntimeError(f"{len(unseen)} tags were not in the listing, such as {min(unseen)}")
+    young = now - KEEP_LONGER.get(package, KEEP)
     kept = {
-        version.digest
-        for version in versions
-        if version.tags or version.created > now - KEEP or version.digest in in_use
+        version.digest for version in versions if version.tags or version.created > young or version.digest in in_use
     }
     present = {version.digest for version in versions}
     pending = kept

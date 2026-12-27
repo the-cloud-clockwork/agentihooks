@@ -247,7 +247,7 @@ def test_an_interactive_pane_keeps_its_profile_home(tmp_path: Path, monkeypatch:
     [
         {"CLAUDE_CONFIG_DIR": "master-login/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login/claude"},
         {"CLAUDE_CONFIG_DIR": "master-login-3/claude"},
-        {"CLAUDE_CONFIG_DIR": "claude-ai/pid-7/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login-2/claude"},
+        {"CLAUDE_CONFIG_DIR": "claude-ai/pid-7/claude", "CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-token/claude"},
         {"CLAUDE_SECURESTORAGE_CONFIG_DIR": "master-login/claude"},
     ],
 )
@@ -267,6 +267,24 @@ def test_a_pane_on_a_stored_master_login_comes_back_without_an_agent_and_says_wh
     assert herdr_resume.report({"session_id": SESSION}, environ, old) is False
     assert old.kept == []
     assert logged == [{"error": "unknown option: --"}]
+
+
+@pytest.mark.feature("herdr-native-resume")
+@pytest.mark.parametrize(
+    ("folder", "slot"), [("master-login", "1"), ("master-login-2", "2"), ("master-login-12", "12")]
+)
+def test_a_pane_on_the_claude_ai_route_comes_back_on_the_slot_it_runs_on(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, folder: str, slot: str
+) -> None:
+    monkeypatch.setattr("hooks.config.AGENTIHOOKS_HOME", str(tmp_path))
+    environ = {
+        **PANE,
+        "AH_ROUTE_INTERACTIVE_work": "1",
+        "CLAUDE_CONFIG_DIR": str(tmp_path / "claude-ai" / "pid_7" / "claude"),
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR": str(tmp_path / folder / "claude"),
+    }
+    argv = ["agentihooks", "claude", "--route", "claude-ai", "--slot", slot, "--resume", SESSION]
+    assert herdr_resume.resume_argv(environ, SESSION, "claude") == argv
 
 
 @pytest.mark.feature("herdr-native-resume")
@@ -502,6 +520,7 @@ def started_by_the_pane_shell(monkeypatch: pytest.MonkeyPatch) -> list[int]:
     that another process did."""
     shells: list[int] = [4242]
     monkeypatch.setattr(herdr_resume, "started_by", lambda pid: pid in shells)
+    monkeypatch.setattr(herdr_resume, "agent_command", lambda: ["claude", "--effort", "high"])
     return shells
 
 
@@ -615,6 +634,22 @@ def test_the_kick_writes_the_agent_line_even_when_nothing_is_reported_to_herdr(
     run = pane_restore.read(path)
     assert run is not None
     assert (run.agent, run.conversation, run.resume) == ("claude", SESSION, ())
+
+
+@pytest.mark.feature("pane-restore")
+@pytest.mark.parametrize(
+    ("target", "words"), [("claude", ["claude", "-p", "one answer"]), ("claude", ["/opt/claude", "--print"])]
+)
+def test_a_run_that_gives_one_answer_leaves_no_agent_in_the_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str, words: list[str]
+) -> None:
+    monkeypatch.setattr("hooks._async.fork_and_call", lambda func, *args, **kwargs: None)
+    monkeypatch.setattr(herdr_resume, "agent_command", lambda: words)
+    path = _typed_run(tmp_path)
+    herdr_resume.kick({"session_id": SESSION}, _typed(tmp_path, AGENTIHOOKS_TARGET=target))
+    run = pane_restore.read(path)
+    assert run is not None
+    assert run.agent == ""
 
 
 @pytest.mark.feature("pane-restore")

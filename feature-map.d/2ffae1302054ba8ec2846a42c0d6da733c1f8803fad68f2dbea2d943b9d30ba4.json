@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-pane-text-of-agents-not-his",
   "behaviour": "A text an agent sends into a pane of the same machine with herdr agent prompt, pane run or pane send-text, or through our own prompt helper, is never filed as words of the operator and never moves the time he last typed. It is left out once in each receiving session, for ten minutes at most, and only in the named pane when the command names one, also when it arrives as a pasted block or holds a part known only at run time. Every word he types himself is filed, also when he repeats what an agent typed. A text wholly unknown before the command runs and a send to another machine are not covered.",
-  "seam": "hook_manager._check_shell_guards and herdr_host.prompt on the sending side, hook_manager._operator_words and _keep_typed_time on the receiving side",
+  "seam": "hook_manager._check_shell_guards and herdr_host.prompt on the sending side, hook_manager._operator_words and _keep_typed_time on the receiving side, and the fresh session check pane-text-of-agents-not-his",
   "tests": [
     "tests/context/test_pane_texts.py::test_a_text_an_agent_sends_into_the_pane_is_not_filed_as_his",
     "tests/context/test_pane_texts.py::test_a_long_text_that_arrives_as_a_pasted_block_is_not_filed_as_his",
@@ -14,6 +14,9 @@
     "tests/context/test_pane_texts.py::test_his_own_words_are_filed_whatever_else_agents_run",
     "tests/context/test_pane_texts.py::test_after_ten_minutes_the_same_words_are_his_though_agents_kept_sending",
     "tests/context/test_pane_texts.py::test_his_first_words_are_filed_when_the_session_was_opened_by_a_pane_text",
-    "tests/context/test_pane_texts.py::test_the_time_he_typed_is_not_moved_by_a_pane_text_and_the_text_stays_left_out"
+    "tests/context/test_pane_texts.py::test_the_time_he_typed_is_not_moved_by_a_pane_text_and_the_text_stays_left_out",
+    "tests/feature_checks/test_pane_text_left_out.py::test_the_registered_check_holds_on_the_hooks_as_they_are",
+    "tests/feature_checks/test_pane_text_left_out.py::test_the_check_fails_once_the_sending_hook_keeps_no_text",
+    "tests/feature_checks/test_pane_text_left_out.py::test_the_check_fails_once_his_repeat_of_a_sent_text_is_left_out"
   ]
 }

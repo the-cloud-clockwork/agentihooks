@@ -534,24 +534,6 @@ def test_choose_skips_a_run_whose_archive_is_missing_or_torn(
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_split_marks_a_group_that_restores_legs() -> None:
-    steps = _workflow_jobs()["split"]["steps"]
-    names = [step.get("name") for step in steps]
-    marker = steps[names.index("Mark the restored queue legs")]
-    assert names.index("Confirm the requeue plan") < names.index("Mark the restored queue legs")
-    assert marker["if"] == "github.event_name == 'merge_group' && steps.confirm-requeue-plan.outputs.run != ''"
-    assert marker["with"]["name"] == "reused-queue-3.12"
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_requeue_evidence_is_fetched_with_the_protected_grader() -> None:
-    steps = _workflow_jobs()["select"]["steps"]
-    fetch = next(step for step in steps if step.get("name") == "Fetch earlier merge group evidence for a requeue")
-    assert fetch["working-directory"] == "${{ github.workspace }}/provenance-grader"
-    assert 'select(.name == "select" and .conclusion == "success")' in fetch["run"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_main_select_writes_the_chosen_run_and_extracts_its_dev_durations(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -665,59 +647,7 @@ def test_select_outputs_stay_the_same_set_as_today() -> None:
 
 
 @pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_select_runs_the_requeue_selection() -> None:
-    jobs = _workflow_jobs()
-    assert any(
-        step.get("run") and "-m scripts.ci_requeue_reuse select" in step["run"] for step in jobs["select"]["steps"]
-    )
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_split_outputs_carry_the_requeue_choice() -> None:
-    jobs = _workflow_jobs()
-    assert "requeue" in jobs["split"]["outputs"]
-    assert "restored" in jobs["split"]["outputs"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_leg_currency_step_runs_before_install_and_tests() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    names = [step.get("name") for step in steps]
-    currency = names.index("Refuse an obsolete queue group before the heavy leg")
-    setup = next(
-        index for index, step in enumerate(steps) if str(step.get("uses", "")).startswith("actions/setup-python")
-    )
-    assert names.index("Check out the graded commit, attempt 2") < currency < setup < names.index("Run tests")
-    checkouts = [step for step in steps if str(step.get("uses", "")).startswith("actions/checkout")]
-    assert len(checkouts) == 2
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_leg_currency_step_runs_the_leg_order_entrypoint() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    step = next(step for step in steps if step.get("name") == "Refuse an obsolete queue group before the heavy leg")
-    assert "python3 -m scripts.ci_queue_order leg" in step["run"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_the_adopt_step_runs_before_run_tests_and_calls_the_requeue_entrypoint() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    names = [step.get("name") for step in steps]
-    assert "Adopt this leg's results from the requeued group" in names
-    assert names.index("Adopt this leg's results from the requeued group") < names.index("Run tests")
-    step = next(step for step in steps if step.get("name") == "Adopt this leg's results from the requeued group")
-    assert "-m scripts.ci_requeue_reuse adopt" in step["run"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
-def test_run_tests_also_waits_on_leg_adoption() -> None:
-    steps = _workflow_jobs()["unit"]["steps"]
-    step = next(step for step in steps if step.get("name") == "Run tests")
-    assert "steps.requeued.outputs.complete != 'true'" in step["if"]
-
-
-@pytest.mark.feature("merge-queue-spares-obsolete-and-requeued-unit-legs")
 def test_every_merge_group_leg_still_runs_tests_when_split_publishes_no_restored_legs() -> None:
     steps = _workflow_jobs()["unit"]["steps"]
     step = next(step for step in steps if step.get("name") == "Run tests")
-    assert step["if"] == "steps.requeued.outputs.complete != 'true'"
+    assert "if" not in step

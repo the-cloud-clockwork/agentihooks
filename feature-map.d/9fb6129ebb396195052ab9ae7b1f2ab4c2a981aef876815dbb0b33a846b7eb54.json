@@ -1,0 +1,19 @@
+{
+  "id": "swarm-learned-index",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-learned-index-off-admission",
+  "behaviour": "Each swarm keeps a set of the seats that hold learned notes. Learning a note adds its seat in the same step, and a scoped read, such as a hub admission's or a tick pass's, reads only that set: it scans no keys and writes nothing. The swarm's reindex command alone looks for lists without an entry, with one scan behind a claim it releases. A snapshot carries the set, and a restore adds the seat of every learned list it writes back and leaves the seats already in the set there.",
+  "seam": "SeatMemory.scoped, SeatMemory.reindex behind agentihooks swarm reindex, and RedisStore.export and restore",
+  "rules": [
+    "seat-learned-scan-unindexed"
+  ],
+  "tests": [
+    "tests/swarm/test_learned_scope.py::test_scoped_memory_reads_the_index_and_neither_scans_nor_writes",
+    "tests/swarm/test_learned_scope.py::test_scoped_memory_loads_each_seat_learn_adds_to_the_index",
+    "tests/swarm/test_learned_scope.py::test_reindex_finds_a_list_without_an_index_entry_through_one_claimed_scan",
+    "tests/swarm/test_learned_scope.py::test_reindex_reads_the_index_alone_while_another_holds_the_claim",
+    "tests/swarm/test_learned_scope.py::test_a_failed_scan_releases_the_claim_and_the_next_reindex_finds_the_list",
+    "tests/swarm/test_snapshot.py::test_a_restore_indexes_the_learned_notes_a_snapshot_left_out_of_the_index",
+    "tests/swarm/test_snapshot.py::test_a_restore_keeps_the_notes_of_a_seat_newer_than_the_snapshot_readable"
+  ]
+}

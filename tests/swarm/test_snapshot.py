@@ -14,6 +14,7 @@ from scripts.hub import admission
 from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.store import InboxStore
 from scripts.swarm import cli, commands, model_catalog, name_state, readiness, resume, snapshot, snapshot_job
+from scripts.swarm.restore_parts import ONE_STEP
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import tick
 from tests.helpers import narrow_ledger
@@ -133,15 +134,39 @@ def test_a_restore_over_a_listed_swarm_lists_its_old_style_names_again(store: Re
     assert ("sw-eng-7", "eng-2@sw") in store.seats.agent_seats("sw")
 
 
-@pytest.mark.feature("swarm-learned-scope")
-def test_a_restore_over_a_listed_swarm_loads_learned_notes_a_snapshot_left_out_of_the_index(store: RedisStore) -> None:
+@pytest.mark.feature("swarm-learned-index")
+@pytest.mark.parametrize("fillers", [0, ONE_STEP], ids=["one-step", "in-parts"])
+@pytest.mark.parametrize("indexed", [[], ["ci-1@sw"]], ids=["no-index", "short-index"])
+def test_a_restore_indexes_the_learned_notes_a_snapshot_left_out_of_the_index(
+    store: RedisStore, fillers: int, indexed: list[str]
+) -> None:
     seed(store, "sw")
+    store.memory.learn("ci-1@sw", "earlier occupant", "read the red run first", 22, "canon")
+    if fillers:
+        store.redis.mset({store.key("sw", "filler", str(number)): number for number in range(fillers)})
     state = store.export("sw")
-    del state["keys"][store.memory.learned_index("sw")]
+    index = store.memory.learned_index("sw")
+    del state["keys"][index]
+    if indexed:
+        state["keys"][index] = {"type": "set", "value": indexed, "ttl_ms": 0}
     store.redis.flushall()
-    assert store.memory.scoped("sw", "eng-1@sw") == []
     store.restore("sw", json.loads(json.dumps(state)))
-    assert [row["text"] for row in store.memory.scoped("sw", "eng-1@sw")] == ["run the gates twice"]
+    assert store.redis.smembers(index) == {"ci-1@sw", "eng-1@sw"}
+    texts = [row["text"] for row in store.memory.scoped("sw", "eng-1@sw")]
+    assert texts == ["read the red run first", "run the gates twice"]
+
+
+@pytest.mark.feature("swarm-learned-index")
+@pytest.mark.parametrize("fillers", [0, ONE_STEP], ids=["one-step", "in-parts"])
+def test_a_restore_keeps_the_notes_of_a_seat_newer_than_the_snapshot_readable(store: RedisStore, fillers: int) -> None:
+    seed(store, "sw")
+    if fillers:
+        store.redis.mset({store.key("sw", "filler", str(number)): number for number in range(fillers)})
+    state = store.export("sw")
+    store.memory.learn("ci-1@sw", "later occupant", "learned after the snapshot", 22, "canon")
+    store.restore("sw", json.loads(json.dumps(state)))
+    texts = [row["text"] for row in store.memory.scoped("sw", "eng-1@sw")]
+    assert texts == ["learned after the snapshot", "run the gates twice"]
 
 
 def test_export_leaves_out_another_swarms_seats_and_inbox(store):

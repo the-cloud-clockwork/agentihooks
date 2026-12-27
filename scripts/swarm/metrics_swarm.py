@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import socket
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -37,6 +38,9 @@ HOST = metrics_outbox.Table(
         ("swap_used_mb", "Int64"),
         ("swap_total_mb", "Int64"),
         ("agent_mb", "Int64"),
+        ("room", "Int64"),
+        ("room_known", "Int64"),
+        ("room_reason", "String"),
         ("held_spawns", "Int64"),
         ("held_by", "String"),
         ("held_harness", "String"),
@@ -350,7 +354,13 @@ def placement_counts(redis: Any, agents: list[dict[str, Any]]) -> dict[str, int]
     return {"workstation_agents": len(agents) - remote, "hive_agents": remote}
 
 
-def host_row(slug: str, now_ms: int, sample: host_budget.HostSample, quota: dict) -> dict:
+def host_row(
+    slug: str, now_ms: int, reading: host_budget.HostSample | host_budget.Room | None, quota: dict[str, Any]
+) -> dict[str, Any]:
+    unread = host_budget.HostSample(load1=0.0, cpus=1, available_mb=0, agents=0)
+    sample = reading if isinstance(reading, host_budget.HostSample) else unread
+    host = quota.get("host", {})
+    room = host.get("room")
     return {
         **_base(slug, now_ms, ["host", now_ms], {}),
         "host": socket.gethostname(),
@@ -362,6 +372,9 @@ def host_row(slug: str, now_ms: int, sample: host_budget.HostSample, quota: dict
         "swap_used_mb": sample.swap_used_mb,
         "swap_total_mb": sample.swap_total_mb,
         "agent_mb": sample.agent_mb,
+        "room": -1 if room is None else room,
+        "room_known": int(room is not None),
+        "room_reason": host.get("reason", ""),
         "held_spawns": quota.get("held_spawns", 0),
         "held_by": quota.get("held_by", ""),
         "held_harness": quota.get("held_harness", ""),
@@ -537,6 +550,8 @@ def record_pass(
     quota["held_harness"] = "" if room else held_harness(store.config(slug).lanes, held)
     quota["reason"] = room or held_pins(store.config(slug).lanes, held, quota.get("reason"))
     quota.update(placement_counts(store.redis, live))
+    reading = host_budget.controller_host(os.environ)
+    quota.setdefault("host", asdict(host_budget.spawn_room(store.config(slug), reading, None)))
     reviews, classifiers = read_review_events(slug, box), read_classifier_calls(box)
     rounds = read_review_rounds(doc)
     review_doc = {**doc, "_meta": {"events": [*doc.get("_meta", {}).get("events", []), *reviews.rows, *rounds]}}
@@ -552,7 +567,7 @@ def record_pass(
             DELIVERY,
             delivery_rows(slug, review_doc, agents, pulls) + reruns + queue_rows(slug, doc, agents, pulls, now_ms),
         ),
-        (HOST, [host_row(slug, now_ms, host_budget.read_host(), quota)]),
+        (HOST, [host_row(slug, now_ms, reading, quota)]),
         (QUOTA, quota_rows(slug, now_ms, quota)),
         (LIVE, live_rows(slug, now_ms, live)),
         (CLASSIFIERS, classifier_rows(classifiers.rows, socket.gethostname())),

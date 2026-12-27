@@ -2,6 +2,8 @@ import ast
 import types
 from pathlib import Path
 
+import pytest
+
 from hooks.proc import Process, _process, _target, processes
 
 READERS = {"processes", "_process"}
@@ -37,6 +39,15 @@ def test_process_missing_or_truncated_is_none(tmp_path):
     fake_proc(tmp_path, 302)
     (tmp_path / "302" / "stat").write_text("302 (claude) S", encoding="utf-8")
     assert _process(302, tmp_path) is None
+
+
+@pytest.mark.feature("process-walk-reads-each-process-once")
+def test_a_command_line_longer_than_one_read_comes_back_whole(tmp_path: Path) -> None:
+    argv = ("claude", "x" * 200_000, "last")
+    fake_proc(tmp_path, 303, argv=argv)
+    found = _process(303, tmp_path)
+    assert found is not None
+    assert found.argv == argv
 
 
 def test_processes_skips_non_numeric_and_broken(tmp_path):

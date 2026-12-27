@@ -1,0 +1,10 @@
+rules:
+  - id: feature-hive-worker-exact-profile
+    languages: [generic]
+    severity: ERROR
+    message: Worker init must use --exact-profile so a previous linked profile cannot change the requested hive chain.
+    paths:
+      include:
+        - /deploy/worker/start.sh
+        - hive-worker-exact-profile.test.sh
+    pattern-regex: '(?m)^(?![ \t]*(?:#|echo\b|printf\b))[^\n]*\bagentihooks[ \t]+init\b(?![^\n]*--exact-profile(?:[ \t;]|$))[^\n]*'

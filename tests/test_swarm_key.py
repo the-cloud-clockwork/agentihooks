@@ -18,7 +18,7 @@ FAKE = "AKIA" + "ABCDEFGHIJKLMNOP"
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
     found = StoreDouble()
-    monkeypatch.setattr(swarm_key, "redis_client", lambda: found)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lambda: found)
     return found
 
 
@@ -106,7 +106,7 @@ def test_a_key_named_for_a_login_is_refused_before_the_store_is_asked(
     def opened() -> Any:
         raise AssertionError("the store was asked")
 
-    monkeypatch.setattr(swarm_key, "redis_client", opened)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", opened)
     assert answer(capsys, key, *asked) == (2, "", f"swarm-key: refused, {key} holds a credential or a token\n")
 
 
@@ -184,7 +184,7 @@ def test_a_store_that_does_not_answer_ends_with_two(
         raise StoreGone("no server")
 
     monkeypatch.setenv("AGENTIHOOKS_SWARM_STORE_CREATE", "0")
-    monkeypatch.setattr(swarm_key, "redis_client", lost)
+    monkeypatch.setattr("scripts.swarm.store.redis_client", lost)
     assert answer(capsys, f"{RIG}:text") == (2, "", "swarm-key: the store did not answer: no server\n")
 
 

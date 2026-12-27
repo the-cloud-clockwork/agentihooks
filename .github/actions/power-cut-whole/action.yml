@@ -1,0 +1,19 @@
+name: Power cut gate, whole
+description: Play the power cut of 26 December 2026 five times in a row with the swarm's own hub, hive endpoint, controller and worker behind it, on the tools the power cut action set up in this job, and fail when in one play the keeper does not bring the records back or a starter ends while they are away or is not at work behind the open gate. No machine is touched.
+runs:
+  using: composite
+  steps:
+    - name: Play the cut whole five times in a row and fail when one play falls short of every starter at work
+      shell: bash
+      env:
+        PROOF_REPORT_DIR: ${{ runner.temp }}/power-cut-whole
+      run: python -m tests.chaos.gate --plays 5 --report "$PROOF_REPORT_DIR/power-cut-whole.json" --whole
+    - name: Preserve the whole plays
+      if: always()
+      uses: ./.github/actions/retry-upload
+      with:
+        after-cancel: true
+        name: power-cut-whole
+        path: ${{ runner.temp }}/power-cut-whole
+        if-no-files-found: warn
+        retention-days: 7

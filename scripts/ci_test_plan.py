@@ -41,7 +41,8 @@ SERVER_ERROR = re.compile(r"HTTP 5\d\d")
 SERVER_ATTEMPTS = 3
 SERVER_BACKOFF = 5
 RECORD_S = 150
-READ_RUN = "read the jobs of a run and download its record"
+READ_JOBS = "read the jobs of a run"
+WAIT_RECORD = "wait for the download of its record"
 
 
 class UnusableRecord(ValueError):
@@ -207,7 +208,7 @@ def _usable(
         download = None if cause else pool.submit(_record, actions, kept[0]["id"])
         tally["requests"] += 1 if cause else 2
         passed = {job["name"] for job in jobs.result() if job["conclusion"] == "success"}
-        ended(READ_RUN)
+        ended(READ_JOBS)
         if not (UNIT_JOBS <= passed or COPY_JOB in passed):
             tally["failed"] += 1
             continue
@@ -220,7 +221,7 @@ def _usable(
             tally["unavailable"] += 1
             continue
         finally:
-            ended(READ_RUN)
+            ended(WAIT_RECORD)
         try:
             manifest = _manifest(data)
         except UnusableRecord as error:

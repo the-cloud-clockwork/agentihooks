@@ -1,0 +1,18 @@
+{
+  "id": "hive-invite-lan-endpoints",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-invite-lan-endpoints",
+  "behaviour": "A hive invite made with --lan carries the hive endpoint and ledger address of the settings AGENTIHOOKS_HIVE_LAN_URL and AGENTIHOOKS_HIVE_LAN_LEDGER_URL instead of the ones of the --like record, so a machine on the cluster LAN joins without an edited invite. Explicit addresses win over the settings, and an endpoint neither set nor passed refuses the invite before a member is minted. Without --lan the invite carries the --like addresses even when the settings exist, so tailnet machines keep joining.",
+  "seam": "invite.on_lan request and invite.invite record contents, through the hive invite command",
+  "tests": [
+    "tests/hive/test_invite.py::test_a_lan_invite_carries_the_configured_lan_endpoints_over_the_like_record",
+    "tests/hive/test_invite.py::test_explicit_addresses_win_over_the_lan_settings_and_need_none",
+    "tests/hive/test_invite.py::test_one_explicit_address_leaves_the_other_to_its_lan_setting",
+    "tests/hive/test_invite.py::test_a_lan_invite_without_a_lan_endpoint_is_refused_and_names_the_setting",
+    "tests/hive/test_invite.py::test_the_cli_invites_a_tailnet_machine_as_before_and_a_lan_machine_with_the_lan_endpoints",
+    "tests/hive/test_invite.py::test_the_cli_refuses_a_lan_invite_without_settings_before_any_member_is_minted",
+    "tests/hive/test_invite_lan_check.py::test_the_registered_check_holds_on_the_command_as_it_is",
+    "tests/hive/test_invite_lan_check.py::test_the_check_fails_once_a_lan_invite_loses_its_endpoints_or_its_refusal",
+    "tests/hive/test_invite_lan_check.py::test_the_check_fails_once_a_tailnet_invite_takes_the_lan_endpoints"
+  ]
+}

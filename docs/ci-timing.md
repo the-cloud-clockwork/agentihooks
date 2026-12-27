@@ -1921,17 +1921,16 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `count-record.yml` | push to `dev` | own events | keep: `test.yml` reads its count | [51497254585](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51497254585) |
 | `dev-push.yml` | push to `dev` | own events | keep: short set, dev images and the start of the gate | [51533722059](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533722059) |
 | `dev-short.yml` | call | `dev-push.yml` | keep: the short checks of a push to `dev` | none yet, new with the push split |
-| `events-smoke.yml` | push to a proof branch, call, dispatch | `writer-lock.yml` | keep: launch smoke of a pull request into `dev` | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
+| `events-smoke.yml` | push to a proof branch, call, dispatch | own events, a person or agent | keep: launch smoke on a proof branch or by hand | [51282631861](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51282631861) |
 | `executor-recipes-proof.yml` | call | `proofs.yml` | keep: proof of the protected executor recipes | none in December |
-| `feature-suite.yml` | call, dispatch | `test.yml`, `writer-lock.yml` | keep: gate job by the order of 22 December; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51183158504](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51183158504) |
+| `feature-suite.yml` | call, dispatch | `test.yml` | keep: gate job by the order of 22 December | [51183158504](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51183158504) |
 | `gate-protected.yml` | pull request into `dev`, run from the base copy | own events | keep: protected grader | [51006244228](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51006244228) |
 | `gate-required.yml` | end of a Tests run | own events | keep: posts the required status | [51531323885](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51531323885) |
 | `github-access-audit.yml` | push to `dev`, weekly, call | own events, `proofs.yml` | keep: reads back the access controls | [51533721867](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533721867) |
 | `helm-kind.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `hierarchy-cpu.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
-| `hive-join.yml` | call | `writer-lock.yml` | keep: join smoke of a pull request into `dev` | [50978203301](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/50978203301) |
 | `hive-worker.yml` | dispatch | a person or agent; `dev-push.yml` runs the same jobs | keep: builds the worker hive image by hand | [51372765583](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372765583) |
-| `image-cleanup.yml` | weekly, dispatch | own events | keep: lists the container images nothing uses and deletes them when a run by hand asks for it | none yet, new on 26 December 2026 |
+| `image-cleanup.yml` | weekly, dispatch | own events | keep: deletes the container images nothing uses, at most 400 a week, and only lists them when started by hand without asking for more | none yet, new on 26 December 2026 |
 | `lab-check.yml` | `lab-check` dispatch event | `scripts/ci_lab/checks.py`, sent through `scripts/ci_lab/relay.py` | keep: posts the lab verdicts once the lab grades again | none, the lab is off |
 | `lab-sandbox.yml` | daily, dispatch | own events, a person or agent | keep: its daily run proves on the newest `dev` head that the lab sandbox refuses writes, and holds neither `dev` nor `main` | none yet, new on 26 December |
 | `ledger-load.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
@@ -1957,7 +1956,7 @@ Every workflow file, what triggers it, who calls or starts it, the verdict of th
 | `swarm-smoke.yml` | call, dispatch | `test.yml`, `proofs.yml` | keep: gate job by the order of 22 December | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `test.yml` | merge queue, dispatch | `dev-push.yml` starts it on `dev` through `scripts/ci_gate_dispatch.py` | keep: the gate to `main` | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
 | `test-leaks.yml` | every six hours, dispatch | own events | keep: blocks neither `dev` nor `main` | [51461439394](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51461439394) |
-| `tick-equivalence.yml` | daily, call, dispatch | own events on the batch pool, a person or agent, `writer-lock.yml` | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither; holds a pull request into `dev` that touches it, until the 24 December removal's own release lands | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
+| `tick-equivalence.yml` | daily, call, dispatch | own events on the batch pool, a person or agent | keep: its daily run compares the newest `dev` head with the released `main` and blocks neither | [51009852656](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51009852656) |
 | `vm-release.yml` | push to `dev`, release, twice an hour, dispatch | own events | keep: raises the automation machine to the release | [51533786954](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51533786954) |
 | `worker-resources.yml` | push to a task branch that changes it, call, dispatch | own events | keep: measures the resources of a worker | [51372148406](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51372148406) |
 | `writer-lock.yml` | call, dispatch | `test.yml` | keep: gate job | [51518994287](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51518994287) |
@@ -2098,7 +2097,7 @@ gh workflow run proofs.yml \
   -f tests='tests/test_ci_proofs.py'
 ```
 
-The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module. The `coverage-carry` proof checks out full history, and its replay fetches its pinned baseline by revision because that commit is on no branch.
+The `tests` and `tests-docker` proofs fetch one commit by default. After the path check they print the shallow state and the `full_history` input; when a selected test file calls `git show`, `merge-base`, `log`, `rev-list`, `cat-file` or `blame`, they fetch every branch with full history before installing dependencies. Add `-f full_history=true` to fetch full history at checkout, for tests that read history through a helper module.
 
 For browser tests, add `-f browser=true` to install Chromium before pytest. Missing requested files fail by default; `-f existing_only=true` explicitly skips missing files with warnings, but still fails if none exist. Give paths on one line without `..`. The job uses Python 3.12 and has a fifteen minute timeout. Keep the selection focused; the CPU cap does not extend that deadline.
 
