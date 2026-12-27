@@ -1,0 +1,3 @@
+from scripts.feature_checks import command_error_last
+
+check = command_error_last.only_the_harmless_line_is_dropped

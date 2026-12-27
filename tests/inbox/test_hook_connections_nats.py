@@ -277,6 +277,34 @@ def test_tls_server_uses_available_memory_and_keeps_the_disk_fallback(
     assert f"max_file_store: {nats_server.STORE_LIMIT}" in config
 
 
+@pytest.mark.feature("command-ends-with-its-error")
+@pytest.mark.parametrize("tls_url", ["handshake first"], indirect=True)
+def test_a_failed_command_on_a_tls_store_ends_with_its_own_error(tls_url: str, tmp_path: Path) -> None:
+    from scripts.events import nats
+    from scripts.events.config import BusConfig
+    from scripts.inbox.record_client import BUCKET, GATE, ON_RECORDS
+    from scripts.inbox.record_store import Answering
+
+    bus = nats.open_bus(BusConfig(backend="nats", url=tls_url, tls_first=True))
+    records = Answering(bus, BUCKET)
+    records.provision()
+    records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
+    bus.close()
+    kept = {
+        name: os.environ[name] for name in ("PATH", "LANG", "LD_LIBRARY_PATH", "SSL_CERT_FILE") if name in os.environ
+    }
+    done = subprocess.run(
+        [sys.executable, "-m", "scripts.entry", "msg", "read", "no-such-item"],
+        cwd=CHECKOUT,
+        env={**kept, **settings(tls_url, tmp_path)},
+        capture_output=True,
+        text=True,
+        timeout=50,
+    )
+    assert done.returncode == 1, done.stderr[-2000:]
+    assert done.stderr.splitlines()[-1] == "agentihooks msg: no message no-such-item"
+
+
 @pytest.mark.feature("hooks-follow-the-records")
 @pytest.mark.parametrize("tls_url", ["handshake first", "greets first"], indirect=True)
 def test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greets_first(
