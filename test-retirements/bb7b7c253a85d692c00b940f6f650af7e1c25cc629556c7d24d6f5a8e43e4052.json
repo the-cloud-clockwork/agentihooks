@@ -1,0 +1,6 @@
+{
+  "tests/test_targets.py::TestStateShapeMigration::test_load_state_migrates_on_disk": {
+    "reader": "Standards reader",
+    "reason": "It asserted the defect: a load rewrote the old install record without the lock. test_a_load_reads_the_old_shape_right_and_leaves_the_file_alone asserts the opposite in its place."
+  }
+}
