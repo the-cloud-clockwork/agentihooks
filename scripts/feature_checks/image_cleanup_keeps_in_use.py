@@ -9,7 +9,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import ci_image_cleanup as cleanup
 
@@ -45,8 +45,13 @@ def holds() -> bool:
         report = Path(folder) / "report.json"
         with (
             patch.dict(os.environ, settings),
-            patch.multiple(cleanup, PACKAGES=(PACKAGE,), running_lists=lambda _: ran),
-            patch.multiple(cleanup.Packages, versions=lambda *_: versions, registry=lambda *_: _no_tags, delete=delete),
+            patch.multiple(cleanup, PACKAGES=(PACKAGE,), running_lists=Mock(return_value=ran)),
+            patch.multiple(
+                cleanup.Packages,
+                versions=Mock(return_value=versions),
+                registry=Mock(return_value=_no_tags),
+                delete=delete,
+            ),
             redirect_stdout(io.StringIO()),
         ):
             ended = cleanup.main(["--root", folder, "--report", str(report), "--apply"])
