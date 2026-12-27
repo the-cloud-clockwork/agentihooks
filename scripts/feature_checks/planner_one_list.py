@@ -24,7 +24,7 @@ CIRCLE = {
 
 def _every_hand() -> bool:
     tests: dict[str, Any] = {f"tests/test_{index}.py::test_one": {"units": []} for index in range(COUNT)}
-    record = {"units": [], "tests": tests}
+    record: dict[str, Any] = {"units": [], "tests": tests}
     with patch.object(dep_names, "HANDS", LIMIT):
         return dep_names.readers(record, CHANGED, HELD) == set(tests)
 
