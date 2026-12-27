@@ -9,6 +9,7 @@ from typing import Any
 
 from scripts.events import factory
 from scripts.events.config import BusConfig
+from scripts.hive import admission as hive_admission
 from scripts.hive import placement, registry
 from scripts.hub import admission, admission_seats, lease
 from scripts.hub.registry import Reactor
@@ -21,6 +22,7 @@ from scripts.swarm import (
     preempt,
     readiness,
     stack,
+    status,
 )
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, connect
@@ -49,6 +51,11 @@ class _Slots:
     def close(self) -> None:
         if self._bus is not None:
             self._bus.close()
+
+
+def _out_of_room(hive: dict[str, Any]) -> bool:
+    """A hive with no fresh reading shows no room either, but it may have some."""
+    return not hive["room"] and hive_admission.category(hive["refusal"]) != hive_admission.MISSING
 
 
 def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> preempt.Placement:
@@ -93,6 +100,7 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
 
     admitter = admission.Admission(store)
     live: list[dict[str, Any]] | None = None
+    hives: list[dict[str, Any]] | None = None
     origin: str | None = None
 
     def probe(lane: str, task: dict[str, Any]) -> str:
@@ -112,7 +120,15 @@ def _placement(store: Any, config: SwarmConfig, now: int, slots: _Slots) -> pree
             return now
         return min((at for at in written if at >= holder.started_at), default=None)
 
-    return preempt.Placement(probe, eligible, pushed)
+    def crowded(lane: str, task: dict[str, Any]) -> frozenset[str]:
+        nonlocal hives
+        if hives is None:
+            readable, unreadable = status.readable_hives(store)
+            hives = [] if unreadable else readable
+        taking = [hive for hive in hives if not admitter.refusal(config.slug, task, hive["id"])]
+        return frozenset(hive["id"] for hive in taking) if all(map(_out_of_room, taking)) else frozenset()
+
+    return preempt.Placement(probe, eligible, pushed, crowded)
 
 
 class Preemption:
