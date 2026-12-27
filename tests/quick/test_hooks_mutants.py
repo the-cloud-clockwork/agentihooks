@@ -70,7 +70,7 @@ def test_quick_refusal_reads_the_named_document_and_resolves_against_its_folder(
 def test_quick_instructions_cites_this_seats_learned_path(tmp_path: Path) -> None:
     seat = registry.Seat(1, "eng-1", "w1:p2", "claude", "quick-abc-eng-1")
     found = member.Member(tmp_path, registry.Swarm("quick-abc", "/work", (seat,)), seat)
-    text = recycle._quick_instructions(found)
+    text = recycle.quick_instructions(found)
     assert str(paths.learned(tmp_path, "eng-1")) in text
 
 
