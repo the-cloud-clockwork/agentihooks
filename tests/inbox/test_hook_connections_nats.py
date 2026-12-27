@@ -225,6 +225,8 @@ def tls_url(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.Fix
     subprocess.run([*made, "-keyout", key, "-out", cert], check=True, capture_output=True)
     held = {"handshake first": ", handshake_first: true", "greets late": ', handshake_first: "300ms"'}
     first = held.get(request.param, "")
+    if not first:
+        monkeypatch.setattr(tls_first, "HELD_S", 30.0)
     config.write_text(
         f'host: 127.0.0.1\nport: -1\nports_file_dir: "{tmp_path}"\njetstream: {{store_dir: "{tmp_path / "js"}"}}\n'
         f'tls {{cert_file: "{cert}", key_file: "{key}"{first}}}\n'
