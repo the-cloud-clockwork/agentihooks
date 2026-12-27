@@ -75,20 +75,28 @@ def _explanations(
 
 def replay() -> None:
     root = Path.cwd()
+    print("Downloading historical dependency record", flush=True)
     blob = subprocess.check_output(
         ["gh", "api", "repos/the-cloud-clockwork/agentihooks/actions/artifacts/17951936866/zip"]
     )
+    print(f"Downloaded {len(blob)} bytes; unpacking manifest", flush=True)
     manifest = ci_test_plan._manifest(blob)
+    print(f"Manifest holds {len(manifest['tests'])} tests", flush=True)
     head = "4fc7242d12"
     changed = dep_manifest.changes(root, manifest["commit"], head)
     tree = dep_names.sources(root, head)
     baseline, cause = dep_manifest.invalidated(manifest, changed)
     assert cause is None, cause
+    print(f"First pass leaves {len(manifest['tests']) - len(baseline)} tests; following names", flush=True)
     start = time.perf_counter()
     cpu = time.process_time()
     selected = dep_names.readers(manifest, changed, tree)
     wall = time.perf_counter() - start
     seconds = time.process_time() - cpu
+    print(
+        f"Following names finished: {len(selected)} selected, {seconds:.1f} CPU seconds, {wall:.1f} wall seconds",
+        flush=True,
+    )
     names = dep_names.Names(tree, set(manifest.get("loading", manifest["units"])))
     for path, old, new in changed:
         if path.endswith(".py") and path.startswith(dep_manifest.MEASURED):
