@@ -3977,6 +3977,13 @@ next row, up to twenty minutes; sum those spans for minutes with swap above
 ninety percent while room was above zero. The `reason` column and the tick's
 `holding spawns: host memory room N` line name the hold.
 
+`room`, `room_known` and `room_reason` carry the room and reason of the status
+line `host room N: reason`, as the tick last granted it; an unknown room is
+`room` -1 with `room_known` 0. A deployed controller (`AGENTIHOOKS_DEPLOYMENT`
+other than `local`) never samples its own node: memory, load, swap and
+`live_agents` read 0 there, so leave out rows with `available_mb` 0 when you
+chart a machine and read `room` instead.
+
 The tick row is written every pass. The ledger and swarm collectors, host
 samples included, run at most once per `AGENTIHOOKS_METRICS_EVERY_MINUTES`
 (default 10) per swarm, and a held sample counts for up to twenty minutes or

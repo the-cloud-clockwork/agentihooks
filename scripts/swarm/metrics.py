@@ -42,7 +42,7 @@ def _collect(
 ) -> None:
     pulls = timing.call(metrics_swarm.pull_rows, box, now_ms, swarm)
     watched = freeze.watched(slug, swarm.store, swarm.ledger, swarm.doc)
-    metrics_swarm.record_pass(box, slug, now_ms, swarm.store, watched, swarm.findings, pulls)
+    metrics_swarm.record_pass(box, slug, now_ms, swarm.store, watched, swarm.findings, pulls, environ)
     bottleneck.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []))
     config = swarm.store.config(slug)
     demand = plan_cap_floor.open_plans(watched.get("tasks", []))
