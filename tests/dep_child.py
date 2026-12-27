@@ -213,6 +213,15 @@ def running(pid: int) -> bool:
         return False
 
 
+def watched() -> bool:
+    """Whether a tracer follows this process, which takes each look at a file for one of the program."""
+    try:
+        with open("/proc/self/status", "rb") as status:
+            return any(line.split() != [b"TracerPid:", b"0"] for line in status if line.startswith(b"TracerPid:"))
+    except OSError:
+        return False
+
+
 def entries(lines: Iterable[str]) -> list[Entry]:
     """The tuples among a log's lines; one that cannot be read counts as lost."""
     import ast
@@ -406,7 +415,7 @@ def follow(children: str, roots: tuple[str, ...], machine: tuple[str, ...]) -> N
     sys.addaudithook(reporter.audit)
     reporter.observe_calls()
     interpreter = identity(os.readlink("/proc/self/exe"))
-    scripts = [identity(part) for part in sys.orig_argv[1:4]]
+    scripts = [] if watched() else [identity(part) for part in sys.orig_argv[1:4]]
     reporter.write(repr(("born", os.getpid(), os.getppid(), interpreter, sys.orig_argv, scripts)))
 
 

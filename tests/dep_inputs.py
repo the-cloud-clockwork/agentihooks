@@ -15,7 +15,7 @@ import sysconfig
 import tempfile
 import uuid
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from functools import cache, partial
 from itertools import islice
 from pathlib import Path
@@ -39,7 +39,7 @@ from tests.dep_child import (
     unfollowed,
 )
 from tests.dep_git import untraced
-from tests.dep_strace import SUFFIX, Trace, finished, target, tracer, wrapped
+from tests.dep_strace import SUFFIX, Trace, attached, finished, quiet, target, tracer
 
 ESCAPES = {"subprocess.Popen", "os.posix_spawn", "os.system", "os.exec", "os.spawn", "os.fork", "os.forkpty"}
 SKIPPED = (
@@ -403,12 +403,12 @@ class DepInputs:
             if os.fsdecode(environment.get(trace, TRACED)).endswith(TRACED):
                 environment[trace] = os.fsencode(f"{log}{TRACED}") if binary else f"{log}{TRACED}"
             bound.arguments["env"] = environment
-            given = bound.arguments["args"]
+            following: dict[str, Any] = {}
             if self.current is not self.shared or self.collecting:
-                out = f"{log}.{uuid.uuid4().hex}{SUFFIX}"
-                bound.arguments.update(wrapped(bound.arguments, environment, out))
-            initialize(*bound.args, **bound.kwargs)
-            process.args = given
+                following = attached(bound.arguments, f"{log}.{uuid.uuid4().hex}{SUFFIX}")
+            bound.arguments.update(following)
+            with quiet() if following else nullcontext():
+                initialize(*bound.args, **bound.kwargs)
 
         self.metadata_patches.setattr(subprocess.Popen, "__init__", start)
 
@@ -434,7 +434,7 @@ class DepInputs:
                 if (
                     frame is not None
                     and frame.f_globals is not globals()
-                    and frame.f_globals is not wrapped.__globals__
+                    and frame.f_globals is not attached.__globals__
                     and not frame.f_globals.get("__name__", "").startswith(("_pytest.", "coverage.", "pytest_cov."))
                 ):
                     if options.get("dir_fd") is not None:
@@ -663,7 +663,7 @@ class DepInputs:
                 self.fixture_reads[fixture][2].add(log)
             if event == "subprocess.Popen" and args:
                 try:
-                    out = target(args[1])
+                    out = target(frame)
                     folder = os.path.join(os.getcwd(), os.fsdecode(args[2] or ""))
                     start = ("trace", out, folder) if out else started(args, frame, self.roots)
                 except (OSError, TypeError, ValueError):

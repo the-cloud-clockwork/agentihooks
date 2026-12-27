@@ -116,7 +116,7 @@ def test_a_followed_start_keeps_its_words_output_status_and_process(tmp_path: Pa
         "    killed = subprocess.run(['bash', '-c', 'kill -TERM $$'])\n"
         "    assert killed.returncode == -15"
     )
-    assert row(tmp_path, body)["escapes"] is False
+    assert row(tmp_path, body).get("reasons") is None
 
 
 @pytest.mark.feature("dep-traced-program-reads")
@@ -132,7 +132,7 @@ def test_a_program_left_behind_holds_no_pipe_and_keeps_the_mark_until_it_ends(tm
         "def test_two():\n    pass\n"
     )
     root = tmp_path / "ended"
-    assert recorded(root, script)["test_one"]["escapes"] is False
+    assert recorded(root, script)["test_one"].get("reasons") is None
     kept = script.replace("os.kill(LEFT[0], signal.SIGKILL)", "pass").replace("sleep 60", "sleep 15")
     assert recorded(tmp_path / "kept", kept)["test_one"]["reasons"] == [
         ["subprocess.Popen:running", "test_sample.py", False]

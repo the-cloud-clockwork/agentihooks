@@ -1,17 +1,27 @@
 """Start a program under strace and read from the finished trace which files its whole process tree asked for."""
 
+import ctypes
 import os
+import posix
 import re
 import shutil
 import stat
 import subprocess
 import tempfile
 import time
-from collections.abc import Callable, Iterable, Mapping
+import warnings
+from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from functools import cache
+from itertools import dropwhile
+from types import FrameType
 from typing import Any
 
-from tests.dep_child import HOOK, running
+from tests.dep_child import HOOK, running, watched
+
+LIBC = ctypes.CDLL(None)
+PR_SET_PTRACER = 0x59616D61
+BEGUN = ".begun"
 
 TRACED = {"bash", "env", "gh"}
 SUFFIX = ".strace"
@@ -35,7 +45,7 @@ LINKS = {"symlink", "symlinkat"}
 ABSENT = {"ENOENT", "ENOTDIR"}
 SYSTEM = ("/usr/", "/bin/", "/sbin/", "/lib/", "/lib32/", "/lib64/", "/etc/")
 CALLS = ",".join(["%file", "fchdir", "connect", *sorted(f"?{name}" for name in STARTS | UNPROVEN)])
-OPTIONS = ("-DDD", "-f", "--seccomp-bpf", "-q", "-y", "-s", "1", "-e", "signal=none", "-e", f"trace={CALLS}")
+OPTIONS = ("-f", "-q", "-y", "-s", "1", "-e", "signal=none", "-e", f"trace={CALLS}")
 UNFINISHED = " <unfinished ...>"
 RESUMED = re.compile(r"<\.\.\. \w+ resumed>")
 CALL = re.compile(r"(\w+)\((.*)\)\s+= (\?|-?\w+)(?:<((?:[^\\>]|\\.)*)>)?(?:\(deleted\))?(?: (E\w+))?(?: \(.*\))?$")
@@ -205,78 +215,90 @@ class Trace:
 
 
 def finished(path: str, trace: Callable[[], Trace], patience: float) -> Trace:
-    """The trace as it stands: at once when a process of it still runs, else once it is whole or the patience, in
-    seconds, to have its last lines written is over."""
+    """The trace as it stands from the mark of the start on: at once when a process of it still runs, else once it is
+    whole or the patience, in seconds, to have its last lines written is over."""
     limit = time.monotonic() + patience
     while True:
         found = trace()
         if os.path.exists(path):
             with open(path, errors="surrogateescape") as lines:
-                found.follow(line.rstrip("\n") for line in lines)
+                found.follow(line.rstrip("\n") for line in dropwhile(lambda line: BEGUN not in line, lines))
         if found.whole or found.runs or time.monotonic() >= limit:
             return found
         time.sleep(0.01)
+
+
+class Attach:
+    """Runs in the process a Popen made, before its program: has a strace that holds none of its files follow it, and
+    leaves a mark in the trace once it does. The program then starts as it would without."""
+
+    def __init__(self, program: str, out: str) -> None:
+        self.out = out
+        self.command = [program, *OPTIONS, "-o", out, "-p"]
+
+    def __call__(self) -> None:
+        followed = str(posix.getpid())
+        LIBC.prctl(PR_SET_PTRACER, ctypes.c_ulong(-1), 0, 0, 0)
+        between = posix.fork()
+        if between == 0:
+            try:
+                posix.setsid()
+                if posix.fork() == 0:
+                    self.trace(followed)
+            finally:
+                posix._exit(0)
+        posix.waitpid(between, 0)
+        limit = time.monotonic() + 5
+        while time.monotonic() < limit:
+            if watched():
+                posix.access(self.out + BEGUN, posix.F_OK)
+                return
+            time.sleep(0.001)
+
+    def trace(self, followed: str) -> None:
+        nowhere = posix.open("/dev/null", posix.O_RDWR)
+        for descriptor in range(3):
+            posix.dup2(nowhere, descriptor)
+        posix.closerange(3, 1 << 20)
+        posix.execv(self.command[0], [*self.command, followed])
 
 
 @cache
 def tracer() -> str | None:
     """The strace of the machine when it can follow a program here, which it cannot below another tracer."""
     program = shutil.which("strace", path="/usr/bin:/bin")
-    if program is None:
+    if program is None or watched():
         return None
     with tempfile.TemporaryDirectory() as folder:
         out = os.path.join(folder, "probe")
-        command = [program, *OPTIONS, "-o", out, "/bin/sh", "-c", "exit 7"]
-        done = subprocess.run(command, check=False, stdin=subprocess.DEVNULL, capture_output=True)
-        if done.returncode != 7 or done.stderr:
-            return None
+        with quiet():
+            done = subprocess.run(["/bin/sh", "-c", "exit 7"], check=False, preexec_fn=Attach(program, out))
         found = finished(out, lambda: Trace(folder, (), ("/",)), 2.0)
-    return program if found.whole and not found.causes else None
+    return program if done.returncode == 7 and found.whole and not found.causes else None
 
 
-def startable(name: str, folder: str, environment: Mapping[Any, Any]) -> bool:
-    """Whether the system finds this program and starts it itself, and it is no Python, which reports for itself."""
-    places = [name] if os.sep in name else [os.path.join(place, name) for place in os.get_exec_path(environment)]
-    found = next((path for path in (os.path.join(folder, place) for place in places) if os.access(path, os.X_OK)), "")
-    if not regular(found):
-        return False
-    try:
-        with open(found, "rb") as program:
-            head = program.readline(200)
-    except OSError:
-        return False
-    return head.startswith(b"\x7fELF") or head.startswith(b"#!") and b"python" not in head
+@contextmanager
+def quiet() -> Iterator[None]:
+    """Without the warning of a fork beside the threads of a test worker, which no test caused."""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message=".*use of fork", category=DeprecationWarning)
+        yield
 
 
-def words(options: Mapping[str, Any], environment: Mapping[Any, Any]) -> list[str]:
-    """The words of a Popen the tracer can start with nothing else changed, none for any other."""
-    held = ("preexec_fn", "user", "group", "extra_groups", "startupinfo")
-    if any(options.get(name) is not None for name in held) or not options.get("close_fds", True):
-        return []
-    given, executable = options["args"], options.get("executable")
-    found = [os.fsdecode(word) for word in ([given] if isinstance(given, (str, bytes, os.PathLike)) else given)]
-    if options.get("shell"):
-        found = [os.fsdecode(executable or "/bin/sh"), "-c", *found]
-    elif executable is not None:
-        return []
-    if not found or os.path.basename(found[0]) not in TRACED:
-        return []
-    return found if startable(found[0], os.fsdecode(options.get("cwd") or ""), environment) else []
-
-
-def wrapped(options: Mapping[str, Any], environment: Mapping[Any, Any], out: str) -> dict[str, Any]:
-    """The arguments that change when a Popen starts its program under the tracer, which leaves the program the
-    process that was started; none when it starts as it is."""
+def attached(options: Mapping[str, Any], out: str) -> dict[str, Any]:
+    """The argument that has the tracer follow what a Popen starts, none for a program that starts as it is."""
     program = tracer()
-    found = words(options, environment) if program else []
-    if not found:
+    given, executable = options["args"], options.get("executable")
+    if program is None or options.get("preexec_fn") is not None:
         return {}
-    return {"args": [program, *OPTIONS, "-o", out, "--", *found], "shell": False, "executable": None}
+    first = "/bin/sh" if options.get("shell") else given
+    if not isinstance(first, (str, bytes, os.PathLike)):
+        first = next(iter(first), "")
+    name = os.path.basename(os.fsdecode(executable or first))
+    return {"preexec_fn": Attach(program, out)} if name in TRACED else {}
 
 
-def target(command: list[str]) -> str | None:
-    """The trace a command of this module writes, or None for any other command."""
-    at = len(OPTIONS) + 1
-    if tuple(command[1:at]) == OPTIONS and command[at : at + 1] == ["-o"] and command[at + 1].endswith(SUFFIX):
-        return command[at + 1]
-    return None
+def target(frame: FrameType | None) -> str | None:
+    """The trace of the start whose frame this is, or None for a start no tracer follows."""
+    attach = frame.f_locals.get("preexec_fn") if frame else None
+    return attach.out if isinstance(attach, Attach) else None
