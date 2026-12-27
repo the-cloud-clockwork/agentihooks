@@ -37,6 +37,7 @@ registry.register(
         lane=Lane("tick"),
         effects=frozenset({"coordination", "inbox", "runtime"}),
         feature="expert-seat-step",
+        kept=True,
         placing=True,
     )
 )

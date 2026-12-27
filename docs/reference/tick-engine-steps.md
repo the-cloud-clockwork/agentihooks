@@ -568,6 +568,11 @@ agent has no store record, so a `reap` cut at the end of the critical lane no
 longer leaves such tasks claimed. It may run beside that reap, which is why
 every reopen names the claimant and claim generation the pass read.
 
+`expert seats` is kept as well, so an empty expert seat is filled also in a pass
+whose lane ended while the step waited for the placement worker. It may run
+beside a cut reap: a seat that still holds a record gets no second expert, so an
+expert that reap has not dropped yet is followed one pass later.
+
 While it waits, the dependent holds no pass worker; see the last paragraphs of
 [Pass executors](#pass-executors). Each handed off step is tracked on the
 active `scripts.tick.pool.Pass`:
