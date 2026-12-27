@@ -111,9 +111,10 @@ brain has its own [old path](connectors.md#homes-still-on-the-adapter).
 
 ## Refreshing running sessions
 
-`agentihooks refresh-rules` renders the homes again. A session of a disclosed home gets a short notice at its next
-prompt that names the newest home and the read command; a session of an inline home gets the whole text. The command
-also asks the MCP server to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
+`agentihooks refresh-rules` renders the homes again. A session of a disclosed home whose text changed since its start,
+or since the last notice, gets a short notice at its next prompt that names the newest home and the read command; on
+the same text it hears nothing. A session of an inline home gets the whole text. The command also asks the MCP server
+to read changed homes at once, with `POST /agentihooks/reload` on the server's address.
 
 ## Reading instructions
 
