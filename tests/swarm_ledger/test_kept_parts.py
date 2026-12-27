@@ -124,12 +124,14 @@ def test_a_member_write_keeps_every_other_member_and_the_member_order(
 def test_a_part_that_lost_a_row_is_shown_without_it(
     ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    repository, _ = ledger
+    repository, asked = ledger
     writer = SQLiteLedgerRepository(repository.path)
     writer.apply_ops(SLUG, ops=[CHAT, {**CHAT, "id": "m2"}])
     assert [row["id"] for row in refresh.read_kept(repository, SLUG, "chat")["chat"]] == ["m1", "m2"]
+    asked.clear()
     writer.apply_ops(SLUG, ops=[{"op": "delete", "thread": "chat", "id": "m1"}])
     found = refresh.read_kept(repository, SLUG, "chat")
+    assert asked == ["chat"]
     assert found["chat"] == writer.read(SLUG, "chat")["chat"]
     assert shown(repository) == fresh(repository, monkeypatch)
 
@@ -169,16 +171,40 @@ def test_the_marks_are_built_again_only_after_a_write_to_their_inputs(
     monkeypatch.setattr(summary, "marks_part", builder)
     first = ledger_server.ledger_section(SLUG, "marks")
     writer = SQLiteLedgerRepository(repository.path)
-    writer.apply_ops(SLUG, ops=[CHAT])
+    writer.apply_ops(SLUG, ops=[CHAT, {"op": "join", "id": "j1", "by": "someone"}])
     assert ledger_server.ledger_section(SLUG, "marks") is first
     assert builder.call_count == 1
     writer.apply_ops(SLUG, ops=[RENAME])
     assert ledger_server.ledger_section(SLUG, "marks") == first
     assert builder.call_count == 2
+    writer.apply_ops(SLUG, ops=[{"op": "freeze_set", "id": "f1", "verb": "focus", "target": "phases/p1"}])
+    assert repository.read(SLUG, "freezes")["freezes"]
+    ledger_server.ledger_section(SLUG, "marks")
+    assert builder.call_count == 3
     monkeypatch.setattr(ledger_server, "doctor_holds", lambda _: ("", True))
     writer.apply_ops(SLUG, ops=[NOTE])
     assert ledger_server.ledger_section(SLUG, "marks") != first
-    assert builder.call_count == 3
+    assert builder.call_count == 4
+
+
+@pytest.mark.feature("ledger-page-parts-by-row")
+def test_a_write_during_a_read_leaves_no_part_older_than_the_revision(
+    ledger: tuple[SQLiteLedgerRepository, list[str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository, _ = ledger
+    refresh.read_kept(repository, SLUG, "phases", "_meta.rev")
+    writer = SQLiteLedgerRepository(repository.path)
+    writer.apply_ops(SLUG, ops=[RENAME])
+    read = repository.read
+
+    def overtaken(slug: str, *keys: str) -> dict[str, Any]:
+        writer.apply_ops(SLUG, ops=[{**RENAME, "id": "r2", "fields": {"title": "Later"}}])
+        return read(slug, *keys)
+
+    monkeypatch.setattr(repository, "read", overtaken)
+    found = refresh.read_kept(repository, SLUG, "phases", "_meta.rev")
+    assert found["_meta"]["rev"] == writer.read(SLUG, "_meta.rev")["_meta"]["rev"]
+    assert [phase["title"] for phase in found["phases"]] == ["One", "Later"]
 
 
 @pytest.mark.feature("ledger-page-parts-kept")
