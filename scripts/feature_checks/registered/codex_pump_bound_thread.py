@@ -7,7 +7,7 @@ from scripts.inbox.codex import RESOLVED, TURN_COMPLETED, TURN_STARTED, Binding,
 from scripts.swarm import naming
 
 
-def check() -> bool:
+def codex_pump_bound_thread() -> bool:
     connection = Mock(spec=protocol.Connection)
     transport = Mock()
     transport.require.return_value = SimpleNamespace(active_turn_id="")
@@ -60,3 +60,6 @@ def check() -> bool:
             if pump.state.requests or pump.state.active_turn != "threadless":
                 return False
     return True
+
+
+check = codex_pump_bound_thread

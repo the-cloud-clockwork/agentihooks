@@ -8,6 +8,10 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock, MagicMock, Mock, call, patch
 
+from scripts.feature_checks.registered.codex_pump_bound_thread import (
+    codex_pump_bound_thread as codex_pump_bound_thread,
+)
+
 
 def how_we_work_open() -> bool:
     from hooks.context import enforcement
@@ -1234,12 +1238,6 @@ def codex_ended_rows() -> bool:
     ):
         registry.reconcile("probe", Mock(live_names=Mock(return_value=set())), 1)
     return set(rows) == {"running", "unknown", "listed"}
-
-
-def codex_pump_bound_thread() -> bool:
-    from scripts.feature_checks.registered.codex_pump_bound_thread import check
-
-    return check()
 
 
 def cleanup_batched_reads() -> bool:
