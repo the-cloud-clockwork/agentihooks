@@ -1,0 +1,13 @@
+{
+  "id": "standing-timer-one-write",
+  "origin": "inventory",
+  "behaviour": "The host guard, the master login check, the swarm tick and the two jobs of the operator terminal are each made, connected to their target and started in one store write that also ends the older timer of the same job and home. A store lost at any point leaves no timer that calls nobody and never two of one job, a rerun leaves one of each, the timers of another home stay, and each fires once at the times it always did.",
+  "seam": "scripts.scheduler.core.Scheduler.interval and Scheduler.cron through scripts.host_guard.sync.install, scripts.routing.login_schedule.reconcile, scripts.swarm.scheduled_tick.ensure and scripts.swarm_v2.herdr.operator_setup.schedule",
+  "tests": [
+    "tests/scheduler/test_makers_one_write.py::test_a_store_lost_while_a_maker_writes_leaves_no_timer_that_calls_nobody",
+    "tests/scheduler/test_makers_one_write.py::test_a_store_lost_while_a_maker_replaces_its_timer_leaves_one_running_timer_of_each",
+    "tests/scheduler/test_makers_one_write.py::test_each_timer_made_again_is_due_at_its_usual_time_and_calls_its_target_once",
+    "tests/scheduler/test_timer_makers_check.py::test_the_registered_check_passes_on_this_build",
+    "tests/scheduler/test_timer_makers_check.py::test_the_check_fails_once_a_maker_connects_its_target_later"
+  ]
+}
