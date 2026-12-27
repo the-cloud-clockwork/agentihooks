@@ -10,6 +10,8 @@ import os
 from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
+from hooks.proc import read
+
 TOKEN_PREFIX = "AH_CC_TOKEN_"
 CODEX_TOKEN_PREFIX = "AH_CX_TOKEN_"
 CODEX_DEFAULT = "default"
@@ -102,21 +104,21 @@ def token_accounts(environ: Mapping[str, str] | None = None) -> dict[str, str]:
 
 def _comm(pid: int, proc: Path) -> str | None:
     try:
-        return (proc / str(pid) / "comm").read_text(encoding="utf-8").strip()
+        return read(f"{proc}/{pid}/comm").decode("utf-8").strip()
     except OSError:
         return None
 
 
 def _ppid(pid: int, proc: Path) -> int:
     try:
-        return int((proc / str(pid) / "stat").read_text(encoding="utf-8").rsplit(")", 1)[1].split()[1])
+        return int(read(f"{proc}/{pid}/stat").decode("utf-8").rsplit(")", 1)[1].split()[1])
     except (OSError, ValueError, IndexError):
         return 0
 
 
 def _cmdline(pid: int, proc: Path) -> list[str]:
     try:
-        raw = (proc / str(pid) / "cmdline").read_bytes()
+        raw = read(f"{proc}/{pid}/cmdline")
     except OSError:
         return []
     return [part.decode(errors="replace") for part in raw.split(b"\0") if part]
@@ -124,7 +126,7 @@ def _cmdline(pid: int, proc: Path) -> list[str]:
 
 def _env_names(pid: int, proc: Path) -> list[str]:
     try:
-        raw = (proc / str(pid) / "environ").read_bytes()
+        raw = read(f"{proc}/{pid}/environ")
     except OSError:
         return []
     names = []
@@ -137,7 +139,7 @@ def _env_names(pid: int, proc: Path) -> list[str]:
 
 def _env_fingerprint(pid: int, proc: Path, name: str) -> str:
     try:
-        raw = (proc / str(pid) / "environ").read_bytes()
+        raw = read(f"{proc}/{pid}/environ")
     except OSError:
         return ""
     for item in raw.split(b"\0"):
@@ -273,7 +275,10 @@ def _codex_positionals(argv: list[str]) -> list[str]:
 
 
 def _is_codex_session(pid: int, proc: Path) -> bool:
-    argv = _codex_argv(pid, proc)
+    return _runs_codex_session(_codex_argv(pid, proc), pid, proc)
+
+
+def _runs_codex_session(argv: list[str], pid: int, proc: Path) -> bool:
     if not argv:
         return False
     if "app-server" in argv[0] or SERVERS.intersection(_codex_positionals(argv)[:1]):
@@ -293,7 +298,10 @@ def execution_key(endpoint: str) -> str:
 
 
 def _managed_execution(pid: int, proc: Path) -> str:
-    argv = _codex_argv(pid, proc)
+    return _served_execution(_codex_argv(pid, proc))
+
+
+def _served_execution(argv: list[str]) -> str:
     if _codex_positionals(argv)[:1] != ["app-server"] or LISTEN not in argv[:-1]:
         return ""
     return execution_key(argv[argv.index(LISTEN) + 1])
@@ -308,9 +316,10 @@ def _codex_processes(proc: Path) -> tuple[dict[int, str], dict[tuple[str, str], 
     except OSError:
         return sessions, managed
     for pid in entries:
-        if _is_codex_session(pid, proc):
+        argv = _codex_argv(pid, proc)
+        if _runs_codex_session(argv, pid, proc):
             sessions[pid] = codex_account_from_names(_env_names(pid, proc))
-        elif key := _managed_execution(pid, proc):
+        elif key := _served_execution(argv):
             managed.setdefault((key, codex_account_from_names(_env_names(pid, proc))), pid)
     return sessions, managed
 
