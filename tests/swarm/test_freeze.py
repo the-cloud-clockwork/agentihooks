@@ -1,3 +1,5 @@
+import sys
+from types import FrameType
 from typing import Any
 
 import pytest
@@ -353,6 +355,45 @@ def test_marks_derives_the_admitted_queue_once_whatever_the_open_task_count(
     assert sorted(marked["held"]) == sorted(f"tasks/t{index}" for index in range(open_tasks) if index % 3)
     assert set(marked) == {"held"}
     assert calls == [1]
+
+
+@pytest.mark.feature("ledger-page-marks-lookup")
+@pytest.mark.parametrize(
+    ("target", "held_nodes"),
+    [
+        ("tasks/t1", {"plans/b", "phases/p2", "tasks/t9"}),
+        ("slices/a.first", {"plans/b", "phases/p2", "tasks/t9"}),
+        ("phases/p1", {"plans/b", "phases/p2", "tasks/t9"}),
+        ("plans/a", {"plans/b", "phases/p2", "tasks/t9"}),
+        ("lane:eng", {"tasks/t9"}),
+    ],
+)
+def test_marks_leave_free_every_node_above_and_below_a_focus(target: str, held_nodes: set[str]) -> None:
+    found = doc(record(target), tasks=[task(slice="slices/a.first"), {**ELSEWHERE, "swarm_lane": 1}])
+    assert set(freeze.marks(found, hierarchy.project(found)[0], "", False)["held"]) == held_nodes
+
+
+@pytest.mark.feature("ledger-page-marks-lookup")
+def test_marks_do_not_compare_each_node_with_each_focus() -> None:
+    phases = [{"id": f"x{index}", "title": "x", "plan": "plans/b"} for index in range(200)]
+
+    def calls(freezes: int) -> int:
+        found = doc(record("tasks/t1"), *[record(f"tasks/gone{index}") for index in range(freezes)], tasks=[task()])
+        found["phases"] = [*PHASES, *phases]
+        graph, counted = hierarchy.project(found)[0], [0]
+
+        def count(frame: FrameType, event: str, _: object) -> None:
+            counted[0] += event == "call" and frame.f_code.co_filename == freeze.__file__
+
+        sys.setprofile(count)
+        try:
+            held_nodes = freeze.marks(found, graph, "", False)["held"]
+        finally:
+            sys.setprofile(None)
+        assert len(held_nodes) == len(phases) + 2
+        return counted[0]
+
+    assert calls(40) - calls(20) < len(phases)
 
 
 @pytest.mark.feature("ready-ordered-offer-first")

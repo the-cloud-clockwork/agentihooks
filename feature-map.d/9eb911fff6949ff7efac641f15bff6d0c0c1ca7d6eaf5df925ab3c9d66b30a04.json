@@ -1,0 +1,12 @@
+{
+  "id": "ledger-page-parts-by-row",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-first-page-visit-fast",
+  "behaviour": "After a ledger write the page server refreshes a part it holds by the rows that write changed and keeps every other row; a part that lost a row, or whose changed rows the log does not name, is read whole, and the result is what the store holds.",
+  "seam": "scripts.swarm_ledger.repository.refresh.read_kept",
+  "tests": [
+    "tests/swarm_ledger/test_kept_parts.py::test_a_member_write_keeps_every_other_member_and_the_member_order",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_part_that_lost_a_row_is_shown_without_it",
+    "tests/swarm_ledger/test_kept_parts.py::test_a_part_the_change_log_names_no_row_of_is_read_whole"
+  ]
+}
