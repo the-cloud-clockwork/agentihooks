@@ -21,8 +21,8 @@
   "BLE001": 2
  },
  "hooks/context/brain_adapter.py": {
-  "BLE001": 8,
-  "S110": 5
+  "BLE001": 7,
+  "S110": 4
  },
  "hooks/context/brain_writer_hook.py": {
   "S110": 3
