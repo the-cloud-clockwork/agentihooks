@@ -51,9 +51,9 @@ def opened[BusT](config: BusConfig, opener: Callable[[BusConfig], BusT]) -> BusT
     try:
         return opener(replace(config, tls_first=True))
     except ssl.SSLError:
-        failed = time.monotonic()
-        left = None if config.connect_s is None else max(config.connect_s - (failed - begun), 0.01)
+        failed_at = time.monotonic()
+        left = None if config.connect_s is None else max(config.connect_s - (failed_at - begun), 0.01)
         bus = opener(replace(config, connect_s=left))
-    if time.monotonic() - failed < HELD_S:
+    if time.monotonic() - failed_at < HELD_S:
         remember(greets)
     return bus
