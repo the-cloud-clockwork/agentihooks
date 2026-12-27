@@ -139,9 +139,13 @@ def _step(redis: Any, hold: Hold) -> Generator[Any, None, None]:
 
 
 def run(store: Any, slug: str, state: dict[str, Any], source: str) -> None:
-    from scripts.swarm import fencing
+    from scripts.swarm import fencing, master_lock
     from scripts.swarm.store import EXPORTED_TYPES, PREFIX, SwarmError, write_back
 
+    state = {
+        **state,
+        "keys": {key: entry for key, entry in state["keys"].items() if key != master_lock.key(store, slug)},
+    }
     redis, config = store.redis, store.key(slug, "config")
     if config not in state["keys"] or any(entry["type"] not in EXPORTED_TYPES for entry in state["keys"].values()):
         raise SwarmError(f"the snapshot of swarm {slug} holds no config or a key of an unknown type")
@@ -177,9 +181,11 @@ def _wait_for_the_tick(store: Any, slug: str) -> None:
 
 
 def _old_keys(store: Any, slug: str) -> set[str]:
+    from scripts.swarm import master_lock
+
     found = {*store.redis.scan_iter(match=store.key(slug, "*"), count=SCAN_PAGE)}
     found |= {store.seats.legacy_listed(slug), store.seats.exits_listed(slug), store.memory.learned_listed(slug)}
-    return found - marks(store, slug)
+    return found - marks(store, slug) - {master_lock.key(store, slug)}
 
 
 def _fits_one_step(store: Any, slug: str, state: dict[str, Any]) -> bool:
