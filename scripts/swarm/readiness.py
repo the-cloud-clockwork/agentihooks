@@ -62,7 +62,8 @@ class Snapshot:
     @cached_property
     def split(self) -> swarm_lanes.Split:
         """The shares of the swarm lanes, ``held`` naming the task of each live worker agent."""
-        return swarm_lanes.split(self.doc, self.held, self.weights, self.fix)
+        back = {task_id for task_id, task in self.rows.items() if self.classes.band(task)[0] == FOLLOWUP}
+        return swarm_lanes.split(self.doc, self.held, self.weights, self.fix, back)
 
     @cached_property
     def line(self) -> list[dict[str, Any]]:
