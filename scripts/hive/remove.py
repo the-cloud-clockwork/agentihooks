@@ -212,7 +212,8 @@ def drain(store: "RedisStore", plan: Plan, host: Host) -> list[str]:
         if host.clock() >= deadline:
             break
         host.sleep(POLL_S)
-    _withdraw(inbox, [*ordered.values(), *repeats.sent.values()], REMOVED.format(hive=plan.hive))
+    _withdraw(inbox, ordered, REMOVED.format(hive=plan.hive))
+    _withdraw(inbox, repeats.sent, REMOVED.format(hive=plan.hive))
     handed = sorted(name for (slug, name), agent in seen.items() if agent.task and _handed(store, slug, agent))
     released, retired = release(store, plan.hive, host)
     lines = [
@@ -312,8 +313,8 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
         host.sleep(POLL_S)
     else:
         ended = f"hive {hive} drained: every agent handed off, {len(ordered)} ordered to hand off"
-    sent = [*ordered.values(), *repeats.sent.values()]
-    _answered(host, end, lambda: _withdraw(inbox, sent, WITHDRAWN.format(hive=hive)))
+    _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
+    _answered(host, end, lambda: _withdraw(inbox, repeats.sent, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended
 
 
@@ -337,9 +338,9 @@ def _answered(host: Host, end: float, step: Callable[[], T]) -> T:
     return step()
 
 
-def _withdraw(inbox: "InboxStore", item_ids: list[str], reason: str) -> None:
+def _withdraw(inbox: "InboxStore", ordered: dict[tuple[str, str], str], reason: str) -> None:
     worlds = inbox.worlds()
-    for item_id in item_ids:
+    for item_id in ordered.values():
         for world in worlds:
             world.settle(item_id, SENDER, "cancel", reason)
 
