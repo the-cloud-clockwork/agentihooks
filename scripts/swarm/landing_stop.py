@@ -67,8 +67,8 @@ def current(redis: Any, now: int) -> Stop | None:
     raw = redis.get(KEY)
     if raw is None:
         return None
-    row = json.loads(raw)
-    stop = Stop(**{**row, "repositories": tuple(row["repositories"]), "exempt": tuple(row["exempt"])})
+    row: dict[str, Any] = json.loads(raw)
+    stop = replace(Stop(**row), repositories=tuple(row["repositories"]), exempt=tuple(row["exempt"]))
     return stop if now < stop.until else None
 
 
