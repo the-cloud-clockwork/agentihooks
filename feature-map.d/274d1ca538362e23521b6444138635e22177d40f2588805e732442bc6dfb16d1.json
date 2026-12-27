@@ -10,6 +10,8 @@
     "tests/test_dep_manifest.py::test_a_changed_file_the_record_holds_no_unit_of_is_not_compared",
     "tests/test_dep_names.py::test_a_changed_name_the_top_conftest_uses_reruns_every_test_and_is_followed_no_further",
     "tests/test_dep_names.py::test_a_file_that_uses_names_of_two_changed_files_is_looked_at_once_a_round",
-    "tests/test_ci_test_plan.py::test_the_planner_started_as_a_command_runs_without_garbage_collection"
+    "tests/test_ci_test_plan.py::test_the_planner_started_as_a_command_runs_without_garbage_collection",
+    "tests/swarm/test_planner_stop_check.py::test_the_registered_check_sees_the_last_tests_run_with_no_name_followed",
+    "tests/swarm/test_planner_stop_check.py::test_the_registered_check_fails_once_names_are_followed_always_or_never"
   ]
 }
