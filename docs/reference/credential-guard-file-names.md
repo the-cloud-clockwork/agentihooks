@@ -108,6 +108,25 @@ ssh host 'cat /srv/app/.env.example'          # passes
 A command held in a shell variable, such as `ssh host "$COMMAND"`, cannot be read
 and passes.
 
+### Reads behind a launcher, in an if or in brackets
+
+A plain read is refused with the same text wherever the shell really starts it:
+behind `timeout`, `nohup`, `nice`, `stdbuf`, `setsid`, `time`, `exec`, `command`,
+`env`, `sudo`, `doas`, `busybox` or `xargs`, in the condition or a branch of an
+`if` or a loop, and in round or curly brackets:
+
+```bash
+timeout 5 cat .env                              # refused
+if test -f .env; then cat .env; fi              # refused
+(cd /srv/app && cat .env)                       # refused
+timeout 5 cat .env.example                      # passes
+if test -f .env; then echo yes; fi              # passes
+```
+
+A read in an arm of a `case`, in a function body, behind a single `&`, behind a
+redirect that stands before the command, or behind a launcher not named here is
+not recognised and passes.
+
 ## What is refused
 
 ```bash

@@ -38,9 +38,11 @@ are covered in [Process environment reads](credential-guard-proc-environ.md).
 The shells are `sh`, `bash`, `zsh` and `dash`, matched by the last part of the
 path, so `/bin/bash` counts. The guard finds the shell in these places:
 
-- **The command itself**, after the prefixes `sudo`, `command` and `env`, a
-  flag right after `sudo`, and `NAME=value` assignments. `sudo -E bash -c`,
-  `FOO=1 bash -c` and `command bash -c` all count.
+- **The command itself**, after `NAME=value` assignments, the shell keywords of
+  an `if` or a loop, round or curly brackets, and the launchers `sudo`, `doas`,
+  `env`, `command`, `exec`, `time`, `nohup`, `nice`, `timeout`, `stdbuf`,
+  `setsid`, `busybox` and `xargs` with their options. `sudo -u root bash -c`,
+  `timeout 5 bash -c` and `(bash -c …)` all count.
 - **Every stage of a pipeline and every part of a command list** joined by
   `|`, `&&`, `||`, `;` or a new line. In `sh -c 'env' && ls` the first part is
   read.
@@ -260,11 +262,10 @@ safe for listing the environment; use the name listing above.
 |---|---|
 | A script held in a variable or built by a substitution | `sh -c "$CMD"`, `bash -c "$(printf env)"` |
 | A script on standard input or in a file | `echo env \| sh`, a heredoc fed to `bash`, `bash script.sh`, `awk -f prog.awk` |
-| A shell other than `sh`, `bash`, `zsh` and `dash` | `ksh -c 'env'`, `fish -c 'env'`, `busybox sh -c 'env'` |
-| A command before the shell other than `sudo`, `command`, `env` or an assignment | `timeout 5 sh -c 'env'`, `nice bash -c 'env'`, `env -i sh -c 'env'` |
-| A `sudo` option that takes a value | `sudo -u root bash -c 'env'` |
+| A shell other than `sh`, `bash`, `zsh` and `dash` | `ksh -c 'env'`, `fish -c 'env'` |
+| A launcher the guard does not list | `ionice sh -c 'env'`, `watch bash -c 'env'` |
 | `gawk`, `mawk` or `nawk` run directly by a wrapper | `kubectl exec pod -- gawk 'BEGIN{print ENVIRON["X"]}'`; `awk` is read there, and the others are read at the top level and inside a shell script |
-| An environment dump with no shell | `kubectl exec pod -- env` |
+| An environment dump with no shell, in a wrapper, behind a launcher or in brackets | `kubectl exec pod -- env`, `timeout 5 env`, `(env)` |
 | A traced script with no `echo` or `printf` | `kubectl exec pod -- sh -xc 'test -n "$API_TOKEN"'` prints the value in its trace |
 | A container inspection that formats its environment | `docker inspect --format '…Env…' box` |
 | An interpreter one-liner that prints the environment | `python3 -c 'import os; print(os.environ)'` |

@@ -247,6 +247,9 @@ SEARCH_VERBS = GREP_STYLE | GLOB_BLIND
 ALWAYS_RECURSIVE = GLOB_BLIND | {"rgrep", "ugrep", "ug", "git"}
 SEARCH_KEYWORDS = frozenset({"if", "then", "else", "elif", "while", "until", "do", "!", "{"})
 SEARCH_LAUNCHERS = frozenset(LAUNCHERS) - {"busybox"}
+SHELL_LEAD = re.compile(
+    r"(?:\s*(?:\(|time(?=\s*\()|(?:" + "|".join(re.escape(word) for word in sorted(SEARCH_KEYWORDS)) + r")(?=[\s(])))+"
+)
 DURATION = re.compile(r"[\d.]+[smhd]?")
 SEARCH_VALUE_FLAGS = {"rg": "efABCmdgtTMjEr", "ag": "ABCGmpW", "ack": "ABCm", "git": "efABCmO"}
 LONG_VALUE_OPTIONS = frozenset(
@@ -414,7 +417,7 @@ def tokens_of(text):
         return text.split()
 
 
-WRAPPER_VALUE_FLAGS = {
+WRAPPER_VALUE_FLAGS: dict[str, set[str]] = {
     "sudo": {
         "-u",
         "--user",
@@ -440,6 +443,18 @@ WRAPPER_VALUE_FLAGS = {
         "--other-user",
     },
     "env": {"-u", "--unset", "-C", "--chdir"},
+    "doas": {"-u", "-C"},
+    "command": set(),
+    "exec": {"-a"},
+    "time": {"-f", "--format", "-o", "--output"},
+    "nohup": set(),
+    "nice": {"-n", "--adjustment"},
+    "timeout": {"-k", "--kill-after", "-s", "--signal"},
+    "stdbuf": {"-i", "--input", "-o", "--output", "-e", "--error"},
+    "setsid": set(),
+    "busybox": set(),
+    "xargs": set("-a -d -E -I -L -n -P -s".split())
+    | set("--arg-file --delimiter --max-args --max-procs --max-chars --process-slot-var".split()),
 }
 
 
@@ -477,6 +492,48 @@ def verb_index(tokens: list[str]) -> int:
 def verb_of(tokens):
     i = verb_index(tokens)
     return tokens[i].split("/")[-1] if i < len(tokens) else ""
+
+
+def bare_stage(stage_text: str) -> str:
+    """The stage without the shell keywords and subshell brackets around its command; every other bracket stays."""
+    stage_text = stage_text.replace("\\\n", " ")
+    lead = SHELL_LEAD.match(stage_text)
+    parts: list[str] = []
+    depth = 0
+    for m in COMMAND_PART.finditer(stage_text, lead.end() if lead else 0):
+        part = m.group()
+        depth += (part == "(") - (part == ")")
+        parts.append(" " if depth < 0 else part)
+        depth = max(depth, 0)
+    return "".join(parts)
+
+
+def past_launcher(toks: list[str]) -> list[str]:
+    """The command a launcher starts: the tokens behind its options, their values and the duration timeout takes."""
+    name = toks[0].split("/")[-1]
+    i = 1
+    while i < len(toks) and toks[i].startswith("-"):
+        option = toks[i]
+        if name == "command" and set(option) & {"v", "V"}:
+            break
+        i += 1
+        if option == "--":
+            break
+        i += int(wrapper_option_takes_value(name, option))
+    return toks[i + int(name == "timeout") :]
+
+
+def launched(toks: list[str]) -> list[str]:
+    """The command a stage really starts, behind its assignments and every launcher but xargs."""
+    while len(toks) > 1:
+        name = toks[0].split("/")[-1]
+        if ASSIGNMENT.match(toks[0]):
+            toks = toks[1:]
+        elif name in WRAPPER_VALUE_FLAGS and name != "xargs":
+            toks = past_launcher(toks)
+        else:
+            break
+    return toks
 
 
 PREAMBLE = (
@@ -1357,10 +1414,12 @@ def unwrapped(toks: list[str]) -> list[str]:
 
 def shell_scripts(toks: list[str]) -> list[str]:
     """The scripts a shell stage runs with -c, directly or as a wrapper's command; empty for any other stage."""
-    toks = unwrapped(toks)
+    toks = launched(unwrapped(launched(toks)))
+    if verb_of(toks) == "xargs":
+        return shell_scripts(past_launcher(toks))
     if verb_of(toks) not in SHELLS:
         return []
-    return dash_c_scripts(toks[verb_index(toks) :])
+    return dash_c_scripts(toks)
 
 
 def find_filters(toks):
@@ -1459,12 +1518,22 @@ def stage_substitutions_verdict(stage_text: str, ctx: Context) -> Verdict:
     return ALLOW
 
 
+def xargs_verdict(toks: list[str], ctx: Context) -> Verdict:
+    """The verdict on the command xargs starts: on the files a find before it names, then on its own operands."""
+    toks = launched(past_launcher(toks))
+    if ctx.find_filters is not None and verb_of(toks) in READER_VERBS - SEARCH_VERBS:
+        v = find_fed_verdict(ctx)
+        if v.block:
+            return v
+    return stage_verdict(shlex.join(toks), ctx)
+
+
 def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
     v = stage_substitutions_verdict(stage_text, ctx)
     if v.block:
         return v
 
-    toks = tokens_of(stage_text)
+    toks = launched(tokens_of(bare_stage(stage_text)))
     if not toks:
         return ALLOW
     verb = verb_of(toks)
@@ -1492,10 +1561,7 @@ def stage_verdict(stage_text: str, ctx: Context) -> Verdict:
         return ALLOW
 
     if verb == "xargs":
-        rest = [t for t in toks[verb_index(toks) + 1 :] if not t.startswith("-")]
-        if rest and rest[0].split("/")[-1] in READER_VERBS - SEARCH_VERBS:
-            return find_fed_verdict(ctx) if ctx.find_filters is not None else ALLOW
-        return ALLOW
+        return xargs_verdict(toks, ctx)
 
     if verb in INTERPRETERS:
         tok, kind = first_sensitive(operands_of(toks, verb))
@@ -2106,7 +2172,7 @@ def remote_search_verdict(command: str, remote: bool = False) -> Verdict:
 
 def script_verdict(stage_text: str, ctx: Context) -> Verdict:
     """The stage's verdict once each -c script a shell in it runs is checked as a command first."""
-    for script in shell_scripts(tokens_of(stage_text)):
+    for script in shell_scripts(tokens_of(bare_stage(stage_text))):
         v = decide_bash({"command": script}, Context(ctx.cwd, ctx.recursive))
         if v.block:
             return v
@@ -2119,7 +2185,7 @@ def runs_input_script(stage_text: str) -> bool:
     for inner in substitutions(stage_text):
         if runs_input_script(inner):
             return True
-    toks = tokens_of(stage_text)
+    toks = tokens_of(bare_stage(stage_text))
     if verb_of(toks) in WRAPPERS:
         toks = inner_command([word for tok in toks for word in tok.split()]) or []
     words = [tok.split("/")[-1] for tok in toks if not ASSIGNMENT.match(tok)]
