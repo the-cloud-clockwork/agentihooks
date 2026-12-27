@@ -16,7 +16,7 @@ from scripts.inbox.seen import SeenMarks
 from scripts.inbox.store import CLOSED, DuplicateItem, Gone, InboxError, InboxStore, Item, replied
 from scripts.swarm.ledger_client import LedgerUnreachable
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
-from scripts.swarm_v2 import master_fence
+from scripts.swarm_v2 import master_fence, stand_in
 
 READY = ("idle", "done")
 OPERATOR = "operator"
@@ -28,7 +28,7 @@ REFUSED = (
     "Rewrite it in plain words and send it again."
 )
 HANDED = (
-    "The ledger page did not show your message {id} to the operator: {door} stands in for the front door now. "
+    "The ledger page did not show your message {id} to the operator: {door} acts as front door now. "
     "His line went to {door}, which answers him; do not send yours again."
 )
 UNSHOWN = (
@@ -198,10 +198,19 @@ def post(inbox: InboxStore, item: Item, write: Callable[[], bool | None]) -> boo
             return False
         closed = inbox.settle(item.id, item.address, "cancel", f"refused by the ledger page: {refused}")
         if closed and item.sender != BY and not moved_on(inbox, item.sender):
-            told = HANDED.format(id=item.id, door=acting) if acting else REFUSED.format(id=item.id, reason=refused)
-            inbox.send(BY, item.sender, told, fyi=bool(acting))
+            if acting:
+                tell_handed(inbox, item, acting)
+            else:
+                inbox.send(BY, item.sender, REFUSED.format(id=item.id, reason=refused))
         return False
     return True
+
+
+def tell_handed(inbox: InboxStore, item: Item, acting: str) -> None:
+    """Tell the sender that its line went to the acting seat. The note stays at the sender's own seat: moved to the
+    acting seat with the rest of the front door's mail, it would tell that seat not to answer."""
+    own = InboxStore(inbox.redis, persist=inbox.persist, keep_seat=True)
+    own.send(BY, item.sender, HANDED.format(id=item.id, door=acting), ref=f"{stand_in.NOTE}{item.id}", fyi=True)
 
 
 def unshown(inbox, item, reason):
@@ -239,9 +248,16 @@ def may_cancel(inbox: InboxStore, item: Item, refused: str | SwarmError, acting:
 
 
 def acting_for(inbox: InboxStore, item: Item) -> str:
-    """The seat that answers the operator in place of the item's sender while a stand in record is open, else ''."""
+    """The seat that answers the operator in place of the item's sender: the one a stand in record names, or the front
+    door once a former stand in gave the duties back. '' for every other sender. The sender's seat is read as the
+    page's write gate reads it, so one whose seat has a new holder by now counts too."""
     door, holds = inbox.front_door_of(item.sender)
-    return "" if holds or door == master_of(door) else door
+    if holds or not door:
+        return ""
+    if door != master_of(door):
+        return door
+    held = inbox.seats.known_seat(inbox.names.resolve(item.sender))
+    return door if held != door and stand_in.acted(inbox.redis, door.partition("@")[2], held) else ""
 
 
 def hand_over(inbox: InboxStore, answer: Item, acting: str, reason: str) -> None:

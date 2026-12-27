@@ -612,6 +612,7 @@ def test_a_line_whose_answer_was_refused_goes_to_the_acting_master_once(late: La
     assert [item.id for item in late.box.open_mail(late.second)] == [late.line.id]
     [notice] = late.box.pending_mail(late.front)
     assert (notice.text, notice.fyi) == (delivery.HANDED.format(id=late.answer.id, door=SECOND), True)
+    assert stand_in.take_mail(late.world.store, SLUG) == []
     history = late.box.history(late.line.id)
     assert late.relay() == 0 and late.box.history(late.line.id) == history
     late.box.reply(late.line.id, late.second, "the deploy is done")
@@ -688,7 +689,7 @@ def test_a_refused_alert_about_an_unread_message_leaves_the_operators_line_alone
     late.stand_in_starts()
     assert delivery.post(late.box, unread, lambda: False) is False
     assert late.held()[:2] == (LEAD, "done")
-    assert late.box.open_mail(late.second) == []
+    assert late.line.id not in [item.id for item in late.box.open_mail(late.second)]
 
 
 @pytest.mark.feature("stand-in-refused-line")

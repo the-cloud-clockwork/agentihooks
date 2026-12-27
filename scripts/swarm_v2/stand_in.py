@@ -87,6 +87,11 @@ def history(redis: Any, slug: str) -> list[dict[str, Any]]:
     return [json.loads(row) for row in redis.lrange(_history_key(slug), 0, -1)]
 
 
+def acted(redis: Any, slug: str, seat: str) -> bool:
+    """Whether the history names the seat; the front door is in it from the first close on."""
+    return any(row["seat"] == seat for row in history(redis, slug))
+
+
 def acting_seat(redis: Any, slug: str) -> str:
     return _seat(slug, current(redis, slug))
 

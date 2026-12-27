@@ -104,7 +104,8 @@ def chat_write(op: dict) -> bool:
 
 def shown(doc: dict[str, Any], op: dict[str, Any]) -> bool:
     """Whether the op adds a chat message the page already shows from the same writer, which changes nothing."""
-    return op["op"] == "add" and any(entry["id"] == op["id"] and entry.get("by") == op["by"] for entry in doc[CHAT])
+    entries: list[dict[str, Any]] = doc.get(CHAT) or []
+    return op["op"] == "add" and any(entry["id"] == op["id"] and entry.get("by") == op["by"] for entry in entries)
 
 
 def asks_operator(op: dict) -> bool:
@@ -177,11 +178,12 @@ class Door:
                 self._redis = self.connect()
             held = SeatRegistry(self._redis).known_seat(by)
             acting = stand_in.acting_seat(self._redis, self.slug)
+            repeat = shown(doc, op) and bool(stand_in.history(self._redis, self.slug))
         except Exception as exc:  # a crashed door lets the write through, counted in the gate log
             reason = f"{type(exc).__name__}: {exc}"
             log.append(self.slug, log.Row.of(NAME, "fail-open", Who(name=by), "ledger", reason), self.home)
             return self._inner(doc, op, ctx, apply)
-        if (held or seat(self.slug)) == acting or (acting != seat(self.slug) and shown(doc, op)):
+        if repeat or (held or seat(self.slug)) == acting:
             return self._inner(doc, op, ctx, apply)
         return self._deny(by, refusal(self.slug, held or by, acting), ctx)
 
