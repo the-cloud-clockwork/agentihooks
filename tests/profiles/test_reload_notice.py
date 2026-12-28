@@ -92,23 +92,17 @@ def heard_after(
 
 
 @pytest.mark.feature("profile-reload-notice")
-def test_a_disclosed_home_gets_a_short_notice(disclosed: Path) -> None:
-    notice = rules_refresh.home_rules(disclosed)
-    assert len(notice) < 1_000
-    assert str(disclosed) in notice
-    assert "SECURITY FLOOR MARKER" not in notice
-
-
-@pytest.mark.feature("profile-reload-notice")
-def test_a_home_below_a_long_path_gets_the_whole_instruction_within_the_limit(disclosed: Path, tmp_path: Path) -> None:
-    home = tmp_path / ("a long folder name " * 10).strip() / "claude"
-    shutil.copytree(disclosed, home)
+@pytest.mark.parametrize("folder", ["home", ("a long folder name " * 10).strip()], ids=["short path", "long path"])
+def test_a_disclosed_home_gets_a_short_notice(disclosed: Path, tmp_path: Path, folder: str) -> None:
+    home = tmp_path / folder / "claude"
+    shutil.copytree(disclosed, home, symlinks=True)
     notice = rules_refresh.home_rules(home)
     assert len(notice) < 1_000
     assert shlex.quote(str(home)) in notice
     assert "Read CLAUDE.md of that home again before the next change" in notice
     assert "agentihooks doctrine read <id> --home <that home>" in notice
     assert "agentihooks doctrine index --home <that home>" in notice
+    assert "SECURITY FLOOR MARKER" not in notice
 
 
 @pytest.mark.feature("profile-reload-notice")
