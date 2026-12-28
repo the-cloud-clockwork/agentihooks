@@ -2341,33 +2341,8 @@ def body_verdict(body: str, ctx: Context, depth: int) -> Verdict:
     return Verdict(block=reason) if reason else ALLOW
 
 
-def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) -> Verdict:
-    original = str(tool_input.get("command") or "")
-    if not original:
-        return ALLOW
-    ctx = ctx or Context()
-    reason = proc_environ_verdict(original, ctx.cwd)
-    if reason:
-        return Verdict(block=reason)
-    command, heredocs = mask_heredocs(original)
-    v = substitutions_verdict(command, ctx)
-    if not v.block:
-        v = remote_search_verdict(original)
-    if v.block:
-        return v
+def unparsed_shell_verdict(command: str, heredocs: list[re.Match[str]], ctx: Context) -> Verdict:
     parts = split_outside_quotes(SEGMENT_DELIM, command)
-    for seg in parts[::2]:
-        reason = checks_verdict(seg, tuple(check for check in SEGMENT_CHECKS if check is not env_dump_verdict))
-        if reason:
-            return Verdict(block=reason)
-        v = heredoc_verdict(seg, heredocs, ctx)
-        if v.block:
-            return v
-    structured = shell_verdict(original, ctx)
-    if structured is not None:
-        return (
-            Verdict(rewrite={"command": structured.rewrite}, note=EXCLUDED_NOTE) if structured.rewrite else structured
-        )
     changed = False
     for i in range(0, len(parts), 2):
         seg = parts[i]
@@ -2386,6 +2361,33 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
     if changed:
         return Verdict(rewrite={"command": unmask_heredocs("".join(parts), heredocs)}, note=EXCLUDED_NOTE)
     return ALLOW
+
+
+def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) -> Verdict:
+    original = str(tool_input.get("command") or "")
+    if not original:
+        return ALLOW
+    ctx = ctx or Context()
+    reason = proc_environ_verdict(original, ctx.cwd)
+    if reason:
+        return Verdict(block=reason)
+    command, heredocs = mask_heredocs(original)
+    v = substitutions_verdict(command, ctx)
+    if not v.block:
+        v = remote_search_verdict(original)
+    if v.block:
+        return v
+    for seg in split_outside_quotes(SEGMENT_DELIM, command)[::2]:
+        reason = checks_verdict(seg, tuple(check for check in SEGMENT_CHECKS if check is not env_dump_verdict))
+        if reason:
+            return Verdict(block=reason)
+        v = heredoc_verdict(seg, heredocs, ctx)
+        if v.block:
+            return v
+    structured = shell_verdict(original, ctx)
+    if structured is None:
+        return unparsed_shell_verdict(command, heredocs, ctx)
+    return Verdict(rewrite={"command": structured.rewrite}, note=EXCLUDED_NOTE) if structured.rewrite else structured
 
 
 DISPATCH = {
