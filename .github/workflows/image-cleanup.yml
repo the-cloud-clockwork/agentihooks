@@ -56,16 +56,6 @@ jobs:
           permission-contents: read
           permission-packages: read
           permission-pull-requests: read
-      - name: Check out protected image sources
-        if: ${{ inputs.build_tags || inputs.image_references != '' }}
-        uses: actions/checkout@v4
-        with:
-          repository: the-cloud-clockwork/antoncore
-          ref: main
-          path: antoncore-source
-          token: ${{ steps.app-token.outputs.token }}
-          fetch-depth: 1
-          persist-credentials: false
       - name: List the images nothing uses and delete them when asked
         env:
           READ_TOKEN: ${{ steps.app-token.outputs.token }}
