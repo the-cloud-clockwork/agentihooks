@@ -2,7 +2,7 @@
   "id": "cli-reinstall-ends",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3067",
-  "behaviour": "An init after a new commit installs the command once with the version of that commit, and environments older than an hour that no process uses give way to a link to the live one, so a stored path to them still runs.",
+  "behaviour": "An init after a new commit installs the command once with the version of that commit, and where processes can be listed, an environment older than an hour that none uses gives way to a link to the live one, which keeps a stored path into it running for thirty days.",
   "seam": "The uv tool install that init and update share and the environments it leaves beside the live one",
   "tests": [
     "tests/test_cli_upgrade.py::test_init_after_a_new_commit_installs_once_though_uv_kept_the_build_of_an_older_one",
