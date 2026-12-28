@@ -27,6 +27,7 @@
     "tests/swarm_ledger/test_plan_retention.py::test_phase_accepts_a_verified_cut_but_refuses_an_unverified_one",
     "tests/plans/test_ingest.py::test_ingest_accepts_an_intact_revision_and_preserves_the_original_plan",
     "tests/swarm_ledger/test_plan_retention.py::test_operator_phase_cut_uses_the_swarms_recorded_words",
-    "tests/swarm_ledger/test_plan_retention.py::test_retention_preserves_indentation_and_comments_in_code"
+    "tests/swarm_ledger/test_plan_retention.py::test_retention_preserves_indentation_and_comments_in_code",
+    "tests/swarm_ledger/test_reload.py::ImportedCode::test_every_agentihooks_folder_the_server_imports_is_watched"
   ]
 }

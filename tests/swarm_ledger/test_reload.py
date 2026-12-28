@@ -179,7 +179,8 @@ class ImportedCode(unittest.TestCase):
         folder = Path(inspect.getfile(type(journal))).resolve().parent
         self.assertTrue(any(folder.is_relative_to(d) for d in server.CODE_DIRS), f"{folder} is not watched for reload")
 
-    def test_every_agentihooks_folder_the_server_imports_is_watched(self):
+    @pytest.mark.feature("plan-revision-keeps-slices")
+    def test_every_agentihooks_folder_the_server_imports_is_watched(self) -> None:
         modules = sorted(
             {
                 node.module
