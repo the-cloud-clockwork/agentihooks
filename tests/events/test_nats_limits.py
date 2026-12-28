@@ -1,5 +1,6 @@
 import asyncio
 import random
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
 
@@ -10,12 +11,16 @@ from nats.js.errors import APIError
 from scripts.events import nats, nats_payload
 from scripts.events.bus import StateEntry
 from scripts.events.config import BusConfig
+from scripts.events.envelope import Envelope
 from scripts.events.nats_legacy import EVENTS_MAX_AGE_S, EVENTS_MAX_BYTES, LEGACY_EVENTS
+from scripts.hub.registry import Reactor, Registry
+from scripts.hub.runner import HubRunner
 from tests.events.test_nats import url as url
 
 pytestmark = pytest.mark.unit
 
 TIMERS = "hub-timers"
+VERSIONS = "hub-versions"
 
 
 def _stream(bus: nats.NatsBus, name: str) -> StreamConfig:
@@ -58,6 +63,77 @@ def test_existing_hub_timers_bucket_is_updated_to_the_limits(url: str) -> None:
         assert store.get("deadlines").value == b"{}"
     finally:
         bus.close()
+
+
+@pytest.mark.feature("hub-versions-newest-only")
+def test_hub_versions_bucket_is_created_with_one_revision_and_neither_a_byte_cap_nor_an_age(url: str) -> None:
+    bus = nats.open_bus(BusConfig(url=url))
+    try:
+        bus.state(VERSIONS)
+        config = _stream(bus, f"KV_{VERSIONS}")
+        assert config.max_msgs_per_subject == 1
+        assert config.max_bytes in (None, -1)
+        assert not config.max_age
+    finally:
+        bus.close()
+
+
+def _mark(event_id: str, version: int) -> Envelope:
+    return Envelope(event_id, "execution.started", "s", "execution", "e1", version, 0, "a", {})
+
+
+@pytest.mark.feature("hub-versions-newest-only")
+def test_an_existing_hub_versions_bucket_drops_its_old_rows_and_the_hub_still_skips_a_handled_event(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen = list[str]()
+    reactors = Registry([Reactor("lifecycle", "swarm.*.execution.>", lambda event: seen.append(event.id))])
+    subject = "swarm.s.execution.e1"
+    with monkeypatch.context() as older:
+        older.delitem(nats.STATE_LIMITS, VERSIONS, raising=False)
+        old = nats.open_bus(BusConfig(url=url))
+        try:
+            hub = HubRunner(old, reactors, "old", detach=False)
+            for version in (1, 2, 3):
+                old.events.publish(subject, _mark(f"first-{version}", version))
+            assert hub.run_once() == {"lifecycle": ["handled"] * 3}
+            old.state(VERSIONS).create("reader-position.stream.hub", b"7")
+            assert _stream(old, f"KV_{VERSIONS}").max_msgs_per_subject == nats.KV_HISTORY
+            assert _rows(old) == 4
+        finally:
+            old.close()
+    new = nats.open_bus(BusConfig(url=url))
+    try:
+        hub = HubRunner(new, reactors, "new", detach=False)
+        config = _stream(new, f"KV_{VERSIONS}")
+        assert (config.max_msgs_per_subject, config.max_bytes, config.max_age or 0) == (1, -1, 0)
+        assert _rows(new) == 2
+        position = new.state(VERSIONS).get("reader-position.stream.hub")
+        assert position is not None and position.value == b"7"
+        for event_id, version in (("again", 3), ("late", 2), ("next", 4)):
+            new.events.publish(subject, _mark(event_id, version))
+        assert hub.run_once() == {"lifecycle": ["skipped", "skipped", "handled"]}
+        assert seen == ["first-1", "first-2", "first-3", "next"]
+        assert _rows(new) == 2
+    finally:
+        new.close()
+
+
+def _rows(bus: nats.NatsBus) -> int:
+    return bus._loop.run(bus._js.stream_info(f"KV_{VERSIONS}")).state.messages
+
+
+@pytest.mark.feature("hub-versions-newest-only")
+def test_an_uncapped_bucket_is_lowered_by_one_settings_update_and_never_read_key_by_key() -> None:
+    js = _limited_js(10058)
+    asyncio.run(nats.provision_state(js, VERSIONS))
+    assert js.stream_info.await_args_list == [call(f"KV_{VERSIONS}")]
+    [update] = js.update_stream.await_args_list
+    config = js.stream_info.return_value.config
+    assert update.kwargs == {"config": replace(config, max_msgs_per_subject=1)}
+    js.stream_info.return_value.config = update.kwargs["config"]
+    asyncio.run(nats.provision_state(js, VERSIONS))
+    js.update_stream.assert_awaited_once()
 
 
 def _chunk_bytes(bus: nats.NatsBus) -> int:
