@@ -7,7 +7,7 @@
   "tests": [
     "tests/swarm/test_metrics_process.py::test_projection_preserves_current_readiness_and_historical_opening_rules",
     "tests/swarm/test_metrics_process.py::test_a_live_sized_snapshot_fits_the_worker_without_losing_report_inputs",
-    "tests/swarm/test_fresh_proof.py::test_the_metrics_fresh_check_rejects_an_unprojected_oversized_snapshot",
+    "tests/swarm/test_metrics_process.py::test_the_metrics_fresh_check_rejects_an_unprojected_oversized_snapshot",
     "tests/swarm/test_metrics_process.py::test_report_runs_in_its_own_process_with_the_same_input_result_and_time",
     "tests/swarm/test_metrics_process.py::test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence",
     "tests/swarm/test_metrics_process.py::test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its_snapshot",

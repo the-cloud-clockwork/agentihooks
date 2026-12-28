@@ -116,6 +116,28 @@ def test_a_live_sized_snapshot_fits_the_worker_without_losing_report_inputs(
 
 
 @pytest.mark.feature("metrics-report-process")
+def test_the_metrics_fresh_check_rejects_an_unprojected_oversized_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import fresh_proof, metrics_process
+
+    check = fresh_proof.CHECKS["metrics-report-process"]
+    assert check()
+
+    def unprojected(rows: Any, tasks: Any, at: int, window: int, ready: Any, **kwargs: Any) -> Any:
+        with metrics_process.timing.step("metrics report worker") as sample:
+            reply = metrics_process.WORKER.run(
+                metrics_process.JOB, (rows, tasks, at, window, ready), kwargs["deadline"]
+            )
+            if sample is not None:
+                sample.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        return reply.value
+
+    monkeypatch.setattr(metrics_process, "report", unprojected)
+    assert not check()
+
+
+@pytest.mark.feature("metrics-report-process")
 @pytest.mark.parametrize("rule", ["scope", "park", "receipt", "feature", "focus", "watched", "review"])
 def test_projection_preserves_current_readiness_and_historical_opening_rules(
     process: ModuleType, monkeypatch: pytest.MonkeyPatch, rule: str
