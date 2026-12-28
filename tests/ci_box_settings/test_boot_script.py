@@ -53,7 +53,6 @@ class Box:
             "systemctl",
             f'[[ "$1" != is-system-running ]] || {{ echo "$STATE"; exit 1; }}\necho "$*" >> "{folder}/systemctl"\n',
         )
-        # The real sync would save every unsaved file of the machine that runs this test.
         program(self.bin, "sync", f'echo "sync $*" >> "{folder}/sync"\n')
 
     def write(self, path: str, text: str) -> None:
