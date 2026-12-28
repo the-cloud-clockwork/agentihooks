@@ -5,8 +5,6 @@ from collections.abc import Callable
 from types import TracebackType
 from typing import Any, cast
 
-import pytest
-
 MEMORY_EXIT = 38
 
 
@@ -44,6 +42,9 @@ def limit_process(amount: int) -> None:
 
 class MemoryFailures:
     def __init__(self) -> None:
+        import pytest
+
+        pytest.hookimpl(tryfirst=True)(type(self).report)
         vars(self).update(
             pytest_runtest_makereport=self.report,
             pytest_exception_interact=self.report,
@@ -55,7 +56,6 @@ class MemoryFailures:
         if excinfo is not None and is_memory_error(excinfo.value):
             os._exit(MEMORY_EXIT)
 
-    @pytest.hookimpl(tryfirst=True)
     def report(self, call: Any) -> None:
         self.end(call.excinfo)
 
