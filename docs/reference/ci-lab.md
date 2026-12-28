@@ -2785,8 +2785,8 @@ it, and `ended on` names the error that ended the keep.
 Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
 'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory 120, ended on
 the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
-pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
-themselves. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
+pass, and `turn` is the wait of its claims for the one turn the writes of the queue share and of its offers, which take turns among
+themselves; those that wait at the same time are stored as one write. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
 capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim; `room`
 counts the walks that stopped at a large unit the worker keeps room for. A call that granted units names them at its end
 by class, kind, the job of a static one and charge: `granted 2: 2 promotion test at 1024 MiB`. The call ends on full
@@ -2916,9 +2916,12 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    verdict, lost, crashed or unable to run, is replaced by a fresh pending job with its attempts
    reset, so a grade that needs the unit, a rerequest included, runs it again. A job enqueued with
    no class, as every job enqueued before the classes ordered the queue was, leases after every job
-   that has one. A lease poll reads the pending order
-   `queue.PAGE` (64) jobs at a time, so a poll that fills its free slots from the first page reads
-   one page.
+   that has one. A lease poll reads the first
+   `queue.PAGE` (64) jobs of the pending order, so a poll that fills its free slots from them reads
+   one page, and then `queue.BATCH` (500) at a time. All polls and the pass share the jobs they read, and
+   one reads at a time, so a job is read once for each place it takes in the order. A poll's wait counts from the call,
+   its offer included, and its walks end one offer's time early, so a poll that finds nothing ends
+   inside its wait; behind a slow offer they still get half of it. A poll that granted nothing offers once.
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class

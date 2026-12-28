@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence, Set
 from contextlib import ExitStack
 from dataclasses import dataclass
 from functools import partial
-from itertools import batched
+from itertools import batched, islice
 from threading import Lock
 from typing import Any
 
@@ -91,6 +91,9 @@ class Job:
         return [f"reaped {self.id} {state}", *crash]
 
 
+type Kept = dict[str, tuple[float, Job]]
+
+
 @dataclass(frozen=True)
 class Places:
     """The jobs that were pending at one read, and those among the ones looked at then that have no record."""
@@ -165,6 +168,10 @@ def _decode(job: str, record: Mapping[str, str]) -> Job | None:
     )
 
 
+def _unread(order: Sequence[tuple[str, float]], read: Kept) -> list[tuple[str, float]]:
+    return [(job, score) for job, score in order if (held := read.get(job)) is None or held[0] != score]
+
+
 def _same(record: Job | None) -> Job | None:
     return record
 
@@ -178,7 +185,8 @@ class Queue:
         self.joined = Joined(Holds(lambda: client.exists(_key("seq"))))
         self._taken: dict[str, float] = {}
         self._claiming: set[str] = set()
-        self._read: tuple[int, dict[str, tuple[float, Job]]] = 0, {}
+        self._read: tuple[int, Kept] = 0, {}
+        self._reading = Lock()
         self._checked = ""
         self.turns = Turns()
         self._enqueue = Change(client, queue_steps.enqueue, self.turn, self.joined)
@@ -190,6 +198,7 @@ class Queue:
         self._finish = Change(client, queue_steps.finish, self.turn, self.joined)
         self._reap = Change(client, queue_steps.reap, self.turn, self.joined)
         self._retry = Change(client, queue_steps.retry, self.turn, self.joined)
+        self._offer = Change(client, queue_steps.offer, self.offering)
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
         self._demote = Change(client, queue_steps.demote, self.turn, self.joined)
@@ -330,9 +339,7 @@ class Queue:
         into the class wanted names, of a merge group or dev push grade that needs the job too, else into the backfill
         class. Each keeps its place by enqueue order, and a leased one takes the class into a requeue. They waited from
         before a scheduler that enqueues them there."""
-        order, read = self._order()
-        self._keep(order, read)
-        known = [read[job][1] for job, _ in order if job in read] + [*filter(None, self.jobs(self.leased()))]
+        known = [*self._keep(*self._order()).values(), *filter(None, self.jobs(self.leased()))]
         ahead = [job.id for job in known if job.rank <= PULL_REQUEST and job.unit.kind in {"stats", "mutant"}]
 
         def one(job: str, pipe: Any) -> None:
@@ -346,44 +353,53 @@ class Queue:
 
     def waiting(self) -> Iterator[tuple[str, Callable[[], Job | None]]]:
         """Yield the pending jobs in lease order (Turns), each with the call that reads its record. The order is taken
-        once and the jobs a page at a time, those read by an earlier walk at the same score from memory, and a job
-        claimed since is left out."""
+        once and the jobs a page at a time, PAGE first and then BATCH, which the store answers as fast, those any walk
+        read at the same score from memory, and a job claimed since is left out."""
         began = time.monotonic()
         order, read = self._order()
-        for page in batched(self.turns.ordered(order), PAGE):
-            self._keep(page, read)
+        ordered, size = self.turns.ordered(order), PAGE
+        while page := list(islice(ordered, size)):
+            kept, size = self._keep(page, read), BATCH
             for job, _ in page:
                 if self._taken.get(job, 0.0) < began:
-                    yield job, partial(_same, read[job][1] if job in read else None)
+                    yield job, partial(_same, kept.get(job))
 
     def pending_slots(self) -> dict[str, int]:
         """The slots of each pending job whose record still exists, in the order of their scores. They come from the
         kept jobs, and only a job with a new score is read."""
-        order, read = self._order()
-        self._keep(order, read)
-        return {job: read[job][1].requirement.slots for job, _ in order if job in read}
+        return {name: job.requirement.slots for name, job in self._keep(*self._order()).items()}
 
     @step("records")
-    def _keep(self, order: Sequence[tuple[str, float]], read: dict[str, tuple[float, Job]]) -> None:
-        """Read the jobs of order that read does not hold yet and add them to it, each with its score."""
-        unread = [(job, score) for job, score in order if job not in read]
-        for (job, score), record in zip(unread, list(self.jobs([job for job, _ in unread]))):
-            if record is not None:
-                read[job] = (score, record)
+    def _keep(self, order: Sequence[tuple[str, float]], read: Kept) -> dict[str, Job]:
+        """The jobs of order whose record exists. One that read does not hold at its score is read and added, BATCH at
+        a time and by one thread at a time, so threads that need the same jobs read them once."""
+        found: dict[str, Job] = {}
+        for some in batched(order, BATCH):
+            if _unread(some, read):
+                with self._reading:
+                    unread = _unread(some, read)
+                    for (job, score), record in zip(unread, self.jobs([job for job, _ in unread])):
+                        if record is not None:
+                            read[job] = (score, record)
+            for job, score in some:
+                if (held := read.get(job)) is not None and held[0] == score:
+                    found[job] = held[1]
+        return found
 
     @step("order")
-    def _order(self) -> tuple[list[tuple[str, float]], dict[str, tuple[float, Job]]]:
-        """The pending jobs with their scores, and those of them read before at the score they have now. What a Job
-        holds of a pending record changes only together with its score. A lost connection drops all that was kept; what a
-        walk from before it keeps names the old count of cuts, so the next walk drops that too."""
+    def _order(self) -> tuple[list[tuple[str, float]], Kept]:
+        """The pending jobs with their scores, and the jobs every reader of the queue keeps, each with the score it was
+        read at. What a Job holds of a pending record changes only together with its score. A lost connection drops all
+        that was kept; what a walk from before it keeps names the old count of cuts, so the next walk drops that too."""
         cuts = self.client.cuts()
-        since, before = self._read
+        since, read = self._read
         if cuts != since:
             self.client.forget()
-            before = {}
+            read = {}
+            self._read = cuts, read
         order = self.client.zrange(_key("pending"), 0, -1, withscores=True)
-        read = {job: before[job] for job, score in order if job in before and before[job][0] == score}
-        self._read = cuts, read
+        for gone in set(read).difference(job for job, _ in order):
+            read.pop(gone, None)
         return order, read
 
     def members(self, head: str, state: str) -> set[str]:
@@ -531,9 +547,9 @@ class Queue:
     @step("offer")
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
         """Record the free slots a worker offered on its latest lease poll and when. Offers stand in a record no other
-        write of the queue reads or changes, so they take turns among themselves alone."""
-        with self.offering:
-            self.client.hset(_key("offers"), worker, f"{free_slots} {at_ms}")
+        write of the queue reads or changes, so they take turns among themselves alone, and those that wait at the same
+        time are stored together."""
+        self._offer(keys=[_key("offers")], args=[worker, f"{free_slots} {at_ms}"])
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:
         """Return each worker's latest offered free slots and the millisecond it offered them, for offers made at or
