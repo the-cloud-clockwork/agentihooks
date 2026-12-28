@@ -1,10 +1,13 @@
 import ast
+import asyncio
 from pathlib import Path
 
+import nats
 import pytest
 from nats.js import JetStreamContext
 
-from scripts.stream_keeper import rights, service
+from scripts.stream_keeper import mend, rights, service
+from tests.events.nats_server import running
 
 KEEPER = Path(service.__file__).resolve().parent
 LIBRARY = {
@@ -53,7 +56,9 @@ def test_an_acting_keeper_publishes_six_asks_and_its_reader_s_three_for_each_str
         "$KV.swarm-records.>",
         "events.>",
         "stops.>",
+        "$SYS.REQ.USER.INFO",
     ]
+    assert rights.OWN == "$SYS.REQ.USER.INFO"
 
 
 @pytest.mark.feature("keeper-acts-with-the-rights-it-names")
@@ -82,3 +87,85 @@ def test_every_call_of_the_keeper_into_the_jetstream_library_publishes_only_what
 
     assert called() == set(LIBRARY)
     assert not [form for forms in LIBRARY.values() for form in forms if form.format("EVENTS") not in named]
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+@pytest.mark.parametrize(
+    ("right", "subject", "covered"),
+    [
+        ("$JS.API.STREAM.PURGE.KV_kept", "$JS.API.STREAM.PURGE.KV_kept", True),
+        ("$JS.API.STREAM.PURGE.KV_kept", "$JS.API.STREAM.PURGE.KV_other", False),
+        ("$JS.API.STREAM.PURGE.*", "$JS.API.STREAM.PURGE.KV_kept", True),
+        ("$JS.API.STREAM.PURGE.*", "$JS.API.STREAM.PURGE", False),
+        ("$JS.API.CONSUMER.INFO.KV_kept.*", "$JS.API.CONSUMER.INFO.KV_kept.*", True),
+        ("$JS.API.CONSUMER.INFO.KV_kept.one", "$JS.API.CONSUMER.INFO.KV_kept.*", False),
+        ("$KV.kept.>", "$KV.kept.>", True),
+        ("$KV.kept.>", "$KV.kept", False),
+        ("$KV.kept.*", "$KV.kept.>", False),
+        ("$KV.>", "$KV.kept.>", True),
+        (">", "$JS.FC.KV_kept.*.*", True),
+        ("$JS.FC.KV_kept.*", "$JS.FC.KV_kept.*.*", False),
+    ],
+)
+def test_a_right_covers_a_subject_by_the_same_words_a_star_for_one_word_or_a_tail(
+    right: str, subject: str, covered: bool
+) -> None:
+    assert rights.covers(right, subject) is covered
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_what_a_login_lacks_for_a_repair_is_named_by_stream_and_subject() -> None:
+    kept = {"KV_kept": ["$KV.kept.>"], "KV_other": ["$KV.other.>"]}
+    whole = rights.publishes(kept)
+    purge, store = "$JS.API.STREAM.PURGE.KV_other", "$KV.kept.>"
+
+    assert rights.lacking(whole, kept) == {}
+    assert rights.lacking([">"], kept) == {}
+    assert rights.lacking([one for one in whole if one not in (purge, store)], kept) == {
+        "KV_kept": [store],
+        "KV_other": [purge],
+    }
+    assert rights.lacking([one for one in whole if one != rights.OWN], kept) == {}
+    assert len(rights.lacking([], kept)["KV_kept"]) == 10
+
+
+def told(tmp_path: Path, allowed: list[str] | None) -> list[str] | str:
+    may = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX.>"]}} if allowed is not None else None
+    user = {"user": "keeper", "password": "kept"} | ({"permissions": may} if may else {})
+
+    async def asked(url: str) -> list[str] | str:
+        client = await nats.connect(url, user="keeper", password="kept", allow_reconnect=False)
+        try:
+            return await mend.own(client)
+        except mend.Refused as refused:
+            return str(refused)
+        finally:
+            await client.close()
+
+    with running(tmp_path / "store", authorization={"users": [user]}) as url:
+        return asyncio.run(asked(url))
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_a_server_of_the_live_version_tells_a_login_its_own_rights_and_the_keeper_names_what_it_lacks(
+    tmp_path: Path,
+) -> None:
+    kept = {"KV_kept": ["$KV.kept.>"]}
+    purge = "$JS.API.STREAM.PURGE.KV_kept"
+    short = [one for one in rights.publishes(kept) if one != purge]
+
+    held = told(tmp_path / "short", short)
+
+    assert sorted(held) == sorted(short)
+    assert rights.lacking(list(held), kept) == {"KV_kept": [purge]}
+    assert told(tmp_path / "whole", None) == [">"]
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_a_login_that_may_not_ask_for_its_own_rights_is_refused_after_a_short_wait(tmp_path: Path) -> None:
+    kept = {"KV_kept": ["$KV.kept.>"]}
+
+    said = told(tmp_path / "mute", [one for one in rights.publishes(kept) if one != rights.OWN])
+
+    assert isinstance(said, str) and said.startswith(rights.OWN)
+    assert mend.OWN_S <= 2
