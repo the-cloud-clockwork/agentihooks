@@ -41,6 +41,8 @@ function renderModels(values) {
     }
     select.value = current;
   }
+  const master = (models.claude || []).find((entry) => entry.model === values.master_model);
+  $("master-model").textContent = (master && master.label) || values.master_model || "—";
 }
 
 function swarmControls(state) {

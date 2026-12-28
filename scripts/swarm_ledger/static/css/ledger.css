@@ -536,6 +536,8 @@ input, textarea { caret-color: var(--accent-2); }
 .sw-unit { font-size: var(--fs-meta); color: var(--muted); }
 .sw-select { text-align: left; cursor: pointer; }
 .sw-model .sw-select { max-width: 22ch; }
+.sw-model .sw-unit { margin-right: 4px; }
+.sw-value { font-size: var(--fs-item); font-weight: 700; color: var(--text); }
 .sw-select option { background: var(--panel); color: var(--text); }
 .sw-affinity-state:empty { display: none; }
 .sw-affinity-state.bad { color: var(--destructive); }
@@ -797,6 +799,8 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .sw-title .sw-sep { display: none; }
   #chat-title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sw-caps .sw-cap > .sw-cap-name { min-width: 10em; }
+  .sw-model { flex-wrap: wrap; }
+  .sw-model .sw-unit { order: 1; flex-basis: 100%; }
   .phase-slices-label { flex: 0 0 100%; }
 }
 @media (max-width: 767px) and (max-height: 480px) {
