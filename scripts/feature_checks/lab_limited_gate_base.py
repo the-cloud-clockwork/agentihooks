@@ -44,23 +44,40 @@ def _starts(error: Callable[[int], Exception], passes: int) -> tuple[list[int], 
     return started, bool(client.hgetall(scheduler.WAITING))
 
 
-def waits() -> bool:
-    from scripts.ci_lab import head_bases, manifests
+def _received() -> bool:
+    from scripts.ci_lab import head_bases, scheduler, webhooks
     from scripts.ci_lab.intake import GradeRequest
-    from scripts.ci_lab.units import Priority
+    from scripts.github_app import GitAuthRefused
+    from scripts.swarm import fresh_proof
+
+    proof = cast(Any, fresh_proof)
+    client = proof._lab_client(proof._LabRecords())
+    ports = MagicMock()
+    event = webhooks.HeadEvent(webhooks.GATE, "https://github.com/probe/probe", "a" * 40, "", "probe", "completed")
+    ports.inbox.heads.return_value = [scheduler.Head(event, "gate/probe")]
+    ports.hotfixes.return_value = frozenset()
+    ports.expander.gate_base.side_effect = GitAuthRefused("probe", 429, START_S + LIMIT_S)
+    engine: Any = scheduler.Scheduler(
+        client, cast(Any, None), ports, scheduler.Settings(frozenset({"probe"}), STEP_S * 500)
+    )
+    with patch.object(engine, "_reconcile", return_value=([], [])), patch.object(engine, "_covered", return_value=""):
+        engine._intake(START_S * 1000)
+    held = list(client.hgetall(scheduler.WAITING).values())
+    if len(held) != 1 or json.loads(held[0]).get("limited_ms") != (START_S + LIMIT_S) * 1000:
+        return False
+    request = GradeRequest(**json.loads(held[0])["request"])
+    with patch.object(engine, "_start", side_effect=lambda *args: head_bases.read_again(request, ports.expander)):
+        engine._release((START_S + LIMIT_S) * 1000 - 1)
+        if ports.expander.gate_base.call_count != 1:
+            return False
+        engine._release((START_S + LIMIT_S) * 1000)
+    return ports.expander.gate_base.call_count == 2
+
+
+def waits() -> bool:
     from scripts.github_app import GitAuthRefused
 
-    request = GradeRequest(
-        "https://github.com/probe/probe", "a" * 40, "", Priority.PROMOTION, "probe", False, gate=True
-    )
-    bases = MagicMock()
-    bases.gate_base.side_effect = GitAuthRefused("probe", 429, START_S + LIMIT_S)
-    try:
-        head_bases.resolved(request, bases, [])
-    except manifests.FetchUnanswered as error:
-        if not isinstance(error, manifests.FetchLimited) or error.until != START_S + LIMIT_S:
-            return False
-    else:
+    if not _received():
         return False
     end = LIMIT_S // STEP_S
     one = _starts(lambda now_s: GitAuthRefused("probe", 429, max(now_s, START_S + LIMIT_S)), end + 1)

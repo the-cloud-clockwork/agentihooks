@@ -130,7 +130,7 @@ def test_the_registered_check_passes_on_the_installed_lab() -> None:
 
 
 @pytest.mark.feature("lab-limited-gate-base-waits")
-@pytest.mark.parametrize("broken", ["intake", "retry", "deadline", "budget", "failure-limit"])
+@pytest.mark.parametrize("broken", ["intake", "stored-deadline", "retry", "deadline", "budget", "failure-limit"])
 def test_the_registered_check_rejects_lost_limits_and_failure_budgets(
     monkeypatch: pytest.MonkeyPatch, broken: str
 ) -> None:
@@ -139,6 +139,16 @@ def test_the_registered_check_rejects_lost_limits_and_failure_budgets(
 
     if broken == "intake":
         monkeypatch.setattr(head_bases, "resolved", lambda request, bases, actions: request)
+    elif broken == "stored-deadline":
+        waiting = head_bases.waiting
+
+        def dropped(
+            request: scheduler.GradeRequest, bases: head_bases.Bases, actions: list[str], now_ms: int
+        ) -> tuple[scheduler.GradeRequest | None, dict[str, int]]:
+            resolved, _ = waiting(request, bases, actions, now_ms)
+            return resolved, {}
+
+        monkeypatch.setattr(head_bases, "waiting", dropped)
     elif broken == "retry":
         original = head_bases.read_again
 
