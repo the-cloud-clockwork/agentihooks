@@ -2,6 +2,7 @@ import re
 
 import pytest
 
+from scripts.feature_checks import prepare_commit_link
 from scripts.swarm import fresh_proof
 from scripts.swarm_ledger import ledger_kinds
 
@@ -18,4 +19,4 @@ def test_the_registered_check_passes() -> None:
 def test_the_registered_check_rejects_a_broken_reading_of_the_link(monkeypatch: pytest.MonkeyPatch, links: str) -> None:
     monkeypatch.setattr(ledger_kinds, "COMMIT_LINK", re.compile(links))
 
-    assert not fresh_proof.CHECKS["prepare-commit-link"]()
+    assert not prepare_commit_link.judged()
