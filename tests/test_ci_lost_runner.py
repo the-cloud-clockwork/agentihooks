@@ -495,7 +495,8 @@ def test_a_lost_dev_round_runs_again_only_while_no_newer_round_replaces_it(
 def test_a_dev_round_with_a_job_on_a_live_runner_is_left_alone(
     monkeypatch: pytest.MonkeyPatch, no_sleep: list[float]
 ) -> None:
-    api, report = dev_round_watch(monkeypatch, DEV_ROUND, job("short / tests leg 5", "in_progress", None))
+    live = {**job("short / tests leg 5", "in_progress"), "conclusion": None}
+    api, report = dev_round_watch(monkeypatch, DEV_ROUND, live)
     assert (report["action"], report["reason"]) == ("none", "short / tests leg 5 still runs on a live runner")
     assert api.posts() == []
 
