@@ -81,7 +81,6 @@ def test_lost_unit_shard_still_starves_its_consumers() -> None:
 @pytest.mark.parametrize("fault", ["unfolded followers", "one code cause"])
 def test_fresh_check_rejects_lost_split_followers_and_a_nonoutage(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
     from scripts.feature_checks.registered.promotion_lost_split import check
-
     from scripts.swarm import fresh_proof
 
     assert fresh_proof.CHECKS["promotion-lost-split"] is check
