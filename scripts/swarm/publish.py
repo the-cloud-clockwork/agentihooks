@@ -280,13 +280,13 @@ def refusal_branch(repo: Path, task: dict) -> str:
     return task.get("branch", "") if branch is None else branch
 
 
-def recorded_branch(repo: Path, task: dict) -> str:
+def recorded_branch(repo: Path, task: dict[str, Any]) -> str:
     remote = task.get("branch_repo")
     if remote and stack.repo_key(remote) != stack.repo_key(git(repo, "remote", "get-url", "origin")):
         return ""
     if not remote and len(task.get("repositories", [])) > 1:
         return ""
-    return task.get("branch") or ""
+    return task.get("branch") or continuation.retained(task)
 
 
 def repository_task(repo: Path, task: dict) -> dict:
