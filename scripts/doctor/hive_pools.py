@@ -4,7 +4,7 @@ its launches, so a pool with no ready hive past the threshold is a finding."""
 import json
 from typing import Any
 
-from scripts.hive import placement, placement_waits, registry
+from scripts.hive import fold, placement, placement_waits, registry
 from scripts.swarm.health.findings import Finding
 from scripts.swarm.store import RedisStore
 
@@ -113,7 +113,9 @@ def read(store: RedisStore, slug: str, now_ms: int) -> list[Finding]:
 
     key = store.key(slug, STATE)
     raw = store.redis.get(key)
-    hives = registry.hives(store.redis)
+    registered = registry.hives(store.redis)
+    inside = fold.owners(store.redis, registered)
+    hives = [hive for hive in registered if hive["id"] not in inside]
     readings = {hive["id"]: headroom.read(store.redis, hive["id"], now_ms) for hive in hives}
     state = observe(json.loads(raw) if raw else {}, hives, readings, refusals(store), now_ms)
     store.redis.set(key, json.dumps(state))

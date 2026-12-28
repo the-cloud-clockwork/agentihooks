@@ -5607,6 +5607,8 @@ the line shows the hive's name with the member's room. A health finding about th
 hive, for example `The masters member hive-cd45 of hive hive-ab23 has sent no heartbeat for 61 minutes`, and one that
 went quiet together with its hive is a line of evidence on the hive's own finding. The
 [hive metrics](swarm.md#ledger-response-time-and-hive-recovery) hold one row per hive.
+`agentihooks swarm <slug> probe` counts the two as one hive and fails while the masters member is lost, and the Doctor's
+worker pools leave the masters member out.
 A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
 treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
 member first, then the hive; `hive remove` with the member's own code removes only that member.
