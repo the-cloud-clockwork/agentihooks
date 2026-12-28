@@ -6,9 +6,10 @@ run to run, so the keeper's base may stand up to sixteen times above it.
 The repair runs in a process of its own and its need is the growth of the most that process held. Tracing every
 allocation found the same, 31 MiB against 30 to 35 for 40 thousand keys, and took 28 to 33 seconds against 5 to 6.
 
-The sizes are the smallest that show the slope: measured three times each on 28 December 2026, a larger size of 20
-thousand keys gave 1004 to 2687 bytes a key and one of 40 thousand 1334 to 1601, against the 900 to 1800 the tests
-hold. The time grows with the keys and the copies and little with what the stream lacks, an eighth here with two
+The sizes lie far enough apart that one run of each holds the slope: over 90 pairings of runs on 28 December 2026 a
+larger size of 40 thousand keys gave 1474 to 1904 bytes a record of a stream with a history, ten of them above the
+1800 the keeper counts, and the least of three runs still 1821 once; 80 thousand gave 1411 to 1650, and 1255 to 1417 a
+key without a history, against the 900 to 1800 the tests hold. The time grows with the keys and the copies and little with what the stream lacks, an eighth here with two
 copies, which changes neither the lists the keeper holds nor how many lone servers run at once."""
 
 import asyncio
@@ -31,7 +32,7 @@ from tests.stream_keeper.test_service import settings
 STREAM = "KV_kept"
 KEPT = watch.Stream(STREAM, "$G", 3, ())
 CONFIG = {"name": STREAM, "subjects": ["$KV.kept.>"], "max_msgs_per_subject": 1, "storage": "file"}
-SIZES = (5_000, 40_000)
+SIZES = (5_000, 80_000)
 COPIES, LACKS = 2, 8
 AT_ONCE = 500
 
