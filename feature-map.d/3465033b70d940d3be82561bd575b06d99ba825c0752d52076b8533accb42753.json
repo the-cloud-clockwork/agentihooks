@@ -1,0 +1,14 @@
+{
+  "id": "github-webhook-delivery-audit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-webhook-log-survives-restart",
+  "behaviour": "A webhook delivery answer and time remain discoverable after receiver restart, with bounded retention and no payload or signature.",
+  "seam": "The HTTP receiver and delivery lookup over the existing bus state store",
+  "tests": [
+    "tests/hub/test_github_webhook_deliveries.py::test_answer_and_time_survive_receiver_restart",
+    "tests/hub/test_github_webhook_deliveries.py::test_records_expire_and_the_collection_is_bounded",
+    "tests/hub/test_github_webhook_deliveries.py::test_rejected_answers_retain_only_safe_metadata",
+    "tests/hub/test_github_webhook_deliveries.py::test_compare_and_swap_retries_without_losing_another_delivery",
+    "tests/hub/test_github_webhook_deliveries.py::test_a_store_outage_returns_a_retryable_answer"
+  ]
+}

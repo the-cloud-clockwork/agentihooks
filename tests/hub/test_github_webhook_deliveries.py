@@ -1,0 +1,124 @@
+import json
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+import pytest
+from scripts.hub.webhook_deliveries import MAX_AGE_S, MAX_RECORDS, DeliveryLog
+
+from scripts.ci_lab.head_notice import signature
+from scripts.events import memory, nats
+from scripts.events.bus import Bus, StateConflict
+from scripts.events.config import BusConfig
+from scripts.hub import github_webhooks
+from tests.events.test_nats import url as url
+from tests.hub.test_github_webhooks import request
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("github-webhook-delivery-audit")]
+SECRET = b"test-webhook-secret"
+HEAD = "a" * 40
+BODY = json.dumps({"repository": {"full_name": "o/r"}, "after": HEAD, "private": "do not retain"}).encode()
+
+
+def headers(delivery: str) -> dict[str, str]:
+    return {
+        "X-GitHub-Delivery": delivery,
+        "X-GitHub-Event": "push",
+        "X-Hub-Signature-256": signature(SECRET, BODY),
+    }
+
+
+def deliver(bus: Bus, delivery: str, now: float = 100.0) -> list[Any]:
+    audit = DeliveryLog(bus, clock=lambda: now)
+    ingress = github_webhooks.Ingress(github_webhooks.LazyPulls(bus), SECRET)
+    cls = github_webhooks.handler(ingress, audit)
+    return request(ingress, body=BODY, headers=headers(delivery), cls=cls)
+
+
+def test_answer_and_time_survive_receiver_restart(url: str) -> None:
+    provisioner = nats.open_bus(BusConfig(url=url))
+    provisioner.state("hub-github")
+    provisioner.close()
+    receiver = nats.open_bus(BusConfig(url=url, provision=False))
+    try:
+        assert ("status", 200) in deliver(receiver, "before-restart")
+    finally:
+        receiver.close()
+    restarted = nats.open_bus(BusConfig(url=url, provision=False))
+    try:
+        audit = DeliveryLog(restarted, clock=lambda: 101.0)
+        assert audit.find("before-restart") == {
+            "delivery": "before-restart",
+            "event": "push",
+            "repository": "o/r",
+            "head": HEAD,
+            "answer": 200,
+            "time": 100.0,
+        }
+        raw = restarted.state("hub-github").get("delivery-answers")
+        assert raw is not None
+        assert b"do not retain" not in raw.value
+        assert b"signature" not in raw.value
+        assert b"payload" not in raw.value
+    finally:
+        restarted.close()
+
+
+def test_records_expire_and_the_collection_is_bounded() -> None:
+    bus = memory.open_bus(BusConfig())
+    now = [100.0]
+    audit = DeliveryLog(bus, clock=lambda: now[0])
+    audit.record(headers("old"), BODY, 200)
+    now[0] += MAX_AGE_S
+    assert audit.find("old") is None
+    for number in range(MAX_RECORDS + 1):
+        audit.record(headers(str(number)), BODY, 200)
+    assert audit.find("old") is None
+    assert audit.find("0") is None
+    assert audit.find(str(MAX_RECORDS)) is not None
+    raw = bus.state("hub-github").get("delivery-answers")
+    assert raw is not None
+    assert len(json.loads(raw.value)) == MAX_RECORDS
+    bus.close()
+
+
+@pytest.mark.parametrize("answer,body", [(401, BODY), (400, b"not json"), (503, BODY)])
+def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) -> None:
+    bus = memory.open_bus(BusConfig())
+    audit = DeliveryLog(bus, clock=lambda: 100.0)
+    audit.record(headers("rejected"), body, answer)
+    found = audit.find("rejected")
+    assert found is not None
+    assert found["answer"] == answer
+    assert found["time"] == 100.0
+    assert set(found) == {"delivery", "event", "repository", "head", "answer", "time"}
+    bus.close()
+
+
+def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus = memory.open_bus(BusConfig())
+    store = bus.state("hub-github")
+    audit = DeliveryLog(bus, clock=lambda: 100.0)
+    create = store.create
+
+    def raced(key: str, value: bytes) -> int:
+        monkeypatch.setattr(store, "create", create)
+        audit.record(headers("other"), BODY, 200)
+        raise StateConflict("another receiver won")
+
+    monkeypatch.setattr(store, "create", raced)
+    audit.record(headers("first"), BODY, 200)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(lambda number: audit.record(headers(str(number)), BODY, 200), range(8)))
+    assert all(audit.find(name) is not None for name in ["other", "first", *map(str, range(8))])
+    bus.close()
+
+
+def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPatch) -> None:
+    bus = memory.open_bus(BusConfig())
+
+    def unavailable(bucket: str, fleet: bool = False) -> Any:
+        raise ConnectionError("store unavailable")
+
+    monkeypatch.setattr(bus, "state", unavailable)
+    assert ("status", 503) in deliver(bus, "retry-me")
+    bus.close()
