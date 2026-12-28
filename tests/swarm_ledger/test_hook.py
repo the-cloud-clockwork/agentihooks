@@ -28,7 +28,7 @@ def setUpModule():
     CLOSED_PORT.bind(("127.0.0.1", 0))
     RUNNER_ERR = tempfile.TemporaryFile()
     RUNNER = subprocess.Popen(
-        [sys.executable, "-c", RUN_HOOKS, str(SCRIPTS)],
+        [sys.executable, "-c", RUN_HOOKS, str(SCRIPTS.parents[1])],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=RUNNER_ERR,
@@ -72,7 +72,7 @@ def make_ledger(done=False):
 RUN_HOOKS = """
 import io, json, os, sys
 sys.path.insert(0, sys.argv[1])
-import ledger_hook
+from scripts.swarm_ledger import ledger_hook
 requests, out = sys.stdin, sys.stdout
 for line in requests:
     request = json.loads(line)

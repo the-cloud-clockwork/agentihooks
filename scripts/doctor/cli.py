@@ -78,7 +78,6 @@ from scripts.swarm import clearance, engine_migration, scheduled_tick
 from scripts.swarm import cli as swarm
 from scripts.swarm.health.findings import MINUTE_MS, Finding, limits
 from scripts.swarm.health.verdicts import VERDICTS
-from scripts.swarm.ledger_client import LEDGER_DIR
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_creator, ledger_life, ledger_link, ledger_relay
 
@@ -127,8 +126,6 @@ def linked_bundle():
 
 
 def _new_ledger() -> ModuleType:
-    if str(LEDGER_DIR) not in sys.path:
-        sys.path.insert(0, str(LEDGER_DIR))
     from scripts.swarm_ledger import new_ledger
 
     return new_ledger

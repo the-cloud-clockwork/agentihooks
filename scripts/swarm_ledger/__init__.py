@@ -22,8 +22,6 @@ def run(argv: list[str], prog: str = "ledger") -> object:
     from scripts.swarm_ledger import composition
 
     composition.wire()
-    if str(HERE) not in sys.path:
-        sys.path.insert(0, str(HERE))
     known = bool(argv) and argv[0] in TOOLS
     module, prefix = TOOLS[argv[0]] if known else ("scripts.swarm_ledger.ledger", [])
     saved = sys.argv

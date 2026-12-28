@@ -29,7 +29,7 @@ copies = collections.Counter(file for file in files if Path(file).is_relative_to
 assert copies[str(swarm_ledger.HERE / "ledger_core.py")] == 1, copies
 print(sorted(Path(file).name for file, count in copies.items() if count > 1))
 """
-PRODUCT = sorted(path for folder in ("scripts", "hooks") for path in (ROOT / folder).rglob("*.py"))
+PRODUCT = sorted(path for folder in ("scripts", "hooks", "tests") for path in (ROOT / folder).rglob("*.py"))
 
 
 def search_path() -> str:

@@ -21,7 +21,6 @@ from scripts.swarm_ledger import (  # noqa: E402
     ledger_server,
     new_ledger,
 )
-from scripts.swarm_ledger import ledger as cli_ledger  # noqa: E402
 from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
 from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from scripts.swarm_ledger.storage import default as default_repository  # noqa: E402
@@ -30,6 +29,7 @@ from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.api_fakes import as_services  # noqa: E402
 from tests.swarm_ledger.ledger_front import Front  # noqa: E402
 
+cli_ledger: Any = ledger
 server = ledger_server
 from tests.swarm_ledger.test_media import png  # noqa: E402
 

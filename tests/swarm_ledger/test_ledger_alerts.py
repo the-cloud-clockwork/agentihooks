@@ -3,6 +3,7 @@ import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -14,14 +15,15 @@ from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig  # 
 from scripts.swarm_ledger import (  # noqa: E402
     api_service,
     ledger,
-    ledger_alerts,
     ledger_server,
     new_ledger,
 )
+from scripts.swarm_ledger import ledger_alerts as alerts_module  # noqa: E402
 from scripts.swarm_ledger import ledger_core as core  # noqa: E402
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.ledger_page import page_source  # noqa: E402
 
+ledger_alerts: Any = alerts_module
 SLUG = "alerts-2026-01-01"
 LONG = " ".join(["word"] * 120)
 SIZE_TEXT = "phase {} description has 120 words, limit 100"

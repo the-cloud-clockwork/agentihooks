@@ -2,11 +2,12 @@ import json
 import sys
 import threading
 import urllib.request
+from typing import Any
 
 import pytest
 
 from scripts.swarm.store import RedisStore, SwarmConfig
-from scripts.swarm_ledger import ledger
+from scripts.swarm_ledger import ledger as ledger_module
 from scripts.swarm_ledger import ledger_artifacts as artifacts
 from scripts.swarm_ledger import ledger_core as core
 from scripts.swarm_ledger import ledger_server as server
@@ -14,6 +15,7 @@ from tests.joined_server import JoinedServer
 from tests.swarm_ledger import legacy_page  # noqa: E402
 from tests.swarm_ledger.test_bin import make_ledger
 
+ledger: Any = ledger_module
 MASTER = "master@abcdef-0001"
 WORKER = "engineer@abcdef-0002"
 CONTENT = b"# Requested audit\n\nDesign and architecture findings.\n"

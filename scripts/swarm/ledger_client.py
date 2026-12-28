@@ -139,8 +139,6 @@ def _accepted(slug, state):
 
 
 def _ledger() -> Any:
-    if str(LEDGER_DIR) not in sys.path:
-        sys.path.insert(0, str(LEDGER_DIR))
     from scripts.swarm_ledger import ledger
 
     return ledger
