@@ -75,3 +75,23 @@ def test_lost_unit_shard_still_starves_its_consumers() -> None:
     ]
 
     assert [name for name, _ in watch.outages(causes, jobs(causes), {})] == [watch.OUTAGE]
+
+
+@pytest.mark.feature("promotion-lost-split")
+@pytest.mark.parametrize("fault", ["unfolded followers", "one code cause"])
+def test_fresh_check_rejects_lost_split_followers_and_a_nonoutage(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from scripts.feature_checks.registered.promotion_lost_split import check
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["promotion-lost-split"] is check
+    assert check()
+
+    def broken(
+        causes: list[tuple[str, str]], named: dict[str, dict[str, Any]], read: dict[str, set[str] | None]
+    ) -> list[tuple[str, str]]:
+        return causes if fault == "unfolded followers" else [("unit (3.12, 4)", "Run tests failed")]
+
+    monkeypatch.setattr(watch, "outages", broken)
+    assert not check()
