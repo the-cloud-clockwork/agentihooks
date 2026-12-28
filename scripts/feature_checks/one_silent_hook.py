@@ -39,6 +39,7 @@ def kept() -> bool:
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": home}),
         patch.object(config, "store_environ", return_value={config.BACKEND_ENV: "nats", config.URL_ENV: url}),
         patch.object(hook_records, "_settings", return_value=settings),
+        patch.object(hook_records, "report", return_value=None),
         patch.object(hook_records, "_unanswered", unanswered),
         patch.object(hook_records, "_opened", getattr(hook_records, "_opened").__wrapped__),
         patch.object(nats, "open_bus", open_bus),
