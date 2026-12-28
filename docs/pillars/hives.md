@@ -576,6 +576,11 @@ no number and TLS spoken to a port that answers plain HTTP end it at once. The c
 `python -m scripts.swarm.gate_wait`, ends on the same answers of the ledger, and before it asks anything when
 `LEDGER_URL` is not set.
 
+`agentihooks hive set --wait` asks the swarm's records again for as long as they do not answer, their gate is held or
+they do not take the write, and ends at once on a refused login. The start script of a worker hive passes it on both of
+its `hive set` steps, after the join: a start that reaches them while the records are away waits there, where it once
+ended and its container was started again after a growing pause.
+
 The 503 text is fixed and carries no detail of the store. The service writes no request log, so for an answered request
 the client's reply is the only record.
 

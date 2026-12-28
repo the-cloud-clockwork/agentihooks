@@ -263,10 +263,10 @@ set_args+=("excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARM
 [[ -n "${HIVE_CAPABILITIES+set}" ]] && set_args+=("capabilities=${HIVE_CAPABILITIES}")
 [[ -n "${HIVE_PINNED:-}" ]] && set_args+=("pinned=${HIVE_PINNED}")
 [[ -n "${HIVE_NAME:-}" ]] && set_args+=("made-as=${HIVE_NAME}")
-agentihooks hive set "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
+agentihooks hive set --wait "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
 cap_args=("max-agents=${HIVE_MAX_AGENTS:-auto}")
 [[ "$HIVE_RUNS" != masters ]] || cap_args+=("excluded=$HIVE_EXCLUDED")
-agentihooks hive set --reason "the chart sets the agent cap" "$member" "${cap_args[@]}"
+agentihooks hive set --wait --reason "the chart sets the agent cap" "$member" "${cap_args[@]}"
 supervise_writer() {
   trap 'kill "$(jobs -pr)" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
   trap 'exit 0' TERM INT

@@ -647,6 +647,11 @@ def _parser() -> argparse.ArgumentParser:
     settings = sub.add_parser("set", help=f"Set {', '.join(registry.SETTINGS)} as key=value")
     settings.add_argument("--keep", action="store_true", help="Leave max-agents, excluded, ui and ephemeral as stored")
     settings.add_argument("--started", action="store_true", help=argparse.SUPPRESS)
+    settings.add_argument(
+        "--wait",
+        action="store_true",
+        help="ask again for as long as the swarm's records are away, as a worker that starts does",
+    )
     settings.add_argument("--reason", default="hive set", help="Why the draining setting changes, kept in its history")
     settings.add_argument("id")
     settings.add_argument("settings", nargs="*", metavar="key=value")
@@ -829,25 +834,33 @@ def _local_agents(redis: "StoreClient", reported: set[tuple[str, str]]) -> dict[
     return found
 
 
-def _registry(args: argparse.Namespace) -> None:
-    if args.command == "set":
-        from scripts.hive import machine, master_notice, pod_identity, scope, sweep
-        from scripts.swarm.store import RedisStore
+def _set(args: argparse.Namespace) -> None:
+    from scripts.hive import machine, master_notice, pod_identity, scope, sweep
+    from scripts.swarm.store import RedisStore
 
-        client = redis_client()
-        if (
-            not scope.member()
-            and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
-            and registry.show(client, args.id) is None
-            and (owner := machine.named_member(client, args.id)) not in (None, args.id)
-        ):
-            raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
-        drain = registry.Drain(registry.drain_owner(), args.reason)
-        lifts = (registry.STOPPING, sweep.REASON) if args.started and pod_identity.enabled() else ()
-        record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain, lifts=lifts)
-        if any(setting.startswith("draining=") for setting in args.settings):
-            master_notice.drained(RedisStore(client), args.id, record)
-        print(json.dumps(record))
+    client = redis_client()
+    if (
+        not scope.member()
+        and args.id != os.environ.get("AGENTIHOOKS_HIVE_ID")
+        and registry.show(client, args.id) is None
+        and (owner := machine.named_member(client, args.id)) not in (None, args.id)
+    ):
+        raise auth.HiveError(f"{args.id} is the name of hive {owner}; pass that id")
+    drain = registry.Drain(registry.drain_owner(), args.reason)
+    lifts = (registry.STOPPING, sweep.REASON) if args.started and pod_identity.enabled() else ()
+    record = registry.update(client, args.id, args.settings, keep=args.keep, drain=drain, lifts=lifts)
+    if any(setting.startswith("draining=") for setting in args.settings):
+        master_notice.drained(RedisStore(client), args.id, record)
+    print(json.dumps(record))
+
+
+def _registry(args: argparse.Namespace) -> None:
+    if args.command == "set" and args.wait:
+        from scripts.swarm import gate_wait
+
+        gate_wait.reached(lambda: _set(args), "hive set")
+    elif args.command == "set":
+        _set(args)
     elif args.command == "show":
         record = registry.show(redis_client(), args.id)
         if record is None:
