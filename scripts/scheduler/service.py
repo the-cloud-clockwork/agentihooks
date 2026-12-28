@@ -517,7 +517,7 @@ def _package_folder() -> Path | None:
         folder = Path(str(metadata.distribution("agentihooks").locate_file("")))
     except metadata.PackageNotFoundError:
         return None
-    return folder if (folder / "scripts" / "scheduler" / "service.py").is_file() else None
+    return folder if packaged(folder) and (folder / "scripts" / "scheduler" / "service.py").is_file() else None
 
 
 def service_environ(environ: Mapping[str, str]) -> dict[str, str]:

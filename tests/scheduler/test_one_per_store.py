@@ -229,6 +229,15 @@ def test_a_copy_beside_an_installed_package_is_not_the_installed_code(
 
 
 @pytest.mark.feature("scheduler-one-per-machine-store")
+def test_package_metadata_inside_a_checkout_does_not_make_it_the_installed_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _loaded_from(monkeypatch, _wheel(monkeypatch, tmp_path / "checkout"))
+    monkeypatch.setattr("scripts.install.install_root", lambda: tmp_path / "installed")
+    assert service.installed() is False
+
+
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_git_worktree_is_never_the_installed_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(service, "_package_folder", lambda: service.ROOT)
     _loaded_from(monkeypatch, tmp_path / "checkout")
