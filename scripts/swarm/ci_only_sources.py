@@ -348,7 +348,7 @@ def _tree(repo: str, sha: str, paths: frozenset[str]) -> Tree:
     content = merge_queue.READER.download(f"repos/{repo}/tarball/{sha}", deadline=Deadline.after(READ_S))
     texts: dict[str, str] = {}
     expanded = 0
-    with tarfile.open(fileobj=io.BytesIO(content)) as archive:  # NOSONAR: count and size bounded, nothing unpacked
+    with tarfile.open(fileobj=io.BytesIO(content)) as archive:  # NOSONAR
         for count, entry in enumerate(archive):
             expanded += entry.size
             if count > FILES or expanded > TREE_BYTES:
