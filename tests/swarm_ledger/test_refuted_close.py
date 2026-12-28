@@ -195,7 +195,11 @@ def test_a_later_write_runs_the_same_rule_and_keeps_the_judge() -> None:
     assert update(doc, description="b") == (True, "")
     assert update(doc, proof={**REFUTED, "refuted": "nothing was lost"}) == (True, "")
     task = doc["tasks"][0]
-    assert (task["description"], task["proof"]["refuted"], task["proof"]["judged_by"]) == ("b", "nothing was lost", SLAVE)
+    assert (task["description"], task["proof"]["refuted"], task["proof"]["judged_by"]) == (
+        "b",
+        "nothing was lost",
+        SLAVE,
+    )
     task["comments"].append({"id": "c9", **comment(MASTER, STANDS)})
     applied, reason = update(doc, description="c")
     assert (applied, task["description"], task["proof"]["judged_by"]) == (False, "b", SLAVE)
