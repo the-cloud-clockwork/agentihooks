@@ -265,7 +265,7 @@ def test_a_branch_that_changes_no_test_file_scans_none(tmp_path: Path) -> None:
     assert _scanned(tmp_path) == []
 
 
-@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.feature("test-clock-read-at-load-refused")
 def test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_code=2)
     assert ran.returncode == 0
@@ -314,7 +314,7 @@ def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize("results,code", [(None, 0), ([], 2), ([_finding()], 1)])
+@pytest.mark.parametrize("results,code", [(None, 0), ([], 2), ([_finding("sample")], 1)])
 def test_an_unreadable_scan_holds_even_with_findings(
     tmp_path: Path, results: list[dict[str, Any]] | None, code: int
 ) -> None:
@@ -347,7 +347,7 @@ def test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job(tmp_path
     assert _held(tmp_path)
 
 
-@pytest.mark.feature("type-proof-names-static-findings")
+@pytest.mark.feature("type-proof-names-sonar-findings")
 def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, reader="raise SystemExit(1)\n")
     assert ran.returncode == 0
