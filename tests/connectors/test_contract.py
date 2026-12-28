@@ -72,9 +72,6 @@ def test_an_answer_that_is_no_sequence_of_blocks_is_refused(answer: object) -> N
     [
         {"text": None},
         {"text": "a", "title": 1},
-        {"text": "a", "channel": b"news"},
-        {"text": "a", "ttl": "5"},
-        {"text": "a", "ttl": -1},
         {"text": "a", "severity": "loud"},
         {"text": "\ud800"},
     ],

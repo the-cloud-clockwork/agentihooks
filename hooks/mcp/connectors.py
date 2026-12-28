@@ -73,7 +73,7 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         if said.faults:
             raise contract.ConnectorError(f"connector {name!r} failed: {said.faults[name]}")
         text = "\n\n".join(text for _, text in said.texts)
-        return json.dumps({"success": True, "published": len(said.created), "text": text}, ensure_ascii=False)
+        return json.dumps({"success": True, "published": 0, "text": text}, ensure_ascii=False)
     except (OSError, ValueError) as exc:
         return json.dumps({"success": False, "error": str(exc)})
 

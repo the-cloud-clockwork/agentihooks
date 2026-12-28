@@ -218,8 +218,8 @@ These scripts live in the operator's bundle repository.
 | `hooks/context/task_context.py` | The project memory pack at session start, at a sub-agent start and on a count of tool calls; agents read a project's lessons and arcs with the `kb_search` and `brain_feed` tools | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
 | `hooks/context/project_memory.py` | Nothing by itself: it fetched the memory for the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
 | `hooks/context/project_render.py` | Nothing by itself: it drew the pack | [`d844c85bf`](https://github.com/the-cloud-clockwork/agentihooks/commit/d844c85bfd3dafac890dd30a1043ffd17927f069) |
-| `hooks/context/broadcast_text.py` | Broadcast text at session start, at a prompt and around a tool call; `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send one inbox message to every live session that listens | [issue 17330](https://github.com/the-cloud-clockwork/agentihooks/issues/17330) |
-| `hooks/context/scheduled_broadcasts.py` | Nothing by itself: it kept the receipts of scheduled broadcast text | [issue 17330](https://github.com/the-cloud-clockwork/agentihooks/issues/17330) |
+| `hooks/context/broadcast_text.py` | Broadcast text at session start, at a prompt and around a tool call; `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send one inbox message to every live session that listens | [`b4e88fb61`](https://github.com/the-cloud-clockwork/agentihooks/commit/b4e88fb615cfde1fd188552835818924f287be29) |
+| `hooks/context/scheduled_broadcasts.py` | Nothing by itself: it kept the receipts of scheduled broadcast text | [`b4e88fb61`](https://github.com/the-cloud-clockwork/agentihooks/commit/b4e88fb615cfde1fd188552835818924f287be29) |
 
 ## Add a module or a condition
 
