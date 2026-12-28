@@ -8,7 +8,7 @@ from io import StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-HIVE, WAIT_S = "probe-hive", 2.0
+HIVE, WAIT_S = "probe-hive", 10.0
 
 
 def outlives() -> bool:

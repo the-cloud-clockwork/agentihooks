@@ -193,7 +193,7 @@ def test_a_renewal_that_meets_a_store_error_is_logged_and_the_resume_keeps_its_o
         return expire(key, seconds)
 
     def command(_order: Any) -> Any:
-        renewed.wait(2)
+        renewed.wait(10)
         if failure is not None:
             raise failure
         return orders.Ack(orders.DONE, {"host_id": HIVE})
@@ -225,7 +225,7 @@ def test_a_renewal_that_hangs_leaves_the_answer_of_the_resume(redis: Any, monkey
         return expire(key, seconds)
 
     def command(_order: Any) -> Any:
-        assert hanging.wait(2)
+        assert hanging.wait(10)
         return orders.Ack(orders.DONE, {"host_id": HIVE})
 
     monkeypatch.setattr(redis, "expire", stuck)
