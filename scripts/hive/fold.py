@@ -16,7 +16,7 @@ from scripts.hive import auth
 class _Run:
     """The clients one run was refused the links with; ``lock`` holds a second reader until the first is answered."""
 
-    refused: set[Any] = field(default_factory=set)
+    refused: dict[int, Any] = field(default_factory=dict)
     lock: Lock = field(default_factory=Lock)
 
 
@@ -41,12 +41,12 @@ def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     listed = {str(hive["id"]) for hive in hives}
     run = _RUN.get() or _Run()
     with run.lock:
-        if client in run.refused:
+        if id(client) in run.refused:
             return {}
         try:
             parts = auth.parts(client)
         except state.refused():
-            run.refused.add(client)
+            run.refused[id(client)] = client
             return {}
     return {part: hive for part, hive in parts.items() if hive in listed}
 
