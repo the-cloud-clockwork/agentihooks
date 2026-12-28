@@ -12,7 +12,7 @@
     "tests/test_ci_proofs_static_findings.py::test_a_dead_code_check_that_breaks_says_so_and_holds_nothing",
     "tests/test_ci_proofs_static_findings.py::test_a_new_finding_of_our_own_rules_is_named_once_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_a_head_with_no_new_finding_names_none",
-    "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_holds_nothing",
+    "tests/test_ci_proofs_static_findings.py::test_a_scan_that_breaks_says_so_and_holds_the_job",
     "tests/test_ci_proofs_static_findings.py::test_the_scan_reads_both_folders_of_our_own_rules_from_the_copy_of_dev",
     "tests/swarm/test_run_wait.py::test_a_wait_on_a_type_proof_reads_its_three_jobs_and_passes_over_a_broken_one",
     "tests/swarm/test_run_wait.py::test_a_static_job_still_going_is_waited_for_five_minutes_past_the_type_gate",

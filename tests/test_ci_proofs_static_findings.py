@@ -47,7 +47,7 @@ def _run(tmp_path: Path, job: str, name: str) -> tuple[subprocess.CompletedProce
 
 def _held(tmp_path: Path) -> bool:
     output = tmp_path / "output"
-    return output.exists() and output.read_text() == "held=true\n"
+    return output.exists() and "held=true" in output.read_text().splitlines()
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
@@ -266,7 +266,7 @@ def test_a_branch_that_changes_no_test_file_scans_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("test-clock-read-at-load-refused")
-def test_a_scan_of_tests_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_scan_of_tests_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, changes=("tests/test_new.py",), tests_code=2)
     assert ran.returncode == 0
     assert "did not grade this head" in summary
@@ -304,7 +304,7 @@ def test_a_head_with_no_new_finding_names_none(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_scan_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, None, 2)
     assert ran.returncode == 0
     assert "did not grade this head" in summary
@@ -346,7 +346,7 @@ def test_a_slow_pattern_is_named_beside_our_own_rules_and_holds_the_job(tmp_path
 
 
 @pytest.mark.feature("type-proof-names-sonar-findings")
-def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
+def test_a_reader_of_sonar_findings_that_breaks_says_so_and_holds_the_job(tmp_path: Path) -> None:
     ran, summary = _own_rules(tmp_path, [], 0, reader="raise SystemExit(1)\n")
     assert ran.returncode == 0
     assert "did not grade this head" in summary
