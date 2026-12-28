@@ -135,8 +135,7 @@ class Trace:
                 work = work.parent
 
     def sample(self) -> None:
-        """Read the memory for the steps active from the start of the reading to its end. One thread reads at a time and
-        a thread that meets it goes on, and the next reading comes REST times as long after one as it took."""
+        """Read the memory for the steps active all through the reading; a thread that meets a reading goes on."""
         if not self.reading.acquire(blocking=False):
             return
         try:
@@ -145,9 +144,11 @@ class Trace:
                 active = dict(self.active)
             if not active or began < self.due:
                 return
-            held = self.reader()
-            ended = self.clock()
-            self.due = max(began + INTERVAL, ended + REST * (ended - began))
+            try:
+                held = self.reader()
+            finally:
+                ended = self.clock()
+                self.due = max(began + INTERVAL, ended + REST * (ended - began))
             if held is not None:
                 self._include(held, active)
         finally:

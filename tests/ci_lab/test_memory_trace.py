@@ -259,7 +259,8 @@ def test_no_step_waits_for_a_memory_reading_of_another_thread() -> None:
     finally:
         finish.set()
         slow.join(20)
-        beside.join(20)
+        if beside.ident is not None:
+            beside.join(20)
     assert now_active.peak == memory_trace.Reading(900 * MIB, 0, 900 * MIB)
 
 
@@ -315,6 +316,9 @@ def test_a_failed_memory_reading_leaves_the_next_one_free() -> None:
     trace.active[id(work)] = work
     with pytest.raises(ValueError):
         trace.sample()
-    failing[0], now[0] = False, 1.0
+    failing[0], now[0] = False, 0.05
+    trace.sample()
+    assert work.peak is None
+    now[0] = 1.0
     trace.sample()
     assert work.peak == memory_trace.Reading(MIB, 0, MIB)
