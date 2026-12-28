@@ -40,7 +40,7 @@ class Look:
         """Have the next look be a full one."""
         self._quiet = False
 
-def follow(self, held: Iterable[str], pause_s: float, keys: Iterable[str] = ()) -> list[str]:
+    def follow(self, held: Iterable[str], pause_s: float, keys: Iterable[str] = ()) -> list[str]:
         store = self._store
         addresses = store.reached([self._me])[self._me]
         name, seat = addresses[0], next((address for address in addresses if is_seat(address)), "")

@@ -143,7 +143,7 @@ class Transport:
 
         transact(self.bindings.redis, update)
 
-def watched(self) -> list[str]:
+    def watched(self) -> list[str]:
         from scripts.swarm import fencing
 
         return fencing.execution_keys(self.bindings.store, self.slug)
