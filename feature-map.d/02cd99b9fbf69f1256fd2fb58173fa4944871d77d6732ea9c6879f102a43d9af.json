@@ -1,0 +1,11 @@
+{
+  "id": "hub-grant-names-every-reactor-store",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refused-stream-requests",
+  "behaviour": "The bus login of the hub and the controller may write and purge every state store that the hub opens when it starts its reactors, the outage watch among them, so no reactor is refused on its own store. No other login gets a right on it.",
+  "seam": "scripts.hub.runner.HubRunner over scripts.hub.registry.configured, scripts.hive.nats_grant.CONTROLLER_BUCKETS",
+  "tests": [
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors",
+    "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens"
+  ]
+}
