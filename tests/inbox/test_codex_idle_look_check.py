@@ -7,6 +7,7 @@ from scripts.inbox.dispatch import Dispatcher
 from scripts.inbox.look import Look
 from scripts.swarm import fresh_proof
 
+
 def registered() -> Callable[[], bool]:
     check = fresh_proof.CHECKS.get("codex-idle-look")
     assert check is not None
