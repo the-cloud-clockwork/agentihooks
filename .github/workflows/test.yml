@@ -2820,21 +2820,39 @@ jobs:
             k8s/charts/arc-runners-oss/values-oss-batch.yaml
         run: |
           set -euo pipefail
-          patterns=()
-          while IFS= read -r selected; do
-            [[ -n "$selected" ]] || continue
-            if [[ "$selected" == */ ]]; then
-              patterns+=("*/$selected*")
-            else
-              patterns+=("*/$selected")
-            fi
-          done <<< "$SELECTED_PATHS"
-          [[ ${#patterns[@]} -gt 0 ]]
-          mkdir -p "$DESTINATION"
-          names=$(gh api "repos/$REPOSITORY/tarball/$REF" | tar -xzv --strip-components=1 --wildcards -C "$DESTINATION" "${patterns[@]}")
-          root=${names%%/*}
-          revision=${root##*-}
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The archive of $REPOSITORY names no commit."; exit 1; }
+          paths=$(jq -cen --arg paths "$SELECTED_PATHS" '
+            def safe: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$") and (split("/") | all(. != "." and . != ".."));
+            $paths | split("\n") | map(select(length > 0))
+            | if length > 0 and all(.[]; rtrimstr("/") | safe) then . else error("Invalid infrastructure paths") end')
+          query=$(jq -nr --argjson paths "$paths" '
+            "isBinary isTruncated byteSize text" as $blob
+            | [$paths | to_entries[] | .key as $index | .value as $path
+              | "path\($index):file(path:\($path | rtrimstr("/") | tojson)){path object{"
+                + (if $path | endswith("/") then "... on Tree{entries{path object{... on Blob{\($blob)}}}}"
+                   else "... on Blob{\($blob)}" end) + "}}"] | join(" ")
+            | "query($owner:String!,$name:String!,$ref:String!){repository(owner:$owner,name:$name){object(expression:$ref){... on Commit{oid " + . + "}}}}"')
+          payload=$(gh api graphql -f query="$query" -f owner="${REPOSITORY%%/*}" -f name="${REPOSITORY#*/}" -f ref="$REF" |
+            jq -ce --argjson paths "$paths" '
+              def safe: test("^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$") and (split("/") | all(. != "." and . != ".."));
+              if (.errors // [] | length) != 0 then error("Infrastructure query failed") else . end
+              | .data.repository.object as $commit
+              | if ($commit.oid // "" | test("^[0-9a-f]{40}$")) then . else error("Infrastructure query names no commit") end
+              | [$paths | to_entries[] | . as $selected | $commit["path\(.key)"] as $entry
+                  | if $entry.path != ($selected.value | rtrimstr("/")) then error("Missing infrastructure path: " + $selected.value)
+                    elif $selected.value | endswith("/") then
+                      if ($entry.object.entries | type) != "array" or ($entry.object.entries | length) == 0 then error("Missing infrastructure directory: " + $selected.value)
+                      else $entry.object.entries[]
+                        | if (.path | startswith($entry.path + "/")) then . else error("Invalid infrastructure child path") end end
+                    else $entry end]
+              | if all(.[]; (.path | safe) and .object.isBinary == false and .object.isTruncated == false
+                  and (.object.text | type) == "string" and (.object.text | utf8bytelength) == .object.byteSize)
+                then {revision: $commit.oid, files: .} else error("Missing or incomplete infrastructure file") end')
+          while IFS= read -r entry; do
+            path=$(jq -r '.path' <<< "$entry")
+            mkdir -p "$DESTINATION/$(dirname "$path")"
+            jq -j '.object.text' <<< "$entry" > "$DESTINATION/$path"
+          done < <(jq -c '.files[]' <<< "$payload")
+          revision=$(jq -r '.revision' <<< "$payload")
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Run every Swarm Ledger dashboard query against this head's metrics tables
