@@ -205,6 +205,8 @@ def test_pages_with_tests_keep_executed_green_proof(proof: dict[str, Any], execu
         "CLAUDE.md",
         "docs/AGENTS.md",
         "docs/CLAUDE.md",
+        "tests/AGENTS.md",
+        "changelog.d/CLAUDE.md",
         "profiles/engineer/README.md",
         "profiles/engineer/rules/response.md",
         ".claude/rules/response.md",
