@@ -6,7 +6,7 @@ import pytest
 
 from tests.deployment import test_worker_hive as worker
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-no-master-inputs")]
+pytestmark = pytest.mark.unit
 
 URL = "https://bao.example.test"
 TOKEN = "fixture-bao-token"
@@ -73,6 +73,7 @@ def _holding(*roots: Path) -> list[str]:
     ],
     ids=["kept credential", "blank declaration", "newly mounted credential"],
 )
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_pod_without_master_services_starts_nothing_that_sees_the_inputs_a_kept_home_held(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, saved: str, mounted: str, declared: str
 ) -> None:
@@ -89,6 +90,7 @@ def test_a_pod_without_master_services_starts_nothing_that_sees_the_inputs_a_kep
 
 
 @pytest.mark.parametrize(("cluster", "declared"), [(False, ""), (True, "gws")])
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_start_outside_a_cluster_or_with_master_services_keeps_the_vault_settings_and_the_logins(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cluster: bool, declared: str
 ) -> None:
