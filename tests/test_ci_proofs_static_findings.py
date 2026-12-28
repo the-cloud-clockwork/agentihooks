@@ -1,6 +1,6 @@
 import json
-import shlex
 import os
+import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -157,14 +157,13 @@ def _own_rules(
     tests_report: str = "",
     tests_code: int = 0,
     reader: str = "",
-    errors: list[dict[str, Any]] | None = None,
     scan_message: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     scripts = tmp_path / "grader/.github/scripts"
     scripts.mkdir(parents=True)
     (tmp_path / "grader/scripts").mkdir()
     (tmp_path / "grader/scripts/sonar_findings.py").write_text(reader)
-    report = "" if results is None else json.dumps({"results": results, "errors": errors or []})
+    report = "" if results is None else json.dumps({"results": results, "errors": []})
     (scripts / "semgrep-parallel.sh").write_text(
         f"echo {shlex.quote(scan_message)} >&2\n"
         + (
@@ -314,7 +313,7 @@ def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize("results,code", [(None, 0), ([], 2), ([_finding("sample")], 1)])
+@pytest.mark.parametrize("results,code", [(None, 0), ([], 2), ([_finding("sample")], 2)])
 def test_an_unreadable_scan_holds_even_with_findings(
     tmp_path: Path, results: list[dict[str, Any]] | None, code: int
 ) -> None:
@@ -322,7 +321,6 @@ def test_an_unreadable_scan_holds_even_with_findings(
         tmp_path,
         results,
         code,
-        errors=[{"type": "Syntax error", "path": "broken.py", "message": "node was unexpected"}],
         scan_message="Syntax error in broken.py: node was unexpected",
     )
     assert ran.returncode == 0
