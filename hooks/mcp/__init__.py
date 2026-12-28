@@ -97,7 +97,11 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     async def healthz(request: Request) -> PlainTextResponse:
         return PlainTextResponse("ok")
 
+    from hooks.mcp import _lifespan
+
+
     watch.tell_by_home(mcp)
+    _lifespan.register(mcp)
     unknown = [category for category in requested if category not in CATEGORY_MODULES]
     for category in requested:
         if category in unknown:
