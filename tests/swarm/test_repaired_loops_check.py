@@ -1,11 +1,15 @@
-"""The fresh session check of the two repaired service loops answers no once an error ends either of them."""
+"""The fresh session check of the repaired service loops answers no once an error ends any of them."""
 
 import socket
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import pytest
 
+from hooks.memory import spool
+from scripts import openbao_kv
+from scripts.ci_lab import memory_sink
 from scripts.feature_checks import repaired_loops
 from scripts.hive import master_google
 from scripts.swarm import fresh_proof
@@ -29,6 +33,37 @@ def test_the_check_fails_once_an_error_ends_the_sign_in_holder(monkeypatch: pyte
     assert repaired_loops.holder_outlives() is True
     monkeypatch.setattr(master_google.Holder, "serve", unguarded)
     assert repaired_loops.holder_outlives() is False
+
+
+def _raises_upload(kept: spool.Spool, upload: Callable[[spool.Entry], None]) -> None:
+    kept.flush(upload)
+
+
+def _raises_post(self: Any) -> None:
+    self._post_waiting()
+
+
+def _raises_renewal(self: Any) -> None:
+    openbao_kv.renew_self(self._bao)
+
+
+@pytest.mark.feature("memory-upload-survives-errors")
+@pytest.mark.parametrize(
+    ("owner", "name", "unguarded"),
+    [
+        (spool, "_flush_turn", _raises_upload),
+        (memory_sink.MemorySink, "flush", _raises_post),
+        (master_google.Holder, "renew", _raises_renewal),
+    ],
+    ids=["memory upload", "lab metrics upload", "sign in renewal"],
+)
+def test_the_check_fails_once_an_error_ends_an_interval_nobody_asks(
+    monkeypatch: pytest.MonkeyPatch, owner: object, name: str, unguarded: Callable[..., None]
+) -> None:
+    assert repaired_loops.owners_outlive() is True
+    monkeypatch.setattr(repaired_loops, "SECONDS", 6)
+    monkeypatch.setattr(owner, name, unguarded)
+    assert repaired_loops.owners_outlive() is False
 
 
 @pytest.mark.feature("mcp-watcher-survives-errors")
