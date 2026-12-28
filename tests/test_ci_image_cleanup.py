@@ -607,12 +607,12 @@ def test_repository_inventory_keeps_main_and_open_change_pins(
 
 
 @pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
-@pytest.mark.parametrize("cut", [False, True])
+@pytest.mark.parametrize("fault", ["refused", "cut", "compressed", "expanded", "members"])
 def test_failed_source_fetch_stops_before_registry(
     github: GitHub,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
-    cut: bool,
+    fault: str,
 ) -> None:
     origin = tmp_path / "source"
     origin.mkdir()
@@ -652,19 +652,23 @@ def test_failed_source_fetch_stops_before_registry(
         if "/pulls?" in path:
             return b"[]"
         if "/tarball/" in path:
-            if not cut:
+            if fault == "refused":
                 raise subprocess.CalledProcessError(1, ["gh", "api", path])
-            return subprocess.run(
+            packed = subprocess.run(
                 ["git", "-C", str(origin), "archive", "--prefix=source/", "--format=tar.gz", main],
                 capture_output=True,
                 check=True,
-            ).stdout[:-8]
+            ).stdout
+            return packed[:-8] if fault == "cut" else packed
         if "/git/trees/" in path:
             return b'{"truncated": false, "tree": []}'
         raise AssertionError(path)
 
     monkeypatch.setattr(cleanup, "gh", source)
     monkeypatch.chdir(tmp_path)
+    limits = {"compressed": "ARCHIVE_COMPRESSED_BYTES", "expanded": "ARCHIVE_BYTES", "members": "ARCHIVE_MEMBERS"}
+    if fault in limits:
+        monkeypatch.setattr(cleanup, limits[fault], 1, raising=False)
     assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == 1
     assert github.tokens == []
     assert github.deleted == []
