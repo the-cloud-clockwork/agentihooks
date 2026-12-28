@@ -1,0 +1,12 @@
+rules:
+  - id: swarm-tables-asked-first
+    languages: [javascript]
+    severity: ERROR
+    message: Start the ledger's reads inside afterTables().then, or the page asks for seventy ledger reads in the same instant as its swarm tables and the hive and quota tables fill seconds late.
+    patterns:
+      - pattern: seed()
+      - pattern-not-inside: afterTables().then(...)
+    paths:
+      include:
+        - /scripts/swarm_ledger/static/js/main.js
+        - '*.test.js'
