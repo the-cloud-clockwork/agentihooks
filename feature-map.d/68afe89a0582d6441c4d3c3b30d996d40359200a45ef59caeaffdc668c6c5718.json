@@ -1,0 +1,13 @@
+{
+  "id": "module-constant-assigned-twice-refused",
+  "origin": "regression",
+  "behaviour": "An upper case name assigned twice in the body of a Python module is refused at the second assignment by an outage rule over every Python file of the tree, over every test file in the full gate and over the changed test files in the type proof of a branch. An assignment inside try and except, in the branches of a condition or in a with block, an addition to the first value, a second value that reads the name itself, a name declared without a value, and a name inside a function or a class stay allowed.",
+  "seam": "the rule module-constant-assigned-twice, the scan and gates jobs of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-rule-constant-assigned-twice",
+  "rules": [
+    "module-constant-assigned-twice"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_constant_rule_reaches_every_python_file_and_every_test_file"
+  ]
+}
