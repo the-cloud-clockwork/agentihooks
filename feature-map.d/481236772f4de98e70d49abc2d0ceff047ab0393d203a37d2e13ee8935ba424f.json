@@ -2,9 +2,10 @@
   "id": "mutation-workspace-holds-fresh-check-files",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-kept-verdict-key-ignores-blank",
-  "behaviour": "The workspace of a mutation run holds every repository file a fresh session check names, the scripts of the hive image included, so no check reads its file from the network there and stops the run before its first mutant.",
-  "seam": "scripts.ci_mutation.runner.prepare_workspace and its list of copied folders",
+  "behaviour": "The workspace of a mutation run holds every repository file a fresh session check names, the scripts of the hive image included, so no check reads its file from the network there and stops the run before its first mutant. Its git folder holds the log of the checkout's HEAD, a linked worktree's own included, so the running revision and the moment it went live read there as in the checkout and the check of the hive image commit passes on the unmutated tree.",
+  "seam": "scripts.ci_mutation.runner.prepare_workspace, its list of copied folders and prepare_git_inputs",
   "tests": [
-    "tests/test_ci_mutation_runner.py::test_workspace_holds_every_repository_file_a_fresh_session_check_names"
+    "tests/test_ci_mutation_runner.py::test_workspace_holds_every_repository_file_a_fresh_session_check_names",
+    "tests/test_ci_mutation_runner.py::test_workspace_answers_the_running_revision_and_when_it_went_live_as_its_checkout"
   ]
 }
