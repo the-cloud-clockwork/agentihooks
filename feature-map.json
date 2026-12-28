@@ -6041,6 +6041,8 @@
         "tests/swarm/test_tick_lock.py::test_a_pass_that_cannot_give_the_lock_back_raises_the_first_error_and_the_next_pass_begins",
         "tests/swarm/test_tick_lock.py::test_a_pass_whose_lease_renewal_does_not_start_gives_the_lock_back",
         "tests/swarm/test_tick_lock.py::test_a_failing_pass_leaves_the_lock_of_another_live_holder",
+        "tests/swarm/test_failed_pass_frees_tick_lock_check.py::test_the_fresh_check_of_the_tick_lock_passes_and_leaves_no_lock_behind",
+        "tests/swarm/test_failed_pass_frees_tick_lock_check.py::test_the_fresh_check_of_the_tick_lock_sees_a_kept_and_a_stolen_lock",
         "tests/swarm/test_tick_lock.py::test_a_lock_naming_this_process_with_another_start_is_judged_by_its_process",
         "tests/swarm/test_tick_lock_release.py::test_a_pass_whose_lock_release_fails_leaves_a_lock_the_next_pass_of_this_process_takes"
       ]
