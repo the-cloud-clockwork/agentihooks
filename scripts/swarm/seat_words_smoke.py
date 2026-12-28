@@ -43,7 +43,8 @@ from scripts.swarm.execution import TERMINAL_STATES
 KINDS = ("normal", "quick")
 KEY = "seat-words-smoke"
 SENDER = "swarm"
-CHECK_S, CLAIM_S = 600, 30 * 24 * 3600
+CHECK_S, CLAIM_S = 600, 2 * 3600
+RESULT_S = 30 * 24 * 3600
 CHAIN = (
     "hooks/context/context_recycle.py",
     "hooks/context/keep_going.py",
@@ -785,6 +786,8 @@ def report(store: Any, slug: str, record: dict[str, Any]) -> None:
     from scripts.swarm_v2 import front_door
 
     store.redis.set(store.key(slug, KEY), json.dumps(record))
+    if here := image():
+        store.redis.set(claim(store, here), slug, ex=RESULT_S)
     if record["passed"]:
         return
     red = [run for run in record["runs"] if not run["passed"]]
