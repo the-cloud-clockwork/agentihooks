@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -18,6 +20,8 @@ from scripts import platform_compat, tool_deps
 
 PACKAGE = "agentihooks"
 PYPI_JSON = f"https://pypi.org/pypi/{PACKAGE}/json"
+IDLE_S = 3600
+LINK_KEPT_S = 30 * 24 * 3600
 
 
 def installed_version() -> str:
@@ -114,6 +118,33 @@ def _publish_tool(entries: Path, binary: Path) -> None:
             os.replace(link, binary / link.name)
 
 
+def _retire_tools(tools: Path, stage: Path) -> None:
+    """Give each environment idle for an hour a link to the live one: profile homes and server configs store paths into
+    it. Where no process can be listed, none counts as idle."""
+    from hooks import proc
+
+    words = [word for process in proc.processes().values() for word in process.argv]
+    if not words:
+        return
+    live = tools / ".agentihooks-live"
+    fresh = tools / ".retired-link"
+    fresh.unlink(missing_ok=True)
+    fresh.symlink_to(stage.name)
+    fresh.replace(live)
+    for folder in tools.glob(".agentihooks-*"):
+        age = time.time() - folder.lstat().st_mtime
+        if folder in (live, stage) or not folder.is_dir():
+            continue
+        if folder.is_symlink():
+            if age > LINK_KEPT_S:
+                folder.unlink()
+        elif age > IDLE_S and not any(f"/{folder.name}/" in word for word in words):
+            folder.rename(tools / f".retired-{folder.name}")
+            folder.symlink_to(live.name)
+    for gone in tools.glob(".retired-*"):
+        shutil.rmtree(gone, ignore_errors=True)
+
+
 def install_uv_tool(cmd: list[str], *, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
     locations = [
         subprocess.run([cmd[0], "tool", "dir", *options], capture_output=True, text=True)
@@ -130,7 +161,8 @@ def install_uv_tool(cmd: list[str], *, cwd: str | None = None) -> subprocess.Com
         try:
             entries = stage / "bin"
             env = {**os.environ, "UV_TOOL_DIR": str(stage / "tools"), "UV_TOOL_BIN_DIR": str(entries)}
-            done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+            fresh = [*cmd, "--refresh-package", PACKAGE]
+            done = subprocess.run(fresh, cwd=cwd, env=env, capture_output=True, text=True)
             if done.returncode:
                 return done
             candidate = entries / (f"{PACKAGE}.exe" if os.name == "nt" else PACKAGE)
@@ -149,6 +181,8 @@ def install_uv_tool(cmd: list[str], *, cwd: str | None = None) -> subprocess.Com
                 return verified
             keep = True
             _publish_tool(entries, binary)
+            with contextlib.suppress(OSError):
+                _retire_tools(tools, stage)
             return done
         finally:
             if not keep:
