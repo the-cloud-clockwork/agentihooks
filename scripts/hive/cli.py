@@ -351,11 +351,17 @@ def _retire(args: argparse.Namespace) -> str:
 
 
 def _drain(wait_s: int) -> str:
-    from scripts.hive import remove
-    from scripts.swarm.commands import hive_id
-    from scripts.swarm.store import RedisStore
+    from scripts.hive import drain_failures
 
-    return remove.settle(RedisStore(redis_client()), hive_id(), wait_s, remove.Host(), registry.member_name())
+    try:
+        from scripts.hive import remove
+        from scripts.swarm.commands import hive_id
+        from scripts.swarm.store import RedisStore
+
+        return remove.settle(RedisStore(redis_client()), hive_id(), wait_s, remove.Host(), registry.member_name())
+    except BaseException as error:
+        drain_failures.keep(error, os.environ)
+        raise
 
 
 def _signer() -> "Signer | None":

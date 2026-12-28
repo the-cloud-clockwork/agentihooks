@@ -411,7 +411,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive create and remove
 
-- `scripts/hive`: `create`, `create_github`, `create_render`, `remove`
+- `scripts/hive`: `create`, `create_github`, `create_render`, `drain_failures`, `remove`
 
 ### Hive rollout
 
