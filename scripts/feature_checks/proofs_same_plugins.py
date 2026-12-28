@@ -53,7 +53,8 @@ def check() -> bool:
 
     source = fresh_proof.SOURCE
     try:
-        expected = ci_test_plugins.plugin_args(source / ".github/workflows/test.yml")[1::2]
+        options = ci_test_plugins.plugin_args(source / ".github/workflows/test.yml")
+        expected = [value for flag, value in zip(options, options[1:]) if flag == "-p" and value.startswith("no:")]
         for name in ("proofs", "dev-short"):
             workflow = yaml.safe_load((source / f".github/workflows/{name}.yml").read_text())
             if name == "proofs":
