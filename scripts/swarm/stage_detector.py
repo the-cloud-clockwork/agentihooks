@@ -2,6 +2,7 @@ import json
 import os
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from typing import Any
 
 from scripts.swarm import bottleneck, metrics_outbox, stages
 from scripts.swarm.health import standing
@@ -49,12 +50,12 @@ def _totals(found: dict) -> dict:
 
 
 def report(
-    rows: dict,
-    tasks: list,
+    rows: dict[str, Any],
+    tasks: list[dict[str, Any]],
     now_ms: int,
     window_ms: int = bottleneck.WINDOW_MS,
-    ready: Callable[[dict], bool] | None = None,
-) -> dict:
+    ready: Callable[[dict[str, Any]], bool] | None = None,
+) -> dict[str, Any]:
     current = stages.report(rows, tasks, now_ms, window_ms, ready)
     previous = _totals(stages.report(rows, tasks, now_ms - window_ms, window_ms, ready))
     totals = _totals(current)
