@@ -13,14 +13,8 @@
   },
   {
     "job": "semgrep/gates",
-    "step": "shared-thread-patches-keep-an-exact-shrinking-baseline",
-    "task": "t-guarded-scans-concurrent",
-    "reason": "The unchanged protected scan now runs as an independent worker in Shared Thread and outage scans run concurrently; both statuses propagate after both workers finish, and the identity report upload remains unconditional."
-  },
-  {
-    "job": "semgrep/gates",
-    "step": "outage-rules-for-tests-hold-on-every-test-file",
-    "task": "t-guarded-scans-concurrent",
-    "reason": "The unchanged protected scan now runs as an independent worker in Shared Thread and outage scans run concurrently; both statuses propagate after both workers finish, and the identity report upload remains unconditional."
+    "step": "shared-thread-and-outage-scans-run-concurrently",
+    "task": "t-gate-red-guarded-scans-order",
+    "reason": "Both protected scans again run as separately discoverable steps until the released lab holds the joined worker reader. The coordinator and reader remain available for a later concurrency restoration."
   }
 ]

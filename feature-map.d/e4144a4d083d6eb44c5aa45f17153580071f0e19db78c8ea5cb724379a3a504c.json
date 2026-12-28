@@ -1,0 +1,26 @@
+{
+  "id": "keeper-reads-its-own-rights-before-a-repair",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The play of the power cut signs the keeper's login from the keeper's own list, so a login of the live servers that lacks one subject of a repair would let the repair take copies out and stop in the middle with the gate held. So the keeper asks the servers for the rights of its own login when the streams it keeps change, and tells for each stream it would repair which subjects of that repair no right of the login covers or a right it is denied meets. A stream so short is named once with its alert, also while it leads and by a keeper that only looks. A keeper that acts refuses such a stream before anything is changed and repairs the others; one that only looks says it would refuse it. A stream that keeps a history is not named, since it is refused for that. When the servers do not answer the ask, the journal says rights unread once with its alert for as long as it lasts, the ask goes out again once the wait of a stream without a leader has passed, so that one answer that did not come leaves no repair without a second ask, and the keeper repairs as before while they stay unread.",
+  "seam": "scripts.stream_keeper.rights.covers and rights.lacking; scripts.stream_keeper.mend.own against a real server; scripts.stream_keeper.service.Keeper.tick, Keeper.own, Keeper.lacks and Keeper.tried through the journal",
+  "semgrep_rule": "keeper-reads-its-own-rights-before-a-repair",
+  "tests": [
+    "tests/stream_keeper/test_rights.py::test_a_right_covers_a_subject_by_the_same_words_a_star_for_one_word_or_a_tail",
+    "tests/stream_keeper/test_rights.py::test_what_a_login_lacks_for_a_repair_is_named_by_stream_and_subject",
+    "tests/stream_keeper/test_rights.py::test_a_server_of_the_live_version_tells_a_login_its_own_rights_and_the_keeper_names_what_it_lacks",
+    "tests/stream_keeper/test_rights.py::test_a_login_that_may_not_ask_for_its_own_rights_is_refused_after_a_short_wait",
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_acts_refuses_a_stream_its_login_may_not_repair_before_anything_is_changed",
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_with_every_right_repairs_both_streams_and_opens_the_gate",
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_only_looks_names_once_the_led_stream_its_login_could_not_repair",
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_only_looks_would_refuse_a_stream_without_a_leader_that_its_login_may_not_repair",
+    "tests/stream_keeper/test_own_rights.py::test_rights_that_can_not_be_read_are_said_once_and_the_keeper_repairs_as_before",
+    "tests/stream_keeper/test_own_rights.py::test_the_rights_are_read_again_when_the_kept_streams_change",
+    "tests/stream_keeper/test_own_rights.py::test_rights_that_one_ask_did_not_bring_are_asked_again_before_a_stream_is_due_and_refuse_it",
+    "tests/stream_keeper/test_own_rights.py::test_rights_unread_is_said_once_for_as_long_as_it_lasts_and_again_after_they_were_read_in_between",
+    "tests/stream_keeper/test_rights.py::test_a_denied_right_meets_a_subject_when_one_subject_is_named_by_both",
+    "tests/stream_keeper/test_rights.py::test_a_login_lacks_a_subject_of_a_repair_that_a_denied_right_meets_though_it_is_allowed",
+    "tests/stream_keeper/test_rights.py::test_a_server_of_the_live_version_tells_a_login_the_subjects_it_is_denied_and_the_keeper_counts_them_lacking",
+    "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_acts_refuses_a_stream_whose_repair_a_denied_subject_keeps_its_login_from"
+  ]
+}

@@ -317,6 +317,26 @@ The base settings match every reason but `session_start`, because each file star
 
 ---
 
+## Elicitation
+
+**When:** An MCP server asks the user a question in the middle of a tool call. Claude Code only.
+
+**Payload fields:**
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `mcp_server_name` | string | Server that asks |
+| `message` | string | The question |
+| _(other fields)_ | varies | Mode, url and requested schema |
+
+**Handler actions:**
+
+1. Logs the server that asks
+2. Declines the question in a swarm pane, unless `operator on` was typed in it or it holds the master seat
+3. Leaves the question to the user in every other session
+
+---
+
 ## Token Control Layer
 
 `PreToolUse`, `PostToolUse`, `SessionStart`, `SessionEnd`, and the native **StatusLine** script work together to reduce context window consumption:

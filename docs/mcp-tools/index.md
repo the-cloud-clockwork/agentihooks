@@ -113,6 +113,9 @@ until `MCP_STATELESS_HTTP` is `false`.
 - `condition_set` and `condition_clear` are marked destructive. With `AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION=true` they
   also carry the mark that makes Claude Code ask the user on every call, even with permissions skipped, and refuse the
   call where no user can answer.
+- `enforcement_clear` with neither an id nor a tag asks the user first. Any answer but a yes clears nothing. A client
+  that cannot ask is refused with `needs the operator; refused`, and so is a client on a protocol older than
+  2026-07-28 while the server keeps no session. Every swarm pane is such a client.
 
 ---
 

@@ -2655,6 +2655,13 @@ def on_permission_request(payload: dict[str, Any]) -> None:
         emit_permission_decision("PermissionRequest", "deny", operator_mode.UNATTENDED_REFUSAL.format(tool=tool_name))
 
 
+def on_elicitation(payload: dict[str, Any]) -> None:
+    """Decline a question an MCP server asks in a pane nobody watches; no output leaves it to the user."""
+    log("Elicitation", {"server": payload.get("mcp_server_name")})
+    if not operator_mode.takes_questions(payload.get("session_id")):
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "Elicitation", "action": "decline"}}))
+
+
 def emit_permission_decision(
     event_name: str,
     decision: str | None,
@@ -2755,6 +2762,7 @@ EVENT_HANDLERS = {
     "PreCompact": on_pre_compact,
     "InstructionsLoaded": on_instructions_loaded,
     "PermissionRequest": on_permission_request,
+    "Elicitation": on_elicitation,
     "PostToolUseFailure": on_post_tool_use_failure,
 }
 

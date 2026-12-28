@@ -1,6 +1,8 @@
 import json
 import time
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 from hooks.config import AGENTIHOOKS_HOME
 from scripts.aicode_tokens import atomic_write
@@ -11,7 +13,16 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.json"
 
 
-def record_context_usage(session_id: str, context_window: dict, cost_usd: float | None = None) -> None:
+def context_tokens(context_window: Mapping[str, object]) -> int | None:
+    usage = context_window.get("current_usage")
+    if not isinstance(usage, dict):
+        return None
+    counts = cast(dict[str, object], usage)
+    parts = [counts.get(part) for part in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
+    return int(sum(part for part in parts if isinstance(part, (int, float)))) or None
+
+
+def record_context_usage(session_id: str, context_window: Mapping[str, object], cost_usd: float | None = None) -> None:
     if not session_id or not isinstance(context_window, dict):
         return
     size = context_window.get("context_window_size")
@@ -21,8 +32,8 @@ def record_context_usage(session_id: str, context_window: dict, cost_usd: float 
     path = _snapshot_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    snapshot = {
-        "used_tokens": int(size * used_pct / 100),
+    snapshot: dict[str, float] = {
+        "used_tokens": context_tokens(context_window) or int(size * used_pct / 100),
         "context_window_size": int(size),
         "used_pct": float(used_pct),
         "updated_at": time.time(),

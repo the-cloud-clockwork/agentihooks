@@ -1,0 +1,13 @@
+{
+  "id": "sdk-two-httpx2-migration",
+  "origin": "inventory",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t1-10",
+  "behaviour": "The SDK two server uses HTTPX2 and CI imports the clean wheel server with camelcase compatibility disabled and both SDK versions recorded.",
+  "seam": "Project requirements and the clean wheel smoke job",
+  "tests": [
+    "tests/test_mcp_registry.py::TestMCPRegistry::test_build_server_callable",
+    "tests/test_sdk_migration.py::test_the_sdk_stack_declares_httpx2_without_the_old_transport",
+    "tests/test_sdk_migration.py::test_the_wheel_smoke_imports_the_server_and_reports_both_sdk_versions",
+    "tests/test_sdk_migration.py::test_ci_exercises_the_sdk_without_camelcase_compatibility"
+  ]
+}

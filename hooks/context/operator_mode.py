@@ -243,6 +243,12 @@ def present(session_id: str | None, environ: Mapping[str, str] | None = None, no
     return _turn_open(state) or (at is not None and 0 <= (now - at) * 1000 < quiet_ms(env))
 
 
+def takes_questions(session_id: str | None, environ: Mapping[str, str] | None = None) -> bool:
+    """Whether a question of an MCP server may open here: outside a swarm, after operator on, or in the master seat."""
+    env = os.environ if environ is None else environ
+    return not _attached(env, session_id) or typed_on(session_id) or _master(env, session_id)
+
+
 def _master(env: Mapping[str, str], session_id: str | None) -> bool:
     return _binding(env, session_id)[1].startswith("master@")
 

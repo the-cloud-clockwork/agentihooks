@@ -1,4 +1,6 @@
 name: Proofs
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
 
 on:
@@ -20,7 +22,7 @@ on:
         required: true
         default: origin/dev
       tests:
-        description: Test paths or mutation modules; memory replay instead accepts two planted note counts, tests and outside paths
+        description: Test paths or mutation modules; memory replay accepts two note counts or retention followed by backfill and promotion counts
         required: false
         default: ''
       plants:
@@ -91,9 +93,19 @@ jobs:
           head=${LAB_HEAD:-$source}
           [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$source" "$head"
-          read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
-          [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
-          "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          if [[ "$LAB_NOTE_PLANT" == retention* ]]; then
+            read -r mode backfill promotion plant_tests plant_paths extra <<< "$LAB_NOTE_PLANT"
+            plant_tests=${plant_tests:-0}
+            plant_paths=${plant_paths:-0}
+            [[ ( "$mode" == retention || "$mode" == retention-child ) && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            child=()
+            [[ "$mode" != retention-child ]] || child=(--child --store "$GITHUB_WORKSPACE" --commit "$head")
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --plant-tests "$plant_tests" --plant-paths "$plant_paths" "${child[@]}" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          else
+            read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
+            [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          fi
       - name: Retain every completed memory stage
         if: always()
         uses: actions/upload-artifact@v4
@@ -2341,7 +2353,7 @@ jobs:
 
   outage-patterns:
     if: inputs.proof == 'semgrep' && inputs.tests == 'outage-patterns'
-    runs-on: ${{ contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) && 'anton-oss' || 'ubuntu-latest' }}
+    runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss' || 'ubuntu-latest' }}
     timeout-minutes: 20
     env:
       EIO_BACKEND: posix

@@ -1,4 +1,6 @@
 name: Protected execution
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 on:
   workflow_call:
     inputs:

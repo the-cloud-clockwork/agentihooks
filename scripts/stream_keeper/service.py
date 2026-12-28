@@ -37,12 +37,14 @@ from scripts.events.config import URL_ENV, BusConfig
 from scripts.events.nats import auth_options, connection_name
 from scripts.ntfy import ntfy
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
-from scripts.stream_keeper import alone, files, lead, mend, watch
+from scripts.stream_keeper import alone, files, lead, mend, rights, watch
 
 HELD = b"held by the stream keeper"
 OPEN = "records"
 KEEPS = "every stream with more than one copy"
 HISTORY = "the stream keeps more than one record a subject and the keeper's steps keep only the newest of each"
+RIGHTS = "the keeper's login may not publish on every subject a repair of the stream asks"
+RIGHTS_SHORT, RIGHTS_UNREAD = "rights short", "rights unread"
 MOST_OWED = 50
 LEFT_OUT = "alert lines left out"
 FOR_GOOD = ("HTTP Error 400", "HTTP Error 413")
@@ -203,6 +205,9 @@ class Keeper:
         self.first_look, self.look_count, self.unkept = "", 0, ""
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
+        self.allowed: list[str] | None = None
+        self.rights_for: frozenset[str] | None = None
+        self.denied, self.rights_again, self.unread = list[str](), 0.0, False
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
         self.owes = asyncio.Event()
         settings.rescue.mkdir(parents=True, exist_ok=True)
@@ -741,6 +746,32 @@ class Keeper:
         """Whether a repair of a stream needs more memory than the keeper may hold."""
         return 0 < self.settings.memory < needs(stream)[1]
 
+    async def own(self, client: Client, view: watch.View, now: float) -> None:
+        """Ask the servers for the rights of the keeper's own login when the streams it keeps change. The play
+        signs its login from the keeper's own list, so only this ask sees a login of the live servers that lacks
+        a subject. When no answer comes the journal says so once with its alert for as long as it lasts, nothing
+        is refused for it and the ask goes out again once `leaderless_s` have passed, the wait a stream without
+        a leader has before it is due, so one answer that did not come leaves no repair without a second ask."""
+        names = frozenset(one.name for one in kept(view))
+        if names == self.rights_for and (self.allowed is not None or now < self.rights_again):
+            return
+        self.rights_for, self.rights_again = names, now + self.settings.leaderless_s
+        try:
+            (self.allowed, self.denied), self.unread = await mend.own(client), False
+        except mend.Refused as error:
+            self.allowed = None
+            if not self.unread:
+                self.unread = True
+                self.note("", RIGHTS_UNREAD, {"why": str(error), "alert": True})
+
+    def lacks(self, stream: watch.Stream) -> list[str]:
+        """The subjects a repair of the stream publishes on that the login's rights, as last read, do not cover or
+        deny; none for a stream that is refused for its history and none while the rights are unread."""
+        if self.allowed is None or (stream.history and not self.settings.mends_history):
+            return []
+        subjects = [str(one) for one in stream.settings.get("subjects") or ()]
+        return rights.lacking(self.allowed, {stream.name: subjects}, self.denied).get(stream.name, [])
+
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
         it stops the stream. A stream that keeps a history is refused unless the settings ask to mend it: the steps
@@ -754,6 +785,12 @@ class Keeper:
         if self.outgrows(stream):
             if self.told_once(stream.name, "refused"):
                 self.note(stream.name, "refused", {"why": TOO_LARGE, "alert": True})
+            return None
+        lacks = self.lacks(stream)
+        if lacks:
+            if self.told_once(stream.name, "refused"):
+                short = {"why": RIGHTS, "lacks": len(lacks), "first": lacks[0], "alert": True}
+                self.note(stream.name, "refused", short)
             return None
         self.changed = False
         try:
@@ -794,6 +831,11 @@ class Keeper:
         }
         found |= {("same name in two accounts", name): {} for name in view.twice}
         found |= self.too_large(view)
+        found |= {
+            (RIGHTS_SHORT, one.name): {"lacks": len(lacks), "first": lacks[0]}
+            for one in kept(view)
+            if (lacks := self.lacks(one))
+        }
         self.amiss = {key: self.amiss.get(key, now) for key in found}
         self.named &= set(found)
         for (step, name), since in self.amiss.items():
@@ -832,12 +874,14 @@ class Keeper:
             leaders = {one.name: one.leader for one in kept(view)}
             history = [one.name for one in kept(view) if one.history]
             self.tell({"step": "first look", "leaders": leaders, "silent": list(view.silent), "history": history})
+        await self.own(client, view, now)
         self.findings(view, now)
         down, due = self.due(view, now)
         if settings.look_only:
             for stream in due:
                 why = HISTORY if stream.history and not settings.mends_history else ""
                 why = why or (TOO_LARGE if self.outgrows(stream) else "")
+                why = why or (RIGHTS if self.lacks(stream) else "")
                 step = "would refuse" if why else "would repair"
                 if self.told_once(stream.name, step):
                     seen: dict[str, Any] = {"copies": [asdict(one) for one in stream.copies], "alert": True}

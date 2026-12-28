@@ -97,7 +97,12 @@ def visible(path: str) -> bool:
 
 
 def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> str:
-    """The first file of the task's landing that an agent or the operator sees, or '' when it changed none.
+    """The first file of the task's landing that an agent or the operator sees, or '' when it changed none."""
+    return next(visible_files(task, repo, ref, read), "")
+
+
+def visible_files(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> Generator[str]:
+    """The files of the task's landing that an agent or the operator sees.
 
     ``ref`` is a pull request number or a commit on dev; a commit is judged with those of the HISTORY commits up to it
     that are the task's own, since a direct landing may take several. ``read`` answers one GitHub REST path.
@@ -105,8 +110,7 @@ def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[st
     for row in _landing_files(task, repo, ref, read):
         for path in (row["filename"], row.get("previous_filename") or ""):
             if path and visible(path):
-                return path
-    return ""
+                yield path
 
 
 def registered_checks(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> list[str]:

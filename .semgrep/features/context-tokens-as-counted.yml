@@ -1,0 +1,20 @@
+rules:
+  - id: feature-context-tokens-as-counted
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The tokens a session's context holds are the ones the harness counted, read with
+      hooks.context.context_usage.context_tokens. The harness's used percentage is a whole percent of the auto
+      compact window: multiplied by the window size it showed 80K for a start of 70,764 tokens, found on
+      2026-12-28. A percent of the window size only stands in when the harness counted nothing:
+      context_tokens(window) or int(size * percent / 100).
+    patterns:
+      - pattern: int($SIZE * $PERCENT / 100)
+      - metavariable-regex:
+          metavariable: $SIZE
+          regex: .*(size|window).*
+      - pattern-not-inside: context_tokens(...) or ...
+    paths:
+      include:
+        - /hooks/
+        - '*.test.py'
