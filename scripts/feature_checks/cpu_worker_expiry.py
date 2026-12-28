@@ -37,7 +37,7 @@ def completed() -> bool:
         callback.join(10)
         assert not callback.is_alive()
 
-    def receive(maxlength: int) -> bytes:
+    def receive(_maxlength: int) -> bytes:
         nonlocal callback
         _, expire, args = timers.call_args.args
         callback = threading.Thread(target=expire, args=args)
