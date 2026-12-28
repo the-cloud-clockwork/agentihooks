@@ -46,7 +46,7 @@ def _text(content: object) -> str:
         return content
     if isinstance(content, list):
         return "\n".join(
-            item if isinstance(item, str) else str(_mapping(item).get("text", ""))
+            item if isinstance(item, str) else str(cast(dict[str, Any], item).get("text", ""))
             for item in cast(list[object], content)
             if isinstance(item, (str, dict))
         )
