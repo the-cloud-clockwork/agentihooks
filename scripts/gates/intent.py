@@ -1128,11 +1128,12 @@ class Check:
             return workers.submit(judge)
         return self.judging.take((self.slug, task["id"]), self._key(doc, task), judge)
 
-    def _key(self, doc: dict[str, Any], task: dict[str, Any]) -> tuple[str, str | None, str | None, int | None]:
-        """Return what a judgment of ``task`` was made against: its inputs and its pull's head and text."""
+    def _key(self, doc: dict[str, Any], task: dict[str, Any]) -> tuple[object, ...]:
         url = task["pr_url"]
         head = self.head(url) if self.head else None
-        return _fingerprint(doc, task), head, self.text(url) if self.text else None, _ruled(task)
+        key = _fingerprint(doc, task), head, self.text(url) if self.text else None
+        ruled = _ruled(task)
+        return (*key, ruled) if ruled is not None else key
 
     def _queue(self, doc: dict[str, Any], task: dict[str, Any], verdicts: Verdicts, tasks: list[Any]) -> list[str]:
         """Queue ``task`` for judgment unless its verdict stands, or it changed and the pass already queued ``limit``
@@ -1190,7 +1191,8 @@ class Check:
         future: Future[Any],
         verdicts: Verdicts,
     ) -> list[str]:
-        if not record or not _same_phase(record, task) or moved:
+        refreshing = record is not None and _ruling_moved(record, task)
+        if not refreshing and (not record or not _same_phase(record, task) or moved):
             verdicts.write(
                 task["id"],
                 PENDING,
@@ -1200,15 +1202,9 @@ class Check:
                 **_split_fields(task, task["pr_url"]),
             )
         judgment = future.result()
-        if (
-            judgment is not None
-            and judgment.answer is not None
-            and record
-            and _ruling_moved(record, task)
-            and _answer(judgment.answer)["verdict"] == UNCHECKED
+        if refreshing and (
+            judgment is None or judgment.answer is None or _answer(judgment.answer)["verdict"] == UNCHECKED
         ):
-            fields = {key: value for key, value in record.items() if key not in ("verdict", "reason", "at")}
-            verdicts.write(task["id"], FAIL, record["reason"], record["at"], **fields)
             return []
         if judgment is None and _drafted(record):
             verdicts.write(

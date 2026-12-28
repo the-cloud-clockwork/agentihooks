@@ -1,5 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -59,7 +60,9 @@ class PullRuling:
 
 
 @pytest.mark.parametrize("mode,fast", [("observe", False), ("enforce", False), ("coach", False), ("coach", True)])
-@pytest.mark.parametrize("by", ["operator", "master@demo", "master-2@demo", "slave@demo", "slave-2@demo"])
+@pytest.mark.parametrize(
+    "by", ["operator", "master@demo", "master-2@a1b2c3-0003", "slave@a1b2c3-0002", "slave-2@a1b2c3-0002"]
+)
 @pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_a_new_authorized_ruling_rejudges_the_failed_pull(tmp_path: Path, mode: str, fast: bool, by: str) -> None:
     pull = PullRuling(tmp_path, mode, fast)
@@ -147,3 +150,56 @@ def test_only_pull_scope_questions_read_the_ruling() -> None:
         "aligned",
         "overdelivers",
     ]
+
+
+@pytest.mark.parametrize("mode,fast", [("enforce", False), ("coach", False), ("coach", True)])
+@pytest.mark.parametrize("raises", [False, True])
+@pytest.mark.feature("intent-check-pull-scope-ruling")
+def test_a_failed_pull_stays_refused_through_ruling_refresh_outages(
+    tmp_path: Path, mode: str, fast: bool, raises: bool
+) -> None:
+    pull = PullRuling(tmp_path, mode, fast)
+    assert pull.run()["verdict"] == "fail"
+    original = pull.check
+
+    def unavailable(url: str) -> None:
+        if raises:
+            raise RuntimeError("pull view unavailable")
+
+    pull.check = replace(original, view=unavailable)
+    assert pull.run(ruling(), now=NOW + 10)["verdict"] == "fail"
+    stored = intent.pull_verdict(SLUG, TASK, URL, tmp_path)
+    assert stored is not None and stored["verdict"] == "fail" and stored["head"] == "head"
+    pull.check, pull.down = original, True
+    assert pull.run(ruling(), now=NOW + 20)["verdict"] == "fail"
+    stored = intent.pull_verdict(SLUG, TASK, URL, tmp_path)
+    assert stored is not None and stored["verdict"] == "fail"
+    pull.down = False
+    assert pull.run(ruling(), now=NOW + 30)["verdict"] == "pass"
+
+
+@pytest.mark.feature("intent-check-pull-scope-ruling")
+def test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling(tmp_path: Path) -> None:
+    pull = PullRuling(tmp_path, "enforce")
+    assert pull.run()["verdict"] == "fail"
+    started, release = Event(), Event()
+    judging = intent.Judging(workers=1)
+
+    def ask(state: dict[str, Any]) -> dict[str, Any]:
+        if RULING not in state["scope_rulings"]:
+            started.set()
+            assert release.wait(5)
+        return pull.ask(state)
+
+    check = replace(pull.check, judging=judging, ask=ask, now_ms=NOW + 10)
+    try:
+        check.run(document(ruling(text="In scope: Some other work.")))
+        assert started.wait(5)
+        check = replace(check, now_ms=NOW + 20)
+        check.run(document(ruling(at=NOW + 15)))
+    finally:
+        release.set()
+        judging.pool.shutdown(wait=True)
+    replace(check, now_ms=NOW + 30).run(document(ruling(at=NOW + 15)))
+    record = Verdicts(SLUG, "intent", tmp_path).read(TASK)
+    assert record is not None and record["verdict"] == "pass" and record["ruled"] == NOW + 15

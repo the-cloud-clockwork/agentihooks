@@ -11,6 +11,8 @@
     "tests/gates/test_intent_pull_ruling.py::test_a_failed_ruling_is_judged_once_and_again_after_its_amendment",
     "tests/gates/test_intent_pull_ruling.py::test_an_unanswered_ruling_keeps_the_failure_until_a_judge_answers",
     "tests/gates/test_intent_pull_ruling.py::test_a_ruling_does_not_invalidate_a_stored_pass",
-    "tests/gates/test_intent_pull_ruling.py::test_only_pull_scope_questions_read_the_ruling"
+    "tests/gates/test_intent_pull_ruling.py::test_only_pull_scope_questions_read_the_ruling",
+    "tests/gates/test_intent_pull_ruling.py::test_a_failed_pull_stays_refused_through_ruling_refresh_outages",
+    "tests/gates/test_intent_pull_ruling.py::test_an_inflight_pull_judgment_is_replaced_after_a_newer_ruling"
   ]
 }
