@@ -107,7 +107,8 @@ def test_only_workstation_room_can_start_a_marked_expert(
     mark(setup.store, "fixture", lineage.id)
     for index in range(live):
         name = setup.store.next_name("fixture", "eng")
-        setup.store.put_agent("fixture", AgentRecord(name, "eng", name, hive="root", seat=f"eng-{index + 1}@fixture"))
+        record = AgentRecord(name, "eng", name, hive="root", seat=f"eng-{index + 1}@fixture")
+        setup.store.start_execution("fixture", record)
     launch = Mock(return_value=["started the expert"])
     monkeypatch.setattr(seat_launch, "start", launch)
     actions = expert_seat.run("fixture", setup.config, setup.store, runtime, NOW)
@@ -117,7 +118,8 @@ def test_only_workstation_room_can_start_a_marked_expert(
         launch.assert_not_called()
         assert len(actions) == 1 and "workstation" in actions[0].lower()
         assert "workstation" in expert_lineage.launch_waits(setup.store, "fixture")[lineage.id]["reason"].lower()
-    assert registry.show(setup.store.redis, "root")["max_agents"] == 20
+    root = registry.show(setup.store.redis, "root")
+    assert root is not None and root["max_agents"] == 20
     assert setup.store.seats.occupant(lineage.seat) is None
 
 

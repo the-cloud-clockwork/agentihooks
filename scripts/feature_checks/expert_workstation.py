@@ -27,8 +27,13 @@ def _launch(marked: bool, full: bool, generation: int) -> tuple[list[dict[str, A
         tasks.append(args[-1](record))
         return record, None
 
+    def primed(store: Any, slug: str, seat: str, task: dict[str, Any]) -> dict[str, Any]:
+        return task
+
     store = MagicMock()
-    runtime = SimpleNamespace(hive_launch=object(), has_capacity=lambda config: True, placement_refusal=refusal)
+    runtime = SimpleNamespace(
+        hive_launch=object(), has_capacity=MagicMock(return_value=True), placement_refusal=refusal
+    )
     with (
         patch.object(expert_lineage, "get", return_value=lineage),
         patch.object(expert_lineage, "launches", return_value=generation - 1),
@@ -36,7 +41,7 @@ def _launch(marked: bool, full: bool, generation: int) -> tuple[list[dict[str, A
         patch.object(panic, "state", return_value=None),
         patch.object(transfers, "attach", return_value=None),
         patch.object(seat_spawn, "place_seat", side_effect=place),
-        patch.object(tick, "primed", side_effect=lambda store, slug, seat, task: task),
+        patch.object(tick, "primed", side_effect=primed),
         patch.object(tick, "placed_record", return_value=record),
         patch.object(dispatch_seat, "move_mail_home"),
     ):
