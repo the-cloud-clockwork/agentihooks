@@ -9,6 +9,7 @@
     "tests/context/test_brain_feed_read_at_start.py::test_a_start_reads_the_feed_and_the_panel_takes_its_age_from_that_read",
     "tests/context/test_brain_feed_read_at_start.py::test_a_start_with_the_source_away_leaves_the_kept_feed_and_its_age",
     "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_passes",
-    "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_names_each_planted_fault"
+    "tests/context/test_brain_feed_read_at_start.py::test_the_registered_check_names_each_planted_fault",
+    "tests/context/test_brain_feed_read_at_start.py::test_the_session_ends_after_the_last_writer_it_left_behind"
   ]
 }

@@ -113,3 +113,25 @@ def test_the_registered_check_names_each_planted_fault(
     monkeypatch.setattr(brain_feed_read, "SESSION", fault + brain_feed_read.SESSION)
     assert brain_feed_read.seen(tmp_path)[step] != brain_feed_read.EXPECTED[step]
     assert brain_feed_read.read_at_start_only() is False
+
+
+HOLDS_THE_WRITER = """
+from hooks import _async
+
+_async._WORKER = '''
+import time
+from pathlib import Path
+
+time.sleep(2)
+with (Path.home() / "late").open("a") as late:
+    late.write("written ")
+''' + _async._WORKER
+"""
+
+
+@pytest.mark.feature("brain-feed-read-at-start")
+def test_the_session_ends_after_the_last_writer_it_left_behind(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(brain_feed_read, "SESSION", HOLDS_THE_WRITER + brain_feed_read.SESSION)
+    assert brain_feed_read.seen(tmp_path) == brain_feed_read.EXPECTED
+    late = tmp_path / "late"
+    assert late.is_file() and late.read_text().split() == ["written"] * 3
