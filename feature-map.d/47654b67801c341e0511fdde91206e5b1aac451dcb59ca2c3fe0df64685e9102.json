@@ -27,6 +27,7 @@
     "tests/inbox/test_inbox_idle_look.py::test_the_registered_check_passes_on_the_installed_loop",
     "tests/inbox/test_inbox_idle_look.py::test_the_check_fails_when_every_look_reads_everything",
     "tests/inbox/test_inbox_idle_look.py::test_the_check_fails_when_a_missed_ring_leaves_the_message_waiting",
-    "tests/inbox/test_inbox_idle_look.py::test_the_check_fails_on_a_loop_that_asks_nothing"
+    "tests/inbox/test_inbox_idle_look.py::test_the_check_fails_on_a_loop_that_asks_nothing",
+    "tests/inbox/test_look.py::test_a_cut_while_listening_is_news"
   ]
 }

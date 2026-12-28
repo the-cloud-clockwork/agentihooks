@@ -261,6 +261,23 @@ def _held(store: InboxStore, item_id: str) -> bool:
         return False
 
 
+async def _look(
+    store: InboxStore, me: str, write: Any, pushed: Pushed, feed: SeatFeed | None, look: Look | None
+) -> None:
+    """Push the mail that waits, unless look says that nothing changed since the last time."""
+    if look is None:
+        await _deliver(store, me, write, pushed)
+        return
+    if not look.news():
+        return
+    waited = await _deliver(store, me, write, pushed)
+    held = {*pushed.held}
+    if feed is not None:
+        await _receipts(feed)
+        held.update(feed.held)
+    look.read(waited, held, RECHECK_S)
+
+
 async def _push(
     store: "InboxStore",
     me: str,
@@ -273,6 +290,7 @@ async def _push(
 
     pubsub, delay, beat = None, RETRY_FIRST_S, -math.inf
     pushed, look = pushed or Pushed(), look_for(store, me)
+    hears = feed is None or look is not None
     try:
         _log(f"push loop for {me} waiting for the tools list")
         await ready.wait()
@@ -280,19 +298,11 @@ async def _push(
         while True:
             try:
                 beat = _heartbeat(me, beat, len(pushed.shown))
-                if pubsub is None and (feed is None or look is not None):
+                if pubsub is None and hears:
                     pubsub = store.redis.pubsub()
                     pubsub.subscribe(NOTIFY)
-                    if look is not None:
-                        look.rung()
-                if look is None:
-                    await _deliver(store, me, write, pushed)
-                elif look.news():
-                    waited = await _deliver(store, me, write, pushed)
-                    if feed is not None:
-                        await _receipts(feed)
-                    look.read(waited, {*pushed.held, *(feed.held if feed is not None else ())}, RECHECK_S)
-                if feed is None or look is not None:
+                await _look(store, me, write, pushed, feed, look)
+                if hears:
                     await _recheck(store, me, pubsub, look)
                 else:
                     await _pull(feed)

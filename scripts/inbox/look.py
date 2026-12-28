@@ -12,6 +12,7 @@ from typing import Any
 from scripts.inbox.record_client import StoreClient
 from scripts.inbox.seats import is_seat
 from scripts.inbox.store import InboxStore, now_ms, redelivery_ms
+from scripts.storage.errors import StoreError
 from scripts.swarm import naming
 from scripts.swarm.store import MASTER
 
@@ -65,10 +66,15 @@ class Look:
 
     def wait(self, bell: Any, pause_s: float) -> None:
         """Listen for at most pause_s; a ring for one of the reader's addresses ends the wait and asks for a full
-        look."""
+        look. So does a cut, which loses the rings that come before the next subscription."""
         ends = time.monotonic() + pause_s
         while (left := ends - time.monotonic()) > 0:
-            if (heard := bell.get_message(timeout=left)) is None:
+            try:
+                heard = bell.get_message(timeout=left)
+            except StoreError:
+                self.rung()
+                raise
+            if heard is None:
                 return
             if heard["type"] == "message" and (not self._quiet or heard["data"] in self._addresses):
                 return self.rung()

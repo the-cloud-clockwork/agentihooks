@@ -9,6 +9,7 @@ import pytest
 from scripts.inbox import look
 from scripts.inbox.look import Look, look_for
 from scripts.inbox.store import NOTIFY, InboxStore
+from scripts.storage.errors import StoreGone
 from tests.store_double import StoreDouble
 
 SEAT = "eng-1@swarm"
@@ -155,6 +156,18 @@ def test_only_a_ring_for_an_address_of_the_reader_ends_the_wait_with_news(store:
         assert reader.news()
         reader.read(False, (), PAUSE_S)
         assert not reader.news()
+
+
+@pytest.mark.feature("inbox-idle-look-asks-once")
+def test_a_cut_while_listening_is_news(store: InboxStore) -> None:
+    class Cut:
+        def get_message(self, timeout: float) -> None:
+            raise StoreGone("the connection was lost")
+
+    reader = quiet(store)
+    with pytest.raises(StoreGone):
+        reader.wait(Cut(), PAUSE_S)
+    assert reader.news()
 
 
 @pytest.mark.feature("inbox-idle-look-asks-once")
