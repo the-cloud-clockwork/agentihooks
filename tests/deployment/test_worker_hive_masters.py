@@ -14,15 +14,13 @@ BASELINE = Path(__file__).parent / "fixtures/hive-masters-off/worker-hive.yaml"
 pytestmark = [
     pytest.mark.unit,
     pytest.mark.feature("hive-masters-chart"),
-    pytest.mark.skipif(shutil.which("helm") is None, reason="Helm is required for chart rendering"),
 ]
 
 
 @pytest.fixture(autouse=True)
 def isolated_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     helm = shutil.which("helm")
-    if helm is None:
-        pytest.skip("helm is required to prove the rendered chart")
+    assert helm is not None, "helm is required to prove the rendered chart"
     tools = tmp_path / "tools"
     tools.mkdir()
     shutil.copy2(helm, tools / "helm")
@@ -230,5 +228,9 @@ def test_node_storage_prepares_private_masters_folders(members: int) -> None:
     command = "\n".join(job["spec"]["template"]["spec"]["containers"][0]["command"])
     assert "10002:10002" in command
     assert re.search(r"chmod\s+0?700\b", command)
-    for path in paths:
-        assert Path(path).name in command
+    if members == 1:
+        for path in paths:
+            assert Path(path).name in command
+    else:
+        for index in range(members):
+            assert f"{hive(docs, members)['metadata']['name']}-{index}-masters" in command
