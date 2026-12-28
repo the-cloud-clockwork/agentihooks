@@ -932,6 +932,7 @@ class Admission:
         task_id, lane = request["task"], request["lane"]
         redis = cast(Any, self.store).redis
         redis.set(claiming_key(self._key(slug, request)), request["hive"], px=tick.LEASE_MS)
+        self.store.names.read_ahead(slug, self.store.config(slug).code, lane)
         name = self.store.next_name(slug, lane, now)
         if not self.store.claim(slug, task_id, name, tick.LEASE_MS):
             return None
