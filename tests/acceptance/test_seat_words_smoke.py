@@ -139,8 +139,6 @@ def test_the_live_run_waits_as_long_as_the_hold_lasts(monkeypatch: pytest.Monkey
     scene.now += 40
     scene._keep("answered")
     assert scene.released() == pytest.approx(typed + 340, abs=0.01)
-    scene.moments["phone"] = scene.moments["typed"]
-    assert scene.released() == pytest.approx(typed + 940, abs=0.01)
     scene.moments["word"] = f"{scene.moments['typed']} {idle.HANDOFF}"
     assert scene.released() == pytest.approx(typed + 300, abs=0.01)
 

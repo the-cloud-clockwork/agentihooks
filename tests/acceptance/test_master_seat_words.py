@@ -455,11 +455,6 @@ def _leaves_after(pane: Pane, quiet: int) -> None:
     assert pane.pane_stop() == GOES
 
 
-def _long(pane: Pane) -> int:
-    """The seconds of the hold with Remote Control, which no quick swarm starts its master with."""
-    return 900 if isinstance(pane, Normal) else 300
-
-
 @BOTH
 @pytest.mark.feature("master-hold-counts-from-its-answer")
 def test_the_five_minutes_count_from_its_answer_to_him(pane: Pane) -> None:
@@ -502,12 +497,12 @@ def test_a_second_message_waits_for_an_answer_of_its_own(pane: Pane) -> None:
 @pytest.mark.usefixtures("phone")
 @BOTH
 @pytest.mark.feature("master-hold-counts-from-its-answer")
-def test_with_remote_control_the_hold_lasts_fifteen_minutes_from_its_answer(pane: Pane, words: str) -> None:
+def test_with_remote_control_the_hold_lasts_five_minutes_from_its_answer_too(pane: Pane, words: str) -> None:
     pane.enter("working")
     pane.types(words)
     pane.clock.seconds += 400
     pane.answers()
-    _leaves_after(pane, _long(pane))
+    _leaves_after(pane, 300)
 
 
 @pytest.mark.usefixtures("phone")
@@ -524,7 +519,7 @@ def test_after_his_handoff_word_the_hold_is_five_minutes_from_that_word(pane: Pa
     assert pane.clock.seconds == typed + 300
     pane.types("wait, one question")
     pane.answers()
-    _leaves_after(pane, _long(pane))
+    _leaves_after(pane, 300)
 
 
 @pytest.mark.usefixtures("phone")
@@ -558,7 +553,7 @@ def test_a_master_that_handed_off_keeps_its_tools_as_long_as_the_hold(pane: Pane
     pane.types("where are we?")
     pane.hand_off()
     pane.answers()
-    pane.clock.seconds += _long(pane) - 1
+    pane.clock.seconds += 299
     assert pane.limited() == STAYS
     pane.clock.seconds += 1
     assert pane.limited() == GOES
