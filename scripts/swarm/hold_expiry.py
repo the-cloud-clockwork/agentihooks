@@ -188,7 +188,8 @@ def _reopened(ledger: Any, slug: str) -> Iterator[int]:
     from scripts.swarm_ledger import ledger_kinds, ledger_refuted
 
     for task in ledger.tasks_where(slug, states=UNCLOSED, fields=("id", "kind", "state", "proof")):
-        link = (task.get("proof") or {}).get("evidence", "")
+        proof: dict[str, str] = task.get("proof") or {}
+        link = proof.get("evidence", "")
         if ledger_kinds.kind(task) != "troubleshoot" or not ledger_kinds.LINK_RE.match(link.strip()):
             continue
         thread = ledger.thread_entries(slug, f"tasks/{task['id']}", "comments")
