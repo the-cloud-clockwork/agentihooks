@@ -1875,8 +1875,11 @@ Actions among them as a gate head: a gate run on `dev` asks for a grade of the c
 (`Tests of <commit> since <base>`), or of its own head when the title names none, and the
 check's sender is the actor the trust list judges. The check's `details_url` names the run, whose title
 `scripts.ci_lab.gate_runs` reads from GitHub. When GitHub does not answer, the scheduler prints
-`lab check <id> waits` and reads the event again at its next delivery; when it refuses the read, the event
-is terminated and the gate gets no lab grade. An event recorded without a link to
+`lab check <id> waits` and reads the event again at its next delivery. When it refuses the read or its token mint for a
+rate limit, a 429 or a 403 that says the allowance is used up, names a time to retry or says rate limit, the scheduler
+prints `lab check <id> waits until <time>: <request> answered <status>`, hands the event back to the bus until that time
+and reads no run before it; a limit that names no time counts for one minute. When it refuses the read for any other
+reason, the event is terminated and the gate gets no lab grade. An event recorded without a link to
 its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
 a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler
 reads each run once, and asks once per pass for a run GitHub does not answer for; a gate that names another commit finds no check there and fails.
@@ -3946,7 +3949,8 @@ of another branch and a manifest recorded for another commit are passed over. Wi
 or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
-raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
+raises its subclass `manifests.FetchUnanswered`, one refused for a rate limit `manifests.FetchLimited`, a kind of it
+that sends no further request before the limit is over, and the scheduler puts the head back in its
 lane with the quiet window restarted, so the first pass after that window fetches again. The
 head's waiting entry counts these fetches in a row, and the `UNANSWERED_FETCHES`th (10) drops the
 head as `cannot expand <head>: 10 fetches in a row got no answer or a server error, the

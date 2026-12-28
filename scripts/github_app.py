@@ -7,15 +7,37 @@ from typing import Any
 import jwt
 import requests
 
+from scripts.ci_budget.rate_limit import LIMITED, SECONDARY_WAIT
 from scripts.swarm_v2.workspaces import identity
 
 REFUSED = "GitHub App cannot supply scoped contents write credentials"
+TOO_MANY = 429
+LIMITED_STATUSES = (403, TOO_MANY)
 
 
 class GitAuthRefused(ValueError):
-    def __init__(self, message: str, status_code: int | None = None) -> None:
+    """GitHub refused a token: the status it answered, and when it may be asked again if that was a rate limit."""
+
+    def __init__(self, message: str, status_code: int | None = None, limited_until: float | None = None) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.limited_until = limited_until
+
+
+def limited_until(response: requests.Response) -> float | None:
+    """Return the epoch second from which GitHub may be asked again after it refused a request for a rate limit, None
+    for any other answer. The wait is the retry time it names, else the reset of a used up allowance, else a minute."""
+    if response.status_code not in LIMITED_STATUSES:
+        return None
+    retry, reset = response.headers.get("retry-after", ""), response.headers.get("x-ratelimit-reset", "")
+    used_up = response.headers.get("x-ratelimit-remaining") == "0"
+    if retry.isdecimal():
+        return time.time() + int(retry)
+    if used_up and reset.isdecimal():
+        return max(time.time(), int(reset)) + 1
+    if used_up or response.status_code == TOO_MANY or LIMITED.search(response.text):
+        return time.time() + SECONDARY_WAIT
+    return None
 
 
 class GitHubAppAuth:
@@ -42,7 +64,9 @@ class GitHubAppAuth:
         )
         if response.status_code != 201:
             raise GitAuthRefused(
-                self.refusal(f"GitHub answered {response.status_code}"), status_code=response.status_code
+                self.refusal(f"GitHub answered {response.status_code}"),
+                status_code=response.status_code,
+                limited_until=limited_until(response),
             )
         data = response.json()
         if not self.granted(data):

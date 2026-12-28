@@ -25,6 +25,8 @@ def app(monkeypatch):
                     "expires_at": "2030-01-01T01:00:00Z",
                 }
             ),
+            headers={},
+            text="",
         )
     )
     monkeypatch.setattr(github_app.requests, "post", post)

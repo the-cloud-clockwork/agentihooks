@@ -4,7 +4,7 @@
 given commits that kept one. An expired artifact, an archive GitHub answers is gone and a manifest recorded for another
 commit are passed over; a refused or unanswered request or an archive without a readable `packed.json` raises
 `FetchRefused`, and a request GitHub never answered or answered with a server error raises its subclass
-`FetchUnanswered`. `Actions` reads one repository's Actions API with a token the lab's GitHub App scopes to actions
+`FetchUnanswered`, `FetchLimited` when GitHub refused it for a rate limit. `Actions` reads one repository's Actions API with a token the lab's GitHub App scopes to actions
 read, and `Fetcher` keeps one reader per repository the lab grades. `Background` runs those searches off the scheduler
 pass and answers only finished ones, raising `FetchPending` while one still runs.
 """
@@ -22,13 +22,14 @@ import requests
 
 from scripts.ci_gate_dispatch import graded_head
 from scripts.ci_lab.checks import Token
-from scripts.github_app import GitAuthRefused, GitHubAppAuth
+from scripts.github_app import GitAuthRefused, GitHubAppAuth, limited_until
 
 __all__ = [
     "ARTIFACT",
     "PERMISSIONS",
     "Actions",
     "Background",
+    "FetchLimited",
     "FetchPending",
     "FetchRefused",
     "FetchUnanswered",
@@ -70,6 +71,19 @@ class FetchUnanswered(FetchRefused):
     """GitHub never answered a manifest request or answered it with a server error, so a later request may succeed."""
 
 
+class FetchLimited(FetchUnanswered):
+    """GitHub refused a request for a rate limit and is asked nothing more before the epoch second `until`."""
+
+    def __init__(self, message: str, until: float) -> None:
+        super().__init__(message)
+        self.until = until
+
+    def hold(self) -> None:
+        """Raise the refusal again while its limit lasts."""
+        if time.time() < self.until:
+            raise FetchLimited(str(self), self.until)
+
+
 class FetchPending(FetchUnanswered):
     """A manifest fetch still runs off the scheduler pass, so a later call answers it. `search` is that fetch, when one
     can be waited for."""
@@ -91,29 +105,48 @@ class GitHub(Protocol):
 
 def _accepted(response: requests.Response, path: str) -> requests.Response:
     """Return an answer GitHub accepted, or raise FetchRefused naming the request and its status, FetchUnanswered for a
-    server error."""
+    server error and FetchLimited for a rate limit."""
     if response.status_code != OK:
-        refused = FetchUnanswered if response.status_code >= SERVER_ERROR else FetchRefused
-        raise refused(f"GET {path} answered {response.status_code}")
+        raise _refusal(f"GET {path} answered {response.status_code}", response.status_code, limited_until(response))
     return response
 
 
+def _refusal(said: str, status: int | None, until: float | None) -> FetchRefused:
+    """Return the error of a request GitHub refused with a status, limited until an epoch second or not."""
+    if until is not None:
+        return FetchLimited(said, until)
+    return FetchUnanswered(said) if status is not None and status >= SERVER_ERROR else FetchRefused(said)
+
+
 class Actions:
-    """One repository's Actions API, read with a token the lab's GitHub App scopes to actions read."""
+    """One repository's Actions API, read with a token the lab's GitHub App scopes to actions read. Once GitHub refused
+    a request for a rate limit, every request raises that refusal unsent until the limit is over."""
 
     def __init__(self, repo: str, auth: Token | None = None) -> None:
         self.repo = repo
         self.auth: Token = auth if auth is not None else GitHubAppAuth(f"github.com/{repo}", permissions=PERMISSIONS)
+        self.limited: FetchLimited | None = None
 
     def json(self, path: str) -> dict[str, Any]:
         """Return the JSON of an accepted answer, or raise FetchRefused."""
-        data: dict[str, Any] = _accepted(self._get(path), path).json()
+        data: dict[str, Any] = self._sent(path).json()
         return data
 
     def archive(self, path: str) -> bytes | None:
         """Return the downloaded bytes, None when GitHub answers they are gone, or raise FetchRefused."""
-        response = self._get(path)
-        return None if response.status_code == GONE else _accepted(response, path).content
+        response = self._sent(path, GONE)
+        return None if response.status_code == GONE else response.content
+
+    def _sent(self, path: str, *also: int) -> requests.Response:
+        """Return the answer to one GET when GitHub accepted it or its status is one of `also`."""
+        if self.limited is not None:
+            self.limited.hold()
+        try:
+            response = self._get(path)
+            return response if response.status_code in also else _accepted(response, path)
+        except FetchLimited as error:
+            self.limited = error
+            raise
 
     def _get(self, path: str) -> requests.Response:
         """Send one GET under the repository with a fresh token; requests drops it on the archive's storage redirect.
@@ -128,10 +161,8 @@ class Actions:
         except requests.RequestException as error:
             raise FetchUnanswered(f"GET {path} failed: {error}") from error
         except GitAuthRefused as error:
-            refused = (
-                FetchUnanswered if error.status_code is not None and error.status_code >= SERVER_ERROR else FetchRefused
-            )
-            raise refused(f"GET {path} token mint failed: {error}") from error
+            said = f"GET {path} token mint failed: {error}"
+            raise _refusal(said, error.status_code, error.limited_until) from error
 
 
 class Packed(bytes):

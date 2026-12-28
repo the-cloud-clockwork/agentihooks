@@ -2,6 +2,7 @@
 scheduler stored it."""
 
 import logging
+import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import MISSING, dataclass, field, fields
@@ -11,7 +12,7 @@ from typing import Any, Protocol, cast
 
 from scripts.ci_lab import gate_runs
 from scripts.ci_lab.beside import LOGGER_NAME, Beside
-from scripts.ci_lab.manifests import FetchRefused, FetchUnanswered
+from scripts.ci_lab.manifests import FetchLimited, FetchRefused, FetchUnanswered
 from scripts.ci_lab.pass_times import step
 from scripts.ci_lab.webhooks import CHECK_COMPLETED, HEAD_SUBJECT, RERUN, HeadEvent, gate_heads, names_gate
 from scripts.events.bus import Consumer, Delivery
@@ -149,13 +150,19 @@ class BusInbox:
     @step("inbox observe")
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
-        acknowledging one that names none; one GitHub did not answer for is delivered again, an unreadable one ended."""
+        acknowledging one that names none; one GitHub did not answer for is delivered again, one it refused for a rate
+        limit once that is over, an unreadable one ended."""
         try:
             check = self.runs.graded(check)
             asking = gate_heads(check, delivery.event.author)
             with self.observing:
                 self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
+        except FetchLimited as error:
+            until = time.strftime("%H:%M:%S UTC", time.gmtime(error.until))
+            logging.getLogger(LOGGER_NAME).warning("lab check %s waits until %s: %s", delivery.event.id, until, error)
+            delivery.nak(max(0, math.ceil((error.until - time.time()) * 1000)))
+            return []
         except FetchUnanswered as error:
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)
             return []
