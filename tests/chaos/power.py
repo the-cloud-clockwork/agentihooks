@@ -29,6 +29,7 @@ from typing import Any
 
 import nats
 from nats.aio.client import Client
+from nats.aio.msg import Msg
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
 from nats.js.errors import NotFoundError
@@ -64,6 +65,7 @@ RECORDS_ONLY = {"allow_atomic": True, "allow_direct": True, "allow_msg_ttl": Tru
 PORTS = itertools.count(20000 + int(os.environ.get("PYTEST_XDIST_WORKER", "gw0")[2:]) * 1000)
 AFTER = b"after the return"
 WARM = 100
+MANY, WAVE, ANSWERS, INBOX = 12_000, 500, "$JS.FC.>", "_INBOX.>"
 EVIDENCE, MOST_KEPT = "PROOF_REPORT_DIR", 1 << 20
 TOKEN = "files.token"
 COPIED = tuple(("$G", f"KV_{bucket}") for bucket in STORES)
@@ -87,7 +89,9 @@ class Scene:
     other machines passes a relay of the play that is closed and refuses for that long, as two hosts whose one link is
     down. The keeper of a scene counts a stream as without a leader after
     `keeper_waits_s`. With `login` the servers ask for a login: the play's own may do everything, the keeper's may
-    publish only what the keeper's rights name for the scene's stores."""
+    publish only what the keeper's rights name for the scene's stores. With `many` the swarm's records hold that many
+    more keys written once: enough of them make the servers ask a reader of the whole stream to answer their flow
+    control, as they ask every reader of a live store."""
 
     name: str
     machines: tuple[str, ...]
@@ -107,6 +111,7 @@ class Scene:
     apart_s: float = 0.0
     keeper_waits_s: float = KEEPER_WAITS_S
     login: bool = False
+    many: int = 0
 
 
 NIGHT = Scene(
@@ -160,7 +165,11 @@ SCENES = {
         NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
     ),
     "night-keeper-login": replace(
-        NIGHT, name=f"{NIGHT.name}, with the stream keeper on a login of its rights alone", keeper=True, login=True
+        NIGHT,
+        name=f"{NIGHT.name}, with the stream keeper on a login of its rights alone",
+        keeper=True,
+        login=True,
+        many=MANY,
     ),
     "night-whole": replace(
         NIGHT,
@@ -338,7 +347,7 @@ class Cluster:
         if not self.logins:
             return []
         stores = {stream(bucket): [f"$KV.{bucket}.>"] for bucket in STORES}
-        may = {"publish": {"allow": rights.publishes(stores)}, "subscribe": {"allow": [rights.HEARS]}}
+        may = {"publish": {"allow": rights.publishes(stores)}, "subscribe": {"allow": [INBOX]}}
         keeper = {"user": "keeper", "password": self.logins["keeper"], "permissions": may}
         return [{"user": "play", "password": self.logins["play"]}, keeper]
 
@@ -346,11 +355,12 @@ class Cluster:
         login = f"{user}:{self.logins[user]}@" if self.logins else ""
         return f"nats://{login}127.0.0.1:{one.client}"
 
-    async def login_held(self) -> dict[str, bool]:
+    async def login_held(self, client: Client) -> dict[str, Any]:
         if not self.logins:
             return {}
         beyond = f"$JS.API.STREAM.DELETE.{stream(BUCKET)}"
-        return {"keeper_login_refused": await refused(self.url(self.servers[0], "keeper"), beyond)}
+        held = await refused(self.url(self.servers[0], "keeper"), beyond)
+        return {"keeper_login_refused": held, "flow_control_answered": await answered(client)}
 
     @property
     def urls(self) -> list[str]:
@@ -474,6 +484,19 @@ async def refused(url: str, subject: str) -> bool:
     return any("permissions violation" in one for one in said)
 
 
+async def answered(client: Client) -> dict[str, int]:
+    """How often a reader answered the servers' flow control from now on, by stream; the counts grow while the play
+    goes on."""
+    found = dict[str, int]()
+
+    async def one(answer: Msg) -> None:
+        name = answer.subject.split(".")[2]
+        found[name] = found.get(name, 0) + 1
+
+    await client.subscribe(ANSWERS, cb=one)
+    return found
+
+
 async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     """One answer of the JetStream API; a silent server answers with the error's name as its description."""
     try:
@@ -532,8 +555,18 @@ async def provision(client: Client, scene: Scene) -> dict[str, Written]:
         for number in range(GONE):
             await client.request(f"$KV.{bucket}.gone.{number}", b"1:".ljust(FILL, b"."), timeout=5)
             await client.request(f"$KV.{bucket}.gone.{number}", b"", timeout=5, headers=erased(bucket))
+    await once_more(client, scene.many, written[BUCKET])
     await client.request(GATE, OPEN, timeout=5)
     return written
+
+
+async def once_more(client: Client, many: int, written: Written) -> None:
+    """Write `many` more keys of the swarm's records once, a wave of them at a time; each is owed as a cold key is."""
+    for first in range(COLD, COLD + many, WAVE):
+        keys = [f"cold.{number}" for number in range(first, min(first + WAVE, COLD + many))]
+        await asyncio.gather(*(client.request(f"$KV.{BUCKET}.{key}", b"1:", timeout=5) for key in keys))
+        for key in keys:
+            written.note(key, 1)
 
 
 async def hand(client: Client, name: str, server: str) -> None:
@@ -930,7 +963,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         client = await connect(cluster.urls)
         written = await provision(client, scene)
         stages["streams made"] = since(began)
-        report |= await cluster.login_held()
+        report |= await cluster.login_held(client)
         if starting is not None:
             await starting.work()
             stages["starters at work"] = since(began)
@@ -1100,6 +1133,8 @@ def told(report: dict[str, Any]) -> str:
             f"  {name}: lost {report['bytes_not_synced'][name]} bytes not synced, holds {held}, log {one['log']}"
         )
         lines.append(f"    the files that lost most: {report['most_not_synced'][name]}")
+    if "flow_control_answered" in report:
+        lines.append(f"  flow control answered by a reader of: {report['flow_control_answered']}")
     if report.get("leaderless"):
         lines.append(f"  with more than one copy and no leader after the way back: {report['leaderless']}")
     if report.get("short_of_copies"):

@@ -96,6 +96,7 @@ def test_the_stream_keeper_repairs_with_a_login_that_may_publish_only_what_its_r
     assert gate.misses(report) == [], power.told(report)
     assert report["keeper_login_refused"] is True, power.told(report)
     assert any(one["way"].startswith(gate.BY_THE_KEEPER) for one in report["streams"].values()), power.told(report)
+    assert report["flow_control_answered"].get(gate.GATE_STREAM, 0) > 0, power.told(report)
     played = tmp_path / str(report["cuts"] - 1)
     logs = "".join((played / name / "server.log").read_text(errors="replace") for name in report["servers"])
     assert logs.count("Violation") == 1, power.told(report)

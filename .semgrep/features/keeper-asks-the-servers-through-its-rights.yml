@@ -3,9 +3,10 @@ rules:
     languages: [python]
     severity: ERROR
     message: >-
-      The stream keeper asks the servers only through scripts.stream_keeper.mend.ask, with one of the asks that
-      scripts.stream_keeper.rights names. The login of a live keeper holds exactly those, so an ask written
-      elsewhere is refused by the servers in the middle of a repair, with the gate held.
+      The stream keeper writes an ask of the servers only in scripts.stream_keeper.mend.ask, with one of the asks
+      that scripts.stream_keeper.rights names; its calls into the JetStream library are held by the tests of those
+      rights. The login of a live keeper holds exactly what the rights name, so an ask written elsewhere is refused
+      by the servers in the middle of a repair, with the gate held.
     paths:
       include:
         - /scripts/stream_keeper/**
