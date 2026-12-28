@@ -11,7 +11,16 @@ from scripts.events.bus import Bus, Delivery, StateConflict
 from scripts.events.config import QueuePolicy
 from scripts.events.dead import dead_letter
 from scripts.events.envelope import Envelope
-from scripts.hive import account_slots, admission, execution_events, headroom, launch_steps, pod_identity, presence
+from scripts.hive import (
+    account_slots,
+    admission,
+    dispatch,
+    execution_events,
+    headroom,
+    launch_steps,
+    pod_identity,
+    presence,
+)
 from scripts.hive.lane_places import Places
 from scripts.hive.process_table import TABLE
 from scripts.swarm import capacity, launch_check, offer_quota, readiness
@@ -287,7 +296,8 @@ class Spoke:
             return recovered or ("held" if fit.held else "empty")
         try:
             heartbeat.check()
-            return self._apply(delivery, heartbeat)
+            with dispatch.launching():
+                return self._apply(delivery, heartbeat)
         except Exception:
             self._failed()
             return self._retry(delivery)
@@ -408,7 +418,8 @@ class Spoke:
             ):
                 return "busy"
             if own:
-                return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
+                with dispatch.launching():
+                    return self._ask_again(event, record["attempt"], entry.revision, pending.revision, heartbeat)  # pyright: ignore[reportOptionalMemberAccess]
         if status == "launching" and own:
             if not self._end_leftover(state["name"]):
                 return "uncertain"

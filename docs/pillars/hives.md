@@ -84,15 +84,16 @@ agentihooks hive install          # user service that runs agentihooks hive run
 - `hive install` writes and enables the `agentihooks-hive` user service, which runs `hive run` and restarts five
   seconds after any exit. From a linked git worktree it leaves the hive and ledger writer services of the
   machine as they are, says so and exits 1. `hive run` publishes sessions, quota, slots and repos every fifteen
-  seconds. After each beat with no launch of a claimed start and no resume order process still running, it reads the git
-  revision of the checkout it loaded its code from;
+  seconds. After each beat with no launch of a claimed start, no launch of a lane spoke and no resume order process still
+  running, it reads the git revision of the checkout it loaded its code from;
   when that revision moved, as after a `dev` pull, it prints
   `the hive <pid> restarts on the new code: the checkout moved from <old> to <new>` and exits, so the service starts it
   again on the new code. Agents run in herdr panes outside the service's cgroup and keep running. A revision it cannot
   read, as in an image with no git checkout, keeps it running. A revision it could not read at start and reads later
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
-  a resume in flight finishes on the old code before the restart. A launch or resume order process that never
-  exits holds the restart until it exits.
+  a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it
+  took until that launch started, failed or was put back; an idle spoke holds nothing. A launch or resume order process
+  that never ends holds the restart until it ends.
 - `agentihooks hive refresh` fetches a new bus login; `agentihooks hive revoke <id>` ends a member's
   ledger credential and bus login. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
   got up to that second and leaves the member as it is.
