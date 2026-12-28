@@ -188,15 +188,11 @@ def shared_store(name: str) -> postgres.PostgresLedgerRepository:
 @pytest.mark.parametrize("scenario", sorted(narrow_write_cases.SCENARIOS))
 def test_a_narrow_claim_on_postgres_stores_what_the_whole_write_stores(monkeypatch, scenario: str) -> None:
     narrow_write_cases.assert_same_write(shared_store, scenario, monkeypatch)
+    if scenario == "expired sync alert":
+        for case in alert_expiry_cases.CASES:
+            alert_expiry_cases.assert_same_expiry(shared_store, case, monkeypatch)
 
 
 @pytest.mark.parametrize("prepare", narrow_write_cases.FALLBACKS)
 def test_a_claim_the_narrow_write_cannot_prove_on_postgres_writes_nothing(monkeypatch, prepare) -> None:
     narrow_write_cases.assert_falls_back(shared_store, prepare, monkeypatch)
-
-
-@pytest.mark.parametrize("case", sorted(alert_expiry_cases.CASES))
-def test_a_narrow_expiry_on_postgres_stores_what_the_whole_write_stores(
-    monkeypatch: pytest.MonkeyPatch, case: str
-) -> None:
-    alert_expiry_cases.assert_same_expiry(shared_store, case, monkeypatch)
