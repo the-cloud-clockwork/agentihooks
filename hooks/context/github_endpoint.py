@@ -23,7 +23,7 @@ _TOKEN_READ = re.compile(
     r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
     re.IGNORECASE,
 )
-_TOKEN_VARIABLE = re.compile(r"\$\{?(?:\w*TOKEN|(?:\w*_)?PAT)\b", re.IGNORECASE)
+_TOKEN_VARIABLE = re.compile(r"\$\{?\w*(?:TOKEN|PAT)\b", re.IGNORECASE)
 _AUTHORIZATION = re.compile(r"\s*authorization\s*:", re.IGNORECASE)
 _USER_PART = re.compile(r"(?:https?://)?[^/?#@]*@", re.IGNORECASE)
 _LOGIN_FILES = frozenset({"-n", "--netrc", "--netrc-optional", "--netrc-file", "-K", "--config"})
@@ -121,7 +121,7 @@ def login_marked(command: str) -> str:
 
 def hides_token(name: str, value: str) -> bool:
     """Whether a variable is a token by its name and holds a value the command does not spell out."""
-    return bool(_TOKEN_VARIABLE.fullmatch(f"${name}") and _UNREAD_PART.fullmatch(value))
+    return bool(_TOKEN_VARIABLE.fullmatch(f"${name}")) and _UNREAD_PART.sub(UNREAD, value) == UNREAD
 
 
 def _hides_login(options: list[tuple[str, str]]) -> bool:
@@ -129,7 +129,8 @@ def _hides_login(options: list[tuple[str, str]]) -> bool:
     whose value the command does not spell out."""
     names = {name for name, _ in options}
     headers = [value for name, value in options if name in ("-H", "--header")]
-    stored = names & _EXPANDED_LOGINS and any(name == "--variable" and "@" in value for name, value in options)
+    variables = [value.partition("=")[0] for name, value in options if name == "--variable"]
+    stored = names & _EXPANDED_LOGINS and any("@" in variable for variable in variables)
     if stored or names & _LOGIN_FILES or any(header[:1] == "@" for header in headers):
         return True
     logins = [value for name, value in options if name in ("-u", "--user", "--oauth2-bearer")]

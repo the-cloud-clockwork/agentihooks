@@ -148,6 +148,15 @@ def test_a_deep_nest_of_substitutions_is_folded_ten_times_at_most() -> None:
     assert time.perf_counter() - start < 1
 
 
+@pytest.mark.wall_clock
+@pytest.mark.feature("github-rule-hidden-forms")
+def test_a_token_filled_with_a_deep_nest_of_substitutions_is_judged_at_once() -> None:
+    start = time.perf_counter()
+    assert not github_endpoint.hides_token("AH_TOKEN", "$(" * 24 + "/")
+    assert github_endpoint.hides_token("AH_TOKEN", "$(" * 24)
+    assert time.perf_counter() - start < 1
+
+
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_the_fresh_session_check_fails_once_a_hidden_form_passes_or_a_read_is_refused() -> None:
     check = github_rule_forms.refused
