@@ -46,7 +46,7 @@ _CODE_ROOT = Path(__file__).resolve().parents[2]
 _UNSET = object()
 _MUST_ANSWER = re.compile(r"""^MUST_ANSWER ?= ?(["'])(.*?)\1""", re.MULTILINE)
 _QUOTING = re.compile(r"""\\\n|[\\"']""")
-_WORD = re.compile(r"[a-z0-9]+")
+_PLAIN_WORD = re.compile(r"[a-z0-9]+")
 
 
 def is_ignored(filename: str) -> bool:
@@ -677,16 +677,16 @@ def must_answer(entry: dict[str, Any], payload: dict[str, Any]) -> bool:
     said = _MUST_ANSWER.search(gate_import.read_condition(Path(entry["path"])))
     if not said:
         return False
-    words = _WORD.findall(said[2].lower())
+    words = _PLAIN_WORD.findall(said[2].lower())
     call = f"{payload.get('tool_name')} {_texts(payload.get('tool_input'))}"
-    return not words or not set(words).isdisjoint(_WORD.findall(_QUOTING.sub("", call).lower()))
+    return not words or not set(words).isdisjoint(_PLAIN_WORD.findall(_QUOTING.sub("", call).lower()))
 
 
 def _unanswered(
     entry: dict[str, Any], run: dict[str, Any], step: str, payload: dict[str, Any], result: StepResult
 ) -> None:
     """Refuse the call when the condition must answer it, else skip the condition."""
-    reason = run.get("error") or f"exit {run.get('returncode')}: {(run.get('stderr') or '').strip()[-300:]}"
+    reason = run.get("error") or f"exit {run.get('returncode')}: {(run.get('stderr') or '').strip()[:300]}"
     if step != "pre" or not must_answer(entry, payload):
         _failed(entry, reason, result)
         return

@@ -300,9 +300,10 @@ In a shell script write it without spaces: `MUST_ANSWER="gh curl mirror"`.
 
 When such a condition gives no answer, because its timeout cut it off, it could not
 start, or it ended with a code other than 0 and 2, the call is refused with the
-reason. With words, only a call whose tool name or input holds one of them is
-refused: a word counts whole, in any case, and quotes and backslashes inside it are
-ignored. With an empty text every call the matcher names is refused. The line is
+reason. With words, only a call whose tool name or input values hold one of them is
+refused. The call is read without its quotes and backslashes and in any case, and a
+word ends at anything but a letter or a digit, so `mirror` stands in `a_mirror` and
+not in `mirrored`. With an empty text every call the matcher names is refused. The line is
 read only after a failure, so it adds no wait, and `post`, `stop`, `start` and
 `.async` conditions ignore it.
 
