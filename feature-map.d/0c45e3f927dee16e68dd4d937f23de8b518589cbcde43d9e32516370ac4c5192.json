@@ -1,0 +1,11 @@
+{
+  "id": "instruction-load-logger",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t10-3",
+  "behaviour": "Instruction load events retain per-session character totals and the existing injection trace, with shipped settings delivering the event to the hook dispatcher.",
+  "seam": "InstructionsLoaded event through the hook dispatcher, instruction log and profile loaded command",
+  "tests": [
+    "tests/test_hook_instructions_loaded.py::test_later_loads_keep_the_existing_trace_and_character_totals",
+    "tests/test_hook_instructions_loaded.py::test_registered_event_uses_the_hook_dispatcher"
+  ]
+}
