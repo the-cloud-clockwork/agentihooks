@@ -243,7 +243,7 @@ def test_a_long_test_name_and_an_unclosed_heading_are_read_in_linear_time(swarm:
     [
         ("'/home/runner/_work/r/r/scripts/one.py'", ["scripts/one.py"]),
         ('"/root/a/a/scripts/one.py" /root/b/b/scripts/two.py', ["scripts/one.py", "scripts/two.py"]),
-        ("prefix/root/a/a/scripts/one.py", ["scripts/one.py"]),
+        ("prefix/root/a/a/scripts/one.py", []),
         ("/root/a/a/scripts/one.py/b/b/scripts/two.py", ["scripts/two.py"]),
         ("//r/r/scripts/one.py", ["scripts/one.py"]),
         ("/r/r/scripts/one.py", []),

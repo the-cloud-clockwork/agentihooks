@@ -52,7 +52,7 @@ SECTION = re.compile(
     r"^_+ (?:ERROR (?:at \w+ of|collecting) )?(\S[^\s\[]*)(?:\[[^\n]*)? _+\n(.*?)(?=^(?:_+ [^\n]* _+$|=+ |-+ Captured ))",
     re.MULTILINE | re.DOTALL,
 )
-CHECKOUT = re.compile(r"/[^\s'\"]*/([^\s'\"/]+)/\1/")
+CHECKOUT = re.compile(r"/[^\s'\"]*")
 OUTAGES = (*promotion_watch.OUTAGE_SIGNS, "failed to do request")
 OUTAGE_LINES = 15
 REFRESH_MS = 120_000
@@ -159,9 +159,17 @@ def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tup
     return tasks, [row["filename"] for row in found if "filename" in row]
 
 
+def _checkout(match: re.Match[str]) -> str:
+    parts = match[0].split("/")
+    for index in range(len(parts) - 3, 1, -1):
+        if parts[index] and parts[index] == parts[index + 1]:
+            return "/".join(parts[index + 2 :])
+    return match[0]
+
+
 def _named(text: str, files: Iterable[str]) -> list[str]:
     """The files among the given ones that a failure text names, by path or, for a module, by dotted name."""
-    text = CHECKOUT.sub("", text)
+    text = CHECKOUT.sub(_checkout, text)
     known = [path for path in files if "/" in path or not path.endswith(".py")]
     return [path for path in known if re.search(rf"(?<![\w./-])(?:{_names(path)})(?!\w)", text)]
 
