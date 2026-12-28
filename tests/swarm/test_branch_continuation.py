@@ -30,11 +30,12 @@ def _task(envelope=None):
     return {**task, "handoff_envelope": envelope} if envelope else task
 
 
-def test_a_successor_cuts_its_worktree_from_the_predecessors_branch_and_pushes_back_to_it():
-    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, _task(CONTINUED))
-    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001 " in rendered
-    assert "git push -u origin HEAD:engineer-a1b2c3-0001" in rendered
-    assert "wt.sh new engineer-a1b2c3-0002 (" not in rendered
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_successor_prepares_its_worktree_without_forcing_the_predecessors_branch(kind: str) -> None:
+    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_task(CONTINUED), "kind": kind})
+    assert "2. Prepare your task worktree: agentihooks swarm sw prepare " in rendered
+    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001" not in rendered
+    assert "git push -u origin HEAD:engineer-a1b2c3-0001" not in rendered
 
 
 def test_a_successor_whose_branch_is_gone_starts_fresh_and_reads_why():
@@ -60,8 +61,17 @@ def test_no_continuation_line_without_a_branch_verdict(envelope):
     assert "--from" not in rendered and "Start your worktree" not in rendered and "continue it" not in rendered
 
 
-def test_the_continuation_line_names_the_branch_its_head_and_the_push():
-    assert prompt.continuation_lines(_task(CONTINUED)) == [
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_the_code_continuation_line_leaves_the_branch_decision_to_prepare(kind: str) -> None:
+    assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
+        "Your predecessor's branch engineer-a1b2c3-0001 is on the remote at 4f2a9c0. The worktree preparation "
+        "command below starts from dev if its work has landed and continues the branch otherwise."
+    ]
+
+
+@pytest.mark.parametrize("kind", ["troubleshoot", "tune", "ops"])
+def test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push(kind: str) -> None:
+    assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
         "Your predecessor's branch engineer-a1b2c3-0001 is on the remote at 4f2a9c0: continue it. The worktree "
         "step below cuts your worktree from it; push with git push -u origin HEAD:engineer-a1b2c3-0001 so its "
         "commits and its pull request carry on."
@@ -87,10 +97,12 @@ def _reclaimed(verdict):
 RECLAIM_KEYS = ("remote_branch", "remote_head", "continue_from", "fresh_reason")
 
 
-def test_a_reclaimed_task_cuts_its_worktree_from_the_retired_agents_branch():
-    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, _reclaimed(CONTINUED))
-    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001 " in rendered
-    assert "git push -u origin HEAD:engineer-a1b2c3-0001" in rendered
+@pytest.mark.parametrize("kind", ["code", "ci"])
+def test_a_reclaimed_task_prepares_its_worktree_without_forcing_the_retired_branch(kind: str) -> None:
+    rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_reclaimed(CONTINUED), "kind": kind})
+    assert "2. Prepare your task worktree: agentihooks swarm sw prepare " in rendered
+    assert "wt.sh new engineer-a1b2c3-0002 --from origin/engineer-a1b2c3-0001" not in rendered
+    assert "git push -u origin HEAD:engineer-a1b2c3-0001" not in rendered
 
 
 def test_a_reclaimed_task_with_no_pushed_branch_starts_fresh_and_reads_why():
