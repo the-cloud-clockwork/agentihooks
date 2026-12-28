@@ -314,6 +314,14 @@ def test_the_controller_opens_and_writes_every_current_bucket(signer: nats_grant
     asyncio.run(run())
 
 
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+@pytest.mark.parametrize("subject", ["$KV.inbox_legacy.proof", "$JS.API.STREAM.PURGE.KV_inbox_legacy"])
+def test_the_controller_is_refused_on_the_retired_inbox_bucket(signer: nats_grant.Signer, subject: str) -> None:
+    credentials = _signed(signer, "controller", nats_grant.controller_claims())
+    seen = _publish_refusals(signer, credentials, subject)
+    assert len(seen) == 1 and "permissions violation" in seen[0].lower()
+
+
 @pytest.mark.feature("controller-moves-streams-off-a-server")
 def test_only_the_controller_asks_a_stream_to_leave_a_server() -> None:
     def leaves(allowed: Iterable[str]) -> list[str]:
