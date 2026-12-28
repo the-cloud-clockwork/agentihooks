@@ -214,51 +214,104 @@ def test_lint_actions_grades_dashboard_columns_with_the_antoncore_dev_checker() 
 
 
 @pytest.mark.feature("shared-checkout-one-request")
-@pytest.mark.parametrize("failure", ["", "missing", "api"])
-def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(tmp_path, failure):
-    import io
+@pytest.mark.parametrize(
+    "failure",
+    [
+        "",
+        "missing",
+        "missing-tree",
+        "null-data",
+        "errors",
+        "revision",
+        "api",
+        "binary",
+        "truncated",
+        "bytes",
+        "unsafe-path",
+        "unsafe-input",
+    ],
+)
+def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(tmp_path: Path, failure: str) -> None:
+    import json
     import os
-    import tarfile
+    import sys
 
     script = next(
         step for step in _workflow()["jobs"]["lint-actions"]["steps"] if step.get("id") == "antoncore-checkout"
     )["run"]
     revision = "0123456789abcdef0123456789abcdef01234567"
-    archive = tmp_path / "source.tar.gz"
-    with tarfile.open(archive, "w:gz") as bundle:
-        for name in ("checker.py", "dashboards/one.json", "unselected.txt"):
-            if failure == "missing" and name == "checker.py":
-                continue
-            data = name.encode()
-            member = tarfile.TarInfo(f"owner-repo-{revision}/{name}")
-            member.size = len(data)
-            bundle.addfile(member, io.BytesIO(data))
+
+    def blob(text: str) -> dict[str, object]:
+        return {"isBinary": False, "isTruncated": False, "byteSize": len(text.encode()), "text": text}
+
+    commit = {
+        "oid": revision,
+        "path0": {"path": "checker.py", "object": blob("checker.py café\n")},
+        "path1": {
+            "path": "dashboards",
+            "object": {"entries": [{"path": "dashboards/one.json", "object": blob("dashboards/one.json")}]},
+        },
+    }
+    response = {"data": {"repository": {"object": commit}}}
+    if failure == "missing":
+        commit["path0"] = None
+    elif failure == "missing-tree":
+        commit["path1"] = None
+    elif failure == "null-data":
+        response["data"] = None
+    elif failure == "errors":
+        response["errors"] = [{"message": "refused"}]
+    elif failure == "revision":
+        commit["oid"] = "dev"
+    elif failure == "binary":
+        commit["path0"]["object"]["isBinary"] = True
+    elif failure == "truncated":
+        commit["path1"]["object"]["entries"][0]["object"]["isTruncated"] = True
+    elif failure == "bytes":
+        commit["path0"]["object"]["byteSize"] = 1
+    elif failure == "unsafe-path":
+        commit["path1"]["object"]["entries"][0]["path"] = "../escaped"
+    fixture = tmp_path / "response.json"
+    fixture.write_text(json.dumps(response))
     tools = tmp_path / "bin"
     tools.mkdir()
     gh = tools / "gh"
     gh.write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\n"
-        'case "$2" in\n'
-        "  repos/owner/repo/tarball/dev)\n"
-        '    [[ "$FAILURE" != api ]] || exit 19\n'
-        '    cat "$ARCHIVE" ;;\n'
-        "  *) exit 17 ;;\n"
-        "esac\n"
+        f"#!{sys.executable}\n"
+        "import json, os, re, sys\n"
+        "from pathlib import Path\n"
+        'with Path(os.environ["CALLS"]).open("a") as calls: calls.write("request\\n")\n'
+        'assert sys.argv[1:3] == ["api", "graphql"], sys.argv\n'
+        'fields = dict(arg.split("=", 1) for arg in sys.argv[3:] if "=" in arg)\n'
+        'assert fields["owner"] == "owner" and fields["name"] == "repo" and fields["ref"] == "dev"\n'
+        'query = re.sub(r"\\s+", "", fields["query"])\n'
+        'assert "object(expression:$ref)" in query and query.count("...onCommit{") == 1\n'
+        'assert query.index("...onCommit{") < query.index("path0:file(") < query.index("path1:file(")\n'
+        "assert 'path0:file(path:\"checker.py\")' in query\n"
+        "assert 'path1:file(path:\"dashboards\")' in query or 'path1:file(path:\"dashboards/\")' in query\n"
+        'assert "entries{" in query and all(field in query for field in ("isBinary", "isTruncated", "byteSize", "text"))\n'
+        'if os.environ["FAILURE"] == "api": sys.exit(19)\n'
+        'sys.stdout.write(Path(os.environ["RESPONSE"]).read_text())\n'
     )
     gh.chmod(0o755)
     output = tmp_path / "output"
+    calls = tmp_path / "calls"
     destination = tmp_path / "selected"
     result = subprocess.run(
         ["bash", "-c", script],
+        cwd=tmp_path,
         env={
             **os.environ,
             "PATH": f"{tools}:{os.environ['PATH']}",
             "REPOSITORY": "owner/repo",
             "REF": "dev",
             "DESTINATION": str(destination),
-            "SELECTED_PATHS": "checker.py\ndashboards/",
+            "SELECTED_PATHS": "../checker.py\ndashboards/"
+            if failure == "unsafe-input"
+            else "\nchecker.py\n\ndashboards/\n",
             "GITHUB_OUTPUT": str(output),
-            "ARCHIVE": str(archive),
+            "RESPONSE": str(fixture),
+            "CALLS": str(calls),
             "FAILURE": failure,
         },
         capture_output=True,
@@ -267,12 +320,17 @@ def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(t
     if failure:
         assert result.returncode != 0
         assert not output.exists()
+        assert not (tmp_path / "escaped").exists()
     else:
         assert result.returncode == 0, result.stderr
-        assert (destination / "checker.py").read_text() == "checker.py"
+        assert (destination / "checker.py").read_text() == "checker.py café\n"
         assert (destination / "dashboards/one.json").read_text() == "dashboards/one.json"
         assert not (destination / "unselected.txt").exists()
         assert output.read_text() == f"revision={revision}\n"
+    if failure == "unsafe-input":
+        assert not calls.exists()
+    else:
+        assert calls.read_text().splitlines() == ["request"]
 
 
 def test_lint_actions_prepares_the_dashboard_checker_in_the_background_before_its_other_steps() -> None:
