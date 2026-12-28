@@ -10,5 +10,7 @@
     "tests/deployment/test_worker_hive_masters.py::test_masters_refuses_every_secret_also_given_to_workers",
     "tests/deployment/test_hive_masters_rollout.py::test_worker_reading_requires_both_declared_containers",
     "tests/deployment/test_hive_masters_rollout.py::test_release_stamp_requires_both_container_images"
-  ]
+  ],
+  "operator_words": "The chart adds the masters container to the hive pod",
+  "ordered_at": "2026-12-28"
 }

@@ -5,6 +5,8 @@ import pytest
 
 from scripts.hive import rollout
 
+pytestmark = pytest.mark.feature("hive-masters-chart")
+
 
 def workload(kind: str) -> dict[str, Any]:
     return {
