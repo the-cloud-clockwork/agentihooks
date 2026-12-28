@@ -164,6 +164,77 @@ def test_one_product_file_keeps_the_registered_check_requirement(proof: dict[str
     assert not proof["downloads"]
 
 
+@pytest.mark.parametrize(
+    "paths",
+    [
+        ["docs/pillars/swarm.md"],
+        ["docs/reference/ci-lab.md", "docs/reference/index.md"],
+        ["README.md", "docs/reference/index.rst"],
+        ["docs/pillars/swarm.md", "changelog.d/page.fixed.md", "feature-map.d/page.json"],
+    ],
+)
+@pytest.mark.feature("pages-only-fix-closes-on-dev")
+def test_page_only_fixes_close_on_their_commit_without_test_runs(proof: dict[str, Any], paths: list[str]) -> None:
+    proof["files"] = [{"filename": path} for path in paths]
+    proof["run"]["conclusion"] = "failure"
+    assert close() == ""
+    assert not proof["downloads"]
+    assert not any("/actions/" in path for path in proof["reads"])
+
+
+@pytest.mark.parametrize("executed", [True, False])
+@pytest.mark.feature("pages-only-fix-closes-on-dev")
+def test_pages_with_tests_keep_executed_green_proof(proof: dict[str, Any], executed: bool) -> None:
+    proof["files"].append({"filename": "docs/pillars/swarm.md"})
+    if not executed:
+        proof["log"] = ""
+    refusal = close()
+    assert (refusal == "") is executed
+    if not executed:
+        assert "green dev run" in refusal
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "scripts/product.py",
+        "docs/example.py",
+        "docs/example.sh",
+        "docs/example.js",
+        "AGENTS.md",
+        "CLAUDE.md",
+        "docs/AGENTS.md",
+        "docs/CLAUDE.md",
+        "profiles/engineer/README.md",
+        "profiles/engineer/rules/response.md",
+        ".claude/rules/response.md",
+        "rules/response.md",
+        "skills/example/SKILL.md",
+        "docs/rules/response.md",
+        "docs/skills/example/SKILL.md",
+    ],
+)
+@pytest.mark.feature("pages-only-fix-closes-on-dev")
+def test_pages_mixed_with_runtime_or_instruction_text_keep_the_check(proof: dict[str, Any], path: str) -> None:
+    proof["files"] = [{"filename": "docs/pillars/swarm.md"}, {"filename": path}]
+    assert "registered fresh session check" in close()
+    assert not proof["downloads"]
+
+
+@pytest.mark.feature("pages-only-fix-closes-on-dev")
+def test_page_landing_keeps_earlier_own_runtime_changes_held(proof: dict[str, Any]) -> None:
+    proof["files"] = [{"filename": "docs/pillars/swarm.md"}]
+    proof["earlier"] = [{"sha": OLD, "commit": {"message": "fix task t1"}}]
+    assert "registered fresh session check" in close()
+
+
+@pytest.mark.parametrize("previous", ["scripts/product.py", "docs/AGENTS.md", "profiles/engineer/README.md"])
+@pytest.mark.feature("pages-only-fix-closes-on-dev")
+def test_page_rename_keeps_runtime_and_instruction_sources_held(proof: dict[str, Any], previous: str) -> None:
+    proof["files"] = [{"filename": "docs/pillars/swarm.md", "previous_filename": previous}]
+    assert "registered fresh session check" in close()
+
+
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")
 def test_earlier_task_product_commit_keeps_the_check(proof: dict[str, Any]) -> None:
     proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t1"}}]
