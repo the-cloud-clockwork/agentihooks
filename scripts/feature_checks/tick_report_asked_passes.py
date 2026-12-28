@@ -2,6 +2,7 @@
 records held in memory."""
 
 import json
+from types import SimpleNamespace
 from typing import Any, cast
 
 SLUG = "probe"
@@ -34,16 +35,12 @@ def bounded() -> bool:
 
     read = dict.fromkeys(streams.values(), 0)
 
-    class Counted:
-        def __getattr__(self, name: str) -> Any:
-            return getattr(client, name)
+    def counting(name: str, **bounds: Any) -> Any:
+        found = client.xrevrange(name, **bounds)
+        read[name] += len(found)
+        return found
 
-        def xrevrange(self, name: str, **bounds: Any) -> Any:
-            found = client.xrevrange(name, **bounds)
-            read[name] += len(found)
-            return found
-
-    store.redis = cast(Any, Counted())
+    store.redis = SimpleNamespace(xrevrange=counting, lrange=client.lrange, get=client.get)
     report = tick_report.read(store, SLUG, ASKED)
     asked = ASKED * ROWS
     counted = [row["count"] for row in report["steps"]] == [asked] == [row["records"] for row in report["records"]]
