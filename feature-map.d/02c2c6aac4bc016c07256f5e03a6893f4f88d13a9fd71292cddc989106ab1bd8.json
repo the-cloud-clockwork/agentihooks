@@ -7,6 +7,7 @@
   "tests": [
     "tests/context/test_broadcast_text.py::test_a_session_can_register_and_prompt_without_the_delivery_file",
     "tests/context/test_broadcast_text.py::test_remaining_operator_broadcast_text_uses_the_delivery_file",
+    "tests/context/test_broadcast_text.py::test_a_stopped_subagent_closes_with_broadcast_text_disabled",
     "tests/inbox/test_standalone_session.py::test_a_started_init_agent_session_takes_mail_under_its_name"
   ]
 }

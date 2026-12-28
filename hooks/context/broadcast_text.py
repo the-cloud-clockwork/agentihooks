@@ -1,3 +1,4 @@
+import logging
 import re
 import time
 from functools import partial
@@ -121,7 +122,7 @@ def check_and_inject_broadcasts(session_id: str) -> None:
             emitter.when_last_sent(partial(broadcast._record_delivery, session_id, msg, now_ts))
             injected += 1
     except Exception:
-        pass
+        logging.exception("broadcast delivery failed")
 
 
 def context_kind(context: str) -> str:
@@ -150,6 +151,7 @@ def get_pretool_context(session_id: str, *, claim_unseen: bool = True, agent_id:
             return None
         return broadcast.format_critical_context(msgs, session_id if claim_unseen else "")
     except Exception:
+        logging.exception("broadcast tool context failed")
         return None
 
 

@@ -32,8 +32,7 @@
   "S110": 4
  },
  "hooks/context/broadcast.py": {
-  "BLE001": 2,
-  "S110": 2
+  "S110": 1
  },
  "hooks/context/ci_manifesto.py": {
   "BLE001": 1
@@ -120,7 +119,7 @@
   "BLE001": 1
  },
  "hooks/hook_manager.py": {
-  "BLE001": 102,
+  "BLE001": 101,
   "S110": 18,
   "S112": 1
  },

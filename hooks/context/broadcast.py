@@ -229,7 +229,7 @@ def _not_held(holder: str, msgs: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def record_told(session_id: str, context: str, agent_id: str = "") -> None:
     """Record the standing messages that stand whole in a context that went out, for the sub agent that got it if any."""
-    if not context or not BROADCAST_ENABLED or worker_mode.active():
+    if not context or not HAS_TEXT or not BROADCAST_ENABLED or worker_mode.active():
         return
     now_ts = time.time()
     try:
@@ -1063,7 +1063,7 @@ def heartbeat_sessions() -> dict[str, int]:
 def end_sub_agent(payload: dict[str, Any]) -> None:
     """Close a sub agent that stopped and set aside what it was told; a payload without an agent id ends nothing."""
     agent_id = payload.get("agent_id", "")
-    if not agent_id or not BROADCAST_ENABLED or sys.platform == "win32":
+    if not agent_id or sys.platform == "win32":
         return
     try:
         if session_status(agent_id):
