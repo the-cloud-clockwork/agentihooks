@@ -502,7 +502,7 @@ def test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens():
 @pytest.mark.feature("hub-grant-names-every-reactor-store")
 def test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.events.config import BusConfig
-    from scripts.events.memory import open_bus
+    from scripts.events.factory import open_bus
     from scripts.hub import outages, registry, runner
 
     bus = open_bus(BusConfig())
