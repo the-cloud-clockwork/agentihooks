@@ -253,24 +253,23 @@ def test_rest_checkout_reads_selected_files_from_one_revision_and_fails_closed(t
         },
     }
     response = {"data": {"repository": {"object": commit}}}
-    if failure == "missing":
-        commit["path0"] = None
-    elif failure == "missing-tree":
-        commit["path1"] = None
-    elif failure == "null-data":
-        response["data"] = None
-    elif failure == "errors":
-        response["errors"] = [{"message": "refused"}]
-    elif failure == "revision":
-        commit["oid"] = "dev"
-    elif failure == "binary":
-        commit["path0"]["object"]["isBinary"] = True
-    elif failure == "truncated":
-        commit["path1"]["object"]["entries"][0]["object"]["isTruncated"] = True
-    elif failure == "bytes":
-        commit["path0"]["object"]["byteSize"] = 1
-    elif failure == "unsafe-path":
-        commit["path1"]["object"]["entries"][0]["path"] = "../escaped"
+    mutations = {
+        "missing": (("data", "repository", "object", "path0"), None),
+        "missing-tree": (("data", "repository", "object", "path1"), None),
+        "null-data": (("data",), None),
+        "errors": (("errors",), [{"message": "refused"}]),
+        "revision": (("data", "repository", "object", "oid"), "dev"),
+        "binary": (("data", "repository", "object", "path0", "object", "isBinary"), True),
+        "truncated": (("data", "repository", "object", "path1", "object", "entries", 0, "object", "isTruncated"), True),
+        "bytes": (("data", "repository", "object", "path0", "object", "byteSize"), 1),
+        "unsafe-path": (("data", "repository", "object", "path1", "object", "entries", 0, "path"), "../escaped"),
+    }
+    if failure in mutations:
+        keys, value = mutations[failure]
+        target = response
+        for key in keys[:-1]:
+            target = target[key]
+        target[keys[-1]] = value
     fixture = tmp_path / "response.json"
     fixture.write_text(json.dumps(response))
     tools = tmp_path / "bin"
