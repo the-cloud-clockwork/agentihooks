@@ -2,8 +2,9 @@
 
 A direct landing has no pull request whose head could count a fix round, so the intent gate notes each new commit link
 a refused close gives. `swarm trace-plan` counts the noted commits that are on dev and name the task. The first is the
-landing itself and counts no round, and neither does one the judge was already shown. After ROUNDS of them it sends the finding and the agent's own answer to the judge, and only a later comment of that judge closes the
-task or sends it back to new rounds. Rounds alone never pass a task.
+landing itself and counts no round, and neither does a commit the judge was already shown. After ROUNDS rounds it sends
+the finding and the agent's own answer to the judge, and only a later comment of that judge closes the task or sends it
+back to new rounds. Rounds alone never pass a task.
 """
 
 import re
