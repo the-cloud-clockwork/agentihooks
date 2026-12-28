@@ -42,6 +42,15 @@ def back_after_s(report: Mapping[str, Any]) -> float:
     return round(stages["started again"] - stages["cut"] + max([*opened, *at_work.values()]), 1)
 
 
+def unrecorded(report: Mapping[str, Any]) -> list[str]:
+    """The miss of a play that read the keeper's record beside the gate and found none that ends with the gate
+    opened."""
+    left = [(line.get("stream"), line.get("step")) for line in report.get("record", [])]
+    if "record" not in report or left[-1:] == [(GATE_STREAM, "opened")]:
+        return []
+    return ["the keeper left no record beside the gate that ends with the gate opened"]
+
+
 def misses(report: Mapping[str, Any]) -> list[str]:
     """Every way a play of the night with the keeper falls short of the way back; empty when it shows it whole."""
     found = list[str]()
@@ -52,9 +61,7 @@ def misses(report: Mapping[str, Any]) -> list[str]:
     steps = [(line["stream"], line["step"]) for line in report.get("keeper", [])]
     if steps[-1:] != [(GATE_STREAM, "opened")]:
         found.append("the keeper did not open the gate as its last step")
-    left = [(line.get("stream"), line.get("step")) for line in report.get("record", [])]
-    if "record" in report and left[-1:] != [(GATE_STREAM, "opened")]:
-        found.append("the keeper left no record beside the gate that ends with the gate opened")
+    found += unrecorded(report)
     for name, one in report.get("streams", {}).items():
         if not str(one.get("way", "")).startswith(BY_THE_KEEPER):
             found.append(f"{name} came back {one.get('way')}: the cut did not meet the fault")
