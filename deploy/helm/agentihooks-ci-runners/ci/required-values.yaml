@@ -1,0 +1,7 @@
+# What GitHub's chart refuses to render without, for the checks that render every chart.
+gha-runner-scale-set:
+  githubConfigUrl: https://github.com/example-organisation
+  githubConfigSecret: github-app  # nosecret: the name of the Kubernetes Secret
+  controllerServiceAccount:
+    name: arc-gha-rs-controller
+    namespace: ci-controller
