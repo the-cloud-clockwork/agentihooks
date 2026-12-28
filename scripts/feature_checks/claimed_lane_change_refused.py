@@ -4,7 +4,7 @@ from copy import deepcopy
 from email.message import Message
 from io import BytesIO
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 from scripts.feature_checks import op_context_typed
@@ -76,7 +76,7 @@ def _answer(failure: Exception | None) -> tuple[int, dict[str, Any], bool]:
     payload = {
         "operation_id": "lane-update",
         "ops": [operation],
-        "guards": {"tasks/probe": resources.resource_revision(doc, "tasks/probe")},
+        "guards": {"tasks/probe": cast(Any, resources).resource_revision(doc, "tasks/probe")},
     }
     encoded = json.dumps(payload).encode()
     headers = Message()
