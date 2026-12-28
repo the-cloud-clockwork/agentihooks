@@ -180,6 +180,40 @@ def test_the_tick_keeps_a_master_whose_own_hooks_still_beat(store: RedisStore) -
     assert not master_move.superseded(store, "sw", old.name)
 
 
+@pytest.mark.feature("master-fence-before-tick")
+def test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retries(store: RedisStore) -> None:  # noqa: F811
+    from scripts.swarm import tick as tick_module
+
+    old = seated(store, on="workstation")
+    store.put_agent("sw", replace(old, state="finished"))
+
+    class Runtime(FakeRuntime):
+        def __init__(self) -> None:
+            super().__init__()
+            self.reads = 0
+
+        def live_names(self) -> set[str]:
+            self.reads += 1
+            if self.reads == 2:
+                raise SwarmError("probe")
+            return super().live_names()
+
+    runtime = Runtime()
+    actions = tick_module._master("sw", store.config("sw"), store, runtime, RETURN)
+
+    assert any("probe" in action for action in actions)
+    assert runtime.masters == []
+    assert store.seats.occupant(SEAT).occupant == old.name
+    assert any(agent.name == old.name for agent in store.agents("sw"))
+    assert not master_move.superseded(store, "sw", old.name)
+
+    actions = tick_module._master("sw", store.config("sw"), store, runtime, RETURN + MINUTE)
+
+    assert len(runtime.masters) == 1, actions
+    assert store.seats.occupant(SEAT).occupant == runtime.masters[0][0]
+    assert master_move.superseded(store, "sw", old.name)
+
+
 @pytest.mark.feature("master-fence-before-fallback")
 @pytest.mark.parametrize(
     "op",
