@@ -2,6 +2,7 @@
 
 import time
 from pathlib import Path
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -311,6 +312,19 @@ def test_a_refusal_of_one_client_is_not_taken_for_another(
         assert fold.owners(redis, LISTED) == {}
         assert fold.owners(cast(Any, StoreDouble()), LISTED) == {"part": "main"}
         assert fold.owners(redis, LISTED) == {}
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_a_refused_client_without_a_hash_is_known_by_identity(monkeypatch: pytest.MonkeyPatch) -> None:
+    client, twin = SimpleNamespace(), SimpleNamespace()
+    links = Links(NotPermitted("no permission"), {"part": "main"})
+    monkeypatch.setattr(auth, "parts", links)
+    with status.one_run():
+        assert fold.owners(client, LISTED) == {}
+        assert fold.owners(client, LISTED) == {}
+        assert fold.owners(twin, LISTED) == {"part": "main"}
+    assert fold.owners(client, LISTED) == {"part": "main"}
+    assert [asked is client for asked in links.asked] == [True, False, True]
 
 
 @pytest.mark.feature("swarm-status-asks-refused-links-once")
