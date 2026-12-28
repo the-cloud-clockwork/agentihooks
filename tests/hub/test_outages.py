@@ -3,6 +3,7 @@ leaves at the master seat of every swarm the hub serves."""
 
 import json
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 
@@ -27,7 +28,7 @@ def rig(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "")
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("rig", "/repo", 1, 1))
-    bus = open_bus(BusConfig())
+    bus = cast(Any, open_bus(BusConfig()))
     now = [T0]
     for hive_id in ("hive-a", "hive-b", "hive-c"):
         registry.update(store.redis, hive_id, ["ui=no"])

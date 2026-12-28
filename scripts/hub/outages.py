@@ -183,11 +183,9 @@ class Outages:
 
     def _close(self, store: "RedisStore", open_: dict[str, Any], boots: dict[str, Any]) -> None:
         pending = sorted(hive_id for hive_id, back in open_["hives"].items() if back is None)
-        text = self._text(store, open_, boots)
-        fyi = not pending
+        text, first = self._text(store, open_, boots), open_["first_boot_s"]
         for slug in store.slugs():
-            item_id = master_notice.once("outage", slug, open_["first_boot_s"])
-            master_notice.send(store.redis, slug, text, item_id, fyi=fyi)
+            master_notice.send(store.redis, slug, text, master_notice.once("outage", slug, first), fyi=not pending)
 
     def _text(self, store: "RedisStore", open_: dict[str, Any], boots: dict[str, Any]) -> str:
         lines = [f"Outage at {_stamp(open_['first_boot_s'])}."]
@@ -219,12 +217,8 @@ class Outages:
         return cast(list[Any], lines) if isinstance(lines, list) else None
 
     def _keeper_text(self, store: "RedisStore", since_s: int) -> str:
-        lines = self._keeper_lines(store) or []
-        kept: list[dict[str, Any]] = [
-            cast(dict[str, Any], line)
-            for line in lines
-            if isinstance(line, dict) and (at := _at_s(line.get("at"))) is not None and at >= since_s
-        ]
+        told = [cast(dict[str, Any], line) for line in self._keeper_lines(store) or [] if isinstance(line, dict)]
+        kept = [line for line in told if (at := _at_s(line.get("at"))) is not None and at >= since_s]
         if not kept:
             return NO_REPAIR
         said = "; ".join(
