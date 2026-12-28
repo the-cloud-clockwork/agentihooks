@@ -1,0 +1,13 @@
+{
+  "id": "mcp-layer-lifespan",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-5",
+  "behaviour": "A daemon watches raw layer inputs once, invalidates providers when they change and sends pending resource, prompt and tool list changes to legacy clients on each affected client's next request; reload marks lists dirty even without a rendered file change.",
+  "seam": "hooks.mcp._lifespan, scripts.mcp_serving.watch.refresh and the reload route through real MCP client message handlers",
+  "tests": [
+    "tests/test_mcp_lifespan.py::test_legacy_clients_receive_each_changed_list_on_their_next_request_once",
+    "tests/test_mcp_lifespan.py::test_reload_marks_lists_dirty_even_without_a_rendered_file_change",
+    "tests/test_mcp_lifespan.py::test_source_watcher_invalidates_providers_for_every_layer_input",
+    "tests/test_mcp_lifespan.py::test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon"
+  ]
+}
