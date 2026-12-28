@@ -5,6 +5,7 @@ import sys
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from types import SimpleNamespace
 from typing import cast
 from unittest.mock import Mock
 
@@ -169,3 +170,24 @@ def test_the_registered_check_fails_once_a_wait_is_gone(
     assert fresh_proof.CHECKS["login-renewal-kept"] is login_renewal_kept.kept
     assert login_renewal_kept.kept() is not bool(broken)
     assert not login.root(1).exists()
+
+
+@pytest.mark.feature("login-renewal-outlives-stop")
+def test_the_renewal_check_marks_its_end_before_releasing_the_waiter(monkeypatch: pytest.MonkeyPatch) -> None:
+    released, inspected = threading.Event(), threading.Event()
+
+    class Ended(threading.Event):
+        def is_set(self) -> bool:
+            marked = super().is_set()
+            inspected.set()
+            return marked
+
+    def release() -> None:
+        released.set()
+        assert inspected.wait(10)
+
+    def wait() -> None:
+        assert released.wait(10)
+
+    monkeypatch.setattr(login_renewal_kept, "threading", SimpleNamespace(Event=Ended, Timer=threading.Timer))
+    assert login_renewal_kept._outlasts(wait, release)
