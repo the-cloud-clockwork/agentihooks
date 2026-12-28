@@ -9,7 +9,7 @@ import pytest
 from scripts.hive import auth, cli, registry, remove
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-drain-failure-kept")]
+pytestmark = pytest.mark.unit
 
 HIVE, POD = "z54s", "z54s-worker-hive-0"
 
@@ -41,6 +41,7 @@ def _ends_with(monkeypatch: pytest.MonkeyPatch, error: BaseException) -> None:
     monkeypatch.setattr(remove, "settle", unforeseen_step)
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_an_unexpected_error_in_the_drain_is_kept_with_its_traceback_hive_pod_and_time(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -60,6 +61,7 @@ def test_an_unexpected_error_in_the_drain_is_kept_with_its_traceback_hive_pod_an
 
 
 @pytest.mark.parametrize("error", [auth.HiveError("no record"), SystemExit("no login"), KeyboardInterrupt()])
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_refusal_an_exit_and_an_interrupt_are_kept_too(
     home: Path, monkeypatch: pytest.MonkeyPatch, error: BaseException
 ) -> None:
@@ -73,6 +75,7 @@ def test_a_refusal_an_exit_and_an_interrupt_are_kept_too(
     assert type(error).__name__ in _kept(home).splitlines()[-1]
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_store_that_cannot_be_reached_at_all_is_kept(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def refused() -> Any:
         raise ConnectionRefusedError("no store")
@@ -85,6 +88,7 @@ def test_a_store_that_cannot_be_reached_at_all_is_kept(home: Path, monkeypatch: 
     assert _kept(home).splitlines()[-1] == "ConnectionRefusedError: no store"
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_the_error_behind_the_error_is_kept(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     error = RuntimeError("the last one")
     error.__cause__ = ValueError("the first one")
@@ -96,6 +100,7 @@ def test_the_error_behind_the_error_is_kept(home: Path, monkeypatch: pytest.Monk
     assert "ValueError: the first one" in _kept(home)
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_second_failed_drain_leaves_the_first_one_readable(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for text in ("the first drain", "the second drain"):
         _ends_with(monkeypatch, RuntimeError(text))
@@ -106,6 +111,7 @@ def test_a_second_failed_drain_leaves_the_first_one_readable(home: Path, monkeyp
     assert kept.index("RuntimeError: the first drain") < kept.index("RuntimeError: the second drain")
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_the_kept_text_holds_no_environment_value_and_no_secret(home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     held, lines = "value-only-the-pod-holds", "one line\nand one more"
     token, login = "ghp_" + "a1B2" * 9, "nats://worker:" + "word-of-the-worker" + "@bus"
@@ -122,6 +128,7 @@ def test_the_kept_text_holds_no_environment_value_and_no_secret(home: Path, monk
     assert not [text for text in (held, "and one more", token, "word-of-the-worker") if text in _kept(home)]
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_home_that_cannot_be_written_never_hides_the_error_of_the_drain(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -134,6 +141,7 @@ def test_a_home_that_cannot_be_written_never_hides_the_error_of_the_drain(
     assert "hive drain: its error could not be kept (" in capsys.readouterr().err
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_an_error_leaves_the_command_as_it_was_raised_and_a_refusal_still_prints_and_ends_with_1(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -150,6 +158,7 @@ def test_an_error_leaves_the_command_as_it_was_raised_and_a_refusal_still_prints
     assert (told.out, told.err) == ("", "hive drain refused: it has no record\n")
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_failed_drain_leaves_its_mark_on_the_hive_record(
     home: Path, store: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -167,6 +176,7 @@ def test_a_failed_drain_leaves_its_mark_on_the_hive_record(
     assert (record["draining"], record["drains"][-1]["reason"]) == ("yes", registry.STOPPING)
 
 
+@pytest.mark.feature("hive-drain-failure-kept")
 def test_a_clean_drain_keeps_nothing(
     home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
