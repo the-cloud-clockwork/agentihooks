@@ -659,7 +659,7 @@ def unsettled_head(remote: str, task: dict[str, object]) -> str | None:
     reports when the origin names no GitHub repository for the open head lookup and the head lives in the pull
     request's own repository, else an empty string."""
     url = str(task.get("pr_url") or "")
-    if not url:
+    if not names_pull(task):
         return None
     pull = stack.change(url, f"cannot read pull request {url}")
     if pull.state == "closed":
