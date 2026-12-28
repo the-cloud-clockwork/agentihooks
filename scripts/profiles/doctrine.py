@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from hooks import config
 from hooks.context import profile_chain
+from hooks.doctrine import schema as doctrine_schema
 from hooks.doctrine import slicer
 from scripts.profiles import sidecar
 from scripts.profiles.sidecar import DoctrineError
@@ -269,7 +270,7 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
     aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
-        roles = sidecar._names(_front(path.read_bytes().decode())[0], "roles")
+        roles = doctrine_schema.names(_front(path.read_bytes().decode())[0], "roles")
         body = config.manifesto_body(path)
         layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
         docs += [
@@ -308,6 +309,8 @@ def resolve(doc_id: str, ids: Collection[str], aliases: Mapping[str, Sequence[st
     title, mark, number = wanted.rpartition("§")
     if mark and (title := title.rstrip()) and "\n" not in title and SECTION_NUMBER.fullmatch(number := number.lstrip()):
         wanted = f"{citation_alias(title)}#{number}"
+    if canonical := re.fullmatch(r"([a-z][a-z0-9-]*)\.(\d+(?:\.\d+)*)", wanted):
+        wanted = f"{canonical[1]}#{canonical[2]}"
     head, joiner, tail = wanted.partition("#")
     stems = aliases.get(_slug(head), ()) if joiner else ()
     found = [candidate for stem in stems for candidate in _same_number(f"{stem}#{tail}", ids)]
@@ -522,6 +525,8 @@ def _write_sidecars(home: Path, merged: Sidecars) -> dict[str, object]:
             "assets": assets,
             "level": section.level,
             "roles": list(section.roles or ()),
+            "paths": list(section.paths),
+            "content": list(section.content),
         }
     return {"instructions": merged.instructions, "sections": sections}
 

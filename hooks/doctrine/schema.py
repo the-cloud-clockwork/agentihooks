@@ -1,14 +1,27 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
 from hooks.doctrine.layers import manifesto_roles
 
+FIELDS = ("version", "instructions", "documents", "sections", "kernel", "rules", "templates", "front_door")
 LEVELS = ("always", "role", "trigger", "request")
-SECTION_FIELDS = ("digest", "triggers", "enforcements", "assets", "level", "roles", "document", "title", "text")
+SECTION_FIELDS = (
+    "digest",
+    "triggers",
+    "enforcements",
+    "assets",
+    "level",
+    "roles",
+    "document",
+    "title",
+    "text",
+    "path",
+    "heading",
+)
 
 
 class DoctrineError(ValueError):
@@ -27,6 +40,10 @@ class Section:
     document: str = ""
     title: str = ""
     text: str = ""
+    path: Path | None = None
+    heading: str = ""
+    paths: tuple[str, ...] = ()
+    content: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -44,9 +61,8 @@ class KernelEntry:
 
 
 @dataclass(frozen=True)
-class RuleEntry:
-    id: str
-    text: str
+class RuleEntry(Section):
+    pass
 
 
 @dataclass(frozen=True)
@@ -60,15 +76,16 @@ class FrontDoor:
     kernel: tuple[str, ...] = ()
     rules: tuple[str, ...] = ()
     templates: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
 class Doctrine:
-    documents: Mapping[str, Document] = field(default_factory=dict)
-    sections: Mapping[str, Section] = field(default_factory=dict)
-    kernel: Mapping[str, KernelEntry] = field(default_factory=dict)
-    rules: Mapping[str, RuleEntry] = field(default_factory=dict)
-    templates: Mapping[str, TemplateEntry] = field(default_factory=dict)
+    documents: Mapping[str, Document] = field(default_factory=dict[str, Document])
+    sections: Mapping[str, Section] = field(default_factory=dict[str, Section])
+    kernel: Mapping[str, KernelEntry] = field(default_factory=dict[str, KernelEntry])
+    rules: Mapping[str, RuleEntry] = field(default_factory=dict[str, RuleEntry])
+    templates: Mapping[str, TemplateEntry] = field(default_factory=dict[str, TemplateEntry])
     front_door: FrontDoor = field(default_factory=FrontDoor)
     instructions: str = ""
 
@@ -76,14 +93,14 @@ class Doctrine:
 def known(data: object, fields: Sequence[str]) -> dict[str, object]:
     if not isinstance(data, dict):
         raise DoctrineError(f"must be a mapping of {', '.join(fields)}")
-    if unknown := sorted(str(key) for key in data if key not in fields):
+    if unknown := sorted(str(key) for key in cast(dict[object, object], data) if key not in fields):
         raise DoctrineError(f"key {unknown[0]} is unknown; known: {', '.join(fields)}")
     return cast(dict[str, object], data)
 
 
 def names(data: Mapping[str, object], key: str) -> tuple[str, ...]:
     value = data.get(key, [])
-    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in cast(list[object], value)):
         raise DoctrineError(f"{key} must be a list of names")
     return tuple(dict.fromkeys(cast(list[str], value)))
 
@@ -104,7 +121,7 @@ def asset(root: Path, name: str) -> Path:
     return found
 
 
-def section(data: object, root: Path, identifier: str = "") -> Section:
+def section(data: object, root: Path, identifier: str = "", kind: type[Section] = Section) -> Section:
     fields = known(data, SECTION_FIELDS)
     level = text(fields, "level", "request")
     if level not in LEVELS:
@@ -112,9 +129,12 @@ def section(data: object, root: Path, identifier: str = "") -> Section:
     digest = text(fields, "digest")
     if level != "request" and not digest:
         raise DoctrineError(f"digest is required for disclosure level {level}")
-    return Section(
+    raw = fields.get("triggers", [])
+    triggers: dict[str, object] = known(raw, ("tools", "paths", "content")) if isinstance(raw, dict) else {}
+    tools = names(triggers, "tools") if isinstance(raw, dict) else names(fields, "triggers")
+    return kind(
         digest,
-        names(fields, "triggers"),
+        tools,
         names(fields, "enforcements"),
         {name: asset(root, name) for name in names(fields, "assets")},
         identifier,
@@ -123,12 +143,18 @@ def section(data: object, root: Path, identifier: str = "") -> Section:
         text(fields, "document"),
         text(fields, "title"),
         text(fields, "text"),
+        asset(root, value) if (value := text(fields, "path")) else None,
+        text(fields, "heading"),
+        names(triggers, "paths"),
+        names(triggers, "content"),
     )
 
 
 def entries(data: Mapping[str, object], key: str) -> dict[str, object]:
     value = data.get(key, {})
-    if not isinstance(value, dict) or not all(isinstance(name, str) and name for name in value):
+    if not isinstance(value, dict) or not all(
+        isinstance(name, str) and name for name in cast(dict[object, object], value)
+    ):
         raise DoctrineError(f"{key} must be a mapping of ids")
     return cast(dict[str, object], value)
 
@@ -141,36 +167,33 @@ def document(identifier: str, data: object, root: Path) -> Document:
 
 
 def parse(data: object, root: Path) -> Doctrine:
-    fields = known(
-        data, ("version", "instructions", "documents", "sections", "kernel", "rules", "templates", "front_door")
-    )
+    fields = known(data, FIELDS)
     if type(fields.get("version")) is not int or fields["version"] != 1:
         raise DoctrineError("version must be 1")
     documents = {key: document(key, value, root) for key, value in entries(fields, "documents").items()}
     sections = {key: section(value, root, key) for key, value in entries(fields, "sections").items()}
-    for key, item in sections.items():
-        owner = item.document or next(
-            (name for name in sorted(documents, key=len, reverse=True) if key.startswith(f"{name}.")), ""
-        )
-        if item.roles is None:
-            sections[key] = replace(item, roles=documents[owner].roles if owner in documents else ())
     kernel = {
         key: KernelEntry(key, text(known(value, ("text",)), "text")) for key, value in entries(fields, "kernel").items()
     }
     rules = {
-        key: RuleEntry(key, text(known(value, ("text",)), "text")) for key, value in entries(fields, "rules").items()
+        key: cast(RuleEntry, section(value, root, key, RuleEntry)) for key, value in entries(fields, "rules").items()
     }
     templates = {
         key: TemplateEntry(key, asset(root, text(known(value, ("path",)), "path")))
         for key, value in entries(fields, "templates").items()
     }
-    front = known(fields.get("front_door", {}), ("kernel", "rules", "templates"))
+    raw_front = fields.get("front_door", {})
+    front: dict[str, object] = (
+        {"skills": cast(list[object], raw_front)}
+        if isinstance(raw_front, list)
+        else known(raw_front, ("kernel", "rules", "templates", "skills"))
+    )
     return Doctrine(
         documents,
         sections,
         kernel,
         rules,
         templates,
-        FrontDoor(names(front, "kernel"), names(front, "rules"), names(front, "templates")),
+        FrontDoor(names(front, "kernel"), names(front, "rules"), names(front, "templates"), names(front, "skills")),
         text(fields, "instructions"),
     )

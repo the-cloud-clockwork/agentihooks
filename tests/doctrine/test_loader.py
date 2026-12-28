@@ -43,7 +43,12 @@ def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> 
                 "kernel": {"floor": {"text": name}},
                 "rules": {"guard": {"text": name}},
                 "templates": {"handoff": {"path": "template.md"}},
-                "front_door": {"kernel": ["floor", name], "rules": [name], "templates": [name]},
+                "front_door": {
+                    "kernel": ["floor", name],
+                    "rules": [name],
+                    "templates": [name],
+                    "skills": ["worktree", name],
+                },
             },
         )
         (tmp_path / name / "template.md").write_text(name)
@@ -56,6 +61,7 @@ def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> 
     assert found.front_door.kernel == ("floor", "first", "last")
     assert found.front_door.rules == ("first", "last")
     assert found.front_door.templates == ("first", "last")
+    assert found.front_door.skills == ("worktree", "first", "last")
 
 
 @pytest.mark.parametrize(
@@ -112,6 +118,50 @@ def test_request_section_may_omit_digest(tmp_path: Path) -> None:
 
 
 @pytest.mark.feature("doctrine-core-loader")
+def test_package_content_shapes_pass_core_and_profile_validation(tmp_path: Path) -> None:
+    from scripts.profiles import sidecar
+
+    (tmp_path / "fastmcp.md").write_text("# FastMCP Manifesto\n## 0 Scope\n")
+    (tmp_path / "worktrees.md").write_text("# Worktrees\n")
+    data: dict[str, object] = {
+        "front_door": ["worktree", "handoff"],
+        "documents": {"fastmcp": {"path": "fastmcp.md", "title": "FastMCP Manifesto"}},
+        "sections": {
+            "fastmcp.0": {
+                "document": "fastmcp",
+                "title": "Scope",
+                "level": "trigger",
+                "digest": "Use the installed API",
+                "triggers": {
+                    "paths": ["**/hooks/mcp/**"],
+                    "tools": ["bash.fastmcp"],
+                    "content": ["^(from|import) fastmcp"],
+                },
+            }
+        },
+        "rules": {
+            "rule.worktrees": {
+                "path": "worktrees.md",
+                "heading": "Worktrees",
+                "level": "trigger",
+                "digest": "Use an isolated tree",
+                "triggers": {"tools": ["bash.git"]},
+            }
+        },
+    }
+    _write(tmp_path, data)
+    parsed = _core("loader").load([_core("layers").Layer("package", tmp_path)])
+    assert parsed.front_door.skills == ("worktree", "handoff")
+    assert parsed.sections["fastmcp.0"].triggers == ("bash.fastmcp",)
+    assert parsed.sections["fastmcp.0"].paths == ("**/hooks/mcp/**",)
+    assert parsed.sections["fastmcp.0"].content == ("^(from|import) fastmcp",)
+    assert parsed.rules["rule.worktrees"].path == tmp_path / "worktrees.md"
+    assert parsed.rules["rule.worktrees"].heading == "Worktrees"
+    assert parsed.rules["rule.worktrees"].level == "trigger"
+    assert sidecar.load(tmp_path, frozenset()) is not None
+
+
+@pytest.mark.feature("doctrine-core-loader")
 def test_package_layer_loads_without_bundle(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     selected = layers.roots(None, [("engineer", tmp_path)])
@@ -150,6 +200,29 @@ def test_manifesto_roles_default_to_sections_and_allow_override(tmp_path: Path) 
     assert found.sections["ci.5"].roles == ()
     source.write_text(source.read_text().replace("engineer", "qa"))
     assert loader.load([layers.Layer("bundle", tmp_path)]).sections["ci.3.1"].roles == ("qa",)
+
+
+@pytest.mark.feature("doctrine-core-loader")
+@pytest.mark.parametrize("later_document", [False, True])
+def test_role_defaults_use_the_merged_documents(tmp_path: Path, later_document: bool) -> None:
+    layers, loader = _core("layers"), _core("loader")
+    first, last = tmp_path / "first", tmp_path / "last"
+    first.mkdir()
+    last.mkdir()
+    (first / "ci.md").write_text("---\nroles: [engineer]\n---\n# CI Manifesto\n")
+    (last / "ci.md").write_text("---\nroles: [qa]\n---\n# CI Manifesto\n")
+    _write(first, {"documents": {"ci": {"path": "ci.md"}}, "sections": {"ci.3.1": {}, "ci.4": {"roles": []}}})
+    _write(
+        last,
+        {"documents": {"ci": {"path": "ci.md"}}}
+        if later_document
+        else {
+            "sections": {"ci.3.1": {}, "ci.4": {"roles": []}},
+        },
+    )
+    found = loader.load([layers.Layer("package", first), layers.Layer("bundle", last)])
+    assert found.sections["ci.3.1"].roles == (("qa",) if later_document else ("engineer",))
+    assert found.sections["ci.4"].roles == ()
 
 
 @pytest.mark.feature("doctrine-core-loader")

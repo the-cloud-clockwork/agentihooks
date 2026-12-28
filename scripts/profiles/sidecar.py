@@ -14,8 +14,8 @@ from hooks.doctrine.schema import DoctrineError, Section
 
 NAME = "doctrine.yaml"
 VERSION = 1
-FIELDS = ("version", "instructions", "sections")
-SECTION_FIELDS = ("digest", "triggers", "enforcements", "assets", "level", "roles")
+FIELDS = schema.FIELDS
+SECTION_FIELDS = schema.SECTION_FIELDS
 PACKAGE = profile_chain.BUILT_IN_PROFILES / "package"
 
 
@@ -47,30 +47,16 @@ def _text(fields: Mapping[str, object], key: str) -> str:
     return " ".join(value.split()) if key == "digest" else value.strip()
 
 
-def _names(fields: Mapping[str, object], key: str) -> tuple[str, ...]:
-    value = fields.get(key, [])
-    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in cast(list[object], value)):
-        raise DoctrineError(f"{key} must be a list of names")
-    return tuple(dict.fromkeys(cast(list[str], value)))
-
-
 def _section(root: Path, raw: object, registry: frozenset[str]) -> Section:
-    if not isinstance(raw, dict):
-        raise DoctrineError(f"must be a mapping of {', '.join(SECTION_FIELDS)}")
-    fields = _known(cast(dict[object, object], raw), SECTION_FIELDS)
-    triggers = _names(fields, "triggers")
-    for trigger in triggers:
+    found = schema.section(raw, root)
+    for trigger in found.triggers:
         try:
             tool_matcher.parse(trigger)
         except ValueError as exc:
             raise DoctrineError(f"broken trigger: {exc}") from exc
-    enforcements = _names(fields, "enforcements")
-    if unknown := [name for name in enforcements if name not in registry]:
+    if unknown := [name for name in found.enforcements if name not in registry]:
         raise DoctrineError(f"unknown enforcement {unknown[0]}")
-    assets = {name: asset(root, name) for name in _names(fields, "assets")}
-    if missing := [name for name, path in assets.items() if not path.is_file()]:
-        raise DoctrineError(f"missing asset {missing[0]}")
-    return schema.section(fields, root)
+    return found
 
 
 def _document(path: Path) -> dict[str, object]:
@@ -96,6 +82,7 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
     where = str(path)
     try:
         fields = _document(path)
+        schema.parse(fields, root)
         instructions = _text(fields, "instructions")
         raw = fields.get("sections", {})
         if not isinstance(raw, dict):
