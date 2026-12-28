@@ -15,7 +15,7 @@ from scripts.events.bus import Bus, OpensOneStore, StateConflict, StateEntry, St
 from scripts.hive import boot_clock, master_notice, presence, registry
 from scripts.hub import lease
 from scripts.hub.reconciler import event_slugs
-from scripts.hub.registry import Reactor
+from scripts.hub.registry import Polled, Reactor
 from scripts.swarm import store as swarm_store
 
 if TYPE_CHECKING:
@@ -73,7 +73,7 @@ def _beat_ms(data: dict[str, Any] | None) -> int:
     return at if isinstance(at, int) else -1
 
 
-class Outages:
+class Outages(Polled):
     def __init__(self, bus: Bus, clock: lease.Clock = lease.wall_ms, store: "RedisStore | None" = None) -> None:
         self._bus = bus
         self._clock = clock

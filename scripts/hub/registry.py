@@ -2,7 +2,7 @@ import os
 import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from scripts.events.bus import Bus
 from scripts.events.config import QueuePolicy
@@ -41,6 +41,14 @@ class Reactor:
             raise ValueError(f"reactor {self.name!r} needs a callable handler")
         if not isinstance(self.retry_ms, tuple) or not all(map(_count, self.retry_ms)):
             raise ValueError(f"reactor {self.name!r} retry delays must be a tuple of non negative integers")
+
+
+class Polled(Protocol):
+    """A reactor of the hub that also looks at its stores on a timer."""
+
+    def reactor(self) -> Reactor: ...
+
+    def poll(self, guard: Callable[[], bool] = ...) -> None: ...
 
 
 class Registry:

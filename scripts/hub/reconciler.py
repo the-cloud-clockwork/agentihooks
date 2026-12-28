@@ -14,7 +14,7 @@ from scripts.hive import execution_events, execution_stop, pod_owner, presence, 
 from scripts.hub import exit_holds, lease
 from scripts.hub.lifecycle import UNANSWERED, Lifecycle
 from scripts.hub.master_grants import MasterGrants
-from scripts.hub.registry import Reactor
+from scripts.hub.registry import Polled, Reactor
 from scripts.storage.errors import StoreError, StoreSilent
 from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
@@ -278,9 +278,9 @@ def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, no
 
 
 def _ending(
-    bus: Bus, report: dict[str, Any] | None, hive: str, event: Envelope, agent: AgentRecord, now: int
+    lost: bool, report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int
 ) -> Envelope | None:
-    if presence.lost(bus, hive, now - presence.ROLL_MS):
+    if lost:
         data = {**event.data, "reason": "lost"}
         return replace(event, id=f"lost:{event.id}", type="execution.exited", time=now, cause=event.id, data=data)
     if report is None or not _exited(report, event, agent, now):
@@ -316,7 +316,7 @@ def _rebuilt(slug: str, agent: AgentRecord, hive: str, key: str, revision: int, 
     )
 
 
-class Reconciler:
+class Reconciler(Polled):
     def __init__(
         self,
         bus: Bus,
@@ -332,6 +332,7 @@ class Reconciler:
         self._lifecycle = lifecycle
         self._clock = clock
         self._looked = 0
+        self._watching = self._polled = clock()
         self._held: dict[str, list[str]] = {}
         self._skip_causes: dict[str, set[str]] = {}
 
@@ -340,11 +341,15 @@ class Reconciler:
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
         """A pass every INTERVAL_MS, and one at the first look after a hive reported a pod started since the last pass.
-        Every look, LOOK_MS apart, follows the resume orders that hold an exit."""
+        Every look, LOOK_MS apart, follows the resume orders that hold an exit. A gap between two polls longer than
+        one beat starts the watch over: a hive reads as lost after it until its next beat."""
         if not guard():
             return
         entry = self._state.get(COMPLETED)
         now = self._clock()
+        if now - self._polled > LOOK_MS:
+            self._watching = now
+        self._polled = now
         completed = int(entry.value) if entry is not None else None
         due = completed is None or now >= completed + INTERVAL_MS
         if not due and now < self._looked + LOOK_MS:
@@ -467,22 +472,28 @@ class Reconciler:
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
         report = reports.judged(snapshots.get(hive), agent)
-        ending = _ending(self._bus, report, hive, event, agent, now)
+        ending = _ending(self._lost(event.swarm, hive, now), report, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
         elif _live(report, event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
+    def _lost(self, slug: str, hive: str, now: int) -> bool:
+        """Whether the hive is lost, judged once this hub watched presence for a full TTL without a gap."""
+        watched = now - self._watching >= presence.TTL_MS
+        return watched and presence.lost(self._bus.for_swarm(slug), hive, now - presence.ROLL_MS)
+
     def _restore(self, slug: str, agent: AgentRecord, now: int) -> Envelope | None:
         # Only spokes beat presence, so a hive without one launched by push and its executions stay with the tick.
         hive = agent.hive or agent.runtime_target.get("host_id")
         key = execution_events.identity(slug, agent.name, agent.generation)
-        if not hive or self._bus.state(presence.BUCKET).get(hive) is None or self._launching(key, agent, now):
+        bus = self._bus.for_swarm(slug)
+        if not hive or bus.state(presence.BUCKET).get(hive) is None or self._launching(bus, key, agent, now):
             return None
         row = self._lifecycle.ledger.task(slug, agent.task)
         if not row or row.get("state") not in {"claimed", "pr"} or row.get("claimed_by") != agent.name:
             return None
-        claims = self._bus.state(CLAIMS)
+        claims = bus.state(CLAIMS)
         entry = claims.get(key)
         value = json.loads(entry.value) if entry else {}
         if "event" in value:
@@ -493,11 +504,11 @@ class Reconciler:
             event = _rebuilt(slug, agent, hive, key, revision, row.get("claim_generation", 0))
             value = {"state": "started", "claim_revision": revision, "event": event.to_dict()}
             claims.update(key, json.dumps(value).encode(), revision)
-        execution_events.started(self._bus, event)
+        execution_events.started(bus, event)
         return event
 
-    def _launching(self, key: str, agent: AgentRecord, now: int) -> bool:
-        entry = self._bus.state(execution_events.STARTS).get(key)
+    def _launching(self, bus: Bus, key: str, agent: AgentRecord, now: int) -> bool:
+        entry = bus.state(execution_events.STARTS).get(key)
         if entry is None:
             return False
         return json.loads(entry.value) is not None or now - max(agent.started_at, agent.launched_at) < INTERVAL_MS

@@ -3159,7 +3159,8 @@ hive can pull the next offer.
 
 A spoke also ignores a claim or launch held by a hive whose presence expired, 45 seconds after its last beat. Every
 five minutes, the `reconciler` reactor rebuilds any missing `execution.started` from the swarm's agent records. It ends
-any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`.
+any execution that a hive reports gone. An execution on a lost hive ends with reason `lost`, once this hub has looked
+at the beats for 45 seconds without a gap, so a hub that starts after an outage ends nothing before the hives beat again.
 
 ### When a machine comes back
 
@@ -3168,10 +3169,10 @@ kernel gave that boot, its `boot_id`; a machine whose boot second cannot be read
 The machine's name is the node the chart names to the pods of the hub and of a hive in `AGENTIHOOKS_MACHINE`, else the
 kernel host name. The hub's `outages` reactor reads each hive's newest beat in the scopes of the swarms the hub serves;
 a swarm that does not answer is left out with its reason in the hub's log, and while none answers the watch waits. It
-watches these boots, and its own machine's, for a new one: another boot
-name than the one it last saw, since a step of the clock moves the boot second of one boot, or a later boot second
-where a side names no boot. A hive or a hub that now runs on another machine has moved and opens no outage. A further
-machine that boots within 900 seconds of the first joins the same outage.
+watches these boots, and its own machine's, for a new one: another boot name than the one it last saw, since a
+step of the clock moves the boot second of one boot, or a later boot second where a side names no boot. A hive or a hub
+that now runs on another machine has moved and opens no outage. A further machine that boots within 900 seconds of the
+first joins the same outage.
 
 An outage closes with one item at the master seat of every swarm the hub serves, named so a second pass, a restarted
 hub or a second hub never sends it twice: for information once every hive on the outage's machines has beaten again,
