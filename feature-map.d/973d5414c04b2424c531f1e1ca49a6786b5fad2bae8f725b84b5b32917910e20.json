@@ -1,0 +1,17 @@
+{
+  "id": "credential-guard-shell-forms",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-credential-guard-shell-forms",
+  "behaviour": "Credential reads and bare environment dumps are refused in Bash case arms, functions, background commands, redirected commands, launchers, control flow and groups, while allowed reads, ordinary awk loops, complete count pipelines and search rewrites retain their behavior and credential reads with parse errors stay refused.",
+  "seam": "hooks.context.credential_guard.decide and evaluate on Bash tool inputs",
+  "tests": [
+    "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_the_credential_read_refusal",
+    "tests/test_credential_guard_shell_forms.py::test_a_shell_form_refuses_a_bare_environment_dump",
+    "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_allowed_reads_and_file_names",
+    "tests/test_credential_guard_shell_forms.py::test_an_ordinary_awk_loop_keeps_its_existing_allowance",
+    "tests/test_credential_guard_shell_forms.py::test_a_shell_form_keeps_complete_count_pipelines",
+    "tests/test_credential_guard_shell_forms.py::test_a_parse_error_near_a_credential_read_stays_refused",
+    "tests/test_credential_guard_shell_forms.py::test_shell_syntax_inside_quoted_data_stays_data",
+    "tests/test_credential_guard_shell_forms.py::test_a_search_rewrite_keeps_the_shell_form_and_background_separator"
+  ]
+}
