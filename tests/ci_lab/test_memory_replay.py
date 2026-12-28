@@ -9,6 +9,7 @@ import pytest
 
 from scripts import dep_manifest
 from scripts.ci_lab import expand_tests, memory_replay
+from scripts.ci_lab.objects import LocalObjects
 
 
 @pytest.fixture
@@ -264,3 +265,57 @@ def test_retention_replay_measures_the_real_mutant_child_beside_every_parent_rec
     assert result["child_max_rss_bytes"] > 0
     assert result["tree_peak_bytes"] >= result["peak_parent_bytes"] > 0
     assert result["child_comparison"] == "same source commit; no changed functions"
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_many_note_replay_reads_each_independent_object_in_cached_and_packed_paths(
+    archive: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    reads: dict[str, int] = {}
+    original = LocalObjects.read
+
+    def counted(self: LocalObjects, path: str) -> bytes:
+        reads[path] = reads.get(path, 0) + 1
+        return original(self, path)
+
+    monkeypatch.setattr(LocalObjects, "read", counted)
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4), plant_notes=5)
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert result["note_objects"] == result["raw_note_count"] == 5
+    assert result["raw_note_bytes"] > 0
+    assert result["max_note_tests"] == 2
+    assert result["max_note_outside"] == 4
+    assert result["merged_records"] == 6
+    assert len(result["merged_sha256"]) == 64
+    assert "notes cached" in [row["stage"] for row in rows]
+    assert "notes packed" in [row["stage"] for row in rows]
+    note_reads = {name: count for name, count in reads.items() if "/outside/" in name}
+    assert len(note_reads) == 5
+    assert set(note_reads.values()) == {2}
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_many_note_cli_reports_the_complete_raw_cardinality(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert (
+        memory_replay.main(
+            [
+                str(archive),
+                "--retention",
+                "--plant-notes",
+                "5",
+                "--plant-tests",
+                "2",
+                "--plant-paths",
+                "4",
+                "--backfill",
+                "3",
+                "--promotion",
+                "2",
+            ]
+        )
+        == 0
+    )
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert rows[-1]["raw_note_count"] == 5
+    assert rows[-1]["queued_units"] == 5
+    assert rows[-1]["stage"] == "cache released"
