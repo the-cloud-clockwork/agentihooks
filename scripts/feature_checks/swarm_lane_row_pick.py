@@ -1,5 +1,5 @@
 """Live check that the lane pick of a task row on the installed ledger page shows the lane the task takes and sends the
-one picked, its own functions played by node over three tasks held in memory."""
+one picked, its own functions played by node over four tasks held in memory."""
 
 import json
 import os
@@ -17,7 +17,8 @@ const doc = { pending: {}, phases: [{ id: "p1", swarm_lane: 2 }] };
 const queue = (op) => { sent.push(op); doc.pending[op.item] = op; };
 """
 PLAY = """
-const rows = [{ id: "phase", phase: "p1" }, { id: "own", phase: "p1", swarm_lane: 3 }, { id: "done", state: "done" }];
+const rows = [{ id: "phase", phase: "p1" }, { id: "own", phase: "p1", swarm_lane: 3 }, { id: "done", state: "done" },
+  { id: "late", phase: "p41", marks: { lane: 3 } }];
 const pick = (row) => lanePick(`tasks/${row.id}`, row);
 const seen = (row) => { const el = pick(row); return [el.value, el.attrs.disabled === ""]; };
 const before = rows.map(seen), first = pick(rows[0]);
@@ -28,7 +29,7 @@ console.log(JSON.stringify({ options, before, sent, sending: seen(rows[0]) }));
 """
 SHOWN: dict[str, Any] = {
     "options": ["lane 1", "lane 2", "lane 3"],
-    "before": [["2", False], ["3", False], ["1", True]],
+    "before": [["2", False], ["3", False], ["1", True], ["3", False]],
     "sent": [{"op": "swarm_lane_set", "id": "lane", "item": "tasks/phase", "lane": 1}],
     "sending": ["1", True],
 }

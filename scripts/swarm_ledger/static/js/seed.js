@@ -271,7 +271,7 @@ export function receiveChange(change) {
   if (heldRev >= change.rev) {
     eventRev = change.rev;
     for (const key of touched) clearReads(`ledger/${key === "_meta" ? "meta" : key}`, true);
-    refreshSummary(touched);
+    refreshSummary([...touched, ...(markInputsChanged(parts, rows) ? GRAPH : [])]);
     return;
   }
   if (change.from === undefined || change.from > heldRev) {

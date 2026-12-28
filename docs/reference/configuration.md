@@ -507,7 +507,7 @@ AGENTIHOOKS_TICK_CADENCE=2 ~/dev/tcc-ecosystem/.venv/bin/python -c 'from scripts
 
 ## Swarm Lane Settings
 
-These are stored with the swarm, not read from the environment. The operator or a master sets them with
+These are stored with the swarm, not read from the environment. The operator, a master or the slave of the front door sets them with
 `agentihooks swarm <slug> set lane-weights=60,20,20`; see [Swarm lanes](../pillars/swarm.md#swarm-lanes).
 
 | Setting | Default | Description |

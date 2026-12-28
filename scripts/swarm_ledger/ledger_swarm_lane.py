@@ -16,7 +16,6 @@ FIELD = "swarm_lane"
 LANES = (1, 2, 3)
 DEFAULT = 1
 OPERATOR = "operator"
-MASTER = "master"
 REVIEW = "review"
 OPS = ("swarm_lane_set",)
 NOUNS = {"tasks": "task", "phases": "phase"}
@@ -50,7 +49,8 @@ def from_text(fields: dict[str, Any]) -> dict[str, Any]:
 def refusal(by: str, noun: str) -> str:
     from scripts.swarm_ledger.ledger_tasks import PROPOSE
 
-    if by == OPERATOR or ports.swarm().naming.lane_of(by) == MASTER:
+    swarm = ports.swarm()
+    if by == OPERATOR or swarm.slave_seats.sets_lanes(by, swarm.store.redis_client):
         return ""
     return f"{by} cannot set a {noun} swarm lane: {PROPOSE}"
 

@@ -286,6 +286,13 @@ def home_seat(redis: Any, address: str) -> str:
     return seat if at and bare in (MASTER, SLAVE) else ""
 
 
+def sets_lanes(name: str, connect: Callable[[], Any]) -> bool:
+    """Whether the agent sets swarm lanes, their settings and the lane of a task or phase alike: a master, or the slave
+    on the front door's own seat, which holds its master's authority for the routine work of the swarm."""
+    lane = naming.lane_of(name)
+    return lane == MASTER or (lane == SLAVE and bool(home_seat(connect(), name)))
+
+
 def mail_seat(redis: Any, seat: str) -> str:
     """The seat that gets the mail of a home seat: while another master stands in, that master for the front door seat,
     and for its slave seat the slave beside that master or, with none live there, the master; else the seat itself."""

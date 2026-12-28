@@ -121,7 +121,7 @@ def test_the_set_command_itself_refuses_an_engineer(swarm: Any, monkeypatch: pyt
     store, _ = swarm
     acting(monkeypatch, ENGINEER, "demo")
     asked = argparse.Namespace(slug="demo", name="", pairs=["lane-weights=50,30,20"])
-    with pytest.raises(SwarmError, match="only the master or the operator sets the lane weights and intents"):
+    with pytest.raises(SwarmError, match="only the operator, a master or the slave of the front door sets"):
         cli.cmd_set(store, asked)
     assert held(store) == ([60, 20, 20], {})
 

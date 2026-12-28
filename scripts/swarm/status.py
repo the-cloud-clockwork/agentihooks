@@ -4,7 +4,7 @@ import json
 import os
 import time
 from collections import Counter
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import copy_context
@@ -27,6 +27,7 @@ from scripts.swarm import (
     capabilities,
     drain_watch,
     failed_panes,
+    freeze,
     hash_pages,
     idle,
     lab_capacity,
@@ -41,6 +42,7 @@ from scripts.swarm import (
     overlays,
     plan_cap_floor,
     quota_view,
+    readiness,
     remote_control,
     retire_watch,
     review_rounds,
@@ -85,6 +87,7 @@ from scripts.swarm.runtime import HerdrRuntime
 from scripts.swarm.store import ASSIST, AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import LANES, STARTUP_GRACE_MS, Runtime, agent_status
 from scripts.swarm_ledger import plan_shape
+from scripts.swarm_ledger.repository import hierarchy
 from scripts.swarm_v2 import front_door, telemetry
 from scripts.swarm_v2.reconciliation import accounts as account_reconciliation
 from scripts.swarm_v2.runtime import observe
@@ -482,13 +485,14 @@ def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict
 
 def lane_rows(state: dict[str, Any], config: SwarmConfig, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
     """For each swarm lane its unfinished tasks in scope, the live worker agents whose task works in it, the share of
-    those agents its weight gives it while it has an agent or a ready task, and its intent line."""
+    those agents its weight gives it while it has an agent or a task an agent may claim now, and its intent line."""
     working = swarm_lanes.work_lanes(state)
     left = [task for task in state.get("tasks", []) if task["id"] in working and not task.get("out_of_scope")]
     tasks = Counter(working[task["id"]] for task in left)
-    ready = {working[task["id"]] for task in left if _starts_now(task, working)}
     workers = [agent for agent in agents if agent.lane in LANES and agent.state not in TERMINAL_STATES]
     live = Counter(working[agent.task] for agent in workers if agent.task in working)
+    idle = tasks.keys() - live.keys() if live else set[int]()
+    ready = _claimable_lanes(state, config, agents, [task for task in left if working[task["id"]] in idle], working)
     share = swarm_lanes.targets(config.lane_weights, live.total(), ready | live.keys())
     return {
         str(lane): {
@@ -501,9 +505,33 @@ def lane_rows(state: dict[str, Any], config: SwarmConfig, agents: list[AgentReco
     }
 
 
-def _starts_now(task: dict[str, Any], unfinished: Container[str]) -> bool:
-    named = [*(task.get("depends_on") or []), *(task.get("parked_on") or [])]
-    return task.get("state") == "open" and not any(name in unfinished for name in named)
+def _claimable_lanes(
+    state: dict[str, Any],
+    config: SwarmConfig,
+    agents: list[AgentRecord],
+    tasks: list[dict[str, Any]],
+    working: dict[str, int],
+) -> set[int]:
+    """The swarm lanes of ``tasks`` that hold one the hub would offer now, each lane judged up to its first; a pause of
+    the swarm holds every lane alike and is left out."""
+    found: set[int] = set()
+    if not tasks:
+        return found
+    owned = {agent.task for agent in agents if agent.state not in TERMINAL_STATES}
+    view = readiness.Snapshot(
+        config.slug,
+        {task["id"]: task for task in state["tasks"]},
+        state,
+        hierarchy.project(state)[0],
+        freeze.fix_phase(config),
+        owned.__contains__,
+        lambda _: True,
+    )
+    for task in tasks:
+        lane = working[task["id"]]
+        if lane not in found and readiness.offerable(task, view):
+            found.add(lane)
+    return found
 
 
 def status_report(

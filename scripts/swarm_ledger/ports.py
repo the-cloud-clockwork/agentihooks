@@ -31,6 +31,7 @@ class Swarm(Protocol):
     stack_env: Any
     stack_init: Any
     front_door: Any
+    slave_seats: Any
     ledger_writer: Any
     master_fence: Any
     masters: Any

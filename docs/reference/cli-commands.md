@@ -497,8 +497,9 @@ no register the command fails and names what is missing.
 
 ## `agentihooks swarm <slug> set` for swarm lanes
 
-Set the shares and the intent lines of a swarm's numbered lanes, and move work between them. Only the operator and a
-master may; see [Swarm lanes](../pillars/swarm.md#swarm-lanes) for when to open one and
+Set the shares and the intent lines of a swarm's numbered lanes, and move work between them. The operator, a
+master and the slave of the front door may do both, [nobody else](../pillars/swarm.md#who-sets-a-lane); see
+[Swarm lanes](../pillars/swarm.md#swarm-lanes) for when to open one and
 [Swarm lane settings](configuration.md#swarm-lane-settings) for the values.
 
 ```bash

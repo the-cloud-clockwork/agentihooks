@@ -1467,7 +1467,7 @@ The Swarm panel's controls (`start`, `pause`, `stop`, `stop --now`, `close`, `re
 | `agentihooks swarm <id> set scaling=auto\|manual\|quota` | Who sets the lane ceilings. `auto` (the default) computes them each tick from free quota seats, host room and ready work. `manual` holds the lane caps you set, except that a plan cap of `0` counts as `1` while plan work is ready and no lane holds a reservation. `quota` works as `auto`, with each subscription account's sessions paced so its week lasts until its reset; see [Quota paced scaling](#quota-paced-scaling). Any other value is refused. |
 | `agentihooks swarm <id> set masters=N` | The master seat count: `master@<id>` is the lead and answers the operator, `master-2@<id>` and up each own phases assigned by code. The tick launches a master in every empty seat after the lead. |
 | `agentihooks swarm <id> set focus-weight=N` | Share of a lane, as a whole percent from 0 to 100 (default 50), past which the dispatcher stops sorting focused tasks first. Claims ignore it: focused tasks take every free seat while any is open. |
-| `agentihooks swarm <id> set lane-weights=60,20,20 lane-1-intent=TEXT` | Operator or a master of the swarm only. The shares of swarm lanes 1, 2 and 3 (default `60,20,20`): three whole numbers from 0 to 100 that add up to 100, with lane 1 above 0. `lane-1-intent`, `lane-2-intent` and `lane-3-intent` each hold one line of text; an empty value clears it. `swarm status` prints the weights and each intent. The hub's offers and the dispatcher's queue read them on every pass and hand each free seat to the lane furthest under its share of the live worker agents; see [Offer order](hives.md#offer-order). No working agent is stopped for a share. |
+| `agentihooks swarm <id> set lane-weights=60,20,20 lane-1-intent=TEXT` | Operator, a master of the swarm or the slave of its front door only; see [Who sets a lane](#who-sets-a-lane). The shares of swarm lanes 1, 2 and 3 (default `60,20,20`): three whole numbers from 0 to 100 that add up to 100, with lane 1 above 0. `lane-1-intent`, `lane-2-intent` and `lane-3-intent` each hold one line of text; an empty value clears it. `swarm status` prints the weights and each intent. The hub's offers and the dispatcher's queue read them on every pass and hand each free seat to the lane furthest under its share of the live worker agents; see [Offer order](hives.md#offer-order). No working agent is stopped for a share. |
 | `agentihooks swarm <id> set review-share=N` | Share of the autoscale ceiling held for the review lane while review tasks wait, as a whole percent from 0 to 100 (default 20). The review ceiling holds one seat above its live reviewers when a review harness has a free seat, never more than the waiting review tasks or the free seats of the review lane's harnesses; with no review task waiting the share goes back to the other lanes. |
 | `agentihooks swarm <id> set focus-push-minutes=N` | Minutes between focus id pushes (default 60). Each push gives every live agent one information only inbox item holding only task ids: the open focused task ids the focus admits, then the open urgent and operator ordered task ids, once each. `0` turns the push off; any other value must be 30 or more, and 1 to 29 is refused. A swarm stored before the setting loads 60. |
 | `agentihooks swarm <id> set merge-groups=N` | The most dev merge queue entries building or waiting to build that the merge pass queues into (default 2). Under the limit the merge pass reads the queue once per pass, only right before it queues or requeues a green released pull request, counts the pull requests it queued itself, and visits released tasks urgent or focused first, then the longest released. Each repository's queue is read and counted on its own. A full queue holds the task with the [hold line](#merge-pass-hold-lines) `the merge queue holds <n> entries building or waiting and this swarm allows <limit>` and one notice per hold. A pull request queued by hand with `agentihooks swarm <id> merge queue` is not held, and its entry counts against the limit. `0` turns the limit off. A swarm stored before the setting loads 2. |
@@ -9118,7 +9118,7 @@ judged again on the next tick against the task's current phase.
 
 A swarm runs up to three numbered swarm lanes side by side. Lane 1 holds the main order; lanes 2 and 3 keep other work
 moving beside it. Each lane runs its own queue and is owed a share of the worker agents, `60,20,20` by default. A lane
-with nothing ready lends its share, and no agent is stopped for a share (see [Offer order](hives.md#offer-order)).
+with nothing an agent may claim now lends its share, and no agent is stopped for a share (see [Offer order](hives.md#offer-order)).
 
 ### The lane of a task
 
@@ -9133,11 +9133,24 @@ the role lane that says which kind of agent claims the task. The first of these 
 A follow up task is filed with no value of its own.
 
 Set it with `swarm_lane=N` on `task set` and `phase set`, with `--swarm-lane N` on `task add` and `phase add`, or with
-the lane pick on a task row of the ledger page. Only the operator and a master may set it; any other author is refused
-and proposes the change as a follow up. A set is stamped and recorded as a `swarm lane set` event.
+the lane pick on a task row of the ledger page, which shows the lane of the task whether or not the page has loaded its
+phase. A set is stamped and recorded as a `swarm lane set` event. An author who may not set it is refused and proposes
+the change as a follow up; see [Who sets a lane](#who-sets-a-lane).
 
 A task in lane 1 that a lane 2 or 3 task waits on works in the waiting lane. A focus holds work only in the lanes where
 it covers open work (see [Focus](#focus)).
+
+### Who sets a lane
+
+One rule holds for the weights and the intent line of a lane and for moving a phase or a task into it:
+
+| Who | May set lanes |
+|---|---|
+| The operator | Yes |
+| A master | Yes |
+| The slave on the front door's own seat, `slave@<swarm>` | Yes, it holds its master's authority for the routine work of the swarm |
+| The slave beside another master, such as `slave-2@<swarm>` | No |
+| Any other agent, the swarm itself and the dispatcher | No |
 
 ### When a master opens a lane
 
@@ -9172,7 +9185,7 @@ of the lane as its hover text:
 |---|---|
 | Tasks | The unfinished tasks in scope that work in the lane. |
 | Agents | The live engineer, CI, planner and review agents whose task works in the lane. |
-| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or an open task no unfinished task holds back. |
+| Share | Those agents of all lanes split by the lane weights over the lanes that have an agent or a task an agent may claim now, by the rule the hub offers by. A held feature, a fix that waits for its release or a task for a slave gives its lane no share. |
 
 The figures come with each published swarm status, as `swarm_lanes`. Without them a row counts the tasks of the ledger
 by the lane they carry and names no agents.

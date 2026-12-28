@@ -9,7 +9,7 @@ WEIGHTS = "lane-weights"
 INTENTS = {f"lane-{lane}-intent": lane for lane in LANES}
 KEYS = (WEIGHTS, *INTENTS)
 FORM = f"{WEIGHTS}=60,20,20, {', '.join(INTENTS)}=<one line>"
-ONLY_MASTER = "only the master or the operator sets the lane weights and intents"
+REFUSED = "only the operator, a master or the slave of the front door sets the lane weights and intents"
 BAD_WEIGHTS = "lane weights must be three whole numbers from 0 to 100 that add up to 100, with lane 1 above 0"
 BAD_INTENT = "a lane intent is one line of text for lane 1, 2 or 3"
 

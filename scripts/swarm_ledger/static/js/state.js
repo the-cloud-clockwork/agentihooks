@@ -209,7 +209,7 @@ export function taskRank(item) {
 }
 
 export function swarmLane(item, phases) {
-  return item.swarm_lane || (phases.find((p) => p.id === item.phase) || {}).swarm_lane || 1;
+  return item.swarm_lane || (item.marks || {}).lane || (phases.find((p) => p.id === item.phase) || {}).swarm_lane || 1;
 }
 
 export function workOrder(items) {

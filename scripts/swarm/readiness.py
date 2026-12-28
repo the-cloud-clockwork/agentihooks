@@ -268,6 +268,15 @@ def offers(view: Snapshot, now_ms: int) -> list[Envelope]:
     return [offer(task, view, now_ms) for task in view.line]
 
 
+def offerable(task: dict[str, Any], view: Snapshot) -> bool:
+    """Whether the hub offers the task to the agents of its role lane now."""
+    return (
+        task.get("lane") in LANES
+        and (not task.get("workstation") or task.get("hive") in (None, "", ROOT))
+        and claimable(task, task["lane"], view)
+    )
+
+
 def _line(view: Snapshot) -> list[dict[str, Any]]:
     """The claimable tasks in one swarm lane: focused and urgent tasks first, then the tasks under an operator order,
     oldest order first, then the rest, then the follow ups no operator order, rank pin or backed focus lifts, each by
@@ -275,14 +284,7 @@ def _line(view: Snapshot) -> list[dict[str, Any]]:
     tasks go first, and each next task comes from the lane furthest under its share of the live worker agents."""
     from scripts.swarm import focus_budget
 
-    rows: Any = view.rows
-    ready = [
-        (task["lane"], task)
-        for task in rows.values()
-        if task.get("lane") in LANES
-        and (not task.get("workstation") or task.get("hive") in (None, "", ROOT))
-        and claimable(task, task["lane"], view)
-    ]
+    ready = [(task["lane"], task) for task in view.rows.values() if offerable(task, view)]
     focus, unfocused, band = view.classes
     return view.split.deal(task for _, task in focus_budget.ordered(ready, focus, band, unfocused))
 

@@ -167,6 +167,12 @@ class Swarm(ports.Swarm):
         return front_door
 
     @property
+    def slave_seats(self) -> ModuleType:
+        from scripts.swarm_v2 import slave_seats
+
+        return slave_seats
+
+    @property
     def ledger_writer(self):
         from scripts.swarm_v2 import ledger_writer
 

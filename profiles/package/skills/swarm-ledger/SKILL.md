@@ -244,7 +244,7 @@ process runs between passes.
    and its ledger under the name, paused; `agentihooks swarm names check <name>` checks a name first.
 2. Tasks: put them in the content's `tasks` list (`title`, `description`, `phase`, `lane` eng or ci), or add
    them later with `agentihooks api --slug <slug> --as <name> task add <id> <title> --lane eng --phase p1`.
-   The operator or a master can run work beside the main order in swarm lane 2 or 3; without a value it is lane 1.
+   The operator, a master or the front door's slave can run work beside the main order in swarm lane 2 or 3; without a value it is lane 1.
    Say what the lane is for with `agentihooks swarm <slug> set "lane-2-intent=<what the lane is for>"`, then move a
    phase with `agentihooks api --slug <slug> --as <name> phase set <phase> swarm_lane=2`, or file a task there with
    `agentihooks api --slug <slug> --as <name> task add <id> "<title>" --lane eng --phase <phase> --swarm-lane 2`.
