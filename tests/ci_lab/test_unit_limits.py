@@ -6,7 +6,7 @@ from collections.abc import Callable
 import pytest
 
 from scripts.ci_lab import requirements, unit_limits, worker
-from scripts.feature_checks import lab_limit_per_kind
+from scripts.feature_checks import lab_limit_per_kind, lab_oldest_unit_age
 from scripts.swarm import fresh_proof
 from tests.ci_lab.test_scheduler import HEAD_A, Run, plan, scrape, unit
 from tests.ci_lab.test_scheduler import lab as _lab
@@ -98,6 +98,7 @@ def test_the_fresh_session_check_refuses_one_limit_for_every_kind_and_a_limit_pa
 @pytest.mark.feature("lab-unit-limits")
 def test_the_fresh_session_check_refuses_an_age_that_a_chain_adds_up(monkeypatch: pytest.MonkeyPatch) -> None:
     check = fresh_proof.CHECKS["lab-oldest-unit-age"]
+    assert check is lab_oldest_unit_age.told
     assert check()
 
     def since_the_first(leased: object, now_ms: int) -> dict[str, float]:
