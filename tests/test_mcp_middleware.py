@@ -11,7 +11,7 @@ from fastmcp.utilities.tests import asgi_client
 from hooks.mcp import build_server
 from scripts.mcp_serving.limits import CUT
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-middleware-observability")]
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 
 @pytest.fixture(autouse=True)
@@ -25,6 +25,7 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(key, raising=False)
 
 
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_a_hundred_thousand_character_answer_is_cut_with_the_notice() -> None:
     server = build_server([])
 
@@ -39,6 +40,7 @@ async def test_a_hundred_thousand_character_answer_is_cut_with_the_notice() -> N
     assert text.endswith(CUT)
 
 
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_resource_pages_have_fifty_items_and_the_client_collects_every_page() -> None:
     server = build_server([])
 
@@ -60,6 +62,7 @@ async def test_resource_pages_have_fifty_items_and_the_client_collects_every_pag
 
 
 @pytest.mark.parametrize("flag", [None, "0", "true", "1"])
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_logging_and_timing_are_enabled_only_by_one(monkeypatch: pytest.MonkeyPatch, flag: str | None) -> None:
     if flag is not None:
         monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", flag)
@@ -69,6 +72,7 @@ async def test_logging_and_timing_are_enabled_only_by_one(monkeypatch: pytest.Mo
 
 
 @pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_server_failures_use_the_mcp_log_without_argument_or_exception_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, enabled: bool
 ) -> None:
@@ -96,6 +100,7 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
 
 
 @pytest.mark.parametrize("operation", ["connector_refresh", "doctrine_reload"])
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_refresh_tools_report_progress_and_context_diagnostics(
     monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
@@ -134,6 +139,7 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
         assert refreshed == [server]
 
 
+@pytest.mark.feature("mcp-middleware-observability")
 async def test_http_list_answers_advertise_private_cache_lifetimes() -> None:
     server = build_server([])
     async with asgi_client(server, mode="modern", cache=True) as client:
