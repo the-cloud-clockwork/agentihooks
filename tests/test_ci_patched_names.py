@@ -17,6 +17,27 @@ LAZY = '\n\ndef __getattr__(name):\n    if name == "SIZES":\n        return 1\n 
 RULES = "def _rules(by):\n    return by\n\n\ndef coverage_rulings():\n    return _rules(1)\n" + LAZY
 BEYOND = "def _stands():\n    return 1\n\n\ndef _beyond_ruling():\n    return {}\n"
 FRESH = "tests/swarm/test_fresh_checks.py"
+ENFORCEMENT = "hooks/context/enforcement.py"
+SHARED = "tests/conftest.py"
+CONDITIONS = "tests/test_conditions.py"
+PATHS = "def _counter_path():\n    return 1\n\n\ndef _delivery_path():\n    return 2\n"
+SHARED_LOOP = """def _isolate_real_user_paths(monkeypatch, fake_state_dir):
+    from hooks.context import enforcement
+
+    monkeypatch.setattr("hooks.context.conditions.runtime_dir", lambda: fake_state_dir / "conditions")
+    for _name, _file in (
+        ("_counter_path", "enforcement_counters.json"),
+        ("_delivery_path", "enforcement_delivery_state.json"),
+    ):
+        monkeypatch.setattr(enforcement, _name, lambda f=_file: fake_state_dir / f)
+"""
+CONDITIONS_LOOP = """def isolated_hook(layers, monkeypatch, tmp_path):
+    for name in ("_counter_path", "_delivery_path"):
+        monkeypatch.setattr(f"hooks.context.enforcement.{name}", lambda n=name: tmp_path / f"{n}.json")
+    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+        monkeypatch.setattr(f"hooks.config.{flag}", False)
+    return layers
+"""
 SCOPE = """from unittest.mock import patch
 
 
@@ -139,8 +160,30 @@ def test_a_name_no_test_patches_in_the_changed_module_passes(
         "from scripts import runner\n\n\nclass TestA:\n    def test_a(self, monkeypatch):\n"
         '        monkeypatch.setattr(\n            runner.intent,\n            "_beyond_ruling",\n            1,\n        )\n',
         'def test_a(monkeypatch):\n    monkeypatch.setattr("scripts.gates.intent._beyond_ruling", "x")\n',
+        'def test_a(monkeypatch):\n    monkeypatch.setattr("scripts.gates." + "intent._beyond" + "_ruling", 1)\n',
+        "from scripts.gates import intent\n\n\ndef test_a(monkeypatch):\n    for kind in ["
+        '"beyond"]:\n        monkeypatch.setattr(intent, f"_{kind}_ruling", 1)\n',
+        "from unittest.mock import patch\n\n\ndef test_a():\n    for area in ("
+        '"other", "gates"):\n        for name in {"_beyond_ruling"}:\n'
+        '            with patch(\n                f"scripts.{area}.intent.{name}",\n                return_value=1,\n'
+        "            ):\n                pass\n",
+        "def test_a(monkeypatch):\n    for owner, name, value in "
+        '(("scripts.gates.intent", "_beyond_ruling", object()),):\n'
+        '        monkeypatch.setattr(owner + "." + name, value)\n',
     ],
-    ids=["whole text", "decorator", "import", "import as", "import_module", "through another module", "text for text"],
+    ids=[
+        "whole text",
+        "decorator",
+        "import",
+        "import as",
+        "import_module",
+        "through another module",
+        "text for text",
+        "joined text",
+        "part from a loop",
+        "loop in a loop",
+        "loop over rows",
+    ],
 )
 def test_each_way_a_test_patches_a_name_by_text_is_seen(
     held: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str
@@ -150,6 +193,63 @@ def test_each_way_a_test_patches_a_name_by_text_is_seen(
     assert _grade(held, {INTENT: BEYOND.replace("_beyond_ruling", "_findings")}, monkeypatch) == 1
 
     assert " test_a patches _beyond_ruling of scripts.gates.intent, " in capsys.readouterr().out
+
+
+@pytest.mark.feature("prepush-patched-names")
+def test_the_helper_two_loops_patched_is_refused_with_both_files(
+    held: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _commit(held, {ENFORCEMENT: PATHS, SHARED: SHARED_LOOP, CONDITIONS: CONDITIONS_LOOP}, "tests")
+
+    assert _grade(held, {ENFORCEMENT: PATHS.replace("_counter_path", "_other_path")}, monkeypatch) == 1
+
+    taken = "_counter_path of hooks.context.enforcement, which this push takes away; patch a name the module has now\n"
+    assert capsys.readouterr().out.endswith(
+        "patched names: 2 errors in 1 changed modules\n"
+        f"::error::{SHARED}:9 _isolate_real_user_paths patches {taken}"
+        f"::error::{CONDITIONS}:3 isolated_hook patches {taken}"
+    )
+
+
+@pytest.mark.feature("prepush-patched-names")
+@pytest.mark.parametrize(
+    "body",
+    [
+        'monkeypatch.setattr(f"scripts.{area()}.intent._beyond_ruling", 1)',
+        "monkeypatch.setattr(intent, f\"{'_beyond_ruling'!r}\", 1)",
+        "for name in NAMES:\n        monkeypatch.setattr(intent, name, 1)",
+        'for name in ("_beyond_ruling",):\n        name = area(name)\n        monkeypatch.setattr(intent, name, 1)',
+        'for name in ("_beyond_ruling",):\n        if hasattr(intent, name):\n'
+        "            monkeypatch.setattr(intent, name, 1)",
+        'for name in ("_beyond_ruling",):\n        def each(name):\n            monkeypatch.setattr(intent, name, 1)',
+        'for name in ("_beyond_ruling",):\n        for name in NAMES:\n            monkeypatch.setattr(intent, name, 1)',
+        'for name in ("_beyond_ruling",):\n        area(name)\n    monkeypatch.setattr(intent, name, 1)',
+        'for owner, name in (("scripts.gates", "_stands"), ("scripts.other", "_beyond_ruling")):\n'
+        '        monkeypatch.setattr(f"{owner}.intent.{name}", 1)',
+        'for name in ("_beyond_ruling",):\n        monkeypatch.setattr(intent, name, 1, raising=False)',
+    ],
+    ids=[
+        "part from a call",
+        "part written otherwise",
+        "loop over a name",
+        "stored again",
+        "branch",
+        "argument",
+        "loop of the same name",
+        "after the loop",
+        "parts of two rows",
+        "raising",
+    ],
+)
+def test_a_built_name_that_is_not_plain_text_or_not_of_the_module_passes(
+    held: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    text = (
+        f'from scripts.gates import intent\n\nNAMES = ("_beyond_ruling",)\n\n\ndef test_a(monkeypatch):\n    {body}\n'
+    )
+    _commit(held, {FRESH: text}, "tests")
+
+    assert _grade(held, {INTENT: BEYOND.replace("_beyond_ruling", "_findings")}, monkeypatch) == 0
 
 
 @pytest.mark.feature("prepush-patched-names")
