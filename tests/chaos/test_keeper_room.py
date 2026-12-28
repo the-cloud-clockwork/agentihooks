@@ -137,6 +137,7 @@ def test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_
 ) -> None:
     small, large = (measured(tmp_path, keys) for keys in SIZES)
     per_key, base, said = slope(small, large)
+    pytest.fail(f"MEASURED {said}")
 
     assert (small["at_once"], large["at_once"]) == (1, 1), said
     assert (small["written"], large["written"]) == (small["keys"] // LACKS, large["keys"] // LACKS), said
@@ -154,6 +155,7 @@ def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_reco
     """Every record is the only one of its key: the most a record of a stream with a history can need."""
     small, large = (measured(tmp_path, records, replace(KEPT, history=True)) for records in SIZES)
     per_record, base, said = slope(small, large)
+    pytest.fail(f"MEASURED {said}")
 
     assert (small["at_once"], large["at_once"]) == (1, 1), said
     assert (small["written"], large["written"]) == (small["keys"] // LACKS, large["keys"] // LACKS), said
