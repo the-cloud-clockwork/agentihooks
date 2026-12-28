@@ -2,6 +2,7 @@ import math
 import os
 import sqlite3
 from collections.abc import Mapping
+from dataclasses import replace
 from functools import partial
 
 from scripts.events import state
@@ -48,7 +49,10 @@ def _collect(
     demand = plan_cap_floor.open_plans(watched.get("tasks", []))
     seats = capacity.caps(capacity.read(swarm.store, slug), config, demand)
     ready = stages.claimable(watched, freeze.fix_phase(config), seats, slug)
-    stage_detector.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), environ, ready=ready)
+    detector_config = (
+        environ if swarm.stage_report is None else replace(stage_detector.settings(environ), compute=swarm.stage_report)
+    )
+    stage_detector.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), detector_config, ready=ready)
     from scripts.swarm_v2 import deployed
 
     outage = (*store_errors(), *state.unavailable(environ))
