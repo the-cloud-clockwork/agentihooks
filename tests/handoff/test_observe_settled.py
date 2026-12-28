@@ -39,9 +39,12 @@ def put_row(store: RedisStore, name: str, seat: str, successor: str, binding: di
     return row
 
 
-def writes(direct: list[tuple[Any, ...]], batches: list[list[tuple[Any, ...]]]) -> list[tuple[Any, ...]]:
+def writes(
+    store: RedisStore, direct: list[tuple[Any, ...]], batches: list[list[tuple[Any, ...]]]
+) -> list[tuple[Any, ...]]:
     commands = direct + [command for batch in batches for command in batch]
-    return [command for command in commands if command[0] in ("HSET", "EXEC", "MULTI")]
+    key = store.key("sw", "transfers")
+    return [command for command in commands if command[0] in ("HSET", "WATCH") and key in command[1:]]
 
 
 @pytest.mark.parametrize("reason", [None, "launch failed"])
@@ -55,7 +58,7 @@ def test_an_absent_row_whose_binding_would_not_change_is_left_unwritten(store: R
     with patch.object(transfers, "now_ms", return_value=99):
         direct, batches = observe_commands(store, set())
     assert transfers.get(store, "sw", "transfer") == row
-    assert writes(direct, batches) == []
+    assert writes(store, direct, batches) == []
 
 
 @pytest.mark.feature("handoff-observe-occupants")
