@@ -25,39 +25,49 @@ def _validate_channel(channel: str) -> str | None:
     return None
 
 
+def _publisher() -> str:
+    """The calling session; on a server of many sessions never the server's own name."""
+    from hooks.mcp._session import caller_environ, env_fallback_allowed, resolve_session_id
+    from scripts.inbox import channel_send, cli
+
+    if env_fallback_allowed():
+        return channel_send.sender()
+    return caller_environ().get("AGENTIHOOKS_AGENT_NAME") or resolve_session_id() or cli.BROADCAST
+
+
 def register(mcp: Any) -> None:
     @tool(mcp)
     def channel_publish(channel: str, message: str, severity: str = "info", ttl_seconds: int = 3600) -> str:
         """Publish a message to a named broadcast channel.
 
-        Subscriptions are operator-configured via the `AGENTIHOOKS_BASE_CHANNELS`
-        env var (set in the profile's settings.overrides.json `env` block, or
-        per-repo via .claude/settings.local.json, or at container launch). Other
-        channel names are accepted but only deliver if a session has wildcard
-        subscription.
+        It lands in the inbox of every live session on this host that listens to the channel: those whose
+        `AGENTIHOOKS_BASE_CHANNELS` names it or holds `*`. The calling session gets no copy.
 
         Args:
             channel: Channel name (e.g. "brain", "ops-alerts", "deploy-status")
-            message: Message content to broadcast
-            severity: "info", "alert", or "critical" (default: info)
-            ttl_seconds: Time-to-live in seconds (default: 3600)
+            message: Message content to send
+            severity: "info", "alert", or "critical" (default: info); the last two are named in the text
+            ttl_seconds: The text names the time this many seconds from now as its end; 0 names none (default: 3600)
 
         Returns:
-            JSON with success status and message_id.
+            JSON with success status and the sessions reached.
         """
         try:
-            from hooks.context.broadcast import create_broadcast
+            from scripts.inbox import channel_send
 
-            msg_id = create_broadcast(
-                message=message,
-                severity=severity,
-                ttl_seconds=ttl_seconds,
-                source="mcp-channel",
-                channel=channel,
+            notice = channel_send.Notice(message, severity, ttl_seconds, channel)
+            reached = channel_send.publish(notice, _publisher())
+            fault = reached.fault(channel)
+            return json.dumps(
+                {
+                    "success": not fault,
+                    "channel": channel,
+                    "sent": reached.sent,
+                    "queued": reached.queued,
+                    "unknown": reached.unknown,
+                    **({"error": fault} if fault else {}),
+                }
             )
-            if msg_id:
-                return json.dumps({"success": True, "message_id": msg_id, "channel": channel})
-            return json.dumps({"success": False, "error": "Empty message"})
         except Exception as e:
             log("MCP channel_publish failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})

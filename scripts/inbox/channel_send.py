@@ -1,13 +1,13 @@
 """Send one text to the inbox of every live session on this host that listens to a channel."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 
 from hooks.context.broadcast import MASTERS_CHANNEL_PREFIX, get_active_sessions
 from hooks.context.conditions import INBOX_SEND
 from hooks.filters import check as filters
 from scripts.inbox import cli, outbox
-from scripts.inbox.store import InboxError, new_item_id
+from scripts.inbox.store import InboxError, InboxStore, new_item_id
 
 SCOPE = "Sessions on other hosts are not reached."
 
@@ -21,11 +21,20 @@ class Notice:
     delivery: str = ""
 
 
-@dataclass(frozen=True)
 class Reached:
     sent: tuple[str, ...]
     queued: tuple[str, ...]
     unknown: tuple[str, ...]
+    failed: tuple[str, ...] = ()
+    reason: str = ""
+
+    def fault(self, channel: str) -> str:
+        """Why the message did not reach everyone who listens, "" when it did."""
+        if self.failed:
+            return f"Failed for {_count(self.failed)}: {', '.join(self.failed)} ({self.reason})"
+        if self.sent or self.queued:
+            return ""
+        return f"no live session on this host{f' listening to {channel}' if channel else ''}, so nothing was sent"
 
     def lines(self) -> list[str]:
         found = [f"Sent to the inbox of {_count(self.sent)}: {', '.join(self.sent)}"] if self.sent else []
@@ -51,14 +60,14 @@ def listens(channels: list[str], channel: str) -> bool:
     return not channel or channel in channels or "*" in channels
 
 
-def receivers(channel: str, me: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+def receivers(channel: str, skipped: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The addresses that listen and those whose record names no channels. A session reads its mail under its name,
-    and under its id only when it has none; a sub agent reads no inbox."""
+    and under its id only when it has none; a sub agent and a worker run are shown no inbox."""
     listening: dict[str, None] = {}
     unknown: dict[str, None] = {}
     for session, row in get_active_sessions(cleanup=True).items():
         address = row.get("name") or session
-        if row.get("sub_agent") or address == me:
+        if row.get("sub_agent") or row.get("worker_run") or skipped in (address, session):
             continue
         if channel and "channels" not in row:
             unknown[address] = None
@@ -67,11 +76,15 @@ def receivers(channel: str, me: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(listening), tuple(unknown)
 
 
-def body(notice: Notice) -> str:
+def screened(text: str) -> str:
     try:
-        text = filters.screen(INBOX_SEND, notice.text.strip())
+        return filters.screen(INBOX_SEND, text)
     except ValueError as exc:
         raise InboxError(str(exc)) from exc
+
+
+def body(notice: Notice) -> str:
+    text = notice.text.strip()
     if not text:
         raise InboxError("a message needs text")
     if notice.severity != "info":
@@ -82,8 +95,8 @@ def body(notice: Notice) -> str:
     return text
 
 
-def send(notice: Notice, by: str = "") -> Reached:
-    """delivery fixes the item ids, so a retry of the same send writes each item at most once."""
+def send(notice: Notice, by: str, store: InboxStore | None, *, to_sender: bool = False) -> Reached:
+    """A notice with a delivery id writes each item at most once, however often it is sent."""
     if notice.channel.startswith(MASTERS_CHANNEL_PREFIX):
         slug = notice.channel.removeprefix(MASTERS_CHANNEL_PREFIX)
         raise ValueError(
@@ -91,17 +104,20 @@ def send(notice: Notice, by: str = "") -> Reached:
             f"agentihooks swarm {slug} masters-channel say"
         )
     text = body(notice)
-    me = by or sender()
-    addresses, unknown = receivers(notice.channel, me)
-    if not addresses:
-        where = f" listening to {notice.channel}" if notice.channel else ""
-        raise InboxError(f"no live session on this host{where}, so nothing was sent")
-    store = cli.connected("send")
+    addresses, unknown = receivers(notice.channel, "" if to_sender else by)
     delivery = notice.delivery or new_item_id()
     sent: list[str] = []
     queued: list[str] = []
-    for address in addresses:
+    for place, address in enumerate(addresses):
         item = outbox.stable_id(delivery, address)
-        found = outbox.post(store, outbox.Post(me, address, text, fyi=True, item=item))
+        try:
+            found = outbox.post(store, outbox.Post(by, address, text, fyi=True, item=item))
+        except InboxError as exc:
+            return Reached(tuple(sent), tuple(queued), unknown, addresses[place:], str(exc))
         (queued if found is None else sent).append(address)
     return Reached(tuple(sent), tuple(queued), unknown)
+
+
+def publish(notice: Notice, by: str) -> Reached:
+    """Send what a person or an agent typed."""
+    return send(replace(notice, text=screened(notice.text)), by, cli.connected("send"))

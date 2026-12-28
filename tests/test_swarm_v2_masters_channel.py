@@ -199,8 +199,6 @@ def test_channel_publish_refuses_a_masters_channel(monkeypatch):
 
     assert answer == {"success": False, "error": REFUSAL}
     assert saved == []
-    assert json.loads(tools["channel_publish"]("brain", "hello"))["success"] is True
-    assert [m["channel"] for m in saved[-1]] == ["brain"]
 
 
 def _broadcast_file(monkeypatch):

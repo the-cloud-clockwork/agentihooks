@@ -34,7 +34,7 @@ These are separate mechanisms. None replaces another.
 |---|---|---|
 | Inbox channel | Claude sessions | `scripts.inbox.channel`, a Python MCP server loaded with `--dangerously-load-development-channels=server:inbox`. It pushes each inbox item into the open Claude session and offers a reply tool. The launch registers it in the Claude config under the [Claude config lock](cli-commands.md#claude-config-lock). |
 | Codex push pump | Codex `app_server` executions | `scripts.inbox.codex`, run by the execution's supervisor. It delivers through the app-server protocol; replies go through `agentihooks msg reply`. |
-| Broadcast topics | Every subscribed session | `channel_publish` and the broadcast file, filtered by `AGENTIHOOKS_BASE_CHANNELS`. Fleet notices, never addressed work. |
+| Broadcast topics | Every live session on the host that listens | `channel_publish` and the broadcast commands, one inbox item for each session whose `AGENTIHOOKS_BASE_CHANNELS` names the channel. Fleet notices, never addressed work. |
 
 The Bun channel plugins that Claude Code supplies (Telegram, Discord and the
 like) are a fourth, unrelated thing: AgentiHooks neither loads nor depends on

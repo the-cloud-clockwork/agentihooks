@@ -378,32 +378,15 @@ further work. Thresholds: `AGENTIHOOKS_HANDOFF_WEEK_PCT`,
 
 ## Broadcasts
 
-- No channel: deliver fleet-wide.
-- Named channel: deliver only to sessions subscribed through
-  `AGENTIHOOKS_BASE_CHANNELS`.
+- `channel_publish` puts one message in the inbox of every live session on this
+  host whose `AGENTIHOOKS_BASE_CHANNELS` names the channel. Each sees it once, at
+  its next tool call; the answer names the sessions reached.
+- `agentihooks broadcast "<text>"` reaches every live session on this host.
 - Reuse agreed channel names such as `deploy-status` or `ops-alerts`.
-- First delivery: once on the next supported prompt or tool event. Codex uses
-  PostToolUse when PreToolUse cannot carry context.
-- Later delivery follows persistence, throttling, acknowledgment, and TTL.
+- `alert` and `critical` are named in the text; `ttl_seconds` adds its end time.
 
-| Severity | Default after first delivery | Use |
-|---|---|---|
-| `nuclear` | Persistent; highest priority; PreToolUse recurrence only when enabled | Fleet emergency or exposed credential |
-| `critical` | Persistent; PreToolUse recurrence only when enabled | Immediate hazard |
-| `alert` / `warning` | Persistent prompt delivery; throttled | Active condition |
-| `info` / `resolved` | One-shot | Context or resolution |
-
-Default TTLs: nuclear/critical 30 minutes, alert/warning 1 hour, info 4 hours.
-Override with `ttl_seconds`.
-
-For an occupied work lane:
-
-1. `channel_list`.
-2. Publish the owner, exact scope, restriction, and clearing condition.
-3. Clear the message or publish `resolved` when the lane reopens.
-
-Acknowledgment means handled for one session. Clearing means resolved for the
-fleet. Never acknowledge merely to suppress reinjection.
+For an occupied work lane, publish the owner, exact scope, restriction and
+clearing condition, and publish again when the lane reopens.
 
 ## Other injected context
 
