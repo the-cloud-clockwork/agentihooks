@@ -1,6 +1,6 @@
 {
   "id": "brain-settings-handed-on",
-  "origin": "operator",
+  "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-brain-leftover-settings",
   "behaviour": "The process takes the connection and client settings of the brain from the brain's own settings file, which win over the hooks file, and no setting that nobody reads: a pace of tool calls an older file still names stays out of the environment.",
   "seam": "hooks.config and the brain's own settings file",
