@@ -374,8 +374,9 @@ def test_refuted_close_and_held_fix_on_the_page(width: int, height: int) -> None
         tab = context.new_page()
         show(tab, shell_html("Task proof"), ledger=ledger)
         section = tab.locator("#sec-tasks")
-        head = section.locator(":scope > .sec-head")
-        if "closed" in (section.get_attribute("class") or "").split():
+        box = tab.locator("#tasks-box")
+        head = box.locator(":scope > summary")
+        if not box.evaluate("(el) => el.open"):
             head.click()
         cause_row = tab.locator("#tasks-done #item-tasks-t1")
         expect(cause_row).to_be_visible()
