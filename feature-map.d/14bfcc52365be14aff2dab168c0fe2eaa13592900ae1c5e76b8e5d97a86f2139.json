@@ -57,6 +57,7 @@
     "tests/integration/test_failover_drill.py::test_services_start_and_are_awaited_until_both_answer",
     "tests/integration/test_failover_drill.py::test_a_message_server_that_never_starts_leaves_an_empty_log",
     "tests/integration/test_failover_drill.py::test_a_run_that_ends_early_keeps_the_server_log_to_its_last_line",
+    "tests/integration/test_failover_drill.py::test_cleanup_ends_the_server_and_reads_its_log_out_first",
     "tests/integration/test_failover_drill.py::test_the_message_server_log_is_kept_from_its_start",
     "tests/integration/test_failover_drill.py::test_the_machine_load_is_read_every_second_until_stopped",
     "tests/integration/test_failover_drill.py::test_an_exited_cluster_ends_the_wait_with_its_logs",
