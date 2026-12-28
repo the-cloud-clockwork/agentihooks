@@ -48,7 +48,15 @@ def state(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def url(tmp_path: Path, state: Path) -> Iterator[str]:
+def loaded_file(tmp_path: Path) -> Path:
+    path = tmp_path / "hooks" / "linked_probe.py"
+    path.parent.mkdir()
+    path.write_text("VALUE = 1\n")
+    return path
+
+
+@pytest.fixture
+def url(tmp_path: Path, state: Path, loaded_file: Path) -> Iterator[str]:
     """A server process started from a shell that itself carries a master's identity and a profile home."""
     port = _free_port()
     env = {name: value for name, value in os.environ.items() if name not in ("ALLOWED_TOOLS", "MCP_CATEGORIES")}
@@ -65,8 +73,20 @@ def url(tmp_path: Path, state: Path) -> Iterator[str]:
         "CLAUDE_CODE_SESSION_ID": "daemon-shell",
     }
     log = tmp_path / "server.log"
+    startup = (
+        "import importlib.util, runpy, sys; from pathlib import Path; "
+        "from hooks.mcp import _current; "
+        "path = Path(sys.argv[1]); "
+        "spec = importlib.util.spec_from_file_location('hooks.linked_probe', path); "
+        "module = importlib.util.module_from_spec(spec); "
+        "sys.modules[spec.name] = module; spec.loader.exec_module(module); "
+        "_current.remember(path.parent.parent); "
+        "runpy.run_module('hooks.mcp', run_name='__main__')"
+    )
     with log.open("wb") as out:
-        server = subprocess.Popen([sys.executable, "-m", "hooks.mcp"], cwd=ROOT, env=env, stdout=out, stderr=out)
+        server = subprocess.Popen(
+            [sys.executable, "-c", startup, str(loaded_file)], cwd=ROOT, env=env, stdout=out, stderr=out
+        )
     try:
         deadline = time.monotonic() + 60
         while True:
@@ -171,7 +191,7 @@ async def test_a_call_without_identity_is_refused_and_never_answered_from_the_se
 
 @pytest.mark.feature("mcp-server-one-code-state")
 async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link(
-    url: str, monkeypatch: pytest.MonkeyPatch
+    url: str, loaded_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     link = os.link
 
@@ -184,9 +204,12 @@ async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link
     from hooks.mcp.doctrine import NETWORK as NO_HOME
 
     refused = {"success": False, "error": NO_HOME}
-    with TemporaryDirectory(prefix="mcp-linked-", dir=ROOT.parent) as folder:
-        os.link(ROOT / "hooks/mcp/_current.py", Path(folder) / "linked.py")
+    assert await _call(url, "doctrine_index", {}) == refused
+    with TemporaryDirectory(prefix="mcp-linked-", dir=loaded_file.parent) as folder:
+        os.link(loaded_file, Path(folder) / "linked.py")
+        assert loaded_file.stat().st_nlink == 2
         assert await _call(url, "doctrine_index", {}) == refused
+    assert loaded_file.stat().st_nlink == 1
     assert await _call(url, "doctrine_index", {}) == refused
 
 

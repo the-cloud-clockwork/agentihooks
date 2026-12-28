@@ -329,6 +329,13 @@ def test_an_unrelated_named_session_survives_managed_retirement(rig, monkeypatch
                 unrelated.terminate()
 
 
+def _runtime_socket(root: Path, execution_id: str) -> Path:
+    own = execution_id.removeprefix(supervisor.EXECUTION_PREFIX)[: supervisor.ENDPOINT_ID_CHARS]
+    path = root / supervisor.RUNTIME_SUBDIR / own / supervisor.SOCKET_NAME
+    path.parent.mkdir(parents=True)
+    return path
+
+
 def test_managed_retirement_closes_every_recorded_viewer_and_removes_the_runtime_home(
     rig: SimpleNamespace, tmp_path: Path
 ) -> None:
@@ -337,7 +344,7 @@ def test_managed_retirement_closes_every_recorded_viewer_and_removes_the_runtime
     tmp_path = tmp_path / ("long-runtime-root-" * 8)
     tmp_path.mkdir()
 
-    path = supervisor.socket_path(tmp_path / supervisor.RUNTIME_SUBDIR, rig.agent.execution_id)
+    path = _runtime_socket(tmp_path, rig.agent.execution_id)
     (path.parent / "codex").mkdir()
     _endpoint(rig, f"unix://{path}")
     rig.bindings.add_viewer(SLUG, rig.agent.execution_id, "w2:p9", "t9")
@@ -430,7 +437,7 @@ def test_a_runtime_home_that_will_not_go_refuses_the_retirement(
     tmp_path = tmp_path / ("long-runtime-root-" * 8)
     tmp_path.mkdir()
 
-    path = supervisor.socket_path(tmp_path / supervisor.RUNTIME_SUBDIR, rig.agent.execution_id)
+    path = _runtime_socket(tmp_path, rig.agent.execution_id)
     _endpoint(rig, f"unix://{path}")
     rig.bindings.add_viewer(SLUG, rig.agent.execution_id, "w2:p5", "t5")
     rig.herdr.side_effect = lambda args: {"panes": []} if args == ["pane", "list"] else _close_only(args)

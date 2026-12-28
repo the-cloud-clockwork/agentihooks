@@ -4,6 +4,7 @@ import threading
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -656,10 +657,13 @@ def test_hosting_takes_each_end_of_the_tcp_range(tmp_path: Path, port: str, monk
         bind(sock, address)
 
     monkeypatch.setattr(socket.socket, "bind", unprivileged_bind)
+    serve = Mock(return_value=Mock())
+    monkeypatch.setattr(_cs(), "serve", serve)
     environ = {**_environ(tmp_path), _cs().PORT_ENV: port, _cs().SWARM_ENV: SLUG}
 
     with pytest.raises(SwarmError, match="scoped controller grant"):
         _cs().host(environ, _store(), "hive-fixture")
+    serve.assert_called_once_with(_cs().start_api, _cs().HOST, int(port))
 
 
 def test_a_missing_controller_credential_never_matches_a_stored_grant(tmp_path):

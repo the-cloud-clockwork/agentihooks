@@ -155,6 +155,10 @@ def ambient_conditions(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def one_condition_per_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambient_conditions: None) -> None:
+    project = tmp_path / "isolated"
+    project.mkdir()
+    _git("init", "-q", cwd=project)
+    monkeypatch.chdir(project)
     conditions_dir = tmp_path / "bundle" / ".claude" / "conditions"
     conditions_dir.mkdir(parents=True)
     for name in ("pre-bash-guard.sh", "post-any-trim.sh", "stop-idle.sh", "start-greet.sh"):
