@@ -237,7 +237,12 @@ def configs(engines):
     )
 
 
-def test_lane_spokes_run_per_events_swarm_and_lane_and_are_kept_across_passes(capsys):
+def test_lane_spokes_run_per_events_swarm_and_lane_and_are_kept_across_passes(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.swarm import readable_swarms
+
+    monkeypatch.setattr(readable_swarms, "_LEFT_OUT", set())
     engines = {"a": "events", "legacy": "legacy", "b": "events"}
     store, bus, runtime, held = configs(engines), Mock(), Mock(), {}
     bus.for_swarm.return_value = bus
@@ -253,6 +258,7 @@ def test_lane_spokes_run_per_events_swarm_and_lane_and_are_kept_across_passes(ca
     assert all(s.runtime is runtime and isinstance(s.tasks, lanes.LaneTasks) and s.view() is None for s in first)
     logged = capsys.readouterr().err.splitlines()
     assert logged == [
+        "swarm legacy left out, its settings cannot be read (SwarmError: engine must be events)",
         "hive spoke for swarm a lane eng takes swarm.a.ready.eng",
         "hive spoke for swarm a lane ci takes swarm.a.ready.ci",
         "hive spoke for swarm b lane eng takes swarm.b.ready.eng",
