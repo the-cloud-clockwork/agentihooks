@@ -82,6 +82,7 @@ class TickInput:
     findings: list
     view: Callable[[str], object]
     ledger: object
+    stage_report: Callable[..., dict] | None = None
 
 
 @dataclass(frozen=True)

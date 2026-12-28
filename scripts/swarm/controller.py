@@ -980,7 +980,7 @@ def main(argv: list[str]) -> int:
     if args.action != "run":
         return _probe(args.action)
     from scripts import operator_env
-    from scripts.swarm import commands
+    from scripts.swarm import commands, metrics_process
     from scripts.swarm_v2 import control_service, proof_swarm
 
     operator_env.fill(os.environ)
@@ -994,6 +994,7 @@ def main(argv: list[str]) -> int:
     previous = {number: signal.signal(number, _stopped) for number in STOP_SIGNALS}
     try:
         cpu_worker.WORKER.start()
+        metrics_process.WORKER.start()
         _keep_credential(os.environ, store)
         if not args.once:
             _answer_quota(store)
@@ -1011,6 +1012,7 @@ def main(argv: list[str]) -> int:
     finally:
         STOPPING.set()
         cpu_worker.WORKER.close()
+        metrics_process.WORKER.close()
         if service is not None:
             service.stop()
         if lock is not None:

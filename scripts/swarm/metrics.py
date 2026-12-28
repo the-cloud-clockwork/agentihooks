@@ -48,7 +48,12 @@ def _collect(
     demand = plan_cap_floor.open_plans(watched.get("tasks", []))
     seats = capacity.caps(capacity.read(swarm.store, slug), config, demand)
     ready = stages.claimable(watched, freeze.fix_phase(config), seats, slug)
-    stage_detector.record(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), environ, ready=ready)
+    detector = (
+        stage_detector.record
+        if swarm.stage_report is None
+        else partial(stage_detector.record, compute=swarm.stage_report)
+    )
+    detector(box, swarm.store, slug, now_ms, swarm.doc.get("tasks", []), environ, ready=ready)
     from scripts.swarm_v2 import deployed
 
     outage = (*store_errors(), *state.unavailable(environ))

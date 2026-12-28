@@ -283,8 +283,11 @@ def test_the_metrics_steps_record_wake_and_start_the_snapshot(monkeypatch: pytes
     store = SimpleNamespace(redis=redis, key=lambda slug, mark: f"{slug}/{mark}")
     found = _run("wrapper metrics", calls, _pass(box, store=store, count=5), monkeypatch)
     assert found == ["ran 1", "ran 2", "ran 3", "started automatic snapshot"]
+    callback = calls[0][-1][-1]
+    assert callback.func is report.metrics_process.report
+    assert isinstance(callback.keywords["deadline"], Deadline)
     assert calls == [
-        ("call", metrics.record_pass, "sw", 7, 5, os.environ, ("input", store, DOC, ["f"], "view", "ledger")),
+        ("call", metrics.record_pass, "sw", 7, 5, os.environ, ("input", store, DOC, ["f"], "view", "ledger", callback)),
         ("skip", bottleneck_status.refresh, "sw", store, 7),
         ("skip", wake.maintenance, "inbox", "sw", AGENTS, 7, ("window", True)),
         ("call", snapshot_job.start, store, "sw", 7, os.environ),
