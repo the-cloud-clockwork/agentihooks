@@ -1,6 +1,7 @@
 """The Swarm panel's controls on the command line: the operator or any live master of any swarm, and nobody else."""
 
 import os
+from collections.abc import Mapping
 from typing import Any
 
 from scripts import proof_own_ledger
@@ -40,7 +41,7 @@ def live(store: Any, who: Any, lanes: tuple[str, ...]) -> bool:
     )
 
 
-def is_operator(store, who, environ=None):
+def is_operator(store: Any, who: Any, environ: Mapping[str, str] | None = None) -> bool:
     env = os.environ if environ is None else environ
     name = store.names.resolve(who.name)
     swarm = env.get(proof_own_ledger.CALLER, who.swarm)
