@@ -10,6 +10,7 @@ from scripts.swarm_ledger import (
     ledger_kinds,
     ledger_plans,
     ledger_rank,
+    ledger_refuted,
     ledger_swarm_lane,
     ports,
     task_dependencies,
@@ -516,6 +517,7 @@ def check_task(task: dict[str, Any]) -> None:
     check_difficulty(task)
     ledger_kinds.check(task)
     check_lane(task)
+    ledger_refuted.check(task)
     if task.get("state") == "done" and ledger_kinds.unmet(task):
         raise ValueError(f"tasks/{task.get('id')} is done without its proof: {', '.join(ledger_kinds.unmet(task))}")
 
@@ -873,6 +875,8 @@ def _done_refusal(doc, op, after, slug=""):
         return f"{op['item']} cannot be done without its proof: {', '.join(ledger_kinds.unmet(after))}"
     if ledger_kinds.kind(after) == "plan":
         return slice_refusal(op["item"], after, doc)
+    if ledger_kinds.refuted(after):
+        return None
     return fresh_refusal(slug, after) or None
 
 
@@ -971,9 +975,10 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     fields = delivery_scope.signed_scope(task, fields, op["by"])
     fields = delivery_scope.signed_comments(task, fields, op["by"])
     _flush_pending_comments(task, fields, ctx)
+    fields, refusal = ledger_refuted.settled(task, fields)
     after = {**task, **fields}
     check_lane(after)
-    if refusal := _done_refusal(doc, op, after, ctx.slug):
+    if refusal := refusal or _done_refusal(doc, op, after, ctx.slug):
         ctx.refused.append(refusal)
         return False
     _apply_update(task, {**task, **fields}, _changed(task, fields, op, ctx), op, ctx)

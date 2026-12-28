@@ -126,25 +126,25 @@ def test_a_sent_judge_is_refused_whoever_sends_it() -> None:
         doc = ledger(comment(SLAVE))
         applied, reason = update(doc, by, proof={"judged_by": SLAVE})
         assert (applied, doc["tasks"][0].get("proof")) == (False, None)
-        assert "only the ledger writes judged_by" in reason
-    assert "only the ledger writes judged_by" in refusal(ledger(comment(SLAVE)), **REFUTED, judged_by=SLAVE)
+        assert "the write names judged_by" in reason
+    assert "the write names judged_by" in refusal(ledger(comment(SLAVE)), **REFUTED, judged_by=SLAVE)
 
 
 @pytest.mark.feature("refuted-close-needs-judge")
 @pytest.mark.parametrize("beside", [{"fix": LINK}, {"filed": "t9"}])
 def test_refuted_beside_a_fix_or_a_follow_up_is_refused(beside: dict[str, str]) -> None:
     reason = refusal(ledger(comment(SLAVE)), root_cause="r", **REFUTED, **beside)
-    assert "takes no fix and no filed" in reason
+    assert "refuted beside fix or filed" in reason
 
 
 @pytest.mark.feature("refuted-close-needs-judge")
 def test_only_a_troubleshoot_task_closes_as_refuted() -> None:
     reason = refusal(ledger(comment(SLAVE), kind="code"))
-    assert "only a troubleshoot task" in reason
+    assert "kind code, not troubleshoot" in reason
     doc = closed()
     applied, reason = update(doc, SLAVE, kind="ops")
     assert (applied, doc["tasks"][0]["kind"]) == (False, "troubleshoot")
-    assert "only a troubleshoot task" in reason
+    assert "kind ops, not troubleshoot" in reason
 
 
 @pytest.mark.feature("refuted-close-needs-judge")
@@ -222,7 +222,7 @@ def test_a_stored_refuted_close_keeps_the_same_shape() -> None:
     stored: dict[str, Any] = {"id": "t1", "lane": "eng", "kind": "troubleshoot", "state": "done"}
     ledger_tasks.check_task({**stored, "proof": {"root_cause": "r", "evidence": "e", "filed": "t9"}})
     ledger_tasks.check_task({"id": "t1", "lane": "eng", "kind": "code", "state": "done"})
-    with pytest.raises(ValueError, match="takes no fix and no filed"):
+    with pytest.raises(ValueError, match="refuted beside fix or filed"):
         ledger_tasks.check_task({**stored, "proof": {**REFUTED, "judged_by": SLAVE, "filed": "t9"}})
-    with pytest.raises(ValueError, match="names no judge"):
+    with pytest.raises(ValueError, match="refuted with no judge"):
         ledger_tasks.check_task({**stored, "proof": REFUTED})
