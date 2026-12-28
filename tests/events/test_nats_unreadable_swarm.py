@@ -9,9 +9,8 @@ import pytest
 from scripts.events import nats
 from scripts.events.bus import calls_within
 from scripts.events.subjects import subject
-from tests.events.test_nats_open_swarms import built_by
+from tests.events.test_nats_open_swarms import built_by, started
 from tests.events.test_nats_open_swarms import old as old
-from tests.events.test_nats_open_swarms import started
 from tests.events.test_scoped_nats import event
 from tests.hive.test_nats_grant import signer as signer
 
@@ -27,6 +26,7 @@ def received(bus: nats.NatsBus) -> set[str]:
 
 @pytest.mark.parametrize("silent", [False, True])
 @pytest.mark.feature("hub-skips-unreadable-swarm")
+@pytest.mark.wall_clock
 def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch, silent: bool
 ) -> None:
@@ -54,6 +54,7 @@ def test_one_unreadable_swarm_leaves_healthy_events_within_the_round(
 
 
 @pytest.mark.feature("hub-skips-unreadable-swarm")
+@pytest.mark.wall_clock
 def test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
