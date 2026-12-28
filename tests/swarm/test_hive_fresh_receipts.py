@@ -114,7 +114,9 @@ def test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry(
 
 
 @pytest.mark.feature("hive-fresh-receipts-through-hub")
-def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
+def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any, caplog: pytest.LogCaptureFixture) -> None:
+    from nats.errors import TimeoutError as NatsTimeout
+
     from scripts.events import nats
     from scripts.events.bus import StateRefused
     from scripts.events.record_names import BUCKET
@@ -132,8 +134,12 @@ def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
         buckets.provision(hub)
         slots.serve(hub, admitter=admitter)
         hub.state(BUCKET)
-        with pytest.raises(StateRefused, match="fresh-proof.receipts"):
+        with pytest.raises((StateRefused, NatsTimeout)):
             member.state(BUCKET).create(head_of(fresh_proof.RECEIPTS), b"forbidden")
+        assert any(
+            "permissions violation for publish" in record.message and "fresh-proof.receipts" in record.message
+            for record in caplog.records
+        )
         ask = account_slots.asker(member, "rig", "m1", 1000)
         request = {"op": "fresh_receipt", "hive": "m1", "agent": rig.agent.name, "receipt": rig.receipt}
         assert ask(request) is True
