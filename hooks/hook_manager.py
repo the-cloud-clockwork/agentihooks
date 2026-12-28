@@ -351,7 +351,6 @@ def on_session_start(payload: dict[str, Any]) -> None:
     _herdr_resume(payload)
     _swarm_ledger(payload)
     from hooks._async import fork_and_call
-
     from hooks.context.hive_join import queued
 
     queued(payload)
