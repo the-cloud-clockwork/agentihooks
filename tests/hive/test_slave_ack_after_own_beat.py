@@ -14,8 +14,6 @@ from scripts.swarm.store import SwarmError
 from tests.hive.test_controller_launch import order_for, request_for
 from tests.hive.test_controller_launch import setup as setup
 
-pytestmark = pytest.mark.feature("slave-start-ack-own-beat")
-
 TARGET = {"host_id": "remote", "process_namespace": "namespace", "pid": 12, "pid_start": 34}
 
 
@@ -41,6 +39,7 @@ def reaped(setup: SimpleNamespace) -> list[tuple[str, int]]:
     return [(each["execution_id"], each["generation"]) for each in orders if each["action"] == "reap_execution"]
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 @pytest.mark.parametrize("lane", ["slave", "eng", "ci"])
 @pytest.mark.parametrize("state", ["suspect", "working"])
 def test_an_agent_marked_before_its_answer_is_bound_and_not_reaped(
@@ -54,6 +53,7 @@ def test_an_agent_marked_before_its_answer_is_bound_and_not_reaped(
     assert reaped(setup) == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_the_tick_look_that_marks_a_launching_slave_does_not_cost_its_start(setup: SimpleNamespace) -> None:
     order, ack = answered(setup, "slave")
     launching = setup.store.execution_registry.get("fixture", order.execution_id)
@@ -65,6 +65,7 @@ def test_the_tick_look_that_marks_a_launching_slave_does_not_cost_its_start(setu
     assert reaped(setup) == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 @pytest.mark.parametrize("state", ["suspect", "working"])
 def test_an_answer_naming_another_process_than_the_bound_one_is_still_reaped(
     setup: SimpleNamespace, state: str
@@ -76,6 +77,7 @@ def test_an_answer_naming_another_process_than_the_bound_one_is_still_reaped(
     assert reaped(setup) == [(order.execution_id, order.generation)]
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 @pytest.mark.parametrize("state", ["finished", "ended", "retiring"])
 def test_an_answer_for_a_start_that_is_over_is_still_reaped(setup: SimpleNamespace, state: str) -> None:
     order, ack = answered(setup, "slave")
@@ -85,6 +87,7 @@ def test_an_answer_for_a_start_that_is_over_is_still_reaped(setup: SimpleNamespa
     assert reaped(setup) == [(order.execution_id, order.generation)]
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_an_answer_for_another_generation_is_still_reaped(setup: SimpleNamespace) -> None:
     order, ack = answered(setup, "slave")
     moved(setup, order, state="suspect")

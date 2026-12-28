@@ -12,8 +12,6 @@ from scripts.swarm_v2 import slave_seats
 from tests.store_double import StoreDouble
 from tests.swarm.test_tick import FakeRuntime
 
-pytestmark = pytest.mark.feature("slave-start-ack-own-beat")
-
 SLUG, HIVE = "sw", "m1"
 MISMATCH = SwarmError("hive launch acknowledgement does not match the live execution")
 
@@ -54,6 +52,7 @@ def lives(store: RedisStore, agent: AgentRecord) -> bool:
     return seat_spawn.may_live(store, SLUG, runtime, agent, MISMATCH, False, 1)
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_a_start_its_hive_ended_is_dead_though_the_last_report_still_names_it(
     store: RedisStore, slept: list[float]
 ) -> None:
@@ -63,6 +62,7 @@ def test_a_start_its_hive_ended_is_dead_though_the_last_report_still_names_it(
     assert slept == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_a_reap_answered_a_little_later_is_waited_for(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     agent = admitted(store)
     key = receipt(store, agent)
@@ -71,6 +71,7 @@ def test_a_reap_answered_a_little_later_is_waited_for(store: RedisStore, monkeyp
     assert not lives(store, agent)
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_a_reap_the_hive_could_not_do_keeps_the_start(store: RedisStore, slept: list[float]) -> None:
     agent = admitted(store)
     answer(store, receipt(store, agent), "failed")
@@ -78,6 +79,7 @@ def test_a_reap_the_hive_could_not_do_keeps_the_start(store: RedisStore, slept: 
     assert slept == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_a_reap_nobody_answers_keeps_the_start_after_three_beats(store: RedisStore, slept: list[float]) -> None:
     agent = admitted(store)
     store.redis.hset(receipt(store, agent), mapping={"sent": "1"})
@@ -85,11 +87,13 @@ def test_a_reap_nobody_answers_keeps_the_start_after_three_beats(store: RedisSto
     assert sum(slept) == 45
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_a_start_nobody_reaped_is_judged_without_a_wait(store: RedisStore, slept: list[float]) -> None:
     assert lives(store, admitted(store))
     assert slept == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_the_reap_of_another_generation_says_nothing(store: RedisStore, slept: list[float]) -> None:
     agent = admitted(store)
     answer(store, receipt(store, agent, agent.generation + 1), "done")
@@ -97,6 +101,7 @@ def test_the_reap_of_another_generation_says_nothing(store: RedisStore, slept: l
     assert slept == []
 
 
+@pytest.mark.feature("slave-start-ack-own-beat")
 def test_the_seat_of_a_reaped_slave_takes_the_next_start(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
     seat = f"slave@{SLUG}"
     name = store.next_name(SLUG, "master")
