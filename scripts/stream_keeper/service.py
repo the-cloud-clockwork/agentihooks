@@ -65,7 +65,7 @@ MEND_TRIES, MEND_PAUSE_S = 5, 3.0
 MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
 RECORD_OWED = "record.owed"
 RECORDED = (*REPAIR_STEPS, "own log", "opened")
-UNSAID = ("at", "stream", "step", "alert", "folder")
+UNSAID = ("at", "stream", "step", "alert", "folder", "copies")
 MOST_RECORDED, MOST_WORDS, RECORD_S = 100, 300, 5.0
 
 
@@ -180,16 +180,10 @@ def needs(stream: watch.Stream) -> tuple[int, int]:
 
 
 def in_words(value: Any) -> str:
-    """A value of a journal line in few words: yes or no, the items of a list side by side, a copy as its server,
-    whether it waits and its last record, any other mapping as its keys and values."""
+    """A value of a journal line in few words: yes or no, the items of a list side by side, anything else as it
+    reads."""
     if isinstance(value, bool):
         return "yes" if value else "no"
-    if isinstance(value, Mapping):
-        held = cast(Mapping[str, Any], value)
-        if "server" in held and "last" in held:
-            waits = bool(held.get("paused")) and int(held.get("applied", 0)) < int(held.get("committed", 0))
-            return f"{held['server']} {'waits' if waits else 'stands'} at {held['last']}"
-        return " ".join(f"{key} {in_words(one)}" for key, one in held.items())
     if isinstance(value, list | tuple):
         return " ".join(in_words(one) for one in cast(Iterable[Any], value))
     return str(value)
@@ -414,7 +408,8 @@ class Keeper:
         return int(answer["seq"])
 
     async def open(self, client: Client) -> bool:
-        """Open the gate as it stood when it said the records are open; whether it is open now."""
+        """Open the gate as it stood when it said the records are open; whether it is open now. From then on the
+        record of the repair is owed, before the held gate is forgotten, so a keeper that ends here still leaves it."""
         settings, was = self.settings, self.held_gate
         now = await mend.last(client, settings.gate_stream, settings.gate_subject)
         if now is None or now.data.startswith(HELD):
@@ -431,6 +426,7 @@ class Keeper:
         elif now.data.decode().split()[:1] != [OPEN]:
             return False
         self.held_gate = None
+        (settings.rescue / RECORD_OWED).touch()
         (settings.rescue / GATE).unlink(missing_ok=True)
         return True
 
@@ -488,7 +484,8 @@ class Keeper:
         settings, began = self.settings, time.monotonic()
         outcome = Outcome(stream.name, stamp())
         folder = settings.rescue / stream.name / outcome.began
-        self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies]})
+        waiting = [one.server for one in stream.copies if one.waiting]
+        self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies], "waiting": waiting})
         try:
             if stream.name != settings.gate_stream:
                 await self.hold(client)
@@ -796,14 +793,13 @@ class Keeper:
         mine = [one for one in down if settings.mends_history or not one.history]
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(mine) and not stopped:
             if await self.open(client):
-                (settings.rescue / RECORD_OWED).touch()
                 self.note(settings.gate_stream, "opened")
             else:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
-        if (settings.rescue / RECORD_OWED).exists():
-            await self.leave(client)
         if not down and not stopped and not (settings.rescue / GATE).exists():
             self.settled()
+        if (settings.rescue / RECORD_OWED).exists() and not stopped:
+            await self.leave(client)
         if settings.lead_on and not mine:
             await self.home(client, view)
         return outcomes

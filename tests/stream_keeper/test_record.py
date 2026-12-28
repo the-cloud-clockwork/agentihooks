@@ -1,6 +1,6 @@
 import asyncio
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,7 +25,8 @@ LED = watch.View({}, "nats-0", ())
 async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> Outcome:
     """The lines a repair leaves in the journal, with nothing asked of a server."""
     done = Outcome(stream.name, "20261227T030000Z", "nats-1", ("nats-0", "nats-2"), True, floor=14, written=3)
-    self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies]})
+    waiting = [one.server for one in stream.copies if one.waiting]
+    self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies], "waiting": waiting})
     self.note(stream.name, "secured", {"folder": "/rescue/KV_kept", "servers": ["nats-0", "nats-1", "nats-2"]})
     self.note(stream.name, "mending again", {"why": "a list that stayed short"})
     self.note(stream.name, "led", {"leader": "nats-1", "taken_out": ["nats-0", "nats-2"], "kept": True})
@@ -84,7 +85,7 @@ def test_the_keeper_leaves_the_lines_of_its_repair_beside_the_gate_once_it_opene
     assert [subject for subject, _ in client.written] == [RECORD]
     lines = json.loads(client.written[0][1])
     assert [(line["stream"], line["step"], line["details"]) for line in lines] == [
-        ("KV_kept", "seen", "copies nats-0 waits at 14 nats-1 waits at 14 nats-2 waits at 14"),
+        ("KV_kept", "seen", "waiting nats-0 nats-1 nats-2"),
         ("KV_kept", "led", "leader nats-1, taken out nats-0 nats-2, kept yes"),
         ("KV_kept", service.SHORT, "records 2, subjects 1, first one"),
         (
@@ -148,3 +149,48 @@ def test_the_record_holds_the_newest_lines_only_and_each_in_few_words(tmp_path: 
     assert len(lines) == service.MOST_RECORDED
     assert [line["details"].split()[1] for line in lines[:2]] == ["30", "31"]
     assert all(len(line["details"]) == service.MOST_WORDS for line in lines)
+
+
+@pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
+def test_a_line_of_the_journal_with_values_of_any_kind_is_told_as_it_reads(tmp_path: Path) -> None:
+    keeper = Keeper(settings(tmp_path))
+
+    keeper.note("KV_kept", "stopped", {"why": None, "held": {"applied": None, "first": ["a", 2]}, "alert": True})
+
+    assert keeper.record()[-1]["details"] == "why None, held {'applied': None, 'first': ['a', 2]}"
+
+
+@pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
+def test_the_line_seen_of_a_repair_names_the_copies_that_wait_and_the_record_tells_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def last(client: Answers, stream: str, subject: str) -> mend.Record:
+        return GATE_WAS
+
+    monkeypatch.setattr(mend, "last", last)
+    monkeypatch.setattr(service, "SETTLE_S", 0.0)
+    keeper = Keeper(settings(tmp_path))
+    waits, stands = watch.Copy("nats-0", 5, 1, 14, True, 0, 9), watch.Copy("nats-1", 5, 1, 12)
+    stream = watch.Stream("KV_kept", "$G", 3, (waits, stands, replace(waits, server="nats-2")))
+
+    with pytest.raises(service.CannotFinish):
+        asyncio.run(keeper.repair(cast(Client, Answers()), stream))
+
+    assert [(line["step"], line["details"]) for line in keeper.record()] == [("seen", "waiting nats-0 nats-2")]
+
+
+@pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
+def test_the_record_is_owed_from_the_moment_the_gate_is_opened_before_the_held_gate_is_forgotten(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Keeper(settings(tmp_path)).remember(GATE_WAS)
+    keeper, rescue = Keeper(settings(tmp_path)), tmp_path / "rescue"
+
+    async def last(client: Answers, stream: str, subject: str) -> mend.Record:
+        return mend.Record(GATE_WAS.subject, {}, service.HELD + b" since 20261227T030000Z")
+
+    monkeypatch.setattr(mend, "last", last)
+
+    assert asyncio.run(keeper.open(cast(Client, Answers())))
+
+    assert (rescue / service.RECORD_OWED).exists() and not (rescue / service.GATE).exists()

@@ -513,19 +513,18 @@ async def gate(client: Client) -> str:
 
 
 async def record(client: Client, folder: Path, within_s: float = RECORD_S) -> list[dict[str, Any]]:
-    """The lines the keeper left beside the gate after a repair its journal shows, none when it left none in time or
-    began no repair."""
-    if not any(line["step"] == "seen" for line in journal(folder)):
-        return []
-    js, began = client.jetstream(timeout=5), time.monotonic()
-    while True:
-        try:
-            found: list[dict[str, Any]] = json.loads((await js.get_last_msg(stream(BUCKET), RECORD)).data or b"[]")
-            return found
-        except (NatsError, OSError, ValueError):
-            if time.monotonic() - began >= within_s:
-                return []
-            await asyncio.sleep(0.25)
+    """The lines the keeper left beside the gate, read until they end with the last opening its journal tells or the
+    time is over; none when its journal shows no repair."""
+    js, began, found = client.jetstream(timeout=5), time.monotonic(), list[dict[str, Any]]()
+    while any(line["step"] == "seen" for line in journal(folder)):
+        told = [line["at"] for line in journal(folder) if line["step"] == "opened"][-1:]
+        with suppress(NatsError, OSError, ValueError):
+            found = json.loads((await js.get_last_msg(stream(BUCKET), RECORD)).data or b"[]")
+        left = [line.get("at") for line in found if line.get("step") == "opened"][-1:]
+        if (told and left == told) or time.monotonic() - began >= within_s:
+            break
+        await asyncio.sleep(0.25)
+    return found
 
 
 async def revived(client: Client, bucket: str) -> list[str]:
