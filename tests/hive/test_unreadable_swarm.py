@@ -12,7 +12,7 @@ from scripts.swarm.store import PREFIX, RedisStore, SwarmConfig, Unreachable
 from tests.hive.test_daemon_catalog_read import CATALOG, _drive
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-starts-beside-unreadable-swarm")]
+pytestmark = pytest.mark.unit
 
 INDEX = f"{PREFIX}:index"
 SERVED = "github.com/owner/served"
@@ -46,6 +46,7 @@ def _publish(redis: Any) -> None:
     config.publish(redis, "pod", [GHOST, SERVED])
 
 
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
 def test_the_daemon_beats_on_beside_a_swarm_without_settings(
     redis: Any, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -57,6 +58,7 @@ def test_the_daemon_beats_on_beside_a_swarm_without_settings(
     assert capsys.readouterr().err.count("swarm ghost-of-the-loop left out") == 1
 
 
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
 @pytest.mark.parametrize(
     ("slug", "settings"), [("without-settings", {}), ("half-written", {"slug": "half-written"})], ids=["none", "half"]
 )
@@ -82,6 +84,7 @@ def test_the_snapshot_names_an_unreadable_swarm_once_until_it_reads_again(
     assert capsys.readouterr().err.count(f"swarm {slug} left out") == 1
 
 
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
 @pytest.mark.parametrize("error", [StoreGone, StoreSilent, Unreachable])
 def test_a_store_that_does_not_answer_is_no_missing_swarm(
     redis: Any,
