@@ -664,7 +664,6 @@ def follow_up_refusal(op: dict) -> str:
 
 
 def _single_repair(task: dict[str, Any]) -> bool:
-    """Whether a task stands outside its phase's plan: no plan task, no follow up and no slice named."""
     marked = task.get("plan_slice") or task.get("slice") or task.get("follow_up")
     return not marked and ledger_kinds.kind(task) != "plan"
 

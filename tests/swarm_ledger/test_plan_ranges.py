@@ -164,7 +164,7 @@ def test_a_shared_phase_takes_a_single_repair_after_a_plan_and_still_asks_a_plan
 
 
 @pytest.mark.feature("plan-shared-phase-single-repair")
-def test_a_phase_whose_tasks_all_come_from_the_plan_refuses_a_task_without_a_slice(published):
+def test_a_plan_phase_with_a_follow_up_refuses_a_task_without_a_slice_whatever_another_phase_holds(published):
     later = {"op": "phase_add", "id": "add-p2", "by": "planner", "phase": "p2", "title": "Later"}
     core.check_op(later)
     assert core.sync(published, ops=[later])[1] == []
