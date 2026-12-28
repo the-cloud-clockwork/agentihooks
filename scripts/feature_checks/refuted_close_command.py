@@ -1,5 +1,5 @@
-"""Live check that swarm done closes a judged refuted cause and names the judge to ask for an unjudged one, asked of the
-installed close command over one task held in memory."""
+"""Live check that the refusal of a refuted close names the judge to ask and that such a close takes no landing, asked
+of the installed close command and the ledger's own rule over one task held in memory."""
 
 from argparse import Namespace
 from types import SimpleNamespace
@@ -9,33 +9,48 @@ SLUG, LINK = "probe", "https://github.com/o/r/issues/7"
 
 
 def asked() -> bool:
-    """Whether a refuted close passes on a slave's judgement, and without one names the message to the front door master
-    seat and the wait on its reply; a commit beside it is refused."""
+    """Whether the ledger's refusal of an unjudged close names the message to the front door master seat and the wait on
+    its reply, a slave's judgement leaves no refusal, and a commit beside the close is refused."""
+    unjudged = _refusal(judged=False)
+    named = f"agentihooks msg send master@{SLUG} " in unjudged and f"swarm {SLUG} wait --on reply" in unjudged
+    return named and _refusal(judged=True) == "" and _beside("a commit") and not _beside("")
+
+
+def _task() -> dict[str, Any]:
     from scripts.swarm import naming
 
-    judged = [{"id": "c1", "by": naming.build("slave", "abcdef", 2), "at": 1, "text": f"Cause refuted: {LINK}"}]
-    unjudged = _refusal([])
-    named = f"agentihooks msg send master@{SLUG} " in unjudged and f"swarm {SLUG} wait --on reply" in unjudged
-    return named and _refusal(judged) == "" and "lands nothing" in _refusal(judged, "a commit")
-
-
-def _refusal(thread: list[dict[str, Any]], commit: str = "") -> str:
-    """Why the close of a refuted task with this comment thread is refused, empty when it may close."""
-    from scripts.swarm import done_gate, naming
-    from scripts.swarm.store import SwarmError
-
-    def thread_entries(*_: str) -> list[dict[str, Any]]:
-        return thread
-
-    task = {
+    held = {
         "id": "probe",
         "kind": "troubleshoot",
         "state": "claimed",
         "claimed_by": naming.build("engineer", "abcdef", 1),
     }
-    args = Namespace(slug=SLUG, pr="", commit=commit)
+    return {**held, "proof": {"refuted": "x", "evidence": LINK}}
+
+
+def _refusal(judged: bool) -> str:
+    """What done prints once the ledger judged the close, empty when it may close."""
+    from scripts.swarm import done_gate, naming
+    from scripts.swarm.store import SwarmError
+    from scripts.swarm_ledger import ledger_refuted
+
+    task = _task()
+    said = {"id": "c1", "by": naming.build("slave", "abcdef", 2), "at": 1, "text": f"Cause refuted: {LINK}"}
+    thread = [said] if judged else []
+    _, refused = ledger_refuted.settled({**task, "comments": thread}, {"state": "done", "proof": task["proof"]})
+    return str(done_gate.next_step(SwarmError(refused), SLUG, task)) if refused else ""
+
+
+def _beside(commit: str) -> bool:
+    """Whether the close is refused beside this commit."""
+    from scripts.swarm import done_gate
+    from scripts.swarm.store import SwarmError
+
+    def get(_: str) -> None:
+        return None
+
     try:
-        done_gate.proven(SimpleNamespace(thread_entries=thread_entries), args, task, {"refuted": "x", "evidence": LINK})
-    except SwarmError as refused:
-        return str(refused)
-    return ""
+        done_gate.refuted_landing(SimpleNamespace(get=get), Namespace(pr="", commit=commit), _task())
+    except SwarmError:
+        return True
+    return False
