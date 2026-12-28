@@ -1,5 +1,5 @@
-import re
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -12,10 +12,12 @@ pytestmark = pytest.mark.feature("delivery-without-codeowner-approval")
 
 
 @pytest.mark.parametrize("directory", ["", ".github", "docs"])
+@pytest.mark.feature("delivery-without-codeowner-approval")
 def test_delivery_has_no_codeowners_file(directory: str) -> None:
     assert not (ROOT / directory / "CODEOWNERS").exists()
 
 
+@pytest.mark.feature("delivery-without-codeowner-approval")
 def test_workflows_have_no_codeowner_approval_step() -> None:
     for path in (ROOT / ".github").rglob("*"):
         if path.suffix not in {".yml", ".yaml"}:
@@ -36,6 +38,7 @@ def test_workflows_have_no_codeowner_approval_step() -> None:
 
 
 @pytest.mark.parametrize("reviews", ["[]", "not readable JSON"])
+@pytest.mark.feature("delivery-without-codeowner-approval")
 def test_signed_retirement_needs_no_owner_review(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reviews: str) -> None:
     base, head = tmp_path / "base", tmp_path / "head"
     base.mkdir()
@@ -52,6 +55,7 @@ def test_signed_retirement_needs_no_owner_review(tmp_path: Path, monkeypatch: py
     assert count_floor.retirements(base, head) == {nodeid: "standards-reader"}
 
 
+@pytest.mark.feature("delivery-without-codeowner-approval")
 def test_workflows_run_gate_modules() -> None:
     modules: set[str] = set()
     for workflow in (ROOT / ".github").rglob("*.yml"):
