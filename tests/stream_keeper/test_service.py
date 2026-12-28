@@ -59,11 +59,12 @@ class Ended(Exception):
 
 
 @pytest.mark.feature("keeper-waits-without-scheduler")
-def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_in_between(
+def test_the_keeper_looks_again_after_each_wait_whatever_fails_in_between(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     looks, waits, asked, closed = list[float](), list[float](), list[str](), list[bool]()
     told = list[dict[str, object]]()
+    sleep = asyncio.sleep
 
     class Connection:
         async def connect(self, url: str, **options: object) -> None:
@@ -81,16 +82,18 @@ def test_the_keeper_looks_again_after_each_wait_of_the_scheduler_whatever_fails_
         return []
 
     async def wait(delay: float) -> None:
+        if delay == 0:
+            await sleep(delay)
+            return
         waits.append(delay)
-        if len(waits) == 1:
-            raise OSError("the scheduler can not be looked at")
         if len(waits) == 3:
             raise Ended
+        await sleep(0)
 
     monkeypatch.setattr(service, "Client", Connection)
-    monkeypatch.setattr(service, "AGAIN_S", 0.01)
+    monkeypatch.setattr(service, "AGAIN_S", 0)
     monkeypatch.setattr(Keeper, "tick", look)
-    monkeypatch.setattr(service, "scheduled_wait", wait)
+    monkeypatch.setattr(asyncio, "sleep", wait)
 
     with pytest.raises(Ended):
         asyncio.run(service.run(replace(settings(tmp_path), tick_s=0.01, machine="worker-9"), told.append))

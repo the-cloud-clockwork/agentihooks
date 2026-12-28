@@ -35,7 +35,6 @@ from nats.errors import Error as NatsError
 from scripts.events.config import URL_ENV, BusConfig
 from scripts.events.nats import auth_options
 from scripts.ntfy import ntfy
-from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.stream_keeper import alone, files, lead, mend, watch
 
 HELD = b"held by the stream keeper"
@@ -763,11 +762,7 @@ async def run(settings: Settings, tell: Callable[[dict[str, Any]], None] = print
                         keeper.note("", "look failed", {"why": keeper.failed, "alert": True})
                 if keeper.owed or keeper.left_out:
                     keeper.owes.set()
-                try:
-                    await scheduled_wait(settings.tick_s)
-                except (OSError, ValueError, RuntimeError) as error:
-                    tell({"step": "the wait of the scheduler failed", "why": repr(error)})
-                    await asyncio.sleep(settings.tick_s)
+                await asyncio.sleep(settings.tick_s)
         finally:
             await client.close()
     finally:
