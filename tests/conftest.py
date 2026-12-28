@@ -516,6 +516,14 @@ def _isolate_real_user_paths(
 
 
 @pytest.fixture(autouse=True)
+def _beats_name_no_machine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A hive's beat names no machine unless a test asks for it: the name and the boot differ on every runner."""
+    from scripts.hive import presence
+
+    monkeypatch.setattr(presence, "machine_fields", lambda: {})
+
+
+@pytest.fixture(autouse=True)
 def _real_ledger_folder_guard():
     before = len(ledger_guard.touched)
     yield

@@ -7,6 +7,8 @@ from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import presence
 
+MACHINE_FIELDS = presence.machine_fields
+
 
 @pytest.fixture
 def bus():
@@ -34,6 +36,7 @@ def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus, monkeypatc
 
 
 def test_a_beat_carries_this_machines_name_and_boot_second_while_they_can_be_read(bus, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
     monkeypatch.setattr(presence.boot_clock, "read", lambda: ("node-a", 42))
     monkeypatch.setattr(presence.boot_clock, "boot_id", lambda: "boot-1")
     presence.beat(bus, "hive-a", 1234)
@@ -51,6 +54,7 @@ def test_a_beat_carries_this_machines_name_and_boot_second_while_they_can_be_rea
 
 
 def test_a_beat_whose_boot_second_cannot_be_read_adds_no_machine_fields(bus, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
     monkeypatch.setattr(presence.boot_clock, "read", lambda: None)
     presence.beat(bus, "hive-a", 1234)
     record = json.loads(bus.state("hive-presence").get("hive-a").value)
