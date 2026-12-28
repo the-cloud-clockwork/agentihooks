@@ -681,10 +681,10 @@ def test_unit_matrix_runs_one_shard_per_split() -> None:
 
 
 def test_the_unit_step_limit_holds_a_leg_on_a_full_machine_and_leaves_its_job_room() -> None:
-    """Legs of gates 52210599196 and 52213191831 were cut at 960 s, the slowest at 82 percent of its tests; six green
-    legs on the same full machine took a median of 103 s from there to their end. The other steps of a leg took up to
-    384 s, in gate 52174425748."""
-    cut_leg_seconds = 960 + 103
+    """Legs of gates 52210599196 and 52213191831 were cut at 960 s, the slowest at 82 percent of its tests. Six green
+    legs on the same full machine took 95 to 122 s from there to their end; at the cut leg's own pace the rest takes
+    211 s. The limit holds the later end. The other steps of a leg took up to 384 s, in gate 52174425748."""
+    cut_leg_seconds = max(960 + 122, 960 / 0.82)
     other_steps_seconds = 384
     unit = _workflow()["jobs"]["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
