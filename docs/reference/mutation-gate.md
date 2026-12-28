@@ -10,6 +10,10 @@ The mutation run is the `mutation-gate` choice of the Proofs workflow and goes b
 
 Each executed mutant that returns from its tests records `memory.virtual_bytes` and `memory.resident_bytes` beside its verdict in the report. These are Linux `VmPeak` and `VmHWM` in bytes for that process, not the combined memory of its children. The largest measurement of repeated executions is kept. Clean statistics write the same measurements to `mutation-memory.jsonl` in their work folder. The report reads that file independently of captured test output and progress rendering. Reused verdicts and processes ended before returning may have no measurement. These figures let an ordinary complete gate establish the memory allowance without starting another gate for measurement.
 
+The optional process memory boundary uses Linux `RLIMIT_AS`. An allocation failure in the bounded mutant exits with code 38 and the report names its verdict `memory limit`. That verdict stays incomplete, takes precedence over another slice's killed result, and cannot enter the kept results. The production allowance remains unset until an ordinary complete gate supplies its healthy memory maximum.
+
+The mutant's own process is limited, and allocation failures visible there receive the memory verdict, including errors wrapped in another exception. Each fork or exec child inherits the same limit for itself. A child that reaches it can look like an ordinary subprocess failure, so that mutant may be recorded as killed. The sum of a mutant and its children is not limited: many children together can still take the runner. The clean control receives the same limit, children included; allocation failures there must make it fail before its statistics are accepted as a baseline.
+
 Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A push or a pull request alone runs no mutation. Tests and mutation runs execute in CI only.
 
 To refresh a stored clearance outside the lines a branch changes, name the code in the `tests` input as files, directories or dotted modules, separated by spaces:

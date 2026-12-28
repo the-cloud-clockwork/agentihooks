@@ -109,6 +109,29 @@ async def ended(client: Client, stream: str) -> datetime:
     return datetime.fromisoformat(said)
 
 
+async def apart(live: Client, copy: Client, stream: str, span: Iterable[int]) -> frozenset[int]:
+    """The sequences of the span at which the stream holds a record that the copy does not hold: the copy holds
+    another one there, or none. A sequence the stream holds nothing at is none of them."""
+    found = set[int]()
+    for sequence in span:
+        try:
+            ours = await at(live, stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            continue
+        try:
+            theirs = await at(copy, stream, sequence)
+        except Refused as error:
+            if not gone(error):
+                raise
+            found.add(sequence)
+            continue
+        if (ours.subject, ours.digest) != (theirs.subject, theirs.digest):
+            found.add(sequence)
+    return frozenset(found)
+
+
 async def last(client: Client, stream: str, subject: str) -> Record | None:
     try:
         return record((await ask(client, f"STREAM.MSG.GET.{stream}", {"last_by_subj": subject}))["message"])
@@ -151,11 +174,14 @@ def take(found: dict[str, tuple[int, str]], server: str, subjects: Mapping[str, 
 class Floor:
     """`last` is the last sequence the leading copy held when it was secured, 0 for a stream that was made anew;
     `void` is the sequence below which a stream made anew holds nothing that counts; `own` are the sequences above
-    `last` that the leader committed from its own log once it led, which no write after the return made."""
+    `last` that the leader committed from its own log once it led, which no write after the return made; `apart`
+    are the sequences of that own log at which the newest copy holds another record or none, so a record there is
+    not the copy's record of that sequence."""
 
     last: int
     void: int = 0
     own: frozenset[int] = frozenset()
+    apart: frozenset[int] = frozenset()
 
     def newer(self, sequence: int) -> bool:
         """Whether a record of the live stream was written after the stream came back."""
@@ -166,11 +192,12 @@ def lacking(
     wanted: Mapping[str, tuple[int, str]], live: Held, floor: Floor, left: frozenset[str]
 ) -> dict[str, tuple[int, str, int]]:
     """The subjects whose newest record the live stream lacks: the sequence in a copy, that copy's server, and the
-    sequence the subject shows in the live stream now. Subjects in `left` are not touched."""
+    sequence the subject shows in the live stream now. A subject that shows the copy's sequence lacks it too where
+    the leader's own log parts from the newest copy. Subjects in `left` are not touched."""
     found = dict[str, tuple[int, str, int]]()
     for subject, (sequence, server) in wanted.items():
         shown = live.subjects.get(subject, 0)
-        if subject not in left and not floor.newer(shown) and shown != sequence:
+        if subject not in left and not floor.newer(shown) and (shown != sequence or shown in floor.apart):
             found[subject] = (sequence, server, shown)
     return found
 
@@ -261,16 +288,24 @@ async def newest_of(client: Client, stream: str, subject: str) -> tuple[int, str
 
 
 def owed(
-    rows: Sequence[tuple[int, str]], shown: Mapping[str, int], raced: set[str], kept: bool, left: frozenset[str]
+    rows: Sequence[tuple[int, str]],
+    shown: Mapping[str, int],
+    raced: set[str],
+    kept: bool,
+    left: frozenset[str],
+    apart: frozenset[int] = frozenset(),
 ) -> list[tuple[int, str]]:
     """The records of the newest copy that a stream with a history lacks, by sequence and subject, in the order of
     their sequences: every record of a stream made anew, and of a kept stream the ones above what it shows of their
-    subject, so also a record below the floor that the leading copy lost. Subjects in `left`, and the `raced` ones a
-    write after the stream's return has reached, are not touched."""
+    subject, so also a record below the floor that the leading copy lost, and the ones at a sequence in `apart`,
+    where the stream holds another record of its leader's own log. Subjects in `left`, and the `raced` ones a write
+    after the stream's return has reached, are not touched."""
     return [
         (sequence, subject)
         for sequence, subject in sorted(rows)
-        if subject not in left and subject not in raced and not (kept and sequence <= shown.get(subject, 0))
+        if subject not in left
+        and subject not in raced
+        and not (kept and sequence <= shown.get(subject, 0) and sequence not in apart)
     ]
 
 

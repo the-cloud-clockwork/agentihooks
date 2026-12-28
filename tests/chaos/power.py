@@ -21,8 +21,8 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Mapping
-from contextlib import suppress
+from collections.abc import AsyncGenerator, Mapping
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -32,6 +32,7 @@ from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import Error as NatsError
 from nats.js import JetStreamContext
+from nats.js.api import PubAck
 from nats.js.errors import NotFoundError
 
 from scripts.events.nats import KV_HISTORY
@@ -57,7 +58,7 @@ OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 OLDER_PAUSE_S = 0.004
-STRANDED, STRANDED_S = "own", 3.0
+STRANDED_KEY, STRANDED_S = "own", 3.0
 READ_S, REFUSED_S = 10.0, 10.0
 LIVE_WAITS_S, HOME_S = 20.0, 90.0
 MOST_NAMED = 4
@@ -411,27 +412,31 @@ class Cluster:
             if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
-    async def end_early(self, client: Client) -> bool:
+    def end_early(self) -> bool:
         if self.scene.early is None:
             return False
         early = self.servers[self.scene.early]
-        if self.scene.early_stuck:
-            await self.strand(client, early)
         disk.settle(early.data, early.journal)
         early.end()
-        if self.scene.early_stuck:
-            assert self.fronts is not None
-            self.fronts.open()
         return True
 
-    async def strand(self, client: Client, early: Server) -> None:
-        """Give the early server the lead of every store, cut it off from the rest by its relay, and send it writes
-        that no other copy takes before it ends."""
-        assert self.fronts is not None
+    @asynccontextmanager
+    async def stranded(self, client: Client) -> AsyncGenerator[None]:
+        """In a scene with `early_stuck`: give the early server the lead of every store, cut it off from the rest by
+        its relay and send it writes that no other copy takes; the relay opens again when the block is left, and
+        the caller ends the server inside it."""
+        if not self.scene.early_stuck or self.scene.early is None or self.fronts is None:
+            yield
+            return
+        early = self.servers[self.scene.early]
         for bucket in STORES:
             await hand(client, stream(bucket), early.name)
         self.fronts.close()
-        await stuck_writes(self, early, self.scene.early_stuck)
+        try:
+            await stuck_writes(self, early, self.scene.early_stuck)
+            yield
+        finally:
+            self.fronts.open()
 
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server the scene takes away at once and take away what each had not synced; the bytes each
@@ -461,8 +466,7 @@ class Cluster:
 @dataclass
 class Written:
     """What the servers acknowledged: how many writes, and for every key the numbers of its last acknowledged writes
-    with their times. `sure` names the keys whose last acknowledged write reached the disk of every copy that ran
-    on to the cut."""
+    with their times. `sure` names keys whose last acknowledged write is owed whatever `loss_s` says."""
 
     acked: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     writes: int = 0
@@ -615,11 +619,11 @@ async def stuck_writes(cluster: Cluster, early: Server, count: int) -> None:
     try:
         js = client.jetstream()
         sent = [
-            js.publish(f"$KV.{bucket}.{STRANDED}.{number}", b"1:".ljust(FILL, b"."), timeout=STRANDED_S)
+            js.publish(f"$KV.{bucket}.{STRANDED_KEY}.{number}", b"1:".ljust(FILL, b"."), timeout=STRANDED_S)
             for bucket in STORES
             for number in range(count)
         ]
-        if not all(isinstance(one, Exception) for one in await asyncio.gather(*sent, return_exceptions=True)):
+        if any(isinstance(one, PubAck) for one in await asyncio.gather(*sent, return_exceptions=True)):
             raise RuntimeError(f"{early.name} had a write acknowledged while it was cut off")
     finally:
         await client.close()
@@ -635,14 +639,14 @@ async def overtake(js: JetStreamContext, count: int, written: dict[str, Written]
             stop = time.monotonic() + EARLY_S
             while True:
                 try:
-                    await js.publish(f"$KV.{bucket}.{STRANDED}.{number}", b"2:".ljust(FILL, b"."), timeout=5)
+                    await js.publish(f"$KV.{bucket}.{STRANDED_KEY}.{number}", b"2:".ljust(FILL, b"."), timeout=5)
                     break
                 except (NatsError, OSError):
                     if time.monotonic() > stop:
                         raise
                     await asyncio.sleep(0.25)
-            written[bucket].note(f"{STRANDED}.{number}", 2)
-    written[BESIDE].sure |= {f"{STRANDED}.{number}" for number in range(count)}
+            written[bucket].note(f"{STRANDED_KEY}.{number}", 2)
+    written[BESIDE].sure |= {f"{STRANDED_KEY}.{number}" for number in range(count)}
 
 
 async def hand(client: Client, name: str, server: str) -> None:
@@ -726,7 +730,9 @@ async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) ->
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
-    if await cluster.end_early(client):
+    async with cluster.stranded(client):
+        ended = cluster.end_early()
+    if ended:
         written[BESIDE].pause_s = OLDER_PAUSE_S
         for bucket in STORES:
             if not await led(client, stream(bucket), EARLY_S):

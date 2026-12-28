@@ -155,7 +155,7 @@ def seat_label(lane: str, index: int) -> str:
     return lane if lane in {"master", "dispatch", "slave"} and index == 1 else f"{lane}-{index}"
 
 
-def repo_name(path):
+def repo_name(path: Path | str) -> str:
     """The git repository holding path, the same from its primary checkout or any worktree; the folder outside git."""
     try:
         found = subprocess.run(

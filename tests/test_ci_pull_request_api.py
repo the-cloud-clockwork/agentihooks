@@ -214,6 +214,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
         ".github/coverage/sonar-retry.sh",
         ".github/scripts/pypi-retry.sh",
         ".github/scripts/semgrep-concurrency.sh",
+        ".github/scripts/semgrep-guarded.sh",
         ".github/scripts/semgrep-parallel.sh",
         "deploy/helm/agentihooks-swarm/ci/kind-smoke.sh",
         "docker/swarm-node/base-copy.sh",
@@ -404,6 +405,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     if (ROOT / "scripts/ci_wall_clock.py").exists():
         expected.append("scripts/ci_wall_clock.py")
     expected.append("scripts/ci_double_patch.py")
+    expected.append("scripts/ci_memory_room.py")
     routing_contracts = [
         "tests/test_ci_anton_runners.py",
         "tests/test_ci_runner_classes.py",

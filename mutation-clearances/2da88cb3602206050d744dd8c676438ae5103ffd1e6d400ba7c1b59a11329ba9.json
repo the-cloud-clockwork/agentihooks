@@ -1,0 +1,6 @@
+{
+  "scripts/tick/steps/review.py:scripts.tick.steps.review.x_review_close:ef8ff25a934dcc84776057c00e783c81d61b2b3e495bf04372e0bde31e001d36": {
+    "reader": "regression-scouter",
+    "reason": "Independently checked: review_close requires a truthy ReviewState, so _backfill never evaluates its bus/store fallback. Group callbacks retain the original store through their closure."
+  }
+}

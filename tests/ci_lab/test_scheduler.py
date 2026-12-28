@@ -1529,7 +1529,7 @@ def test_the_exposition_counts_each_expired_lease_a_pass_requeues(lab: Callable[
     run.tick(1100)
     text = scrape(run, 1100)
     assert "\nci_lab_units_redelivered_total 1.0\n" in text
-    assert "\nci_lab_units_lost_total " not in text
+    assert "\nci_lab_units_lost_total 0.0\n" in text
 
 
 @pytest.mark.feature("lab-scheduler-metrics")
@@ -1823,16 +1823,17 @@ def test_the_mirror_expander_keys_static_gates_from_git_objects_without_a_checko
     assert "docs/tab\tname.md" in head_files
     a_at_head = {"src/a.py": _blob(repo, head, "src/a.py")}
     a_at_base = {"src/a.py": _blob(repo, base, "src/a.py")}
+    grader = _git(repo, "rev-parse", f"{base}^{{tree}}").strip()
     expected = {
         "lint": (
-            Unit("static", static_key(StaticInputs("size", a_at_head, a_at_base, base, chain)), ("size",)),
-            Unit("static", static_key(StaticInputs("format", a_at_head, {}, base, chain)), ("format",)),
+            Unit("static", static_key(StaticInputs("size", a_at_head, a_at_base, grader, chain)), ("size",)),
+            Unit("static", static_key(StaticInputs("format", a_at_head, {}, grader, chain)), ("format",)),
         ),
         "semgrep": (
             Unit(
                 "static",
                 static_key(
-                    StaticInputs("semgrep", head_files, {"docs/c.md": _blob(repo, base, "docs/c.md")}, base, chain)
+                    StaticInputs("semgrep", head_files, {"docs/c.md": _blob(repo, base, "docs/c.md")}, grader, chain)
                 ),
                 ("semgrep",),
             ),
@@ -1885,8 +1886,9 @@ def test_a_head_without_a_lockfile_or_pyproject_keys_its_units_with_neither(
         node, tmp_path / "stores", Toolchain("3.12", {}, "old", "old", "image", {}), _no_tests, _unknown
     )
     found = expander.expand(GradeRequest(f"file://{repo}", bare, base, Priority.PROMOTION, ACTOR, False))
+    grader = _git(repo, "rev-parse", f"{bare}^{{tree}}").strip()
     inputs = StaticInputs(
-        "format", {"src/a.py": _blob(repo, bare, "src/a.py")}, {}, bare, Toolchain("3.12", {}, "", "", "image", {})
+        "format", {"src/a.py": _blob(repo, bare, "src/a.py")}, {}, grader, Toolchain("3.12", {}, "", "", "image", {})
     )
     assert found.gates == {"lint": (Unit("static", static_key(inputs), ("format",)),), "unit": ()}
 

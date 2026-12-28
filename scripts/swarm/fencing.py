@@ -542,6 +542,13 @@ def bump(store: Any, slug: str, part: str) -> None:
     raise SwarmError(CONTENTION)
 
 
+def execution_keys(store: Any, slug: str) -> list[str]:
+    if records_store := _migrated(store, slug):
+        return [records_store.key(slug, "executions")]
+    states = _states(store)
+    return [states.watch_key] if isinstance(states, RedisStateStore) else []
+
+
 def watch(store: Any, slug: str, pipe: Any) -> None:
     """Makes a Redis transaction abort when any fencing document or a fenced record of the swarm changes; other
     backends have nothing to watch."""

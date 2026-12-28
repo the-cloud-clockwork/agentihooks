@@ -49,8 +49,14 @@ it instead of the Redis notify channel, claims and pushes through the Redis
 store as before, and confirms each bus receipt once its item leaves pending. The
 Codex pump takes its wake from the feed instead of the Redis notify channel,
 reserves through the dispatcher as before, and confirms a receipt once the
-accepted delivery moves its item. Items with no bus delivery still arrive at the
-channel's Redis recheck and the pump's reconcile. A bus failure raises
+accepted delivery moves its item. When its store supports change questions, each
+idle look of the Codex pump asks once whether its mail, seat, held items or
+executions changed. Only news or its ten second reconcile reads the feed and
+execution; app server polling and approval resolution continue every look.
+Mail with no bus delivery arrives at the pump's next look and at the channel's
+Redis recheck. Every reservation and publication still checks the execution;
+a stood down pump with no news stops at its reconcile. Other stores keep the
+feed check on every look. A bus failure raises
 `FeedError` once, closes the feed and reopens it after `REOPEN_S` seconds;
 meanwhile both transports keep delivering from Redis. Without the setting both
 run on Redis notify as before.

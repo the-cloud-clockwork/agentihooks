@@ -164,11 +164,14 @@ def _sample(name: str, labels: tuple[tuple[str, str], ...], value: float) -> str
 
 class Registry:
     """Current values of the contract metrics, rendered as Prometheus text; the scheduler's pass thread and the
-    metrics port's request threads share one, so every read and write holds its lock."""
+    metrics port's request threads share one, so every read and write holds its lock. The counters named in ``zeroed``
+    hold a sample of zero from the start."""
 
-    def __init__(self) -> None:
+    def __init__(self, zeroed: Iterable[str] = ()) -> None:
         self.values: dict[str, dict[tuple[tuple[str, str], ...], float]] = {m.name: {} for m in CONTRACT}
         self.lock = threading.Lock()
+        for name in zeroed:
+            self.inc(name, 0.0)
 
     def set(self, name: str, value: float, labels: Mapping[str, str] | None = None) -> None:
         """Set a gauge sample."""

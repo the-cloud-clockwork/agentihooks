@@ -19,10 +19,10 @@ from concurrent.futures import ThreadPoolExecutor
 from contextvars import ContextVar, copy_context
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from scripts.inbox.exits import COUNT_OPENING
-from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
+from scripts.inbox.store import CLOSED, InboxError, Item
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
@@ -31,6 +31,9 @@ from scripts.swarm_ledger.ledger_kinds import COMMIT_LINK
 from scripts.swarm_v2 import masters
 from scripts.tick.deadline import Deadline
 from scripts.tick.ports.contracts import SourceControl
+
+if TYPE_CHECKING:
+    from scripts.inbox.store import InboxStore
 
 MINUTE_MS = 60_000
 TICK_VIEW_TTL_S = 180
@@ -835,7 +838,7 @@ def _open(inbox, item_id):
     return _open_item(inbox, item_id) is not None
 
 
-def _open_item(inbox: InboxStore, item_id: str) -> Item | None:
+def _open_item(inbox: "InboxStore", item_id: str) -> Item | None:
     try:
         item = inbox.receiving(item_id)
     except InboxError:

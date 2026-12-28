@@ -9,8 +9,9 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from typing import Any
 
 DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -156,3 +157,16 @@ def read(monitors: Mapping[str, str]) -> View:
         except (OSError, ValueError, KeyError, urllib.error.URLError):
             silent.append(server)
     return replace(joined(readings), silent=tuple(silent))
+
+
+def clocks(monitors: Mapping[str, str], here: Callable[[], datetime] = lambda: datetime.now(UTC)) -> dict[str, float]:
+    """The seconds each server's clock stands ahead of this machine's, below zero when it is behind, read from the
+    hour the server names on its own page; a server that does not answer or names no hour is left out."""
+    found = dict[str, float]()
+    for server, monitor in monitors.items():
+        try:
+            said = datetime.fromisoformat(str(page(monitor, "/varz")["now"]))
+        except (OSError, ValueError, KeyError, urllib.error.URLError):
+            continue
+        found[server] = round((said - here()).total_seconds(), 1)
+    return found

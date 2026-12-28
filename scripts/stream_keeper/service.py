@@ -54,6 +54,8 @@ TOO_LARGE = "too large to repair"
 CGROUP = Path("/sys/fs/cgroup/memory.max")
 ROOM_BASE, ROOM_PER_KEY, ROOM_PER_RECORD = 256 << 20, 1800, 2400
 SETTLE_S = 2.0
+CLOCKS_S = 5.0
+NO_OWN_LOG: tuple[frozenset[int], frozenset[int]] = (frozenset(), frozenset())
 AGAIN_S = 1.0
 MOST_FILL = 200_000
 KEPT_RUNS = 2
@@ -484,30 +486,49 @@ class Keeper:
 
     async def tail(
         self, client: Client, stream: watch.Stream, copies: Mapping[str, Path], lasts: Mapping[str, int], floor: int
-    ) -> frozenset[int]:
+    ) -> tuple[frozenset[int], frozenset[int]]:
         """The records above the floor that the leader committed from its own log once it led: a copy that becomes
-        the leader counts the entries it had taken and not yet counted when it was secured. The servers stored
-        them no later than the last record of the newest copy; a write after the return is later. The gate and the
-        keeper's own filling are no part of it, and a record that has gone since it was listed is passed over."""
+        the leader counts the entries it had taken and not yet counted when it was secured. One that the newest
+        copy holds as the same record at the same sequence is such a record whatever hour it carries. Any other the
+        servers stored no later than the last record of the newest copy, and a write after the return later, which
+        counts only while the servers' clocks agree with the keeper's own; else it is left as a write after the
+        return. The gate and the keeper's own filling are no part of it. With them, the sequences from the floor to
+        the last of these records at which the stream holds a record the newest copy does not: writes the leader
+        took alone, which no other copy ever held. That span is the leader's own log, as long as what one server
+        took before the others counted it."""
         name, left = stream.name, (self.settings.gate_subject,)
         shown = (await self.shown(client, name)).subjects
         above = sorted(
             at for subject, at in shown.items() if at > floor and subject not in left and FILLER not in subject
         )
         if not above:
-            return frozenset()
+            return NO_OWN_LOG
         newest = min(lasts, key=lambda one: (-lasts[one], one))
         async with self.reading(stream, copies[newest]) as reader:
-            cut = await mend.ended(reader, name)
-        own = set[int]()
-        for at in above:
-            try:
-                if await mend.stored(client, name, at) <= cut:
-                    own.add(at)
-            except mend.Refused:
-                continue
-        self.note(name, "own log", {"records": len(own), "above": len(above), "newest": newest})
-        return frozenset(own)
+            parted = await mend.apart(client, reader, name, above)
+            own = set(above) - parted
+            if parted and await self.clocks_agree(name, len(parted)):
+                cut = await mend.ended(reader, name)
+                for at in sorted(parted):
+                    try:
+                        if await mend.stored(client, name, at) <= cut:
+                            own.add(at)
+                    except mend.Refused:
+                        continue
+            between = [at for at in range(floor + 1, max(own, default=floor) + 1) if at not in above]
+            apart = (parted & own) | await mend.apart(client, reader, name, between)
+        self.note(name, "own log", {"records": len(own), "above": len(above), "newest": newest, "apart": len(apart)})
+        return frozenset(own), apart
+
+    async def clocks_agree(self, name: str, records: int) -> bool:
+        """Whether the hour on a record can tell the leader's own log from a write after the return: every server
+        names an hour on its page within `CLOCKS_S` of the keeper's own clock. When one does not, the journal says
+        so with its alert and how many records of the stream the hour would have decided."""
+        ahead = await asyncio.to_thread(watch.clocks, self.settings.monitors)
+        if set(ahead) == set(self.settings.monitors) and all(abs(one) <= CLOCKS_S for one in ahead.values()):
+            return True
+        self.note(name, "clocks apart", {"ahead": ahead, "records": records, "alert": True})
+        return False
 
     async def repair(self, client: Client, stream: watch.Stream) -> Outcome:
         """The steps of the module's head for one stream. Until the first copy is taken out nothing of the servers
@@ -544,8 +565,8 @@ class Keeper:
                 held_at = await self.hold(client)
                 void = 0 if led.kept else held_at
             outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-            own = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else frozenset[int]()
-            floor = mend.Floor(outcome.floor, void, own)
+            own, apart = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else NO_OWN_LOG
+            floor = mend.Floor(outcome.floor, void, own, apart)
             if stream.history:
                 newest = min(lasts, key=lambda one: (-lasts[one], one))
                 async with self.reading(stream, copies[newest]) as reader:
@@ -659,7 +680,7 @@ class Keeper:
         shown = (await self.shown(client, name)).subjects
         left = frozenset({self.settings.gate_subject})
         raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
-        owed = mend.owed(rows, shown, raced, kept, left)
+        owed = mend.owed(rows, shown, raced, kept, left, floor.apart)
         done, last = mend.HistoryMended(len(owed), 0, raced), dict(shown)
         for wave in mend.waves(owed):
             written = await mend.write_wave(client, copy, name, wave, last, raced, (MEND_TRIES, MEND_PAUSE_S))

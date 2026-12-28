@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ci_mutation.clearances import clearance_path
+from scripts.ci_mutation.memory import MEMORY_EXIT
 from scripts.ci_mutation.mutant_shards import shard_names
 
 
@@ -123,8 +124,12 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict[st
     module = read_mutants_module(path)
     source = path.read_text()
     measured = memory_records(Path("mutation-memory.jsonl"))
+    metadata = Path("mutants") / f"{path}.meta"
+    exit_codes = json.loads(metadata.read_text())["exit_code_by_key"] if metadata.is_file() else {}
     rows = []
     for key, status in results:
+        if exit_codes.get(key) == MEMORY_EXIT:
+            status = "memory limit"
         row: dict[str, Any] = {"name": key, "status": status, "lines": [], "fingerprint": ""}
         if status != "killed":
             _, class_name = orig_function_and_class_names_from_key(key)

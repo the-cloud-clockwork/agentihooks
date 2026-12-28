@@ -11,11 +11,12 @@ thread() {
 }
 
 outage() {
-  local rule args=()
+  local rule graded args=()
   read -ra rules <<< "$RULES"
   for rule in "${rules[@]}"; do
-    args+=(--config "$rule")
-    if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
+    graded="$RUNNER_TEMP/grader/$rule"
+    if ! cmp -s "$rule" "$graded"; then args+=(--config "$rule"); fi
+    if [[ -e "$graded" ]]; then args+=(--config "$graded"); fi
   done
   semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
 }

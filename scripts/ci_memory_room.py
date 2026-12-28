@@ -3,9 +3,9 @@ import ast
 from pathlib import Path
 
 OWNERS = {
-    ("tests/memory_room.py", "free_bytes"),
-    ("tests/swarm_ledger/chrome.py", "in_memory"),
-    ("tests/gates/test_claim_stop_executor.py", "test_the_ledger_of_the_rig_waits_on_no_disk"),
+    ("tests.memory_room", "free_bytes"),
+    ("tests.swarm_ledger.chrome", "in_memory"),
+    ("tests.gates.test_claim_stop_executor", "test_the_ledger_of_the_rig_waits_on_no_disk"),
 }
 
 
@@ -75,8 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         except (OSError, UnicodeError, SyntaxError) as error:
             problems.append(f"{relative}: {error}")
             continue
+        module = relative.removesuffix(".py").replace("/", ".")
         for name, line in free_reads(tree):
-            if (relative, name) not in OWNERS:
+            if (module, name) not in OWNERS:
                 problems.append(
                     f"{relative}:{line}: use tests.memory_room.free_bytes instead of copying the room check"
                 )

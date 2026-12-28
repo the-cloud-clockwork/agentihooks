@@ -172,6 +172,44 @@ def test_a_record_below_the_floor_that_the_leading_copy_lost_is_written_back_as_
         asyncio.run(scene(copy_url, live_url))
 
 
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_a_record_of_the_newest_copy_is_owed_where_the_own_log_holds_another_at_its_sequence() -> None:
+    rows, shown = [(1, K1), (2, K1), (3, K2)], {K1: 3, K2: 2}
+
+    assert mend.owed(rows, shown, set(), True, frozenset()) == [(3, K2)]
+    assert mend.owed(rows, shown, set(), True, frozenset(), frozenset({2, 3})) == [(2, K1), (3, K2)]
+
+
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_writes_only_the_leading_copy_took_do_not_stand_for_the_newest_copys_records_at_their_sequences(
+    tmp_path: Path,
+) -> None:
+    async def scene(copy_url: str, live_url: str) -> None:
+        copy = await written(copy_url, (K1, b"v1", None), (K1, b"v2", None), (K2, b"w1", None), (K2, b"w2", None))
+        live = await written(live_url, (K1, b"v1", None), (K2, b"stranded", None), (K1, b"stranded", None))
+        try:
+            held = (await alone.held(live, STREAM)).subjects
+            assert held == {K1: 3, K2: 2}
+            assert await mend.apart(live, copy, STREAM, range(1, 2)) == frozenset()
+            apart = await mend.apart(live, copy, STREAM, range(2, 4))
+            assert apart == frozenset({2, 3})
+            owed = mend.owed(await alone.rows(copy, STREAM), held, set(), True, frozenset(), apart)
+            assert owed == [(2, K1), (3, K2), (4, K2)]
+
+            done = await back(live, copy, owed, held, set())
+
+            assert await every(live, K1) == [b"v1", b"stranded", b"v2"]
+            assert await every(live, K2) == [b"stranded", b"w1", b"w2"]
+            assert await mend.missing_history(live, STREAM, done) == []
+            assert await mend.apart(live, copy, STREAM, range(5, 8)) == frozenset({5, 6})
+        finally:
+            await copy.close()
+            await live.close()
+
+    with running(tmp_path / "copy") as copy_url, running(tmp_path / "live") as live_url:
+        asyncio.run(scene(copy_url, live_url))
+
+
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
 def test_a_stream_made_anew_gets_every_record_of_the_newest_copy_in_order_sixty_four_of_one_key_included(
     tmp_path: Path,

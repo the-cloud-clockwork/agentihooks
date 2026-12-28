@@ -64,7 +64,8 @@ def _size(repo: Path, head: str, base: str, grader: str) -> dict[str, tuple[Unit
     chain = Toolchain("3.12", {}, _blob(repo, head, LOCK), _blob(repo, head, "pyproject.toml"), "image", {})
     at_head = {"src/a.py": _blob(repo, head, "src/a.py")}
     at_base = {"src/a.py": _blob(repo, base, "src/a.py")}
-    return {"lint": (Unit("static", static_key(StaticInputs("size", at_head, at_base, grader, chain)), ("size",)),)}
+    inputs = StaticInputs("size", at_head, at_base, _tree(repo, grader), chain)
+    return {"lint": (Unit("static", static_key(inputs), ("size",)),)}
 
 
 def _tree(repo: Path, head: str) -> str:

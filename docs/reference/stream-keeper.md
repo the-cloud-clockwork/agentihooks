@@ -46,6 +46,20 @@ journal line `own log` counts both. The scene `night-keeper-stands-own` of the p
 it strands the older copy with writes that no other copy takes before it ends, of keys the other copies then write
 again, and is red unless the newer record of each of those keys is written back.
 
+A copy that led alone right before the outage holds writes in its own log that no other copy took, while the others
+wrote other records at the same sequences. So above the floor a record is the newest copy's only where that copy holds
+the same record at the same sequence. While the newest copy is open the keeper reads every sequence of the leader's
+own log beside it and keeps those at which the copy holds another record or none: a key that shows such a record is
+written back though it shows the copy's sequence, and a stream with a history gets every record of the newest copy at
+such a sequence, though its key shows a higher one. The journal line `own log` counts them as `apart`.
+
+The hour on a record is only as good as the clock that stamped it, and a server that starts after an outage with a
+clock that is behind stamps a later write with an early hour. So the keeper asks a record itself first: one that the
+newest copy holds as the same record at the same sequence is the leader's own log whatever hour it carries. For any
+other it reads the hour every server names on its page beside its own clock, and lets the hour of the record decide
+only when all stand within five seconds. Otherwise the record is left alone as a write after the return and the
+journal says `clocks apart` with its alert.
+
 The record of step 7 is one value on the key `_keeper` of the swarm's records, beside the gate: the newest hundred
 lines of the journal that tell a repair of a stream, which are its steps, the leader's own log, the opening and every
 alert line, each with the hour, the stream, the step and the rest in few words. The hub's outage watch reads it and
@@ -241,7 +255,8 @@ be written goes on.
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `seen` also names the copies that wait as `waiting` and each copy's last record as `last`; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |
 | `list read again` | A list of the stream ended before a record the stream holds and is read again: the record it `ends` at and the record the stream `holds` |
 | `too large to repair` | A kept stream holds more keys, or for a stream with a history that the keeper mends more records, than a repair can take in the keeper's memory: `keys` of its largest copy, the bytes it `needs` and the `room` there is; once for as long as it lasts, with `alert` |
-| `own log` | A leader that kept its records held records above the floor of the repair before anything was written back: `records` of them the servers stored no later than the last record of the `newest` copy, so they are the leader's own log and their keys are written back like any other; the rest of the `above` are writes after the return and their keys are left alone |
+| `own log` | A leader that kept its records held records above the floor of the repair before anything was written back: `records` of them the servers stored no later than the last record of the `newest` copy, so they are the leader's own log and their keys are written back like any other; the rest of the `above` are writes after the return and their keys are left alone; `apart` counts the sequences of that own log at which the newest copy holds another record or none |
+| `clocks apart` | A record above the floor that the newest copy does not hold at its sequence waited for its hour to say whether it is the leader's own log, and the clock of a server stood more than five seconds from the keeper's own or its page named no hour: `ahead` holds the seconds each server stood ahead, `records` how many such records were left alone as writes after the return. Nothing is written over them; the copies in the rescue folder still hold what they held |
 | `short of the newest copy` | A stream with a history was mended and holds fewer records of a subject than its newest copy did: `records` and `subjects` count them, `first` names up to five subjects; the repair goes on; carries `alert` |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |

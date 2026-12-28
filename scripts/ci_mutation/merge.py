@@ -12,11 +12,13 @@ SELECTION = ".mutation-selection.json"
 LISTS = ("failures", "untouched_survivors", "cleared")
 
 
-def combined_grade(rows: list[dict]) -> dict:
-    # Each unit runs the shared head plus one slice and together they cover every test, so one kill kills the mutant.
+def combined_grade(rows: list[dict[str, Any]]) -> dict[str, Any]:
     return next(
-        (row for row in rows if row["status"] == "killed"),
-        next((row for row in rows if row["status"] != "survived"), rows[0]),
+        (row for row in rows if row["status"] == "memory limit"),
+        next(
+            (row for row in rows if row["status"] == "killed"),
+            next((row for row in rows if row["status"] != "survived"), rows[0]),
+        ),
     )
 
 

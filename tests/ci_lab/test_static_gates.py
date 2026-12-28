@@ -625,13 +625,16 @@ jobs:
         run: exec bash .github/scripts/semgrep-guarded.sh parallel
 """
     gates = static_gates.discover(workflow)
-    assert [(gate.name, gate.step, gate.run, gate.env, gate.tools, gate.rewrites_tree) for gate in gates] == [
+    assert [
+        (gate.name, gate.step, gate.run, gate.env, gate.tools, gate.modules, gate.rewrites_tree) for gate in gates
+    ] == [
         (
             "semgrep/shared-thread-patches-keep-an-exact-shrinking-baseline",
             "Shared Thread patches keep an exact shrinking baseline",
             'bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-guarded.sh" thread',
             (("BASE", "caller-base"),),
             ("semgrep",),
+            ("scripts.ci_thread_patches",),
             False,
         ),
         (
@@ -640,6 +643,7 @@ jobs:
             'bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-guarded.sh" outage',
             (("RULES", "one.yml two.yml"),),
             ("semgrep",),
+            (),
             False,
         ),
     ]
