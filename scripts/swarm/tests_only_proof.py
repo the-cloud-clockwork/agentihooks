@@ -4,6 +4,7 @@ import re
 import subprocess
 import zipfile
 from collections.abc import Callable, Generator
+from datetime import UTC, datetime
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -56,6 +57,9 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
     if issue:
         since = read(f"{root}/issues/{issue[1]}")["created_at"]
+        history += f"&since={quote(since, safe='')}"
+    elif type(born := task.get("_history_since")) is int and born > 0:
+        since = datetime.fromtimestamp(born // 1000, UTC).isoformat()
         history += f"&since={quote(since, safe='')}"
     for page in range(1, 1001):
         rows = read(f"{history}&per_page=100&page={page}")

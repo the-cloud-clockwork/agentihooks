@@ -116,7 +116,7 @@ def test_a_task_added_event_excludes_an_older_landing_with_a_reused_id(
         None,
         {"kind": "updated", "target": "tasks/t2", "at": 1766534400000},
         {"kind": "added", "target": "tasks/t1", "at": 1766534400000},
-        {"kind": "added", "target": "tasks/t2", "at": "unknown"},
+        {"kind": "added", "target": "tasks/t2", "at": 0},
     ],
 )
 def test_unknown_task_creation_keeps_the_complete_landing_history(
@@ -126,7 +126,9 @@ def test_unknown_task_creation_keeps_the_complete_landing_history(
     document["_meta"]["events"] = [{"rev": 1, "by": "swarm", **event}] if event else []
     closing.repository.import_document(LARGE, document, replace=True)
     proof["earlier"] = [{"sha": OLD, "commit": {"message": "first fix task t2"}}]
-    assert NAMELESS in " ".join(closing.close()["rejected"])
+    reply = closing.close()
+    assert len(reply["rejected"]) == 1
+    assert any(NAMELESS in text for text in reply["_meta"]["warnings"])
     history = [path for path in proof["reads"] if "commits?" in path]
     assert history and all("since=" not in path for path in history)
 
