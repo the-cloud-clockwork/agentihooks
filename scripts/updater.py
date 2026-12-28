@@ -108,23 +108,21 @@ def upgrade_command(mode: str, index_url: str | None = None) -> list[str]:
 def _publish_tool(entries: Path, binary: Path) -> None:
     binary.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".agentihooks-", dir=binary) as folder:
-        replacements = []
         for entry in sorted(entries.iterdir()):
-            link = Path(folder) / entry.name
-            platform_compat.make_link(entry.resolve(), link)
-            replacements.append((link, binary / entry.name))
-        for link, destination in replacements:
-            os.replace(link, destination)
+            platform_compat.make_link(entry.resolve(), Path(folder) / entry.name)
+        for link in sorted(Path(folder).iterdir()):
+            os.replace(link, binary / link.name)
 
 
 def install_uv_tool(cmd: list[str], *, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
-    locations = []
-    for options in ([], ["--bin"]):
-        location = subprocess.run([cmd[0], "tool", "dir", *options], capture_output=True, text=True)
+    locations = [
+        subprocess.run([cmd[0], "tool", "dir", *options], capture_output=True, text=True)
+        for options in ((), ("--bin",))
+    ]
+    for location in locations:
         if location.returncode:
             return location
-        locations.append(Path(location.stdout.strip()).expanduser().resolve())
-    tools, binary = locations
+    tools, binary = (Path(location.stdout.strip()).expanduser().resolve() for location in locations)
     tools.mkdir(parents=True, exist_ok=True)
     with platform_compat.file_lock(tools / ".agentihooks-install.lock"):
         stage = Path(tempfile.mkdtemp(prefix=".agentihooks-", dir=tools))
