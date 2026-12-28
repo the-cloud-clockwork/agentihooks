@@ -1,6 +1,8 @@
 import asyncio
 import hashlib
 import json
+import sys
+import time
 from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Any
@@ -47,10 +49,23 @@ class Unreadable(RuntimeError):
 
 
 @contextmanager
+def timed(step: str) -> Generator[None, None, None]:
+    """Says on stderr that step starts and, once it ended or failed, its wall and processor seconds."""
+    wall, processor = time.perf_counter(), time.process_time()
+    print(f"{step}: started", file=sys.stderr, flush=True)
+    try:
+        yield
+    finally:
+        wall, processor = time.perf_counter() - wall, time.process_time() - processor
+        print(f"{step}: {wall:.1f} s, {processor:.1f} s of processor", file=sys.stderr, flush=True)
+
+
+@contextmanager
 def reading(source: str) -> Generator[None, None, None]:
     """Any failure inside raised as one that names the source; the innermost name wins."""
     try:
-        yield
+        with timed(source):
+            yield
     except Unreadable:
         raise
     except (Exception, SystemExit) as error:
@@ -206,7 +221,8 @@ async def bucket(js: Any, info: Any, swarm: str, name: str) -> dict[str, Record]
 
 
 async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
-    infos = await inventory(js)
+    with timed("stream inventory"):
+        infos = await inventory(js)
     if swarms is None:
         with reading("swarm index"):
             indexed = set(redis.smembers(f"{PREFIX}:index"))
@@ -237,14 +253,16 @@ async def bus_sources(js: Any, redis: Any, swarms: list[str] | None) -> Record:
             stream = await nats_names.read_stream(
                 js, stream_name(swarm, f"STATE_{name}"), legacy_stream_name(swarm, f"STATE_{name}")
             )
-            result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
+            with timed(f"state {name} of {swarm}"):
+                result["buckets"][swarm][name] = await bucket(js, infos[stream], swarm, name)
         for family in ("EVENTS", "DEAD"):
             stream = await nats_names.read_stream(js, stream_name(swarm, family), legacy_stream_name(swarm, family))
-            found = (
-                await messages(js, infos[stream])
-                if family == "DEAD"
-                else await filtered(js, stream, subject(swarm, "events", "execution") + ".>")
-            )
+            with timed(f"{'dead letters' if family == 'DEAD' else 'execution events'} of {swarm}"):
+                found = (
+                    await messages(js, infos[stream])
+                    if family == "DEAD"
+                    else await filtered(js, stream, subject(swarm, "events", "execution") + ".>")
+                )
             rows = [json.loads(message.data) for message in found]
             if family == "DEAD":
                 letters = sorted({row["id"] for row in rows if row["type"] == "dead_lettered"})

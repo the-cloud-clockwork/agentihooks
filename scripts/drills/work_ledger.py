@@ -10,7 +10,15 @@ import nats
 
 from scripts.drills.work_compare import compare_snapshots
 from scripts.drills.work_registry import registry_sources
-from scripts.drills.work_sources import bus_sources, inbox_work, reading, redis_tasks, settle_exited, state_work
+from scripts.drills.work_sources import (
+    bus_sources,
+    inbox_work,
+    reading,
+    redis_tasks,
+    settle_exited,
+    state_work,
+    timed,
+)
 from scripts.events import nats as nats_bus
 from scripts.events.config import BusConfig
 from scripts.swarm import store
@@ -101,7 +109,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command == "snapshot":
         result = asyncio.run(capture_live(args.swarm))
-        with args.out.open("x") as output:
+        with timed("snapshot file"), args.out.open("x") as output:
             output.write(json.dumps(result, sort_keys=True, indent=2) + "\n")
         return 0
     result = compare(json.loads(args.before.read_text()), json.loads(args.after.read_text()))
