@@ -30,7 +30,7 @@ def test_workflows_have_no_codeowner_approval_step() -> None:
                 name = str(value.get("name", ""))
                 assert not re.search(r"code[ _-]?owners?.*approv|approv.*code[ _-]?owners?", name, re.I), path
                 run = str(value.get("run", ""))
-                assert not re.search(r"count_floor\b[^\n]*--approvals\b", run), path
+                assert not re.search(r"count_floor\b[\s\S]*--approvals\b", run), path
                 assert "TEST_COUNT_REVIEWED_HEAD" not in value, path
             elif isinstance(value, list):
                 pending.extend(value)
