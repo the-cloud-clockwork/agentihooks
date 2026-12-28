@@ -334,6 +334,7 @@ class Consumer:
         for slug, agents in mine.items():
             live = [agent for agent in agents if agent.state not in ledger_workspace.ENDED]
             self._bring_flags(slug, {agent.name: agent.task for agent in live})
+            self._clean_gates(slug)
 
     def _bring_flags(self, slug: str, tasks: dict[str, str]) -> None:
         """Copy the quiet flags of the agents this machine runs to its own gate files; a store or a home that refuses
@@ -345,6 +346,17 @@ class Consumer:
             quiet.deliver(self.store.redis, slug, tasks, int(time.time() * 1000))
         except (OSError, StoreError) as exc:
             print(f"hive quiet flags of {slug} not kept ({exc}); retrying next beat", file=sys.stderr)
+
+    def _clean_gates(self, slug: str) -> None:
+        """Remove the counting gates' files nobody reads again from this machine; a ledger or a home that refuses costs
+        the pass, never the beat."""
+        from scripts.gates import spent_files
+        from scripts.swarm_ledger.ledger import Unauthenticated
+
+        try:
+            spent_files.clean(slug, time.time())
+        except (OSError, SwarmError, Unauthenticated) as exc:
+            print(f"gate files of {slug} not cleaned ({exc}); retrying in five minutes", file=sys.stderr)
 
     def _expired(self, sent_at: int | None) -> bool:
         if sent_at is None:

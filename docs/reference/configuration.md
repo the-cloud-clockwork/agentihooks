@@ -218,6 +218,12 @@ environment a swarm agent inherits. A value that is not a whole number falls bac
 | `AGENTIHOOKS_SUBAGENT_CONTINUATIONS` | `8` | `SendMessage` continuations per task, mandated reader and recon scouter continuations aside. |
 | `AGENTIHOOKS_REVIEW_READERS` | `2` | Reader or critic launches per task: a launch whose `subagent_type` or `name` contains `reader` or `critic`, a still owed `standards-reader` or `spec-reader` aside. |
 
+The counts live on the machine that ran the agent, below `~/.agentihooks/swarm/<swarm>/gates/subagents/counts/<task>/`,
+and those of the CI rerun budget below `gates/reruns/counts/<commit>/`. The hive beat of that machine removes what
+nobody reads again, once every five minutes: the counts of a task the ledger answers as done, two days after its last
+spend, the rerun counts of a commit 30 days after its last spend, and the call files under `calls/` after an hour. A task
+in any other state keeps its counts, also while the ledger does not answer.
+
 ---
 
 ## Account Load Balancing
