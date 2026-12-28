@@ -82,3 +82,20 @@ def test_both_lint_gates_refuse_copied_room_checks(tmp_path: Path) -> None:
     )
     assert 'cd "$RUNNER_TEMP/grader"' in step["run"]
     assert 'python -m scripts.ci_memory_room --root "$GITHUB_WORKSPACE"' in step["run"]
+
+
+@pytest.mark.feature("test-memory-room-one-owner")
+def test_registered_memory_room_check_reads_the_shared_helper() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["memory-room-helper"]()
+
+
+@pytest.mark.feature("test-memory-room-one-owner")
+@pytest.mark.parametrize("free", [0, 1 << 30])
+def test_registered_memory_room_check_refuses_constant_room_answers(monkeypatch: pytest.MonkeyPatch, free: int) -> None:
+    from scripts import test_memory_room
+    from scripts.swarm import fresh_proof
+
+    monkeypatch.setattr(test_memory_room, "free_bytes", lambda _folder: free)
+    assert fresh_proof.CHECKS["memory-room-helper"]() is False
