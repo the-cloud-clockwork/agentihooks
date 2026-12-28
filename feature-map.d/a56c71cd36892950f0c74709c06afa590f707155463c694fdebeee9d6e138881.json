@@ -1,0 +1,13 @@
+{
+  "id": "lost-dev-round-ends-soon",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3316",
+  "behaviour": "The lost runner watchdog examines every unfinished Dev push round beside the gate and the mutation runs. A round held only by jobs whose runner was lost is cancelled and its failed jobs start again once. It is only cancelled behind a newer dev round that was not cancelled itself, because a rerun would take the waiting place of that round or move an image tag back. A round with a job on a live runner is left alone.",
+  "seam": "scripts.ci_lost_runner.main and scripts.ci_lost_runner.watch",
+  "tests": [
+    "tests/test_ci_lost_runner.py::test_a_lost_dev_round_runs_again_only_while_no_newer_round_replaces_it",
+    "tests/test_ci_lost_runner.py::test_a_dev_round_with_a_job_on_a_live_runner_is_left_alone",
+    "tests/swarm/test_lost_dev_round_check.py::test_the_registered_check_sees_a_lost_dev_round_end_soon",
+    "tests/swarm/test_lost_dev_round_check.py::test_the_registered_check_fails_once_dev_rounds_are_unwatched_or_replaced_ones_start_again"
+  ]
+}
