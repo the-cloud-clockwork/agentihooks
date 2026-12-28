@@ -2423,9 +2423,11 @@ def test_the_bound_thread_check_fails_when_the_listener_filter_is_removed() -> N
 
 @pytest.mark.feature("shared-units-untouched-from-worktree")
 def test_the_hive_install_check_fails_once_a_worktree_writes_the_services_or_a_main_checkout_does_not() -> None:
+    from scripts.feature_checks import hive_install_worktree
     from scripts.swarm import timer
 
-    check = fresh_proof.CHECKS["hive-install-from-worktree"]
+    check = hive_install_worktree.left_alone
+    assert fresh_proof.CHECKS["hive-install-from-worktree"] is check
     assert check()
     for refusal in ("", "refused"):
         with patch.object(timer, "worktree_run", return_value=refusal):
