@@ -243,8 +243,9 @@ def test_a_coverage_line_of_the_judge_still_lifts_the_finding(rig: Rig) -> None:
 
 @pytest.mark.feature("direct-landing-intent-judge")
 @pytest.mark.parametrize("message", ["", "Another change; task t-other"])
-def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, message: str) -> None:
-    rig.messages[SECOND] = message
+@pytest.mark.parametrize("commit", [LANDING, SECOND])
+def test_a_commit_off_dev_or_of_another_task_is_no_round(rig: Rig, commit: str, message: str) -> None:
+    rig.messages[commit] = message
     rig.repaired()
     rig.says(ME, "Answer: done", NOW + 10)
     assert "1 of 2" in rig.trace(at=NOW + 11)["next"]

@@ -1999,6 +1999,7 @@ A direct landing has no pull request, so the intent check judges its plan, and a
 finding that stands refuses `swarm done --commit`. The commit of the first
 refused close counts no fix round, like the first head of a pull request. Each new
 commit given to that command after it counts one, and the same commit counts once.
+A commit that is not on `dev` or names another task counts for neither.
 Two rounds never pass the task by themselves: they take the finding to its judge.
 
 1. Land a fix for the finding and give its commit to `done`, twice at most.
