@@ -237,7 +237,7 @@ def _verify_pass(judging: _Verifying) -> list[str]:
     facts, live_names = runtime.bindings(bound), runtime.live_names()
     legacy_names = {a.name for a in legacy}
     agents = [a for a in agents if a.name in legacy_names or a.name in facts]
-    holders = held_elsewhere.holders(store) if any(agent.lane == MASTER for agent in agents) else {}
+    holders = held_elsewhere.holders(store) if any(agent.lane == MASTER for agent in agents) else dict[str, set[str]]()
     for agent in agents:
         if agent.state == "awaiting-decision" or (agent.lane == MASTER and agent.state == "starting"):
             continue
