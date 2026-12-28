@@ -2,6 +2,7 @@
 one picked, its own functions played by node over three tasks held in memory."""
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -50,8 +51,9 @@ def shown(render: str, state: str) -> dict[str, Any]:
         raise CannotTell("cannot tell, this machine has no node to run the page script")
     parts = [_function(state, "pendingOf"), _function(state, "swarmLane"), _function(render, "lanePick")]
     script = STANDINS + "\n".join(parts) + PLAY
+    env = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
     try:
-        done = subprocess.run([node, "-e", script], env={}, capture_output=True, text=True, timeout=WITHIN_S)
+        done = subprocess.run([node, "-e", script], env=env, capture_output=True, text=True, timeout=WITHIN_S)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise CannotTell(f"cannot tell, node gave no answer: {type(error).__name__}") from error
     return json.loads(done.stdout) if done.returncode == 0 else {}
