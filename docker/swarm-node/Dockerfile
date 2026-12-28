@@ -18,8 +18,8 @@ ARG TARGETARCH
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    DISABLE_AUTOUPDATER=1 \
-    HOME=/home/worker
+    DISABLE_AUTOUPDATER=1
+ARG HOME=/home/worker
 RUN python -m compileall -q -x /site-packages/ /usr/local/lib/python3.12
 WORKDIR /build
 COPY docker/swarm-node/versions.lock docker/swarm-node/requirements.lock /opt/swarm-node/
@@ -59,6 +59,9 @@ RUN python /opt/swarm-node/worker_image.py manifest --architecture "$TARGETARCH"
     && groupadd --gid 10001 worker \
     && useradd --uid 10001 --gid worker --create-home --shell /bin/bash worker \
     && chown worker:worker /home/worker \
+    && groupadd --gid 10002 master \
+    && useradd --uid 10002 --gid master --no-create-home --home-dir /home/master --shell /bin/bash master \
+    && install -d -o master -g master -m 0700 /home/master \
     && rm -r /build
 USER 10001:10001
 WORKDIR /home/worker

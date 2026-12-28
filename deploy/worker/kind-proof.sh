@@ -12,6 +12,7 @@ cleanup() {
     kubectl describe pods > "$out/pods.txt" 2>&1 || true
     kubectl logs -l app.kubernetes.io/component=worker-hive --tail=100 > "$out/failed-worker.txt" 2>&1 || true
     kubectl logs -l app.kubernetes.io/component=worker-hive --previous --tail=100 > "$out/previous-worker.txt" 2>&1 || true
+    kubectl logs hive-masters --tail=100 > "$out/failed-masters.txt" 2>&1 || true
     kubectl logs deployment/hive-join --tail=100 > "$out/join.txt" 2>&1 || true
     kubectl logs deployment/hive-join --previous --tail=100 > "$out/previous-join.txt" 2>&1 || true
   fi
@@ -156,14 +157,23 @@ spec:
 EOF
 kubectl rollout status deployment/hive-nats --timeout=120s
 kubectl rollout status deployment/hive-join --timeout=120s
-member_env="$(kubectl exec deployment/hive-join -- python -c '
+mint_member() {
+  local member_env
+  member_env="$(kubectl exec deployment/hive-join -- python -c '
+import sys
 from scripts.hive import auth
 from scripts.swarm.store import redis_client
-print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), "worker")), end="")
+print(auth.env_text("https://hive-join:8770", auth.mint(redis_client(), sys.argv[1])), end="")
 print("AGENTIHOOKS_BUS=nats\nAGENTIHOOKS_BUS_URL=nats://hive-nats:4222")
-')"
-printf '%s' "$member_env" | kubectl create secret generic hive-member --from-file=credential=/dev/stdin >/dev/null
-unset member_env
+' "$1")"
+  printf '%s' "$member_env" | kubectl create secret generic "$2" --from-file=credential=/dev/stdin >/dev/null
+}
+mint_member worker hive-member
+mint_member masters hive-masters-member
+[[ "$(kubectl exec deployment/hive-join -- stat -c %a /home/worker)" == 755 ]]
+login="$(mktemp -d)"
+ssh-keygen -q -t ed25519 -N '' -C 'kind masters login' -f "$login/key"
+kubectl create secret generic hive-masters-ssh --from-file=key="$login/key" --from-file=authorized_keys="$login/key.pub" >/dev/null
 wait "$init_pid"
 wait "$tools_pid"
 wait "$browser_pid"
@@ -173,28 +183,63 @@ helm template proof deploy/helm/agentihooks-swarm --show-only templates/worker-h
   --set workers.replicas=1 --set workers.maxAgents=1 --set workers.drainSeconds=120 --set workers.image.repository=localhost:5001/agentihooks-hive-worker \
   --set workers.image.pullPolicy=IfNotPresent --set workers.credentialSecret.name=hive-member --set workers.credentialSecret.key=credential \
   --set workers.caSecret.name=hive-tls --set workers.caSecret.key=cert.pem | kubectl apply -f -
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hive-masters
+spec:
+  restartPolicy: Never
+  securityContext: {runAsUser: 10002, runAsGroup: 10002, fsGroup: 10002}
+  containers:
+    - name: masters
+      image: $image
+      imagePullPolicy: IfNotPresent
+      env:
+        - {name: HIVE_RUNS, value: masters}
+        - {name: HIVE_MAX_AGENTS, value: "1"}
+        - {name: HIVE_CREDENTIAL_FILE, value: /run/hive-join/credential}
+        - {name: HIVE_SSH_AUTHORIZED_KEYS_FILE, value: /run/hive-ssh/authorized_keys}
+        - {name: SSL_CERT_FILE, value: /run/hive-ca/cert.pem}
+        - {name: SWARM_HIVE_ID, value: hive-masters}
+      volumeMounts:
+        - {name: join, mountPath: /run/hive-join, readOnly: true}
+        - {name: ssh, mountPath: /run/hive-ssh, readOnly: true}
+        - {name: ca, mountPath: /run/hive-ca, readOnly: true}
+        - {name: worker-home, mountPath: /home/worker}
+  volumes:
+    - name: join
+      secret: {secretName: hive-masters-member}
+    - name: ssh
+      secret: {secretName: hive-masters-ssh}
+    - name: ca
+      secret: {secretName: hive-tls, items: [{key: cert.pem, path: cert.pem}]}
+    - name: worker-home
+      emptyDir: {}
+EOF
 deployment=proof-agentihooks-swarm-worker-hive
 kubectl rollout status "deployment/$deployment" --timeout=120s
 prove_worker() {
-kubectl exec -i deployment/hive-join -- env HIVE="$1" python - <<'PY'
+kubectl exec -i deployment/hive-join -- env HIVE="$1" EXCLUDED="${2:-master}" python - <<'PY'
 import json, os, time
 from scripts.hive import registry
 from scripts.hive.orders import CommandOrder, Orders
 from scripts.swarm.store import redis_client
 
 redis, hive = redis_client(), os.environ['HIVE']
+excluded = os.environ['EXCLUDED'].split(',')
 orders = Orders(redis)
 order = CommandOrder('scratch-reap', 'reap', name='scratch-absent')
 orders.command(hive, order)
 record = None
 for _ in range(60):
     record = registry.show(redis, hive)
-    if record and registry.live(record, int(time.time() * 1000)):
+    if record and registry.live(record, int(time.time() * 1000)) and record['excluded'] == excluded:
         break
     time.sleep(1)
 assert record and registry.live(record, int(time.time() * 1000)), 'pod did not register a live hive'
 assert record['ui'] == 'no' and record['ephemeral'] == 'yes'
-assert record['excluded'] == ['master'] and record['max_agents'] == 1 and 'roles' not in record
+assert record['excluded'] == excluded and record['max_agents'] == 1 and 'roles' not in record
 print('pod registered a live worker hive with its excluded list and capacity')
 ack = None
 for _ in range(60):
@@ -223,6 +268,23 @@ member_id() {
 pod="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
 member="$(member_id "$pod")"
 prove_worker "$member" | tee "$out/orders.txt"
+masters_member="$(member_id hive-masters)"
+[[ "$masters_member" != "$member" ]]
+prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review | tee "$out/masters.txt"
+masters_home() {
+kubectl exec -i hive-masters -- bash -euo pipefail -s <<'SCRIPT'
+  test "$(id -u):$(id -g):$HOME" = 10002:10002:/home/master
+  test "$(stat -c '%U %a' "$HOME/.agentihooks/hive.env")" = 'master 600'
+  python3 -c 'import os; from scripts import herdr_host; herdr_host.ensure_server(dict(os.environ))' < /dev/null
+  test "$(stat -c %U "$HOME/.config/herdr/herdr.sock")" = master
+  test "$(ssh -n -p 2222 -i /run/hive-ssh/key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    master@127.0.0.1 'echo "$HOME $NPM_CONFIG_PREFIX $AGENTIHOOKS_HOME"')" = '/home/master /home/master/.local /home/master/.agentihooks'
+  test ! -r /usr/local/libexec/gws
+  test -z "$(ls -A /home/worker)"
+SCRIPT
+}
+masters_home
+echo 'the image started as user 10002 joined with its own credential, runs its herdr and sshd from /home/master and wrote nothing under /home/worker' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 [[ "$restarts" == 0 ]]

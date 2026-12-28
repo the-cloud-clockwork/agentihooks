@@ -5332,6 +5332,8 @@ The `agentihooks-swarm` chart runs worker pods from the hive worker image. Each 
    a pod from a chart without that setting writes no pin. A second `hive set` then writes `max-agents=<workers.maxAgents>`
    without `--keep`, or `max-agents=auto` when the chart sets none, so every start replaces a stored or hand-set cap with
    the chart value.
+   A container that sets `HIVE_RUNS=masters` registers as taking only masters and slaves instead; see
+   [The user a hive container runs as](#the-user-a-hive-container-runs-as).
    With `AGENTIHOOKS_HIVE_POD_IDENTITY` on, the start does not set `draining=no`. It opens a draining hive only when the
    newest entry of its drain history says that a pod of the hive was stopping, or that the tick's sweep found the hive
    quiet. A drain set by a person, a release or `agentihooks hive remove` stays until someone runs
@@ -5458,6 +5460,24 @@ and rolls out by Recreate. A pre-install and pre-upgrade Job makes both folders 
 system drive. `hiveStorage.homeFolders.hives` lists hives whose `homeVolume` is set by hand under `default.homes`; one
 DaemonSet makes their folders on every node `homeFolders.nodeSelector` selects, except the nodes `hiveStorage.nodes`
 lists. [Worker hive home volume](#worker-hive-home-volume) gives examples, checks and refusals.
+
+### The user a hive container runs as
+
+The hive image holds two users, each with its own home. It starts as `worker` unless the container names the other one.
+
+| User | Id | Home | `HIVE_RUNS` |
+|---|---|---|---|
+| `worker` | 10001 | `/home/worker` | `workers`, the default |
+| `master` | 10002 | `/home/master`, closed to every other user | `masters` |
+
+The image sets no `HOME`: the container runtime takes it from the user the container runs as. The start script puts the
+hive's settings, member credential, clones, npm prefix, herdr config and sshd files under that home.
+
+`HIVE_RUNS=masters` registers the hive as taking only masters and slaves: the start excludes every worker lane, on every
+start, in place of `HIVE_EXCLUDED` and of a list stored before. In a cluster the container also declares its master
+services, since [a pod that declares none](#master-services-on-a-worker-hive) starts without the vault address, the vault
+token and the master logins. Any other value stops the start with
+`worker-hive: HIVE_RUNS is workers or masters, not '<value>'`.
 
 ### Master services on a worker hive
 

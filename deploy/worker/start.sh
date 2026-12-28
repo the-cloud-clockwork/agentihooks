@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ ! "${HIVE_RUNS:=workers}" =~ ^(workers|masters)$ ]]; then
+  echo "worker-hive: HIVE_RUNS is workers or masters, not '$HIVE_RUNS'" >&2
+  exit 1
+fi
+export NPM_CONFIG_PREFIX="$HOME/.local" PATH="${PATH//\/home\/worker\/.local\/bin/$HOME/.local/bin}"
 read -ra master_services <<< "${HIVE_MASTER_SERVICES-}"
 masterless=
 if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
@@ -9,6 +14,11 @@ if [[ -n "${KUBERNETES_SERVICE_HOST:-}" ]]; then
 fi
 if [[ -n "$masterless" && -n "${OPENBAO_URL+set}${OPENBAO_TOKEN+set}" ]]; then
   exec env -u OPENBAO_URL -u OPENBAO_TOKEN bash "$0" "$@"
+fi
+if [[ "$HIVE_RUNS" == masters ]]; then
+  cd "$HOME"
+  HIVE_EXCLUDED="$(python3 -c 'from scripts.swarm_v2.runtime.base import HIVE_LANES; print(",".join(sorted(HIVE_LANES)))')"
+  export HIVE_EXCLUDED
 fi
 drop_master_inputs() {
   [[ -z "$masterless" ]] || python3 -m scripts.hive.master_services
@@ -241,7 +251,9 @@ set_args+=("excluded=${HIVE_EXCLUDED-master}" "master-swarms=${HIVE_MASTER_SWARM
 [[ -n "${HIVE_PINNED:-}" ]] && set_args+=("pinned=${HIVE_PINNED}")
 [[ -n "${HIVE_NAME:-}" ]] && set_args+=("made-as=${HIVE_NAME}")
 agentihooks hive set "${start_flags[@]}" --reason "the worker started" "$member" "${set_args[@]}"
-agentihooks hive set --reason "the chart sets the agent cap" "$member" "max-agents=${HIVE_MAX_AGENTS:-auto}"
+cap_args=("max-agents=${HIVE_MAX_AGENTS:-auto}")
+[[ "$HIVE_RUNS" != masters ]] || cap_args+=("excluded=$HIVE_EXCLUDED")
+agentihooks hive set --reason "the chart sets the agent cap" "$member" "${cap_args[@]}"
 supervise_writer() {
   trap 'kill "$(jobs -pr)" 2>/dev/null || true; wait 2>/dev/null || true' EXIT
   trap 'exit 0' TERM INT
