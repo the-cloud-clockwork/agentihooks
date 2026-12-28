@@ -20,6 +20,7 @@ def test_the_unreadable_scan_fresh_check_is_registered_and_passes() -> None:
         ("::error title=own-rules::", "::warning title=own-rules::"),
         ("run: exit 1", "run: exit 0"),
     ],
+    ids=["held", "title", "exit"],
 )
 def test_the_unreadable_scan_fresh_check_rejects_lost_protection(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old: str, new: str
