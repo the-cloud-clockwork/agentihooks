@@ -13,7 +13,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     monkeypatch.setattr(metrics.otel, "record_histogram", lambda *args: calls.append(("histogram", *args)))
     monkeypatch.setattr(metrics.otel, "add_counter", lambda *args: calls.append(("counter", *args)))
     monkeypatch.setattr(metrics.otel, "record_gauge", lambda *args: calls.append(("gauge", *args)))
-    monkeypatch.setattr(metrics.otel, "flush", lambda *args: calls.append(("flush", *args)))
+    monkeypatch.setattr(metrics.otel, "flush_soon", lambda *args: calls.append(("flush", *args)))
     return calls
 
 

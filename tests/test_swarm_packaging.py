@@ -8,6 +8,8 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 
 def test_ledger_dependencies_exclude_workstation_tools():
@@ -33,10 +35,37 @@ def test_swarm_image_installs_every_ledger_dependency_from_its_hashed_lock():
     assert "!docker/swarm/requirements.lock" in (root / ".dockerignore").read_text().splitlines()
 
 
-def test_the_swarm_image_lock_pins_none_of_the_packages_the_swarm_smoke_refuses() -> None:
+def _swarm_image_pins() -> set[str]:
+    """Return the canonical name of every distribution the swarm image lock pins."""
     lock = (Path(__file__).parents[1] / "docker/swarm/requirements.lock").read_text()
-    pinned = {line.split("==")[0].lower() for line in lock.splitlines() if "==" in line and not line.startswith(" ")}
-    assert not pinned & {"playwright", "tree-sitter", "opentelemetry-sdk"}
+    return {canonicalize_name(line.split("==")[0]) for line in lock.splitlines() if "==" in line and line[0] != " "}
+
+
+def test_the_swarm_image_lock_pins_none_of_the_packages_the_swarm_smoke_refuses() -> None:
+    assert not _swarm_image_pins() & {"playwright", "tree-sitter"}
+
+
+@pytest.mark.feature("swarm-controller-pass-telemetry")
+def test_the_swarm_image_lock_pins_the_metrics_exporter_and_everything_it_needs() -> None:
+    needed: set[str] = set()
+    pending = ["opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http"]
+    while pending:
+        name = canonicalize_name(pending.pop())
+        if name in needed:
+            continue
+        needed.add(name)
+        requirements = [Requirement(text) for text in importlib.metadata.requires(name) or []]
+        pending.extend(r.name for r in requirements if r.marker is None or r.marker.evaluate({"extra": ""}))
+    assert {"protobuf", "opentelemetry-proto", "requests"} <= needed
+    assert needed <= _swarm_image_pins()
+
+
+@pytest.mark.feature("swarm-controller-pass-telemetry")
+def test_the_swarm_smoke_asks_for_the_metrics_exporter_the_tick_uses() -> None:
+    smoke = (Path(__file__).parents[1] / "scripts/packaging/swarm-smoke.sh").read_text()
+    assert "import hooks.observability.otel_delta" in smoke
+    assert '{"opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http"} <= set(packages)' in smoke
+    assert 'not {"playwright", "tree-sitter"} & set(packages)' in smoke
 
 
 def _module_file(root: Path, module: str) -> Path | None:
