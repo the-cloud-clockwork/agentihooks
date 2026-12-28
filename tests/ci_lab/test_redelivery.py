@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from scripts.ci_lab import scheduler
+from scripts.ci_lab import contract, scheduler
 from scripts.ci_lab.objects import LocalObjects
 from scripts.ci_lab.retry import Policy
 from scripts.ci_lab.store import Verdict
+from scripts.feature_checks import lab_loss_counters
+from scripts.swarm import fresh_proof
 from tests.ci_lab.test_scheduler import HEAD_A, Expander, Inbox, Lab, Run, fake_redis, plan, scrape, unit
 
 
@@ -47,3 +49,15 @@ def test_a_scheduler_that_reaped_nothing_shows_its_lost_and_redelivered_counts_a
     text = scrape(Run(state, state.build(0, Policy())), 1000)
     assert "\nci_lab_units_lost_total 0.0\n" in text
     assert "\nci_lab_units_redelivered_total 0.0\n" in text
+
+
+@pytest.mark.feature("lab-loss-counters-zero")
+def test_the_fresh_session_check_refuses_a_scheduler_without_both_counts_at_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = fresh_proof.CHECKS["lab-loss-counters-zero"]
+    assert check is lab_loss_counters.zeroed
+    assert check()
+    for reaped in ({}, {"lost": contract.UNITS_LOST_TOTAL}, {"pending": contract.UNITS_REDELIVERED_TOTAL}):
+        monkeypatch.setattr(scheduler, "REAPED", reaped)
+        assert not check()
