@@ -1,8 +1,7 @@
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts import naming
-from scripts.swarm import publish
+from scripts.swarm import naming, publish
 from scripts.swarm.store import AgentRecord, SwarmError
 from scripts.tick.ports.source_control import ChangeRef, ChangeState
 
