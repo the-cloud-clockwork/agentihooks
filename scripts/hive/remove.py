@@ -228,16 +228,21 @@ def drain(store: "RedisStore", plan: Plan, host: Host) -> list[str]:
     return lines
 
 
-def release(store: "RedisStore", hive: str, host: Host) -> tuple[list[str], list[str]]:
-    """Release every claim an agent on ``hive`` still holds without a handoff and reopen its ledger task, then retire
-    every unfinished agent on the hive; return the released tasks and the retired agents."""
+def release(
+    store: "RedisStore",
+    hive: str,
+    host: Host,
+    *,
+    settled: list[tuple[str, "AgentRecord"]] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Release unfinished hive agents; settled selects a draining member whose claims release even with handoffs."""
     released: list[str] = []
     retired: list[str] = []
     ledger = host.ledger()
-    for slug, agent in on_hive(store, hive):
+    for slug, agent in on_hive(store, hive) if settled is None else settled:
         if agent.state == FINISHED:
             continue
-        if agent.task and not _handed(store, slug, agent):
+        if agent.task and (settled is not None or not _handed(store, slug, agent)):
             if _release_claim(store, ledger, slug, agent):
                 released.append(agent.task)
         if not store.drop_agent(slug, agent.name):
@@ -321,6 +326,17 @@ def settle(store: "RedisStore", hive: str, wait_s: int, host: Host, member: str 
     if staying:
         _recover(store, hive, handoff_s, staying, host)
         ended += f"; {staying[0][1].name} stays, another master takes its duties once the hive is silent"
+
+    def finish() -> None:
+        listed = _sibling_names(client, hive, leaving) if leaving else frozenset[str]()
+        selected = [
+            (slug, agent)
+            for slug, agent in hosted(store, hive)
+            if (slug, agent) not in staying and (leaving is None or _runs_on(client, agent, leaving, listed))
+        ]
+        release(store, hive, host, settled=selected)
+
+    _answered(host, end, finish)
     _answered(host, end, lambda: _withdraw(inbox, ordered, WITHDRAWN.format(hive=hive)))
     _answered(host, end, lambda: _withdraw(inbox, repeats.sent, WITHDRAWN.format(hive=hive)))
     return f"{ended}; only member {member} drained, the hive stays open for its other members" if leaving else ended

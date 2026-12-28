@@ -7,6 +7,9 @@
   "tests": [
     "tests/tick/steps/test_dead_hosted_pane.py::test_a_dead_hosted_codex_pane_releases_its_claim_in_one_reap",
     "tests/tick/steps/test_dead_hosted_pane.py::test_an_incomplete_or_live_hosted_pane_keeps_its_claim",
-    "tests/swarm/test_idle.py::test_a_dead_hosted_pane_is_dead_even_with_a_recent_working_heartbeat"
-  ]
+    "tests/swarm/test_idle.py::test_a_dead_hosted_pane_is_dead_even_with_a_recent_working_heartbeat",
+    "tests/swarm/test_ghost_claims_check.py::test_the_fresh_check_replays_both_ghost_claim_faults",
+    "tests/swarm/test_ghost_claims_check.py::test_the_fresh_check_refuses_each_original_fault"
+  ],
+  "semgrep_rule": "dead-hosted-pane-kept"
 }
