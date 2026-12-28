@@ -407,7 +407,12 @@ def wait_fresh(
     check = row.get(fresh_proof.FIELD)
     waits = fresh_proof.WAITS.format(check=check) if check else fresh_proof.NAMELESS
     url = fields.get("pr_url") or row.get("pr_url") or ""
-    if waits not in str(refused) or not _landed(row, url):
+    if waits not in str(refused):
+        if not check or fresh_proof.NAMELESS not in str(refused):
+            return False
+        if check not in fresh_proof.landed_checks({**row, "pr_url": url}):
+            return False
+    if not _landed(row, url):
         return False
     waiting = {**fields, "pr_url": url, "state": "open", "claimed_by": "", "awaiting": fresh_proof.FRESH}
     live = ledger.update_task(

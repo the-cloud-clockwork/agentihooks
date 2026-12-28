@@ -57,10 +57,18 @@ UNANSWERED = (
 )
 SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
-Landings = dict[tuple[str, str, str], str | None]
+
+
+@dataclass(frozen=True)
+class LandingProof:
+    answer: str | None
+    checks: tuple[str, ...]
+
+
+Landings = dict[tuple[str, str, str], str | None | LandingProof]
 LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
 GATHERED_S = 300
-GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, str | None]] = {}
+GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, str | None | LandingProof]] = {}
 Runner = Callable[..., Any]
 
 
@@ -1091,6 +1099,20 @@ def registered_by(task: dict[str, Any]) -> list[str]:
         raise SwarmError(f"could not read what {url} changed on GitHub: {exc}") from exc
 
 
+def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:
+    from scripts.swarm import done_gate, ledger_events
+
+    url = task.get("pr_url") or ""
+    if not task.get(FIELD) or not COMMIT_RE.match(url):
+        return ()
+    if done_gate.off_dev(task, url, ledger_events.landed):
+        return ()
+    try:
+        return tuple(registered_by(task))
+    except SwarmError:
+        return ()
+
+
 def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
     """As ``require``, and also why an unmarked task may not close, judged by what it landed."""
     return unmarked(task) or require(redis, slug, task)
@@ -1129,9 +1151,16 @@ class Unregistered(SwarmError):
 
 
 def _known(task: dict[str, Any], kept_s: float) -> Collection[str] | None:
-    """The check names that judge the task's check: this package's when it holds it, else the ledger service's."""
     check = task.get(FIELD) or ""
-    return CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
+    names = CHECKS if check in CHECKS else served(kept_s) if check else frozenset[str]()
+    if not check or names is not None and check in names:
+        return names
+    if (gathered := LANDINGS.get()) is not None:
+        found = gathered.get(_landing_key(task))
+        checks = found.checks if isinstance(found, LandingProof) else ()
+    else:
+        checks = landed_checks(task)
+    return frozenset((*(names or ()), *checks)) if checks else names
 
 
 def _receipted(redis: Any, slug: str, task: dict[str, Any], names: Collection[str] | None) -> bool:
@@ -1167,11 +1196,15 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
             if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
                 key = _landing_key(task)
                 kept = _gathered(slug, key)
-                found[key] = kept[1] if kept else _github_landing(task)
+                answer = kept[1] if kept else _github_landing(task)
+                check = task.get(FIELD) or ""
+                if not isinstance(answer, LandingProof) and check not in CHECKS and names and check in names:
+                    answer = LandingProof(answer, (check,))
+                found[key] = answer
     return found
 
 
-def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, str | None] | None:
+def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, str | None | LandingProof] | None:
     """The time and the answer gather_landings kept for this landing, None once it is older than GATHERED_S."""
     kept = GATHERED.get((slug, key))
     return kept if kept and time.monotonic() - kept[0] < GATHERED_S else None
@@ -1199,9 +1232,8 @@ def landings_kept(found: Landings) -> Generator[None]:
 
 
 def kept_landing(task: dict[str, Any]) -> str | None:
-    """The answer asked for the write that runs now; None for a task nobody asked about, which leaves it to its
-    receipt."""
-    return (LANDINGS.get() or {}).get(_landing_key(task))
+    found = (LANDINGS.get() or {}).get(_landing_key(task))
+    return found.answer if isinstance(found, LandingProof) else found
 
 
 def require(
