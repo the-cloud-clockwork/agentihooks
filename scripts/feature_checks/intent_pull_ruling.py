@@ -1,7 +1,6 @@
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 from typing import Any
 
 from hooks.classifier.result import Answer, DecisionResult
@@ -18,6 +17,39 @@ def _record(check: intent.Check, doc: dict[str, Any], at: int, home: Path) -> di
     return intent.pull_verdict(SLUG, TASK, URL, home) or {}
 
 
+class _Sink:
+    master = build("master", "a1b2c3", 1)
+
+    def write(self, *args: Any, **kwargs: Any) -> None:
+        return None
+
+    update_task = comment = write
+
+    def engineer(self, task: dict[str, Any]) -> str:
+        return build("engineer", "a1b2c3", 2)
+
+    def send(self, *args: Any, **kwargs: Any) -> list[str]:
+        return []
+
+
+def _view(url: str) -> dict[str, Any]:
+    return {
+        "title": "Deliver a change",
+        "body": "Completes the task.",
+        "files": ["scripts/gates/intent.py"],
+        "head": "same",
+    }
+
+
+def _head(url: str) -> str:
+    return "same"
+
+
+def _text(url: str) -> str:
+    pr = _view(url)
+    return intent.text_key(pr["title"], pr["body"])
+
+
 def _scenario(mode: str, fast: bool, found: dict[str, float]) -> bool:
     calls: list[dict[str, Any]] = []
     task: dict[str, Any] = {
@@ -28,12 +60,6 @@ def _scenario(mode: str, fast: bool, found: dict[str, float]) -> bool:
         "pr_url": URL,
     }
     doc = {"overview": "Deliver approved work.", "phases": [], "tasks": [task]}
-    pr: dict[str, Any] = {
-        "title": "Deliver a change",
-        "body": "Completes the task.",
-        "files": ["scripts/gates/intent.py"],
-        "head": "same",
-    }
 
     def decide(state: dict[str, Any], questions: dict[str, Any], purpose: str) -> DecisionResult:
         calls.append(state)
@@ -44,23 +70,20 @@ def _scenario(mode: str, fast: bool, found: dict[str, float]) -> bool:
     def ask(state: dict[str, Any]) -> dict[str, Any]:
         return intent.judged(state, decide=decide)
 
-    ledger = SimpleNamespace(update_task=lambda *args, **kwargs: None, comment=lambda *args, **kwargs: None)
-    mail = SimpleNamespace(
-        master=build("master", "a1b2c3", 1), engineer=lambda task: "", send=lambda *args, **kwargs: []
-    )
+    sink = _Sink()
     with TemporaryDirectory() as folder:
         home = Path(folder)
         check = intent.Check(
             SLUG,
             mode,
             1,
-            ledger,
-            mail,
-            lambda url: pr,
+            sink,
+            sink,
+            _view,
             ask,
             home=home,
-            head=(lambda url: "same") if fast else None,
-            text=(lambda url: intent.text_key(pr["title"], pr["body"])) if fast else None,
+            head=_head if fast else None,
+            text=_text if fast else None,
         )
         before = _record(check, doc, 1, home)
         unchanged = _record(check, doc, 2, home)
@@ -85,7 +108,7 @@ def check() -> bool:
     return all(
         _scenario(mode, fast, found)
         for mode, fast in (("observe", False), ("coach", False), ("coach", True))
-        for found in ({}, {"delivers": 0.1}, {"weakens": 0.9})
+        for found in ({}, {"usable": 0.1, "delivers": 0.1}, {"weakens": 0.9})
     )
 
 
