@@ -17,8 +17,8 @@ def _claim(folder, name, pid, alive):
     held = _read(folder / OWNER)
     # ok: master-login-holder-pid-and-start
     holders = _running(held, alive)
-    starts = _starts({**held[STARTS], name: start_time(pid)}, {*holders, name})
-    _write(folder / OWNER, {"holders": {**holders, name: pid}, **starts})
+    started = {**held[STARTS], name: start_time(pid)}
+    _write(folder / OWNER, {"holders": {**holders, name: pid}, STARTS: started})
 
 
 def _running(held, alive):

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from hooks.observability.trace_flush import start_time
+from hooks.proc import start_time
 from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER
@@ -333,7 +333,8 @@ def test_the_child_drops_routed_and_api_credentials_and_pins_both_selectors(tmp_
     }
 
 
-def test_the_first_owner_takes_epoch_one_and_each_claim_takes_the_next(ah):
+def test_the_first_owner_takes_epoch_one_and_each_claim_takes_the_next(ah: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(login, "start_time", lambda pid: None)
     assert login.claim("master@a-1", 10, lambda pid: False) == 1
     assert login.claim("master@a-1", 11, lambda pid: False) == 2
     owner = login.root() / login.OWNER
@@ -1442,7 +1443,12 @@ def test_browser_home_preserves_an_existing_unheld_grant(ah, rendered):
     assert login.browser_home(_environ(rendered)) == login.home(2)
     assert login.login_account(1) == "masteratexample_com"
     held = json.loads((login.root(2) / login.OWNER).read_text())
-    assert held == {"epoch": 1, "alone": "master@a-1", "holders": {"master@a-1": os.getpid()}}
+    assert held == {
+        "epoch": 1,
+        "alone": "master@a-1",
+        "holders": {"master@a-1": os.getpid()},
+        "starts": {"master@a-1": start_time(os.getpid())},
+    }
 
 
 def test_native_master_launch_checks_the_session_before_exec(ah, rendered, tmp_path, monkeypatch):

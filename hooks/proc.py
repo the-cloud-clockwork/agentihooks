@@ -45,6 +45,13 @@ def _process(pid: int, proc: Path) -> Process | None:
         return None
 
 
+def start_time(pid: int, proc: Path = Path("/proc")) -> int | None:
+    try:
+        return int((proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
 def processes(proc: Path = Path("/proc")) -> dict[int, Process]:
     try:
         pids = [int(entry.name) for entry in proc.iterdir() if entry.name.isdigit()]

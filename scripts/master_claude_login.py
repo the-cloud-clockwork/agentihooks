@@ -13,11 +13,12 @@ import time
 from collections.abc import Callable, Collection, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from hooks import config as hooks_config
 from hooks.context import account_sessions, profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
+from hooks.proc import start_time
 from scripts import aicode_tokens, master_login_history, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding, homes
@@ -37,6 +38,7 @@ MANIFESTS = ("claude.sources.json", "claude.mounts.json")
 RENDERS = "renders.json"
 OWNER = "owner.json"
 LINKED = "linked"
+STARTS = "starts"
 FAILED = "failed.json"
 MARK = "renewal-refused.json"
 LOCK = "owner.lock"
@@ -177,8 +179,7 @@ def login_account(number: int, copy: Mapping[str, str] | None = None) -> str:
 
 
 def holders(folder: Path) -> dict[str, int]:
-    held = (_read(folder / OWNER).get("holders") or {}).items()
-    return {owner: pid for owner, pid in held if _alive(pid)}
+    return _running(_read(folder / OWNER))
 
 
 def prune(folder: Path) -> list[str] | None:
@@ -187,11 +188,12 @@ def prune(folder: Path) -> list[str] | None:
     with _locked(folder):
         held = cast(dict[str, object], _read(folder / OWNER))
         stored = cast(dict[str, int], held.get("holders") or {})
-        live = {owner: pid for owner, pid in stored.items() if _alive(pid)}
+        live = _running(held)
         stale = "alone" in held and held["alone"] not in live
         if len(live) == len(stored) and not stale:
             return None
         held["holders"] = live
+        _keep_starts(held, live)
         if stale:
             held.pop("alone")
         _write(folder / OWNER, held)
@@ -385,6 +387,25 @@ def _alive(pid: object) -> bool:
     return isinstance(pid, int) and Path(f"/proc/{pid}").exists()
 
 
+def _running(held: Mapping[str, Any], alive: Callable[[object], bool] = _alive) -> dict[str, int]:
+    """The holders of an owner record whose process still runs: the pid is alive and began when the record says. A
+    holder without a stored start time was written by an older version and counts by its pid."""
+    starts = held.get(STARTS) or {}
+    return {
+        owner: pid
+        for owner, pid in (held.get("holders") or {}).items()
+        if alive(pid) and (owner not in starts or start_time(pid) == starts[owner])
+    }
+
+
+def _keep_starts(held: dict[str, Any], names: Collection[str]) -> None:
+    """Leave in an owner record only the known start times of ``names``, and no such part when none is known."""
+    started = (held.pop(STARTS, None) or {}).items()
+    known = {owner: began for owner, began in started if owner in names and began is not None}
+    if known:
+        held[STARTS] = known
+
+
 def claim(name: str, pid: int, alive: Callable[[object], bool] = _alive, floor: int = 0, alone: bool = False) -> int:
     with _locked(root()) as folder:
         return _claim(folder, name, pid, alive, floor, alone)[0]
@@ -410,6 +431,7 @@ def _drop(folder: Path, name: str, pid: int) -> None:
     }
     if held.get("alone") == name and name not in held["holders"]:
         held.pop("alone")
+    _keep_starts(held, held["holders"])
     _write(folder / OWNER, held)
 
 
@@ -425,7 +447,7 @@ def _claim(
     """Record ``name`` as a holder of the slot. ``linked`` says its session runs in a folder of its own and reads
     only the login from the slot's folder; any other holder may be running inside that folder."""
     held = _read(folder / OWNER)
-    holders = {owner: found for owner, found in (held.get("holders") or {}).items() if alive(found)}
+    holders = _running(held, alive)
     others = sorted(owner for owner, found in holders.items() if found != pid)
     exclusive = held.get("alone", "")
     if not alone and exclusive.startswith("master@"):
@@ -436,7 +458,10 @@ def _claim(
     epoch = max(int(held.get("epoch", 0)), floor) + 1
     apart = {owner for owner in _linked(held) if owner in holders and owner != name} | ({name} if linked else set())
     marks = {**({LINKED: sorted(apart)} if apart else {}), **({"alone": name} if alone else {})}
-    _write(folder / OWNER, {"holders": {**holders, name: pid}, "epoch": epoch, **marks})
+    started = {**(held.get(STARTS) or {}), name: start_time(pid)}
+    record = {"holders": {**holders, name: pid}, "epoch": epoch, STARTS: started, **marks}
+    _keep_starts(record, {*holders, name})
+    _write(folder / OWNER, record)
     return epoch, bool(others)
 
 

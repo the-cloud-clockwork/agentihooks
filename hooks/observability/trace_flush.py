@@ -24,6 +24,7 @@ from hooks.context.account_sessions import (
 )
 from hooks.observability.agent_trace import TRIGGER_ENV
 from hooks.observability.correlation import KEYS
+from hooks.proc import start_time
 from scripts.scheduler.process_timer import wait as timer_wait
 
 POLL_SEC = 1.0
@@ -63,13 +64,6 @@ def budget(environ: Mapping[str, str] | None = None) -> Budget:
         attempts=int(number("AGENTIHOOKS_TRACE_FLUSH_ATTEMPTS", 3)),
         idle=number("AGENTIHOOKS_TRACE_FLUSH_IDLE_SEC", 300.0),
     )
-
-
-def start_time(pid: int, proc: Path = Path("/proc")) -> int | None:
-    try:
-        return int((proc / str(pid) / "stat").read_text().rsplit(")", 1)[1].split()[19])
-    except (OSError, IndexError, ValueError):
-        return None
 
 
 def alive(owner: Owner, proc: Path = Path("/proc")) -> bool:
