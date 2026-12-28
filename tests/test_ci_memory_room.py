@@ -86,9 +86,9 @@ def test_both_lint_gates_refuse_copied_room_checks(tmp_path: Path) -> None:
 
 @pytest.mark.feature("test-memory-room-one-owner")
 def test_registered_memory_room_check_reads_the_shared_helper() -> None:
-    from scripts.swarm import fresh_proof
+    from scripts.feature_checks.registered import memory_room_helper
 
-    assert fresh_proof.CHECKS["memory-room-helper"]()
+    assert memory_room_helper.check()
 
 
 @pytest.mark.feature("test-memory-room-one-owner")
