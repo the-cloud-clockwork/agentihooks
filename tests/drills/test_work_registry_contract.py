@@ -69,9 +69,11 @@ def test_registry_sources_observe_each_backend_without_creating_state(
 ) -> None:
     live = {"execution_id": "one", "generation": 2, "state": "working", "name": "runner", "input_prompt": "private"}
     old = {"execution_id": "old", "generation": 1, "state": "ended", "name": "runner", "input_prompt": "private"}
-    document = {"executions": {"one": live}, "archive": {"one": {**live, "state": "ended"}, "old": old}}
-    if retired_reference:
-        document["archive_ref"] = "retired-chunk"
+    document = {
+        "executions": {"one": live},
+        "archive": {"one": {**live, "state": "ended"}, "old": old},
+        "archive_ref": "retired-chunk" if retired_reference else "",
+    }
     documents = {}
     if layout != "legacy":
         documents.update({"drill": document, "other": document})
