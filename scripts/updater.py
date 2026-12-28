@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
 from importlib.metadata import PackageNotFoundError, distribution, version
 from pathlib import Path
 
-from scripts import tool_deps
+from scripts import platform_compat, tool_deps
 
 PACKAGE = "agentihooks"
 PYPI_JSON = f"https://pypi.org/pypi/{PACKAGE}/json"
@@ -102,6 +104,58 @@ def upgrade_command(mode: str, index_url: str | None = None) -> list[str]:
     return cmd
 
 
+def _publish_tool(entries: Path, binary: Path) -> None:
+    binary.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".agentihooks-", dir=binary) as folder:
+        replacements = []
+        for entry in sorted(entries.iterdir()):
+            link = Path(folder) / entry.name
+            platform_compat.make_link(entry.resolve(), link)
+            replacements.append((link, binary / entry.name))
+        for link, destination in replacements:
+            os.replace(link, destination)
+
+
+def install_uv_tool(cmd: list[str], *, cwd: str | None = None) -> subprocess.CompletedProcess[str]:
+    locations = []
+    for options in ([], ["--bin"]):
+        location = subprocess.run([cmd[0], "tool", "dir", *options], capture_output=True, text=True)
+        if location.returncode:
+            return location
+        locations.append(Path(location.stdout.strip()).expanduser().resolve())
+    tools, binary = locations
+    tools.mkdir(parents=True, exist_ok=True)
+    with platform_compat.file_lock(tools / ".agentihooks-install.lock"):
+        stage = Path(tempfile.mkdtemp(prefix=".agentihooks-", dir=tools))
+        keep = False
+        try:
+            entries = stage / "bin"
+            env = {**os.environ, "UV_TOOL_DIR": str(stage / "tools"), "UV_TOOL_BIN_DIR": str(entries)}
+            done = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+            if done.returncode:
+                return done
+            candidate = entries / (f"{PACKAGE}.exe" if os.name == "nt" else PACKAGE)
+            if not candidate.is_file():
+                return subprocess.CompletedProcess(cmd, 1, "", "The staged install has no agentihooks command.")
+            python = candidate.resolve().parent / ("python.exe" if os.name == "nt" else "python")
+            verified = subprocess.run(
+                [str(python), "-c", "import nats; from scripts.entry import main"],
+                cwd=stage,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+            if verified.returncode:
+                return verified
+            keep = True
+            _publish_tool(entries, binary)
+            return done
+        finally:
+            if not keep:
+                shutil.rmtree(stage)
+
+
 def version_after_upgrade() -> str:
     """Re-read the version from a fresh interpreter.
 
@@ -110,7 +164,10 @@ def version_after_upgrade() -> str:
     """
     code = f"import importlib.metadata as m; print(m.version({PACKAGE!r}))"
     try:
-        done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+        python = sys.executable
+        if _under(Path(sys.prefix), _uv_tools_dir()) and (command := shutil.which(PACKAGE)):
+            python = str(Path(command).resolve().parent / ("python.exe" if os.name == "nt" else "python"))
+        done = subprocess.run([python, "-c", code], capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return "unknown"
     return done.stdout.strip() if done.returncode == 0 else "unknown"
@@ -147,7 +204,7 @@ def run_update(
 
     echo(f"Running: {' '.join(cmd)}")
     try:
-        done = subprocess.run(cmd, capture_output=True, text=True)
+        done = install_uv_tool(cmd) if mode == "uv-tool" else subprocess.run(cmd, capture_output=True, text=True)
     except FileNotFoundError:
         echo(f"Upgrade tool not found: {cmd[0]}")
         return 1

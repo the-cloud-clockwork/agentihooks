@@ -193,3 +193,31 @@ def test_update_uses_the_safe_replacement_boundary(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(updater.subprocess, "run", lambda *args, **kwargs: pytest.fail("live reinstall"))
     assert updater.run_update(echo=lambda text: None) == 0
     assert calls == [updater.upgrade_command("uv-tool")]
+
+
+@pytest.mark.feature("cli-survives-reinstall")
+def test_update_reads_the_version_from_the_published_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts import updater
+
+    tools = tmp_path / "tools"
+    old = tools / "old" / "bin" / "python"
+    new = tools / "new" / "bin" / "agentihooks"
+    new.parent.mkdir(parents=True)
+    new.touch()
+    command = tmp_path / "agentihooks"
+    command.symlink_to(new)
+    monkeypatch.setattr(updater, "_uv_tools_dir", lambda: tools)
+    monkeypatch.setattr(updater.sys, "prefix", str(old.parent.parent))
+    monkeypatch.setattr(updater.sys, "executable", str(old))
+    monkeypatch.setattr(updater.shutil, "which", lambda name: str(command))
+    calls: list[list[str]] = []
+
+    def run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, "2.0\n", "")
+
+    monkeypatch.setattr(updater.subprocess, "run", run)
+    assert updater.version_after_upgrade() == "2.0"
+    assert calls[0][0] == str(new.parent / "python")
