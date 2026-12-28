@@ -2810,7 +2810,6 @@ jobs:
             k8s/charts/arc-runners-oss/values-oss-batch.yaml
         run: |
           set -euo pipefail
-          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
           patterns=()
           while IFS= read -r selected; do
             [[ -n "$selected" ]] || continue
@@ -2822,7 +2821,10 @@ jobs:
           done <<< "$SELECTED_PATHS"
           [[ ${#patterns[@]} -gt 0 ]]
           mkdir -p "$DESTINATION"
-          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 --wildcards -C "$DESTINATION" "${patterns[@]}"
+          names=$(gh api "repos/$REPOSITORY/tarball/$REF" | tar -xzv --strip-components=1 --wildcards -C "$DESTINATION" "${patterns[@]}")
+          root=${names%%/*}
+          revision=${root##*-}
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The archive of $REPOSITORY names no commit."; exit 1; }
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Run every Swarm Ledger dashboard query against this head's metrics tables
@@ -2887,9 +2889,11 @@ jobs:
           REF: dev
         run: |
           set -euo pipefail
-          revision=$(gh api "repos/$REPOSITORY/commits/$REF" --jq .sha)
           mkdir "$RUNNER_TEMP/bundle"
-          gh api "repos/$REPOSITORY/tarball/$revision" | tar -xz --strip-components=1 -C "$RUNNER_TEMP/bundle"
+          names=$(gh api "repos/$REPOSITORY/tarball/$REF" | tar -xzv --strip-components=1 -C "$RUNNER_TEMP/bundle")
+          root=${names%%/*}
+          revision=${root##*-}
+          [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::The archive of $REPOSITORY names no commit."; exit 1; }
           echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       # The head's own renderer compiles its master role in a child process, so the grader's copy never imports the head.
