@@ -5,20 +5,21 @@ from typing import Any
 
 import pytest
 
+from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.selection import run_stats_with_flake_ledger, run_unit
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
 @pytest.mark.parametrize("result", [0, 1])
 def test_each_mutant_records_its_own_peak_address_space_and_resident_memory(
-    result: int, capsys: pytest.CaptureFixture[str]
+    result: int, capsys: pytest.CaptureFixture[str], tmp_path: Path
 ) -> None:
     def run_tests(*args: Any, **kwargs: Any) -> int:
         allocation = bytearray(32 * 1024 * 1024)
         assert allocation[-1] == 0
         return result
 
-    memory = SimpleNamespace(prepare=lambda name, tests: tests)
+    memory = KillMemory(tmp_path / "killers")
     assert run_unit(run_tests, object(), "sample.__mutmut_1", ["test"], ["test"], memory, object()) == result
     line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("MUTATION_MEMORY "))
     record = json.loads(line.removeprefix("MUTATION_MEMORY "))
@@ -58,7 +59,15 @@ def test_report_retains_each_mutants_measurements_beside_its_verdict(
         json.dumps({"exit_code_by_key": {name: 1}, "durations_by_key": {}, "estimated_durations_by_key": {}})
     )
     measured = {"virtual_bytes": 100_000_000, "resident_bytes": 50_000_000}
-    (tmp_path / "run.log").write_text("Other output\nMUTATION_MEMORY " + json.dumps({"name": name, **measured}) + "\n")
+    (tmp_path / "run.log").write_text(
+        "Other output\nMUTATION_MEMORY "
+        + json.dumps({"name": name, "virtual_bytes": 1, "resident_bytes": 1})
+        + "\nMUTATION_MEMORY "
+        + json.dumps({"name": name, **measured})
+        + "\nMUTATION_MEMORY "
+        + json.dumps({"name": name, "virtual_bytes": 2, "resident_bytes": 2})
+        + "\n"
+    )
     rows = collect_results(Path("hooks/sample.py"))
     assert rows[0]["status"] == "killed"
     assert rows[0]["memory"] == measured

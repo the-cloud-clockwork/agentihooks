@@ -1605,7 +1605,8 @@ def test_gate_kills_initializer_mutants_through_ordinary_package_imports(tmp_pat
     assert report["files"][0]["counts"] == {"killed": 2}
 
 
-def test_gate_runs_one_collection_per_change(tmp_path, monkeypatch):
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_gate_runs_one_collection_per_change(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _gate_tree(tmp_path, monkeypatch)
     (tmp_path / "scripts/first.py").write_text("def one(value):\n    return value + 1\n")
     (tmp_path / "scripts/second.py").write_text("def two(value):\n    return value + 2\n")
@@ -1619,6 +1620,9 @@ def test_gate_runs_one_collection_per_change(tmp_path, monkeypatch):
     assert report["not_mutated"] == []
     assert [result["path"] for result in report["files"]] == ["scripts/first.py", "scripts/second.py"]
     assert all(result["counts"] == {"killed": 2} for result in report["files"])
+    measured = [row["memory"] for part in report["graded"] for row in part["rows"]]
+    assert len(measured) == 4
+    assert all(row["virtual_bytes"] >= row["resident_bytes"] > 0 for row in measured)
     assert len([path for path in (tmp_path / "evidence").iterdir() if path.is_dir()]) == 1
 
 

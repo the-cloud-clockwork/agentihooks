@@ -7,6 +7,7 @@
   "tests": [
     "tests/test_ci_mutation_memory_limit.py::test_each_mutant_records_its_own_peak_address_space_and_resident_memory",
     "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_record_the_same_memory_measurements",
-    "tests/test_ci_mutation_memory_limit.py::test_report_retains_each_mutants_measurements_beside_its_verdict"
+    "tests/test_ci_mutation_memory_limit.py::test_report_retains_each_mutants_measurements_beside_its_verdict",
+    "tests/test_ci_mutation_selection.py::test_gate_runs_one_collection_per_change"
   ]
 }

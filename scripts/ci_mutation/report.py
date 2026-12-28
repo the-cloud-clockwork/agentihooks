@@ -7,6 +7,7 @@ import sys
 from collections import Counter
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import Any
 
 from scripts.ci_mutation.clearances import clearance_path
 from scripts.ci_mutation.mutant_shards import shard_names
@@ -98,7 +99,7 @@ def memory_records(log: Path) -> dict[str, dict[str, int]]:
     return records
 
 
-def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
+def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict[str, Any]]:
     import libcst as cst
     from mutmut.__main__ import (
         orig_function_and_class_names_from_key,
@@ -118,7 +119,7 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
     measured = memory_records(Path("run.log"))
     rows = []
     for key, status in results:
-        row = {"name": key, "status": status, "lines": [], "fingerprint": ""}
+        row: dict[str, Any] = {"name": key, "status": status, "lines": [], "fingerprint": ""}
         if status != "killed":
             _, class_name = orig_function_and_class_names_from_key(key)
             original = cst.Module([read_original_function(module, key)]).code.strip()
