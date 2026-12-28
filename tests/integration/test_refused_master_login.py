@@ -4,6 +4,7 @@ service, and the seats of the refused slot start on it."""
 
 import json
 import os
+import shutil
 import sys
 import time
 from collections.abc import Iterator
@@ -28,6 +29,7 @@ OUTSIDE = (
     (openbao_kv, "read", openbao_kv.read),
     (openbao_kv, "update", openbao_kv.update),
     (native_login, "answered", native_login.answered),
+    (native_login, "rejected", native_login.rejected),
     (claude_ai, "session", claude_ai.session),
 )
 CLAUDE = """#!PYTHON
@@ -112,6 +114,7 @@ def service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Service
     binary.write_text(CLAUDE.replace("PYTHON", sys.executable, 1))
     binary.chmod(0o755)
     monkeypatch.setenv("PATH", f"{binary.parent}{os.pathsep}{os.environ['PATH']}")
+    assert shutil.which("claude") == str(binary)
     found = Service(f"play-access-{play.GOOD_SLOT}")
     server = JoinedServer(("127.0.0.1", 0), _handler(found))
     thread = Thread(target=server.serve_forever)
