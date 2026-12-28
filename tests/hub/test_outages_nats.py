@@ -31,6 +31,7 @@ from tests.store_double import StoreDouble
 
 RECORD = f"$KV.{BUCKET}.{outages.KEEPER_KEY}"
 T0 = 1_000_000
+MACHINE_FIELDS = presence.machine_fields
 LED = {"leader": "nats-1", "taken_out": ["nats-0", "nats-2"], "kept": True}
 SAID = (
     "Stream keeper: KV_swarm-records led (leader nats-1, taken out nats-0 nats-2, kept yes); KV_swarm-records opened."
@@ -119,6 +120,7 @@ def test_the_hubs_own_login_reads_the_beats_two_hives_left_with_theirs_and_opens
     config = BusConfig(backend="nats", url=signer.url, scoped=True)
     hub = cast(Any, open_bus(replace(config, credentials=_signed(signer, "hub", nats_grant.controller_claims()))))
     listed = replace(signer, member_swarms={"m1": ("rig",), "m2": ("rig",)})
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
     try:
         hub.for_swarm("rig")
         for hive, member in (("hive-a", "m1"), ("hive-b", "m2")):

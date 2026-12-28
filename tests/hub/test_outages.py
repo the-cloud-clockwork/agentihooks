@@ -18,6 +18,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig
 pytestmark = pytest.mark.unit
 
 T0 = 1_000_000
+MACHINE_FIELDS = presence.machine_fields
 
 
 @pytest.fixture
@@ -82,6 +83,7 @@ def _silent(rig, monkeypatch: pytest.MonkeyPatch, *slugs: str) -> None:
 
 @pytest.mark.feature("outage-leaves-one-item-for-the-master")
 def test_the_index_names_the_machine_and_boot_of_every_hive_that_beats_into_its_swarms_scope(rig, monkeypatch):
+    monkeypatch.setattr(presence, "machine_fields", MACHINE_FIELDS)
     for hive_id, node in (("hive-a", "node-1"), ("hive-b", "node-2")):
         monkeypatch.setattr(outages_module.boot_clock, "read", lambda node=node: (node, 500))
         monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda node=node: f"boot-of-{node}")

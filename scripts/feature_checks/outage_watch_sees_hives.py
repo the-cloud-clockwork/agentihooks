@@ -18,10 +18,7 @@ def names_the_hive_of_a_scoped_beat() -> bool:
 
     bus: Any = open_bus(BusConfig(scoped=True))
     try:
-        with (
-            patch.object(boot_clock, "read", return_value=(BOOT["machine"], BOOT["booted_s"])),
-            patch.object(boot_clock, "boot_id", return_value=BOOT["boot_id"]),
-        ):
+        with patch.object(presence, "machine_fields", return_value=BOOT):
             presence.beat(bus.for_swarm(PROBE), PROBE, 1)
         with (
             patch.object(boot_clock, "read", return_value=None),
