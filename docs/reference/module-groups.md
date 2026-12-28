@@ -387,7 +387,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hub pull request events and waits
 
-- `scripts/hub`: `branch_heads`, `github_webhooks`, `pulls`, `wait_ends`
+- `scripts/hub`: `branch_heads`, `github_webhooks`, `pulls`, `wait_ends`, `webhook_deliveries`
 
 ### Hive service and headroom
 
