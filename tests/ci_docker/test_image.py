@@ -59,6 +59,91 @@ def test_the_workflow_runs_every_proof() -> None:
     assert {path.name for path in (FOLDER / "prove").iterdir()} == started | called
 
 
+def stand_in(folder: Path, name: str, text: str) -> None:
+    (folder / name).write_text(f"#!/bin/sh\n{text}")
+    (folder / name).chmod(0o755)
+
+
+@pytest.mark.feature("ci-docker-image-proven-before-it-is-published")
+@pytest.mark.parametrize(
+    ("error", "new"),
+    [
+        ("", "new=false\n"),
+        ("failed to resolve reference: not found", "new=true\n"),
+        ("manifest unknown", "new=true\n"),
+        ("received unexpected HTTP status: 503 Service Unavailable", None),
+        ("denied: denied", None),
+    ],
+)
+def test_a_registry_fault_never_replaces_a_published_image(tmp_path: Path, error: str, new: str | None) -> None:
+    pull = 'if [ "$1" = pull ] && [ -n "$ERROR" ]; then echo "$ERROR" >&2; exit 1; fi\n'
+    stand_in(tmp_path, "docker", f'{pull}echo "$*" >> "$RUNNER_TEMP/calls"\n')
+    output = tmp_path / "output"
+    done = subprocess.run(
+        ["bash", FOLDER / "build.sh"],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "ERROR": error,
+            "IMAGE": "image",
+            "RUNNER_TEMP": str(tmp_path),
+            "GITHUB_OUTPUT": str(output),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert (done.returncode == 0) is (new is not None), done.stderr
+    assert (output.read_text() if output.exists() else None) == new
+    built = [line for line in (tmp_path / "calls").read_text().splitlines() if "build" in line] if new else []
+    assert bool(built) is (new == "new=true\n")
+    assert all("--provenance=false" in line for line in built)
+
+
+@pytest.mark.feature("ci-docker-image-proven-before-it-is-published")
+def test_the_rounds_turn_the_order_and_run_both_sizes(tmp_path: Path) -> None:
+    rounds = tmp_path / "large-image-rounds.sh"
+    rounds.write_text((FOLDER / "prove/large-image-rounds.sh").read_text())
+    (tmp_path / "large-image.sh").write_text('echo "$2|$SET|$CPUS|$MEMORY|$DATA|$1" >> "$LOG"\n')
+    stand_in(tmp_path, "docker", "")
+    log = tmp_path / "log"
+    subprocess.run(
+        ["bash", rounds],
+        env={
+            "PATH": f"{tmp_path}:/usr/bin:/bin",
+            "ROUNDS": "2",
+            "LARGE_SOURCE": "large",
+            "RUNNER_TEMP": str(tmp_path),
+            "LOG": str(log),
+        },
+        check=True,
+        capture_output=True,
+    )
+    off, on = "other-box", "other-box this-box"
+    assert log.read_text().splitlines() == [
+        f"{number}|{layout}|{nodes}"
+        for number, order in ((1, (off, on)), (2, (on, off)))
+        for layout in ("small|2|5Gi|", "large|8|8Gi|/var/lib/dind")
+        for nodes in order
+    ]
+
+
+@pytest.mark.feature("ci-docker-image-proven-before-it-is-published")
+def test_the_proofs_hold_what_they_count() -> None:
+    disk = (FOLDER / "prove/own-disk.sh").read_text()
+    for verb in ("conv=fsync", "docker restart", "docker cp", "docker build ", "kind create cluster"):
+        assert verb in disk
+    assert 'test "$after" -eq "$before"' in disk
+    assert 'test "$control" -gt "$after"' in disk
+    layers = (FOLDER / "prove/volatile-layers.sh").read_text()
+    for verb in ("docker stop", "docker start", "docker kill", "docker commit", "--builder own --load", "kind load"):
+        assert verb in layers
+    assert "invalid argument|incompat" in layers
+    end = (FOLDER / "prove/pod-end.sh").read_text()
+    for store in ("containerd", "classic"):
+        assert f'"{store} running 0" "{store} running 1"' in end
+        assert f'test "${{end["{store} running 1"]}}" -lt 300' in end
+
+
 @pytest.mark.feature("ci-docker-image-proven-before-it-is-published")
 def test_the_example_names_the_image_of_the_dockerfile() -> None:
     named = subprocess.run(["bash", FOLDER / "tag.sh"], capture_output=True, text=True, check=True).stdout.strip()

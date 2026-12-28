@@ -101,6 +101,12 @@ echo 'RUN cat /d/f1 /d/f20 > /ends' >> Dockerfile
 docker build -q -t many .
 test "$(docker run --rm many cat /ends | wc -l)" = 2
 
+echo "== a builder of its own loads its image"
+docker buildx create --name own --driver docker-container --bootstrap
+printf 'FROM alpine:3.22\nRUN echo loaded > /made\n' | docker buildx build --builder own --load -t loaded -
+test "$(docker run --rm loaded cat /made)" = loaded
+docker buildx rm own
+
 echo "== a database keeps its rows over stop and kill"
 docker run -d --name db -e POSTGRES_HOST_AUTH_METHOD=trust -e PGDATA=/pg postgres:17-alpine
 ask() { docker exec db psql -h 127.0.0.1 -U postgres -tAc "$1"; }
@@ -134,6 +140,7 @@ EOF
 export DOCKER_HOST="unix://$RUNNER_TEMP/layers/docker.sock"
 kind create cluster --name volatile --wait 180s
 kind load docker-image many --name volatile
+docker exec volatile-control-plane crictl images | grep many
 kind delete cluster --name volatile
 unset DOCKER_HOST
 stop

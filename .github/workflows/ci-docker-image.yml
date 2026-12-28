@@ -37,16 +37,7 @@ jobs:
         run: echo "IMAGE=ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:$(bash docker/ci-docker/tag.sh)" >> "$GITHUB_ENV"
       - name: Pull the published image, or build a new one
         id: image
-        run: |
-          if docker pull -q "$IMAGE" 2> "$RUNNER_TEMP/pull.err"; then
-            echo "new=false" >> "$GITHUB_OUTPUT"
-          elif ! grep -qE 'not found|manifest unknown|denied' "$RUNNER_TEMP/pull.err"; then
-            cat "$RUNNER_TEMP/pull.err" >&2
-            exit 1
-          else
-            docker buildx build --load --provenance=false -t "$IMAGE" docker/ci-docker
-            echo "new=true" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash docker/ci-docker/build.sh
       - name: Install kind
         env:
           KIND_VERSION: v0.33.0
