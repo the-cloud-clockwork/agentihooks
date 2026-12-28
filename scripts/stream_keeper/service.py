@@ -350,14 +350,16 @@ class Keeper:
         return found
 
     def before(self) -> dict[str, Any]:
-        kept, found = self.settings.rescue / LOOKS, dict[str, Any]()
+        kept = self.settings.rescue / LOOKS
         try:
-            found = json.loads(kept.read_text())
+            text = kept.read_text()
         except FileNotFoundError:
-            return found
-        except ValueError:
-            found = {}
+            return {}
         kept.unlink()
+        try:
+            found: dict[str, Any] = json.loads(text)
+        except ValueError:
+            return {}
         return found
 
     def look_kept(self) -> None:
