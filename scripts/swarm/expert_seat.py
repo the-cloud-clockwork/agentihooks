@@ -222,8 +222,8 @@ def _launch(
 
 def _hold(slug: str, config: Any, store: Any, runtime: Any, lineage: expert_lineage.Lineage, now_ms: int) -> str:
     """Why the launch of the lineage waits for room, kept beside the lineage, or nothing when it may go on. The host
-    room stored with the last quota decision is asked only where no hive launcher reads the live rooms: a pass that
-    could not decide keeps an old one."""
+    room stored with the last quota decision is asked only where no hive launcher reads the live rooms, since it stays
+    old while the quota notice step runs out of its time."""
     what = WHAT.format(lineage=lineage.id)
     on_hives = getattr(runtime, "hive_launch", None) is not None
     refused = expert_launch.waits(expert_lineage.launch_failures(store, slug).get(lineage.id, {}), now_ms)

@@ -1,6 +1,7 @@
 """An expert launch placed on a hive follows the live rooms of the hives; the host room stored with the last quota
 decision holds it only in a swarm that starts its agents without hives."""
 
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
@@ -125,10 +126,13 @@ def test_the_registered_check_passes() -> None:
 
 @pytest.mark.feature("expert-launch-live-hive-room")
 def test_the_check_refuses_a_launch_that_asks_the_stored_room_beside_a_hive() -> None:
-    def asks(runtime: Any, lane: str, task: dict[str, str]) -> str:
-        return runtime.placement_refusal(lane, task) or seat_spawn.host_hold("probe", None, 1, lane)
+    native = expert_seat._hold
 
-    with patch.object(seat_spawn, "placed_elsewhere", asks):
+    def asks(slug: str, config: Any, store: Any, runtime: Any, lineage: Any, now_ms: int) -> str:
+        blind = SimpleNamespace(has_capacity=runtime.has_capacity, placement_refusal=runtime.placement_refusal)
+        return native(slug, config, store, blind, lineage, now_ms)
+
+    with patch.object(expert_seat, "_hold", asks):
         assert not fresh_proof.CHECKS[CHECK]()
 
 

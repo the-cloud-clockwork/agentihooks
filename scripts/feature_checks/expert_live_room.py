@@ -6,6 +6,7 @@ from unittest.mock import MagicMock, Mock, patch
 STARTED = "started"
 HOST_FULL = "the stored host room is 0"
 HIVES_FULL = "no hive has room"
+NO_SLOT = "no session slot"
 
 
 def _pass(refusal: str = "", slot: bool = True, hives: bool = True) -> list[str]:
@@ -41,6 +42,6 @@ def holds() -> bool:
     return (
         _pass() == [STARTED]
         and _pass(HIVES_FULL) == [HIVES_FULL]
-        and _pass(slot=False) not in ([STARTED], [HOST_FULL])
+        and [line.startswith(NO_SLOT) for line in _pass(slot=False)] == [True]
         and _pass(hives=False) == [HOST_FULL]
     )
