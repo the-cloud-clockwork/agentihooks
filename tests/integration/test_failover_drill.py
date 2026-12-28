@@ -589,12 +589,14 @@ def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker
     assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
 
 
-def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: Any) -> None:
+def slow_recovery(
+    docker: Docker, clock: Clock, seconds: float, due_wait: Any, host: str = "fallback", action: str = "recover"
+) -> None:
     world = World(docker, clock)
 
     def answer(args: tuple[str, ...]) -> str:
         found = world.answer(args)
-        if args[-1] != "recover" or "fallback" not in args:
+        if args[-1] != action or host not in args:
             return found
         clock.sleep(seconds)
         return json.dumps({**json.loads(found), "due_wait": due_wait})
@@ -604,7 +606,7 @@ def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: Any)
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_wait_for_the_due_minute_is_no_recovery_time(docker: Docker, clock: Clock) -> None:
-    second_recovery(docker, clock, 74, 52)
+    slow_recovery(docker, clock, 74, 52)
     result = drill.Drill("net", "image", 3).run("fallback")
     assert result["phases"] == pytest.approx([6.2, 78.2])
     assert result["due_waits"] == [0.0, 52]
@@ -614,7 +616,7 @@ def test_a_wait_for_the_due_minute_is_no_recovery_time(docker: Docker, clock: Cl
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_recovery_that_is_slow_by_itself_still_fails(docker: Docker, clock: Clock) -> None:
-    second_recovery(docker, clock, 130, 55)
+    slow_recovery(docker, clock, 130, 55)
     with pytest.raises(EvidenceError) as refused:
         drill.Drill("net", "image", 3).run("fallback")
     assert str(refused.value).startswith("recovery exceeded budget; phases 6.2s, 134.2s; steps workstation seed 1.0s, ")
@@ -624,9 +626,27 @@ def test_a_recovery_that_is_slow_by_itself_still_fails(docker: Docker, clock: Cl
 @pytest.mark.feature("workstation-failover-independent-drill")
 @pytest.mark.parametrize("due_wait", [None, "52", True, -0.1, 60.1, float("nan")])
 def test_a_wait_that_cannot_be_true_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
-    second_recovery(docker, clock, 1, due_wait)
+    slow_recovery(docker, clock, 1, due_wait)
     with pytest.raises(EvidenceError, match="^impossible wait for a due minute: "):
         drill.Drill("net", "image", 3).run("fallback")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_single_recovery_is_measured_without_its_wait_too(docker: Docker, clock: Clock) -> None:
+    slow_recovery(docker, clock, 130, 60, "vm", "dispatch")
+    result = drill.Drill("net", "image", 3).run("scheduler-death")
+    assert (result["due_waits"], result["elapsed"]) == ([60], pytest.approx(73))
+    slow_recovery(docker, clock, 133, 60, "vm", "dispatch")
+    with pytest.raises(EvidenceError, match="^recovery exceeded budget; .*; counted 76.0s$"):
+        drill.Drill("net", "image", 3).run("scheduler-death")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("due_wait", [None, 61, 6])
+def test_a_wait_longer_than_its_recovery_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
+    slow_recovery(docker, clock, 2, due_wait, "vm", "dispatch")
+    with pytest.raises(EvidenceError, match=f"^impossible wait for a due minute: {due_wait} in a recovery of 5.0s$"):
+        drill.Drill("net", "image", 3).run("scheduler-death")
 
 
 class Subject:
