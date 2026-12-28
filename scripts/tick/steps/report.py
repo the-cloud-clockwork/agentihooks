@@ -2,6 +2,7 @@
 
 import os
 from collections.abc import Callable
+from functools import partial
 from typing import Any
 
 from scripts.gates import intent, progress, quiet
@@ -16,6 +17,7 @@ from scripts.swarm import (
     ledger_events,
     long_wait,
     metrics,
+    metrics_process,
     overrun,
     ready,
     reaper,
@@ -235,7 +237,14 @@ def _metrics(cli: Any, get: Get) -> Any:
         cli.now_ms(),
         get("count"),
         os.environ,
-        metrics.metrics_swarm.TickInput(get("store"), get("doc"), get("box")["found"], get("view"), get("ledger")),
+        metrics.metrics_swarm.TickInput(
+            get("store"),
+            get("doc"),
+            get("box")["found"],
+            get("view"),
+            get("ledger"),
+            partial(metrics_process.report, deadline=get(DEADLINE)),
+        ),
     )
 
 
