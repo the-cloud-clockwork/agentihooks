@@ -210,7 +210,7 @@ Agent asks the brain tools, for its project or the fleet
 
 The brain-keeper daemon maintains the vault and feed. `FileBrainSource` remains an offline fallback when `BRAIN_URL` is unset.
 
-The `"amygdala"` channel carries what somebody broadcasts to the whole fleet, and only subscribed sessions get it. The brain's own emergency signal is told to no session; an agent reads it with the brain tools.
+The `"amygdala"` channel carries what somebody publishes to it, and only subscribed sessions get it. The brain's own emergency signal is told to no session; an agent reads it with the brain tools.
 
 ### Example: antoncore as test bunny
 

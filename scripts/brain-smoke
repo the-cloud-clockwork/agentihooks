@@ -28,6 +28,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 HOOKS_VENV = REPO / ".venv" / "bin" / "python"
 AGENTIHOOKS_DIR = Path.home() / ".agentihooks"
+FEED_DIR = AGENTIHOOKS_DIR / "brain-feed"
 FEED_ARC = "test-arc"
 OUTBOX_DIR = AGENTIHOOKS_DIR / "brain-outbox"
 HOOKS_LOG = AGENTIHOOKS_DIR / "logs" / "hooks.log"
@@ -72,6 +73,8 @@ def _count_outbox_files() -> int:
 
 def test_inject(session_id: str) -> tuple[bool, str]:
     """SessionStart payload → the answer should name no arc of the feed the workflow seeds."""
+    if not any(FEED_ARC in path.read_text() for path in FEED_DIR.glob("*.md")):
+        return False, f"no file of {FEED_DIR} names {FEED_ARC}, so nothing is tested: seed it as the workflow does"
     payload = {
         "session_id": session_id,
         "transcript_path": f"/tmp/smoke-{session_id}.jsonl",
