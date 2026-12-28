@@ -11,7 +11,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.hive.test_member_scope import as_member
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("master-line-follows-occupant")]
+pytestmark = pytest.mark.unit
 
 FRONT = "master@sw"
 WITH_MASTERS = re.compile(rf"master(-\d+)?@.+|{exits.MOVING_SEAT.pattern}")
@@ -83,6 +83,7 @@ every_order = pytest.mark.parametrize("order", list(ORDERS))
 
 @every_state
 @every_order
+@pytest.mark.feature("master-line-follows-occupant")
 def test_control_the_next_master_on_the_same_hive_gets_the_operators_line(
     store: RedisStore, taken: bool, order: str
 ) -> None:
@@ -94,6 +95,7 @@ def test_control_the_next_master_on_the_same_hive_gets_the_operators_line(
 @every_change
 @every_state
 @every_order
+@pytest.mark.feature("master-line-follows-occupant")
 def test_the_next_master_elsewhere_gets_the_operators_line(
     store: RedisStore, hive: str, taken: bool, order: str
 ) -> None:
@@ -112,6 +114,7 @@ def masters_move(monkeypatch: pytest.MonkeyPatch) -> None:
 @every_state
 @every_order
 @pytest.mark.usefixtures("masters_move")
+@pytest.mark.feature("master-line-follows-occupant")
 def test_trial_with_master_seats_moving_the_line_arrives(store: RedisStore, hive: str, taken: bool, order: str) -> None:
     line, successor = line_after_the_change(store, hive, taken, order)
     held = [item.id for item in InboxStore(store.redis, world=hive).pending_mail(successor.name)]
@@ -120,6 +123,7 @@ def test_trial_with_master_seats_moving_the_line_arrives(store: RedisStore, hive
 
 @every_order
 @pytest.mark.usefixtures("masters_move")
+@pytest.mark.feature("master-line-follows-occupant")
 def test_trial_with_master_seats_moving_a_line_a_hive_forged_is_still_refused(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, order: str
 ) -> None:
@@ -135,6 +139,7 @@ def test_trial_with_master_seats_moving_a_line_a_hive_forged_is_still_refused(
 
 @every_order
 @pytest.mark.parametrize("history", ["none", "old-hive"])
+@pytest.mark.feature("master-line-follows-occupant")
 def test_a_hive_cannot_use_an_old_or_missing_occupant_to_forge_operator_mail(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch, order: str, history: str
 ) -> None:
