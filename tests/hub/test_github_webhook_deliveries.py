@@ -13,7 +13,7 @@ from scripts.hub import github_webhooks
 from tests.events.test_nats import url as url
 from tests.hub.test_github_webhooks import request
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("github-webhook-delivery-audit")]
+pytestmark = pytest.mark.unit
 SECRET = b"test-webhook-secret"
 HEAD = "a" * 40
 BODY = json.dumps({"repository": {"full_name": "o/r"}, "after": HEAD, "private": "do not retain"}).encode()
@@ -34,6 +34,7 @@ def deliver(bus: Bus, delivery: str, now: float = 100.0) -> list[Any]:
     return request(ingress, body=BODY, headers=headers(delivery), cls=cls)
 
 
+@pytest.mark.feature("github-webhook-delivery-audit")
 def test_answer_and_time_survive_receiver_restart(url: str) -> None:
     provisioner = nats.open_bus(BusConfig(url=url))
     provisioner.state("hub-github")
@@ -63,6 +64,7 @@ def test_answer_and_time_survive_receiver_restart(url: str) -> None:
         restarted.close()
 
 
+@pytest.mark.feature("github-webhook-delivery-audit")
 def test_records_expire_and_the_collection_is_bounded() -> None:
     bus = memory.open_bus(BusConfig())
     now = [100.0]
@@ -82,6 +84,7 @@ def test_records_expire_and_the_collection_is_bounded() -> None:
 
 
 @pytest.mark.parametrize("answer,body", [(401, BODY), (400, b"not json"), (503, BODY)])
+@pytest.mark.feature("github-webhook-delivery-audit")
 def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) -> None:
     bus = memory.open_bus(BusConfig())
     audit = DeliveryLog(bus, clock=lambda: 100.0)
@@ -94,6 +97,7 @@ def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) ->
     bus.close()
 
 
+@pytest.mark.feature("github-webhook-delivery-audit")
 def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
     bus = memory.open_bus(BusConfig())
     store = bus.state("hub-github")
@@ -113,6 +117,7 @@ def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: p
     bus.close()
 
 
+@pytest.mark.feature("github-webhook-delivery-audit")
 def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     bus = memory.open_bus(BusConfig())
 
