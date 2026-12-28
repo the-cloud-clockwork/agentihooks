@@ -2,8 +2,8 @@
   "id": "hive-masters-part",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-masters-part-of-hive",
-  "behaviour": "hive invite HIVE --masters makes a second member for a hive that exists, with a code, an OpenBao record and a vault token of its own, and keeps the id of its hive in the hive credential store, which no member can write. The link follows a hive whose own member is replaced, a second such invite replaces the masters member and keeps its code, and an invite that fails leaves every link as it was. The hive list, the Hives table, the home page, its count of hives and every message show the two as one hive under the hive's name, with one number of agents. A masters member that stopped beating is named as lost on its hive's own row, one whose hive is gone shows as a hive of its own, and a login that may not read the links folds nothing. Hives that only share a name never fold. Placement reads the two members apart. Hive remove takes the masters member first, then the hive.",
-  "seam": "agentihooks hive invite, list and remove, scripts.hive.fold, scripts.hive.hive_names.by_id, scripts.swarm_ledger.api.monitor.view and api.hives.view",
+  "behaviour": "hive invite HIVE --masters makes a second member for a hive that exists, with a code, an OpenBao record and a vault token of its own, and keeps the id of its hive in the hive credential store, which no member can write. The link follows a hive whose own member is replaced, a second such invite replaces the masters member and keeps its code, and an invite that fails leaves every link as it was. The hive list, the Hives table, the home page, its count of hives and every message show the two as one hive under the hive's name, with one number of agents. A masters member that stopped beating is named as lost on its hive's own row, one whose hive is gone shows as a hive of its own, and a login that may not read the links folds nothing. Hives that only share a name never fold. Placement reads the two members apart. Hive remove takes the masters member first, then the hive. The hive admission lines of the swarm status and of autoscale and the reason of an urgent hold name the hive once with its own room. A finding about a masters member names it inside its hive, and a hive that went quiet together with it is one finding. The hive metrics write one row for each hive: the server's figures count once and the pod limits of the two add up.",
+  "seam": "agentihooks hive invite, list and remove, scripts.hive.fold, scripts.hive.hive_names.by_id, scripts.swarm_ledger.api.monitor.view and api.hives.view, scripts.swarm.status.shown_hives, scripts.swarm.status.findings and scripts.swarm.metrics_service",
   "tests": [
     "tests/hive/test_masters_part.py::test_the_masters_invite_makes_a_second_member_linked_to_its_hive",
     "tests/hive/test_masters_part.py::test_a_second_masters_invite_replaces_the_part_and_keeps_its_name",
@@ -31,6 +31,19 @@
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_part_adds_only_the_load_its_own_limits_hold",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_request_for_the_part_answers_with_its_hive",
     "tests/swarm_ledger/test_masters_part_pages.py::test_the_live_count_check_passes_with_a_part_and_fails_once_a_place_leaves_it_out",
-    "tests/swarm_ledger/test_hives_panel.py::test_a_live_hive_names_a_lost_masters_member_in_its_state_and_a_live_one_not_at_all"
+    "tests/swarm_ledger/test_hives_panel.py::test_a_live_hive_names_a_lost_masters_member_in_its_state_and_a_live_one_not_at_all",
+    "tests/swarm/test_masters_part_shown.py::test_the_status_line_shows_one_hive_with_its_own_room",
+    "tests/swarm/test_masters_part_shown.py::test_a_live_masters_member_of_a_hive_that_is_down_shows_as_that_hive",
+    "tests/swarm/test_masters_part_shown.py::test_a_refused_count_of_the_masters_member_is_named_on_its_hive_unless_the_hive_is_read",
+    "tests/swarm/test_masters_part_shown.py::test_placement_still_reads_the_two_members_apart",
+    "tests/swarm/test_masters_part_shown.py::test_the_urgent_hold_names_the_full_hive_once_whatever_room_its_masters_member_has",
+    "tests/swarm/test_masters_part_shown.py::test_a_quiet_masters_member_is_found_and_named_inside_its_live_hive",
+    "tests/swarm/test_masters_part_shown.py::test_a_quiet_hive_and_its_quiet_masters_member_are_one_finding_that_names_both",
+    "tests/swarm/test_masters_part_shown.py::test_a_masters_member_short_of_a_pod_is_found_and_named_inside_its_hive",
+    "tests/swarm/test_masters_part_shown.py::test_a_slow_link_and_a_failing_write_of_a_masters_member_are_named_inside_its_hive",
+    "tests/swarm/test_masters_part_shown.py::test_a_masters_member_without_a_headroom_reading_is_named_inside_its_hive",
+    "tests/swarm/test_masters_part_shown.py::test_the_hive_metric_has_one_row_that_is_the_hives_own",
+    "tests/swarm/test_masters_part_shown.py::test_the_headroom_metric_counts_the_server_once_and_adds_the_limits_of_the_two",
+    "tests/swarm/test_masters_part_shown.py::test_without_a_link_each_member_reads_as_the_hive_it_is"
   ]
 }
