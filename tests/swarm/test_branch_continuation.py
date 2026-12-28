@@ -30,6 +30,7 @@ def _task(envelope=None):
     return {**task, "handoff_envelope": envelope} if envelope else task
 
 
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_a_successor_prepares_its_worktree_without_forcing_the_predecessors_branch(kind: str) -> None:
     rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_task(CONTINUED), "kind": kind})
@@ -61,6 +62,7 @@ def test_no_continuation_line_without_a_branch_verdict(envelope):
     assert "--from" not in rendered and "Start your worktree" not in rendered and "continue it" not in rendered
 
 
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_the_code_continuation_line_leaves_the_branch_decision_to_prepare(kind: str) -> None:
     assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
@@ -69,6 +71,7 @@ def test_the_code_continuation_line_leaves_the_branch_decision_to_prepare(kind: 
     ]
 
 
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
 @pytest.mark.parametrize("kind", ["troubleshoot", "tune", "ops"])
 def test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push(kind: str) -> None:
     assert prompt.continuation_lines({**_task(CONTINUED), "kind": kind}) == [
@@ -97,6 +100,7 @@ def _reclaimed(verdict):
 RECLAIM_KEYS = ("remote_branch", "remote_head", "continue_from", "fresh_reason")
 
 
+@pytest.mark.feature("continued-code-prompt-uses-prepare")
 @pytest.mark.parametrize("kind", ["code", "ci"])
 def test_a_reclaimed_task_prepares_its_worktree_without_forcing_the_retired_branch(kind: str) -> None:
     rendered = prompt.build("sw", "/repo", "eng", SUCCESSOR, {**_reclaimed(CONTINUED), "kind": kind})

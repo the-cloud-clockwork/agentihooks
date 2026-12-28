@@ -8,11 +8,6 @@
     "tests/swarm/test_branch_continuation.py::test_a_successor_prepares_its_worktree_without_forcing_the_predecessors_branch",
     "tests/swarm/test_branch_continuation.py::test_a_reclaimed_task_prepares_its_worktree_without_forcing_the_retired_branch",
     "tests/swarm/test_branch_continuation.py::test_the_code_continuation_line_leaves_the_branch_decision_to_prepare",
-    "tests/swarm/test_branch_continuation.py::test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push",
-    "tests/swarm/test_branch_continuation.py::test_every_kind_that_cuts_a_worktree_continues_the_branch",
-    "tests/swarm/test_startup_prompts.py::test_a_stacked_claim_continues_its_predecessors_branch_over_the_dependency_branch",
-    "tests/swarm/test_startup_prompts.py::test_a_parked_task_opens_with_exact_finish_steps",
-    "tests/swarm/test_publish_repositories.py::test_prepare_starts_from_dev_once_dev_holds_the_branch_under_other_hashes",
-    "tests/swarm/test_publish_repositories.py::test_prepare_takes_up_a_branch_whose_work_is_not_shown_on_dev"
+    "tests/swarm/test_branch_continuation.py::test_the_non_code_continuation_line_keeps_the_branch_its_head_and_the_push"
   ]
 }
