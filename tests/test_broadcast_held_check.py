@@ -28,7 +28,7 @@ def test_the_check_passes_on_the_installed_code() -> None:
 
 
 @pytest.mark.parametrize(
-    ("name", "fault"), [("_should_skip", _never), ("_should_skip", _always), ("forget_told", _nothing)]
+    ("name", "fault"), [("should_skip", _never), ("should_skip", _always), ("forget_told", _nothing)]
 )
 @pytest.mark.feature("standing-broadcast-sent-once")
 def test_the_check_fails_when_text_repeats_or_stays_away(
