@@ -178,32 +178,30 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
                 delivery.ack()
 
 
-@pytest.mark.feature("hub-readers-running-swarms")
 def test_a_position_is_read_once_the_server_counted_the_acknowledgement(
     signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    acknowledge, look = Msg.ack, information
-    held: list[Msg] = []
+    send_ack, read_information = Msg.ack, information
+    parked: list[Msg] = []
     floors: list[int] = []
 
-    async def hold(message: Msg) -> None:
-        held.append(message)
+    async def park_ack(message: Msg) -> None:
+        parked.append(message)
 
-    with closing(started(signer)) as bus:
+    def read_then_send_parked(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> ConsumerInfo | None:
+        info = read_information(bus, swarm, durable)
+        assert info is not None and info.ack_floor is not None
+        floors.append(info.ack_floor.stream_seq)
+        while parked:
+            cast(Any, bus)._loop.run(send_ack(parked.pop()))
+        return info
 
-        def looking(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> ConsumerInfo | None:
-            info = look(bus, swarm, durable)
-            assert info is not None and info.ack_floor is not None
-            floors.append(info.ack_floor.stream_seq)
-            while held:
-                cast(Any, bus)._loop.run(acknowledge(held.pop()))
-            return info
-
-        monkeypatch.setattr(Msg, "ack", hold)
-        monkeypatch.setattr(f"{__name__}.information", looking)
-        publish(bus, "kept", "read")
-        assert received(bus.events.consumer(DURABLE, TOPIC, POLICY)) == ["read"]
-        assert counted(bus, "kept", 1).num_ack_pending == 0
+    with closing(started(signer)) as hub:
+        monkeypatch.setattr(Msg, "ack", park_ack)
+        monkeypatch.setattr(f"{__name__}.information", read_then_send_parked)
+        publish(hub, "kept", "read")
+        assert received(hub.events.consumer(DURABLE, TOPIC, POLICY)) == ["read"]
+        assert counted(hub, "kept", 1).num_ack_pending == 0
         assert floors[0] == 0
 
 
