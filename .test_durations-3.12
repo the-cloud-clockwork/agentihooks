@@ -41787,7 +41787,7 @@
     "tests/test_read_docs_skill.py::test_missing_subject_never_assumes_swarm": 0.044283748997258954,
     "tests/test_read_docs_skill.py::test_page_match_beats_unrelated_long_page_name": 0.07595940300052462,
     "tests/test_read_docs_skill.py::test_question_routes_to_section[How does the swarm autonomy setting work?-Autonomy]": 0.050879716998679214,
-    "tests/test_read_docs_skill.py::test_question_routes_to_section[What does BRAIN_REFRESH_TOOL_CALLS mean?-Brain]": 0.042306081999868184,
+    "tests/test_read_docs_skill.py::test_question_routes_to_section[What does BRAIN_PAYLOAD_MAX_BYTES mean?-Brain]": 0.042306081999868184,
     "tests/test_read_docs_skill.py::test_question_routes_to_section[What does the watch gate mean?-Watch gate]": 0.05861105499934638,
     "tests/test_read_docs_skill.py::test_question_routes_to_section[What is the ledger Priorities section?-Priorities]": 0.05536595900002794,
     "tests/test_read_docs_skill.py::test_reads_only_selected_section": 0.08993458099939744,

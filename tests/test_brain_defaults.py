@@ -15,7 +15,9 @@ import importlib
 import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -30,7 +32,6 @@ _BRAIN_KEYS = (
     "BRAIN_SOURCE_PATH",
     "BRAIN_SOURCE_TYPE",
     "BRAIN_CHANNEL",
-    "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_HTTP_TIMEOUT",
     "BRAIN_PAYLOAD_MAX_BYTES",
 )
@@ -162,27 +163,36 @@ def test_managed_legacy_projection_is_a_temporary_fallback(brain_env, monkeypatc
     assert load().BRAIN_URL == "http://127.0.0.1:8103"
 
 
+@pytest.mark.feature("brain-settings-handed-on")
 def test_brain_owned_client_policy_is_loaded_from_agentibrain(brain_env, monkeypatch, tmp_path):
     hooks_home, load = brain_env
     brain_home = tmp_path / ".agentibrain"
     brain_home.mkdir()
     monkeypatch.setenv("AGENTIBRAIN_HOME", str(brain_home))
-    (hooks_home / ".env").write_text("BRAIN_CHANNEL=wrong-owner\nBRAIN_REFRESH_TOOL_CALLS=99\n")
+    (hooks_home / ".env").write_text("BRAIN_CHANNEL=wrong-owner\n")
     (brain_home / ".env").write_text(
-        "BRAIN_SOURCE_TYPE=file\n"
-        "BRAIN_CHANNEL=memory\n"
-        "BRAIN_REFRESH_TOOL_CALLS=17\n"
-        "BRAIN_HTTP_TIMEOUT=4\n"
-        "BRAIN_PAYLOAD_MAX_BYTES=2048\n"
+        "BRAIN_SOURCE_TYPE=file\nBRAIN_CHANNEL=memory\nBRAIN_HTTP_TIMEOUT=4\nBRAIN_PAYLOAD_MAX_BYTES=2048\n"
     )
 
     config = load()
 
     assert config.BRAIN_SOURCE_TYPE == "file"
     assert config.BRAIN_CHANNEL == "memory"
-    assert os.environ["BRAIN_REFRESH_TOOL_CALLS"] == "17"
     assert config.BRAIN_HTTP_TIMEOUT == 4
     assert config.BRAIN_PAYLOAD_MAX_BYTES == 2048
+
+
+@pytest.mark.feature("brain-settings-handed-on")
+def test_a_pace_an_older_brain_file_still_names_is_not_handed_on(
+    brain_env: tuple[Path, Callable[[], ModuleType]], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, load = brain_env
+    monkeypatch.delenv("BRAIN_REFRESH_TOOL_CALLS", raising=False)
+    monkeypatch.setenv("AGENTIBRAIN_HOME", str(tmp_path))
+    (tmp_path / ".env").write_text("BRAIN_REFRESH_TOOL_CALLS=17\nBRAIN_CHANNEL=memory\n")
+
+    assert load().BRAIN_CHANNEL == "memory"
+    assert "BRAIN_REFRESH_TOOL_CALLS" not in os.environ
 
 
 class _StubSource:

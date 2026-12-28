@@ -59,7 +59,7 @@ def index():
         "3": {
             "doc": "Configuration",
             "title": "Brain",
-            "content": "BRAIN_REFRESH_TOOL_CALLS controls refresh cadence.",
+            "content": "BRAIN_PAYLOAD_MAX_BYTES limits the task recall.",
             "url": "/agentihooks/docs/reference/configuration.html#brain",
         },
         "4": {
@@ -77,7 +77,7 @@ def index():
         ("What does the watch gate mean?", "Watch gate"),
         ("What is the ledger Priorities section?", "Priorities"),
         ("How does the swarm autonomy setting work?", "Autonomy"),
-        ("What does BRAIN_REFRESH_TOOL_CALLS mean?", "Brain"),
+        ("What does BRAIN_PAYLOAD_MAX_BYTES mean?", "Brain"),
     ],
 )
 def test_question_routes_to_section(lookup, index, question, heading):
