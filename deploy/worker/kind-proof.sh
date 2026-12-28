@@ -207,6 +207,11 @@ spec:
         - {name: ssh, mountPath: /run/hive-ssh, readOnly: true}
         - {name: ca, mountPath: /run/hive-ca, readOnly: true}
         - {name: worker-home, mountPath: /home/worker}
+    - name: worker
+      image: $image
+      imagePullPolicy: IfNotPresent
+      command: [sleep, infinity]
+      securityContext: {runAsUser: 10001, runAsGroup: 10001}
   volumes:
     - name: join
       secret: {secretName: hive-masters-member}
@@ -285,6 +290,105 @@ SCRIPT
 }
 masters_home
 echo 'the image started as user 10002 joined with its own credential, runs its herdr and sshd from /home/master and wrote nothing under /home/worker' | tee -a "$out/masters.txt"
+masters_use_their_servers() {
+kubectl exec -i "$1" -c masters -- bash -euo pipefail -s <<'SCRIPT'
+  export PATH="$HOME/.local/bin:$PATH"
+  env -u SSL_CERT_FILE uv tool install --quiet serena-agent==1.7.0
+  agentihooks mcp start < /dev/null
+  env -u SSL_CERT_FILE agentihooks serena start < /dev/null
+  git init --quiet "$HOME/dev/own"
+  printf 'def own() -> None: ...\n' > "$HOME/dev/own/own.py"
+  git -C "$HOME/dev/own" add own.py
+  git -C "$HOME/dev/own" commit --quiet --message own
+  python3 - <<'PY'
+import asyncio, json, os, re
+from pathlib import Path
+
+import hooks.config
+from scripts import install, mcp_client
+
+install._merge_mcp_to_user_scope({'serena': {'type': 'http', 'url': 'http://127.0.0.1:8643/mcp'}})
+servers = json.loads((Path.home() / '.claude.json').read_text())['mcpServers']
+assert os.environ['AGENTIHOOKS_LOCAL_SECRET'] not in json.dumps(servers), 'an entry holds the secret itself'
+
+
+async def use(name, tool, arguments):
+    entry = servers[name]
+    filled = lambda found: os.environ.get(found[1], found[2] or '')
+    sent = {key: re.sub(r'\$\{(\w+)(?::-([^}]*))?\}', filled, value) for key, value in entry['headers'].items()}
+    async with mcp_client.connect({'mcpServers': {name: {**entry, 'headers': sent}}}, timeout=120) as client:
+        reply = await client.call_tool_mcp(tool, arguments)
+    assert not reply.is_error, mcp_client.texts(reply)
+    print(f"{name} at {entry['url']} answered {tool} through the entry of the masters home")
+
+
+asyncio.run(use('agentihooks', 'connector_status', {}))
+asyncio.run(use('serena', 'activate_project', {'project': str(Path.home() / 'dev/own')}))
+PY
+  set -a
+  . "$HOME/.agentihooks/local-servers.env"
+  set +a
+  claude mcp list < /dev/null > /tmp/mcp-list
+  cat /tmp/mcp-list
+  test "$(grep -cE '^(agentihooks|serena): .*Connected$' /tmp/mcp-list)" = 2
+  setsid python3 -P -m scripts.hive.master_google session -- sleep 600 < /dev/null > /tmp/holder 2>&1 &
+SCRIPT
+}
+worker_is_refused() {
+kubectl exec -i "$1" -c "$2" -- env LOGIN_PORT="$3" SERVER_PORTS="$4" python3 - <<'PY'
+import os, subprocess, sys, time, urllib.error, urllib.request
+from pathlib import Path
+
+
+def rows(table):
+    path = Path(table)
+    return [line.split() for line in path.read_text().splitlines()[1:]] if path.exists() else []
+
+
+def code(url, body):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, data=body), timeout=10) as answer:
+            return answer.status
+    except urllib.error.HTTPError as refusal:
+        return refusal.code
+
+
+assert os.getuid() == 10001
+tables = {'/proc/net/tcp': '127.0.0.1', '/proc/net/tcp6': '[::1]'}
+listening = {
+    (host, int(row[1].rpartition(':')[2], 16)) for table, host in tables.items() for row in rows(table)
+    if row[3] == '0A' and row[7] == '10002'
+}
+logins, servers = ({int(port) for port in os.environ[name].split()} for name in ('LOGIN_PORT', 'SERVER_PORTS'))
+assert logins | servers <= {port for _, port in listening}, listening
+for host, port in sorted(listening):
+    if port in logins:
+        login = ['ssh', '-n', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no']
+        login += ['-o', 'UserKnownHostsFile=/dev/null', 'master@' + host.strip('[]'), 'true']
+        done = subprocess.run(login, capture_output=True, text=True, timeout=60)
+        assert done.returncode == 255 and 'Permission denied' in done.stderr, done
+    else:
+        calls = {'/mcp': b'{}', '/': None, '/status.json': None, '/release': b'{}', '/agentihooks/state': None}
+        answers = {path: code(f'http://{host}:{port}{path}', body) for path, body in calls.items()}
+        assert set(answers.values()) == {403}, (host, port, answers)
+    print(f'port {port} of the masters container refused the worker at {host}')
+found = []
+for _ in range(30):
+    found = [row[-1] for row in rows('/proc/net/unix') if row[-1].startswith('@agentihooks-master-google-')]
+    if found:
+        break
+    time.sleep(1)
+[holder] = found
+ask = [sys.executable, '-P', '-m', 'scripts.hive.master_google', 'gws', '--', '--version']
+env = {**os.environ, 'AGENTIHOOKS_MASTER_GOOGLE_SOCKET': holder[1:]}
+done = subprocess.run(ask, env=env, capture_output=True, text=True, timeout=60)
+assert "this process is not part of the master's session" in done.stderr, done
+print('the Google sign in holder of the masters container refused the worker')
+PY
+}
+masters_use_their_servers hive-masters
+worker_is_refused hive-masters worker 2222 '8644 8645'
+echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 [[ "$restarts" == 0 ]]
@@ -362,6 +466,8 @@ kubectl rollout status "deployment/$deployment" --timeout=240s
 masters_pod="$(kubectl get pods -l app.kubernetes.io/component=worker-hive -o jsonpath='{.items[0].metadata.name}')"
 prove_container_homes "$masters_pod" "$image" "$out"
 measure_masters_base "$masters_pod" "$out"
+masters_use_their_servers "$masters_pod"
+worker_is_refused "$masters_pod" worker-hive '' '8644 8645'
 kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready
 kubectl exec "$masters_pod" -c masters -- python3 -c 'from pathlib import Path; Path("/tmp/hive-ready").unlink()'
 if kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready; then

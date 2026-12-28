@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -339,7 +338,7 @@ def _scan_env_file(key: str) -> str | None:
     return None
 
 
-def _config_value(key: str, default: str) -> str:
+def setting(key: str, default: str) -> str:
     env = os.environ.get(key, "").strip()
     if env:
         return env
@@ -354,16 +353,16 @@ def served_transport(named: str) -> str:
 
 
 def configured_transport() -> str:
-    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or _config_value("MCP_TRANSPORT", ""))
+    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or setting("MCP_TRANSPORT", ""))
 
 
 def configured_host() -> str:
-    return _config_value("MCP_HOST", "localhost")
+    return setting("MCP_HOST", "localhost")
 
 
 def configured_port() -> int:
     try:
-        return int(_config_value("MCP_PORT", "8642"))
+        return int(setting("MCP_PORT", "8642"))
     except ValueError:
         return 8642
 
@@ -512,6 +511,21 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
+def _answer(method: str, path: str) -> bytes | None:
+    """What the running server answers this home, which sends its secret when it keeps one; None when it gives none."""
+    from scripts import local_secret
+
+    server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=10)
+    try:
+        server.request(method, path, headers=local_secret.carried())
+        answer = server.getresponse()
+        return answer.read() if answer.status == 200 else None
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        server.close()
+
+
 def serves_current(transport: str, python: str, cwd: str) -> bool:
     """Whether the supervised server answers that it was launched this way and that nothing it runs changed since.
 
@@ -526,27 +540,16 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.2)
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with direct.open(f"http://{host}:{port}{STATE_PATH}", timeout=10) as answer:
-            state = json.load(answer)
-    except (OSError, ValueError, http.client.HTTPException):
+        state = json.loads(_answer("GET", STATE_PATH) or b"")
+    except ValueError:
         return False
     return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
 
 
 def reload() -> bool:
     """Ask the running server to read changed profile homes now, not at its next look; False when none answers so."""
-    host, port = configured_host(), configured_port()
-    if not port_open(host, port):
-        return False
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    asked = urllib.request.Request(f"http://{host}:{port}{RELOAD_PATH}", data=b"", method="POST")
-    try:
-        with direct.open(asked, timeout=10):
-            return True
-    except (OSError, http.client.HTTPException):
-        return False
+    return port_open(configured_host(), configured_port()) and _answer("POST", RELOAD_PATH) is not None
 
 
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:
@@ -842,7 +845,7 @@ def main(action: str, python: str, cwd: str) -> int:
     if action == "probe":
         from scripts import mcp_probe
 
-        path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+        path = setting("MCP_STREAMABLE_HTTP_PATH", "/mcp")
         return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
 
     if action == "export":

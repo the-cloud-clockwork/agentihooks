@@ -136,12 +136,17 @@ SessionStart injects a banner naming the session's own id for
   pointing at it.
 - **Shared fate.** A crash takes the tools out for all sessions at once, which
   is why the unit restarts on any exit.
-- **No authentication.** Both transports are plain HTTP with no token. The
+- **No authentication by default.** Both transports are plain HTTP with no token. The
   loopback bind *is* the boundary: any local process that can reach the port can
   call every tool. On a single-user workstation that is no worse than
   filesystem access to `~/.agentihooks`. On a shared-account host it is a real
   exposure — keep `MCP_HOST` on loopback, and do not widen it without adding a
   gate.
+- **A secret where two homes share localhost.** With `AGENTIHOOKS_LOCAL_SECRET`
+  set, the server refuses every request that does not carry it with a 403, the
+  state and reload routes included. The entries `agentihooks init` writes send it.
+  `agentihooks mcp export` leaves it out, so add the `x-local-server-secret`
+  header by hand for a client it does not write.
 
 ## Driving the daemon by hand
 

@@ -5506,6 +5506,25 @@ token and the master logins. Any other value stops the start with
 The fresh session check `hive-image-master-user` fails on a hive whose image lacks the user `master` or its default of
 `workers`, and in a session whose home is not the one of its user. A machine that runs no hive image cannot tell.
 
+### Servers of a masters container
+
+The containers of one pod share `localhost`. A start with `HIVE_RUNS=masters` therefore writes `local-servers.env`, mode
+0600, into the agentihooks folder of its home. It holds `AGENTIHOOKS_LOCAL_SECRET`, made once and kept on later starts,
+and the two ports `MCP_PORT` and `AGENTIHOOKS_SERENA_ROUTER_PORT`: 8644 and 8645 unless the container names others. The
+servers, the command line, an ssh shell and every session of that home read it. `agentihooks hive setup` never copies it.
+
+| Listener of a hive | Kind | What keeps a worker of the same pod out |
+|---|---|---|
+| MCP server | port on localhost | its own port, and the secret on every route |
+| Serena router | port on localhost | its own port, and the secret on every route |
+| sshd | port, `HIVE_SSH_PORT` | public key only, for the one user of the container |
+| Google sign in holder | abstract socket, which the pod shares | it refuses a caller that does not descend from the master's session |
+| Ledger writer | file socket | the agentihooks folder of the home |
+| herdr server | file socket | the config folder of the home |
+| Codex app server | file socket | the home and the `/tmp` of the container |
+
+A hive that runs workers, a workstation and a plain install ask for no secret.
+
 ### Master services on a worker hive
 
 A hive that takes masters declares what a master needs in its chart; the default is none:

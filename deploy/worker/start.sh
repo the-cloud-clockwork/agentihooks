@@ -30,6 +30,13 @@ fi
 umask 077
 export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
 drop_master_inputs
+if [[ "$HIVE_RUNS" == masters ]]; then
+  mkdir -p "$AGENTIHOOKS_HOME"
+  python3 -m scripts.local_secret
+  set -a
+  . "$AGENTIHOOKS_HOME/local-servers.env"
+  set +a
+fi
 
 if [[ -z "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
   if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then

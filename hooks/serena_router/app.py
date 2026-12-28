@@ -19,6 +19,7 @@ from starlette.types import Receive, Scope, Send
 
 from hooks.serena_router.pool import SESSION_IDLE_SECONDS, Pool
 from hooks.serena_router.server import build_server
+from scripts.local_secret import guards
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 EVICT_EVERY_SECONDS = 60
@@ -73,7 +74,8 @@ def _status_html(rows: list[dict]) -> str:
     )
 
 
-def build_app(pool: Pool, tools: list[Tool]) -> Starlette:
+def build_app(pool: Pool, tools: list[Tool], secret: str = "") -> Starlette:
+    """The router's HTTP app; with a secret it answers only a request that carries it."""
     manager = StreamableHTTPSessionManager(app=build_server(pool, tools), session_idle_timeout=SESSION_IDLE_SECONDS)
 
     async def healthz(_request: Request) -> PlainTextResponse:
@@ -112,6 +114,7 @@ def build_app(pool: Pool, tools: list[Tool]) -> Starlette:
             Route("/release", release, methods=["POST"]),
             Route("/", status_page),
         ],
+        middleware=guards(secret),
         lifespan=lifespan,
     )
     app.state.session_manager = manager

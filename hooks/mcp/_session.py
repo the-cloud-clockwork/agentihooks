@@ -50,10 +50,14 @@ def registration_headers(target: str) -> dict[str, str]:
     """The headers a harness registration sends: its name, and each caller variable as a reference it expands itself.
 
     Only Claude Code and Codex fill a reference; every other client would send it as it stands, and a value baked in
-    would name the shell that wrote the registration, so it gets none.
+    would name the shell that wrote the registration, so it gets none. A home that keeps a secret for its own servers adds
+    a reference to it, which the Copilot writer fills; an entry printed for any other client does not.
     """
+    from scripts import local_secret
+
     filled = CALLER_VARIABLES if target in ("claude", "codex") else ()
-    return {header(TARGET): target, **{header(name): f"${{{name}:-}}" for name in filled}}
+    secret = local_secret.reference() if target in ("claude", "codex", "copilot") else {}
+    return {header(TARGET): target, **{header(name): f"${{{name}:-}}" for name in filled}, **secret}
 
 
 def caller_environ() -> Mapping[str, str]:

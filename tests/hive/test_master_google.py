@@ -10,6 +10,7 @@ import os
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -347,6 +348,27 @@ def test_a_process_outside_the_session_is_refused(start: Start, world: tuple[Wor
     assert outside.stderr == "gws: no Google sign in: this process is not part of the master's session\n"
     assert "secret/data/gws" not in world[0].bao
     assert world[0].google == []
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_a_caller_of_the_other_container_is_refused_with_its_request_unparsed_and_no_token_used(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The kernel gives a peer of another process namespace the number 0."""
+    holder = master_google.Holder()
+    token, run = Mock(), Mock()
+    monkeypatch.setattr(master_google, "_peer", lambda conn: 0)
+    monkeypatch.setattr(master_google, "_run", run)
+    monkeypatch.setattr(holder, "_access_token", token)
+    ours, theirs = socket.socketpair()
+    with theirs:
+        socket.send_fds(theirs, [b"not even a request"], [0, 1, 2])
+        theirs.shutdown(socket.SHUT_WR)
+        holder.answer(ours, os.getpid())
+        reply = json.loads(theirs.recv(master_google.CHUNK))
+    assert reply == {"reason": "this process is not part of the master's session"}
+    token.assert_not_called()
+    run.assert_not_called()
 
 
 @pytest.mark.feature("master-google-launch")

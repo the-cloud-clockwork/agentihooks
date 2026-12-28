@@ -17,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
+from scripts import local_secret
+
 LEVELS = (10, 30)
 REQUESTS = 1_000
 MEMORY_LIMIT_MB = 256.0
@@ -54,7 +56,7 @@ def memory_mb(pid: int | None) -> float | None:
 
 def _answered(connection: http.client.HTTPConnection, path: str, caller: str) -> bool:
     try:
-        connection.request("POST", path, BODY, {**ACCEPT, CALLER: caller})
+        connection.request("POST", path, BODY, {**ACCEPT, **local_secret.carried(), CALLER: caller})
         reply = connection.getresponse()
         return b'"tools"' in reply.read() and reply.status == 200
     except (OSError, http.client.HTTPException):

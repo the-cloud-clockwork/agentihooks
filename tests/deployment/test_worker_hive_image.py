@@ -146,7 +146,10 @@ def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_
         if spec["metadata"]["name"] == "hive-masters"
     ]
     assert pod["spec"]["securityContext"] == {"runAsUser": 10002, "runAsGroup": 10002, "fsGroup": 10002}
-    [masters] = pod["spec"]["containers"]
+    masters, worker = pod["spec"]["containers"]
+    assert (masters["name"], worker["name"]) == ("masters", "worker")
+    assert worker["securityContext"] == {"runAsUser": 10001, "runAsGroup": 10001}
+    assert not {"env", "envFrom", "volumeMounts"} & set(worker), "a worker shares only the network of the pod"
     settings = {entry["name"]: entry.get("value") for entry in masters["env"]}
     assert masters["image"] == "$image" and "command" not in masters
     assert settings["HIVE_RUNS"] == "masters"
@@ -158,6 +161,25 @@ def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_
     assert '  test -z "$(ls -A /home/worker)"\n' in proof
     assert "  test ! -r /usr/local/libexec/gws\n" in proof
     assert 'prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review ' in proof
+
+
+@pytest.mark.feature("local-servers-ask-for-a-secret")
+def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it() -> None:
+    proof = PROOF.read_text()
+    steps = ("masters_use_their_servers hive-masters\n", "worker_is_refused hive-masters worker 2222 '8644 8645'\n")
+    charted = (
+        'masters_use_their_servers "$masters_pod"\n',
+        "worker_is_refused \"$masters_pod\" worker-hive '' '8644 8645'\n",
+    )
+    assert [proof.count(f"\n{step}") for step in (*steps, *charted)] == [1, 1, 1, 1]
+    assert proof.index('measure_masters_base "$masters_pod"') < proof.index(charted[0]) < proof.index(charted[1])
+    assert proof.index(steps[0]) < proof.index(steps[1]) < proof.index('kubectl logs "$pod" > "$out/worker.log"')
+    refused = proof.split("worker_is_refused() {\n", 1)[1].split("\nPY\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c "$2" -- ' in refused
+    assert "/proc/net/tcp" in refused and "/proc/net/unix" in refused
+    used = proof.split("masters_use_their_servers() {\n", 1)[1].split("\nSCRIPT\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c masters -- ' in used
+    assert "activate_project" in used and "connector_status" in used and "claude mcp list" in used
 
 
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:

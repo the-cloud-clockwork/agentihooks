@@ -148,6 +148,8 @@ def serve() -> None:
     The identity of the shell that started the process names one session, so the process drops it. What the start loads
     lives as long as the process, so garbage collection waits until then and never walks it again.
     """
+    from scripts import local_secret
+
     _share_arenas()
     _current.remember()
     set_env_fallback_allowed(False)
@@ -160,7 +162,9 @@ def serve() -> None:
         gc.freeze()
     finally:
         gc.enable()
-    mcp.run(transport=transport, show_banner=False, **network_settings(transport))
+    guards = local_secret.guards(local_secret.configured())
+    guarded = {"middleware": guards} if guards else {}
+    mcp.run(transport=transport, show_banner=False, **network_settings(transport), **guarded)
 
 
 def _resolve_categories() -> list[str]:
