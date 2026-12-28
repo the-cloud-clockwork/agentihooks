@@ -57,9 +57,9 @@ def observe(store: RedisStore, slug: str, doc: dict[str, Any], at: int) -> dict[
 def hives_full(store: RedisStore) -> str:
     """Why no hive can launch a claim: each live hive and the limit refusing it while every hive the swarm reads has
     zero admission room; empty when one has room, a hive's admission count is unreadable or no hive is live."""
-    from scripts.swarm.status import readable_hives
+    from scripts.swarm.status import shown_hives
 
-    hives, refused = readable_hives(store)
+    hives, refused = shown_hives(store)
     if refused or not hives or any(hive["room"] for hive in hives):
         return ""
     return FULL.format(

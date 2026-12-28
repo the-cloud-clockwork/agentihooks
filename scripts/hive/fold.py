@@ -1,7 +1,7 @@
 """The one place that shows a hive's masters member, a member of its own to placement and the hub, inside its hive."""
 
 from collections import Counter
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from typing import Any
 
 from scripts.events import state
@@ -18,6 +18,20 @@ def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
     except state.refused():
         return {}
     return {part: hive for part, hive in parts.items() if hive in listed}
+
+
+def titled(
+    hives: Iterable[Mapping[str, Any]], inside: Mapping[str, str] | None = None
+) -> Iterator[tuple[Mapping[str, Any], str, str]]:
+    """Each hive record with the subject and the title a finding about it carries: a masters member's title names its
+    hive and its subject starts with that hive's id."""
+    listed, inside = list(hives), inside or {}
+    names = {hive["id"]: hive["name"] for hive in listed}
+    for hive in listed:
+        if (own := inside.get(hive["id"])) is None:
+            yield hive, hive["id"], f"Hive {hive['name']}"
+        else:
+            yield hive, f"{own}/{hive['id']}", f"The masters member {hive['name']} of hive {names[own]}"
 
 
 def summed(counted: Mapping[str, Mapping[str, int]], inside: Mapping[str, str]) -> dict[str, dict[str, int]]:

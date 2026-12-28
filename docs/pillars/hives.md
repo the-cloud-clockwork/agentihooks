@@ -5601,6 +5601,12 @@ to host masters: add its id to `hive.join.masterMembers` for that.
 Everywhere it is shown the two are one hive: one row and one number of agents in `agentihooks hive list`, the Hives
 panel and the home page, and the hive's name in messages. `hive list` names the masters member below its hive with
 `live` or `lost`, and the Hives panel shows `masters lost` beside a live hive whose masters member sends no heartbeat.
+The hive admission lines of `agentihooks swarm <slug> status` and `autoscale` show the hive once with its own room; the
+masters member takes no worker, so its room is not added. While the hive itself is not live and its masters member is,
+the line shows the hive's name with the member's room. A health finding about the masters member names it inside its
+hive, for example `The masters member hive-cd45 of hive hive-ab23 has sent no heartbeat for 61 minutes`, and one that
+went quiet together with its hive is a line of evidence on the hive's own finding. The
+[hive metrics](swarm.md#ledger-response-time-and-hive-recovery) hold one row per hive.
 A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
 treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
 member first, then the hive; `hive remove` with the member's own code removes only that member.

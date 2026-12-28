@@ -4038,7 +4038,8 @@ read.
 A refused request, such as a 4xx answer, is not a failure: the server
 answered, so its failure column stays empty.
 
-**`hive_samples`** holds one row per registered hive at each pass:
+**`hive_samples`** holds one row per registered hive at each pass, from the hive's own record. A
+[masters member](hives.md#the-masters-member-of-a-hive) has no row; a health finding names it when it is down:
 
 | Column | Meaning |
 |---|---|
@@ -4162,7 +4163,8 @@ means the counter was reset and starts a new count. A swarm whose admission
 never ran writes no rows.
 
 **`hive_headroom`** writes up to four rows per registered hive from the
-headroom the hive publishes every heartbeat:
+headroom the hive publishes every heartbeat. The `pod` rows add the limits of the hive's
+[masters member](hives.md#the-masters-member-of-a-hive), the `host` rows count the server once:
 
 | `scope` | `resource` | `total` | `available` |
 |---|---|---|---|

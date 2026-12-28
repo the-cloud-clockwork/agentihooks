@@ -158,8 +158,8 @@ from scripts.swarm.status import (
     findings,
     live_agents,
     one_run,
-    readable_hives,
     section_lines,
+    shown_hives,
     status_report,
     task_counts,
     transport,
@@ -1620,7 +1620,7 @@ def hive_admission(store: Any, slug: str) -> dict[str, Any]:
 
     environ = dict(os.environ)
     quota = partial(capacity.accounts, environ, time.time(), refresh=False)
-    (hives, refused), record, seen = at_once(partial(readable_hives, store), partial(capacity.read, store, slug), quota)
+    (hives, refused), record, seen = at_once(partial(shown_hives, store), partial(capacity.read, store, slug), quota)
     seats = capacity.quota_seats(seen, capacity.warned_accounts(seen, environ))
     others: dict[str, int | None] = {"quota seats": seats, "host room": (record.get("host") or {}).get("room")}
     rows = [{"hive": hive["id"], "room": hive["room"], "limit": hive["limit"]} for hive in hives]
@@ -1777,7 +1777,7 @@ def cmd_autoscale(store: RedisStore, args: argparse.Namespace) -> None:
     slots = {"local_slots": local_slots.maximum(store, args.slug, config.local_max_agents)} if known else {}
     host: dict[str, Any] = (decision or {})["host"]
     held = config if applied else plan_cap_floor.manual(config, inputs.demand or {})
-    hives, refused = readable_hives(store) if not args.fixture else ([], {})
+    hives, refused = shown_hives(store) if not args.fixture else ([], {})
     admitted: list[str] = []
     if hives or refused:
         seats = capacity.inputs_seats(inputs)

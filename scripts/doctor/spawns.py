@@ -1,7 +1,9 @@
 import json
 import re
+from collections.abc import Mapping
+from typing import Any
 
-from scripts.hive import registry
+from scripts.hive import fold, registry
 from scripts.swarm.health.findings import Finding
 
 TICK_MS = 60_000
@@ -132,17 +134,23 @@ def _silent_hive(agent: dict, beats: dict, now_ms: int) -> list[Finding]:
     ]
 
 
-def missing_headroom(hives: list[dict], readings: dict, now_ms: int) -> list[Finding]:
+def missing_headroom(
+    hives: list[dict[str, Any]], readings: dict[str, Any], now_ms: int, inside: Mapping[str, str] | None = None
+) -> list[Finding]:
     return [
         Finding(
             "missing headroom",
-            hive["id"],
+            subject,
             "live hive has no fresh headroom reading, so the tick refuses its launches",
-            (f"hive {hive['name']}", f"heartbeat at {hive['heartbeat_at']}", f"version {hive.get('version', '')}"),
+            (
+                f"{title[0].lower()}{title[1:]}",
+                f"heartbeat at {hive['heartbeat_at']}",
+                f"version {hive.get('version', '')}",
+            ),
             "a live worker hive with no fresh headroom reading",
             1,
         )
-        for hive in hives
+        for hive, subject, title in fold.titled(hives, inside)
         if hive.get("ui") != "yes" and registry.live(hive, now_ms) and readings.get(hive["id"]) is None
     ]
 

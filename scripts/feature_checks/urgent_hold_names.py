@@ -33,7 +33,7 @@ def named() -> bool:
     store.redis.set.side_effect = kept.__setitem__
     health: Any = urgent_hold
     with (
-        patch.object(status, "readable_hives", return_value=(list(HIVES), {})),
+        patch.object(status, "shown_hives", return_value=(list(HIVES), {})),
         patch.object(auth, "member", return_value=None),
     ):
         health.observe(store, SLUG, doc, 0)

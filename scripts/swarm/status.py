@@ -19,7 +19,17 @@ from scripts.gates import log as gate_log
 from scripts.gates import quiet as quiet_gate
 from scripts.gates.talk import WORKER_LANES
 from scripts.handoff import transfers
-from scripts.hive import admission, hive_names, master_hive_findings, placement_waits, registry, reports, scope
+from scripts.hive import (
+    admission,
+    fold,
+    hive_names,
+    hive_state,
+    master_hive_findings,
+    placement_waits,
+    registry,
+    reports,
+    scope,
+)
 from scripts.inbox import outbox
 from scripts.inbox.store import InboxStore
 from scripts.swarm import (
@@ -157,6 +167,21 @@ def readable_hives(store: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     return [hive for hive in live if hive["id"] not in unreadable], unreadable
 
 
+def shown_hives(store: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
+    """The readable live hives as lines show them: one entry per hive with its own room, its masters member's only
+    while the hive itself is not live. A masters member takes no worker, so its room is never added."""
+    hives, refused = readable_hives(store)
+    inside = fold.owners(store.redis, [{"id": hive_id} for hive_id in hive_state.index(store.redis)])
+    shown = {hive["id"]: hive for hive in hives if hive["id"] not in inside}
+    for part in hives:
+        own = inside.get(part["id"])
+        if own is not None and own not in shown:
+            record: Any = registry.show(store.redis, own) or {}
+            shown[own] = {**part, "id": own, "name": record.get("name", own)}
+    unread = {inside.get(hive_id, hive_id): why for hive_id, why in refused.items()}
+    return list(shown.values()), {hive_id: why for hive_id, why in unread.items() if hive_id not in shown}
+
+
 def auto_snapshot(config):
     return {
         "last": snapshot.last_auto(config.slug),
@@ -227,6 +252,7 @@ def gather_findings(
     green = frozenset(checks.green(tasks, passing))
     talk = talk_since_outcome(store, slug, rows)
     hives = registry.hives(store.redis)
+    inside = fold.owners(store.redis, hives)
     detectors: list[Callable[[], list[health.Finding]]] = [
         lambda: live_binding.findings(store, slug),
         lambda: retire_watch.findings(store, slug),
@@ -248,11 +274,11 @@ def gather_findings(
         lambda: master_hive_findings.findings(store, slug, config, now_ms()),
         lambda: standing.findings(store.redis, slug, now_ms()),
         lambda: early_ends.findings(store, slug),  # pyright: ignore[reportUnknownArgumentType]
-        lambda: hive_writes.findings(store.redis, hives),
-        lambda: quiet_hives.findings(store.redis, now_ms(), hives),
-        lambda: missing_pods.findings(hives, now_ms()),
+        lambda: hive_writes.findings(store.redis, hives, inside),
+        lambda: quiet_hives.findings(store.redis, now_ms(), hives, inside),
+        lambda: missing_pods.findings(hives, now_ms(), inside),
         lambda: missing_ledger.findings(store, now_ms()),
-        lambda: slow_links.findings(hives, now_ms()),
+        lambda: slow_links.findings(hives, now_ms(), inside),
         lambda: restore_wait.findings(store, slug, now_ms()),
         lambda: fresh_wait.findings(store, slug, tasks, stamps or {}, now_ms()),
         lambda: lab_build.findings(store, slug, now_ms()),
