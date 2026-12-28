@@ -18,6 +18,10 @@ IMAGE_LOCAL = "/home/worker/.local"
 WATCH = """#!/usr/bin/env bash
 if [[ "$*" == "hive run" ]]; then
   printf '%s\\n' "$PWD" "$AGENTIHOOKS_HOME" "$NPM_CONFIG_PREFIX" "$PATH" "${HIVE_EXCLUDED-unset}" > "$SEEN"
+  if [[ -n "${END_HOLD:-}" ]]; then
+    pkill -P "$PPID" -f 'local_secret hold'
+    exec sleep 30
+  fi
 fi
 exec "$0-stub" "$@"
 """
@@ -173,6 +177,16 @@ def test_a_start_as_the_master_user_asks_for_its_own_ports_and_not_for_those_of_
     result, _, _ = _start(tmp_path, monkeypatch, user="master", settings=settings)
     assert taken.received() == b""
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_a_masters_container_ends_when_the_hold_of_its_ports_ends(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings = {"HIVE_RUNS": "masters", "END_HOLD": "yes"}
+    result, _, _ = _start(tmp_path, monkeypatch, user="master", settings=settings)
+    assert (tmp_path / "seen").exists(), "the hive ran until then"
+    assert result.returncode != 0, "a hive that outlives the hold would leave the ports to anyone"
 
 
 @pytest.mark.feature("own-servers-port-owner")
