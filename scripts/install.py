@@ -4714,11 +4714,14 @@ def _send_to_channel(text: str, args: argparse.Namespace, channel: str = "") -> 
 
     notice = channel_send.Notice(text, args.severity, _parse_ttl_string(args.ttl), channel)
     try:
-        reached = channel_send.send(notice)
+        reached = channel_send.publish(notice, channel_send.sender())
     except InboxError as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(1)
     print("\n".join(reached.lines()))
+    if fault := reached.fault(channel):
+        print(f"Error: {fault}", file=sys.stderr)
+        sys.exit(1)
 
 
 def _cmd_channel(args: argparse.Namespace) -> None:

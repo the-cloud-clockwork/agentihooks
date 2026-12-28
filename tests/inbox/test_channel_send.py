@@ -208,10 +208,10 @@ def test_a_send_that_stops_half_way_names_both_sides(
     with pytest.raises(SystemExit) as ended:
         _broadcast("deploy", "freeze")
 
-    said = capsys.readouterr().out
+    said = capsys.readouterr()
     assert ended.value.code == 1
-    assert f"Sent to the inbox of 1 session: {PLAIN}" in said
-    assert f"Failed for 1 session: {NAME} (the local outbox is full)" in said
+    assert f"Sent to the inbox of 1 session: {PLAIN}" in said.out
+    assert f"Failed for 1 session: {NAME} (the local outbox is full)" in said.err
 
 
 def _fleet_timer(redis: StoreDouble, channel: str | None, owner: str) -> Scheduler:

@@ -932,6 +932,7 @@ def register_session(
             "process_namespace": _local_namespace(),
             "channels": list(BASE_CHANNELS),
             "sub_agent": not supersede,
+            "worker_run": worker_mode.active(),
         }
         _save_sessions(sessions)
         _bring_back(session_id)

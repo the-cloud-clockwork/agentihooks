@@ -98,7 +98,7 @@ class TestMCPRegistry:
         from hooks.context.broadcast import create_broadcast
 
         for channel, message in (("brain", "one"), ("brain", "two"), ("ops", "three")):
-            assert json.loads(tools["channel_publish"](channel=channel, message=message))["success"]
+            assert create_broadcast(message, channel=channel, ttl_seconds=3600)
         assert create_broadcast("to every session", ttl_seconds=3600)
         assert json.loads(tools["channel_list"]()) == {
             "success": True,

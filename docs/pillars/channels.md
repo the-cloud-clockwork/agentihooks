@@ -93,44 +93,25 @@ agentihooks channel publish ops-alerts "DB replica lag > 5s" -s alert -t 30m
 agentihooks channel publish deploy "Deploy freeze until 3am" -s critical -t 4h
 ```
 
-The command sends one inbox message to each live session on this host that listens to the channel. The two ways below still write the broadcast file.
-
 Or via MCP tool from inside a session:
 
 ```
 agent → channel_publish(channel="brain", message="...", severity="info")
 ```
 
-Or programmatically from any script or daemon:
-
-```python
-from hooks.context.broadcast import create_broadcast
-
-create_broadcast(
-    message="Hot arcs updated",
-    severity="info",
-    channel="brain",
-    ttl_seconds=3600,
-)
-```
+Or at a time, with `agentihooks timer`, `stopwatch` or `cron` and the target `--fleet`, which reaches every live session.
 
 ### Delivery mechanics
 
-Channel filtering is a **read-time filter** — messages are stored once in `broadcast.json`, and each session filters at delivery time based on its subscriptions. No per-session copies. The existing severity tiers apply within channels:
+Each way sends one inbox message to every live session on this host that listens to the channel, found in the session list, which holds the channels of each session. A session sees it once, at its next tool call. `alert` and `critical` are named at the start of the text, and a TTL adds the time the message ends. Sub agents and worker runs get none, and neither does the sender, except the owner of a timer.
 
-| Severity | Delivery | Channel behavior |
-|----------|----------|-----------------|
-| `critical` | Every turn + every tool call | Only to subscribed sessions |
-| `alert` | Every user turn | Only to subscribed sessions |
-| `info` | Once per session | Only to subscribed sessions |
-
-Global broadcasts (no `channel` field) bypass the filter entirely — they reach all sessions regardless of subscriptions. This preserves the existing broadcast behavior as a fleet-wide PA system.
+A message with no channel reaches every live session on the host. When nobody listens, the command and the tool say so and send nothing.
 
 ### MCP tools
 
 | Tool | Purpose |
 |------|---------|
-| `channel_publish(channel, message, severity, ttl)` | Publish to a channel |
+| `channel_publish(channel, message, severity, ttl_seconds)` | Send to the inbox of every session that listens |
 | `channel_list()` | List active channels with message counts |
 | `channel_subscribe(channel)` | Removed — subscriptions are operator-configured via the `AGENTIHOOKS_BASE_CHANNELS` env var (see [Subscribing](#subscribing) above), not via runtime tool calls. |
 | `channel_unsubscribe(channel)` | Removed — same reason. Edit the env var in `settings.json` / `settings.local.json` and restart the session. |
