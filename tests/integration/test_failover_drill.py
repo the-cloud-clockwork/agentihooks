@@ -2,6 +2,7 @@ import json
 import os
 import signal
 import subprocess
+import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -36,6 +37,10 @@ class Docker:
         self.options: list[dict[str, Any]] = []
         self.answer: Callable[[tuple[str, ...]], tuple[int, str, str] | str] = lambda args: ""
         self.after: Callable[[], None] = lambda: None
+        self.followed: list[tuple[list[str], str, Any, int]] = []
+
+    def follow(self, command: list[str], stdout: Any, stderr: Any) -> None:
+        self.followed.append((command, stdout.name, stderr, len(self.calls)))
 
     def run(self, command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         args = tuple(command[1:]) if command[0] == "docker" else tuple(command)
@@ -51,6 +56,7 @@ class Docker:
 def docker(monkeypatch: pytest.MonkeyPatch) -> Iterator[Docker]:
     fake = Docker()
     monkeypatch.setattr(drill.subprocess, "run", fake.run)
+    monkeypatch.setattr(drill.subprocess, "Popen", fake.follow)
     drill.HALTED.clear()
     yield fake
     drill.HALTED.clear()
@@ -681,35 +687,81 @@ def services(docker: Docker, probes: list[int], running: str = "true\n") -> None
     def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
         if args == PROBE:
             return next(codes), "", ""
-        return {CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(args, "")
+        return {NATS: "nats-id\n", CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(args, "")
 
     docker.answer = answer
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock) -> None:
+def test_services_start_and_are_awaited_until_both_answer(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [1, 0])
-    drill.start_services("net", "image")
+    drill.start_services("net", "image", tmp_path)
     assert docker.calls == [NATS, CLUSTER, *([STATE, PROBE] * 2)]
     assert docker.options == [options(True)] * 2 + [options(True), options(False)] * 2
     assert clock.now == 100.2
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock) -> None:
+def test_the_message_server_log_is_kept_from_its_start(docker: Docker, clock: Clock, tmp_path: Path) -> None:
+    services(docker, [], "false\n")
+    with pytest.raises(RuntimeError, match="^isolated cluster exited"):
+        drill.start_services("net", "image", tmp_path)
+    command = ["docker", "logs", "--follow", "--timestamps", "nats-id"]
+    kept = tmp_path / "message-server.log"
+    assert docker.followed == [(command, str(kept), subprocess.STDOUT, 1)]
+    assert kept.is_file()
+
+
+class Seconds:
+    def __init__(self, rounds: int) -> None:
+        self.left = rounds
+        self.waits: list[float] = []
+
+    def wait(self, seconds: float) -> bool:
+        self.waits.append(seconds)
+        self.left -= 1
+        return self.left == 0
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_the_machine_load_is_read_every_second_until_stopped(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    system = tmp_path / "proc"
+    (system / "pressure").mkdir(parents=True)
+    (system / "loadavg").write_text("9.50 4.00 2.00 3/900 77\n")
+    (system / "pressure/io").write_text("some avg10=61.00\nfull avg10=40.00\n")
+    (system / "pressure/cpu").write_text("some avg10=2.00\n")
+    monkeypatch.setattr(drill, "SYSTEM", system)
+    stopped = Seconds(2)
+    drill.watch_load(tmp_path / "machine-load.jsonl", stopped)
+    reading = {
+        "at": 5000.0,
+        "loadavg": "9.50 4.00 2.00 3/900 77",
+        "pressure/cpu": "some avg10=2.00",
+        "pressure/io": "some avg10=61.00\nfull avg10=40.00",
+        "pressure/memory": "unreadable: No such file or directory",
+    }
+    kept = (tmp_path / "machine-load.jsonl").read_text().splitlines()
+    assert [json.loads(line) for line in kept] == [reading, reading]
+    assert stopped.waits == [1, 1]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_an_exited_cluster_ends_the_wait_with_its_logs(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [], "false\n")
     with pytest.raises(RuntimeError) as failed:
-        drill.start_services("net", "image")
+        drill.start_services("net", "image", tmp_path)
     assert str(failed.value) == f"isolated cluster exited: {'b' * 3000} {'d' * 3000}"
     assert docker.calls[-1] == LOGS
     assert docker.options[-1] == options(False)
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
-def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock) -> None:
+def test_silent_services_are_refused_at_the_deadline(docker: Docker, clock: Clock, tmp_path: Path) -> None:
     services(docker, [1] * 200)
     with pytest.raises(RuntimeError) as failed:
-        drill.start_services("net", "image")
+        drill.start_services("net", "image", tmp_path)
     assert str(failed.value) == f"isolated services did not become ready: {'b' * 3000} {'d' * 3000}"
     assert clock.now == 130.0
     assert docker.calls[-1] == LOGS
@@ -834,7 +886,7 @@ def test_the_command_runs_the_drill_then_its_interruption_proof(
     ]
     assert stages == [
         ("install_cleanup", name),
-        ("start_services", name, "image"),
+        ("start_services", name, "image", output),
         ("suite", name, "image", output),
         ("cleanup_resources", name),
         ("cleanup_proof", "image", output),
@@ -857,6 +909,9 @@ def test_a_failed_suite_is_cleaned_and_skips_the_interruption_proof(
     with pytest.raises(RuntimeError, match="^broken$"):
         drill.main()
     assert stages[-1] == ("cleanup_resources", f"failover-{named}")
+    readings = (tmp_path / "machine-load.jsonl").read_text().splitlines()
+    assert "loadavg" in json.loads(readings[0])
+    assert not [thread for thread in threading.enumerate() if thread.name == "machine-load"]
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
