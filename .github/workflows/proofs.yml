@@ -506,12 +506,50 @@ jobs:
           TEST_RULES: .semgrep-incidents/ledger-client-swapped-for-a-function.yml .semgrep-incidents/parametrize-id-carries-interpreter-path.yml .semgrep-incidents/fake-server-close-read-ignores-reset.yml .semgrep-incidents/chart-grader-copy-keeps-source-modes.yml .semgrep-incidents/test-clock-read-at-load.yml .semgrep-incidents/captured-log-lines-name-their-logger.yml .semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml .semgrep-incidents/test-server-close-leaves-request-threads.yml .semgrep-incidents/test-wait-bound-under-ten-seconds.yml
           TIMEOUT: "30"
         run: |
-          code=0
+          unreadable=0
+          scan() {
+            local name="$1" report="$2" code=0 log cause
+            shift 2
+            log="$(mktemp -p "$RUNNER_TEMP")"
+            "$@" > "$log" 2>&1 || code=$?
+            cat "$log" >&2
+            if [[ "$report" == - && "$code" == 0 ]]; then return; fi
+            if [[ "$report" != - && ( "$code" == 0 || "$code" == 1 ) ]] &&
+              jq -e '(.results | type) == "array" and (.errors | type) == "array" and (.errors | length) == 0' "$report" > /dev/null 2>&1; then
+              return
+            fi
+            unreadable=1
+            echo "held=true" >> "$GITHUB_OUTPUT"
+            cause="$(
+              if [[ "$report" != - ]]; then
+                jq -r '.errors[]? | "\(.type) in \(.path // "no file"): \(.message // "no message")"' "$report" 2>/dev/null || true
+              fi
+              tail -20 "$log"
+            )"
+            [[ -n "$cause" ]] || cause="Missing, invalid or incomplete report: $report"
+            cause="${cause//%/%25}"
+            cause="${cause//$'\r'/%0D}"
+            cause="${cause//$'\n'/%0A}"
+            echo "::error title=own-rules::The scan did not grade this head: $name exited $code: $cause" >&2
+            tail -20 "$log" >&2
+            {
+              echo "The scan did not grade this head: $name exited $code."
+              echo '```text'
+              if [[ "$report" != - ]]; then
+                jq -r '.errors[]? | "\(.type) in \(.path // "no file"): \(.message // "no message")"' "$report" 2>/dev/null || true
+              fi
+              tail -20 "$log"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          }
           BASE="$(git -C "$RUNNER_TEMP/base" rev-parse HEAD)"
           export BASE
-          bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline || code=$?
+          scan "own rules scan" "$RUNNER_TEMP/semgrep.json" bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-parallel.sh" baseline
+          if [[ -e "$RUNNER_TEMP/semgrep-helpers.json" ]]; then
+            scan "helper scan report" "$RUNNER_TEMP/semgrep-helpers.json" true
+          fi
           tests=()
-          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')" || code=$?
+          changed="$(git diff --name-only --no-renames --diff-filter=d "$BASE" -- 'tests/*.py')"
           [[ -z "$changed" ]] || mapfile -t tests <<< "$changed"
           if ((${#tests[@]})); then
             args=()
@@ -519,14 +557,17 @@ jobs:
               if [[ -e "$rule" ]]; then args+=(--config "$rule"); fi
               if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
             done
-            semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}" || code=$?
+            scan "changed tests scan" "$RUNNER_TEMP/semgrep-tests.json" semgrep scan --error --strict --timeout "$TIMEOUT" --metrics off --x-ignore-semgrepignore-files "${args[@]}" --baseline-commit "$BASE" --json-output="$RUNNER_TEMP/semgrep-tests.json" "${tests[@]}"
           fi
           sonar="$RUNNER_TEMP/sonar-findings.jsonl"
-          (cd "$RUNNER_TEMP/grader" && python -m scripts.sonar_findings --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$sonar" || code=$?
+          sonar_scan() {
+            (cd "$RUNNER_TEMP/grader" && python -m scripts.sonar_findings --base "$RUNNER_TEMP/base" --head "$GITHUB_WORKSPACE") > "$sonar"
+          }
+          scan "Sonar reader" - sonar_scan
           found="$RUNNER_TEMP/own-rules.jsonl"
           for report in "$RUNNER_TEMP/semgrep.json" "$RUNNER_TEMP/semgrep-helpers.json" "$RUNNER_TEMP/semgrep-tests.json"; do
             if [[ -s "$report" ]]; then
-              jq -c '.results[] | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
+              jq -c '.results[]? | {path, line: .start.line, rule: (.check_id | split(".") | last), text: (.extra.message | gsub("\\s+"; " "))}' "$report"
             fi
           done | cat - "$sonar" | sort -u > "$found"
           jq -r '"::error file=\(.path),line=\(.line),title=\(.rule)::\(.path):\(.line): \(.rule): \(.text)"' "$found"
@@ -535,15 +576,12 @@ jobs:
             if [[ -s "$found" ]]; then
               jq -r '"- \(.path):\(.line): \(.rule): \(.text)"' "$found"
               echo "held=true" >> "$GITHUB_OUTPUT"
-            elif [[ "$code" == 0 ]]; then
+            elif [[ "$unreadable" == 0 ]]; then
               echo "No new finding."
-            else
-              echo "The scan did not grade this head."
-              echo "::warning title=own-rules::The scan of our own rules did not grade this head" >&2
             fi
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Hold the landing on a new finding
-        if: steps.static.outputs.held == 'true'
+        if: always() && (steps.static.outputs.held == 'true' || steps.static.outcome == 'failure')
         run: exit 1
 
   worker-image:
