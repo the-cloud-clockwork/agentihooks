@@ -1,6 +1,6 @@
 {
   "id": "mcp-skills-contract",
-  "origin": "operator",
+  "origin": "regression",
   "operator_words": "Skills provider and the resources/prompts transforms: skill://dev-cycle/SKILL.md equals the bundle file; _manifest hashes equal sha256; fastmcp.utilities.skills.sync_skills(client, tmp) materializes dev-cycle; list_tools contains list_resources, read_resource, list_prompts, get_prompt.",
   "ordered_at": "2026-10-19",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-2",
