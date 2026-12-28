@@ -120,7 +120,8 @@ def share(bao: openbao_kv.OpenBao, folder: Path, number: int) -> None:
         )
         with _locked(folder):
             kept = _load(folder)
-            _save(folder, Kept(rows=kept["rows"], unshared=[row for row in kept["unshared"] if row not in sent]))
+            unshared = [row for row in kept["unshared"] if row not in sent]
+            _save(folder, Kept(rows=kept["rows"], unshared=unshared))
     except (OSError, openbao_kv.OpenBaoError) as exc:
         print(NOT_SHARED.format(error=exc), file=sys.stderr)
 

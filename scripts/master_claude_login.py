@@ -515,7 +515,7 @@ def note(
     stops no launch."""
     try:
         email = _email(_read(target / CONFIG).get(ACCOUNT))
-        sign_in, access = order(_grant(target) if grant is None else grant)
+        sign_in_ends, access_ends = order(_grant(target) if grant is None else grant)
         account = aicode_tokens.slug(email) if email else ""
     except ValueError as exc:
         print(master_login_history.NOT_KEPT.format(error=exc), file=sys.stderr)
@@ -526,8 +526,8 @@ def note(
         event=event,
         why=why,
         account=account,
-        sign_in_ends=sign_in,
-        access_ends=access,
+        sign_in_ends=sign_in_ends,
+        access_ends=access_ends,
     )
     master_login_history.add(folder, row)
 
