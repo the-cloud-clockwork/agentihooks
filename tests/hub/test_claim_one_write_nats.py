@@ -6,7 +6,7 @@ import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
-from threading import Barrier, Event, local
+from threading import Barrier, Event, get_ident, local
 from traceback import extract_stack
 from types import SimpleNamespace
 from typing import Any, cast
@@ -125,6 +125,33 @@ def test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead(
 
         assert hub.admit(SLUG, ask()) is not None
         assert [root for root in whole if ".agents." in root or ".executions." in root] == []
+
+
+def test_list_of_calls(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    lines, me, real_mark, run = list[str](), get_ident(), admission._StepTimer.mark, records.Records._run
+
+    def mark(self: Any, step: str) -> None:
+        lines.append(f"== {step}")
+        real_mark(self, step)
+
+    def named(self: Any, call: Any) -> Any:
+        frames = [one for one in extract_stack() if "/scripts/" in one.filename and "/inbox/record" not in one.filename]
+        shown = " < ".join(f"{one.name}:{one.lineno}" for one in reversed(frames[-5:]))
+        held = {name: value for name, value in call.cr_frame.f_locals.items() if name != "self"}
+        own = "   " if get_ident() == me else " ~ "
+        lines.append(f"{own}{call.__name__} joined={joined() is not None} {shown} || {str(held)[:260]}")
+        return run(self, call)
+
+    with swarm(url) as rig:
+        rig.store.update(SLUG, max_eng=2, scaling="manual")
+        hub = rig.hub()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
+        rig.store.redis.forget()
+        monkeypatch.setattr(admission._StepTimer, "mark", mark)
+        monkeypatch.setattr(records.Records, "_run", named)
+        assert hub.admit(SLUG, ask()) is not None
+    raise AssertionError("LISTBEGIN\n" + "\n".join(lines) + "\nLISTEND")
 
 
 @pytest.mark.feature("hub-claim-one-write")
