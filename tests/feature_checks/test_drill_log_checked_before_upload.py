@@ -31,9 +31,7 @@ def test_the_registered_check_plays_cleanup_without_touching_live_resources(
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 @pytest.mark.parametrize("broken", ["raw", "missing", "errors"])
-def test_the_registered_check_refuses_raw_missing_or_useless_logs(
-    monkeypatch: pytest.MonkeyPatch, broken: str
-) -> None:
+def test_the_registered_check_refuses_raw_missing_or_useless_logs(monkeypatch: pytest.MonkeyPatch, broken: str) -> None:
     def cleanup() -> None:
         for _, _, kept in drill.FOLLOWED:
             if broken == "missing":
