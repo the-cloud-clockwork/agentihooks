@@ -21,7 +21,6 @@
     "tests/swarm/test_front_seat_empty.py::test_a_failed_launch_revokes_the_still_valid_cached_front_lease",
     "tests/swarm/test_front_seat_empty.py::test_no_qualified_stand_in_starts_automation_after_the_grace",
     "tests/swarm/test_front_seat_empty.py::test_a_missed_front_hook_does_not_shorten_the_automation_grace",
-    "tests/swarm/test_front_seat_empty.py::test_a_front_launch_inside_its_deadline_prevents_a_second_fallback",
-    "tests/swarm/test_master_seat_fence.py::test_only_a_silent_hive_is_ordered_to_end_the_old_master"
+    "tests/swarm/test_front_seat_empty.py::test_a_front_launch_inside_its_deadline_prevents_a_second_fallback"
   ]
 }
