@@ -227,6 +227,7 @@ your task kind needs. The ledger refuses `done` without it.
 | code | `agentihooks swarm <slug> done --commit <commit-url>` after a direct landing, else `agentihooks swarm <slug> done --pr <url>` |
 | ops, tune | `agentihooks swarm <slug> done --command "<command run>" --output "<its output>"`; add `--commit <commit-url>` when the work landed by a commit on dev |
 | troubleshoot | `agentihooks swarm <slug> done --root-cause "<cause>" --evidence "<what shows it>" --fix <url>`, or `--filed "<follow up>"` instead of `--fix`; add `--commit <commit-url>` when it landed by a commit on dev |
+| troubleshoot, cause refuted | `agentihooks swarm <slug> done --refuted "<claim>" --evidence <link>` with nothing landed. It names the judge to message until one agrees. Unproven is not refuted: file a follow up or block |
 | research | `agentihooks swarm <slug> done --finding <url>` |
 
 Stop after `done`; the swarm closes the session.

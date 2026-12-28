@@ -2294,12 +2294,12 @@ def cmd_done(store: RedisStore, args: argparse.Namespace) -> None:
     done_gate.require_local(store, args.slug, agent.task)
     ledger = LedgerClient()
     row = ledger.task(args.slug, agent.task) or {}
-    proof = {key: getattr(args, f"proof_{key}") for key in ledger_kinds.PROOF_KEYS if getattr(args, f"proof_{key}")}
+    proof = {key: sent for key in ledger_kinds.PROOF_KEYS if (sent := getattr(args, f"proof_{key}", ""))}
     if ledger_kinds.kind(row) == "workflow":
         if (found := _workflow_proof(store, args.slug, agent, ledger, row)) is None:
             return
         proof.update(found)
-    proven = {**row, "proof": {**(row.get("proof") or {}), **proof}}
+    proven = done_gate.proven(ledger, args, row, proof)
     review.require_done(store, args.slug, ledger_kinds.kind(row), agent.lane, agent.task)
     missing = ledger_kinds.unmet(proven)
     if missing:
