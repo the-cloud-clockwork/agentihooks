@@ -1049,7 +1049,7 @@ def test_the_ordinary_load_failure_keeps_only_the_small_server_logs() -> None:
     ]
     assert len(uploads) == 1
     upload = uploads[0]
-    assert upload["if"] == "${{ failure() && !inputs.streams && !inputs.compare }}"
+    assert upload["if"] == ("${{ failure() && !inputs.streams && !inputs.compare && steps.key.outputs.hit != 'true' }}")
     assert upload["uses"] == "./.github/actions/retry-upload"
     assert upload["with"]["path"].splitlines() == ["load-evidence/**/server.log", "load-evidence/**/server-read.log"]
     assert upload["with"]["retention-days"] == 7
