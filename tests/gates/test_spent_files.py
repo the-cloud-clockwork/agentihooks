@@ -18,7 +18,7 @@ from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
 from scripts.swarm_ledger import ledger
 from tests.store_double import StoreDouble, StoreServer
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("gate-count-files-leave")]
+pytestmark = pytest.mark.unit
 SLUG, HIVE = "demo", "hive-a"
 MINUTE, HOUR, DAY = 60, 3600, 86400
 
@@ -51,6 +51,7 @@ def spent(gate: str, subject: str, age_s: float, counter: str = "launches", call
 
 
 @pytest.mark.parametrize(("gate", "counter"), [("reruns", "reruns"), ("subagents", "launches")])
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_file_of_an_ended_call_leaves_and_its_count_stays(rig: SimpleNamespace, gate: str, counter: str) -> None:
     budget = spent(gate, "t1", 2 * HOUR, counter, "ended")
     rig.beat()
@@ -58,6 +59,7 @@ def test_the_file_of_an_ended_call_leaves_and_its_count_stays(rig: SimpleNamespa
     assert budget.spent("t1", counter) == 1
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_a_call_that_may_still_be_refused_gives_its_spend_back_after_a_beat(rig: SimpleNamespace) -> None:
     budget = spent("subagents", "t1", MINUTE, call="running")
     rig.beat()
@@ -65,6 +67,7 @@ def test_a_call_that_may_still_be_refused_gives_its_spend_back_after_a_beat(rig:
     assert budget.spent("t1", "launches") == 0
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_counts_of_a_done_task_leave(rig: SimpleNamespace) -> None:
     budget = spent("subagents", "t1", 3 * DAY)
     spent("subagents", "t1", 3 * DAY, "reviews")
@@ -74,6 +77,7 @@ def test_the_counts_of_a_done_task_leave(rig: SimpleNamespace) -> None:
 
 
 @pytest.mark.parametrize("state", ["open", "claimed", "blocked", "pr", None])
+@pytest.mark.feature("gate-count-files-leave")
 def test_a_task_that_is_not_done_keeps_its_count_however_old(rig: SimpleNamespace, state: str | None) -> None:
     budget = spent("subagents", "t1", 90 * DAY)
     rig.states = {"t1": state} if state else {}
@@ -82,6 +86,7 @@ def test_a_task_that_is_not_done_keeps_its_count_however_old(rig: SimpleNamespac
     assert budget.spent("t1", "launches") == 1
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_a_done_task_that_spent_lately_keeps_its_count_for_a_reopen(rig: SimpleNamespace) -> None:
     budget = spent("subagents", "t1", 3 * DAY)
     spent("subagents", "t1", DAY, "reviews")
@@ -90,6 +95,7 @@ def test_a_done_task_that_spent_lately_keeps_its_count_for_a_reopen(rig: SimpleN
     assert budget.spent("t1", "launches") == 1
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_a_name_that_may_stand_for_another_task_keeps_its_count(rig: SimpleNamespace) -> None:
     budget = spent("subagents", "t.1", 3 * DAY)
     rig.states = {"t_1": "done", "t.1": "open"}
@@ -97,6 +103,7 @@ def test_a_name_that_may_stand_for_another_task_keeps_its_count(rig: SimpleNames
     assert budget.spent("t.1", "launches") == 1
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_rerun_counts_leave_once_github_allows_no_rerun(rig: SimpleNamespace) -> None:
     old, late = "a" * 40, "b" * 40
     budget = spent("reruns", old, 31 * DAY, "reruns")
@@ -106,6 +113,7 @@ def test_rerun_counts_leave_once_github_allows_no_rerun(rig: SimpleNamespace) ->
     assert budget.spent(late, "reruns") == 1
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_pass_runs_every_five_minutes_and_asks_for_a_hundred_tasks_at_once(rig: SimpleNamespace) -> None:
     names = [f"t{number}" for number in range(130)]
     for name in names:
@@ -129,6 +137,7 @@ def test_the_pass_runs_every_five_minutes_and_asks_for_a_hundred_tasks_at_once(r
         ledger.Unauthenticated("unauthenticated: refused"),
     ],
 )
+@pytest.mark.feature("gate-count-files-leave")
 def test_a_ledger_that_does_not_answer_keeps_every_count_and_the_beat(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: BaseException
 ) -> None:
