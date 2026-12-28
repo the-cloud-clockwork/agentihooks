@@ -172,7 +172,7 @@ def test_main_terminates_after_validation(monkeypatch, capsys):
 
 def _ends_with_lock(monkeypatch, target: str, waits: list[float], renewal_ends: bool) -> list[bool]:
     """End a session while a login slot renews; whether the renewal still ran at each signal."""
-    lock = login.home(2) / login.REFRESH_LOCK
+    lock = login.home(2) / ".oauth_refresh.lock"
     lock.mkdir(parents=True)
     held: list[bool] = []
 
