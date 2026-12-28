@@ -1,7 +1,11 @@
 """The weekly delivery report: merged count, median hours open and median distinct Tests runs per merged pull request."""
 
 import json
-from datetime import UTC, datetime
+import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from threading import Event, Lock
 from typing import Any, cast
 
 import pytest
@@ -629,3 +633,76 @@ def test_finalize_holds_an_exclusive_lock_that_expires(monkeypatch: pytest.Monke
     monkeypatch.setattr(delivery_week, "collect", fake_collect)
     assert delivery_week.finalize(redis, ".", now) is not None
     assert ttls and ttls[0] is not None and ttls[0] > 0
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path) -> None:
+    week = delivery_week.week_start(datetime.now(UTC))
+    pushes = [landing(n, at=week.isoformat(), note=n % 2 == 1) for n in range(8)]
+    lock = Lock()
+    four_started, excess, release = Event(), Event(), Event()
+    active = peak = 0
+
+    def runner(args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        nonlocal active, peak
+        assert options["cwd"] == str(tmp_path)
+        path = args[args.index("api") + 1]
+        if "/activity?" in path:
+            return subprocess.CompletedProcess(
+                args, 0, stdout="\n".join(json.dumps(push) for push in pushes), stderr=""
+            )
+        assert "/compare/" in path
+        with lock:
+            active += 1
+            peak = max(peak, active)
+            if active == 4:
+                four_started.set()
+            if active > 4:
+                excess.set()
+        try:
+            assert release.wait(5)
+            return subprocess.CompletedProcess(args, 0, stdout="1" if "...note" in path else "0", stderr="")
+        finally:
+            with lock:
+                active -= 1
+
+    with ThreadPoolExecutor(max_workers=1) as coordinator:
+        count = coordinator.submit(delivery_week.count_landings, str(tmp_path), [week], runner)
+        try:
+            assert four_started.wait(5)
+            assert not excess.wait(0.25)
+        finally:
+            release.set()
+        assert count.result(timeout=5) == {week.date().isoformat(): 4}
+    assert peak == 4
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+def test_landing_counts_refuse_a_window_older_than_github_keeps(tmp_path: Path) -> None:
+    def runner(args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        raise AssertionError("An expired activity window must fail before reading GitHub")
+
+    week = delivery_week.week_start(datetime.now(UTC) - timedelta(days=367))
+    with pytest.raises(SwarmError, match="^GitHub keeps no push of dev from more than a year ago$"):
+        delivery_week.count_landings(str(tmp_path), [week], runner)
+
+
+@pytest.mark.feature("swarm-weekly-delivery-metrics")
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {},
+        {"landings": None},
+        {"landings": 0},
+        {"landings": False},
+        {"landings": ""},
+        {"landings": []},
+        {"landings": {}},
+    ],
+)
+def test_recovery_keeps_missing_and_falsy_landing_counts_below_the_floor(fields: dict[str, Any]) -> None:
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    delivery_week.save(redis, {"week": "2026-12-07", "complete": True, **fields})
+    assert delivery_week.recovered(redis) is False
