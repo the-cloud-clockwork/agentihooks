@@ -19,7 +19,13 @@ def relay_item(world: InboxStore, item: Item) -> str:
     from scripts.swarm.store_faults import Changed
     from scripts.swarm_v2 import stand_in
 
-    if not world.world or item.state in CLOSED or world.home(item.address) == world.world:
+    if not world.world:
+        return ""
+    try:
+        item = world.get(item.id)
+    except Gone:
+        return ""
+    if item.state in CLOSED or world.home(item.address) == world.world:
         return ""
     if world.home(item.sender) != world.world:
         if not MOVING_SEAT.fullmatch(item.address):

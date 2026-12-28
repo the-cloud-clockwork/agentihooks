@@ -31,6 +31,7 @@ def goes_on() -> bool:
     hive.home.side_effect = home
     hive.history.return_value = []
     hive.pending_items.return_value = listed
+    hive.get.side_effect = {item.id: item for item in listed}.__getitem__
     hive.withdraw.side_effect = withdraw
     with patch.object(relay, "InboxStore", store), patch.object(scope, "members", return_value=["hive"]):
         try:

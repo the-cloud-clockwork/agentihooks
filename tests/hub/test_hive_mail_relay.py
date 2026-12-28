@@ -341,3 +341,20 @@ def test_the_relay_reads_the_current_item_once_before_its_copy(
     assert relay.relay_item(mail.source, mail.item) == mail.item.id
     assert reads == [mail.item.id]
     assert mail.rig.inbox.get(mail.item.id).state == "pending"
+
+
+@pytest.mark.feature("relay-looks-again-before-send")
+def test_the_current_message_check_rejects_a_relay_that_trusts_the_listed_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks.relay_current_message import reads_current
+
+    assert reads_current()
+    forward = relay.relay_item
+
+    def stale(world: InboxStore, item: Item) -> str:
+        monkeypatch.setattr(world, "get", lambda item_id: item)
+        return forward(world, item)
+
+    monkeypatch.setattr(relay, "relay_item", stale)
+    assert not reads_current()

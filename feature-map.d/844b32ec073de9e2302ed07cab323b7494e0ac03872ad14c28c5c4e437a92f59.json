@@ -8,6 +8,7 @@
     "tests/hub/test_hive_mail_relay.py::test_a_message_settled_after_listing_is_not_copied_and_live_mail_still_arrives",
     "tests/hub/test_hive_mail_relay.py::test_a_message_redirected_after_listing_is_not_sent_to_its_old_address",
     "tests/hub/test_hive_mail_relay.py::test_the_fresh_read_skips_only_a_gone_message",
-    "tests/hub/test_hive_mail_relay.py::test_the_relay_reads_the_current_item_once_before_its_copy"
+    "tests/hub/test_hive_mail_relay.py::test_the_relay_reads_the_current_item_once_before_its_copy",
+    "tests/hub/test_hive_mail_relay.py::test_the_current_message_check_rejects_a_relay_that_trusts_the_listed_item"
   ]
 }
