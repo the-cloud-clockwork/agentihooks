@@ -115,7 +115,7 @@ def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -
 
 
 def _streams_as_one(argv: list[str], *, capture_output: bool, **options: Any) -> subprocess.CompletedProcess[str]:
-    """Run argv with its error stream written into its output, so both keep the order they were written in."""
+    """Run argv with its error stream written into its output, so what a gate wrote to either stays with that gate."""
     done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
     done.stderr = done.stdout
     return done
