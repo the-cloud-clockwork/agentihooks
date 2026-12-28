@@ -11,7 +11,7 @@ MESSAGES = {OWN: "Repair the probe; task t1", OTHER: "Bring the defect; task t2"
 
 
 def beside_text() -> bool:
-    """Whether the source's own commit on dev is read out of its text, and its pull request where the text names none."""
+    """Whether the source's own commit on dev is read out of its text, and no commit where the text names none of its own."""
     from hooks.context import documentation_evidence
     from scripts.swarm import ledger_events
 

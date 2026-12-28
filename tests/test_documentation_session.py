@@ -146,8 +146,11 @@ def answered(path: str, run: object) -> dict[str, Any]:
     return {"status": status, "commit": {"message": message}}
 
 
-def silent(path: str, run: object) -> dict[str, Any]:
-    raise SwarmError("gh: timed out")
+def half_silent(path: str, run: object) -> dict[str, Any]:
+    """What GitHub answers while it is silent about one of the commits a text mentions."""
+    if OTHER.rpartition("/")[2] in path:
+        raise SwarmError("gh: timed out")
+    return answered(path, run)
 
 
 def document(
@@ -268,7 +271,7 @@ def test_a_silent_github_keeps_the_request_until_it_answers_for_a_commit_beside_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     source = {"id": "t2", "title": "Landed", "kind": "code", "pr_url": OLDER_PULL, "proof": {"evidence": MIXED}}
-    assert document({"t2": source}, tmp_path, monkeypatch, silent) == {}
+    assert document({"t2": source}, tmp_path, monkeypatch, half_silent) == {}
     [request] = (tmp_path / "state" / "documentation").glob("*.json")
     assert json.loads(request.read_text())["status"] == "pending"
     monkeypatch.setattr(merge_queue, "rest", answered)

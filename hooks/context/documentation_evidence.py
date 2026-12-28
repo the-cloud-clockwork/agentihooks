@@ -117,12 +117,12 @@ def delivered_commits(source: dict[str, Any]) -> list[str]:
         links = text.split()
         if links and all(map(done_gate.COMMIT_LINK.fullmatch, links)):
             return links
-        if own := _own_commits(source, text):
+        if own := _commits_beside_text(source, text):
             return own
     return []
 
 
-def _own_commits(source: dict[str, Any], text: str) -> list[str]:
+def _commits_beside_text(source: dict[str, Any], text: str) -> list[str]:
     from scripts.swarm import done_gate
     from scripts.swarm.store import SwarmError
 
