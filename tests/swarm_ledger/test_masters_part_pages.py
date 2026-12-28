@@ -37,12 +37,18 @@ def store(monkeypatch: pytest.MonkeyPatch, now: int) -> RedisStore:
     for hive_id, name in ((HIVE, "hive-jr63"), (PART, "hive-cd45")):
         registry.update(held.redis, hive_id, ["ui=no", f"name={name}", "max-agents=9"])
         registry.beat(held.redis, hive_id, {"heartbeat_at": now})
-    for name, lane, home in (("eng@1", "eng", HIVE), ("eng@2", "eng", HIVE), ("m@1", "master", PART)):
-        held.start_execution(SLUG, AgentRecord(name, lane, lane, harness="claude", seat=f"{name}@sw", hive=home))
-    measure(held, HIVE, now, ["eng@1"])
-    measure(held, PART, now, ["m@1", "slave@1"])
+    named = [agent(held, lane, home) for lane, home in (("eng", HIVE), ("eng", HIVE), ("master", PART))]
+    measure(held, HIVE, now, named[:1])
+    measure(held, PART, now, [named[2], "outside"])
     auth.link(held.redis, {PART: HIVE})
     return held
+
+
+def agent(store: RedisStore, lane: str, hive_id: str) -> str:
+    """Start one agent of the lane on the member and return its name."""
+    name = store.next_name(SLUG, lane)
+    record = AgentRecord(name, lane, lane, harness="claude", seat=f"{lane}-{name}@{SLUG}", hive=hive_id)
+    return store.start_execution(SLUG, record).name
 
 
 def measure(store: RedisStore, hive_id: str, at: int, names: list[str], **limits: float) -> None:
@@ -72,7 +78,7 @@ def test_the_hives_table_shows_one_row_with_all_its_agents_and_its_master(store:
     [row] = hives.view(store, now)
 
     assert (row["id"], row["name"], row["agents"], row["live"]) == (HIVE, "hive-jr63", 4, True)
-    assert row["master"] == {"slug": SLUG, "name": "m@1"}
+    assert (row["master"]["slug"], row["master"]["name"].partition("@")[0]) == (SLUG, "master")
     assert row["parts"] == [{"id": PART, "name": "hive-cd45", "live": True, "heartbeat_at": now}]
 
 
