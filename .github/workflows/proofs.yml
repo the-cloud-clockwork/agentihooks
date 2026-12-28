@@ -68,7 +68,7 @@ permissions:
 
 jobs:
   disclosure-baseline:
-    if: inputs.proof == 'disclosure-baseline'
+    if: inputs.proof == 'disclosure-baseline' && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor)
     runs-on: ${{ contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 15
     permissions:

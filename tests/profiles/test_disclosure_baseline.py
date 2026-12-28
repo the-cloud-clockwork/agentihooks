@@ -79,6 +79,8 @@ def test_snapshot_renders_eight_isolated_homes_with_source_provenance(tmp_path: 
 def test_baseline_proof_checks_out_only_pinned_source_repositories() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "proofs.yml").read_text())
     job = workflow["jobs"]["disclosure-baseline"]
+    assert "github.actor" in job["if"] and "github.triggering_actor" in job["if"]
+    assert job["if"].count("contains(fromJSON(") == 2
     checkouts = [step["with"] for step in job["steps"] if step.get("uses") == "actions/checkout@v4"]
     assert len(checkouts) == 2
     assert all(
