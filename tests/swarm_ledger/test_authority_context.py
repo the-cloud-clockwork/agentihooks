@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -46,9 +47,35 @@ def source_aliases(tree, package):
     return result
 
 
+LAUNCHES = (
+    "subprocess.",
+    "asyncio.create_subprocess",
+    "os.spawn",
+    "os.posix_spawn",
+    "os.exec",
+    "os.fork",
+    "os.system",
+    "os.popen",
+)
+SECRET_READER = "scripts.swarm_ledger.authority_context.secret"
+SOUGHT = [name.rstrip(".").split(".") for name in (*LAUNCHES, SECRET_READER)]
+PACKAGES = {parts[0] for parts in SOUGHT}
+NAMED_MODULE = re.compile("|".join(sorted({rf"\b{parts[-2:][0]}\b" for parts in SOUGHT})))
+NAMED_CALL = re.compile("|".join(rf"\b{parts[-1]}" for parts in SOUGHT))
+
+
+def root_name(node: ast.expr) -> str:
+    """The name an expression starts with, or nothing when it starts with something else."""
+    while isinstance(node, (ast.Attribute, ast.Subscript, ast.Call)):
+        node = node.func if isinstance(node, ast.Call) else node.value
+    return node.id if isinstance(node, ast.Name) else ""
+
+
 def calls_in(source: str, path: Path) -> list[tuple[str, int, str, str]]:
-    """The calls of one source, each with its full name and the function that holds it."""
+    """The calls of one source into a module that starts children or holds the secret, by full name and function."""
     result: list[tuple[str, int, str, str]] = []
+    if not (NAMED_MODULE.search(source) and NAMED_CALL.search(source)):
+        return result
     tree = ast.parse(source)
     aliases = source_aliases(tree, ".".join(path.parent.parts))
     functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -58,6 +85,9 @@ def calls_in(source: str, path: Path) -> list[tuple[str, int, str, str]]:
     ):
         owners.update(dict.fromkeys(range(item.lineno, (item.end_lineno or 0) + 1), item.name))
     for node in (item for item in ast.walk(tree) if isinstance(item, ast.Call)):
+        root = root_name(node.func)
+        if aliases.get(root, root).partition(".")[0] not in PACKAGES:
+            continue
         name = ast.unparse(node.func)
         first, dot, rest = name.partition(".")
         name = aliases.get(first, first) + (dot + rest if dot else "")
@@ -86,23 +116,12 @@ def child_launches(calls):
         "subprocess.list2cmdline",
         "subprocess.SubprocessError",
     }
-    prefixes = (
-        "subprocess.",
-        "asyncio.create_subprocess",
-        "os.spawn",
-        "os.posix_spawn",
-        "os.exec",
-        "os.fork",
-        "os.system",
-        "os.popen",
-    )
     return sorted(
-        f"{path}:{line}:{name}" for path, line, name, _ in calls if name.startswith(prefixes) and name not in excluded
+        f"{path}:{line}:{name}" for path, line, name, _ in calls if name.startswith(LAUNCHES) and name not in excluded
     )
 
 
 def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with_neither_is_not_parsed() -> None:
-    reader = "scripts.swarm_ledger.authority_context.secret"
     ways = {
         "import subprocess\nsubprocess.run([])\n": "subprocess.run",
         "import subprocess as s\ns.Popen([])\n": "subprocess.Popen",
@@ -116,10 +135,10 @@ def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with
         "from os import forkpty\nforkpty()\n": "os.forkpty",
         "from os import system as run\nrun('x')\n": "os.system",
         "import os as o\no.popen('x').read()\n": "os.popen",
-        "from scripts.swarm_ledger import authority_context as a\na.secret()\n": reader,
-        "from .authority_context import secret as s\ns()\n": reader,
-        "from . import authority_context\nauthority_context.secret()\n": reader,
-        "import scripts.swarm_ledger.authority_context as a\na.secret()\n": reader,
+        "from scripts.swarm_ledger import authority_context as a\na.secret()\n": SECRET_READER,
+        "from .authority_context import secret as s\ns()\n": SECRET_READER,
+        "from . import authority_context\nauthority_context.secret()\n": SECRET_READER,
+        "import scripts.swarm_ledger.authority_context as a\na.secret()\n": SECRET_READER,
     }
     path = Path("scripts/swarm_ledger/example.py")
     found = {source: [name for _, _, name, _ in calls_in(source, path)] for source in ways}
@@ -137,9 +156,7 @@ def test_every_discovered_child_launch_inherits_no_server_authority(monkeypatch,
     calls = source_calls()
     launches = child_launches(calls)
     assert launches
-    readers = {
-        f"{path}:{owner}" for path, _, name, owner in calls if name == "scripts.swarm_ledger.authority_context.secret"
-    }
+    readers = {f"{path}:{owner}" for path, _, name, owner in calls if name == SECRET_READER}
     assert readers == {"scripts/swarm_ledger/ledger.py:derived_token", "scripts/swarm/runtime.py:_ledger_token"}
     print(json.dumps({"child_launch_paths": launches}))
     code = "import os; from scripts.swarm_ledger import authority_context; print(bool(os.environ.get('SWARM_SECRET') or authority_context.secret()))"
