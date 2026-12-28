@@ -84,9 +84,9 @@ def _body(
     return json.dumps({"stream_name": stream, "config": config}).encode()
 
 
-def _groups(stream: str, subjects: list[str], deliver: str, limit: int) -> list[list[str]]:
+def _groups(stream: str, subjects: list[str], deliver: str, limit: int, rate: int = 0) -> list[list[str]]:
     """Splits subjects into runs whose consumer create fits limit; a subject too long alone is a run of its own."""
-    base = len(_body(stream, [], deliver))
+    base = len(_body(stream, [], deliver, rate=rate))
     groups: list[list[str]] = []
     sizes: list[int] = []
     for subject in subjects:
@@ -136,7 +136,7 @@ async def last_per_subject(
     up to 32 MiB ahead, which takes the right to publish on $JS.FC of the stream. A connection reads one of these at a
     time. A message that ends its life after the server counted it is never sent; the read then ends without it.
 
-    A login without that right names a rate, the bytes the server sends in a second. The reader has to keep up with it:
+    A caller whose login lacks that right names a rate, the bytes the server sends in a second. It has to keep up:
     what it has not taken waits in the client, which drops messages after 128 MiB, and the read then fails.
     """
     wanted = list(dict.fromkeys(subjects))
@@ -304,7 +304,7 @@ async def _last(
     found: dict[str, Last] = {}
     lacking = False
     held, leader = await newest(js, stream)
-    for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload):
+    for group in _groups(stream, wanted, nc.new_inbox(), nc.max_payload, rate):
         sub, info = await _consumer(js, stream, group, headers_only, paced, 0, rate)
         needed = held if info.get("cluster", {}).get("leader", leader) != leader else 0
         after, number = info["delivered"].get("stream_seq", 0), 0
