@@ -916,7 +916,7 @@ def test_a_signal_during_log_cleanup_keeps_only_redacted_evidence(
     assert kept.read_text().startswith(error)
     assert fake_token not in kept.read_text()
     assert not drill.FOLLOWED
-    assert ("container", "ls", "-aq", "--filter", "label=agentihooks.failover=net") in docker.calls
+    assert ("container", "ls", "-q", "-a", "--filter", "label=agentihooks.failover=net") in docker.calls
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
