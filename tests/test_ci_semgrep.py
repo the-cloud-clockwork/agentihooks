@@ -389,6 +389,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
         ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
         ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
+        ".semgrep-incidents/package-copy-takes-the-python-cache.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -479,6 +480,35 @@ def test_the_joined_server_rule_reaches_every_test_file_and_names_functions_that
         entry["pattern"].removesuffix("(...)") for entry in rule["pattern-either"][0]["patterns"][0]["pattern-either"]
     ]
     assert makers == ["http.server.ThreadingHTTPServer", *_product_makers_of_threaded_servers()]
+
+
+@pytest.mark.feature("test-package-copy-leaves-the-cache")
+def test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_that_hold_python() -> None:
+    name = ".semgrep-incidents/package-copy-takes-the-python-cache.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    source = re.compile(rule["patterns"][-1]["metavariable-regex"]["regex"])
+    held = (
+        "PACKAGE",
+        "sidecar.PACKAGE",
+        "install.PACKAGE_FEATURES_DIR",
+        'install.PROFILES_DIR / "_base"',
+        'ROLES / "expert"',
+        "SKILL",
+        'ROOT / ".github/coverage"',
+        'root / "scripts"',
+        "REPO / folder",
+        "root / words[1]",
+    )
+    left = (
+        "FIXTURES",
+        'ROOT / ".github/workflows"',
+        "ROOT / images.SOURCE",
+        'work / "tests"',
+        "tree",
+        "page_words.PAGE",
+    )
+    assert [text for text in (*held, *left) if source.match(text)] == [*held]
 
 
 WAIT_BOUNDS = "New test waits keep a bound of ten seconds or more"

@@ -1,0 +1,13 @@
+{
+  "id": "test-package-copy-leaves-the-cache",
+  "origin": "regression",
+  "behaviour": "A test that copies a live folder holding Python together with its Python cache is refused by an outage rule over every test file in the full gate and over the changed test files in the type proof of a branch: a package, profile, role or skill folder by the name of its constant, the hooks, scripts, profiles, tests or coverage folder of the repository, and a repository folder named by a variable. A copy that leaves the cache out, a copy of a data folder and a copy of a tree the test built stay allowed.",
+  "seam": "the rule package-copy-takes-the-python-cache, the gates job of .github/workflows/semgrep.yml and the branch-own-rules job of .github/workflows/proofs.yml",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-seat-check-copy-without-cache",
+  "rules": [
+    "package-copy-takes-the-python-cache"
+  ],
+  "tests": [
+    "tests/test_ci_semgrep.py::test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_that_hold_python"
+  ]
+}
