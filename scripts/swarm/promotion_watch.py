@@ -204,7 +204,17 @@ def outages(
     if not gone:
         return causes
     shards_lost = any(job.split(" (")[0] == SHARD_JOB for job, _ in gone)
-    starved = [c for c in causes if c not in gone and starves(c, shards_lost)]
+    split_lost = any(job.split(" (")[0] == "split" for job, _ in gone)
+    starved = [
+        c
+        for c in causes
+        if c not in gone
+        and (
+            starves(c, shards_lost)
+            or split_lost
+            and any(f"Artifact not found for name: {artifact}-" in c[1] for artifact in ("split", "collected"))
+        )
+    ]
     signs = [sign for sign in OUTAGE_SIGNS if any(sign in why for _, why in gone)]
     because = "; ".join(signs) or f"{SETUP_STEP} failed or {TEST_STEP} never ran"
     names = ", ".join(job for job, _ in gone)
