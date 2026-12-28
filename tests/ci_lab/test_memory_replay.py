@@ -87,8 +87,9 @@ def test_cli_replays_the_supplied_archive(archive: Path, capsys: pytest.CaptureF
 
 
 @pytest.mark.feature("lab-scheduler-archive-memory-replay")
+@pytest.mark.parametrize("plant_tests", [0, 2])
 def test_full_replay_uses_the_archives_source_without_losing_test_records(
-    archive: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    archive: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], plant_tests: int
 ) -> None:
     store = tmp_path / "source"
     store.mkdir()
@@ -126,15 +127,17 @@ def test_full_replay_uses_the_archives_source_without_losing_test_records(
     document["commit"] = commit
     with zipfile.ZipFile(archive, "w") as packed:
         packed.writestr("packed.json", json.dumps(document))
-    result = memory_replay.replay(archive, store=store, commit=commit)
+    result = memory_replay.replay(archive, store=store, commit=commit, plant=(plant_tests, 2))
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert result["source_commit"] == commit
     assert result["members"] == result["tests"] == 3
     assert result["batches"] == 2
+    expected = memory_replay.planted(dep_manifest.unpack(document), plant_tests, sorted(files)[:2])
+    assert result["planted_tests"] == plant_tests
     assert result["payload_bytes"] == sum(
         len(payload.encode())
         for payload in memory_replay.batch_payloads(
-            dep_manifest.unpack(document),
+            expected,
             [("tests/test_a.py::test_one", "tests/test_a.py::test_two"), ("tests/test_b.py::test_three",)],
         )
     )
