@@ -12,7 +12,7 @@ from scripts.routing import login_schedule
 from scripts.scheduler.core import Scheduler
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-one-per-machine-store")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -28,6 +28,7 @@ def scheduler(monkeypatch: pytest.MonkeyPatch) -> Scheduler:
     return live
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 @pytest.mark.parametrize("enabled", [True, False])
 def test_a_private_install_leaves_every_timer_of_the_machine_alone(
     scheduler: Scheduler, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, enabled: bool

@@ -14,7 +14,7 @@ import pytest
 
 from scripts.scheduler import service
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("scheduler-one-per-machine-store")]
+pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 SUPERVISOR = """
@@ -74,6 +74,7 @@ def start(tmp_path: Path) -> Iterator[Start]:
         process.communicate(timeout=20)
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_supervisor_from_another_home_ends_while_a_live_one_holds_the_store(tmp_path: Path, start: Start) -> None:
     first = start("account")
     _until(lambda: _serves(tmp_path / "account"), "the first supervisor")
@@ -85,6 +86,7 @@ def test_a_supervisor_from_another_home_ends_while_a_live_one_holds_the_store(tm
     assert not _serves(tmp_path / "private")
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_the_place_of_a_killed_supervisor_is_taken_at_once_from_any_home(tmp_path: Path, start: Start) -> None:
     first = start("private")
     _until(lambda: _serves(tmp_path / "private"), "the first supervisor")
@@ -95,6 +97,7 @@ def test_the_place_of_a_killed_supervisor_is_taken_at_once_from_any_home(tmp_pat
     assert second.poll() is None
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 @pytest.mark.parametrize(
     "settings",
     [
@@ -115,6 +118,7 @@ def test_the_supervisor_of_a_separate_store_runs_beside_it(
     assert (first.poll(), second.poll()) == (None, None)
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_the_unit_takes_over_from_a_supervisor_of_another_home(tmp_path: Path, start: Start) -> None:
     outside = start("private")
     _until(lambda: _serves(tmp_path / "private"), "the supervisor started outside the unit")
@@ -135,6 +139,7 @@ def spawned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
     return spawn
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_caller_starts_none_while_the_supervisor_of_another_home_lives(
     tmp_path: Path, start: Start, spawned: Mock
 ) -> None:
@@ -149,6 +154,7 @@ def test_a_caller_starts_none_while_the_supervisor_of_another_home_lives(
     assert spawned.call_count == 2
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_login_in_the_address_and_the_order_of_the_servers_name_the_same_store(
     tmp_path: Path, start: Start, spawned: Mock
 ) -> None:
@@ -178,6 +184,7 @@ def _wheel(monkeypatch: pytest.MonkeyPatch, folder: Path) -> Path:
     return folder
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_copy_beside_an_installed_package_is_not_the_installed_code(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -188,6 +195,7 @@ def test_a_copy_beside_an_installed_package_is_not_the_installed_code(
     assert service.installed() is True
 
 
+@pytest.mark.feature("scheduler-one-per-machine-store")
 def test_a_git_worktree_is_never_the_installed_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("scripts.install.install_root", lambda: service.ROOT)
     _loaded_from(monkeypatch, tmp_path / "checkout")
