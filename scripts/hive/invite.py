@@ -96,6 +96,17 @@ def _own_hive(parts: Mapping[str, str], member: str | None, label: str) -> None:
         raise auth.HiveError(f"{label} is the masters member of another hive; invite that hive with --masters")
 
 
+def _following(redis: "StoreClient", request: Request, label: str, previous: str) -> list[str]:
+    """The masters members that follow a hive to the member replacing its previous one; refused for an invite that would
+    make a masters member a hive or write one over its hive's record."""
+    parts = auth.parts(redis)
+    if not request.part_of:
+        _own_hive(parts, machine.named_member(redis, label), label)
+    elif previous == request.part_of:
+        raise auth.HiveError(f"the record {request.path} is the hive's own; its masters member needs another --path")
+    return [part for part, hive in parts.items() if hive == previous]
+
+
 def invite(
     redis: "StoreClient",
     bao: openbao_kv.OpenBao,
@@ -103,12 +114,8 @@ def invite(
     run: Callable[..., subprocess.CompletedProcess[str]] | None = None,
 ) -> str:
     label, made_as = identity(redis, request.label)
-    current, parts = _read(bao, request.path), auth.parts(redis)
-    previous = _env(current.get(CREDENTIAL)).get(HIVE_ID, "")
-    if not request.part_of:
-        _own_hive(parts, machine.named_member(redis, label), label)
-    elif previous == request.part_of:
-        raise auth.HiveError(f"the record {request.path} is the hive's own; its masters member needs another --path")
+    previous = _env(_read(bao, request.path).get(CREDENTIAL)).get(HIVE_ID, "")
+    moved = _following(redis, request, label, previous)
     like = _read(bao, request.like) if request.like else {}
     if request.like and not like:
         raise auth.HiveError(f"the record {request.like} that --like names is empty or missing")
@@ -133,7 +140,6 @@ def invite(
     if bus_url:
         member_settings.update(AGENTIHOOKS_BUS="nats", AGENTIHOOKS_BUS_URL=bus_url)
     member_settings.update(access)
-    moved = [part for part, hive in parts.items() if previous and hive == previous]
     try:
         auth.link(redis, dict.fromkeys(moved, grant["id"]) | {grant["id"]: request.part_of})
         scoped = member_swarms.FIELD in signer

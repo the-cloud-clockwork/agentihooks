@@ -66,6 +66,12 @@ def _beat(redis: "StoreClient", hive_id: str, name: str, at: int) -> None:
     registry.beat(redis, hive_id, {"heartbeat_at": at, "version": "2.17.1"})
 
 
+def _started(store: RedisStore, lane: str, hive_id: str) -> None:
+    name = store.next_name(SLUG, lane)
+    record = AgentRecord(name, lane, lane, harness="claude", seat=f"{lane}-{name}@{SLUG}", hive=hive_id)
+    store.start_execution(SLUG, record)
+
+
 @pytest.mark.feature("hive-masters-part")
 def test_the_masters_invite_makes_a_second_member_linked_to_its_hive(redis: "StoreClient", bao: TokenBao) -> None:
     assert _invited(HIVE) == 0
@@ -183,7 +189,7 @@ def test_the_hive_list_shows_a_part_and_its_state_inside_its_hive(
     _beat(held.redis, hive, HIVE, now)
     _beat(held.redis, part, name, now - quiet_ms)
     for lane, home in (("eng", hive), ("master", part), ("slave", part)):
-        held.start_execution(SLUG, AgentRecord(f"{lane}@1", lane, lane, harness="claude", seat=f"{lane}@sw", hive=home))
+        _started(held, lane, home)
 
     lines = _listed(capsys, monkeypatch)
 
@@ -234,9 +240,8 @@ def test_placement_reads_the_two_members_apart(held: RedisStore) -> None:
     _beat(held.redis, "main", HIVE, now)
     _beat(held.redis, "part", "hive-cd45", now)
     auth.link(held.redis, {"part": "main"})
-    for number in (1, 2):
-        held.start_execution(SLUG, AgentRecord(f"eng@{number}", "eng", "eng", seat=f"eng-{number}@sw", hive="main"))
-    held.start_execution(SLUG, AgentRecord("ci@1", "ci", "ci", seat="ci-1@sw", hive="part"))
+    for lane, home in (("eng", "main"), ("eng", "main"), ("ci", "part")):
+        _started(held, lane, home)
 
     assert {hive["id"]: hive["agents"] for hive in launch.loaded_hives(held)} == {"main": 2, "part": 1}
 
