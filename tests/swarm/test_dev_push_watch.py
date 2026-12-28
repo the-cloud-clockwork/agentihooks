@@ -468,9 +468,12 @@ def _passes(swarm: Swarm, count: int = 4) -> list[str]:
 
 @pytest.mark.usefixtures("slave")
 @pytest.mark.feature("dev-push-lost-runner-blames-nobody")
-def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swarm: Swarm) -> None:
+@pytest.mark.parametrize("begun", [True, False], ids=["as-saved", "no-step-listed"])
+def test_a_round_that_lost_its_runner_asks_no_landing_and_starts_again_once(swarm: Swarm, begun: bool) -> None:
     seat = swarm.lander("a", "t-one")
     lost = swarm.github.saved(0)
+    if not begun:
+        swarm.github.failed[lost["id"]][0]["steps"] = []
     told = _passes(swarm)
     assert swarm.mail(seat) == [] and len(told) == 1
     (text,) = swarm.mail(SLAVE)
