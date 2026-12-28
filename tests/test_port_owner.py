@@ -1,0 +1,235 @@
+"""A home with its own servers starts none and sends nothing where a listener outside its container holds the port."""
+
+import os
+import socket
+import socketserver
+import threading
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from scripts import mcp_daemon, mcp_probe, port_owner, serena_router_daemon
+from scripts.hive import account_slots, cli
+
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+
+VARIABLE = "AGENTIHOOKS_LOCAL_SECRET"
+OURS = "ab" * 32
+
+
+class _Hear(socketserver.BaseRequestHandler):
+    def handle(self) -> None:
+        self.request.settimeout(10)
+        if (sent := self.request.recv(65536)) and isinstance(self.server, Listener):
+            self.server.heard.append(sent)
+
+
+class Listener(socketserver.ThreadingTCPServer):
+    """Takes a port and keeps every byte a client sends to it."""
+
+    allow_reuse_address = True
+    daemon_threads = False
+
+    def __init__(self, port: int = 0) -> None:
+        super().__init__(("127.0.0.1", port), _Hear)
+        self.heard: list[bytes] = []
+        threading.Thread(target=self.serve_forever, kwargs={"poll_interval": 0.02}, daemon=True).start()
+
+    @property
+    def port(self) -> int:
+        return int(self.server_address[1])
+
+    def received(self) -> bytes:
+        """What was sent until now; it closes the port and waits for every open connection first."""
+        self.shutdown()
+        self.server_close()
+        return b"".join(self.heard)
+
+
+def other_container(folder: Path) -> Path:
+    """A process tree with the real sockets of this machine and none of its processes."""
+    folder.mkdir()
+    (folder / "net").symlink_to("/proc/net")
+    return folder
+
+
+@pytest.fixture
+def home(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+    for name in ("MCP_PORT", "AGENTIHOOKS_SERENA_ROUTER_PORT", "AGENTIHOOKS_SERENA", account_slots.HIVE_ENV):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv(VARIABLE, OURS)
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("AGENTIHOOKS_MCP_SUPERVISOR", "pidfile")
+    monkeypatch.setenv("MCP_HOST", "127.0.0.1")
+    monkeypatch.setattr(mcp_daemon, "_systemctl_usable", lambda: False)
+    monkeypatch.setattr(port_owner, "PROC", other_container(tmp_path / "proc"))
+    return tmp_path
+
+
+def _ports(monkeypatch: pytest.MonkeyPatch, port: int) -> None:
+    monkeypatch.setenv("MCP_PORT", str(port))
+    monkeypatch.setenv("AGENTIHOOKS_SERENA_ROUTER_PORT", str(port))
+
+
+@pytest.fixture
+def taken(home: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Listener]:
+    listener = Listener()
+    _ports(monkeypatch, listener.port)
+    yield listener
+    listener.received()
+
+
+def _named(port: int) -> str:
+    return f"port {port} is held by user {os.getuid()} outside this container"
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize(("family", "address"), [(socket.AF_INET, "127.0.0.1"), (socket.AF_INET6, "::1")])
+def test_a_listener_is_named_only_when_no_process_of_this_container_holds_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, family: socket.AddressFamily, address: str
+) -> None:
+    with socket.socket(family) as held:
+        held.bind((address, 0))
+        port = held.getsockname()[1]
+        assert port_owner.foreign(port) == "", "a bound port without a listener is free"
+        held.listen()
+        assert port_owner.foreign(port) == ""
+        monkeypatch.setattr(port_owner, "PROC", other_container(tmp_path / "proc"))
+        assert port_owner.foreign(port) == _named(port)
+    assert port_owner.foreign(port) == ""
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_a_listener_that_closed_while_the_processes_were_read_is_not_named(
+    monkeypatch: pytest.MonkeyPatch, home: Path
+) -> None:
+    listeners = iter([{"7": "10002"}, {}])
+    monkeypatch.setattr(port_owner, "_listeners", lambda _port: next(listeners))
+    assert port_owner.foreign(1) == ""
+
+
+STARTS: dict[str, Callable[[], object]] = {
+    "mcp start": lambda: mcp_daemon.main("start", "python", "/") == 0,
+    "mcp restart": lambda: mcp_daemon.main("restart", "python", "/") == 0,
+    "mcp ensure": mcp_daemon.ensure,
+    "router start": lambda: serena_router_daemon.start("python") == 0,
+    "router ensure": serena_router_daemon.ensure,
+}
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("start", list(STARTS))
+def test_a_start_on_a_port_taken_outside_the_container_stops_and_names_it(
+    taken: Listener, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], start: str
+) -> None:
+    launched: list[object] = []
+    monkeypatch.setattr(mcp_daemon, "_spawn_detached", lambda *args: launched.append(args) or 4242)
+    monkeypatch.setattr(serena_router_daemon, "_start_pidfile", launched.append)
+    assert STARTS[start]() is False
+    assert launched == []
+    assert _named(taken.port) in capsys.readouterr().err
+    assert taken.received() == b""
+
+
+class _Starting:
+    returncode = None
+
+    def poll(self) -> None:
+        return None
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("start", ["mcp start", "router start"])
+def test_a_port_taken_while_the_server_comes_up_is_named_too(
+    home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], start: str
+) -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    _ports(monkeypatch, port)
+    came: list[Listener] = []
+
+    def spawn(*_: object) -> Any:
+        came.append(Listener(port))
+        return 4242 if start == "mcp start" else _Starting()
+
+    monkeypatch.setattr(mcp_daemon, "_spawn_detached", spawn)
+    monkeypatch.setattr(mcp_daemon, "pid_alive", lambda pid: pid == 4242)
+    monkeypatch.setattr(serena_router_daemon, "_start_pidfile", spawn)
+    assert STARTS[start]() is False
+    assert _named(port) in capsys.readouterr().err
+    assert [listener.received() for listener in came] == [b""]
+
+
+CLIENTS: dict[str, Callable[[], object]] = {
+    "state": lambda: mcp_daemon.serves_current("streamable-http", "python", "/"),
+    "reload": mcp_daemon.reload,
+    "probe": lambda: (
+        mcp_probe.main(mcp_probe.Target("127.0.0.1", mcp_daemon.configured_port(), "/mcp", os.getpid())) == 0
+    ),
+    "router status": lambda: serena_router_daemon.status() == 0,
+    "router release": lambda: serena_router_daemon.release("/nowhere") == 0,
+}
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("client", list(CLIENTS))
+@pytest.mark.parametrize("kept", [True, False], ids=["with a secret", "without one"])
+def test_a_client_sends_nothing_to_a_listener_outside_the_container(
+    taken: Listener, monkeypatch: pytest.MonkeyPatch, client: str, kept: bool
+) -> None:
+    monkeypatch.setattr(mcp_daemon, "_already_running", lambda: True)
+    monkeypatch.setattr(mcp_probe, "LEVELS", (1,))
+    if not kept:
+        monkeypatch.delenv(VARIABLE)
+    assert CLIENTS[client]() is False
+    received = taken.received()
+    assert bool(received) is not kept, "only a home that keeps a secret asks who holds the port"
+    assert OURS.encode() not in received
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("harness", ["claude", "codex"])
+def test_a_session_does_not_launch_while_the_port_of_a_server_is_held_outside(taken: Listener, harness: str) -> None:
+    launched: list[object] = []
+    with pytest.raises(account_slots.Unavailable, match=_named(taken.port)):
+        account_slots.execute(harness, "a", {}, launched.append)
+    assert launched == []
+    assert taken.received() == b""
+
+
+@pytest.mark.feature("own-servers-port-owner")
+def test_the_hive_run_ends_with_the_name_of_the_port(taken: Listener, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.hive import daemon, lanes
+
+    ran: list[object] = []
+    monkeypatch.setattr(daemon, "fill_operator_env", lambda: None)
+    monkeypatch.setattr(cli, "_refresh_root_bus", lambda: None)
+    monkeypatch.setattr(lanes, "serve", ran.append)
+    monkeypatch.setattr(daemon, "run", ran.append)
+    with pytest.raises(SystemExit, match=_named(taken.port)):
+        cli._daemon("run")
+    assert ran == []
+    assert taken.received() == b""
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("start", ["mcp ensure", "router start", "router ensure"])
+def test_a_home_without_a_secret_takes_an_open_port_as_its_running_server(
+    taken: Listener, monkeypatch: pytest.MonkeyPatch, start: str
+) -> None:
+    monkeypatch.delenv(VARIABLE)
+    assert STARTS[start]() is True
+    assert account_slots.execute("claude", "a", {"KEEP": "yes"}, lambda child: child) == {"KEEP": "yes"}
+
+
+@pytest.mark.feature("own-servers-port-owner")
+@pytest.mark.parametrize("start", ["mcp ensure", "router start", "router ensure"])
+def test_a_home_with_a_secret_takes_its_own_listener_as_its_running_server(
+    taken: Listener, monkeypatch: pytest.MonkeyPatch, start: str
+) -> None:
+    monkeypatch.setattr(port_owner, "PROC", Path("/proc"))
+    assert STARTS[start]() is True
+    assert account_slots.execute("claude", "a", {"KEEP": "yes"}, lambda child: child) == {"KEEP": "yes"}
