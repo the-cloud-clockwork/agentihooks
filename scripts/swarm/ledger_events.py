@@ -822,7 +822,7 @@ def _settle_red_notices(mail, github):
         if not how:
             continue
         try:
-            closed = mail.inbox.settle(item_id, SENDER, "done", f"pull request {url} {how}")
+            closed = mail.inbox.settle_everywhere(item_id, SENDER, "done", f"pull request {url} {how}")
         except InboxError:
             continue
         if closed:
@@ -837,19 +837,20 @@ def _open(inbox, item_id):
 
 def _open_item(inbox, item_id):
     try:
-        item = inbox.get(item_id)
+        item = inbox.receiving(item_id)
     except InboxError:
         return None
     return None if item.state in CLOSED else item
 
 
 def _backfill_red_notices(mail):
-    prefix = mail.inbox.key("address", "")
-    for key in mail.inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
-        for item in mail.inbox.inbox(key[len(prefix) :]):
-            found = RED_NOTICE.match(item.text)
-            if item.sender == SENDER and item.state not in CLOSED and found:
-                mail.track_red(item, found.group(1))
+    for inbox in mail.inbox.worlds():
+        prefix = inbox.key("address", "")
+        for key in inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
+            for item in inbox.inbox(key[len(prefix) :]):
+                found = RED_NOTICE.match(item.text)
+                if item.sender == SENDER and item.state not in CLOSED and found:
+                    mail.track_red(item, found.group(1))
 
 
 def _settled(found):
@@ -1079,7 +1080,7 @@ def _move_task_notices(mail, ledger, tasks):
         ledger.comment(mail.slug, task_id, item.text, by=SENDER)
         mail.store.redis.hdel(index, item_id)
         with contextlib.suppress(InboxError):
-            mail.inbox.close(
+            mail.inbox.settle_everywhere(
                 item_id, SENDER, "done", f"moved onto task {task_id}; {item.address} now holds another task"
             )
         moved.append(f"moved {item_id} onto tasks/{task_id}")

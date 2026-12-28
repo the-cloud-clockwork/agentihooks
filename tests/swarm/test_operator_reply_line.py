@@ -12,7 +12,7 @@ class Inbox:
     def __init__(self, items):
         self.items = items
 
-    def get(self, item_id):
+    def receiving(self, item_id):
         if item_id not in self.items:
             raise InboxError(f"no message {item_id}")
         return self.items[item_id]

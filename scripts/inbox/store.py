@@ -977,10 +977,10 @@ class InboxStore:
         except Gone:
             return None
 
-    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> None:
-        """``settle`` the item in whichever of worlds() holds it."""
-        for world in self.worlds():
-            world.settle(item_id, closer, kind, detail)
+    def settle_everywhere(self, item_id: str, closer: str, kind: str, detail: str = "") -> Item | None:
+        """``settle`` the item in whichever of worlds() holds it; None when no world closed it."""
+        closed = [world.settle(item_id, closer, kind, detail) for world in self.worlds()]
+        return next((item for item in closed if item), None)
 
     def withdraw(
         self,

@@ -2152,7 +2152,7 @@ def inbox_every_hive() -> bool:
     from scripts.swarm import affinity, dispatch_seat, doc_report, master_move, master_wake
 
     dispatcher, reports, waker = cast(Any, dispatch_seat), cast(Any, doc_report), cast(Any, master_wake)
-    held, closed = Item("held", "operator", "master@probe", "probe", "read", 1, 1), list[str]()
+    held, closed = Item("held", "operator", "master@probe", "probe", "read", 1, 1, ref="probe:1:line"), list[str]()
 
     def get(world: InboxStore, item_id: str) -> Item:
         if world.world != "away":
@@ -2178,6 +2178,7 @@ def inbox_every_hive() -> bool:
         patch.object(scope, "member", return_value=""),
         patch.object(scope, "members", return_value=["away"]),
         patch.multiple(InboxStore, get=get, open_items=listed, open_mail=listed, settle=settle, send=Mock()),
+        patch.multiple(InboxStore, pending_items=listed, inbox=listed, redirect=Mock(return_value=None)),
     ):
         inbox = InboxStore(redis)
         affinity.handed_off(store, "probe")
@@ -2185,7 +2186,34 @@ def inbox_every_hive() -> bool:
         found = [row["item"] for row in dispatcher.inbox_work(store, "probe")]
         resent = reports.report_pass(inbox, Mock(), "probe", [task], 1)
         woken = waker._backstop(inbox, "probe", "master@probe", False, 1)
-    return len(closed) == 2 and found == ["held"] and resent == [] and bool(woken)
+        rest = _rest_judged_everywhere(inbox, store)
+    return len(closed) == 2 and found == ["held"] and resent == [] and bool(woken) and rest
+
+
+def _rest_judged_everywhere(inbox: Any, store: Any) -> bool:
+    """Whether the drain watch, operator answers, ledger notices, the sleep of a retired swarm and the master steps
+    find the open operator line only another hive holds."""
+    from scripts.swarm import capacity, delivery, drain_watch, ledger_events, lifetime
+    from scripts.swarm.health.findings import Limits
+    from scripts.swarm.store import AgentRecord
+    from scripts.tick.steps import masters
+
+    events, answers, steps = cast(Any, ledger_events), cast(Any, delivery), cast(Any, masters)
+    agent = AgentRecord("probe", "eng", "probe", harness="claude", account="probe", state="working")
+    account = {"harness": "claude", "name": "probe", "state": "CLOSED", "week_left": 1.0, "observed_at": 3600}
+    warned = MagicMock()
+    warned.hgetall.return_value = {"probe": "held"}
+    drained = cast(Any, SimpleNamespace(redis=warned, key=store.key, agents=Mock(return_value=[agent])))
+    with patch.object(capacity, "read", return_value={"accounts": [account]}):
+        late = drain_watch.findings(drained, "probe", Limits(), 3_600_000)
+    return (
+        len(late) == 1
+        and answers.operator_line(inbox, "probe", SimpleNamespace(ref="held")) == "line"
+        and events._open(inbox, "held")
+        and not lifetime.sleeping("probe", store, {})
+        and steps._woken("probe", SimpleNamespace(template="plain"), store, None)
+        and len(steps._returned_lines(store, "master@probe")) == 1
+    )
 
 
 def landing_tries_again() -> bool:

@@ -114,6 +114,7 @@ def _master_down(teller: _Teller, _patched: ExitStack) -> Step:
 
     inbox: Any = MagicMock()
     inbox.inbox.return_value = [SimpleNamespace(id="line", state="pending", sender="operator", fyi=False, ref="")]
+    inbox.worlds.return_value = [inbox]
     inbox.note.side_effect, inbox.history.side_effect = note, history
     for swapped in (
         patch.object(steps.tick, "InboxStore", return_value=inbox),

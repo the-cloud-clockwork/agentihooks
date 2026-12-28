@@ -174,7 +174,7 @@ def operator_line(inbox, slug, item):
     if not item.ref:
         return ""
     try:
-        asked = inbox.get(item.ref)
+        asked = inbox.receiving(item.ref)
     except InboxError:
         return ""
     ledger, _, rest = asked.ref.partition(":")

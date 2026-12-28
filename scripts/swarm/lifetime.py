@@ -35,8 +35,7 @@ def retire_idle_master(
         if held_for != IDLE_LIMIT and (
             now_ms - max(agent.launched_at or agent.started_at, last_event) <= limit
             or runtime.status(agent) not in {"idle", "done"}
-            or inbox.pending_items(seat)
-            or inbox.pending_items(agent.name)
+            or _mail_waits(store, seat, agent.name)
         ):
             continue
         live = agent.name in runtime.live_names()
@@ -63,6 +62,11 @@ def retire_idle_master(
     return actions
 
 
+def _mail_waits(store: RedisStore, *addresses: str) -> bool:
+    worlds = InboxStore(store.redis).worlds()
+    return any(world.pending_items(address) for world in worlds for address in addresses)
+
+
 def sleeping(slug: str, store: RedisStore, rows: dict, write: bool = True) -> bool:
     previous = store.redis.get(store.key(slug, "master-retired-tasks"))
     if previous is None:
@@ -71,4 +75,4 @@ def sleeping(slug: str, store: RedisStore, rows: dict, write: bool = True) -> bo
         if write:
             store.redis.delete(store.key(slug, "master-retired-tasks"))
         return False
-    return not InboxStore(store.redis).pending_items(seat_address(slug, MASTER))
+    return not _mail_waits(store, seat_address(slug, MASTER))
