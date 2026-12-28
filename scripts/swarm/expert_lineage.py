@@ -57,8 +57,8 @@ class Lineage:
     workstation: bool = False
 
 
-def start(
-    store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int, *, workstation: bool = False
+def _start(
+    store: Any, slug: str, text: str, source: str, effort: str, starter: tuple[str, int], workstation: bool
 ) -> Lineage:
     """Save the mission text and open a running lineage for it; a malformed mission or another effort is refused."""
     found = expert_mission.problems(text)
@@ -67,6 +67,7 @@ def start(
     if effort not in expert_launch.EFFORTS:
         raise SwarmError(f"an expert runs at effort {' or '.join(expert_launch.EFFORTS)}, not {effort}")
     name = naming.seat_label(expert_launch.LANE, int(store.redis.incr(store.key(slug, SEQUENCE))))
+    by, at = starter
     lineage = Lineage(
         id=name,
         seat=seat_address(slug, name),
@@ -85,6 +86,14 @@ def start(
         pipe.sadd(store.key(slug, ACTIVE), name)
         pipe.execute()
     return lineage
+
+
+def start(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), False)
+
+
+def start_workstation(store: Any, slug: str, text: str, source: str, effort: str, by: str, at: int) -> Lineage:
+    return _start(store, slug, text, source, effort, (by, at), True)
 
 
 def get(store: Any, slug: str, name: str) -> Lineage:

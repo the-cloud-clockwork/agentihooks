@@ -1,4 +1,5 @@
 import argparse
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -45,7 +46,7 @@ def _launch(marked: bool, full: bool, generation: int) -> tuple[list[dict[str, A
 
 def holds() -> bool:
     from scripts.hive import registry
-    from scripts.swarm import commands, expert_commands, expert_lineage
+    from scripts.swarm import commands, expert_commands, expert_lineage, naming
 
     parser = argparse.ArgumentParser()
     expert_commands.register(parser.add_subparsers())
@@ -65,8 +66,11 @@ def holds() -> bool:
     tasks, refused, result = _launch(False, True, 1)
     if len(tasks) != 1 or tasks[0].get("workstation"):
         return False
-    marked = SimpleNamespace(workstation=True)
-    plain = SimpleNamespace(workstation=False)
+    name = naming.seat_label("expert", 1)
+    marked = expert_lineage.Lineage(
+        name, f"{name}@probe", "mission", "mission", "source", "xhigh", "running", "", 1, workstation=True
+    )
+    plain = replace(marked, workstation=False)
     with (
         patch.object(registry, "hives", return_value=[{"id": "root"}, {"id": "remote"}]),
         patch.object(commands, "hive_id", return_value="remote"),

@@ -89,7 +89,8 @@ def cmd_start(store: Any, args: argparse.Namespace) -> None:
     path, text = _document(args.mission, "mission")
     handed = _start_handoff(store, args)
     at = now_ms()
-    lineage = expert_lineage.start(store, args.slug, text, str(path), args.effort, by, at, workstation=args.workstation)
+    start = expert_lineage.start_workstation if args.workstation else expert_lineage.start
+    lineage = start(store, args.slug, text, str(path), args.effort, by, at)
     if handed:
         author = AgentRecord(args.source or by, "", lineage.id, seat=lineage.seat)
         expert_seat.keep_handoff(store, args.slug, lineage, author, handoff_expert.SEED, handed, at)
