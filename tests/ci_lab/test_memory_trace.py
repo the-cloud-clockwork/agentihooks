@@ -184,3 +184,44 @@ def test_missing_memory_readings_do_not_change_work_or_log_a_false_threshold() -
     with trace.watching("pass") as work, trace.part("advance"):
         trace.sample()
     assert trace.line(work) == ""
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_threshold_warning_has_code_stacks_and_note_counts_but_no_frame_locals(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    local_value = "do not render this frame local"
+    now = [0.0]
+    held = [memory_trace.Reading(100 * MIB, 0, 100 * MIB)]
+    trace = memory_trace.Trace(lambda: held[0], lambda: now[0])
+    with trace.watching("pass"):
+        trace.note(memory_trace.NoteStats("a" * 40, 2, 1234, 17, 91))
+        with trace.part("test batches"):
+            now[0] = 1.0
+            held[0] = memory_trace.Reading(2200 * MIB, 0, 2200 * MIB)
+            trace.sample()
+            line = capsys.readouterr().err
+            assert "Python stacks:" in line
+            assert "test_threshold_warning_has_code_stacks" in line
+            assert "notes: manifest=" + "a" * 40 in line
+            assert "count=2 bytes=1234 max_outside=17 max_tests=91" in line
+            assert local_value not in line
+            now[0] = 2.0
+            trace.sample()
+            assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_note_metadata_follows_nested_work_and_never_a_later_work() -> None:
+    trace = memory_trace.Trace(lambda: None)
+    summary = memory_trace.NoteStats("a", 1, 123, 4, 5)
+    with trace.watching("pass") as root:
+        with trace.part("manifest"):
+            trace.note(summary)
+        with trace.watching("test batches") as child:
+            assert child.notes == root.notes == summary
+        trace.note(memory_trace.NoteStats("b", 0, 0, 0, 0))
+        assert root.notes is not None
+        assert root.notes.manifest == "b"
+    with trace.watching("later") as later:
+        assert later.notes is None

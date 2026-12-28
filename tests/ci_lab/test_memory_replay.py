@@ -147,3 +147,27 @@ def test_full_replay_uses_the_archives_source_without_losing_test_records(
 def test_archive_source_metadata_prints_only_its_commit(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert memory_replay.main([str(archive), "--source-commit"]) == 0
     assert capsys.readouterr().out == f"{'a' * 40}\n"
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_planted_note_preserves_all_records_and_adds_only_the_named_paths(archive: Path) -> None:
+    with zipfile.ZipFile(archive) as packed:
+        base = dep_manifest.unpack(json.loads(packed.read("packed.json")))
+    found = memory_replay.planted(base, 2, ["p", "q"])
+    assert set(found["tests"]) == set(base["tests"])
+    names = list(base["tests"])
+    for test in names[:2]:
+        expected = sorted({*base["tests"][test].get("outside", ()), "p", "q"})
+        assert found["tests"][test] == {**base["tests"][test], "outside": expected}
+    assert found["tests"][names[2]] == base["tests"][names[2]]
+    assert base["tests"][names[0]]["outside"] == ["outside.txt"]
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_replay_budget_is_red_only_after_it_reports_the_complete_workload(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert memory_replay.main([str(archive), "--limit-mib", "1"]) == 1
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert reports[-1]["members"] == reports[-1]["tests"] == 3
+    assert reports[-1]["payload_bytes"] > 0

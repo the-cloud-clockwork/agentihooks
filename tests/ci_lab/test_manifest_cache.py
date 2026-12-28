@@ -351,3 +351,38 @@ def test_the_measurement_prints_the_resident_and_traced_memory_of_its_expansions
     assert found["max_rss"] > found["traced_peak"] >= found["traced_kept"] > 0
     with pytest.raises(ValueError, match="^no manifest stored for other$"):
         manifest_measure.expand(LocalObjects(tmp_path / "empty"), "other", 1)
+
+
+@pytest.mark.feature("lab-scheduler-note-memory-diagnostic")
+def test_note_memory_counts_use_existing_reads_and_evict_with_the_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_lab import manifest_cache, memory_trace
+
+    objects = LocalObjects(tmp_path / "objects")
+    cache = manifest_cache.Notes()
+    base = {"commit": "a", "tests": {"test": {"units": [], "files": [], "escapes": False}}}
+    body = json.dumps({"tests": ["test", "unlisted.py"], "outside": ["p", "q"]}).encode()
+    objects.write_once("notes/a/one.json", body)
+    original, reads = LocalObjects.read, []
+
+    def counted(store: LocalObjects, path: str) -> bytes:
+        reads.append(path)
+        return original(store, path)
+
+    monkeypatch.setattr(LocalObjects, "read", counted)
+    trace = memory_trace.Trace(lambda: None)
+    monkeypatch.setattr(memory_trace, "TRACE", trace)
+    with trace.watching("pass") as work:
+        for _ in range(2):
+            found = cache(objects, base, "notes/a/")
+            assert found["tests"]["test"]["outside"] == ["p", "q"]
+            assert work.notes == memory_trace.NoteStats("a", 1, len(body), 2, 2)
+    assert reads == ["notes/a/one.json"]
+    assert "outside" not in base["tests"]["test"]
+    for index in range(manifest_cache.FOLDERS + 1):
+        folder = f"notes/{index}/"
+        objects.write_once(folder + "one.json", body)
+        cache(objects, base, folder)
+    assert cache.sizes.keys() == cache.read.keys()
+    assert len(cache.sizes) == manifest_cache.FOLDERS
