@@ -2,7 +2,7 @@ import json
 import os
 import socket
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -23,13 +23,16 @@ SCREEN = "● {reason} · Please run /login\n\n" + RULE + "\n❯ \n" + RULE + "\
 
 
 @pytest.fixture(autouse=True)
-def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def isolated(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     home = tmp_path / "ah"
     home.mkdir()
     monkeypatch.setattr(login.hooks_config, "AGENTIHOOKS_HOME", home)
     monkeypatch.setattr(socket, "gethostname", lambda: "workstation")
     monkeypatch.setattr(time, "time", lambda: NOW)
     monkeypatch.setattr(openbao_kv, "from_env", lambda environ: None)
+    master_login_recovery.due.clear()
+    yield
+    master_login_recovery.due.clear()
 
 
 def slot() -> None:

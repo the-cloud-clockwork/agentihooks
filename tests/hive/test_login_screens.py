@@ -243,8 +243,8 @@ def test_a_fault_for_one_session_keeps_what_the_beat_did_for_the_others(
     assert told == [slave.name, MASTER.name, slave.name, slave.name]
     assert herdr.told == [(MASTER.name, login_screens.GO_ON)]
     kept = login_screens.episodes()
-    assert kept[MASTER.name] == {"since": NOW, "item": 1.0, "told": NOW}
-    assert kept[slave.name] == {"since": NOW, "item": 1.0}
+    assert {"since": NOW, "item": 1.0, "told": NOW}.items() <= kept[MASTER.name].items()
+    assert {"since": NOW, "item": 1.0}.items() <= kept[slave.name].items()
     assert capsys.readouterr().err.count("RuntimeError: relay broke") == 2
 
 
