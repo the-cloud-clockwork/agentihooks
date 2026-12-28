@@ -10,6 +10,7 @@ from pathlib import Path
 
 import pytest
 
+from hooks.context import credential_guard
 from hooks.context.credential_guard import (
     ENV_NAMES_SAFE,
     GIT_EXCLUDES,
@@ -990,6 +991,62 @@ def test_a_rewrite_after_a_heredoc_delimiter_keeps_the_heredoc() -> None:
     assert verdict.rewrite == {
         "command": "cat <<'EOF' > out && grep " + GREP_EXCLUDES + " -rn needle .\nbody\nEOF\necho done"
     }
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_masked_heredocs_restore_bodies_around_a_rewritten_command() -> None:
+    command = "cat <<'EOF' > out && grep -rn needle .\nbody\nEOF\necho done"
+    masked, heredocs = credential_guard.mask_heredocs(command)
+
+    assert credential_guard.unmask_heredocs(masked, heredocs) == command
+    assert credential_guard.unmask_heredocs(masked.replace("needle", "safe"), heredocs) == command.replace(
+        "needle", "safe"
+    )
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+@pytest.mark.parametrize(("path", "blocked"), [(".env", True), ("README.md", False)])
+def test_substitution_fallback_checks_shorthand_file_reads(path: str, blocked: bool) -> None:
+    verdict = credential_guard.stage_substitutions_verdict(f"echo $(<{path})", credential_guard.Context())
+
+    assert bool(verdict.block) is blocked
+    if blocked:
+        assert ".env" in verdict.block
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+@pytest.mark.parametrize("command", ["(git grep needle .)", "(git grep $(echo needle) .)"])
+def test_search_command_end_keeps_the_surrounding_subshell_bracket(command: str) -> None:
+    assert credential_guard.command_end(command, 1) == len(command) - 1
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_segment_fallback_keeps_the_rewrite_and_pipeline() -> None:
+    verdict = credential_guard.segment_verdict(
+        "grep -rn needle . | head -n 2", credential_guard.Context("/srv", allow_rewrite=True)
+    )
+
+    assert verdict.rewrite == "grep " + GREP_EXCLUDES + " -rn needle . | head -n 2"
+    assert not verdict.block
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_a_credential_refusal() -> None:
+    verdict = credential_guard.unparsed_shell_verdict("echo safe; cat .env", [], credential_guard.Context())
+
+    assert verdict.block
+    assert ".env" in verdict.block
+    assert not verdict.rewrite
+
+
+@pytest.mark.feature("credential-guard-shell-forms")
+def test_unparsed_shell_fallback_keeps_rewrites_and_command_separators() -> None:
+    verdict = credential_guard.unparsed_shell_verdict(
+        "echo safe; grep -rn needle . && echo done", [], credential_guard.Context("/srv", allow_rewrite=True)
+    )
+
+    assert verdict.rewrite == {"command": "echo safe; grep " + GREP_EXCLUDES + " -rn needle . && echo done"}
+    assert not verdict.block
 
 
 @pytest.mark.feature("credential-guard-reads-heredoc-commands")

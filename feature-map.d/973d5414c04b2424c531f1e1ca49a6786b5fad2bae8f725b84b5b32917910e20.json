@@ -2,7 +2,7 @@
   "id": "credential-guard-shell-forms",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-credential-guard-shell-forms",
-  "behaviour": "Credential reads and bare environment dumps are refused in Bash case arms, functions, background commands, redirected commands, launchers, control flow and groups, while allowed reads, ordinary awk loops, complete count pipelines and search rewrites retain their behavior and credential reads with parse errors stay refused.",
+  "behaviour": "Credential reads and bare environment dumps are refused in Bash case arms, functions, background commands, redirected commands, launchers, control flow and groups, while allowed reads, ordinary awk loops, complete count pipelines and search rewrites retain their behavior and credential reads with parse errors stay refused. Fallback helper contracts preserve heredoc bodies, shorthand file read refusals, subshell boundaries and search rewrites across command and pipeline separators.",
   "seam": "hooks.context.credential_guard.decide and evaluate on Bash tool inputs",
   "tests": [
     "tests/test_credential_guard_runtime.py::test_non_shell_guard_imports_need_only_the_standard_library",
@@ -21,6 +21,12 @@
     "tests/test_credential_guard_shell_forms.py::test_a_count_still_protects_the_dump_in_a_compound_pipeline",
     "tests/test_credential_guard_shell_forms.py::test_a_group_or_launcher_keeps_the_script_its_input_runs",
     "tests/test_credential_guard_shell_forms.py::test_an_isolated_scope_cannot_change_the_directory_of_a_later_search",
-    "tests/test_credential_guard_shell_forms.py::test_ionice_keeps_the_recursive_search_scan_and_rewrite"
+    "tests/test_credential_guard_shell_forms.py::test_ionice_keeps_the_recursive_search_scan_and_rewrite",
+    "tests/test_credential_guard.py::test_masked_heredocs_restore_bodies_around_a_rewritten_command",
+    "tests/test_credential_guard.py::test_substitution_fallback_checks_shorthand_file_reads",
+    "tests/test_credential_guard.py::test_search_command_end_keeps_the_surrounding_subshell_bracket",
+    "tests/test_credential_guard.py::test_segment_fallback_keeps_the_rewrite_and_pipeline",
+    "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_a_credential_refusal",
+    "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_rewrites_and_command_separators"
   ]
 }
