@@ -1,15 +1,18 @@
 """The lease renewal and the refused login warning of a hive serve the other swarms beside one with no readable settings."""
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
 
 from scripts import master_claude_login as login
 from scripts import openbao_kv
-from scripts.hive import front_beat, scope
+from scripts.hive import create, front_beat, lanes, scope, workstation
 from scripts.hive import master_login_recovery as recovery
+from scripts.hive.spoke import Spoke
 from scripts.inbox import store as inbox_store
 from scripts.routing import login_schedule
 from scripts.storage.errors import StoreGone, StoreSilent
@@ -107,3 +110,80 @@ def test_a_store_that_does_not_answer_still_fails_both_passes(
     assert sent.call_count == 0
     assert lease_file.read(SERVED) is None
     assert "left out" not in capsys.readouterr().err
+
+
+@pytest.fixture
+def tools(swarms: RedisStore) -> Any:
+    settings = {"hive_placement": "True", "repo": "x/served"}
+    swarms.redis.hset(swarms.key(SERVED, "config"), mapping=settings)
+    return SimpleNamespace(redis=swarms.redis)
+
+
+def _bus() -> Mock:
+    bus = Mock()
+    bus.for_swarm.return_value = bus
+    return bus
+
+
+def _slugs(spokes: list[Spoke]) -> list[str]:
+    return [cast(SwarmConfig, spoke.config.swarm).slug for spoke in spokes]
+
+
+@pytest.mark.feature("passes-beside-unreadable-swarm")
+def test_a_hive_is_created_for_a_placing_swarm_beside_an_unreadable_one(
+    tools: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    create._placing(tools)
+    assert capsys.readouterr().err.count(f"swarm {GHOST} left out") == 1
+
+
+@pytest.mark.feature("passes-beside-unreadable-swarm")
+def test_a_new_hive_lists_the_repositories_of_the_readable_swarms(
+    tools: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert create._swarm_repos(tools) == ["x/served"]
+    assert capsys.readouterr().err.count(f"swarm {GHOST} left out") == 1
+
+
+@pytest.mark.feature("passes-beside-unreadable-swarm")
+def test_the_master_spokes_serve_the_other_swarm_and_name_the_unreadable_one_once(
+    swarms: RedisStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held: dict[str, Spoke] = {}
+    passes = [workstation.spokes(swarms, _bus(), Mock(), HIVE, held) for _ in range(2)]
+    assert [_slugs(spokes) for spokes in passes] == [[SERVED]] * 2
+    assert passes[0][0] is passes[1][0]
+    assert capsys.readouterr().err.count(f"swarm {GHOST} left out") == 1
+
+
+@pytest.mark.feature("passes-beside-unreadable-swarm")
+def test_the_lane_spokes_serve_the_other_swarm_once_settings_go_after_their_first_read(
+    swarms: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    read, asked = RedisStore.config, list[str]()
+
+    def config(store: RedisStore, slug: str) -> SwarmConfig:
+        asked.append(slug)
+        return SwarmConfig(GHOST, "/repo", 1, 0) if asked == [GHOST] else read(store, slug)
+
+    monkeypatch.setattr(RedisStore, "config", config)
+    held: dict[Any, Any] = {}
+    passes = [lanes.spokes(swarms, _bus(), Mock(), HIVE, ("eng",), held) for _ in range(3)]
+    assert [_slugs(spokes) for spokes in passes] == [[GHOST, SERVED], [SERVED], [SERVED]]
+    assert capsys.readouterr().err.count(f"swarm {GHOST} left out") == 1
+
+
+@pytest.mark.feature("passes-beside-unreadable-swarm")
+@pytest.mark.parametrize("reader", ["placing", "repositories", "master spokes", "lane spokes"])
+def test_a_store_that_does_not_answer_still_fails_the_creation_and_the_spokes(
+    swarms: RedisStore, tools: Any, monkeypatch: pytest.MonkeyPatch, reader: str
+) -> None:
+    readers: dict[str, Callable[[], object]] = {
+        "placing": lambda: create._placing(tools),
+        "repositories": lambda: create._swarm_repos(tools),
+        "master spokes": lambda: workstation.spokes(swarms, _bus(), Mock(), HIVE, {}),
+        "lane spokes": lambda: lanes.spokes(swarms, _bus(), Mock(), HIVE, ("eng",), {}),
+    }
+    monkeypatch.setattr(RedisStore, "config", Mock(side_effect=StoreSilent("no answer")))
+    with pytest.raises(StoreSilent, match="no answer"):
+        readers[reader]()
