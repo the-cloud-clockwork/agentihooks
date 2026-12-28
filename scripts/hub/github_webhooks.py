@@ -27,6 +27,7 @@ NO_SECRET = f"{SECRET_ENV} must be set to verify GitHub webhooks"
 PATH = "/github"
 NOTICE_PATH = "/lab/head"
 ROUTES = (PATH, NOTICE_PATH)
+UNVERIFIED = frozenset({401, 404, 411, 413})
 SIGNATURE = "X-Hub-Signature-256"
 PORT = 8790
 MAX_BODY = 25 * 1024 * 1024
@@ -202,7 +203,7 @@ def handler(ingress: Ingress, audit: DeliveryLog | None = None) -> type[BaseHTTP
                 answer = ingress.receive if self.path == PATH else ingress.notice
                 body = self.rfile.read(int(length))
                 status = answer(self.headers, body)
-            if audit is not None:
+            if audit is not None and status not in UNVERIFIED:
                 try:
                     audit.record(dict(self.headers.items()), body, status)
                 except Exception:
