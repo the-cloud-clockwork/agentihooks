@@ -93,3 +93,15 @@ def test_the_fresh_session_check_refuses_one_limit_for_every_kind_and_a_limit_pa
     for takes in (unit_limits.Takes(15, 30), unit_limits.Takes(300, 600)):
         monkeypatch.setattr(unit_limits, "TAKES", dict.fromkeys(requirements.MEMORY, takes))
         assert not check()
+
+
+@pytest.mark.feature("lab-unit-limits")
+def test_the_fresh_session_check_refuses_an_age_that_a_chain_adds_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["lab-oldest-unit-age"]
+    assert check()
+
+    def since_the_first(leased: object, now_ms: int) -> dict[str, float]:
+        return {"static": (now_ms - 1000) / 1000}
+
+    monkeypatch.setattr(unit_limits, "oldest", since_the_first)
+    assert not check()
