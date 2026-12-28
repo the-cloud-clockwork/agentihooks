@@ -138,8 +138,11 @@ running lineage and keeps its seat:
 | An expert of a lineage the swarm does not hold | Finishes it and goes on with the other seats. |
 | A lineage whose part of the pass is refused by the swarm store or the inbox | Says so in one line that names the lineage and goes on with the others; a completed lineage keeps owing its closing steps until they finish. |
 
-A launch waits, and says why, while the swarm has no session slot, the host is
-full, no hive has room or the lineage is placed elsewhere. The reason is kept
+A launch waits, and says why, while the swarm has no session slot, no hive has
+room or the lineage is placed elsewhere. In a swarm that places agents on hives,
+the room is read live, so an old stored quota decision never holds a launch a
+hive has a place for. Only a swarm that starts its agents without hives also
+waits while the host room of the last quota decision is spent. The reason is kept
 beside the lineage for `expert status` until a launch succeeds or fails.
 
 An expert is never moved to another model. When its account has no recent
