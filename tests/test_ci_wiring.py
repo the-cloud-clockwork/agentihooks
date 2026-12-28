@@ -630,3 +630,12 @@ def test_a_promotion_workflow_that_posts_the_gate_itself_is_a_second_producer(
 def test_the_lab_is_the_one_producer_of_the_promotion_gate_in_this_repository() -> None:
     lab = yaml.safe_load((_ROOT / "delivery.yaml").read_text())["lab"]
     assert ci_wiring.promotion_producers(_ROOT, lab) == ["delivery.yaml lab.gate_required"]
+
+
+@pytest.mark.feature("promotion-gate-one-producer")
+def test_the_lab_leaves_each_ungraded_gate_need_to_the_gate_run() -> None:
+    lab = yaml.safe_load((_ROOT / "delivery.yaml").read_text())["lab"]
+    needs = ci_wiring.load(_ROOT)["test.yml"]["jobs"]["gate-required"]["needs"]
+    left = lab.get("left_to_gate_run", {})
+    assert set(left) == set(needs) - set(lab["authoritative"])
+    assert all(reason.strip() for reason in left.values())
