@@ -13,17 +13,28 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.json"
 
 
-def context_tokens(context_window: Mapping[str, object]) -> int | None:
+def _counted(context_window: Mapping[str, object]) -> int:
     usage = context_window.get("current_usage")
     if not isinstance(usage, dict):
-        return None
+        return 0
     counts = cast(dict[str, object], usage)
     parts = [counts.get(part) for part in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")]
-    return int(sum(part for part in parts if isinstance(part, (int, float)))) or None
+    return int(sum(part for part in parts if isinstance(part, (int, float))))
+
+
+def context_tokens(context_window: Mapping[str, object]) -> int:
+    counted = _counted(context_window)
+    if counted:
+        return counted
+    size = context_window.get("context_window_size")
+    used_pct = context_window.get("used_percentage")
+    if isinstance(size, (int, float)) and isinstance(used_pct, (int, float)):
+        return int(size * used_pct / 100)
+    return 0
 
 
 def record_context_usage(session_id: str, context_window: Mapping[str, object], cost_usd: float | None = None) -> None:
-    if not session_id or not isinstance(context_window, dict):
+    if not session_id or not isinstance(context_window, Mapping):
         return
     size = context_window.get("context_window_size")
     used_pct = context_window.get("used_percentage")
@@ -32,8 +43,8 @@ def record_context_usage(session_id: str, context_window: Mapping[str, object], 
     path = _snapshot_path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
-    snapshot: dict[str, float] = {
-        "used_tokens": context_tokens(context_window) or int(size * used_pct / 100),
+    snapshot = {
+        "used_tokens": context_tokens(context_window),
         "context_window_size": int(size),
         "used_pct": float(used_pct),
         "updated_at": time.time(),

@@ -223,7 +223,7 @@ def main() -> None:
                     size = cw.get("context_window_size") or 0
                     percentage = cw.get("used_percentage")
                     if size > 0 and percentage is not None:
-                        used = context_tokens(cw) or int(size * percentage / 100)
+                        used = context_tokens(cw)
                         update_context_metrics({**payload, "context_window": {"used": used, "remaining": size - used}})
             except Exception:
                 pass
@@ -237,7 +237,7 @@ def main() -> None:
         used_pct = cw.get("used_percentage") or 0.0
         ctx_size = cw.get("context_window_size") or 0
         current_usage = cw.get("current_usage") or {}
-        used = context_tokens(cw) or (int(ctx_size * used_pct / 100) if ctx_size else 0)
+        used = context_tokens(cw)
         total = ctx_size
 
         model_name = " ".join(filter(None, (model_data.get("display_name"), effort)))
