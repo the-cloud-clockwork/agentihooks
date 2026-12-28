@@ -2,7 +2,7 @@
   "id": "jetstream-backup-schedule-chart",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/drill-backup-schedule-chart",
-  "behaviour": "Opt in JetStream backups run through the bundled scheduler, upload independent archives before their completion manifest and expire only old completed runs; enabled chart values wire the controller without a Kubernetes CronJob.",
+  "behaviour": "Opt in JetStream backups run through the bundled scheduler, upload independent archives before their completion manifest and expire old run objects with retryable cleanup; enabled chart values wire the controller without a Kubernetes CronJob.",
   "seam": "Controller scheduler registration, chart settings, scratch capacity, completion ordering, retention and occurrence deduplication",
   "tests": [
     "tests/deployment/test_swarm_chart_backup.py::test_existing_releases_keep_backup_disabled",
@@ -16,6 +16,7 @@
     "tests/drills/test_scheduled_backup.py::test_replicas_do_not_repeat_completed_scheduled_occurrence",
     "tests/drills/test_scheduled_backup.py::test_scratch_is_checked_before_capture",
     "tests/drills/test_scheduled_backup.py::test_scheduler_service_registers_backup_before_dispatch",
-    "tests/drills/test_scheduled_backup.py::test_scheduler_child_keeps_backup_settings_and_secret_references"
+    "tests/drills/test_scheduled_backup.py::test_scheduler_child_keeps_backup_settings_and_secret_references",
+    "tests/drills/test_scheduled_backup.py::test_retention_retries_archive_objects_after_marker_was_removed"
   ]
 }

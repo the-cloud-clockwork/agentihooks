@@ -6,11 +6,12 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import partial
+from importlib import import_module
 from pathlib import Path
 from typing import Any
-
-import boto3
 
 from hooks.memory.archive import ObjectStore
 from scripts.events.bus import StateStore
@@ -118,30 +119,32 @@ def _delete(client: Any, bucket: str, keys: list[str]) -> None:
         raise RuntimeError("backup retention could not delete every expired object")
 
 
-def prune(client: Any, config: Settings, scheduled_at: float) -> None:
+def prune(client: Any, config: Settings, scheduled_at: float, check: Callable[[], None]) -> None:
     root = config.prefix + "/"
     paginator = client.get_paginator("list_objects_v2")
-    expired = []
+    expired: set[str] = set()
     for page in paginator.paginate(Bucket=config.bucket, Prefix=root):
         for item in page.get("Contents", []):
-            key = item["Key"]
+            key = str(item["Key"])
             if not key.startswith(root):
                 continue
-            relative = key[len(root) :]
-            name, _, suffix = relative.partition("/")
-            if name.isdecimal() and suffix == "manifest.json" and int(name) < scheduled_at - config.retention_seconds:
-                expired.append(root + name + "/")
-    for prefix in expired:
+            name, _, suffix = key[len(root) :].partition("/")
+            if name.isdecimal() and suffix and int(name) < scheduled_at - config.retention_seconds:
+                expired.add(root + name + "/")
+    for prefix in sorted(expired):
+        check()
         _delete(client, config.bucket, [prefix + "manifest.json"])
-        pending = []
+        pending: list[str] = []
         for page in paginator.paginate(Bucket=config.bucket, Prefix=prefix):
             for item in page.get("Contents", []):
-                key = item["Key"]
+                key = str(item["Key"])
                 if key.startswith(prefix):
                     pending.append(key)
                 if len(pending) == 1000:
+                    check()
                     _delete(client, config.bucket, pending)
                     pending = []
+        check()
         _delete(client, config.bucket, pending)
 
 
@@ -175,7 +178,7 @@ def run(config: Settings, state: StateStore, scheduled_at: float, client: Any) -
                 )
             verify_lease(state, lease)
             shared.put("completed", str(scheduled_at))
-            prune(client, config, scheduled_at)
+            prune(client, config, scheduled_at, partial(verify_lease, state, lease))
             return True
     except Busy:
         return False
@@ -185,7 +188,8 @@ def main() -> None:
     config = Settings.load()
     if config is None:
         return
-    client = boto3.client(
+    sdk: Any = import_module("boto3")
+    client = sdk.client(
         "s3", endpoint_url=config.endpoint, aws_access_key_id=config.access_key, aws_secret_access_key=config.secret_key
     )
     run(config, Scheduler().state, float(sys.argv[1]), client)

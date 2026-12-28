@@ -34,7 +34,7 @@ def configured_job(chart: Path, values: dict[str, str]) -> dict[str, Any]:
     env = {item["name"]: item for item in container["env"]}
     expected = {
         "SCHEDULE": "17 */6 * * *",
-        "ENDPOINT": "http://minio:9000",
+        "ENDPOINT": "https://minio:9000",
         "BUCKET": "swarm-backups",
         "PREFIX": "jetstream",
         "RETENTION_SECONDS": "1209600",
@@ -58,14 +58,32 @@ def configured_job(chart: Path, values: dict[str, str]) -> dict[str, Any]:
     return env
 
 
+def larger_reservations(chart: Path, values: dict[str, str]) -> None:
+    documents = jobs(
+        render(
+            chart,
+            values
+            | {
+                "controller.resources.requests.ephemeral-storage": "64Gi",
+                "controller.resources.limits.ephemeral-storage": "128Gi",
+            },
+        )
+    )
+    pod = documents[0]["spec"]["template"]["spec"]
+    container = next(item for item in pod["containers"] if item["name"] == "controller")
+    assert container["resources"]["requests"]["ephemeral-storage"] == "64Gi"
+    assert container["resources"]["limits"]["ephemeral-storage"] == "128Gi"
+
+
 def prove(chart: Path) -> None:
     default = jobs(render(chart, {}))[0]["spec"]["template"]["spec"]
     container = next(item for item in default["containers"] if item["name"] == "controller")
     assert not any(item["name"].startswith("AGENTIHOOKS_BACKUP_") for item in container["env"])
     values = {
+        "image.tag": "release",
         "backup.enabled": "true",
         "backup.schedule": "17 */6 * * *",
-        "backup.endpoint": "http://minio:9000",
+        "backup.endpoint": "https://minio:9000",
         "backup.bucket": "swarm-backups",
         "backup.prefix": "jetstream",
         "backup.retentionSeconds": "1209600",
@@ -74,6 +92,7 @@ def prove(chart: Path) -> None:
         "backup.storeSizeGi": "10",
         "backup.scratchSizeGi": "32",
     }
+    larger_reservations(chart, values)
     assert configured_job(chart, values)["AGENTIHOOKS_BUS_URL"]["value"] == "nats://backup-proof-nats:4222"
     external = configured_job(chart, values | {"nats.enabled": "false", "hub.bus.url": "nats://external:4222"})
     assert external["AGENTIHOOKS_BUS_URL"]["value"] == "nats://external:4222"

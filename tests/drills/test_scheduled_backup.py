@@ -22,7 +22,7 @@ def settings(tmp_path: Path) -> backup.Settings:
         bucket="backups",
         prefix="jetstream",
         retention_seconds=86400,
-        scratch=tmp_path,
+        scratch=tmp_path / "scratch",
         scratch_bytes=1024,
         url="nats://message-server:4222",
         credentials=None,
@@ -80,6 +80,7 @@ def test_disabled_and_changed_schedule_remove_previous_registration(
     first = backup.ensure(scheduler, now=100)
     monkeypatch.setattr(backup.Settings, "load", classmethod(lambda cls: replace(settings, schedule="0 * * * *")))
     second = backup.ensure(scheduler, now=101)
+    assert first is not None and second is not None
     assert first != second
     assert scheduler.get(first).state == "cancelled"
     monkeypatch.setattr(backup.Settings, "load", classmethod(lambda cls: None))
@@ -143,7 +144,12 @@ def test_retention_removes_only_expired_completed_run_prefixes(
     removed = {
         item["Key"] for call in client.delete_objects.call_args_list for item in call.kwargs["Delete"]["Objects"]
     }
-    assert removed == {"jetstream/1/objects/aa/object", "jetstream/1/manifest.json"}
+    assert removed == {
+        "jetstream/1/objects/aa/object",
+        "jetstream/1/manifest.json",
+        "jetstream/2/manifest.json",
+        "jetstream/2/objects/incomplete",
+    }
 
 
 @pytest.mark.feature("jetstream-backup-schedule-chart")
@@ -168,14 +174,21 @@ def test_scratch_is_checked_before_capture(
 
 
 @pytest.mark.feature("jetstream-backup-schedule-chart")
-def test_scheduler_service_registers_backup_before_dispatch() -> None:
-    import ast
+def test_scheduler_service_registers_backup_before_dispatch(
+    settings: backup.Settings, state: RedisStateStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import asyncio
 
     from scripts.scheduler import service
 
-    tree = ast.parse(Path(service.__file__).read_text())
-    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
-    assert any(ast.unparse(node.func) == "scheduled_backup.ensure" for node in calls)
+    monkeypatch.setattr(backup.Settings, "load", classmethod(lambda cls: settings))
+    scheduler = Scheduler(state, machine="service-proof")
+    stopped = asyncio.Event()
+    monkeypatch.setattr(service, "_serve_seats", lambda given: None)
+    monkeypatch.setattr(scheduler, "run_due", stopped.set)
+    monkeypatch.setattr(scheduler, "collect_runs", Mock())
+    asyncio.run(service.run(scheduler, stop=stopped))
+    assert scheduler.read(backup.OWNER)
 
 
 @pytest.mark.feature("jetstream-backup-schedule-chart")
@@ -186,3 +199,30 @@ def test_scheduler_child_keeps_backup_settings_and_secret_references() -> None:
     given["AGENTIHOOKS_BACKUP_CREDENTIALS"] = "/run/secrets/backup-bus/nats.creds"
     kept = service_environ(given)
     assert all(kept.get(name) == value for name, value in given.items())
+
+
+@pytest.mark.feature("jetstream-backup-schedule-chart")
+def test_retention_retries_archive_objects_after_marker_was_removed(settings: backup.Settings, client: Mock) -> None:
+    settings = replace(settings, retention_seconds=60)
+    keys = {"jetstream/1/manifest.json", "jetstream/1/objects/aa/object"}
+    failed = False
+
+    def pages(**options: Any) -> list[dict[str, Any]]:
+        return [{"Contents": [{"Key": key} for key in sorted(keys) if key.startswith(options["Prefix"])]}]
+
+    def delete(**options: Any) -> dict[str, Any]:
+        nonlocal failed
+        requested = {item["Key"] for item in options["Delete"]["Objects"]}
+        if "jetstream/1/objects/aa/object" in requested and not failed:
+            failed = True
+            raise RuntimeError("temporary delete failure")
+        keys.difference_update(requested)
+        return {}
+
+    client.get_paginator.return_value.paginate.side_effect = pages
+    client.delete_objects.side_effect = delete
+    with pytest.raises(RuntimeError, match="temporary delete failure"):
+        backup.prune(client, settings, 120, lambda: None)
+    assert keys == {"jetstream/1/objects/aa/object"}
+    backup.prune(client, settings, 180, lambda: None)
+    assert not keys

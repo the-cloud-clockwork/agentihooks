@@ -18,11 +18,15 @@
 {{- if .Values.nats.enabled }}
 {{- $files := .Values.nats.config.jetstream.fileStore }}
 {{- $size := $files.maxSize | default $files.pvc.size | toString }}
-{{- if not (regexMatch "^[0-9]+Gi$" $size) }}
-{{- fail "enabled backup needs the NATS file store size in Gi to verify whole-store scratch capacity" }}
+{{- $stored := int64 0 }}
+{{- if $files.enabled }}
+{{- $stored = include "swarm.backupStorageBytes" $size | int64 }}
+{{- end }}
+{{- if .Values.nats.config.jetstream.memoryStore.enabled }}
+{{- $stored = add $stored (include "swarm.backupStorageBytes" .Values.nats.config.jetstream.memoryStore.maxSize | int64) }}
 {{- end }}
 {{- $servers := ternary (int .Values.nats.config.cluster.replicas) 1 .Values.nats.config.cluster.enabled }}
-{{- if lt $store (mul $servers (int (trimSuffix "Gi" $size))) }}
+{{- if lt (mul $store 1073741824) (mul $servers $stored) }}
 {{- fail "backup.storeSizeGi is smaller than the complete NATS store across all servers" }}
 {{- end }}
 {{- end }}
@@ -498,8 +502,14 @@ spec:
           resources:
             {{- $resources := deepCopy .Values.controller.resources }}
             {{- if $backup.enabled }}
+            {{- $requested := include "swarm.backupStorageBytes" (index $resources.requests "ephemeral-storage" | default "0") | int64 }}
+            {{- $limited := include "swarm.backupStorageBytes" (index $resources.limits "ephemeral-storage" | default "0") | int64 }}
+            {{- if lt $requested (mul (int $backup.scratchSizeGi) 1073741824) }}
             {{- $_ := set $resources.requests "ephemeral-storage" (printf "%dGi" (int $backup.scratchSizeGi)) }}
+            {{- end }}
+            {{- if lt $limited (mul (add (int $backup.scratchSizeGi) 1) 1073741824) }}
             {{- $_ := set $resources.limits "ephemeral-storage" (printf "%dGi" (int (add $backup.scratchSizeGi 1))) }}
+            {{- end }}
             {{- end }}
             {{- toYaml $resources | nindent 12 }}
           volumeMounts:
