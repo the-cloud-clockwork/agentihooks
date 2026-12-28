@@ -186,3 +186,13 @@ def test_a_broadcast_an_older_install_stored_reaches_no_session(
 @pytest.mark.parametrize("module", DELETED_MODULES)
 def test_a_deleted_hook_module_is_gone(module: str) -> None:
     assert importlib.util.find_spec(module) is None
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("name", ["BROADCAST_ENABLED", "PROFILE_BROADCAST_ENABLED"])
+def test_no_setting_of_the_removed_delivery_is_left(name: str) -> None:
+    from hooks import config
+
+    defaults = json.loads((Path(config.__file__).parents[1] / "profiles/_base/env.defaults.json").read_text())
+    assert not hasattr(config, name)
+    assert name not in defaults

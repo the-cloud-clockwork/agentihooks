@@ -234,7 +234,7 @@ async def test_a_refresh_returns_the_text_and_names_the_failure(home: Homes, ins
         unknown = await reply(client, "connector_refresh", name="other", session_id="one")
         nobody = await reply(client, "connector_refresh", name="fake")
     assert nobody == {"success": False, "error": "no session id resolvable: pass session_id"}
-    assert said == {"success": True, "published": 0, "text": "now\n\ntoo"}
+    assert said == {"success": True, "text": "now\n\ntoo"}
     assert failed == {"success": False, "error": "connector 'failing' failed: RuntimeError"}
     assert unknown["error"] == "your home names no connector 'other'"
 
