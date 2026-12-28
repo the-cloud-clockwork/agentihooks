@@ -95,6 +95,7 @@ def mounted_secrets(pod: dict[str, Any], container: dict[str, Any]) -> set[str]:
 
 @pytest.mark.parametrize("members", [1, 2])
 @pytest.mark.parametrize("explicit", [False, True])
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members: int, explicit: bool) -> None:
     config = values(members, enabled=False)
     if not explicit:
@@ -109,6 +110,7 @@ def test_masters_off_preserves_the_whole_original_render(tmp_path: Path, members
 
 
 @pytest.mark.parametrize("members", [1, 2])
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resources(members: int) -> None:
     config = values(members)
     docs = documents(config)
@@ -166,6 +168,7 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
         ("github", "environment"),
     ],
 )
+@pytest.mark.feature("hive-masters-chart")
 def test_masters_refuses_every_secret_also_given_to_workers(worker_secret: str, master_source: str) -> None:
     config = values()
     worker = config["workers"]

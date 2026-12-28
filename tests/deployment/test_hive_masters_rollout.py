@@ -69,6 +69,7 @@ class Cluster:
 
 @pytest.mark.parametrize("kind", ["Deployment", "StatefulSet"])
 @pytest.mark.parametrize("masters", ["ready", "unready", "missing"])
+@pytest.mark.feature("hive-masters-chart")
 def test_worker_reading_requires_both_declared_containers(kind: str, masters: str) -> None:
     cluster = Cluster(kind)
     if masters == "missing":
@@ -81,6 +82,7 @@ def test_worker_reading_requires_both_declared_containers(kind: str, masters: st
 
 
 @pytest.mark.parametrize("masters", ["release", "old", "unknown", "missing"])
+@pytest.mark.feature("hive-masters-chart")
 def test_release_stamp_requires_both_container_images(masters: str) -> None:
     cluster = Cluster("Deployment")
     if masters == "missing":
