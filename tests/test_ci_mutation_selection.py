@@ -138,7 +138,7 @@ def test_gate_imports_store_from_scratch_directory(
     git("add", "scripts/swarm/store.py")
     git("commit", "-m", "changed store")
     output = tmp_path / "evidence"
-    command = [sys.executable, "-m", "scripts.ci_mutation", "--base", base, "--output", str(output), "--budget", "30"]
+    command = [sys.executable, "-m", "scripts.ci_mutation", "--base", base, "--output", str(output), "--budget", "90"]
     result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
     report = json.loads((output / "report.json").read_text())
     assert result.returncode == int(fault), result.stdout + result.stderr
