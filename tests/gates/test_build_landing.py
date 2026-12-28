@@ -6,11 +6,11 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from scripts.swarm.store import SwarmError
 
 from scripts.gates import lift, log, modes
 from scripts.gates.base import Who
 from scripts.swarm import landing, trace_plan
+from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_workspace, storage
 
 SLUG = "shell-edits"
