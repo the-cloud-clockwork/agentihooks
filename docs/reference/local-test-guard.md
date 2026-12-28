@@ -135,9 +135,11 @@ A type check runs in GitHub on the pushed branch:
 gh workflow run proofs.yml --ref BRANCH -f proof=type-gate
 ```
 
-Only a direct run is refused. `python3 -m scripts.ci_prepush` passes, its
-`--refresh-types` option included, and so does a command that only names the
-checker, such as `rg basedpyright` or `git log -- scripts/type_gate.py`.
+Only a direct run is refused. `python3 -m scripts.ci_prepush` passes, and so
+does a command that only names the checker, such as `rg basedpyright` or
+`git log -- scripts/type_gate.py`. The `--refresh-types` option of the prepush
+check starts the checker, so without the setting below that option starts
+nothing, exits 1 and names the proof above.
 
 ## Configuration
 

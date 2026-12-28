@@ -81,7 +81,8 @@ branch, the changelog fragment stage alone runs with
 `GITHUB_EVENT_NAME=pull_request`, which turns on the check's required rule.
 Local tests run only when
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; see
-[Local test guard](local-test-guard.md).
+[Local test guard](local-test-guard.md). `--refresh-types` starts the type
+checker, so without that setting it exits 1 and names the type proof in GitHub.
 
 With that setting on, the strict types stage runs `python -m scripts.type_env`, which hands the type
 gate `AGENTIHOOKS_TYPE_WORKERS`: the gate's own checker count, sized from the

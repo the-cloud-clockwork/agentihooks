@@ -695,6 +695,23 @@ def test_refresh_types_fetches_origin_dev_for_the_default_base(repo: Path, tmp_p
     assert _git(repo, "tag") == ""
 
 
+@pytest.mark.feature("local-guard-type-checker-runs")
+@pytest.mark.parametrize("value", [None, "false", "1"])
+def test_a_type_refresh_without_the_opt_in_starts_no_checker_and_names_the_proof(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN")
+    else:
+        monkeypatch.setenv("AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN", value)
+
+    assert ci_prepush.refresh_types(repo, ci_prepush.BASE, lambda *_, **__: pytest.fail("the checker started")) == 1
+
+    said = capsys.readouterr().err
+    assert "gh workflow run proofs.yml --ref BRANCH -f proof=type-gate" in said
+    assert "Set AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true to opt in to local runs." in said
+
+
 @pytest.mark.feature("type-baseline-scoped-refresh")
 @pytest.mark.parametrize(
     ("argv", "base"), [(["--refresh-types"], "origin/dev"), (["--refresh-types", "--base", "base"], "base")]

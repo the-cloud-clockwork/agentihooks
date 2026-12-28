@@ -191,4 +191,6 @@ already edits, in the CI matched environment. Each count matches the full
 refresh's for that source and never rises above the merge base's; every other
 entry keeps its bytes, save the trailing comma of an entry that becomes the
 shared baseline's last line. The gate's drift error names this command when the
-base and the head both carry a baseline.
+base and the head both carry a baseline. It starts the type checker, so it runs
+only with `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; without it the command exits 1
+and names the type proof in GitHub.
