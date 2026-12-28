@@ -360,7 +360,7 @@ def _drain(wait_s: int) -> str:
 
         return remove.settle(RedisStore(redis_client()), hive_id(), wait_s, remove.Host(), registry.member_name())
     except BaseException as error:
-        drain_failures.keep(error, os.environ)
+        drain_failures.keep(error)
         raise
 
 

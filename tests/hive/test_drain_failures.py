@@ -117,7 +117,7 @@ def test_the_kept_text_holds_no_environment_value_and_no_secret(home: Path, monk
     token, login = "ghp_" + "a1B2" * 9, "nats://worker:" + "word-of-the-worker" + "@bus"
     monkeypatch.setenv("SOME_SETTING", held)
     monkeypatch.setenv("SOME_LINES", lines)
-    _ends_with(monkeypatch, RuntimeError(f"{held} {lines!r} {token} {login}:4222"))
+    _ends_with(monkeypatch, RuntimeError(f"{held} {lines!r} {token} vault_token=" + f"s.short {login}:4222"))
 
     with pytest.raises(RuntimeError):
         cli.main(["drain"])
@@ -125,7 +125,8 @@ def test_the_kept_text_holds_no_environment_value_and_no_secret(home: Path, monk
     last = _kept(home).splitlines()[-1]
     assert last.startswith("RuntimeError: [REDACTED:SOME_SETTING] '[REDACTED:SOME_LINES]' [REDACTED:")
     assert last.endswith("nats://[REDACTED]@bus:4222")
-    assert not [text for text in (held, "and one more", token, "word-of-the-worker") if text in _kept(home)]
+    leaks = (held, "and one more", token, "s.short", "word-of-the-worker")
+    assert not [text for text in leaks if text in _kept(home)]
 
 
 @pytest.mark.feature("hive-drain-failure-kept")
@@ -174,6 +175,7 @@ def test_a_failed_drain_leaves_its_mark_on_the_hive_record(
     record = registry.show(store, HIVE)
     assert record is not None
     assert (record["draining"], record["drains"][-1]["reason"]) == ("yes", registry.STOPPING)
+    assert _kept(home).splitlines()[-1] == "RuntimeError: the look at its agents"
 
 
 @pytest.mark.feature("hive-drain-failure-kept")

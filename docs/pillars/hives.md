@@ -5400,9 +5400,10 @@ A step the message server does not answer is tried again every 15 seconds until 
 stopped the pod at once with its agents still at work.
 
 An error that still ends the drain is also added to `logs/hive-drain-failures.log` in the home of the hive
-(`AGENTIHOOKS_HOME`, by default `~/.agentihooks`): the time in UTC, the hive, the pod and the full traceback, with
-environment values, secrets and URL logins replaced. Read it from the hive's next pod, or from the home folder on its
-server. A home on an emptyDir leaves with its pod, and the file with it; a drain killed by a signal writes nothing.
+(`AGENTIHOOKS_HOME`, by default `~/.agentihooks`): the time in UTC, the hive, the pod and the full traceback. Secrets,
+URL logins and environment values of eight characters or more are replaced in it; paths that exist stay, so the
+traceback still names its files. Read it from the hive's next pod, or from the home folder on its server. A home on an
+emptyDir leaves with its pod, and the file with it; a drain killed by a signal writes nothing.
 
 The bundle origin and the token come from the hive settings record through `workers.envFromSecrets`. Write the
 whole record from the workstation with one command:
