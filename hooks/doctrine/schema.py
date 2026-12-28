@@ -130,7 +130,9 @@ def section(data: object, root: Path, identifier: str = "", kind: type[Section] 
     if level != "request" and not digest:
         raise DoctrineError(f"digest is required for disclosure level {level}")
     raw = fields.get("triggers", [])
-    triggers: dict[str, object] = known(raw, ("tools", "paths", "content")) if isinstance(raw, dict) else {}
+    triggers: dict[str, object] = (
+        known(cast(dict[object, object], raw), ("tools", "paths", "content")) if isinstance(raw, dict) else {}
+    )
     tools = names(triggers, "tools") if isinstance(raw, dict) else names(fields, "triggers")
     return kind(
         digest,
