@@ -15,11 +15,15 @@ class Paged(Moving):
         self.pages: list[int] = []
         self.whole: list[str] = []
 
-    def stored(self, begin: int) -> tuple[dict[str, int], int]:
+    def stored(self, begin: int, *, root: str = "", count: int = 7) -> tuple[dict[str, int], int]:
         self.pages.append(begin)
-        rows = sorted((row.revision, key) for key, row in self.records.items() if row.value is not None)
+        rows = sorted(
+            (row.revision, key)
+            for key, row in self.records.items()
+            if row.value is not None and (not root or key.startswith(f"{root}."))
+        )
         wanted = [(sequence, key) for sequence, key in rows if sequence >= max(begin, 1)]
-        return {key: sequence for sequence, key in wanted[:7]}, wanted[7][0] if len(wanted) > 7 else 0
+        return {key: sequence for sequence, key in wanted[:count]}, wanted[count][0] if len(wanted) > count else 0
 
     def below(self, root: str, beside: str = "", revision: int = 0) -> dict[str, Record]:
         self.whole.append(root)
