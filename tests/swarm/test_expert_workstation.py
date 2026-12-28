@@ -177,7 +177,7 @@ def test_a_workstation_filling_during_spawn_is_named_in_the_wait(
     runtime = Placing()
 
     def full(*args: Any) -> None:
-        raise SpawnError("no hive has room " + "x" * 400)
+        raise SpawnError("no hive for expert has room: " + "x" * 400)
 
     monkeypatch.setattr(runtime, "spawn", full)
     actions = go(store, runtime)
