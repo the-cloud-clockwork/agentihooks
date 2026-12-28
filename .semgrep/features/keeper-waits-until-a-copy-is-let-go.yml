@@ -19,5 +19,5 @@ rules:
           if $SEEN:
               return $FOUND
       - pattern-not: |
-          if <... counted(...) ...>:
+          if <... $OUT and not counted(...) ...>:
               return $FOUND

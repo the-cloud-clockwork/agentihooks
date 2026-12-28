@@ -19,6 +19,16 @@ class GoesOnAtOnce:
                 return found
 
 
+class GoesOnWhileCounted:
+    async def gone(self, monitors: Any, name: str, server: str, before: Any) -> Any:
+        while True:
+            found = read(monitors)
+            now = next((one for one in found.copies if one.server == server), None)
+            # ruleid: keeper-waits-until-a-copy-is-let-go
+            if found.leader or counted(found, server) or now is None:
+                return found
+
+
 class WaitsUntilLetGo:
     async def gone(self, monitors: Any, name: str, server: str, before: Any) -> Any:
         while True:

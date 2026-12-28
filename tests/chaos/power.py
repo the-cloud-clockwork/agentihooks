@@ -303,9 +303,8 @@ class Cluster:
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server at once and take away what each had not synced; the bytes each file of each server
         lost."""
-        for pid in [one.pid() for one in self.servers]:
-            with suppress(ProcessLookupError):
-                os.kill(pid, signal.SIGKILL)
+        for pid in [one.pid() for one in self.servers if one.process is not None and one.process.poll() is None]:
+            os.kill(pid, signal.SIGKILL)
         self.end()
         return {one.name: disk.cut(one.data, one.journal) for one in self.servers}
 
@@ -479,7 +478,8 @@ async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) ->
         await asyncio.sleep(0.5)
     if cluster.end_early():
         for bucket in STORES:
-            await led(client, stream(bucket), EARLY_S)
+            if not await led(client, stream(bucket), EARLY_S):
+                raise RuntimeError(f"{stream(bucket)} has no leader {EARLY_S:g} s after the early server ended")
     await last_seconds(client.jetstream(), cluster)
 
 

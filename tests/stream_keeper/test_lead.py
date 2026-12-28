@@ -87,9 +87,11 @@ def test_a_copy_that_waits_or_holds_nothing_does_not_hold_the_next_removal_back(
 ) -> None:
     waiting, empty = replace(waits(C), peers=(A, B)), replace(stands(B, 0), peers=(A, C))
     view = watch.View({"KV_kept": stream(watch.Copy(A, 5, 1, 14), empty, waiting)}, B)
-    monkeypatch.setattr(watch, "read", lambda monitors: view)
+    read = list[int]()
+    monkeypatch.setattr(watch, "read", lambda monitors: read.append(len(read)) or view)
+    monkeypatch.setattr(lead, "AGAIN_S", 0.0)
 
-    assert asyncio.run(lead.gone({}, "KV_kept", A, waits(A))) == view.streams["KV_kept"]
+    assert asyncio.run(lead.gone({}, "KV_kept", A, waits(A))) == view.streams["KV_kept"] and read == [0]
 
 
 def test_a_stream_that_does_not_lead_after_its_copies_went_says_which_copies_were_taken_out(
