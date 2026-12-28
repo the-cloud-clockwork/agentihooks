@@ -173,7 +173,6 @@ PATHS_PREDATE_RULE = {
             "slice_refusal 3",
             "fresh_refusal",
             "update_refusal",
-            "update_refusal 2",
             "expert_refusal",
             "outage_refusal",
             "rank_refusal",
