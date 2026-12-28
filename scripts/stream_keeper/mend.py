@@ -20,9 +20,11 @@ from typing import Any
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
+from scripts.stream_keeper import rights
 from scripts.stream_keeper.alone import Held
 
 API_S = 10.0
+OWN_S = 2.0
 EXPECTED = "Nats-Expected-Last-Subject-Sequence"
 TTL = "Nats-TTL"
 STEERS = ("Nats-Expected-", "Nats-Batch-")
@@ -68,6 +70,18 @@ async def ask(
         refusal.code = int(found["error"].get("err_code", 0))
         raise refusal
     return found
+
+
+async def own(client: Client) -> list[str]:
+    """The subjects this login may publish on, as the server it reached names them: a tail alone for a login held
+    to no list. Refused when no answer comes within `OWN_S`, as for a login that may not ask."""
+    try:
+        answer = await client.request(rights.OWN, b"", timeout=OWN_S)
+    except (NatsError, OSError) as error:
+        raise Refused(f"{rights.OWN}: {type(error).__name__}") from error
+    said = json.loads(answer.data).get("data") or {}
+    may = (said.get("permissions") or {}).get("publish") or {}
+    return list(may.get("allow") or [">"])
 
 
 @dataclass(frozen=True)
