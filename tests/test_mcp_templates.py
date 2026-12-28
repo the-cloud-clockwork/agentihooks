@@ -8,7 +8,7 @@ import pytest
 from fastmcp import Client, FastMCP
 from mcp.types import ResourceTemplateReference
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-templates-provider")]
+pytestmark = pytest.mark.asyncio
 
 TEMPLATE = "template://{kind}/{name}{?format}"
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
@@ -39,6 +39,7 @@ def _server(layers: tuple[Path, ...]) -> FastMCP[Any]:
     return server
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_index_lists_both_layers(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         result = await client.read_resource("template://index")
@@ -47,6 +48,7 @@ async def test_index_lists_both_layers(layers: tuple[Path, Path]) -> None:
     assert all(entry["uri"] == f"template://{entry['id']}" for entry in entries)
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_bundle_template_with_same_id_wins(layers: tuple[Path, Path]) -> None:
     _write(layers[1], "templates/ci/delivery.yaml", "name: bundle\n")
     async with Client(_server(layers)) as client:
@@ -56,6 +58,7 @@ async def test_bundle_template_with_same_id_wins(layers: tuple[Path, Path]) -> N
     assert sum(entry["id"] == "ci/delivery" for entry in index) == 1
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_json_format_on_json_template_parses(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         result = await client.read_resource("template://ledger/content?format=json")
@@ -63,6 +66,7 @@ async def test_json_format_on_json_template_parses(layers: tuple[Path, Path]) ->
     assert result[0].mime_type == "application/json"
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_sidecar_templates_override_and_add_entries(layers: tuple[Path, Path]) -> None:
     _write(layers[1], "forms/release.md", "# Release\n")
     _write(layers[1], "forms/delivery.yaml", "name: sidecar\n")
@@ -80,6 +84,7 @@ async def test_sidecar_templates_override_and_add_entries(layers: tuple[Path, Pa
     assert delivery[0].text == "name: sidecar\n"
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_extension_mime_formats_and_template_tags(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         resources = await client.list_resources()
@@ -99,6 +104,7 @@ async def test_extension_mime_formats_and_template_tags(layers: tuple[Path, Path
     assert json.loads(structured[0].text)["content"] == "# Brief\n"
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_names_complete_from_the_selected_kind(layers: tuple[Path, Path]) -> None:
     _write(layers[0], "templates/handoff/delivery.md", "# Handoff\n")
     async with Client(_server(layers)) as client:
@@ -119,12 +125,14 @@ async def test_names_complete_from_the_selected_kind(layers: tuple[Path, Path]) 
         "template://ci/delivery?format=html",
     ],
 )
+@pytest.mark.feature("mcp-templates-provider")
 async def test_unindexed_or_unsafe_requests_are_refused(layers: tuple[Path, Path], uri: str) -> None:
     async with Client(_server(layers)) as client:
         with pytest.raises(Exception):
             await client.read_resource(uri)
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_discovery_refuses_sidecar_escape_and_symlinks(layers: tuple[Path, Path], tmp_path: Path) -> None:
     outside = tmp_path / "outside.md"
     outside.write_text("outside\n")
@@ -137,6 +145,7 @@ async def test_discovery_refuses_sidecar_escape_and_symlinks(layers: tuple[Path,
         _server(layers)
 
 
+@pytest.mark.feature("mcp-templates-provider")
 async def test_requested_package_templates_are_served() -> None:
     expected = {
         "ci/delivery": "ci/delivery.yaml",
