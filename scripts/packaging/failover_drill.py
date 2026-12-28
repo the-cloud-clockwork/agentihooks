@@ -6,7 +6,7 @@ import subprocess
 import sys
 import time
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -318,14 +318,13 @@ def machine_load() -> dict[str, str]:
 
 def watch_load(kept: Path, stopped: Event) -> None:
     with kept.open("w", buffering=1) as readings:
-        while True:
+        while not stopped.is_set():
             readings.write(json.dumps({"at": time.time(), **machine_load()}) + "\n")
-            if stopped.wait(1):
-                return
+            stopped.wait(1)
 
 
 @contextmanager
-def watched_load(kept: Path) -> Iterator[None]:
+def watched_load(kept: Path) -> Generator[None]:
     stopped = Event()
     watcher = Thread(target=watch_load, args=(kept, stopped), name="machine-load", daemon=True)
     watcher.start()
