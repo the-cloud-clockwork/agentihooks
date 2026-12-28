@@ -1,0 +1,13 @@
+{
+  "id": "relay-survives-closed-message",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-relay-survives-closed-message",
+  "behaviour": "When the record of a message a hive member sent is gone by the time the inbox relay withdraws the member's copy, after its central copy or at the refusal of a foreign sender, the relay counts it as settled and sends the messages listed after it in the same pass. Each message arrives once, and any other store error still leaves the relay.",
+  "seam": "scripts.inbox.relay.relay and relay_item to InboxStore.withdraw, observed through the ids the relay returns and the open items of the central inbox",
+  "tests": [
+    "tests/hub/test_hive_mail_relay.py::test_a_message_gone_before_its_withdraw_leaves_the_others_of_the_pass_to_arrive",
+    "tests/hub/test_hive_mail_relay.py::test_a_forged_message_gone_before_its_refusal_leaves_the_next_one_to_arrive",
+    "tests/hub/test_hive_mail_relay.py::test_any_other_store_error_at_the_withdraw_still_leaves_the_relay",
+    "tests/hub/test_hive_mail_relay.py::test_the_closed_message_check_rejects_a_relay_that_ends_at_a_gone_message"
+  ]
+}
