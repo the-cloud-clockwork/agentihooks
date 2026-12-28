@@ -103,6 +103,8 @@ def test_the_slave_seat_is_told_once_and_the_named_check_closes_the_task(
     github.reads.clear()
     assert turn(store, rows) == []
     assert github.reads == []
+    store.redis.delete(store.key(SLUG, name_wait.ASKED, "t1"))
+    assert len(turn(store, rows)) == 1
     assert len(slave.inbox(SLAVE)) == 1
     assert held(rows) == WAITING
 
