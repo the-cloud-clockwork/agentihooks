@@ -7,8 +7,8 @@ from typing import Any
 
 import pytest
 
-from scripts.gates import intent
-from scripts.swarm import cli, prompt
+from scripts.gates import claim_stop, intent
+from scripts.swarm import cli, prompt, troubleshooting_crew
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_refuted
@@ -202,3 +202,13 @@ def test_the_opening_prompt_of_a_troubleshoot_task_names_the_refuted_close() -> 
     text = prompt.build("sw", "/repo", "eng", HOLDER, task)
     assert 'agentihooks swarm sw done --refuted "<claim>" --evidence <link>' in text
     assert "Unproven is not refuted" in text
+
+
+def test_the_stop_gate_and_the_scout_text_name_the_refuted_close() -> None:
+    task = {"id": "t1", "kind": "troubleshoot"}
+    idle = claim_stop.refusal("idle", SLUG, task, None)
+    assert 'agentihooks swarm sw done --refuted "<claim>" --evidence <link>' in idle
+    assert "an unproven cause is not refuted" in idle
+    assert "--refuted" not in claim_stop.refusal("idle", SLUG, {**task, "kind": "ops"}, None)
+    assert "done --refuted" in troubleshooting_crew.SCOUT_TEXT
+    assert "an unproven one is not refuted" in troubleshooting_crew.SCOUT_TEXT

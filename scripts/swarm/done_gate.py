@@ -7,6 +7,7 @@ proof holds its own commit on dev; a done from the master or operator stands.
 """
 
 import re
+import shlex
 from collections.abc import Callable, Generator
 from types import MappingProxyType
 from typing import Any
@@ -14,7 +15,7 @@ from typing import Any
 from scripts.swarm import ledger_events
 from scripts.swarm.ledger_events import COMMIT_LINK
 from scripts.swarm.naming import is_worktree, lane_of
-from scripts.swarm_ledger import ledger_kinds, workflow_task
+from scripts.swarm_ledger import ledger_kinds, ledger_refuted, workflow_task
 
 GATED = ("code", "ci")
 MEASURED = ("ops", "tune")
@@ -29,6 +30,14 @@ READY = (
     "release the seat with swarm ready <handoff doc> so the swarm merges it, or at manual or assist autonomy run "
     "swarm done again once the operator merges it; give --filed when the fix is proposed instead of made"
 )
+WITH_FIX = "close it with --root-cause, --evidence and --fix"
+JUDGE = (
+    "Judge a refuted cause: does {link} refute the cause of task {task}? The claim: {claim}. "
+    'If it does, run agentihooks api --slug {slug} --as <your name> comment tasks/{task} "Cause refuted: {link}". '
+    'If not, comment "Cause stands: <why>" the same way. Then reply to this item.'
+)
+ASK = "Ask the front door master to judge it, wait for the reply, then run the same done again:"
+UNPROVEN = "An unproven cause is not refuted: propose a follow up and close with --filed, or block."
 CHART_CI = "deploy/helm/agentihooks-swarm/ci/"
 RULES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
 RECORDS = ("changelog.d/", "feature-map.d/", "test-retirements/", "mutation-clearances/")
@@ -165,11 +174,62 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     return ""
 
 
+def proven(ledger: Any, args: Any, task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
+    """The task with the proof its close is judged by: the one it holds under the one sent. A refuted close is judged
+    by the sent proof alone, and refused while it gives or records a landing or no judge refuted its cause."""
+    if not ledger_kinds.refuted({"proof": proof}):
+        held = {key: text for key, text in (task.get("proof") or {}).items() if key not in ledger_refuted.CLEARED}
+        return {**task, "proof": {**held, **proof}}
+    sent = {**task, "proof": proof}
+    if refused := _refuted_refusal(sent, args.pr or args.commit) or _unjudged(ledger, args.slug, task, sent):
+        from scripts.swarm.store import SwarmError
+
+        raise SwarmError(refused)
+    return sent
+
+
+def _refuted_refusal(sent: dict[str, Any], given: str) -> str:
+    """Why a refuted close is refused before anybody is asked to judge it."""
+    if reason := ledger_refuted.conflict(sent):
+        return f"this task cannot close as refuted: {reason}"
+    if ledger_kinds.unmet(sent):
+        return "a refuted close needs --evidence as one link to what refutes the cause"
+    if given:
+        return f"a refuted close lands nothing: drop {given}, or {WITH_FIX}"
+    for url in filter(None, _pulls(sent)):
+        found = None if COMMIT_LINK.fullmatch(url) else ledger_events.view(url)
+        state = found.state if found else ""
+        if state == MERGED or COMMIT_LINK.fullmatch(url):
+            return f"a change landed for this task, {url}: {WITH_FIX}"
+        if not state:
+            return f"could not read pull request {url} from GitHub; run swarm done again when it answers"
+        if state == "OPEN":
+            return f"pull request {url} is open and a refuted close lands nothing: close it first"
+    return ""
+
+
+def _unjudged(ledger: Any, slug: str, task: dict[str, Any], sent: dict[str, Any]) -> str:
+    """The ledger's own refusal of a close no judge refuted, with the message to the judge and the wait on the reply."""
+    from scripts.inbox.seats import seat_address
+    from scripts.swarm.store import MASTER
+
+    thread = ledger.thread_entries(slug, f"tasks/{task['id']}", "comments")
+    _, reason = ledger_refuted.settled({**task, "comments": thread}, {"state": "done", "proof": sent["proof"]})
+    if not reason:
+        return ""
+    link = sent["proof"]["evidence"].strip()
+    text = JUDGE.format(slug=slug, task=task["id"], claim=sent["proof"]["refuted"].strip(), link=link)
+    message = f"agentihooks msg send {seat_address(slug, MASTER)} {shlex.quote(text)}"
+    return "\n".join((reason, ASK, message, f"agentihooks swarm {slug} wait --on reply <item id>", UNPROVEN))
+
+
 def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
-    """The pull request and the commit a close is judged by. An ops, tune or troubleshoot task is also judged by the
-    link it records: a pull request beside the commit given, or the commit itself when no link is given and its proof
-    files no fix. A troubleshoot task marked as a fix with no link at all is judged by the commit its proof gives as the
-    fix."""
+    """The pull request and the commit a close is judged by, none for a refuted one, which lands nothing. An ops, tune
+    or troubleshoot task is also judged by the link it records: a pull request beside the commit given, or the commit
+    itself when no link is given and its proof files no fix. A troubleshoot task marked as a fix with no link at all is
+    judged by the commit its proof gives as the fix."""
+    if ledger_kinds.refuted(proven):
+        return "", ""
     recorded = str(task.get("pr_url") or "")
     linked = ledger_kinds.kind(task) in BESIDE_PULL
     direct = bool(COMMIT_LINK.fullmatch(recorded))
@@ -329,7 +389,7 @@ def own_commit(task: dict[str, Any], link: str) -> bool | None:
     return None if message is None else names_task(task, message)
 
 
-def _pulls(task, url=None):
+def _pulls(task: dict[str, Any], url: str | None = None) -> list[Any]:
     url = url or task.get("pr_url")
     if not task.get("split"):
         return [url]

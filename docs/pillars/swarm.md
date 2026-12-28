@@ -4933,6 +4933,7 @@ picks its prompt and the proof `done` must carry, and the ledger refuses `done` 
 | `code`, `ci` | a merged pull request, or a commit on `dev` | `--pr URL` or `--commit URL` |
 | `ops`, `tune` | a verified system state | `--command C --output O`, and for a task that landed by a commit `--commit URL` |
 | `troubleshoot` | the root cause shown by evidence, and a fix or a proposed follow-up | `--root-cause R --evidence E`, `--fix URL` or `--filed FOLLOWUP`, and for a task that landed by a commit `--commit URL` |
+| `troubleshoot`, cause refuted | the claim, refuted by evidence a judge accepted, and no landing | `--refuted CLAIM --evidence URL` |
 | `research` | a written finding | `--finding URL` |
 
 The ledger also closes a `troubleshoot` task whose cause was refuted. Its proof then holds the claim as `refuted` and
@@ -4940,6 +4941,13 @@ one link as `evidence`, with no root cause, `fix` or `filed`. The newest comment
 `Cause stands:` decides, from the operator, a master or a slave who does not hold the task: it must refute the cause
 and carry the same link. The ledger stores its author as `judged_by` and refuses a write that names one. Such a close
 waits for no fresh session check, and a reopen clears the claim and the judge and keeps the evidence.
+
+`done --refuted "<claim>" --evidence <link>` writes that close. Until a judge refuted the cause it refuses with the
+ledger's reason and two commands to run: the message to the front door master seat, with the claim, the link and the
+exact comment to write on the task, and the wait on that reply. The same `done` then closes the task. It refuses a
+`--pr` or `--commit`. A recorded pull request that is open has to be closed first; a merged one, or a recorded commit,
+means a change landed, so the task closes with its fix. No flag names the judge. An unproven cause is not refuted: it
+closes with `--filed` and a proposed follow up, or the task blocks.
 
 The ledger also accepts kind `review`, paired exclusively with lane `review`. Supply both when adding a
 task; selecting only the lane leaves the default code kind and is refused. See
