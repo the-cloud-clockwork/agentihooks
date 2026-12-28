@@ -42,7 +42,8 @@ def _swarm_image_pins() -> set[str]:
 
 
 def test_the_swarm_image_lock_pins_none_of_the_packages_the_swarm_smoke_refuses() -> None:
-    assert not _swarm_image_pins() & {"playwright", "tree-sitter"}
+    assert "playwright" not in _swarm_image_pins()
+    assert {"tree-sitter", "tree-sitter-bash"} <= _swarm_image_pins()
 
 
 @pytest.mark.feature("swarm-controller-pass-telemetry")
@@ -65,7 +66,8 @@ def test_the_swarm_smoke_asks_for_the_metrics_exporter_the_tick_uses() -> None:
     smoke = (Path(__file__).parents[1] / "scripts/packaging/swarm-smoke.sh").read_text()
     assert "import hooks.observability.otel_delta" in smoke
     assert '{"opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http"} <= set(packages)' in smoke
-    assert 'not {"playwright", "tree-sitter"} & set(packages)' in smoke
+    assert '"playwright" not in set(packages)' in smoke
+    assert '{"tree-sitter", "tree-sitter-bash"} <= set(packages)' in smoke
 
 
 def _module_file(root: Path, module: str) -> Path | None:
