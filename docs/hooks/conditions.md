@@ -83,7 +83,11 @@ made. A package, bundle or profile condition ends by its row in `condition-ends.
 }
 ```
 
-- `at` is the day the condition was written or renewed. Commit a new `at` to keep it for seven more days.
+- `at` is the day the condition was written. Commit `renewed_at` with the day of the renewal to keep it for seven more
+  days; it counts in place of `at`.
+- `ended` says in plain words why a condition of the package was left to end. It changes no day. The fresh session
+  check `shipped-guards-renewed` refuses a package row that was neither renewed past 31 December 2026 nor says why it
+  ended.
 - `ends_at` above seven days holds only beside `forced`, at least three of the operator's words. An earlier
   `ends_at` always holds.
 - An `at` before 24 December 2026 counts as that day.
