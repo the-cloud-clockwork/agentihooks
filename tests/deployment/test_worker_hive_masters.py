@@ -1,3 +1,4 @@
+import os
 import re
 import shutil
 import subprocess
@@ -15,6 +16,17 @@ pytestmark = [
     pytest.mark.feature("hive-masters-chart"),
     pytest.mark.skipif(shutil.which("helm") is None, reason="Helm is required for chart rendering"),
 ]
+
+
+@pytest.fixture(autouse=True)
+def isolated_helm(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    helm = shutil.which("helm")
+    if helm is None:
+        pytest.skip("helm is required to prove the rendered chart")
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    shutil.copy2(helm, tools / "helm")
+    monkeypatch.setenv("PATH", f"{tools}:{os.environ['PATH']}")
 
 
 def values(members: int = 1, enabled: bool = True) -> dict[str, Any]:

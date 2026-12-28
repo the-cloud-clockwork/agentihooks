@@ -84,6 +84,14 @@
   env:
     - name: HOME
       value: /home/master
+    - name: PATH
+      value: /opt/venv/bin:/home/master/.local/bin:/usr/local/bin:/usr/bin:/bin
+    - name: NPM_CONFIG_PREFIX
+      value: /home/master/.local
+    - name: AGENTIHOOKS_SERENA_ROUTER_PORT
+      value: "8645"
+    - name: MCP_PORT
+      value: "8644"
     - name: HIVE_RUNS
       value: masters
     - name: HIVE_READY_FILE
