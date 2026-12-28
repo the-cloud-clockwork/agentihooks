@@ -1259,7 +1259,8 @@ def test_the_worker_trampolines_the_mutants_the_scheduler_names_for_a_change(tmp
     assert (tree / "hooks/other.py").read_text() == kept
 
 
-BIG_FUNCTIONS = 40
+BIG_FUNCTIONS = 8
+LAST_MUTANT = f"x_part_{BIG_FUNCTIONS - 1}__mutmut_1"
 BIG = "scripts/big.py"
 
 
@@ -1364,6 +1365,25 @@ def peak_bytes(work: Callable[[], object]) -> int:
         tracemalloc.stop()
 
 
+def builds_meet(monkeypatch: pytest.MonkeyPatch, pod: executors.Pod, leases: int) -> None:
+    """Hold each build with its parsed tree in memory until every lease builds too or waits for the pair's one build,
+    since threads left alone build one after another and never show the memory of builds that overlap."""
+    from mutmut.mutation import file_mutation
+
+    combine = file_mutation.combine_mutations_to_source
+    held: list[None] = []
+
+    def combined(module: Any, mutations: Any) -> Any:
+        held.append(None)
+        for _ in range(1000):
+            if len(held) == leases or sum(users for _, users in list(pod.trampolines.building.values())) == leases:
+                break
+            time.sleep(0.01)
+        return combine(module, mutations)
+
+    monkeypatch.setattr(file_mutation, "combine_mutations_to_source", combined)
+
+
 @pytest.fixture
 def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     built: list[str] = []
@@ -1380,23 +1400,26 @@ def counted_trampolines(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
 def test_concurrent_mutant_leases_of_one_head_build_its_trampolines_once_within_one_lease_of_memory(
-    tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, counted_trampolines: list[str]
 ) -> None:
     tree = big_tree(tmp_path)
     grader = folder(tmp_path, "grader", {})
     settings = mutation_settings(tmp_path)
+    warm = copies_pod(tmp_path / "warm", OwnedCopies(tree, grader, "warm"))
+    assert graded_together(warm, settings, [big_lease(0)], tmp_path / "warm-runs") == [PASSED]
     alone = OwnedCopies(tree, grader, "alone")
     one = peak_bytes(lambda: graded_together(copies_pod(tmp_path / "one", alone), settings, [big_lease(0)], tmp_path))
     counted_trampolines.clear()
     together = OwnedCopies(tree, grader, "together")
     pod = copies_pod(tmp_path / "four", together)
     leases = [big_lease(index) for index in range(4)]
+    builds_meet(monkeypatch, pod, len(leases))
 
     four = peak_bytes(lambda: graded_together(pod, settings, leases, tmp_path / "four-runs"))
 
     assert counted_trampolines == [BIG]
     built = (alone.owned[0] / BIG).read_text()
-    assert "x_part_39__mutmut_1" in built
+    assert LAST_MUTANT in built
     assert [(copy / BIG).read_text() for copy in together.owned] == [built] * 4
     assert four < 1.5 * one
 
@@ -1417,7 +1440,7 @@ def test_mutant_leases_of_another_head_or_base_build_their_own_trampolines(
     assert counted_trampolines == [BIG] * 3
     texts = [(copy / BIG).read_text() for copy in copies.owned]
     assert len(set(texts[:3])) == 3 and texts[3] == texts[1]
-    assert "x_part_30__mutmut_1" in texts[1] and "x_part_30__mutmut_1" not in texts[2]
+    assert LAST_MUTANT in texts[1] and LAST_MUTANT not in texts[2]
 
 
 @pytest.mark.feature("lab-mutation-trampolines-build-once-per-head")
