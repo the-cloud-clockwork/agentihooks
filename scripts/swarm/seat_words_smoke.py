@@ -785,9 +785,11 @@ def report(store: Any, slug: str, record: dict[str, Any]) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.swarm_v2 import front_door
 
-    store.redis.set(store.key(slug, KEY), json.dumps(record))
-    if here := image():
-        store.redis.set(claim(store, here), slug, ex=RESULT_S)
+    with store.redis.pipeline() as pipe:
+        pipe.set(store.key(slug, KEY), json.dumps(record))
+        if here := image():
+            pipe.set(claim(store, here), f"kept:{slug}", ex=RESULT_S)
+        pipe.execute()
     if record["passed"]:
         return
     red = [run for run in record["runs"] if not run["passed"]]

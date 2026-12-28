@@ -35,6 +35,13 @@ class _Records:
         self.ends.pop(key, None)
 
 
+    def pipeline(self) -> Any:
+        pipe = MagicMock()
+        pipe.__enter__.return_value = pipe
+        pipe.set.side_effect = self.set
+        return pipe
+
+
 def once_per_image() -> bool:
     from scripts.swarm import seat_words_smoke as smoke
     from scripts.swarm import store as stores
@@ -78,7 +85,9 @@ def once_per_image() -> bool:
         started.append(starts())
         records.now = 10_801
         smoke.report(Store(records), "another", {"passed": True, "runs": []})
+        smoke.command(Store(records), Namespace(slug="another", kind=None))
+        started.append(starts())
         for elapsed in (7_201, 2_591_999, 2_592_001):
             records.now = 10_801 + elapsed
             started.append(starts())
-    return started == [True, False, False, True, False, True, False, False, True]
+    return started == [True, False, False, True, False, True, False, False, False, True]

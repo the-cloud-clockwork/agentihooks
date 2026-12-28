@@ -366,6 +366,7 @@ def test_a_result_that_is_not_kept_leaves_the_image_free_after_two_hours(
 
     with monkeypatch.context() as failed:
         failed.setattr(store.redis, "set", refused)
+        failed.setattr(store.redis, "pipeline", refused)
         with pytest.raises(RuntimeError, match="not kept"):
             smoke.report(store, "sw", _record())
     monkeypatch.setattr(time, "time", lambda: began + 7_201)
@@ -377,6 +378,47 @@ def test_a_checkout_result_keeps_no_image_claim(store: Any, monkeypatch: pytest.
     monkeypatch.setattr(smoke, "image", lambda: "")
     smoke.report(store, "sw", _record())
     assert store.redis.get(smoke.claim(store, "")) is None
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_refused_run_of_the_same_swarm_leaves_a_kept_result_claim(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, passed: bool
+) -> None:
+    from argparse import Namespace
+
+    assert hive()
+    smoke.report(store, "sw", _record(passed=passed, runs=[{"kind": "quick", "passed": passed, "stage": "finished"}]))
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise smoke.Refused("no login is free")
+
+    monkeypatch.setattr(smoke, "lent", refused)
+    smoke.command(store, Namespace(slug="sw", kind=None))
+    assert not hive()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_kept_result_cannot_lose_retention_between_separate_store_writes(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+    original = store.redis.set
+
+    def interrupted(key: str, *args: Any, **kwargs: Any) -> Any:
+        if key == smoke.claim(store, "one"):
+            raise RuntimeError("connection lost after result write")
+        return original(key, *args, **kwargs)
+
+    with monkeypatch.context() as failed:
+        failed.setattr(store.redis, "set", interrupted)
+        with contextlib.suppress(RuntimeError):
+            smoke.report(store, "sw", _record())
+    assert store.redis.get(store.key("sw", smoke.KEY)) is not None
+    monkeypatch.setattr(time, "time", lambda: began + 7_201)
+    assert not hive()
 
 
 @pytest.mark.feature("master-seat-words-smoke")
