@@ -212,7 +212,7 @@ def _flush_turn(spool: Spool, upload: Callable[[Entry], None]) -> None:
     never raises, which would end the interval."""
     try:
         failed = spool.flush(upload).error
-    except Exception as error:
+    except (OSError, ValueError, KeyError, TypeError) as error:
         failed = type(error).__name__
     if failed:
         log(f"memory upload failed, its entries wait for the next turn: {failed}")
