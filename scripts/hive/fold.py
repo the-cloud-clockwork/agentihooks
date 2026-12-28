@@ -17,7 +17,7 @@ class _Run:
     """The clients one run was refused the links with; ``lock`` holds a second reader until the first is answered."""
 
     refused: set[Any] = field(default_factory=set)
-    lock: Any = field(default_factory=Lock)
+    lock: Lock = field(default_factory=Lock)
 
 
 _RUN: ContextVar[_Run | None] = ContextVar("hive_fold_run", default=None)
