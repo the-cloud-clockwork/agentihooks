@@ -3,7 +3,10 @@ def lab_helper_memory_read_twice() -> bool:
     from typing import cast
     from unittest.mock import MagicMock
 
-    from scripts.ci_lab import sandbox
+    from scripts.feature_checks import loaded_modules
+
+    with loaded_modules.lent(loaded_modules.absent()):
+        from scripts.ci_lab import sandbox
 
     before = ("VmRSS: 500 kB\nVmHWM: 500 kB\n", "Pss: 400 kB\nPrivate_Dirty: 300 kB\n")
     after = ("VmRSS: 400 kB\nVmHWM: 500 kB\n", "Pss: 200 kB\nPrivate_Dirty: 200 kB\n")

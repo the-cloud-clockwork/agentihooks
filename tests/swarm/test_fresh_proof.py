@@ -206,9 +206,13 @@ def refers(value: Any) -> str:
 
 
 def holding_test_packages() -> set[str]:
-    """The loaded modules of ours that took something from a test package, themselves or through one another."""
+    """The loaded modules of ours that took something from a test package, themselves or through one another. A package
+    takes nothing from a module of its own just by holding it."""
     ours = {name: module for name, module in sys.modules.copy().items() if name.startswith(("scripts.", "hooks."))}
-    taken = {name: {refers(value) for value in list(vars(module).values())} for name, module in ours.items()}
+    taken = {
+        name: {refers(value) for key, value in list(vars(module).items()) if refers(value) != f"{name}.{key}"}
+        for name, module in ours.items()
+    }
     held: set[str] = set()
     while more := {
         name

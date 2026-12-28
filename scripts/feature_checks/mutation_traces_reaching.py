@@ -15,7 +15,7 @@ from scripts.feature_checks import loaded_modules
 
 SECONDS = 30
 AUTHOR = ("-c", "user.name=probe", "-c", "user.email=probe@example.invalid", "-c", "commit.gpgsign=false")
-TEST_ONLY = ("pytest", "mutmut", "mutmut.utils", "mutmut.utils.format_utils", "mutmut.mutation", "mutmut.mutation.data")
+TEST_ONLY = loaded_modules.TEST_ONLY
 SOURCE = "scripts/core.py"
 TESTS = "tests/test_core.py"
 FILES = {

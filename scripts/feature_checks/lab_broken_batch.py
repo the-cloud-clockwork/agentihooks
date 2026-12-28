@@ -4,7 +4,6 @@ for its sandbox, since a session's machine may lack pytest and bubblewrap."""
 import importlib
 import json
 from collections.abc import Sequence
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -27,8 +26,7 @@ RUNS: tuple[tuple[int, dict[str, Any] | None, str], ...] = (
 def told_apart() -> bool:
     """Whether a file without tests and a finished run pass, while a run that recorded no collection or left a
     collected test unended fails, whatever code pytest exited with."""
-    missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with loaded_modules.lent(missing):
+    with loaded_modules.lent(loaded_modules.absent()):
         run_tests = importlib.import_module("scripts.ci_lab.run_tests")
         return all(_outcome(run_tests, code, record) == expected for code, record, expected in RUNS)
 
