@@ -1,5 +1,7 @@
 import time
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import copy_context
 from functools import partial
 from typing import Any
 
@@ -66,14 +68,27 @@ def shown(hive: dict[str, Any], now_ms: int) -> bool:
 @calls_within(READ_LIMIT_S)
 @ports.swarm().agent_reads.one_listing()
 def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
+    """The rows of the hives table. The links of the masters members are read beside all other reads, none of which
+    needs them, and an answer that fails does not wait for them."""
     refused: dict[str, str] = {}
-    return ports.hive().launch.in_few_rounds(store, refused, partial(_rows, store, now_ms, refused))
+    beside = ThreadPoolExecutor(1)
+    try:
+        links = beside.submit(copy_context().run, ports.hive().fold.links, store.redis)
+        return ports.hive().launch.in_few_rounds(store, refused, partial(_rows, store, now_ms, refused, links))
+    finally:
+        beside.shutdown(wait=False)
 
 
-def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[Any, str], int]) -> list[dict[str, Any]]:
+def _rows(
+    store: Any,
+    now_ms: int,
+    refused: dict[str, str],
+    links: Future[dict[str, str]],
+    pending: Callable[[Any, str], int],
+) -> list[dict[str, Any]]:
     leads, fold = masters(store), ports.hive().fold
     loaded = ports.hive().launch.loaded_hives(store, pending)
-    inside = fold.owners(store.redis, loaded)
+    inside = fold.among(links.result(), loaded)
     listed = {inside.get(hive["id"], hive["id"]) for hive in loaded if shown(hive, now_ms)}
     hives = [hive for hive in loaded if hive["id"] in listed]
     parts = [hive for hive in loaded if inside.get(hive["id"]) in listed]

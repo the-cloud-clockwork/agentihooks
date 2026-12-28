@@ -34,21 +34,30 @@ def one_refusal() -> Generator[None]:
         _RUN.reset(token)
 
 
-def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
-    """The hive to show each masters member in, by the member's id, for the given hives. A member whose hive is not
-    among them has no entry and shows as a hive of its own, and so does every one for a login that may not read the
-    links."""
-    listed = {str(hive["id"]) for hive in hives}
+def links(client: Any) -> dict[str, str]:
+    """The hive of each masters member, by the member's id; none for a login that may not read the links."""
     run = _RUN.get() or _Run()
     with run.lock:
         if id(client) in run.refused:
             return {}
         try:
-            parts = auth.parts(client)
+            return auth.parts(client)
         except state.refused():
             run.refused[id(client)] = client
             return {}
+
+
+def among(parts: Mapping[str, str], hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """The links to the given hives. A member whose hive is not among them has no entry and shows as a hive of its
+    own."""
+    listed = {str(hive["id"]) for hive in hives}
     return {part: hive for part, hive in parts.items() if hive in listed}
+
+
+def owners(client: Any, hives: Iterable[Mapping[str, Any]]) -> dict[str, str]:
+    """The hive to show each masters member in, by the member's id, for the given hives. Every member shows as a hive
+    of its own for a login that may not read the links."""
+    return among(links(client), hives)
 
 
 def titled(
