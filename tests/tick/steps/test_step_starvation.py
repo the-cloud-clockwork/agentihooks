@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import Callable
 from importlib import import_module
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -513,7 +513,7 @@ def registered(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> Callable[[
     def run(at: int) -> list[str]:
         monkeypatch.setattr(cli, "now_ms", lambda: at)
         state = {"store": store, "slug": SLUG, "box": {}}
-        return found.run(Context(_GraphView(state, {}), Deadline.after(5.0))).writes[0].value
+        return cast(list[str], found.run(Context(_GraphView(state, {}), Deadline.after(5.0))).writes[0].value)
 
     return run
 
