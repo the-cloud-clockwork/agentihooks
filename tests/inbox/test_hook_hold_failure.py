@@ -155,3 +155,30 @@ def test_the_first_failure_evidence_write_has_a_measured_cost(
         record_property(f"{name}_p95_us", sorted(costs)[189] / 1000)
     assert json.loads(mark(first).read_text()) == failure
     assert mark(first).stat().st_size < 1024
+
+
+@pytest.mark.feature("hooks-follow-the-records")
+@pytest.mark.wall_clock
+def test_a_failed_evidence_write_preserves_the_hook_failure_and_hold(
+    fail: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, hold_lines: Callable[[], list[str]]
+) -> None:
+    original = Path.write_text
+
+    def refused(
+        path: Path, data: str, encoding: str | None = None, errors: str | None = None, newline: str | None = None
+    ) -> int:
+        if path.name.startswith("nats-"):
+            raise PermissionError("test evidence write refused")
+        return original(path, data, encoding=encoding, errors=errors, newline=newline)
+
+    monkeypatch.setattr(Path, "write_text", refused)
+    begun = time.monotonic()
+    fail("opening")
+    assert time.monotonic() - begun < 0.1
+    assert not hook_records._recently(URL)
+    monkeypatch.setattr(hook_records, "_unanswered", set())
+    fail("gate")
+    lines = hold_lines()
+    assert len(lines) == 1
+    assert json.loads(lines[0][len(PREFIX) :])["previous"] == "unknown"
+    assert hook_records._recently(URL)
