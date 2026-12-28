@@ -51,6 +51,7 @@ def test_the_step_finished_line_logs_the_live_budget_the_engine_joined_on() -> N
     try:
         with timing.tick("sw", store), timing.pass_record(store, "sw"):
             record = engine.run_step(LiveBudgetStep(), Context(View(), Deadline.after(60.0)))
+            engine._RUNNING[("sw", "live budget")].join(30.0)  # pyright: ignore[reportPrivateUsage]
     finally:
         budgets.LIVE.reset(token)
     rows = [json.loads(fields["record"]) for _, fields in store.redis.xrange(store.key("sw", "tick:steps"))]
