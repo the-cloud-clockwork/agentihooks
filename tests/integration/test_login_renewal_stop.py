@@ -11,13 +11,14 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 import pytest
 
 from scripts import master_claude_login as login
 from scripts.hive import daemon
+from tests.joined_server import JoinedServer
 
 REPO = Path(__file__).resolve().parents[2]
 ACCOUNT = {"emailAddress": "master@example.com"}
@@ -112,7 +113,7 @@ class Services:
                 services.records[self.path] = (json.loads(body)["data"], version + 1)
                 self._say(200, {"data": {"version": version + 1}})
 
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.server = JoinedServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.server.server_port}"
 
     def renew(self, key: str) -> tuple[int, dict[str, object]]:
@@ -144,6 +145,7 @@ def services() -> Iterator[Services]:
     threading.Thread(target=found.server.serve_forever, daemon=True).start()
     yield found
     found.server.shutdown()
+    found.server.server_close()
 
 
 @pytest.fixture
