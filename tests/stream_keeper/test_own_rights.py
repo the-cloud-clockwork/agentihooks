@@ -143,7 +143,7 @@ def test_rights_that_can_not_be_read_are_said_once_and_the_keeper_repairs_as_bef
     assert journal(tmp_path) == [("", "rights unread"), ("KV_swarm-records", "opened")]
     unread = lines(tmp_path)[0]
     assert unread["alert"] is True and str(unread["why"]).startswith(rights.OWN)
-    assert client.asked == 1
+    assert client.asked == 2
 
 
 @pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
@@ -159,3 +159,45 @@ def test_the_rights_are_read_again_when_the_kept_streams_change(
         asyncio.run(keeper.tick(cast(Client, client), now))
 
     assert client.asked == 2 and not (tmp_path / "rescue" / "journal.jsonl").exists()
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_rights_that_one_ask_did_not_bring_are_asked_again_before_a_stream_is_due_and_refuse_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, repaired = acting(tmp_path, monkeypatch)
+    client = Told(None)
+    cut = view(of(LEASES), of(NAMES))
+    looks(monkeypatch, cut, cut, cut)
+
+    asyncio.run(keeper.tick(cast(Client, client), 0.0))
+    client.allowed = SHORT
+    asyncio.run(keeper.tick(cast(Client, client), 2.0))
+    asked_early = client.asked
+    asyncio.run(keeper.tick(cast(Client, client), 3.0))
+
+    assert (asked_early, client.asked, repaired) == (1, 2, [NAMES])
+    assert journal(tmp_path) == [("", "rights unread"), (LEASES, "refused")]
+    assert client.written == []
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_rights_unread_is_said_once_for_as_long_as_it_lasts_and_again_after_they_were_read_in_between(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper = Keeper(replace(settings(tmp_path), look_only=True), lambda said: None)
+    client = Told(None)
+    one, both = view(of(LEASES, leader="nats-1")), view(of(LEASES, leader="nats-1"), of(NAMES, leader="nats-2"))
+    looks(monkeypatch, one, one, one, both)
+
+    for now in (0.0, 3.0):
+        asyncio.run(keeper.tick(cast(Client, client), now))
+    said_while_unread = journal(tmp_path)
+    client.allowed = rights.publishes(SUBJECTS)
+    asyncio.run(keeper.tick(cast(Client, client), 6.0))
+    client.allowed = None
+    asyncio.run(keeper.tick(cast(Client, client), 7.0))
+
+    assert client.asked == 4
+    assert said_while_unread == [("", "rights unread")]
+    assert journal(tmp_path) == [("", "rights unread"), ("", "rights unread")]

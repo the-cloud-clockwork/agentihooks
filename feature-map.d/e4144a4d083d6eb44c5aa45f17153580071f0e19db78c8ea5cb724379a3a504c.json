@@ -15,6 +15,8 @@
     "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_only_looks_names_once_the_led_stream_its_login_could_not_repair",
     "tests/stream_keeper/test_own_rights.py::test_a_keeper_that_only_looks_would_refuse_a_stream_without_a_leader_that_its_login_may_not_repair",
     "tests/stream_keeper/test_own_rights.py::test_rights_that_can_not_be_read_are_said_once_and_the_keeper_repairs_as_before",
-    "tests/stream_keeper/test_own_rights.py::test_the_rights_are_read_again_when_the_kept_streams_change"
+    "tests/stream_keeper/test_own_rights.py::test_the_rights_are_read_again_when_the_kept_streams_change",
+    "tests/stream_keeper/test_own_rights.py::test_rights_that_one_ask_did_not_bring_are_asked_again_before_a_stream_is_due_and_refuse_it",
+    "tests/stream_keeper/test_own_rights.py::test_rights_unread_is_said_once_for_as_long_as_it_lasts_and_again_after_they_were_read_in_between"
   ]
 }
