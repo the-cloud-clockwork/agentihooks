@@ -96,8 +96,10 @@ def test_a_refused_test_id_is_one_red_case_and_the_others_finish(tmp_path: Path,
 
 
 @pytest.mark.feature("collection-usage-error-names-itself")
-@pytest.mark.parametrize("workers", ["0", "2"])
-def test_a_usage_error_during_collection_is_printed_and_blames_no_test(tmp_path: Path, workers: str) -> None:
+@pytest.mark.parametrize("workers,code", [("0", pytest.ExitCode.USAGE_ERROR), ("2", pytest.ExitCode.INTERRUPTED)])
+def test_a_usage_error_during_collection_is_printed_and_blames_no_test(
+    tmp_path: Path, workers: str, code: pytest.ExitCode
+) -> None:
     (tmp_path / "refusing.py").write_text(
         "import pytest\n"
         "def pytest_collection_modifyitems(items):\n"
@@ -109,7 +111,7 @@ def test_a_usage_error_during_collection_is_printed_and_blames_no_test(tmp_path:
     assert "::error" not in output
     assert "INTERNALERROR" not in output
     assert "test_probes.py::" not in output
-    assert ran.returncode in (pytest.ExitCode.USAGE_ERROR, pytest.ExitCode.INTERRUPTED)
+    assert ran.returncode == code
 
 
 @pytest.mark.parametrize("value", ["x" * 118_000, b" " * 1_048_576, "y" * 118_000])
