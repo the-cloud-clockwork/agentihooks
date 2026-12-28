@@ -12,12 +12,8 @@ RULE_ID = "feature-front-door-no-token"
 RULE = ROOT / ".semgrep/features/front-door-login.yml"
 FIXTURE = RULE.with_suffix(".test.py")
 SEAT = {"_agent_command", "_front", "check", "launch_claude", "resume", "spawn"}
-PRODUCTION = (
-    "scripts/front_door_route.py",
-    "scripts/init_agent.py",
-    "scripts/routing/claude_ai.py",
-    "scripts/swarm/runtime.py",
-)
+SEAT_MODULES = ("front_door_route", "init_agent", "routing/claude_ai", "swarm/runtime")
+PRODUCTION = tuple(f"scripts/{name}.py" for name in SEAT_MODULES)
 CREDENTIAL = re.compile(r"AH_CC_TOKEN|CLAUDE_CODE_OAUTH_TOKEN$|ANTHROPIC_API_KEY$")
 
 
@@ -61,4 +57,6 @@ def test_the_rule_reports_every_token_of_the_front_door_seat(tmp_path: Path) -> 
     for finding in report["results"]:
         if finding["check_id"].endswith(RULE_ID):
             reported[finding["path"]].add(finding["start"]["line"])
-    assert reported == dict.fromkeys(PRODUCTION, {line for _, _, line in seat_tokens(source)})
+    tokens = {line for _, _, line in seat_tokens(source)}
+    wrong = {name: sorted(lines ^ tokens) for name, lines in reported.items()}
+    assert wrong == {name: [] for name in PRODUCTION}, f"fixture lines the rule misses or reports wrongly: {wrong}"

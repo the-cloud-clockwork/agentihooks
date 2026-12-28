@@ -24,7 +24,7 @@ def test_the_fixture_refuses_every_token_of_the_front_door_seat() -> None:
 
 
 @pytest.mark.feature("front-door-token-rule-protected")
-def test_the_fixture_keeps_the_fallback_of_every_refused_login() -> None:
+def test_the_fixture_covers_the_fallback_of_every_refused_login() -> None:
     launches = {line for _, token, line in probe.seat_tokens(probe.FIXTURE.read_text()) if "launch_token" in token}
     refused = {
         ast.unparse(branch.test)
