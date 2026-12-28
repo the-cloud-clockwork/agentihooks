@@ -19,9 +19,8 @@ def test_delivery_has_no_codeowners_file(directory: str) -> None:
 
 @pytest.mark.feature("delivery-without-codeowner-approval")
 def test_workflows_have_no_codeowner_approval_step() -> None:
-    for path in (ROOT / ".github").rglob("*"):
-        if path.suffix not in {".yml", ".yaml"}:
-            continue
+    paths = [path for path in (ROOT / ".github").rglob("*") if path.suffix in {".yml", ".yaml"}]
+    for path in paths:
         document = yaml.safe_load(path.read_text())
         pending = [document]
         while pending:
