@@ -22,7 +22,7 @@ from scripts.gates import entry as gate_entry
 from scripts.swarm import continuation, git_https, lab_wait, naming, publish_queue, stack
 from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, SwarmError
-from scripts.swarm_ledger import ledger_workspace
+from scripts.swarm_ledger import ledger_kinds, ledger_workspace
 
 
 class PublicationRefusal(SwarmError):
@@ -490,7 +490,9 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             root = None if retired else existing(repository, scoped, agent)
             if root is None:
                 command = ["bash", str(stack.WT_SCRIPT), "new", "--repo", str(repository)]
-                if scoped.get("branch") and (scoped.get("pr_url") or remote_head(repository, scoped["branch"])):
+                link = scoped.get("pr_url") or ""
+                pulled = link and not ledger_kinds.COMMIT_LINK.fullmatch(link)
+                if scoped.get("branch") and (pulled or remote_head(repository, scoped["branch"])):
                     command.extend(["--from", f"origin/{scoped['branch']}"])
                 output = execute(command, repository, env={**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name})
                 root = Path(output.splitlines()[-1])
