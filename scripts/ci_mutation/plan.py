@@ -700,6 +700,11 @@ def weighed_seconds(root: Path, tests: list[str]) -> dict[str, float]:
     return {**timed, **estimated_seconds(root, timed, sorted(untimed))}
 
 
+def runner_bucket(parts: int, bucket: float) -> float:
+    """Return the test seconds a worker of the runner holds: few parts run side by side on that of the plan job."""
+    return bucket * parts if parts <= SHARED_STATS_PARTS else bucket
+
+
 def stats_part_seconds(bucket: float) -> float:
     """Return the seconds a statistics part takes from its start to its saved times, by its slowest bucket."""
     return STATS_PART_FIXED_SECONDS + STATS_PART_FACTOR * bucket if bucket else 0.0
@@ -714,7 +719,9 @@ def stats_part_count(root: Path, tests: list[str], target: float, limit: int) ->
             break
         walls.append(slowest_bucket(root, tests, parts, seconds))
     reachable = max(target, min(walls))
-    parts = next(parts for parts, wall in enumerate(walls, 1) if wall <= reachable)
+    enough = [parts for parts, wall in enumerate(walls, 1) if wall <= reachable]
+    held = (n for n in enough if n > SHARED_STATS_PARTS or runner_bucket(n, walls[n - 1]) <= STATS_BUCKET_SECONDS)
+    parts = next(held, enough[0])
     fewer = [n for n in range(SHARED_STATS_PARTS + 1, parts) if walls[n - 1] <= STATS_JOB_BUCKET_SECONDS]
     parts = min([parts, *fewer], key=lambda n: (n + 1) * (STATS_JOB_FIXED_SECONDS + walls[n - 1]))
     return parts, walls[parts - 1]
@@ -883,7 +890,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"
     )
-    print(f"Estimated seconds of a statistics part: {stats_part_seconds(stats):.0f}")
+    print(f"Estimated seconds of a statistics part: {stats_part_seconds(runner_bucket(parts, stats)):.0f}")
     print(f"Mutation shards: {count}\nStats parts: {parts}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:
