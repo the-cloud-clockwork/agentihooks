@@ -83,7 +83,9 @@ def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
         assert box.recent(stages.TABLE.name, NOW) == sorted(
             stages.stage_rows("scratch", expected), key=lambda row: (row["ts_ms"], row["event_id"])
         )
-        assert stage_detector.record(box, store, "scratch", NOW + 1000, tasks, environ, ready, compute=compute) == expected
+        assert (
+            stage_detector.record(box, store, "scratch", NOW + 1000, tasks, environ, ready, compute=compute) == expected
+        )
         assert compute.call_count == 1
     finally:
         box.close()
