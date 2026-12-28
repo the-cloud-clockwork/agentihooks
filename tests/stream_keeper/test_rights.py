@@ -17,7 +17,7 @@ LIBRARY = {
 
 def asked() -> dict[str, str]:
     found = dict[str, str]()
-    for path in sorted(KEEPER.glob("*.py")):
+    for path in sorted(KEEPER.rglob("*.py")):
         for node in ast.walk(ast.parse(path.read_text())):
             if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", "")) == "ask":
                 subject, place = node.args[1], f"{path.name}:{node.lineno}"
@@ -70,7 +70,7 @@ def called() -> set[str]:
     library = {name for name in dir(JetStreamContext) if not name.startswith("_")}
     return {
         node.func.attr
-        for path in sorted(KEEPER.glob("*.py"))
+        for path in sorted(KEEPER.rglob("*.py"))
         for node in ast.walk(ast.parse(path.read_text()))
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in library
     }
