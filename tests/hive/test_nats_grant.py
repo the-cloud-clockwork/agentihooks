@@ -288,6 +288,32 @@ def test_only_the_controller_moves_the_lead_and_only_of_the_two_record_stores() 
     assert moves(nats_grant.member_claims("UMEMBER")) == []
 
 
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+def test_the_controller_opens_and_writes_every_current_bucket(signer: nats_grant.Signer) -> None:
+    import asyncio
+
+    import nats as nats_client
+
+    from scripts.events.nats import auth_options
+
+    async def run() -> None:
+        admin = await nats_client.connect(signer.url, **auth_options(_user_creds(signer.account, "admin")))
+        controller = await nats_client.connect(
+            signer.url, **auth_options(_signed(signer, "controller", nats_grant.controller_claims()))
+        )
+        try:
+            for bucket in nats_grant.CONTROLLER_BUCKETS:
+                await admin.jetstream().create_key_value(bucket=bucket)
+                opened = await controller.jetstream().key_value(bucket)
+                await opened.put("proof", b"kept")
+                assert (await opened.get("proof")).value == b"kept"
+        finally:
+            await controller.close()
+            await admin.close()
+
+    asyncio.run(run())
+
+
 @pytest.mark.feature("controller-moves-streams-off-a-server")
 def test_only_the_controller_asks_a_stream_to_leave_a_server() -> None:
     def leaves(allowed: Iterable[str]) -> list[str]:

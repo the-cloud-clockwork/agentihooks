@@ -349,3 +349,14 @@ def test_execution_row_without_external_history_reads_only_the_document(store: A
     from scripts.swarm import fencing
 
     assert fencing.execution_row(store, {"executions": {}, "archive": {}}, "absent") is None
+
+
+@pytest.mark.feature("execution-lookup-keeps-current-and-inline-archive")
+def test_execution_row_keeps_current_and_inline_archive_precedence(store: Any) -> None:
+    from scripts.swarm import fencing
+
+    doc = {"executions": {"run": {"name": "current"}}, "archive": {"run": {"name": "inline"}}}
+    assert fencing.execution_row(store, doc, "run") == {"name": "current"}
+    doc["executions"].clear()
+    assert fencing.execution_row(store, doc, "run") == {"name": "inline"}
+    assert fencing.execution_row(store, doc, "absent") is None
