@@ -2461,7 +2461,8 @@ so work left there is not missed:
 Publication stages only the named files and commits if needed. Unless the
 [unchanged publication check](#publishing-unchanged-files) skips the gate and
 push, it runs the selected repository's prepush gate, then pushes. A refusal of that gate names
-each stage that failed and shows what that stage printed. A failure reports a `Next:` command;
+each stage that failed and shows what that stage printed, at most its first and last 20 lines; a line
+between them counts the ones left out, and `python -m scripts.ci_prepush` shows them all. A failure reports a `Next:` command;
 fix the reported cause and repeat that command. An already committed head is
 graded again without an empty commit when the selected remote branch does not
 already match it. Missing worktrees require `prepare`;
@@ -2916,8 +2917,8 @@ existing complexity offenders, among them `reconcile_unit` at `C901` 25:
 #### Reports and failures
 
 A failed gate stops the publication. The error names the fallback and the
-worktree, carries the gate's report, or ruff's own error text when ruff
-writes one, and ends with the `Next:` command to repeat after the fix. Each
+worktree, carries the gate's report together with anything ruff itself writes
+to its error stream, and ends with the `Next:` command to repeat after the fix. Each
 finding is one report line:
 
 | Report | Meaning |
@@ -2927,7 +2928,7 @@ finding is one report line:
 | `path: name RULE message` | A touched function over a complexity limit. |
 | `path: name exceeds 300 lines` or `path: file exceeds 3000 lines` | A touched function or changed file over its size limit. |
 | `path: name lines grew from N to M`, `path: file lines grew from N to M` or `path: name RULE grew from N to M` | A function, file or complexity measure already over its limit at the merge base, or listed in the allowlist, grew above its base value or cap `N`. |
-| `ruff check exited N` or `ruff format exited N` | Ruff could not run, usually an invalid ruff configuration in the repository. When ruff writes its own error, the publication error shows that text instead of this line. |
+| `ruff check exited N` or `ruff format exited N` | Ruff could not run, usually an invalid ruff configuration in the repository. When ruff writes its own error, the publication error shows that text too. |
 
 On a pass the gate records the passing head, which `publish` requires before
 it pushes, and the publish result is printed without the gate's report. To see

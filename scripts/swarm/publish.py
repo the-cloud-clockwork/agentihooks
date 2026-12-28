@@ -40,6 +40,7 @@ GREEN = "success"
 LAB_WAIT_S = 1800
 LAB_POLL_S = 15
 LAB_READ_TIMEOUT_S = 10
+SHOWN = 20
 
 
 @dataclass(frozen=True)
@@ -130,9 +131,18 @@ def _streams_as_one(argv: list[str], *, capture_output: bool, **options: Any) ->
     return done
 
 
+def _shortened(part: str) -> str:
+    """The first and last SHOWN lines of what a gate wrote, with a line between them that counts the ones left out."""
+    lines = part.splitlines()
+    if (left := len(lines) - 2 * SHOWN) <= 0:
+        return part
+    gap = f"... {left} lines left out; python -m scripts.ci_prepush shows them ..."
+    return "\n".join([*lines[:SHOWN], gap, *lines[-SHOWN:]])
+
+
 def failed_gates(output: str) -> str:
-    """The names of the failed gates of a red prepush check, then the part of its output each of them wrote; the whole
-    output when it names no failed gate."""
+    """The names of the failed gates of a red prepush check, then the part of its output each of them wrote, shortened;
+    the whole output when it names no failed gate."""
     closing = re.search(r"^ci_prepush: (.+) failed; fix them, commit and run again", output, re.MULTILINE)
     if closing is None:
         return output.strip()
@@ -141,7 +151,7 @@ def failed_gates(output: str) -> str:
         part = re.search(rf"^ci_prepush: {name}\n.*?(?=ci_prepush: {name} took )", output, re.MULTILINE | re.DOTALL)
         if part is None:
             return output.strip()
-        parts.append(part[0].strip())
+        parts.append(_shortened(part[0].strip()))
     return "\n".join([closing[1], *parts])
 
 
@@ -731,7 +741,7 @@ def grade_and_push(
         ci_prepush.show_warnings(prepush(native_gate(python, root, fields["branch"]), root))
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
-        execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
+        prepush([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
     if not ci_prepush.passed(root) or git(root, "rev-parse", "HEAD") != head:
         raise SwarmError("the committed HEAD has no passing prepush evidence")
     ref = f"refs/heads/{fields['branch']}"
