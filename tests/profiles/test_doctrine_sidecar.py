@@ -114,15 +114,24 @@ def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str
 @pytest.mark.parametrize(
     ("text", "refusal"),
     [
-        ("- a list\n", "must be a mapping of version, instructions, sections"),
+        (
+            "- a list\n",
+            "must be a mapping of version, instructions, documents, sections, kernel, rules, templates, front_door",
+        ),
         ("version: 1\nsections: [\n", "is not valid YAML"),
         ("sections: {}\n", "version must be 1"),
         ("version: 2\n", "version must be 1"),
         ("version: true\n", "version must be 1"),
-        ("version: 1\ntrigger: []\n", "key trigger is unknown; known: version, instructions, sections"),
+        (
+            "version: 1\ntrigger: []\n",
+            "key trigger is unknown; known: version, instructions, documents, sections, kernel, rules, templates, front_door",
+        ),
         ("version: 1\ninstructions: [a]\n", "instructions must be text"),
         ("version: 1\nsections: []\n", "sections must be a mapping"),
-        (_section("owner: me"), "key owner is unknown; known: digest, triggers, enforcements, assets, level, roles"),
+        (
+            _section("owner: me"),
+            "key owner is unknown; known: digest, triggers, enforcements, assets, level, roles, document, title, text, path, heading",
+        ),
         (_section("digest: [a]"), "digest must be text"),
         (_section("triggers: edit"), "triggers must be a list of names"),
         (_section("triggers: ['bash.']"), "broken trigger: missing CLI name in matcher 'bash.'"),
@@ -230,3 +239,18 @@ def test_profile_resolver_rejects_bare_section_as_ambiguous() -> None:
 
     with pytest.raises(doctrine.AmbiguousCitation, match="ambiguous"):
         doctrine.resolve("§3.1", ["CI#3.1"], {"ci": ["CI"]})
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_preserves_canonical_section_trigger_sources(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    text = _section(
+        "level: trigger\n    digest: Check the branch\n    triggers:\n      tools: [bash.git]\n      paths: ['**/*.py']\n      content: ['^import fastmcp']"
+    )
+    text = text.replace(SECTION, "ci.2.1").replace("version: 1", "version: 1\nfront_door: [worktree, handoff]")
+    home = _render(doctrine_world, text)
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["triggers"] == ["bash.git"]
+    assert row["paths"] == ["**/*.py"]
+    assert row["content"] == ["^import fastmcp"]

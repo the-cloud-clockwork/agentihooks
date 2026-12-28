@@ -20,6 +20,9 @@
     "tests/profiles/test_doctrine_sidecar.py::test_profile_sidecar_preserves_level_and_manifesto_role_defaults",
     "tests/profiles/test_doctrine_sidecar.py::test_profile_sidecar_requires_eager_digests",
     "tests/profiles/test_doctrine_sidecar.py::test_profile_sidecar_rejects_unknown_disclosure",
-    "tests/profiles/test_doctrine_sidecar.py::test_profile_resolver_rejects_bare_section_as_ambiguous"
+    "tests/profiles/test_doctrine_sidecar.py::test_profile_resolver_rejects_bare_section_as_ambiguous",
+    "tests/doctrine/test_loader.py::test_role_defaults_use_the_merged_documents",
+    "tests/doctrine/test_loader.py::test_package_content_shapes_pass_core_and_profile_validation",
+    "tests/profiles/test_doctrine_sidecar.py::test_profile_preserves_canonical_section_trigger_sources"
   ]
 }

@@ -4,6 +4,7 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -29,8 +30,8 @@ def roots(bundle: Path | None, dirs: Sequence[tuple[str, Path]]) -> list[Layer]:
 
 def manifesto_roles(path: Path) -> tuple[str, ...]:
     match = FRONT.match(path.read_text())
-    data = yaml.safe_load(match.group(1)) if match else {}
-    roles: object = data.get("roles", []) if isinstance(data, dict) else []
-    if not isinstance(roles, list) or not all(isinstance(role, str) and role for role in roles):
+    data: object = yaml.safe_load(match.group(1)) if match else None
+    roles = cast(dict[str, object], data).get("roles", []) if isinstance(data, dict) else []
+    if not isinstance(roles, list) or not all(isinstance(role, str) and role for role in cast(list[object], roles)):
         raise ValueError(f"{path}: roles must be a list of names")
-    return tuple(dict.fromkeys(roles))
+    return tuple(dict.fromkeys(cast(list[str], roles)))
