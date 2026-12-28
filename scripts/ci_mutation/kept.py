@@ -457,9 +457,9 @@ def planned(report: Report, plan: Mapping[str, Any] | None) -> Report:
         return {}
     paths = {module(path): path for path in report["keys"]}
     expected = dict(report.get("expected", {}))
-    for name in plan["assignments"]:
+    for name, owner in plan["assignments"].items():
         if (path := paths.get(name.rpartition(".")[0])) is not None:
-            expected[name] = {"path": path, "units": len(plan.get("unit_costs", {}).get(name, [0]))}
+            expected[name] = {"path": path, "units": len(owner) if isinstance(owner, list) and owner else 1}
     owed = Counter[str]()
     for entry in expected.values():
         owed[entry["path"]] += entry["units"]
