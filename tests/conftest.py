@@ -262,6 +262,23 @@ def pytest_ignore_collect(collection_path, config):
     return None
 
 
+@pytest.fixture
+def _environment_put_back() -> Iterator[None]:
+    before = dict(os.environ)
+    yield
+    for name in {name for name, _ in before.items() ^ dict(os.environ).items()} - {"PYTEST_CURRENT_TEST"}:
+        if name in before:
+            os.environ[name] = before[name]
+        else:
+            del os.environ[name]
+
+
+@pytest.fixture
+def monkeypatch(_environment_put_back: None, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
+    """pytest's own, set up after the environment is copied: its undo would bring back a setting left before a setenv."""
+    return monkeypatch
+
+
 @pytest.fixture(autouse=True)
 def _isolate_real_user_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest

@@ -79,8 +79,11 @@ the execution state supplied without starting the swarm or spawning a session.
 ## Environment variables in tests
 
 Tests run in parallel xdist workers, and each worker keeps one process
-environment for every test it runs. A variable a test leaves behind changes
-every later test on that worker.
+environment for every test it runs. The shared setup in `tests/conftest.py`
+copies the environment before each test and puts back every variable that
+differs after it, also one the code under test wrote. A variable that a class,
+module or session fixture leaves behind still changes every later test on that
+worker.
 
 Set and remove variables through `monkeypatch.setenv` and
 `monkeypatch.delenv`. A fixture that also restores the whole environment wraps
@@ -99,7 +102,8 @@ Never pass values to `patch.dict(os.environ, {...})` in a fixture whose tests
 call `monkeypatch` on the same variable. The fixture's `patch.dict` exits
 first and restores the environment, then the test's `monkeypatch` undo runs
 and writes back the value it saw, which is the fixture's. The variable stays
-set for the rest of the worker.
+set until the shared setup puts the environment back, or, from a fixture of a
+wider scope, for the rest of the worker.
 
 Example: the TLS ledger fixture once set `LEDGER_CA_PEM` that way, and a hive
 join test removed it with `monkeypatch.delenv`. The certificate leaked, so later
