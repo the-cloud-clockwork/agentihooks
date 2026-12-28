@@ -15,7 +15,7 @@ def test_the_registered_check_passes() -> None:
 
 
 @pytest.mark.feature("prepare-landed-branch-gone")
-@pytest.mark.parametrize("links", ["no link", ".*"], ids=["every-link-skips-the-look", "no-link-skips-the-look"])
+@pytest.mark.parametrize("links", ["no link", ".*"], ids=["commit-skips-the-look", "pull-request-looks"])
 def test_the_registered_check_rejects_a_broken_reading_of_the_link(monkeypatch: pytest.MonkeyPatch, links: str) -> None:
     monkeypatch.setattr(ledger_kinds, "COMMIT_LINK", re.compile(links))
 

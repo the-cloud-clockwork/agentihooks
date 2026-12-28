@@ -490,10 +490,12 @@ def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> d
             root = None if retired else existing(repository, scoped, agent)
             if root is None:
                 command = ["bash", str(stack.WT_SCRIPT), "new", "--repo", str(repository)]
-                link = scoped.get("pr_url") or ""
-                pulled = link and not ledger_kinds.COMMIT_LINK.fullmatch(link)
-                if scoped.get("branch") and (pulled or remote_head(repository, scoped["branch"])):
-                    command.extend(["--from", f"origin/{scoped['branch']}"])
+                branch, link = scoped.get("branch"), scoped.get("pr_url") or ""
+                is_pull = bool(link) and not ledger_kinds.COMMIT_LINK.fullmatch(link)
+                if branch and (is_pull or remote_head(repository, branch)):
+                    command.extend(["--from", f"origin/{branch}"])
+                elif branch:
+                    git(repository, "update-ref", "-d", f"refs/remotes/origin/{branch}")
                 output = execute(command, repository, env={**os.environ, "AGENTIHOOKS_AGENT_NAME": agent.name})
                 root = Path(output.splitlines()[-1])
             checkout = checkout_fields(root)

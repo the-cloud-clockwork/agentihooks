@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import publish, stack
+from scripts.swarm import merge_queue, publish, stack
 from scripts.swarm.store import AgentRecord
 from scripts.swarm_ledger import ledger_tasks
 
@@ -179,10 +179,16 @@ def test_prepare_does_not_use_another_repositorys_merged_pull_request(repositori
 
 @pytest.mark.feature("prepare-landed-branch-gone")
 @pytest.mark.parametrize("held", [False, True], ids=["branch-gone", "branch-held"])
+@pytest.mark.parametrize("in_dev", [False, True], ids=["rebased-landing", "same-commit-landing"])
 def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
-    repositories: SimpleNamespace, github_origin: None, held: bool
+    repositories: SimpleNamespace,
+    github_origin: None,
+    monkeypatch: pytest.MonkeyPatch,
+    held: bool,
+    in_dev: bool,
 ) -> None:
     p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
     stack.WT_SCRIPT.write_text(
         "#!/usr/bin/env bash\nset -euo pipefail\n"
         'base="${5:-origin/dev}"\n'
@@ -192,17 +198,23 @@ def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
     )
     work = git(p.swarm, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
     git(p.swarm, "push", "origin", f"{work}:refs/heads/predecessor")
+    if in_dev:
+        git(p.swarm, "push", "origin", f"{work}:refs/heads/dev")
     if not held:
         git(p.swarm, "push", "origin", "--delete", "predecessor")
+        git(p.swarm, "update-ref", "refs/remotes/origin/predecessor", work)
     commit = f"https://github.com/example/repo/commit/{'a' * 40}"
     p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"}, pr_url=commit)
 
     result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
 
     assert git(result["worktree"], "rev-parse", "HEAD") == (work if held else git(p.swarm, "rev-parse", "origin/dev"))
+    upstream = git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test")
+    assert upstream == ("origin/predecessor" if held else "")
     assert result["branch"] == p.task["branch"] == "engineer-test"
     assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
     assert p.task["pr_url"] == commit
+    assert publish.prepare("swarm", p.agent, str(p.swarm), p.ledger) == result
 
 
 @pytest.mark.parametrize("command", ["prepare", "publish"])

@@ -31,6 +31,7 @@ def _start(link: str, held: bool) -> str:
         patch.object(publish, "merged_record", return_value=False),
         patch.object(publish, "existing", return_value=None),
         patch.object(publish, "remote_head", return_value="b" * 40 if held else ""),
+        patch.object(publish, "git", return_value=""),
         patch.object(publish, "execute", execute),
     ):
         try:
