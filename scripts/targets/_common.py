@@ -135,9 +135,10 @@ def sanitize_env_and_headers(name: str, spec: dict[str, Any], target_file: str) 
     a coherent entry.
     """
     from hooks.secrets import scan as _scan_secrets
+    from scripts.local_secret import to_router
 
     _i = _install_module()
-    spec = dict(spec)
+    spec = to_router(spec)
     for field in ("env", "headers"):
         block = spec.get(field)
         if not isinstance(block, dict):

@@ -174,7 +174,7 @@ def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_
     assert "/proc/net/tcp" in refused and "/proc/net/unix" in refused
     used = proof.split("masters_use_their_servers() {\n", 1)[1].split("\n}\n", 1)[0]
     assert "kubectl exec -i hive-masters -c masters -- " in used
-    assert "activate_project" in used and "doctrine_index" in used
+    assert "activate_project" in used and "connector_status" in used and "claude mcp list" in used
 
 
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:

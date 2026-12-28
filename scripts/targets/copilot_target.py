@@ -30,6 +30,7 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
 
+from scripts.local_secret import to_router
 from scripts.targets._common import (
     LEGACY_MCP_SERVER_NAMES,
     MCP_SERVER_NAME,
@@ -790,7 +791,7 @@ class CopilotAdapter:
 
         table: dict = {}
         for name, spec in servers.items():
-            spec = dict(spec)
+            spec = to_router(spec)
             if "enabled_tools" in spec:
                 spec.setdefault("tools", spec["enabled_tools"])
             if "disabled_tools" in spec:

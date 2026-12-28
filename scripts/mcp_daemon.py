@@ -339,7 +339,7 @@ def _scan_env_file(key: str) -> str | None:
     return None
 
 
-def _config_value(key: str, default: str) -> str:
+def setting(key: str, default: str) -> str:
     env = os.environ.get(key, "").strip()
     if env:
         return env
@@ -354,16 +354,16 @@ def served_transport(named: str) -> str:
 
 
 def configured_transport() -> str:
-    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or _config_value("MCP_TRANSPORT", ""))
+    return served_transport(os.environ.get("AGENTIHOOKS_MCP_TRANSPORT", "") or setting("MCP_TRANSPORT", ""))
 
 
 def configured_host() -> str:
-    return _config_value("MCP_HOST", "localhost")
+    return setting("MCP_HOST", "localhost")
 
 
 def configured_port() -> int:
     try:
-        return int(_config_value("MCP_PORT", "8642"))
+        return int(setting("MCP_PORT", "8642"))
     except ValueError:
         return 8642
 
@@ -512,6 +512,14 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
+def _own_request(path: str, data: bytes | None = None) -> urllib.request.Request:
+    """A request to the running server, with the secret of this home when it keeps one."""
+    from scripts import local_secret
+
+    url = f"http://{configured_host()}:{configured_port()}{path}"
+    return urllib.request.Request(url, data=data, headers=local_secret.carried())
+
+
 def serves_current(transport: str, python: str, cwd: str) -> bool:
     """Whether the supervised server answers that it was launched this way and that nothing it runs changed since.
 
@@ -528,7 +536,7 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
         time.sleep(0.2)
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with direct.open(f"http://{host}:{port}{STATE_PATH}", timeout=10) as answer:
+        with direct.open(_own_request(STATE_PATH), timeout=10) as answer:
             state = json.load(answer)
     except (OSError, ValueError, http.client.HTTPException):
         return False
@@ -541,9 +549,8 @@ def reload() -> bool:
     if not port_open(host, port):
         return False
     direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    asked = urllib.request.Request(f"http://{host}:{port}{RELOAD_PATH}", data=b"", method="POST")
     try:
-        with direct.open(asked, timeout=10):
+        with direct.open(_own_request(RELOAD_PATH, b""), timeout=10):
             return True
     except (OSError, http.client.HTTPException):
         return False
@@ -842,7 +849,7 @@ def main(action: str, python: str, cwd: str) -> int:
     if action == "probe":
         from scripts import mcp_probe
 
-        path = _config_value("MCP_STREAMABLE_HTTP_PATH", "/mcp")
+        path = setting("MCP_STREAMABLE_HTTP_PATH", "/mcp")
         return mcp_probe.main(mcp_probe.Target(configured_host(), configured_port(), path, served_pid()))
 
     if action == "export":

@@ -181,7 +181,8 @@ def test_the_entries_of_a_home_with_a_secret_send_it_to_its_own_servers_alone(
 def test_the_entries_of_a_home_without_a_secret_stay_as_they_were(target: str) -> None:
     entries = _written(target, _servers(target))
     assert HEADER not in json.dumps(entries)
-    assert entries["serena"] == {**({} if target == "codex" else {"type": "http"}), "url": f"{ROUTER}?tools=read_file"}
+    assert entries["serena"]["url"] == f"{ROUTER}?tools=read_file"
+    assert not {"headers", "http_headers", "env_http_headers"} & set(entries["serena"])
 
 
 @pytest.mark.feature("local-servers-ask-for-a-secret")

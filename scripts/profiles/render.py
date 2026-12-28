@@ -25,6 +25,7 @@ if TYPE_CHECKING:
 from hooks.context import profile_chain, quarantine
 from hooks.mcp._library import OWN_HOME
 from hooks.mcp._session import header
+from scripts import local_secret
 from scripts.claude_config import claude_home, claude_json
 from scripts.instruction_register import operator_rules
 from scripts.profiles import (
@@ -244,6 +245,7 @@ def _stamp(bundle: Path | None, dirs: list[tuple[str, Path]]) -> dict[str, Any]:
         "enabled_plugins": _plugins(chain, _settings("claude", bundle, dirs).get("enabledPlugins") or {}),
         **({"browser": cast(dict[str, object], browser.spec())} if browser.proxy_enabled(chain) else {}),
         "corrections": quarantine.digest(),
+        **local_secret.stamp(),
         **({"ended_rules": list(ended)} if (ended := operator_rules.lapsed(bundle).ids) else {}),
         **({brain_server.KEY: tools} if (tools := _proxied_brain(bundle, dirs)) else {}),
     }

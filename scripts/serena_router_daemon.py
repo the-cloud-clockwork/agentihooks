@@ -14,7 +14,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from scripts import mcp_daemon, tool_deps
+from scripts import local_secret, mcp_daemon, tool_deps
 
 UNIT_NAME = "agentihooks-serena-router.service"
 HOST = "127.0.0.1"
@@ -24,7 +24,7 @@ START_WAIT_SECONDS = 90
 
 
 def port() -> int:
-    return int(os.environ.get("AGENTIHOOKS_SERENA_ROUTER_PORT", "8643"))
+    return local_secret.router_port()
 
 
 def base_url() -> str:
@@ -158,7 +158,8 @@ def _request(path: str, payload: dict | None = None) -> dict | None:
     if not mcp_daemon.port_open(HOST, port(), timeout=0.5):
         return None
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(f"{base_url()}{path}", data=data, headers={"Content-Type": "application/json"})
+    headers = {"Content-Type": "application/json", **local_secret.carried()}
+    req = urllib.request.Request(f"{base_url()}{path}", data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310 - fixed loopback URL
             return json.loads(resp.read())

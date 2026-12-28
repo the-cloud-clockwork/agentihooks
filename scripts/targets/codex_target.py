@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from scripts.local_secret import to_router
 from scripts.targets._common import (
     LEGACY_MCP_SERVER_NAMES,
     MCP_SERVER_NAME,
@@ -426,6 +427,7 @@ def _carry_oauth(entry: dict[str, Any], spec: dict[str, Any]) -> None:
 
 def codex_mcp_entry(name: str, spec: dict[str, Any]) -> tuple[dict[str, Any] | None, str]:
     """A declared (Claude-shaped) MCP server as its codex entry, or None and why it cannot mount."""
+    spec = to_router(spec)
     if drop_if_credentialed(name, spec, "config.toml"):
         return None, "credential-shaped literal in url, command or args"
     if spec.get("type") == "sse":
