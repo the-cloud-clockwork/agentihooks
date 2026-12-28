@@ -287,3 +287,21 @@ def test_the_planner_of_a_dev_gate_starts_before_the_restore_and_reads_nothing_i
     events = ("merge_group", "workflow_dispatch", "pull_request")
     assert [event for event in events if enabled(restore["if"], event, {})] == ["workflow_dispatch"]
     assert not enabled(restore["if"], "workflow_dispatch", {}, ref="refs/heads/feature")
+
+
+@pytest.mark.feature("test-count-mints-no-unread-token")
+def test_only_the_collect_job_mints_the_token_of_the_dev_count_record() -> None:
+    jobs = _workflow()["jobs"]
+    minted = {
+        name: [step for step in jobs[name]["steps"] if "create-github-app-token" in step.get("uses", "")]
+        for name in ("test-count", "collect")
+    }
+    assert minted["test-count"] == []
+    [token] = minted["collect"]
+    readers = [step for step in jobs["collect"]["steps"] if f"steps.{token['id']}.outputs.token" in str(step)]
+    assert [step["name"] for step in readers] == ["Plan the tests whose inputs did not change", _TAKE]
+    assert token["if"] == readers[0]["if"]
+    assert {key: value for key, value in token["with"].items() if key.startswith("permission-")} == {
+        "permission-actions": "read",
+        "permission-pull-requests": "read",
+    }
