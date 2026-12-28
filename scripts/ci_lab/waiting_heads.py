@@ -1,5 +1,5 @@
-"""The waiting entries that leave the hash `agentihooks-ci:waiting` without a grade of their own, and what one keeps of a
-GitHub rate limit."""
+"""The waiting entries that leave the hash `agentihooks-ci:waiting` without a grade of their own, and what one keeps of
+a GitHub rate limit."""
 
 import json
 import math
@@ -13,7 +13,7 @@ from scripts.ci_lab.store import PREFIX
 from scripts.ci_lab.units import Priority
 from scripts.storage.errors import StoreError
 
-__all__ = ["WAITING", "YIELDING_TIERS", "let_go", "limit_of", "unanswered", "unhold_notice", "until"]
+__all__ = ["WAITING", "YIELDING_TIERS", "let_go", "limit_end", "limit_of", "unanswered", "unhold_notice"]
 
 LIMIT_WAIT_MS = 30_000
 WAITING = f"{PREFIX}waiting"
@@ -28,7 +28,7 @@ def limit_of(error: Exception, now_ms: int) -> dict[str, int]:
     return {"limited_ms": max(math.ceil(error.until * 1000), now_ms + LIMIT_WAIT_MS)}
 
 
-def until(limit: Mapping[str, int]) -> str:
+def limit_end(limit: Mapping[str, int]) -> str:
     """Return the end of a held head's line that names when its rate limit is over, empty without one."""
     if not limit:
         return ""

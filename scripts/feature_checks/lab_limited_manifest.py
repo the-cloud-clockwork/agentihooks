@@ -1,5 +1,6 @@
 """Live check that the CI lab holds a commit until a rate limit on its test manifest is over, never counts one as a
-failed fetch and still refuses the commit at the tenth true failure, asked of the installed code over records in memory."""
+failed fetch and still refuses the commit at the tenth true failure, asked of the installed code over records in
+memory."""
 
 import json
 from collections.abc import Callable

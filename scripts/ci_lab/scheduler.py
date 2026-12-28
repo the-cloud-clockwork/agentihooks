@@ -136,7 +136,7 @@ from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, limit_of, unanswered, unhold_notice, until
+from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, limit_end, limit_of, unanswered, unhold_notice
 from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
@@ -1422,12 +1422,12 @@ class Scheduler:
                         break
                 except HOLD_ERRORS as error:
                     limit = limit_of(error, now_ms)
-                    fetches = held.get("unanswered", 0) + (not limit)
+                    fetches = held.get("unanswered", 0) + (0 if limit else 1)
                     if fetches < UNANSWERED_FETCHES:
                         self.client.hset(
                             WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches, **limit})
                         )
-                        actions.append(f"holding {request.head}: {error}{until(limit)}")
+                        actions.append(f"holding {request.head}: {error}{limit_end(limit)}")
                     else:
                         started += 1
                         self.client.hdel(WAITING, name)
