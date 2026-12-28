@@ -202,3 +202,152 @@ def test_a_detached_task_worktree_never_counts_as_absent(
     assert "parked_on" not in parked[1].rows["t1"]
     assert not parked[0].handoff("sw", "t1")
     assert top.is_dir()
+
+
+OWN = "engineer-a1b2c3-0001"
+
+
+def swarm_repo(monkeypatch: pytest.MonkeyPatch, repo: Path) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    monkeypatch.setenv("AGENTIHOOKS_SWARM_REPO", str(repo))
+
+
+def clean_up(
+    landed_tree: tuple[Path, Path, str], monkeypatch: pytest.MonkeyPatch, message: str = "fix: the parser; task t1"
+) -> tuple[Path, str]:
+    repo, top, _ = landed_tree
+    git(top, "commit", "--allow-empty", "-m", message)
+    landed = git(top, "rev-parse", "HEAD")
+    git(top, "commit", "--allow-empty", "-m", "fix: the work of task t10, refs #70")
+    git(top, "push", "origin", "HEAD:dev")
+    monkeypatch.chdir(repo)
+    git(repo, "worktree", "remove", str(top))
+    git(repo, "push", "origin", "--delete", "eng-t1")
+    (repo / "others.txt").write_text("an untracked file of somebody else\n")
+    swarm_repo(monkeypatch, repo)
+    return repo, landed
+
+
+def stand_outside_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    monkeypatch.chdir(outside)
+
+
+@pytest.mark.parametrize("outside", [False, True])
+@pytest.mark.parametrize(
+    ("branch", "message"), [("eng-t1", "fix: the parser; task t1"), ("", "fix: the parser, closes #7")]
+)
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_finds_the_landing_dev_names_once_the_worktree_is_gone(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    outside: bool,
+    branch: str,
+    message: str,
+) -> None:
+    repo, landed = clean_up(landed_tree, monkeypatch, message)
+    parked[1].rows["t1"]["branch"] = branch
+    if outside:
+        stand_outside_git(monkeypatch, tmp_path)
+    assert_parked(parked, capsys, "")
+    row = parked[1].rows["t1"]
+    assert (row["stacked_base"], row["branch"]) == (landed, branch or OWN)
+    note = "Landed on dev and parked until Build the parser is done. The next engineer finishes it from dev."
+    assert parked[1].comments[-1] == ("sw", "t1", note, AGENT)
+    body = f"body=Landed on dev as `{landed}` and parked until a is done. The next engineer finishes it from dev."
+    assert parked[3].comments()[-1][-1] == body
+    assert (repo / "others.txt").is_file()
+
+
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_takes_the_recorded_landing_from_a_folder_outside_git(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _, landed = clean_up(landed_tree, monkeypatch, "fix: the parser")
+    parked[1].rows["t1"]["pr_url"] = f"https://github.com/o/r/commit/{landed}"
+    _dev_answers(monkeypatch, "ahead")
+    stand_outside_git(monkeypatch, tmp_path)
+    assert_parked(parked, capsys, "")
+    assert parked[1].rows["t1"]["stacked_base"] == landed
+
+
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_refuses_a_missing_worktree_when_dev_names_no_landing(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clean_up(landed_tree, monkeypatch, "fix: the parser")
+    assert_refused(parked, capsys, "dev holds no commit that names the task or its issue")
+
+
+@pytest.mark.parametrize("branch", ["eng-t1", OWN, f"{OWN}-2"])
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_refuses_a_left_task_branch_with_commits_origin_lacks(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    branch: str,
+) -> None:
+    repo, landed = clean_up(landed_tree, monkeypatch)
+    unpublished = git(repo, "commit-tree", f"{landed}^{{tree}}", "-p", landed, "-m", "Unpublished task work")
+    git(repo, "update-ref", f"refs/heads/{branch}", unpublished)
+    assert_refused(parked, capsys, f"branch {branch} holds commits origin lacks")
+
+
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_refuses_unfinished_work_in_a_worktree_of_another_name(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo, _ = clean_up(landed_tree, monkeypatch)
+    other = landed_tree[1].with_name("other")
+    git(repo, "worktree", "add", "-b", "other", str(other), "origin/dev")
+    (other / "task.txt").write_text("unfinished work\n")
+    monkeypatch.chdir(other)
+    assert_refused(parked, capsys, "the worktree holds uncommitted changes")
+
+
+@pytest.mark.parametrize("outside", [False, True])
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_names_the_task_worktree_that_is_still_there(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    outside: bool,
+) -> None:
+    repo, top, _ = landed_tree
+    git(top, "commit", "--allow-empty", "-m", "fix: the parser; task t1")
+    git(top, "push", "origin", "HEAD:dev")
+    (top / "task.txt").write_text("unfinished work\n")
+    monkeypatch.chdir(repo)
+    swarm_repo(monkeypatch, repo)
+    if outside:
+        stand_outside_git(monkeypatch, tmp_path)
+    assert_refused(parked, capsys, f"the task worktree {top} is still there; run park from inside it")
+
+
+@pytest.mark.feature("swarm-park-after-landing")
+def test_park_still_asks_for_an_open_dependency_once_the_worktree_is_gone(
+    parked: Parked,
+    landed_tree: tuple[Path, Path, str],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    clean_up(landed_tree, monkeypatch)
+    parked[1].rows["a"]["state"] = "done"
+    assert_refused(parked, capsys, "the task has no open dependency")

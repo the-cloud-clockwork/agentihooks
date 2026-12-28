@@ -15,7 +15,7 @@ from scripts.gates.verdicts import Verdicts
 from scripts.handoff import check as handoff_check
 from scripts.handoff import transfers
 from scripts.inbox.seats import SeatRegistry
-from scripts.swarm import cli, dispatcher, fresh_proof, ledger_events, publish_queue, stack
+from scripts.swarm import cli, dispatcher, done_gate, fresh_proof, ledger_events, publish_queue, stack
 from scripts.swarm.store import SwarmError
 from scripts.swarm_ledger import ledger_comments, ledger_kinds, task_dependencies
 from scripts.tick.adapters.fakes import FakeSourceControl
@@ -569,6 +569,17 @@ def test_the_fresh_check_detects_an_incorrect_dev_only_publication_guard(
     check = fresh_proof.CHECKS["swarm-park-commit-link"]
     assert check()
     monkeypatch.setattr(stack, "_published", lambda git, remote: published)
+    assert not check()
+
+
+@pytest.mark.feature("swarm-park-after-landing")
+@pytest.mark.parametrize("named", [False, True])
+def test_the_fresh_check_fails_once_a_landing_is_not_found_by_the_task_it_names(
+    monkeypatch: pytest.MonkeyPatch, named: bool
+) -> None:
+    check = fresh_proof.CHECKS["swarm-park-commit-link"]
+    assert check()
+    monkeypatch.setattr(done_gate, "names_task", lambda task, message: named)
     assert not check()
 
 
