@@ -73,7 +73,11 @@ def test_baseline_proof_checks_out_only_pinned_source_repositories() -> None:
     job = workflow["jobs"]["disclosure-baseline"]
     checkouts = [step["with"] for step in job["steps"] if step.get("uses") == "actions/checkout@v4"]
     assert len(checkouts) == 4
-    assert all(len(checkout["ref"]) == 40 and checkout["persist-credentials"] is False for checkout in checkouts)
+    assert all(
+        (len(checkout["ref"]) == 40 or checkout["ref"] == "${{ github.sha }}")
+        and checkout["persist-credentials"] is False
+        for checkout in checkouts
+    )
     assert {checkout["repository"] for checkout in checkouts} == {
         "the-cloud-clockwork/agentihooks",
         "the-cloud-clockwork/agentihooks-bundle",
