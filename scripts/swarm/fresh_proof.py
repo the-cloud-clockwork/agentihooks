@@ -1105,12 +1105,13 @@ def landed_checks(task: dict[str, Any]) -> tuple[str, ...]:
     url = task.get("pr_url") or ""
     if not task.get(FIELD) or not COMMIT_RE.match(url):
         return ()
-    if done_gate.off_dev(task, url, ledger_events.landed):
-        return ()
     try:
-        return tuple(registered_by(task))
+        checks = tuple(registered_by(task))
     except SwarmError:
         return ()
+    if task[FIELD] not in checks or done_gate.off_dev(task, url, ledger_events.landed):
+        return ()
+    return checks
 
 
 def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:

@@ -44,8 +44,8 @@ def test_a_commit_only_check_releases_its_agent_and_still_needs_its_receipt(
     store, rows, _ = landed
     rows.rows["t1"][fresh_proof.FIELD] = NEW
     registrations(monkeypatch, NEW)
+    write = rows.update_task
     if old_service:
-        write = rows.update_task
 
         def older(slug: str, task_id: str, fields: dict[str, Any], **guards: Any) -> Any:
             if fields.get("state") == "done":
@@ -141,9 +141,11 @@ def test_registration_evidence_is_scoped_to_its_ledger_write(landed: Any, monkey
     gathered = fresh_proof.ask_landings(SLUG, [task])
     before = len(asked)
     with fresh_proof.landings_kept(gathered):
-        assert fresh_proof.WAITS.format(check=NEW) in fresh_proof.require(store.redis, SLUG, task)
+        assert fresh_proof.WAITS.format(check=NEW) in fresh_proof.require(
+            store.redis, SLUG, task, landing=fresh_proof.kept_landing
+        )
     with fresh_proof.landings_kept({}):
-        assert fresh_proof.NAMELESS in fresh_proof.require(store.redis, SLUG, task)
+        assert fresh_proof.NAMELESS in fresh_proof.require(store.redis, SLUG, task, landing=fresh_proof.kept_landing)
     assert len(asked) == before
 
 
