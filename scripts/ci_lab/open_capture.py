@@ -76,6 +76,9 @@ def install() -> None:
     def audit(event: str, args: tuple[Any, ...]) -> None:
         if event == "open":
             frame = inspect.currentframe()
-            capture.audit(args, frame and frame.f_back)
+            try:
+                capture.audit(args, frame and frame.f_back)
+            finally:
+                del frame
 
     sys.addaudithook(audit)

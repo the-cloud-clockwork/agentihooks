@@ -1,5 +1,6 @@
 import itertools
 import threading
+from queue import SimpleQueue
 
 import pytest
 
@@ -235,10 +236,13 @@ def test_a_zero_backoff_step_delivers_an_event_once_per_fetch(clock):
 
 
 @pytest.fixture(autouse=True)
-def waits(monkeypatch, request):
-    seen = []
+def waits(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> list[float | None]:
+    seen: list[float | None] = []
+    owner, real = threading.get_ident(), threading.Condition.wait
 
-    def wait(self, timeout=None):
+    def wait(self: threading.Condition, timeout: float | None = None) -> bool:
+        if threading.get_ident() != owner:
+            return real(self, timeout)
         seen.append(timeout)
         return False
 
@@ -253,9 +257,16 @@ def blocking():
 
 
 @pytest.fixture
-def wakes(monkeypatch):
-    seen = []
-    monkeypatch.setattr(threading.Condition, "notify_all", lambda self: seen.append(self))
+def wakes(monkeypatch: pytest.MonkeyPatch) -> list[threading.Condition]:
+    seen: list[threading.Condition] = []
+    owner, real = threading.get_ident(), threading.Condition.notify_all
+
+    def notify_all(self: threading.Condition) -> None:
+        if threading.get_ident() != owner:
+            return real(self)
+        seen.append(self)
+
+    monkeypatch.setattr(threading.Condition, "notify_all", notify_all)
     return seen
 
 
@@ -298,6 +309,29 @@ def test_every_change_a_taker_waits_on_wakes_it(bus, wakes):
     delivery.nak()
     bus.close()
     assert len(wakes) == 4
+
+
+def test_the_calls_of_another_thread_are_real_and_uncounted(
+    waits: list[float | None], wakes: list[threading.Condition]
+) -> None:
+    refused: SimpleQueue[list[str]] = SimpleQueue()
+
+    def neighbour() -> None:
+        names, pause, unowned = [], threading.Event(), threading.Condition()
+        for _ in range(20):
+            assert not pause.wait(0.01)
+        for name, call in (("wait", unowned.wait), ("notify_all", unowned.notify_all)):
+            try:
+                call()
+            except RuntimeError:
+                names.append(name)
+        refused.put(names)
+
+    threading.Thread(target=neighbour, daemon=True).start()
+    real = refused.get(timeout=10)
+    assert waits.count(0.01) == 0
+    assert len(wakes) == 0
+    assert real == ["wait", "notify_all"]
 
 
 def test_expiry_follows_the_backoff_then_repeats_its_last_step(bus, clock):

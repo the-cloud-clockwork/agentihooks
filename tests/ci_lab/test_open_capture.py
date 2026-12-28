@@ -135,6 +135,51 @@ def test_an_installed_capture_survives_the_audit_event_its_own_frame_lookup_rais
     assert [log.read_text() for log in folder.iterdir()] == ["data.txt\n"]
 
 
+@pytest.mark.feature("lab-audit-hook-frame")
+def test_an_installed_capture_releases_its_caller_without_cyclic_collection(tmp_path: Path) -> None:
+    tree, folder = tmp_path / "tree", tmp_path / "opened"
+    for path in (tree, folder):
+        path.mkdir()
+    (tree / "data.txt").write_text("data")
+    code = """
+import gc
+import importlib.util
+import sys
+import weakref
+
+spec = importlib.util.spec_from_file_location("capture", sys.argv[1])
+m = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(m)
+m.install()
+gc.disable()
+
+class Caller:
+    pass
+
+def read():
+    caller = Caller()
+    with open("data.txt") as stream:
+        assert stream.read() == "data"
+    return weakref.ref(caller)
+
+assert read()() is None, "the audit hook retains its caller with cyclic collection disabled"
+assert not gc.isenabled()
+"""
+    env = {
+        "PATH": os.defpath,
+        open_capture.TREE: str(tree),
+        open_capture.OPENED: str(folder),
+        open_capture.WORKER: "gw0",
+    }
+
+    done = subprocess.run(
+        [sys.executable, "-c", code, open_capture.__file__], cwd=tree, env=env, capture_output=True, text=True
+    )
+
+    assert (done.returncode, done.stderr) == (0, "")
+    assert [log.read_text() for log in folder.iterdir()] == ["data.txt\n"]
+
+
 def test_a_relative_read_after_the_working_folder_is_gone_is_not_recorded(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
