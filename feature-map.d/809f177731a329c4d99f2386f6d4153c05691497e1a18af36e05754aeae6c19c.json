@@ -1,0 +1,14 @@
+{
+  "id": "hives-links-beside-first-reads",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hives-answer-fewer-rounds",
+  "behaviour": "The hives answer of the swarm page asks for the links of the masters members beside its first reads, so they add no store round of their own and the rows stay the same. A login that may not read the links gets every member as a row of its own, links that do not come within the limit of the answer fail it, and an answer that failed on another read does not wait for them. The fresh session check hives-links-beside-reads asks the installed answer for the same start.",
+  "seam": "scripts.swarm_ledger.api.hives.view; the hives-links-beside-reads fresh session check",
+  "tests": [
+    "tests/swarm_ledger/test_masters_part_pages.py::test_the_member_links_add_no_store_round_to_the_hives_answer",
+    "tests/swarm_ledger/test_masters_part_pages.py::test_a_login_that_may_not_read_the_links_still_gets_every_row",
+    "tests/swarm_ledger/test_masters_part_pages.py::test_links_that_do_not_come_in_time_fail_the_answer",
+    "tests/swarm_ledger/test_masters_part_pages.py::test_an_answer_that_failed_does_not_wait_for_the_links",
+    "tests/swarm_ledger/test_masters_part_pages.py::test_the_registered_check_fails_once_the_links_wait_for_the_first_reads"
+  ]
+}
