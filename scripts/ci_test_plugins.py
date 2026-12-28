@@ -28,7 +28,9 @@ def plugin_args(workflow: Path) -> list[str]:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Read plugin exclusions and timeout policy from the full Tests command.")
+    parser = argparse.ArgumentParser(
+        description="Read plugin exclusions and timeout policy from the full Tests command."
+    )
     parser.add_argument(
         "workflow", nargs="?", type=Path, default=Path(__file__).resolve().parents[1] / ".github/workflows/test.yml"
     )
