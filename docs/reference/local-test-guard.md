@@ -115,6 +115,7 @@ With local tests disabled, these examples are blocked:
 | `basedpyright hooks` or `uvx basedpyright` | Starts the type checker |
 | `python3 -m scripts.type_gate --tree` or `python3 scripts/type_gate.py` | Starts the strict type gate, up to four checkers at once |
 | `python3 -m scripts.type_env` | Starts the strict type gate in the environment it prepares |
+| `python3 -c 'import scripts.type_gate as g; g.main()'` | Code on the command line that starts the strict type gate |
 | `python3 -c 'import pytest; pytest.main()'` | Calls a test runner |
 | `python3 -c "import runpy; runpy._run_module_as_main('pytest')"` | Launches a runner through `runpy` |
 | `npm test` or `node --test` | Executes JavaScript tests |

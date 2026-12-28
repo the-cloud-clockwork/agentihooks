@@ -428,6 +428,12 @@ TYPE_CHECKS = [
     "git fetch -q && python -m scripts.type_gate --tree | tail -5",
     "eval 'python -m scripts.type_gate --tree'",
     "bash -c 'basedpyright hooks'",
+    "python3 -c 'import basedpyright; basedpyright.main()'",
+    "python3 -c 'import scripts.type_gate as g; g.main()'",
+    "python3 -Ic 'from scripts import type_gate; type_gate.main()'",
+    "python3 -c \"import subprocess; subprocess.run(['basedpyright', 'hooks'])\"",
+    "python3 -c \"import runpy; runpy.run_module('scripts.type_gate')\"",
+    "python3 - <<'EOF'\nfrom scripts.type_gate import main\nmain(['--tree'])\nEOF",
 ]
 
 
@@ -477,6 +483,9 @@ def test_the_opt_in_allows_a_type_checker_run(command: str, monkeypatch: pytest.
         "python -m scripts.type_gate_notes",
         "python scripts/type_gate_notes.py",
         "python -c 'print(1)' scripts/type_gate.py",
+        "python3 -c \"print('basedpyright')\"",
+        "python3 -c \"import pathlib; print(pathlib.Path('scripts/type_gate.py').read_text())\"",
+        "python3 - <<'EOF'\nfrom pathlib import Path\nPath('notes.md').write_text('run basedpyright in CI')\nEOF",
         "python -W",
         "python -m",
     ],

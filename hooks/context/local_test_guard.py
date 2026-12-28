@@ -72,8 +72,9 @@ _PYTHON_TEST = re.compile(
     r"\b(?:pytest|unittest|tox|nox|mutmut|mutatest|mutpy)\b|scripts\.ci_mutation\b(?!\.clearances\b)"
 )
 _MUTATION_PATH = re.compile(r"(?:^|/)scripts/ci_mutation(?!/clearances\.py$)(?:/|$)")
-_PYTHON_MODULE = re.compile(r"-[bBdEiIOPqsSuvx]*m(.*)")
+_PYTHON_PROGRAM = re.compile(r"(?s)-[bBdEiIOPqsSuvx]*([mc])(.*)")
 _TYPE_CHECKER = "basedpyright"
+_TYPE_CODE = re.compile(rf"\b(?:{_TYPE_CHECKER}|scripts(?:\.| import )type_(?:gate|env))\b")
 _TYPE_MODULES = frozenset({_TYPE_CHECKER, "scripts.type_gate", "scripts.type_env"})
 _TYPE_PATH = re.compile(rf"/(?:scripts/type_(?:gate|env)\.py|{_TYPE_CHECKER})$")
 _HEREDOC = re.compile(r"(?<!<)<<(?!<)-?\s*(?P<q>['\"]?)(?P<end>\w+)(?P=q)")
@@ -286,26 +287,27 @@ def _test_command(tokens: list[str]) -> bool:
     return name.startswith(("test-", "test_")) and name.endswith(".sh")
 
 
-def _python_module(args: list[str]) -> str:
+def _python_program(args: list[str]) -> tuple[str, str]:
     value = False
     for index, arg in enumerate(args):
         if value:
             value = False
-        elif match := _PYTHON_MODULE.fullmatch(arg):
-            return match[1] or "".join(args[index + 1 : index + 2])
+        elif match := _PYTHON_PROGRAM.fullmatch(arg):
+            return match[1], match[2] or "".join(args[index + 1 : index + 2])
         elif arg in _PYTHON_VALUE_OPTIONS:
             value = True
-        elif arg == "-" or arg.startswith("-c") or not arg.startswith("-"):
-            return ""
-    return ""
+        elif not arg.startswith("-") or arg == "-":
+            break
+    return "", ""
 
 
 def _type_check(tokens: list[str], folders: list[str], cwd: str) -> bool:
     name = Path(tokens[0]).name.partition("@")[0]
     if not _PYTHON.fullmatch(name):
         return name == _TYPE_CHECKER
-    if module := _python_module(tokens[1:]):
-        return module in _TYPE_MODULES
+    option, program = _python_program(tokens[1:])
+    if option:
+        return program in _TYPE_MODULES if option == "m" else _code_runs_tests(program, _TYPE_CODE, "#")
     script = _python_script(tokens[1:])
     return script is not None and bool(_TYPE_PATH.search(posixpath.normpath(posixpath.join(cwd, *folders, script))))
 

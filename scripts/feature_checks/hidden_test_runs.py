@@ -24,6 +24,7 @@ REFUSED = (
     "uvx basedpyright hooks",
     "python3 -m scripts.type_gate --tree",
     "python3 scripts/type_gate.py --tree",
+    "python3 -c 'import scripts.type_gate as gate; gate.main()'",
 )
 
 
