@@ -94,13 +94,14 @@ jobs:
           [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$source" "$head"
           if [[ "$LAB_NOTE_PLANT" == retention* ]]; then
-            read -r mode backfill promotion plant_tests plant_paths extra <<< "$LAB_NOTE_PLANT"
+            read -r mode backfill promotion plant_tests plant_paths plant_notes extra <<< "$LAB_NOTE_PLANT"
             plant_tests=${plant_tests:-0}
             plant_paths=${plant_paths:-0}
-            [[ ( "$mode" == retention || "$mode" == retention-child ) && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            plant_notes=${plant_notes:-0}
+            [[ ( "$mode" == retention || "$mode" == retention-child ) && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && "$plant_notes" =~ ^[0-9]+$ && -z "$extra" ]]
             child=()
             [[ "$mode" != retention-child ]] || child=(--child --store "$GITHUB_WORKSPACE" --commit "$head")
-            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --plant-tests "$plant_tests" --plant-paths "$plant_paths" "${child[@]}" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --plant-tests "$plant_tests" --plant-paths "$plant_paths" --plant-notes "$plant_notes" "${child[@]}" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
           else
             read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
             [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]

@@ -4,6 +4,7 @@ import hashlib
 import json
 import resource
 import subprocess
+import tempfile
 import time
 import tracemalloc
 import zipfile
@@ -19,6 +20,7 @@ from scripts.ci_lab import expand_tests, manifest_cache, manifests, memory_trace
 from scripts.ci_lab.digests import Toolchain
 from scripts.ci_lab.grade_hash import grade_fields
 from scripts.ci_lab.grade_state import Flags, Slot, State
+from scripts.ci_lab.objects import LocalObjects, manifest_folder
 from scripts.ci_lab.units import Priority
 from scripts.swarm_ledger.repository import heap
 
@@ -157,13 +159,100 @@ def _queue_document(count: int, tier: Priority) -> dict[str, str]:
     return grade_fields(asdict(state))
 
 
-def _child_retention(data: bytes, note: manifest_cache.Note, child: tuple[Path, str], counts: dict[str, Any]) -> None:
+def _unfetched(_repo: str, _commits: Sequence[str]) -> None:
+    return None
+
+
+def _serial_notes(
+    objects: LocalObjects, folder: str, base: Mapping[str, Any], plant: tuple[int, int], count: int
+) -> dict[str, int]:
+    pool = list(islice(base["tests"], plant[0]))
+    width = min(175, len(pool))
+    if not width or not plant[1]:
+        raise ValueError("Many notes need positive test and outside path counts")
+    selected: set[str] = set()
+    paths: set[str] = set()
+    total = 0
+    for number in range(count):
+        tests = sorted(pool[(number * 67 + offset) % len(pool)] for offset in range(width))
+        outside = sorted(
+            [f"replay/outside/{index}.py" for index in range(plant[1] - 1)] + [f"replay/group/{number % 8}.py"]
+        )
+        raw = json.dumps({"tests": tests, "outside": outside}).encode()
+        name = f"{folder}{hashlib.sha256(raw).hexdigest()}.json"
+        if not objects.write_once(name, raw):
+            raise ValueError("Requested note count exceeds the distinct planted combinations")
+        total += len(raw)
+        selected.update(tests)
+        paths.update(outside)
+    return {
+        "note_objects": count,
+        "raw_note_count": count,
+        "raw_note_bytes": total,
+        "max_note_tests": width,
+        "max_note_outside": plant[1],
+        "planted_distinct_tests": len(selected),
+        "planted_distinct_paths": len(paths),
+    }
+
+
+def _semantic_digest(manifest: Mapping[str, Any]) -> str:
+    digest = hashlib.sha256()
+    for section in ("tests", expand_tests.UNLISTED):
+        for name, record in sorted(manifest.get(section, {}).items()):
+            digest.update(json.dumps([section, name, record], sort_keys=True).encode())
+    return digest.hexdigest()
+
+
+def _many_note_retention(
+    objects: LocalObjects,
+    base: manifest_cache.Manifest,
+    plant: tuple[int, int],
+    note_count: int,
+    report: Callable[[str], dict[str, Any]],
+    counts: dict[str, Any],
+    child: tuple[Path, str] | None,
+) -> None:
+    repo = "replay/repository"
+    folder = f"{manifest_folder(repo)}{manifest_cache.NOTES}{base['commit']}/"
+    counts.update(_serial_notes(objects, folder, base, plant, note_count))
+    counts.update(
+        planted_tests=plant[0],
+        planted_paths=plant[1],
+        planted_tests_per_note=counts["max_note_tests"],
+        active_merged_results=2,
+    )
+    report("notes serialized")
+    cache = manifest_cache.Notes()
+    held = [cache(objects, base, folder) for _ in range(2)]
+    counts["merged_records"] = sum(len(each["tests"]) for each in held)
+    counts["merged_sha256"] = _semantic_digest(held[0])
+    report("notes cached")
+    stored = scheduler.StoredManifests(objects, fetch=_unfetched, search=_unfetched)
+    packed = stored.packed(repo, [base["commit"]])
+    if packed is None:
+        raise ValueError("The replay lost its supplied manifest")
+    counts["packed_note_groups"] = len(packed[1])
+    counts["packed_test_references"] = sum(len(note["tests"]) for note in packed[1])
+    report("notes packed")
+    if child is not None:
+        _child_retention(packed[0], packed[1], child, counts)
+        report("child overlap")
+    del cache, held, stored, packed
+    gc.collect()
+    heap.release()
+    report("notes released")
+
+
+def _child_retention(
+    data: bytes, notes: Sequence[manifest_cache.Note], child: tuple[Path, str], counts: dict[str, Any]
+) -> None:
     store, commit = child
     files = _files(store, commit)
     peak = memory_trace.Reading(0, 0, 0)
     with ThreadPoolExecutor(1) as pool:
         future = pool.submit(
-            mutation_build.units_apart, store, store, files, (data, [note]), commit, commit, mutation_build.apart
+            mutation_build.units_apart, store, store, files, (data, list(notes)), commit, commit, mutation_build.apart
         )
         while not future.done():
             if sample := memory_trace.read():
@@ -199,7 +288,7 @@ def _note_retention(
         len(record.get("outside", ())) for each in held for record in each["tests"].values()
     )
     if child is not None:
-        _child_retention(data, note, child, counts)
+        _child_retention(data, [note], child, counts)
         report("child overlap")
     del held, note
     gc.collect()
@@ -214,6 +303,7 @@ def retention(
     promotion: int = 655,
     plant: tuple[int, int] = (0, 0),
     child: tuple[Path, str] | None = None,
+    plant_notes: int = 0,
 ) -> dict[str, Any]:
     started = time.monotonic()
     with zipfile.ZipFile(archive) as packed:
@@ -252,7 +342,13 @@ def retention(
         len(key.encode()) + len(value.encode()) for row in documents for key, value in row.items()
     )
     report("queue")
-    if plant[0] or child is not None:
+    if plant_notes:
+        with tempfile.TemporaryDirectory() as folder:
+            objects = LocalObjects(Path(folder), durable=False)
+            objects.write_once(f"{manifest_folder('replay/repository')}{first['commit']}.json", data)
+            data = b""
+            _many_note_retention(objects, first, plant, plant_notes, report, counts, child)
+    elif plant[0] or child is not None:
         _note_retention(first, plant, report, counts, data, child)
     del documents, states, demand
     gc.collect()
@@ -277,10 +373,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--source-commit", action="store_true")
     parser.add_argument("--plant-tests", type=int, default=0)
     parser.add_argument("--plant-paths", type=int, default=0)
+    parser.add_argument("--plant-notes", type=int, default=0)
     parser.add_argument("--limit-mib", type=int, default=0)
     args = parser.parse_args(argv)
-    if min(args.plant_tests, args.plant_paths, args.limit_mib, args.backfill, args.promotion) < 0:
+    if min(args.plant_tests, args.plant_paths, args.plant_notes, args.limit_mib, args.backfill, args.promotion) < 0:
         parser.error("Plant counts and memory budget must be nonnegative")
+    if args.plant_notes and not (args.retention and args.plant_tests and args.plant_paths):
+        parser.error("Many notes require retention and positive test and outside counts")
     child: tuple[Path, str] | None = None
     if args.child:
         if not args.retention or args.store is None or args.commit is None:
@@ -299,6 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             promotion=args.promotion,
             plant=(args.plant_tests, args.plant_paths),
             child=child,
+            plant_notes=args.plant_notes,
         )
     else:
         result = replay(
