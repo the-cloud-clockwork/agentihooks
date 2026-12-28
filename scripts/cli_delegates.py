@@ -16,6 +16,7 @@ DELEGATED_CLIS = {
     "pane": "scripts.pane_restore",
     "plan": "scripts.plans.cli",
     "doctrine": "scripts.profiles.doctrine",
+    "mcp tags": "scripts.mcp_tags",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
     "hive": "scripts.hive.cli",
@@ -61,7 +62,7 @@ def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> Non
 
 
 def delegated_cli(argv: list[str]) -> Callable[[list[str]], int] | None:
-    for name in argv[:1]:
+    for name in (" ".join(argv[:2]), *argv[:1]):
         if name in DELEGATED_CLIS:
             module, _, function = DELEGATED_CLIS[name].partition(":")
             return getattr(importlib.import_module(module), function or "main")

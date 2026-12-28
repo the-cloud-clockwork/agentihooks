@@ -291,16 +291,18 @@ async def test_the_old_name_of_a_guarded_tool_stays_guarded() -> None:
 def test_the_command_prints_the_tags_of_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts import install
+    from scripts import install, mcp_tags
 
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
     monkeypatch.setattr("sys.argv", ["agentihooks", "mcp", "tags"])
 
     def printed() -> list[str]:
-        install.main()
+        with pytest.raises(SystemExit) as ended:
+            install.main()
+        assert ended.value.code == 0
         return capsys.readouterr().out.splitlines()
 
-    assert printed() == ["this session holds no tag: it is shown the components that ask for none"]
+    assert printed() == [mcp_tags.NONE]
     home = write_home(tmp_path / "home", {"rule/one": "e"}, role="engineer", connectors=("brain",))
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
     monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
