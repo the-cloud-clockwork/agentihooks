@@ -96,7 +96,7 @@ def test_relayed_copies_keep_cleanup_requests_bounded_as_the_swarm_grows() -> No
 
 @pytest.mark.feature("automated-cleanup-skips-relayed-copies")
 def test_fresh_check_fails_if_cleanup_accepts_a_relayed_question_copy() -> None:
-    from scripts.feature_checks.registered import cleanup_relayed_question
+    from scripts.feature_checks import cleanup_relayed_question
     from scripts.swarm import fresh_proof
 
     check = fresh_proof.CHECKS["cleanup-relayed-question"]
