@@ -433,6 +433,30 @@ def listing(
     }
 
 
+def apply_cleanup(
+    packages: Packages,
+    reports: list[Report],
+    report: dict[str, Any],
+    args: argparse.Namespace,
+    lists: list[dict[str, Any]],
+) -> int:
+    if args.include_build_tags and not report["protection"]["complete"]:
+        print("::error::build-tag protection is incomplete; nothing is deleted")
+        return 1
+    if args.include_build_tags:
+        try:
+            if repository_heads() != report["protection"]["repository_snapshots"]:
+                raise RuntimeError("antoncore main or open changes moved during the listing")
+            live_references(args.image_references, datetime.now(UTC))
+            chart_references(lists, datetime.now(UTC))
+        except (*FAILURES, subprocess.SubprocessError) as error:
+            print(f"::error::protection changed before deletion; nothing is deleted: {error}")
+            return 1
+    gone, refused = delete(packages, reports, args.budget)
+    print(f"deleted {gone} versions, {refused} refused")
+    return refused
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--root", type=Path, default=Path.cwd())
@@ -522,21 +546,7 @@ def main(argv: list[str] | None = None) -> int:
             file.write(text)
     args.report.write_text(json.dumps(report, indent=1))
     if args.apply:
-        if args.include_build_tags and not report["protection"]["complete"]:
-            print("::error::build-tag protection is incomplete; nothing is deleted")
-            return 1
-        if args.include_build_tags:
-            try:
-                if repository_heads() != snapshots:
-                    raise RuntimeError("antoncore main or open changes moved during the listing")
-                live_references(args.image_references, datetime.now(UTC))
-                chart_references(lists, datetime.now(UTC))
-            except (*FAILURES, subprocess.SubprocessError) as error:
-                print(f"::error::protection changed before deletion; nothing is deleted: {error}")
-                return 1
-        gone, refused = delete(packages, reports, args.budget)
-        failed += refused
-        print(f"deleted {gone} versions, {refused} refused")
+        failed += apply_cleanup(packages, reports, report, args, lists)
     return int(failed > 0)
 
 
