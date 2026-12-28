@@ -1,6 +1,6 @@
 import asyncio
 import json
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -449,8 +449,8 @@ def test_only_the_newest_copy_of_a_stream_with_a_history_is_opened_to_write_it_b
         floors.append(floor)
         return mend.HistoryMended(0, 0, set())
 
-    async def own_log(*asked: object) -> frozenset[int]:
-        return frozenset({10})
+    async def own_log(*asked: object) -> tuple[frozenset[int], frozenset[int]]:
+        return frozenset({10}), frozenset({10})
 
     monkeypatch.setattr(lead, "lead", led)
     monkeypatch.setattr(keeper, "secure", lambda one, folder: copies(tmp_path))
@@ -461,7 +461,7 @@ def test_only_the_newest_copy_of_a_stream_with_a_history_is_opened_to_write_it_b
 
     outcome = asyncio.run(keeper.repair(cast(Client, Answers()), replace(stream("KV_long"), history=True)))
 
-    assert fed == [("nats-2", 1)] and floors == [mend.Floor(9, 0, frozenset({10}))]
+    assert fed == [("nats-2", 1)] and floors == [mend.Floor(9, 0, frozenset({10}), frozenset({10}))]
     assert (lone.most, lone.opened) == (1, ["nats-1", "nats-2", "nats-3", "nats-2"])
     assert outcome.notes[0] == "newest copy nats-2"
 
@@ -475,6 +475,7 @@ def test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_w
     cut = datetime(2026, 12, 28, 4, 39, 57, tzinfo=UTC)
     stored_at = {8: cut - timedelta(seconds=2), 9: cut + timedelta(seconds=40)}
     lasts, asked = {"nats-1": 5, "nats-2": 12, "nats-3": 12}, list[tuple[str, int]]()
+    spans = list[tuple[str, list[int], int]]()
 
     async def stored(client: Client, name: str, sequence: int) -> datetime:
         asked.append((getattr(client, "server", "live"), sequence))
@@ -484,20 +485,58 @@ def test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_w
         asked.append((cast(Reader, client).server, 0))
         return cut
 
+    async def apart(client: Client, copy: Client, name: str, span: Iterable[int]) -> frozenset[int]:
+        spans.append((cast(Reader, copy).server, list(span), len(lone.open)))
+        return frozenset({7})
+
     monkeypatch.setattr(mend, "stored", stored)
     monkeypatch.setattr(mend, "ended", ended)
+    monkeypatch.setattr(mend, "apart", apart)
     keeper = Keeper(settings(tmp_path))
 
-    own = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
+    own, parted = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
 
     assert own == frozenset({8}) and asked == [("nats-2", 0), ("live", 8), ("live", 9)]
+    assert (parted, spans) == (frozenset({7}), [("nats-2", [6, 7, 8], 1)])
     assert (lone.most, lone.opened) == (1, ["nats-2"])
     assert journal(tmp_path) == [(RECORDS.name, "own log")]
-    assert (lines(tmp_path)[0]["records"], lines(tmp_path)[0]["above"]) == (1, 2)
+    said = lines(tmp_path)[0]
+    assert (said["records"], said["above"], said["apart"]) == (1, 2, 1)
 
     Lone(monkeypatch, {"live": alone.Held(1, 5, {K1: 4, K3: 5}, 2)})
-    assert asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5)) == frozenset()
-    assert len(asked) == 3
+    nothing = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
+    assert nothing == (frozenset(), frozenset()) and len(asked) == 3 and len(spans) == 1
+
+
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_a_stream_with_a_history_is_owed_the_newest_copys_records_where_its_leaders_own_log_parts_from_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, waves = Keeper(settings(tmp_path)), list[list[tuple[int, str]]]()
+
+    async def rows(client: Client, name: str, said: object = None) -> list[tuple[int, str]]:
+        return [(1, K1), (2, K1), (3, K2)]
+
+    async def held(client: Client, name: str, said: object = None) -> alone.Held:
+        return alone.Held(1, 3, {K1: 3, K2: 2}, 3)
+
+    async def counts(client: Client, name: str) -> dict[str, int]:
+        return {K1: 3, K2: 2}
+
+    async def write_wave(*asked: object) -> mend.Written:
+        waves.append(list(cast(list[tuple[int, str]], asked[3])))
+        return []
+
+    monkeypatch.setattr(alone, "rows", rows)
+    monkeypatch.setattr(alone, "held", held)
+    monkeypatch.setattr(mend, "counts", counts)
+    monkeypatch.setattr(mend, "write_wave", write_wave)
+    live = copy = cast(Client, Answers())
+    floor = mend.Floor(1, 0, frozenset({2, 3}), frozenset({2, 3}))
+
+    done = asyncio.run(keeper.written_back_history(live, copy, "KV_long", floor, True))
+
+    assert (done.owed, done.raced, waves) == (2, set(), [[(2, K1), (3, K2)]])
 
 
 def test_a_gate_that_can_not_be_read_from_its_copy_ends_the_repair_before_it_has_begun_and_it_is_tried_again(

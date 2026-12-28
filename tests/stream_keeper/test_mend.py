@@ -110,6 +110,18 @@ def test_a_record_of_the_leaders_own_log_above_the_floor_is_no_write_after_the_r
     assert mend.lacking(wanted, live, floor, frozenset()) == {K1: (12, "nats-2", 7)}
 
 
+@pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")
+def test_a_key_that_shows_an_own_log_record_the_newest_copy_does_not_hold_is_written_back_at_the_same_sequence() -> (
+    None
+):
+    live = alone.Held(1, 9, {K1: 7, K2: 8}, 2)
+    wanted = {K1: (7, "nats-2"), K2: (8, "nats-2")}
+    own = frozenset({7, 8})
+
+    assert mend.lacking(wanted, live, mend.Floor(5, 0, own), frozenset()) == {}
+    assert mend.lacking(wanted, live, mend.Floor(5, 0, own, frozenset({7})), frozenset()) == {K1: (7, "nats-2", 7)}
+
+
 @pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
 def test_the_time_the_servers_stored_a_record_and_the_last_record_of_a_stream_is_read(tmp_path: Path) -> None:
     async def scene(url: str) -> None:
