@@ -1,10 +1,8 @@
 """Live check that the installed close of a landed fix, once its task is saved, tries a step again that the message server
 missed and names a step it never answered, played over a store and a clock of its own."""
 
-import json
 from collections.abc import Callable, Generator
-from contextlib import contextmanager, redirect_stdout
-from io import StringIO
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import DEFAULT, MagicMock, patch
@@ -48,12 +46,9 @@ def _left(close: Callable[[MagicMock, Any], str], step: int, answers: Any) -> st
 
 
 def _waiting(store: MagicMock, agent: Any) -> str:
-    from scripts.swarm import cli
+    from scripts.swarm import name_wait
 
-    said = StringIO()
-    with redirect_stdout(said):
-        cli._leave_waiting(store, SLUG, agent, COMMIT)  # pyright: ignore[reportPrivateUsage]
-    return str(json.loads(said.getvalue()).get("left", ""))
+    return str(name_wait.end(store, SLUG, agent, COMMIT, named=True).get("left", ""))
 
 
 def _done(store: MagicMock, agent: Any) -> str:
