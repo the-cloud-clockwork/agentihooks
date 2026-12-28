@@ -4,6 +4,7 @@ from pathlib import Path
 import pytest
 
 from scripts import collection_imports
+from scripts.ci_mutation import plan
 from scripts.collection_imports import (
     SDK_GROUP,
     _function_imports,
@@ -12,7 +13,6 @@ from scripts.collection_imports import (
     loads_heavy,
     loads_sdk_when_run,
 )
-from scripts.ci_mutation import plan
 from tests.shards import discover_test_files
 
 pytestmark = pytest.mark.unit
