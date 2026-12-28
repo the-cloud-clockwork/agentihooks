@@ -8,7 +8,6 @@ import pytest
 
 
 @pytest.mark.feature("front-door-token-rule-protected")
-@pytest.mark.skipif(shutil.which("semgrep") is None, reason="runs in the Semgrep feature job")
 def test_front_door_token_rule_rejects_fallbacks(tmp_path: Path) -> None:
     root = Path(__file__).resolve().parents[2]
     rules = root / ".semgrep" / "features"
