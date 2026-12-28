@@ -225,13 +225,19 @@ def test_a_file_with_a_mutant_no_shard_holds_is_left_and_the_other_files_stay(mo
 def test_a_plan_the_early_stage_left_too_little_time_leaves_files_and_keeps_every_early_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from scripts.ci_mutation.continuation import REPORT_SECONDS
+
     monkeypatch.setenv("MUTATION_SHARD_CPU_QUOTA", "3")
     whole = {f"scripts.{name}.x_g__mutmut_{index}": 300.0 for name in "abc" for index in range(110)}
     settled = ["scripts.a.x_f__mutmut_1", "scripts.c.x_f__mutmut_1"]
     early = early_plan(whole, {"scripts.c.x_h__mutmut_1": [200.0, 100.0]}, settled, 360.0)
     found = probed.fitted_plan(early, plan.SHARD_BUDGET)
-    assert found["left"] == ["scripts.c"]
-    assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0) == ""
+    assert "scripts.c" in found["left"]
+    assert set(found["left"]) == {
+        name.rpartition(".")[0] for name, owner in found["assignments"].items() if owner == []
+    }
+    assert any(found["assignments"][name] != [] for name in whole)
+    assert measured.budget_overrun(found, plan.SHARD_BUDGET - 360.0 - REPORT_SECONDS) == ""
     assert found["assignments"].keys() == early["assignments"].keys()
     assert found["assignments"]["scripts.c.x_h__mutmut_1"] == []
     assert found["assignments"]["scripts.c.x_f__mutmut_1"] != []

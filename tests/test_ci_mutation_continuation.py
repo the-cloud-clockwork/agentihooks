@@ -60,6 +60,8 @@ def test_deadline_keeps_finished_rows_and_reserves_report_time(tmp_path: Path, m
 def test_partial_results_remain_visible_when_the_file_is_unfinished(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from scripts.ci_mutation.regrade import regrade
+
     (tmp_path / "scripts").mkdir()
     (tmp_path / "scripts/a.py").write_text("def f(x):\n    return x + 1\n")
     monkeypatch.setattr(runner, "select_tests", lambda *args: ["tests/test_a.py"])
@@ -69,7 +71,11 @@ def test_partial_results_remain_visible_when_the_file_is_unfinished(
     result = runner.run_gate(tmp_path, {"scripts/a.py": {2}}, tmp_path / "out", 1080)
     assert result["failed"]
     assert result["not_mutated"] == [{"path": "scripts/a.py", "reason": "over budget"}]
-    assert result["graded"][0]["rows"][0]["status"] == "killed"
+    assert result["files"] == []
+    assert result["partial"][0]["rows"][0]["status"] == "killed"
+    checked = regrade(result, {}, {"scripts/a.py": {2}})
+    assert checked["failed"] and checked["files"] == []
+    assert checked["partial"] == result["partial"]
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
