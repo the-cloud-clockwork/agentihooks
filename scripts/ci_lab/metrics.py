@@ -82,6 +82,7 @@ HELP = {
     contract.UNITS_REDELIVERED_TOTAL: "Units requeued after an expired lease.",
     contract.UNITS_LOST_TOTAL: "Units lost after a second expired lease.",
     contract.UNITS_OVERDUE: "Leased units past the limit of their kind, with its measured seconds.",
+    contract.OLDEST_UNIT_AGE_SECONDS: "Seconds the oldest leased unit of a kind has run, with the limit of the kind.",
     contract.WORKERS_READY: "Workers holding a live heartbeat.",
     contract.GITHUB_RATE_REMAINING: "GitHub API calls left in the window.",
     contract.VERDICT_MISMATCH_TOTAL: "Shadow verdicts that differ from Actions.",
@@ -214,8 +215,8 @@ class Registry:
 
 
 def observe_load(registry: Registry, load: Load) -> None:
-    """Set the queue, slot, predicted wait, wanted slot, ready worker and overdue unit gauges from one
-    load snapshot."""
+    """Set the queue, slot, predicted wait, wanted slot, ready worker, overdue unit and oldest unit age gauges from
+    one load snapshot."""
     free = load.slots_free
     for name in CLASSES:
         labels = {"class": name}
@@ -230,6 +231,7 @@ def observe_load(registry: Registry, load: Load) -> None:
     registry.set(contract.WORKERS_READY, load.workers_ready)
     for kind, takes in TAKES.items():
         registry.set(contract.UNITS_OVERDUE, load.overdue.get(kind, 0), takes.labels(kind))
+        registry.set(contract.OLDEST_UNIT_AGE_SECONDS, load.oldest.get(kind, 0.0), takes.labels(kind))
 
 
 @step("observe unit")

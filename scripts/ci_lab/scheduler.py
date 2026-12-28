@@ -967,9 +967,8 @@ class Scheduler:
     def load(self, now_ms: int, *, prune_offers: bool = True) -> Load:
         """Return the queue and slots now: each pending job's estimate and slots and each leased job and its slots per
         the most urgent class of the live grades holding it, verdict cache use per class of those grades, the slots
-        leased jobs take, the leased jobs of each kind that run too long since their stored lease start, and the
-        workers that offered free slots on a lease poll within the ready window with those slots; a leased job frees
-        its slots in one estimate."""
+        leased jobs take, the leased jobs of each kind past its limit and the age of its oldest, and the workers with the
+        free slots they offered within the ready window; a leased job frees its slots in one estimate."""
         classes, hits, misses = self._demand()
         pending: dict[str, list[float]] = {}
         pending_slots: Counter[str] = Counter()
@@ -1009,6 +1008,7 @@ class Scheduler:
             pending_slots=dict(pending_slots),
             workers_ready=len(offers),
             overdue=dict(+overdue),
+            oldest=unit_limits.oldest(leased, now_ms),
             image=pass_times.step("own image")(self.image)(),
         )
 
