@@ -17,7 +17,7 @@ TABLE
 trap 'cat "$times" || true' EXIT
 off="other-box"
 on="other-box this-box"
-for round in $(seq "$ROUNDS"); do
+for ((round = 1; round <= ROUNDS; round++)); do
   order=("$off" "$on")
   ((round % 2)) || order=("$on" "$off")
   for layout in "small 2 5Gi - --feature=containerd-snapshotter=false" "large 8 8Gi /var/lib/dind --feature=containerd-snapshotter=false"; do

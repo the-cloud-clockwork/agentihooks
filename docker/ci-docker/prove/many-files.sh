@@ -14,7 +14,7 @@ loop=$(losetup --find --show --direct-io=on --sector-size 4096 /usual.img)
 mount -t ext4 -o noatime,nobarrier,noauto_da_alloc,noinit_itable,discard "$loop" /usual
 losetup -d "$loop"
 EOF
-for round in $(seq 6); do
+for round in {1..6}; do
   for at in /var/lib/dind /usual; do
     start=$(date +%s%N)
     docker exec sidecar sh -euc '
