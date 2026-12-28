@@ -15,6 +15,7 @@ from typing import Any, cast
 
 from hooks import targets
 from hooks.context import profile_chain
+from hooks.context.injection_budget import units
 from hooks.doctrine import budget, gate
 from hooks.doctrine.layers import Layer
 from hooks.doctrine.loader import load
@@ -84,13 +85,13 @@ def measured(home: Path) -> dict[str, int]:
     """Characters per budget: the kernel is everything the persona loads beside its role and its trigger index."""
     found = _record(home)
     if found is None:
-        return {"kernel": len(_persona(home)), **dict.fromkeys([name for name in BUDGETS if name != "kernel"], 0)}
+        return {"kernel": units(_persona(home)), **dict.fromkeys([name for name in BUDGETS if name != "kernel"], 0)}
     instructions = str(_sidecar(found).get("instructions", ""))
     return {
-        **{name: len(text) for name, text in _outputs(home, found).items()},
-        "digest": max((len(row["digest"]) for row in _sections(found).values()), default=0),
-        "instructions": len(instructions),
-        "opening": len(instructions.split("\n\n", 1)[0]),
+        **{name: units(text) for name, text in _outputs(home, found).items()},
+        "digest": max((units(row["digest"]) for row in _sections(found).values()), default=0),
+        "instructions": units(instructions),
+        "opening": units(instructions.split("\n\n", 1)[0]),
     }
 
 
