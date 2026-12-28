@@ -2,7 +2,7 @@
   "id": "lab-delivery-across-a-scheduler-roll",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-roll-connection-refused",
-  "behaviour": "A finished CI lab unit survives a scheduler roll. The worker retries a delivery call (upload URL, upload or completion) that gets no answer or a server error after a backoff that doubles from one second up to ten seconds, within five minutes of the start of the delivery, while the unit's lease keeps its heartbeat; a lease the scheduler no longer honours or a worker whose termination grace ended stops the delivery with no crash, a client error answer still crashes the unit, and so does the end of the window.",
+  "behaviour": "A finished CI lab unit survives a scheduler roll. The worker retries a delivery call (upload URL, upload or completion) that gets no answer, a server error or a malformed answer (no JSON object, or an upload URL answer without a URL), each with one line on stderr that holds no lease token, after a backoff that doubles from one second up to ten seconds, within five minutes of the start of the delivery, while the unit's lease keeps its heartbeat; a lease the scheduler no longer honours or a worker whose termination grace ended stops the delivery with no crash, a client error answer still crashes the unit, and so does the end of the window, which names the last error.",
   "seam": "scripts.ci_lab.worker Worker.run_once, run and drain against scripts.ci_lab.lease_api.serve",
   "tests": [
     "tests/ci_lab/test_delivery_across_a_roll.py::test_an_unanswered_delivery_call_is_retried_while_the_lease_heartbeats",
@@ -12,7 +12,9 @@
     "tests/ci_lab/test_delivery_across_a_roll.py::test_a_delivery_still_unanswered_when_the_termination_grace_ends_is_abandoned",
     "tests/ci_lab/test_delivery_across_a_roll.py::test_a_delivery_unanswered_past_its_window_crashes_the_unit_and_leaves_it_to_reap",
     "tests/ci_lab/test_delivery_across_a_roll.py::test_a_delivery_call_answered_with_a_client_error_crashes_the_unit_at_once",
-    "tests/ci_lab/test_delivery_across_a_roll.py::test_a_completion_the_scheduler_applied_before_its_reply_was_lost_ends_with_no_crash"
+    "tests/ci_lab/test_delivery_across_a_roll.py::test_a_completion_the_scheduler_applied_before_its_reply_was_lost_ends_with_no_crash",
+    "tests/ci_lab/test_delivery_across_a_roll.py::test_a_malformed_answer_to_a_delivery_call_is_tried_again_and_the_unit_delivered",
+    "tests/ci_lab/test_delivery_across_a_roll.py::test_a_delivery_answered_malformed_past_its_window_crashes_the_unit_by_name_without_its_token"
   ],
   "rules": [
     "lab-delivery-call-unretried"

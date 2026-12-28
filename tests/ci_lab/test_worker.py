@@ -136,12 +136,12 @@ class Slow:
 
 
 class Garbled:
-    def __init__(self, scheduler: str, answer: bytes) -> None:
-        self.answers = [answer]
+    def __init__(self, scheduler: str, answer: bytes, route: str = "/heartbeat", times: int = 1) -> None:
+        self.answers = [answer] * times
 
         def forward(request: BaseHTTPRequestHandler) -> None:
             body = request.rfile.read(int(request.headers.get("Content-Length", "0")))
-            if request.path == "/heartbeat" and self.answers:
+            if request.path.partition("?")[0] == route and self.answers:
                 answer = self.answers.pop()
             else:
                 call = urllib.request.Request(scheduler + request.path, data=body or None)
