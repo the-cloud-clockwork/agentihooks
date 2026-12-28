@@ -554,9 +554,11 @@ more: functions, classes, values and imports. It then reads the tests that write
 |---|---|
 | The same name patched in another module, also one with the same last name | The push leaves that module alone. |
 | A patch with `raising=False` or `create=True` | It allows a missing name. |
-| A name the module writes as text beside a `__getattr__` of its own | The module still answers it. |
+| A name found as text anywhere in a module with a `__getattr__` of its own | The module can still answer it. |
+| Any name of a module with a star import | The module can still hold it. |
 
-It does not see a name held in a variable, a member of a class or the built in `setattr`. The stage is left out of a push
+It does not see a name held in a variable, a module given a second name by an assignment (`gate = intent`) or by another
+module that imports it under that name, a member of a class or the built in `setattr`. The stage is left out of a push
 that changes no such module and of a repository without `scripts/ci_patched_names.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per

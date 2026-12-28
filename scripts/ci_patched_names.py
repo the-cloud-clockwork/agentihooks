@@ -7,11 +7,14 @@ import argparse
 import ast
 import re
 import subprocess
-from collections.abc import Collection, Iterator
+from collections.abc import Callable, Collection, Iterator
+from functools import cache
 from pathlib import Path
 
+Imports = Callable[[str], dict[str, str]]
 NESTED = ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
 ALLOWED = {"raising": False, "create": True}
+ARGUMENT = r"\(\s*(?:[^\"'(),]+(?:\([^()]*\)[^\"'(),]*)?,\s*[\"']|[\"'][\w.]*\.)(WORDS)[\"']"
 
 
 def _module(name: str) -> str:
@@ -33,10 +36,15 @@ def _before(base: str, module: str) -> ast.Module:
     return ast.parse("")
 
 
+def _held(module: str) -> Path | None:
+    """The file of the checkout, which holds HEAD, that holds the module."""
+    return next((path for name in _files(module) if (path := Path(name)).is_file()), None)
+
+
 def _now(module: str) -> ast.Module:
-    """The module of the checkout, which holds HEAD, an empty one where it is gone."""
-    held = [path for name in _files(module) if (path := Path(name)).is_file()]
-    return ast.parse(held[0].read_bytes() if held else b"")
+    """The module of the checkout, an empty one where it is gone."""
+    path = _held(module)
+    return ast.parse(path.read_bytes() if path else b"")
 
 
 def _own(node: ast.AST) -> Iterator[ast.AST]:
@@ -64,16 +72,18 @@ def _names(tree: ast.Module) -> Iterator[str]:
 
 
 def _taken(base: str, module: str) -> set[str]:
-    """The names the module had at the base and has no more. A package keeps the name of a module inside it, and a module
-    with a __getattr__ each name it writes as text."""
+    """The names the module had at the base and has no more. A package keeps the name of a module inside it, a module with
+    a __getattr__ each name it writes as text, and one with a star import can hold any name."""
     now = _now(module)
     after = set(_names(now))
+    if "*" in after:
+        return set()
     if "__getattr__" in after:
         after |= {
             node.value for node in ast.walk(now) if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
     gone = set(_names(_before(base, module))) - after
-    return {name for name in gone if not any(Path(path).is_file() for path in _files(f"{module}.{name}"))}
+    return {name for name in gone if not _held(f"{module}.{name}")}
 
 
 def _dotted(node: ast.AST, known: dict[str, str]) -> str:
@@ -120,15 +130,15 @@ def _target(call: ast.Call, known: dict[str, str]) -> tuple[str, str]:
             return "", ""
     match call:
         case ast.Call(
-            func=ast.Attribute(attr="setattr" | "delattr" | "object"), args=[owner, ast.Constant(value=str(name)), *_]
-        ):
-            return _dotted(owner, known), name
-        case ast.Call(
             func=ast.Attribute(attr="setattr" | "delattr" | "patch") | ast.Name(id="patch"),
             args=[ast.Constant(value=str(whole)), *_],
         ):
             owner, _, name = whole.rpartition(".")
             return owner, name
+        case ast.Call(
+            func=ast.Attribute(attr="setattr" | "delattr" | "object"), args=[owner, ast.Constant(value=str(name)), *_]
+        ):
+            return _dotted(owner, known), name
         case _:
             return "", ""
 
@@ -146,32 +156,31 @@ def _patches(node: ast.AST, outer: dict[str, str], test: str = "") -> Iterator[t
                 yield owner, name, child.lineno, test
 
 
-def _home(owner: str, taken: Collection[str]) -> str:
-    """The module the owner is, also when it is reached through a module that imports it."""
+def _home(owner: str, taken: Collection[str], imports: Imports, seen: tuple[str, ...] = ()) -> str:
+    """The module the owner is, also when it is reached through modules that import it, unless they import it in a circle."""
     above, _, name = owner.rpartition(".")
-    if owner in taken or not above or any(Path(path).is_file() for path in _files(owner)):
+    if owner in taken or not above or owner in seen or _held(owner):
         return owner
-    through = _imported(_now(_home(above, taken)), {}).get(name, owner)
-    return owner if through == owner else _home(through, taken)
+    through = imports(_home(above, taken, imports, (*seen, owner))).get(name, owner)
+    return _home(through, taken, imports, (*seen, owner))
 
 
-def _names_module(text: str, module: str) -> bool:
-    """Whether the text can reach the module: by its package and its name, or by its name on another module."""
-    package, _, last = module.rpartition(".")
-    return f".{last}" in text or (package in text and last in text)
-
-
-def _holding(taken: dict[str, set[str]], names: set[str]) -> Iterator[tuple[str, ast.Module]]:
-    """The tests that write a taken name as the last part of a first or as a second argument, each parsed."""
-    if not names:
+def _holding(taken: dict[str, set[str]]) -> Iterator[tuple[str, ast.Module]]:
+    """The tests that write a taken name as the last part of a first or as a second argument, each parsed. A test that
+    does not write the module's own name is left out unread, since a name such as time stands in hundreds of tests."""
+    if not taken:
         return
-    words = "|".join(sorted(map(re.escape, names)))
+    words = "|".join(sorted({re.escape(name) for gone in taken.values() for name in gone}))
     command = ["git", "grep", "-l", "-z", "-E", f"[\"'.]({words})[\"']", "--", "tests/*.py"]
-    argument = re.compile(rf"""\(\s*(?:[^"'(),]+(?:\([^()]*\)[^"'(),]*)?,\s*["']|["'][\w.]*\.)({words})["']""")
+    argument = re.compile(ARGUMENT.replace("WORDS", words))
+    owners = [(*module.rpartition("."), gone) for module, gone in taken.items()]
     for test in subprocess.run(command, capture_output=True, text=True).stdout.split("\0")[:-1]:
         text = Path(test).read_text()
         found = set(argument.findall(text))
-        if found and any(found & gone and _names_module(text, module) for module, gone in taken.items()):
+        if any(
+            found & gone and (f".{last}" in text or package in text and last in text)
+            for package, _, last, gone in owners
+        ):
             yield test, ast.parse(text)
 
 
@@ -183,10 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     modules = sorted({_module(name) for name in args.names})
     taken = {module: gone for module in modules if (gone := _taken(args.base, module))}
     names = {name for gone in taken.values() for name in gone}
+    imports: Imports = cache(lambda module: _imported(_now(module), {}))
     errors: list[str] = []
-    for test, tree in _holding(taken, names):
+    for test, tree in _holding(taken):
         for owner, name, line, inside in _patches(tree, {}):
-            if name in names and name in taken.get(home := _home(owner, taken), ()):
+            if name in names and name in taken.get(home := _home(owner, taken, imports), ()):
                 errors.append(f"{test}:{line} {inside} patches {name} of {home}")
     print(f"patched names: {len(errors)} errors in {len(modules)} changed modules")
     for error in sorted(errors):

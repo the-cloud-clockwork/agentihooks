@@ -55,12 +55,10 @@ def held(repo: Path) -> Path:
 
 
 def _grade(root: Path, files: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> int:
-    """Commit the change and run the stage as the push check does; a plan without the stage refuses nothing."""
+    """Commit the change and run the stage as the push check does."""
     _git(root, "branch", "-f", "base")
     _commit(root, files, "change")
-    command = dict(ci_prepush.plan(root, "base", root.parent / "grade")).get(STEP)
-    if command is None:
-        return 0
+    command = dict(ci_prepush.plan(root, "base", root.parent / "grade"))[STEP]
     assert command[:3] == [sys.executable, "-m", "scripts.ci_patched_names"]
     monkeypatch.chdir(root)
     return import_module(command[2]).main(command[3:])
@@ -79,7 +77,6 @@ def test_the_removed_helper_of_the_scope_ruling_check_is_refused_with_its_test(
         f"::error::{FRESH}:9 test_the_scope_ruling_check patches _beyond_ruling of scripts.gates.intent, which this "
         "push takes away; patch a name the module has now\n"
     )
-    assert _grade(held, {FRESH: SCOPE.replace("_beyond_ruling", "_findings")}, monkeypatch) == 0
 
 
 @pytest.mark.feature("prepush-patched-names")
@@ -141,13 +138,14 @@ def test_a_name_no_test_patches_in_the_changed_module_passes(
         '    gate: Any = import_module("scripts.gates.intent")\n    monkeypatch.setattr(gate, "_beyond_ruling", 1)\n',
         "from scripts import runner\n\n\nclass TestA:\n    def test_a(self, monkeypatch):\n"
         '        monkeypatch.setattr(\n            runner.intent,\n            "_beyond_ruling",\n            1,\n        )\n',
+        'def test_a(monkeypatch):\n    monkeypatch.setattr("scripts.gates.intent._beyond_ruling", "x")\n',
     ],
-    ids=["whole text", "decorator", "import", "import as", "import_module", "through another module"],
+    ids=["whole text", "decorator", "import", "import as", "import_module", "through another module", "text for text"],
 )
 def test_each_way_a_test_patches_a_name_by_text_is_seen(
     held: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], text: str
 ) -> None:
-    _commit(held, {FRESH: text, "scripts/runner.py": "from scripts.gates import intent\n\nprint(intent)\n"}, "tests")
+    _commit(held, {FRESH: text, "scripts/runner.py": "from scripts.gates import intent\n"}, "tests")
 
     assert _grade(held, {INTENT: BEYOND.replace("_beyond_ruling", "_findings")}, monkeypatch) == 1
 
@@ -166,8 +164,19 @@ def test_each_way_a_test_patches_a_name_by_text_is_seen(
         ("time = 1\n", "from os import path as time\n", 0),
         ("time = 1\n", LAZY.replace("SIZES", "time"), 0),
         ("time = 1\n", LAZY, 1),
+        ("time = 1\n", "from scripts.alpha import *\n", 0),
     ],
-    ids=["import", "import as", "value", "class", "inside a try", "now imported", "answered lazily", "not answered"],
+    ids=[
+        "import",
+        "import as",
+        "value",
+        "class",
+        "inside a try",
+        "now imported",
+        "answered lazily",
+        "not answered",
+        "star import",
+    ],
 )
 def test_a_name_counts_as_taken_when_the_module_no_longer_holds_it(
     held: Path, monkeypatch: pytest.MonkeyPatch, before: str, after: str, refused: int
@@ -198,6 +207,15 @@ def test_a_package_keeps_the_name_of_a_module_inside_it(held: Path, monkeypatch:
     _commit(held, {package: "from scripts.gates import intent\n", FRESH: text}, "tests")
 
     assert _grade(held, {package: ""}, monkeypatch) == 0
+
+
+@pytest.mark.feature("prepush-patched-names")
+def test_a_name_two_modules_import_from_each_other_passes(held: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    circle = {"scripts/one.py": "from scripts.two import gate\n", "scripts/two.py": "from scripts.one import gate\n"}
+    text = 'def test_a(monkeypatch):\n    monkeypatch.setattr("scripts.one.gate._beyond_ruling", 1)\n'
+    _commit(held, {**circle, FRESH: text}, "tests")
+
+    assert _grade(held, {INTENT: BEYOND.replace("_beyond_ruling", "_findings")}, monkeypatch) == 0
 
 
 @pytest.mark.feature("prepush-patched-names")

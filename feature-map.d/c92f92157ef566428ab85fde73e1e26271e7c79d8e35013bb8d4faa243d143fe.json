@@ -13,6 +13,7 @@
     "tests/test_ci_patched_names.py::test_a_name_counts_as_taken_when_the_module_no_longer_holds_it",
     "tests/test_ci_patched_names.py::test_a_moved_module_is_refused_unless_it_became_a_package_of_its_name",
     "tests/test_ci_patched_names.py::test_a_package_keeps_the_name_of_a_module_inside_it",
+    "tests/test_ci_patched_names.py::test_a_name_two_modules_import_from_each_other_passes",
     "tests/test_ci_patched_names.py::test_the_stage_is_left_out_of_a_push_of_no_module_and_of_a_repository_without_the_check",
     "tests/test_ci_patched_names.py::test_the_stage_is_left_out_once_its_hold_is_retired"
   ]
