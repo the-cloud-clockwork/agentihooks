@@ -153,6 +153,13 @@ def _text(node: ast.AST, texts: dict[str, str]) -> str | None:
     return "".join(plain) if len(plain) == len(parts) else None
 
 
+def _branches(node: ast.AST) -> bool:
+    """Whether the statement can leave out what stands in it, also one written as an expression, such as ``a and b()``."""
+    if isinstance(node, ast.Expr):
+        return isinstance(node.value, ast.BoolOp | ast.IfExp)
+    return isinstance(node, BRANCHES)
+
+
 def _rows(loop: ast.For | ast.AsyncFor, texts: dict[str, str]) -> Iterator[dict[str, str]]:
     """The plain text each name holds in the body, once for each row of a loop over a literal. A name the body stores
     again holds none, and in a loop that branches neither does a name of the loop, since a branch can leave a row out."""
@@ -161,8 +168,11 @@ def _rows(loop: ast.For | ast.AsyncFor, texts: dict[str, str]) -> Iterator[dict[
     stored |= {node.arg for node in body if isinstance(node, ast.arg)}
     targets = {node.id for node in ast.walk(loop.target) if isinstance(node, ast.Name)}
     around = {name: text for name, text in texts.items() if name not in stored | targets}
-    branches = bool(loop.orelse) or any(isinstance(node, BRANCHES) for node in body)
-    if branches or not isinstance(loop.iter, ast.Tuple | ast.List | ast.Set):
+    if (
+        loop.orelse
+        or any(_branches(node) for node in body)
+        or not isinstance(loop.iter, ast.Tuple | ast.List | ast.Set)
+    ):
         yield around
         return
     for row in loop.iter.elts:
@@ -238,7 +248,7 @@ def _joins(text: str, names: set[str]) -> bool:
 def _holding(taken: dict[str, set[str]]) -> Iterator[tuple[str, ast.Module]]:
     """The tests that write a taken name as the last part of a first or as a second argument, or build the name they
     patch, each parsed. A test that writes a whole name and not the module's own name is left out unread, since a name
-    such as time stands in hundreds of tests."""
+    such as time stands in hundreds of tests. The search runs in the C locale, which halves its time."""
     if not taken:
         return
     names = {name for gone in taken.values() for name in gone}

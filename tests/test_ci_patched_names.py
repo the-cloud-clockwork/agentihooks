@@ -221,6 +221,7 @@ def test_the_helper_two_loops_patched_is_refused_with_both_files(
         'for name in ("_beyond_ruling",):\n        name = area(name)\n        monkeypatch.setattr(intent, name, 1)',
         'for name in ("_beyond_ruling",):\n        if hasattr(intent, name):\n'
         "            monkeypatch.setattr(intent, name, 1)",
+        'for name in ("_beyond_ruling",):\n        hasattr(intent, name) and monkeypatch.setattr(intent, name, 1)',
         'for name in ("_beyond_ruling",):\n        def each(name):\n            monkeypatch.setattr(intent, name, 1)',
         'for name in ("_beyond_ruling",):\n        for name in NAMES:\n            monkeypatch.setattr(intent, name, 1)',
         'for name in ("_beyond_ruling",):\n        area(name)\n    monkeypatch.setattr(intent, name, 1)',
@@ -235,6 +236,7 @@ def test_the_helper_two_loops_patched_is_refused_with_both_files(
         "loop over a name",
         "stored again",
         "branch",
+        "branch in one line",
         "argument",
         "loop of the same name",
         "after the loop",
