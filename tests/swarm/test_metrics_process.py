@@ -29,10 +29,10 @@ def crash(payload: Any) -> None:
     os._exit(17)
 
 
-def pause(payload: Any) -> dict:
-    rows = payload[0]
-    Path(rows["entered"]).touch()
-    with Path(rows["release"]).open("rb") as stream:
+def pause(payload: Any) -> dict[str, int]:
+    task = payload[1][0]
+    Path(task["id"]).touch()
+    with Path(task["branch"]).open("rb") as stream:
         stream.read(1)
     return {"at": payload[2]}
 
@@ -252,8 +252,8 @@ def test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry(
         patch.setattr(process, "JOB", f"{HERE}.{job}")
         with pytest.raises(cpu_worker.WorkerError, match="lost its worker|no reply"):
             process.report(
-                {"entered": str(tmp_path / "entered"), "release": str(fifo)},
-                [],
+                {name: [] for name in stages.SOURCES},
+                [{"id": str(tmp_path / "entered"), "branch": str(fifo)}],
                 NOW,
                 1,
                 None,
@@ -282,7 +282,12 @@ def test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_dea
         try:
             result.append(
                 process.report(
-                    {"entered": str(entered), "release": str(fifo)}, [], NOW, 1, None, deadline=Deadline.after(10)
+                    {name: [] for name in stages.SOURCES},
+                    [{"id": str(entered), "branch": str(fifo)}],
+                    NOW,
+                    1,
+                    None,
+                    deadline=Deadline.after(10),
                 )
             )
         except BaseException as exc:
@@ -297,7 +302,7 @@ def test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_dea
             threading.Event().wait(0.01)
         assert entered.exists()
         with pytest.raises(cpu_worker.Expired, match="single flight|worker"):
-            process.report({}, [], NOW + 1, 1, None, deadline=Deadline.after(0.05))
+            process.report({name: [] for name in stages.SOURCES}, [], NOW + 1, 1, None, deadline=Deadline.after(0.05))
         assert process.WORKER.live() == 1
         with fifo.open("wb") as stream:
             stream.write(b"1")

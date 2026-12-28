@@ -1,7 +1,8 @@
 import atexit
 import json
 import pickle
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, cast
 
 from scripts.swarm import stage_detector, stages, timing
 from scripts.tick.cpu_worker import Worker
@@ -30,7 +31,7 @@ def compute(payload: tuple[dict[str, Any], list[dict[str, Any]], int, int, stage
     return stage_detector.report(*payload)
 
 
-def _fields(row: dict[str, Any], names: list[str]) -> dict[str, Any]:
+def _fields(row: dict[str, Any], names: Sequence[str]) -> dict[str, Any]:
     return {name: row[name] for name in names if name in row}
 
 
@@ -51,13 +52,14 @@ def _task(row: dict[str, Any]) -> dict[str, Any]:
 def _ready(ready: stages.Claim | None) -> stages.Claim | None:
     if ready is None:
         return None
+    source = cast("dict[str, Any]", getattr(ready, "doc"))
     doc: dict[str, Any] = {
-        name: [_task(row) for row in ready.doc.get(name) or []] for name in ("tasks", "phases", "plans", "slices")
+        name: [_task(row) for row in source.get(name) or []] for name in ("tasks", "phases", "plans", "slices")
     }
     doc.update(
-        freezes=[_fields(row, ["verb", "target", "by", "quote"]) for row in ready.doc.get("freezes") or []],
-        watched_focus=bool(ready.doc.get("watched_focus")),
-        trimmed=bool(ready.doc.get("trimmed")),
+        freezes=[_fields(row, ["verb", "target", "by", "quote"]) for row in source.get("freezes") or []],
+        watched_focus=bool(source.get("watched_focus")),
+        trimmed=bool(source.get("trimmed")),
     )
     return stages.Claim(doc, ready.fix_phase, ready.seats, ready.slug)
 
