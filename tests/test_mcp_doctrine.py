@@ -9,6 +9,7 @@ from mcp.types import PromptReference, ResourceTemplateReference
 
 from hooks.mcp import _session, build_server
 from hooks.mcp._library import LIBRARY
+from scripts.mcp_serving.doctrine import TEMPLATE
 from tests.mcp_homes import caller, reply, write_home
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-doctrine-contract")]
@@ -99,7 +100,7 @@ async def test_completion_uses_index_for_tool_and_template(home: Path) -> None:
     async with caller(server(), home) as client:
         ids = await client.complete(PromptReference(name="doctrine_read"), {"name": "id", "value": "ci.3"})
         sections = await client.complete(
-            ResourceTemplateReference(uri="doctrine://{doc}/{section}{?format,depth}"),
+            ResourceTemplateReference(uri=TEMPLATE),
             {"name": "section", "value": "3.1"},
             context_arguments={"doc": "ci"},
         )
