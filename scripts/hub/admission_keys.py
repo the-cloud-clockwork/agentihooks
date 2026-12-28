@@ -53,8 +53,10 @@ def judged(store: Any, slug: str, request: dict[str, Any], offer: str) -> list[s
     """What the checks of an offer before the hive's turn read."""
     task, asking = request["task"], request["hive"]
     held = [store.key(slug, "claim", task), store.key(slug, REFUSAL_HOLD, task, asking)]
-    refused = store.key(slug, CLAIM_REFUSED, task)
-    return [offer, *hive(store, asking), *_agents(store, slug), *held, refused, INDEX]
+    refused, sessions = store.key(slug, CLAIM_REFUSED, task), f"{registry.key(asking)}:sessions"
+    ended = [store.key(slug, "handoff-envelope", task), store.key(slug, "history")]
+    ended += [fence_key(slug, part) for part in (fencing.BY_NAME, fencing.ARCHIVED_NAMES, fencing.ARCHIVE)]
+    return [offer, *hive(store, asking), sessions, *_agents(store, slug), *held, refused, *ended, INDEX]
 
 
 def counted(store: Any, slugs: Iterable[str], request: dict[str, Any], offer: str) -> list[str]:
