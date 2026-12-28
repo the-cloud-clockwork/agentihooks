@@ -15,6 +15,7 @@
     "tests/drills/test_scheduled_backup.py::test_retention_removes_only_expired_completed_run_prefixes",
     "tests/drills/test_scheduled_backup.py::test_replicas_do_not_repeat_completed_scheduled_occurrence",
     "tests/drills/test_scheduled_backup.py::test_scratch_is_checked_before_capture",
-    "tests/drills/test_scheduled_backup.py::test_scheduler_service_registers_backup_before_dispatch"
+    "tests/drills/test_scheduled_backup.py::test_scheduler_service_registers_backup_before_dispatch",
+    "tests/drills/test_scheduled_backup.py::test_scheduler_child_keeps_backup_settings_and_secret_references"
   ]
 }

@@ -407,12 +407,9 @@ backup:
   endpoint: ""
   bucket: ""
   prefix: jetstream
-  retention: 7d
-  image:
-    repository: ghcr.io/the-cloud-clockwork/agentihooks-swarm
-    tag: release
-    pullPolicy: Always
-  clientImage: minio/mc:RELEASE.2025-08-13T08-35-41Z
+  retentionSeconds: 604800
+  storeSizeGi: 0
+  scratchSizeGi: 32
   credentialsSecret:
     name: ""
     accessKey: access-key
@@ -420,16 +417,6 @@ backup:
   busCredentialsSecret:
     name: ""
     key: nats.creds
-  scratchSizeLimit: 20Gi
-  activeDeadlineSeconds: 1800
-  resources:
-    requests:
-      cpu: 50m
-      memory: 128Mi
-      ephemeral-storage: 64Mi
-    limits:
-      memory: 1Gi
-      ephemeral-storage: 20Gi
 
 workers:
   replicas: 0

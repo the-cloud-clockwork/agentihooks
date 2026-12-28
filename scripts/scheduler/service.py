@@ -122,6 +122,7 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     Returns True when a proof swarm's runner stopped because its state store stayed silent for UNREACHABLE_S seconds,
     and raises Refused on the first pass the state store refuses the runner's credential.
     """
+    from scripts.drills import scheduled_backup
     from scripts.events import state
     from scripts.scheduler.lease import Busy, LostLock
     from scripts.swarm.naming import PROOF_RE
@@ -135,6 +136,7 @@ async def run(scheduler: Scheduler, stop: asyncio.Event | None = None) -> bool:
     with machine_lock("runner"):
         while not stopped.is_set():
             try:
+                await asyncio.to_thread(scheduled_backup.ensure, scheduler)
                 await asyncio.to_thread(_serve_seats, scheduler)
                 await asyncio.to_thread(scheduler.run_due)
                 await asyncio.to_thread(scheduler.collect_runs)
@@ -419,8 +421,9 @@ def service_environ(environ: Mapping[str, str]) -> dict[str, str]:
     """What the service and its jobs start with: the terminal server's list and the settings only they need, so nothing
     of the agent whose launch starts it. The swarm passes only where it names the store, for a proof or a scoped bus."""
     from scripts import herdr_host, proof_own_ledger, runtime_env
+    from scripts.drills import scheduled_backup
 
-    listed = OWN_SETTINGS | runtime_env.STORE_NAMES | proof_own_ledger.NAMES
+    listed = OWN_SETTINGS | runtime_env.STORE_NAMES | proof_own_ledger.NAMES | scheduled_backup.ENV
     if environ.get("AGENTIHOOKS_BUS_SCOPED") == "1" or runtime_env.proof_names(environ):
         listed |= {"AGENTIHOOKS_SWARM"}
     return herdr_host.kept_environ(environ, listed)

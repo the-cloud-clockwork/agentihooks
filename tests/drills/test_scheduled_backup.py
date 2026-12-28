@@ -39,6 +39,7 @@ def state() -> RedisStateStore:
 @pytest.fixture
 def client() -> Mock:
     result = Mock()
+    result.delete_objects.return_value = {}
     result.get_paginator.return_value.paginate.return_value = []
     return result
 
@@ -175,3 +176,13 @@ def test_scheduler_service_registers_backup_before_dispatch() -> None:
     tree = ast.parse(Path(service.__file__).read_text())
     calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
     assert any(ast.unparse(node.func) == "scheduled_backup.ensure" for node in calls)
+
+
+@pytest.mark.feature("jetstream-backup-schedule-chart")
+def test_scheduler_child_keeps_backup_settings_and_secret_references() -> None:
+    from scripts.scheduler.service import service_environ
+
+    given = {name: "fixture" for name in backup.ENV}
+    given["AGENTIHOOKS_BACKUP_CREDENTIALS"] = "/run/secrets/backup-bus/nats.creds"
+    kept = service_environ(given)
+    assert all(kept.get(name) == value for name, value in given.items())
