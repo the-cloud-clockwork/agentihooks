@@ -809,6 +809,7 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
         "name": "Split the requested tests into legs by recorded durations",
         "id": "plan",
         "shell": "bash -e {0}",
+        "env": {"PROOF_KIND": "${{ github.event.inputs.proof }}"},
         "run": "python -m scripts.ci_proof_legs plan",
     }
     assert composite(plan)["outputs"] == {
