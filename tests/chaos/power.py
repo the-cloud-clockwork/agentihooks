@@ -331,13 +331,13 @@ class Cluster:
 
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server the scene takes away at once and take away what each had not synced; the bytes each
-        file of each server lost."""
+        file of each server lost, none for a server that kept its power."""
         taken = self.taken
         for pid in [one.pid() for one in taken if one.process is not None and one.process.poll() is None]:
             os.kill(pid, signal.SIGKILL)
         for one in taken:
             one.end()
-        return {one.name: disk.cut(one.data, one.journal) for one in taken}
+        return {one.name: disk.cut(one.data, one.journal) if one in taken else {} for one in self.servers}
 
     async def away(self) -> dict[str, dict[str, int]]:
         """Take the scene's machines away: cut from power, or with `apart_s` only held still for that long, with
@@ -350,7 +350,7 @@ class Cluster:
         await asyncio.sleep(self.scene.apart_s)
         for pid in pids:
             os.kill(pid, signal.SIGCONT)
-        return {}
+        return {one.name: {} for one in self.servers}
 
 
 @dataclass
@@ -612,19 +612,20 @@ async def takes(client: Client, bucket: str) -> bool:
 
 
 async def came_back(
-    client: Client, owed: Mapping[str, Mapping[str, Mapping[str, int]]], within_s: float
+    client: Client, owed: Mapping[str, Mapping[str, Mapping[str, int]]], within_s: float, scene: Scene
 ) -> dict[str, Any]:
     """Whether each record stream leads again within the time with the gate open, after how many seconds it led and
     the gate was open, which of its owed records it does not hold, by the name of each list of them, which deleted
     keys it holds again and whether it takes a record; for the store that keeps a history, how many messages and
-    subjects the live stream holds once it leads."""
+    subjects the live stream holds once it leads. A scene that takes one host away is read once its
+    leading server leads the record streams again: the handing over of a lead refuses a read for a moment."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in STORES:
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
         found[stream(bucket)] = {"leader": leader, "led_after_s": since(began)}
     while (said := await gate(client)).split()[:1] != [OPEN.decode()] and time.monotonic() - began < within_s:
         await asyncio.sleep(0.25)
-    opened = since(began)
+    opened, homes = since(began), await home(client, scene)
     for bucket in STORES:
         one = found[stream(bucket)]
         one["after_s"] = opened
@@ -637,7 +638,7 @@ async def came_back(
                 state = (await ask(client, f"STREAM.INFO.{stream(bucket)}"))["state"]
                 one["live_messages"] = state["messages"]
                 one["live_subjects"] = state.get("num_subjects", 0)
-    found["gate"] = said
+    found |= {"gate": said, "home": homes}
     return found
 
 
@@ -852,10 +853,10 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             bucket: {"lost": one.owed(cut_at, scene.loss_s), "unheld": {f"warm.{number}": 1 for number in range(WARM)}}
             for bucket, one in written.items()
         }
-        streams = await came_back(client, owed, within_s)
+        streams = await came_back(client, owed, within_s, scene)
         stages["read back"] = since(began)
-        said = streams.pop("gate")
-        left, homes = await record(client, folder), await home(client, scene)
+        said, homes = streams.pop("gate"), streams.pop("home")
+        left = await record(client, folder)
         await client.close()
         report |= {
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
