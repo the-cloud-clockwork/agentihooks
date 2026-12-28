@@ -1,15 +1,15 @@
 # Contributing to agentihooks
 
-Thanks for your interest in contributing! agentihooks is a support repo designed to be forked and extended, so contributions that improve the core framework benefit everyone.
+Only maintainers and contributors added to this repository can open pull requests. Everyone else is welcome to report bugs and suggest features in an issue. The code is MIT licensed, so you may fork it for your own use.
 
 ## Getting Started
 
-1. Fork the repo
-2. Clone your fork
+1. Clone the repo
+2. Create a branch from `dev`
 3. Install dependencies: `pip install mcp[cli] PyJWT requests httpx psycopg2-binary`
 4. Make your changes
 5. Run syntax checks: `python -c "import py_compile; py_compile.compile('your_file.py', doraise=True)"`
-6. Submit a pull request
+6. Push your branch and open a pull request into `dev`
 
 ## What to Contribute
 
