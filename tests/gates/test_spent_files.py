@@ -1,0 +1,139 @@
+"""The hive beat removes the files of the counting gates nobody reads again and keeps the budget of every open task."""
+
+import os
+import time
+import urllib.error
+from email.message import Message
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.gates.budget import Budget
+from scripts.hive.orders import Consumer
+from scripts.swarm import ledger_client
+from scripts.swarm.store import RedisStore, SwarmConfig, SwarmError
+from scripts.swarm_ledger import ledger
+from tests.store_double import StoreDouble, StoreServer
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("gate-count-files-leave")]
+SLUG, HIVE = "demo", "hive-a"
+MINUTE, HOUR, DAY = 60, 3600, 86400
+
+
+@pytest.fixture
+def rig(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    """A hive whose ledger answers the states in ``states``; ``asked`` holds the ids of each ledger read."""
+    store: Any = RedisStore(StoreDouble(StoreServer()))
+    store.create(SwarmConfig(SLUG, ".", 1, 0))
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    found = SimpleNamespace(states={}, asked=[], gates=tmp_path / ".agentihooks" / "swarm" / SLUG / "gates")
+
+    def tasks_where(self: object, slug: str, ids: list[str], fields: tuple[str, ...]) -> list[dict[str, Any]]:
+        found.asked.append(ids)
+        return [{"id": name, "state": found.states[name]} for name in ids if name in found.states]
+
+    monkeypatch.setattr(ledger_client.LedgerClient, "tasks_where", tasks_where)
+    found.beat = lambda: Consumer(store.redis, HIVE, Mock()).sync_workspaces(45)
+    return found
+
+
+def spent(gate: str, subject: str, age_s: float, counter: str = "launches", call: str = "") -> Budget:
+    """One spend made ``age_s`` ago."""
+    budget = Budget(SLUG, gate)
+    budget.spend(subject, counter, 8, call)
+    then = time.time() - age_s
+    for path in [budget.path(subject, counter), *([budget.call_path(call)] if call else [])]:
+        os.utime(path, (then, then))
+    return budget
+
+
+@pytest.mark.parametrize(("gate", "counter"), [("reruns", "reruns"), ("subagents", "launches")])
+def test_the_file_of_an_ended_call_leaves_and_its_count_stays(rig: SimpleNamespace, gate: str, counter: str) -> None:
+    budget = spent(gate, "t1", 2 * HOUR, counter, "ended")
+    rig.beat()
+    assert not budget.call_path("ended").exists()
+    assert budget.spent("t1", counter) == 1
+
+
+def test_a_call_that_may_still_be_refused_gives_its_spend_back_after_a_beat(rig: SimpleNamespace) -> None:
+    budget = spent("subagents", "t1", MINUTE, call="running")
+    rig.beat()
+    budget.refund("running")
+    assert budget.spent("t1", "launches") == 0
+
+
+def test_the_counts_of_a_done_task_leave(rig: SimpleNamespace) -> None:
+    budget = spent("subagents", "t1", 3 * DAY)
+    spent("subagents", "t1", 3 * DAY, "reviews")
+    rig.states = {"t1": "done"}
+    rig.beat()
+    assert not budget.path("t1", "launches").parent.exists()
+
+
+@pytest.mark.parametrize("state", ["open", "claimed", "blocked", "pr", None])
+def test_a_task_that_is_not_done_keeps_its_count_however_old(rig: SimpleNamespace, state: str | None) -> None:
+    budget = spent("subagents", "t1", 90 * DAY)
+    rig.states = {"t1": state} if state else {}
+    rig.beat()
+    assert rig.asked == [["t1"]]
+    assert budget.spent("t1", "launches") == 1
+
+
+def test_a_done_task_that_spent_lately_keeps_its_count_for_a_reopen(rig: SimpleNamespace) -> None:
+    budget = spent("subagents", "t1", 3 * DAY)
+    spent("subagents", "t1", DAY, "reviews")
+    rig.states = {"t1": "done"}
+    rig.beat()
+    assert budget.spent("t1", "launches") == 1
+
+
+def test_a_name_that_may_stand_for_another_task_keeps_its_count(rig: SimpleNamespace) -> None:
+    budget = spent("subagents", "t.1", 3 * DAY)
+    rig.states = {"t_1": "done", "t.1": "open"}
+    rig.beat()
+    assert budget.spent("t.1", "launches") == 1
+
+
+def test_rerun_counts_leave_once_github_allows_no_rerun(rig: SimpleNamespace) -> None:
+    old, late = "a" * 40, "b" * 40
+    budget = spent("reruns", old, 31 * DAY, "reruns")
+    spent("reruns", late, 29 * DAY, "reruns")
+    rig.beat()
+    assert not budget.path(old, "reruns").parent.exists()
+    assert budget.spent(late, "reruns") == 1
+
+
+def test_the_pass_runs_every_five_minutes_and_asks_for_a_hundred_tasks_at_once(rig: SimpleNamespace) -> None:
+    names = [f"t{number}" for number in range(130)]
+    for name in names:
+        spent("subagents", name, 3 * DAY)
+    rig.states = dict.fromkeys(names, "done")
+    counts = rig.gates / "subagents" / "counts"
+    rig.beat()
+    rig.beat()
+    assert ([len(ids) for ids in rig.asked], len(list(counts.iterdir()))) == ([100], 30)
+    then = time.time() - 6 * MINUTE
+    os.utime(rig.gates / "cleaned", (then, then))
+    rig.beat()
+    assert ([len(ids) for ids in rig.asked], list(counts.iterdir())) == ([100, 30], [])
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        urllib.error.HTTPError("ledger", 404, "ledger_missing", Message(), None),
+        SwarmError("the ledger is offline"),
+        ledger.Unauthenticated("unauthenticated: refused"),
+    ],
+)
+def test_a_ledger_that_does_not_answer_keeps_every_count_and_the_beat(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], error: BaseException
+) -> None:
+    budget = spent("subagents", "t1", 3 * DAY)
+    monkeypatch.setattr(ledger_client.LedgerClient, "tasks_where", Mock(side_effect=error))
+    rig.beat()
+    assert budget.spent("t1", "launches") == 1
+    assert f"gate files of {SLUG} not cleaned" in capsys.readouterr().err
