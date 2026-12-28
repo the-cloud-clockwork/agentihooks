@@ -3,6 +3,10 @@ rules:
     languages: [python]
     severity: ERROR
     message: A completed hive settle must release the selected member agents after preserving recovery handoffs.
+    paths:
+      include:
+        - /scripts/hive/remove.py
+        - ghost-claims.py
     patterns:
       - pattern: |
           def settle(...):
