@@ -166,7 +166,8 @@ def _unfetched(_repo: str, _commits: Sequence[str]) -> None:
 def _serial_notes(
     objects: LocalObjects, folder: str, base: Mapping[str, Any], plant: tuple[int, int], count: int
 ) -> dict[str, int]:
-    pool = list(islice(base["tests"], plant[0]))
+    records: Mapping[str, Any] = base["tests"]
+    pool = list(islice(records, plant[0]))
     width = min(175, len(pool))
     if not width or not plant[1]:
         raise ValueError("Many notes need positive test and outside path counts")
