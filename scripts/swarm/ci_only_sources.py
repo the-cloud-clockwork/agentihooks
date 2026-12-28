@@ -176,7 +176,7 @@ class Tree:
         return found
 
     @cached_property
-    def _workflows(self) -> dict[str, dict[str, Any]]:
+    def _workflows(self) -> dict[str, dict[Any, Any]]:
         return {
             path: _load(text) for path, text in self.texts.items() if path.startswith(WORKFLOWS) and path.endswith(YAML)
         }
