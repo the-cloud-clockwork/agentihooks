@@ -41,7 +41,7 @@ def refusal(doc: dict[str, Any], text: str, title: str = "Revision", phases: lis
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1revision_names_every_dropped_slice_and_preserves_history(prior: dict[str, Any]) -> None:
+def test_revision_names_every_dropped_slice_and_preserves_history(prior: dict[str, Any]) -> None:
     before = deepcopy(prior)
     message = refusal(prior, "# Revision\n<!-- slice: third -->\n## Third\nNew work.\n")
     assert "first" in message and "second" in message
@@ -50,7 +50,7 @@ def \1revision_names_every_dropped_slice_and_preserves_history(prior: dict[str, 
 
 @pytest.mark.parametrize("mode", ["phase", "title", "source"])
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1revision_finds_its_predecessor(prior: dict[str, Any], mode: str) -> None:
+def test_revision_finds_its_predecessor(prior: dict[str, Any], mode: str) -> None:
     text = "# Revision\n" + FIRST
     title, phases = "Revision", ["p1"]
     if mode == "title":
@@ -62,30 +62,30 @@ def \1revision_finds_its_predecessor(prior: dict[str, Any], mode: str) -> None:
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1same_anchor_cannot_hide_a_shortened_requirement(prior: dict[str, Any]) -> None:
+def test_same_anchor_cannot_hide_a_shortened_requirement(prior: dict[str, Any]) -> None:
     assert "second" in refusal(prior, "# Revision\n" + FIRST + "<!-- slice: second -->\n## Second\n")
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1fold_accepts_the_whole_original_text(prior: dict[str, Any]) -> None:
+def test_fold_accepts_the_whole_original_text(prior: dict[str, Any]) -> None:
     text = "# Revision\n<!-- fold: second -> first -->\n" + FIRST + SECOND
     assert refusal(prior, text) == ""
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1fold_refuses_a_summary_of_the_original_text(prior: dict[str, Any]) -> None:
+def test_fold_refuses_a_summary_of_the_original_text(prior: dict[str, Any]) -> None:
     text = "# Revision\n<!-- fold: second -> first -->\n" + FIRST + "Second requirement summarized.\n"
     assert "second" in refusal(prior, text)
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1cut_requires_recorded_operator_words(prior: dict[str, Any]) -> None:
+def test_cut_requires_recorded_operator_words(prior: dict[str, Any]) -> None:
     text = "# Revision\n<!-- cut: second | remove the second requirement -->\n" + FIRST
     assert "second" in refusal(prior, text)
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1verified_cut_is_accepted(prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_verified_cut_is_accepted(prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     quote = "remove the second requirement"
     monkeypatch.setattr(ledger_relay, "verified", lambda by, words: words if words == quote else "")
     text = f"# Revision\n<!-- cut: plans/old#second | {quote} -->\n" + FIRST
@@ -93,19 +93,19 @@ def \1verified_cut_is_accepted(prior: dict[str, Any], monkeypatch: pytest.Monkey
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1a_disposition_in_a_code_example_does_not_count(prior: dict[str, Any]) -> None:
+def test_a_disposition_in_a_code_example_does_not_count(prior: dict[str, Any]) -> None:
     text = "# Revision\n```markdown\n<!-- fold: second -> first -->\n```\n" + FIRST + SECOND
     assert "second" in refusal(prior, text)
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1first_publication_and_identical_rerun_pass(prior: dict[str, Any]) -> None:
+def test_first_publication_and_identical_rerun_pass(prior: dict[str, Any]) -> None:
     assert refusal({"plans": [], "phases": []}, "# New\n" + FIRST) == ""
     assert refusal(prior, OLD) == ""
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1publish_refuses_before_upload_or_issue_creation(
+def test_publish_refuses_before_upload_or_issue_creation(
     plan_ledger: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     published(plan_ledger, tmp_path, monkeypatch)
@@ -124,7 +124,7 @@ def \1publish_refuses_before_upload_or_issue_creation(
 
 @pytest.mark.parametrize("operator", [False, True])
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1phase_stays_open_until_every_slice_has_a_task(plan_ledger: str, operator: bool) -> None:
+def test_phase_stays_open_until_every_slice_has_a_task(plan_ledger: str, operator: bool) -> None:
     anchored(plan_ledger, "first", "second")
     add(plan_ledger, "build", plan_slice="first")
     if operator:
@@ -144,7 +144,7 @@ def \1phase_stays_open_until_every_slice_has_a_task(plan_ledger: str, operator: 
 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
-def \1unreadable_original_refuses_the_revision(prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unreadable_original_refuses_the_revision(prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -> None:
     def unavailable(*args: Any, **kwargs: Any) -> str:
         raise OSError("artifact unavailable")
 
