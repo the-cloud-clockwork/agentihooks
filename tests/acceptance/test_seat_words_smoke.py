@@ -23,7 +23,7 @@ from scripts.quick import paths, registry
 from scripts.quick.layout import MASTER
 from scripts.swarm import fresh_proof, idle
 from scripts.swarm import seat_words_smoke as smoke
-from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm.store import PREFIX, AgentRecord, RedisStore, SwarmConfig
 
 pytestmark = pytest.mark.unit
 LEAVES_AFTER_S = {"it leaves early": 100, "it leaves one reading early": 275, "it never leaves": 1e9}
@@ -302,6 +302,16 @@ def hive(store: Any, monkeypatch: pytest.MonkeyPatch) -> Callable[[], bool]:
 def _running(store: Any, slug: str) -> None:
     store.create(SwarmConfig(slug, "/repo", max_eng=0, max_ci=0))
     store.update(slug, state="running")
+
+
+@pytest.mark.feature("hive-starts-beside-unreadable-swarm")
+def test_a_swarm_without_settings_holds_no_run_of_the_others(
+    store: Any, hive: Callable[[], bool], capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.redis.sadd(f"{PREFIX}:index", "absent")
+    assert hive()
+    assert capsys.readouterr().err.count("swarm absent left out") == 1
+    assert store.slugs() == ["absent", "sw"]
 
 
 @pytest.mark.feature("master-seat-words-smoke")
