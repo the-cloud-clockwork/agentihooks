@@ -28,6 +28,7 @@
     "tests/swarm/test_landing.py::test_an_expert_lands_an_earlier_worktree_only_by_its_exact_name_and_from_inside_it",
     "tests/swarm/test_landing.py::test_a_worktree_an_expert_left_is_refused_to_every_agent_outside_its_lineage",
     "tests/swarm/test_expert_worker_verbs.py::test_only_the_seated_expert_of_a_running_lineage_lands_from_its_own_session",
-    "tests/swarm/test_fresh_checks.py::test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_always_or_never_asked_for"
+    "tests/swarm/test_fresh_checks.py::test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_always_or_never_asked_for",
+    "tests/swarm/test_fresh_checks.py::test_the_expert_landing_check_fails_once_an_earlier_tree_is_refused_or_a_strangers_is_taken"
   ]
 }
