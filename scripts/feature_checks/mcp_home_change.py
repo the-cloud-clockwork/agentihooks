@@ -28,6 +28,10 @@ def _write(root: Path, **record: object) -> Path:
     return root
 
 
+def _note(heard: list[str], name: str, _event: object) -> None:
+    heard.append(name)
+
+
 async def _told(root: Path) -> tuple[list[str], bool]:
     """Which listeners heard of one changed home, and whether a throwaway home that went away counted as a change."""
     from hooks.mcp import build_server
@@ -43,7 +47,7 @@ async def _told(root: Path) -> tuple[list[str], bool]:
     homes = [_write(root / name) for name in ("changed", "still")]
     for home in homes:
         os.environ[doctrine.HOMES[0]] = str(home)
-        bus.subscribe(partial(lambda name, _event: heard.append(name), home.name))
+        bus.subscribe(partial(_note, heard, home.name))
         watch.LIBRARY.home(home)
     _write(homes[0], aliases={})
     await watch.refresh(server)
