@@ -52,6 +52,9 @@ COVER = timedelta(days=15)
 LIST_AGE = timedelta(hours=36)
 TAGS_PAGE = 1000
 READERS = 16
+ARCHIVE_COMPRESSED_BYTES = 25 * 1024 * 1024
+ARCHIVE_BYTES = 100 * 1024 * 1024
+ARCHIVE_MEMBERS = 10000
 TOKEN_SECONDS = 200
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 MANIFESTS = ", ".join(
@@ -128,11 +131,18 @@ def repository_heads(requests: list[str] | None = None) -> dict[str, str]:
 
 def archive_texts(data: bytes) -> Iterator[str]:
     try:
-        unpacked = gzip.decompress(data)
+        if len(data) > ARCHIVE_COMPRESSED_BYTES:
+            raise RuntimeError("source archive exceeds the compressed byte limit")
+        with gzip.GzipFile(fileobj=io.BytesIO(data), mode="rb") as compressed:
+            unpacked = compressed.read(ARCHIVE_BYTES + 1)
+        if len(unpacked) > ARCHIVE_BYTES:
+            raise RuntimeError("source archive exceeds the expanded byte limit")
         if len(unpacked) % 512 or unpacked[-1024:] != b"\0" * 1024:
             raise RuntimeError("source archive was incomplete")
-        with tarfile.open(fileobj=io.BytesIO(unpacked), mode="r:") as archive:
-            for member in archive:
+        with tarfile.open(fileobj=io.BytesIO(unpacked), mode="r:") as archive:  # NOSONAR
+            for count, member in enumerate(archive, 1):
+                if count > ARCHIVE_MEMBERS or member.size > ARCHIVE_BYTES:
+                    raise RuntimeError("source archive exceeds its entry limit")
                 if member.isdir():
                     continue
                 if member.issym():
