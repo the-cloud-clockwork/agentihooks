@@ -20,7 +20,7 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.mark.feature("swarm-remove-deletes-hive-task-copies")
-def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_and_keeps_other_swarms(
+def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_subject_and_keeps_other_swarms(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from tests.store_double import StoreDouble
@@ -40,30 +40,30 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
         redis.set(key, json.dumps({"progress.md": "step\n"}))
     ledger_workspace.launched_on(store, "sw", "t1", "h1")
     page = 2
-    monkeypatch.setattr("scripts.swarm.store.SCAN_PAGE", page)
-    scans: list[tuple[str | None, int | None]] = []
+    patterns: list[str] = []
     deleted: list[int] = []
     monkeypatch.setattr(restore_parts, "KEYS_AT_ONCE", page)
-    scan = redis.scan_iter
+    key_names = redis.key_names
 
-    def paged(match: str | None = None, count: int | None = None, **kwargs: Any) -> Any:
-        scans.append((match, count))
-        return scan(match=match, count=count, **kwargs)
+    def listed(pattern: str) -> list[str]:
+        patterns.append(pattern)
+        return key_names(pattern)
 
     def chunked(name: str, *rest: Any) -> None:
         if name == "EVAL" and rest[0] == f"{restore_parts._Lease.drop.__qualname__}.<locals>.body":
             deleted.append(rest[1] - 2)
 
-    def listed(*args: Any, **kwargs: Any) -> list[str]:
-        raise AssertionError("removing a swarm scans in pages and never lists keys")
+    def scanned(*args: Any, **kwargs: Any) -> list[str]:
+        raise AssertionError("removing a swarm lists matching subjects without scanning records")
 
-    monkeypatch.setattr(redis, "scan_iter", paged)
+    monkeypatch.setattr(redis, "key_names", listed)
     monkeypatch.setattr(redis.server, "on_command", chunked)
-    monkeypatch.setattr(redis, "keys", listed)
+    monkeypatch.setattr(redis, "scan_iter", scanned)
+    monkeypatch.setattr(redis, "keys", scanned)
     assert cli.main(["sw", "remove"]) == 0
     assert [key for key in copies.values() if redis.exists(key)] == [copies["h1", "swx"], copies["h2", "swx"]]
     assert redis.get(store.key("sw", ledger_workspace.WORK_FOLDER, "t1")) is None
-    assert {(store.key("sw", "*"), page), (ledger_workspace.task_files_key("*", "sw", "*"), page)} <= set(scans)
+    assert {store.key("sw", "*"), ledger_workspace.task_files_key("*", "sw", "*")} <= set(patterns)
     assert max(deleted) == page
     assert store.slugs() == ["swx"]
 

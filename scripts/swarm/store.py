@@ -998,7 +998,7 @@ class RedisStore:
             keys = [
                 key
                 for pattern in (self.key(slug, "*"), ledger_workspace.task_files_key("*", slug, "*"))
-                for key in self.redis.scan_iter(match=pattern, count=SCAN_PAGE)
+                for key in self.redis.key_names(pattern)
                 if key not in last
             ]
             for page in batched([*keys, *self.seats.sweep_keys(slug)], restore_parts.KEYS_AT_ONCE):
