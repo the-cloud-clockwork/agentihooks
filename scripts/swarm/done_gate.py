@@ -30,6 +30,8 @@ READY = (
     "release the seat with swarm ready <handoff doc> so the swarm merges it, or at manual or assist autonomy run "
     "swarm done again once the operator merges it; give --filed when the fix is proposed instead of made"
 )
+REFUTED_LANDING = "done_gate.refuted_landing"
+UNJUDGED = "cannot close as refuted"
 WITH_FIX = "close it with --root-cause, --evidence and --fix"
 JUDGE = (
     "Judge a refuted cause: does {link} refute the cause of task {task}? The claim: {claim}. "
@@ -174,26 +176,27 @@ def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | Non
     return ""
 
 
-def proven(ledger: Any, args: Any, task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
-    """The task with the proof its close is judged by: the one it holds under the one sent. A refuted close is judged
-    by the sent proof alone, and refused while it gives or records a landing or no judge refuted its cause."""
-    if not ledger_kinds.refuted({"proof": proof}):
-        held = {key: text for key, text in (task.get("proof") or {}).items() if key not in ledger_refuted.CLEARED}
-        return {**task, "proof": {**held, **proof}}
-    sent = {**task, "proof": proof}
-    if refused := _refuted_refusal(sent, args.pr or args.commit) or _unjudged(ledger, args.slug, task, sent):
-        from scripts.swarm.store import SwarmError
+def proven(task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
+    """The task with the proof its close is judged by: the one it holds under the one sent, or for a refuted close the
+    sent one alone, as the ledger stores it."""
+    if ledger_kinds.refuted({"proof": proof}):
+        return {**task, "proof": proof}
+    held = {key: text for key, text in (task.get("proof") or {}).items() if key not in ledger_refuted.CLEARED}
+    return {**task, "proof": {**held, **proof}}
 
+
+def refuted_landing(redis: Any, args: Any, sent: dict[str, Any]) -> None:
+    """Refuse a refuted close that gives a landing or whose task records one, while its registered hold is live."""
+    from scripts.swarm import hold_expiry
+    from scripts.swarm.store import SwarmError
+
+    if not ledger_kinds.refuted(sent) or not hold_expiry.live(redis, REFUTED_LANDING):
+        return
+    if refused := _landed_beside(sent, args.pr or args.commit):
         raise SwarmError(refused)
-    return sent
 
 
-def _refuted_refusal(sent: dict[str, Any], given: str) -> str:
-    """Why a refuted close is refused before anybody is asked to judge it."""
-    if reason := ledger_refuted.conflict(sent):
-        return f"this task cannot close as refuted: {reason}"
-    if ledger_kinds.unmet(sent):
-        return "a refuted close needs --evidence as one link to what refutes the cause"
+def _landed_beside(sent: dict[str, Any], given: str) -> str:
     if given:
         return f"a refuted close lands nothing: drop {given}, or {WITH_FIX}"
     for url in filter(None, _pulls(sent)):
@@ -208,19 +211,20 @@ def _refuted_refusal(sent: dict[str, Any], given: str) -> str:
     return ""
 
 
-def _unjudged(ledger: Any, slug: str, task: dict[str, Any], sent: dict[str, Any]) -> str:
-    """The ledger's own refusal of a close no judge refuted, with the message to the judge and the wait on the reply."""
+def next_step(refused: Exception, slug: str, sent: dict[str, Any]) -> Exception:
+    """The refusal of a close, passed on as it is. The ledger's refusal of a cause no judge refuted also names the
+    message to the judge and the wait on the reply."""
     from scripts.inbox.seats import seat_address
-    from scripts.swarm.store import MASTER
+    from scripts.swarm.store import MASTER, SwarmError
 
-    thread = ledger.thread_entries(slug, f"tasks/{task['id']}", "comments")
-    _, reason = ledger_refuted.settled({**task, "comments": thread}, {"state": "done", "proof": sent["proof"]})
-    if not reason:
-        return ""
-    link = sent["proof"]["evidence"].strip()
-    text = JUDGE.format(slug=slug, task=task["id"], claim=sent["proof"]["refuted"].strip(), link=link)
+    if not ledger_kinds.refuted(sent) or ledger_refuted.conflict(sent) or UNJUDGED not in str(refused):
+        return refused
+    claim, link = (sent["proof"][key].strip() for key in ("refuted", "evidence"))
+    text = JUDGE.format(slug=slug, task=sent["id"], claim=claim, link=link)
     message = f"agentihooks msg send {seat_address(slug, MASTER)} {shlex.quote(text)}"
-    return "\n".join((reason, ASK, message, f"agentihooks swarm {slug} wait --on reply <item id>", UNPROVEN))
+    return SwarmError(
+        "\n".join((str(refused), ASK, message, f"agentihooks swarm {slug} wait --on reply <item id>", UNPROVEN))
+    )
 
 
 def landing(task: dict[str, Any], proven: dict[str, Any], pull: str | None, commit: str | None) -> tuple[str, str]:
@@ -293,7 +297,8 @@ def unproven(kind: str, missing: list[str]) -> str:
             f"and the judge verdict record {workflow_task.VERDICT} says pass"
         )
     flags = ", ".join("--" + key.replace("_", "-").replace(" or ", " or --") for key in missing)
-    return f"a {kind} task is done only with its proof: give {flags}"
+    link = ", one link when the cause is refuted" if (kind, missing) == ("troubleshoot", ["evidence"]) else ""
+    return f"a {kind} task is done only with its proof: give {flags}{link}"
 
 
 def _unmerged(url, github, then=MERGE):

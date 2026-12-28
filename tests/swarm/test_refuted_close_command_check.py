@@ -18,16 +18,22 @@ def test_the_registered_check_passes_on_the_installed_command() -> None:
     assert refuted_close_command.asked() is True
 
 
-def taken(ledger: Any, args: Any, task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
-    return {**task, "proof": proof}
+def as_is(refused: Exception, slug: str, sent: dict[str, Any]) -> Exception:
+    return refused
 
 
-def refused(ledger: Any, args: Any, task: dict[str, Any], proof: dict[str, str]) -> dict[str, Any]:
+def unheld(redis: Any, args: Any, sent: dict[str, Any]) -> None:
+    return None
+
+
+def always(redis: Any, args: Any, sent: dict[str, Any]) -> None:
     raise SwarmError("refused")
 
 
 @pytest.mark.feature("refuted-close-command")
-@pytest.mark.parametrize("rule", [taken, refused])
-def test_the_check_fails_once_every_close_passes_or_none_does(rule: Any) -> None:
-    with patch.object(done_gate, "proven", rule):
+@pytest.mark.parametrize(
+    ("name", "rule"), [("next_step", as_is), ("refuted_landing", unheld), ("refuted_landing", always)]
+)
+def test_the_check_fails_once_no_judge_is_named_or_the_landing_rule_is_broken(name: str, rule: Any) -> None:
+    with patch.object(done_gate, name, rule):
         assert refuted_close_command.asked() is False
