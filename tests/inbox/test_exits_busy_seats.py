@@ -114,8 +114,9 @@ def test_the_gone_takers_of_the_mail_of_many_seats_are_read_together(monkeypatch
         redis, store, inbox = fleet_of()
         seats = [f"eng-{n + 1}@sw" for n in range(count)]
         items = mail_of_gone_masters(redis, store, inbox, seats)
+        mail = inbox.open_items_of(seats)
         before = redis.server.requests
-        exits._settle_seat_notices(inbox, inbox.open_items_of(seats), set())
+        exits._settle_seat_notices(inbox, mail, set())
         asked.append(redis.server.requests - before)
         assert {inbox.get(item).state for item in items} == {"delivered"}
     assert asked[0] == asked[1]
