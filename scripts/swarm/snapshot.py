@@ -316,7 +316,6 @@ def _write(out: TextIO, value: object, depth: int) -> None:
 
 
 def document(source: Path) -> dict[str, Any]:
-    """The snapshot a file holds."""
     try:
         return json.loads(source.read_text(encoding="utf-8"))
     except FileNotFoundError as exc:

@@ -7,7 +7,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from scripts import operator_env, proof_own_ledger
-from scripts.swarm import naming, restore_parts
+from scripts.swarm import naming, restore_parts, snapshot
 from scripts.swarm.runtime import proof_ledger
 from scripts.swarm.store import RedisStore, SwarmError
 
@@ -55,8 +55,6 @@ def begin(store: RedisStore, args: argparse.Namespace) -> dict[str, str] | None:
 
 def _saved_own(store: RedisStore, slug: str, source: str) -> bool:
     """Whether the snapshot of a swarm the store lost holds a proof that brings its own ledger."""
-    from scripts.swarm import snapshot
-
     keys = snapshot.document(Path(source).expanduser() if source else snapshot.newest(slug))["state"]["keys"]
     scratch = keys.get(store.key(slug, "config"), {}).get("value", {}).get("scratch") == "True"
     return scratch and store.key(slug, proof_own_ledger.SERVED_KEY) not in keys
