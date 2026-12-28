@@ -181,6 +181,7 @@ def settled(root: Path, name: str, meta: bytes) -> None:
     (stream / "meta.inf").write_bytes(meta)
 
 
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
 def test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_copied_and_an_unread_one_too(
     tmp_path: Path,
 ) -> None:
@@ -195,6 +196,7 @@ def test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_c
     assert sorted(one.name for one in (whole / "jetstream" / "ACME" / "streams").iterdir()) == ["KV_three", "KV_torn"]
 
 
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
 def test_a_start_that_finds_three_copies_from_before_makes_no_new_one_and_removes_none(tmp_path: Path) -> None:
     into, names = tmp_path / "before", [("ACME", "KV_kept")]
     root = store(tmp_path)
@@ -205,6 +207,7 @@ def test_a_start_that_finds_three_copies_from_before_makes_no_new_one_and_remove
     assert files.kept(into) == held
 
 
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
 def test_a_copy_that_fails_in_its_middle_leaves_no_half_behind(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     into = tmp_path / "before"
 
@@ -220,6 +223,7 @@ def test_a_copy_that_fails_in_its_middle_leaves_no_half_behind(tmp_path: Path, m
     assert list(into.iterdir()) == []
 
 
+@pytest.mark.feature("copy-before-a-start-never-stops-the-server")
 def test_the_step_before_a_server_s_start_ends_well_whether_it_copied_or_could_not(tmp_path: Path) -> None:
     root, taken = tmp_path / "store", tmp_path / "taken"
     settled(root, "KV_three", b'{"name":"KV_three","num_replicas":3}')
