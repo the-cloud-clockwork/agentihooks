@@ -7,6 +7,9 @@
   "tests": [
     "tests/hive/test_unreadable_swarm_passes.py::test_the_lease_of_the_other_front_door_is_renewed_and_the_unreadable_swarm_is_named_once",
     "tests/hive/test_unreadable_swarm_passes.py::test_the_other_front_door_is_told_of_a_refused_login_and_the_unreadable_swarm_is_named_once",
-    "tests/hive/test_unreadable_swarm_passes.py::test_a_store_that_does_not_answer_still_fails_both_passes"
+    "tests/hive/test_unreadable_swarm_passes.py::test_a_store_that_does_not_answer_still_fails_both_passes",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_sees_both_passes_serve_the_other_swarm",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_one_swarm_without_settings_stops_a_pass",
+    "tests/swarm/test_passes_beside_unreadable_swarm_check.py::test_the_registered_check_fails_once_a_silent_store_reads_as_no_swarm"
   ]
 }
