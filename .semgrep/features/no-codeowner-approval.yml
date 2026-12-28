@@ -1,0 +1,27 @@
+rules:
+  - id: feature-no-codeowner-approval
+    languages: [yaml]
+    severity: ERROR
+    message: >-
+      Delivery without human approval, ordered 2026-12-09: workflows must not
+      add a code owner approval hold or require retirement review approvals.
+    paths:
+      include:
+        - .github/**/*.yml
+        - .github/**/*.yaml
+        - '*.test.yaml'
+    pattern-either:
+      - patterns:
+          - pattern: |
+              name: $NAME
+              ...
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: '(?i).*(code[ _-]?owners?.*approv|approv.*code[ _-]?owners?).*'
+      - patterns:
+          - pattern: |
+              run: $COMMAND
+              ...
+          - metavariable-regex:
+              metavariable: $COMMAND
+              regex: '(?s).*count_floor\b.*--approvals\b.*'

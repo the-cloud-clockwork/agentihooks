@@ -1,0 +1,15 @@
+# ruleid: feature-no-codeowner-approval
+name: Require code owner approval
+run: python -m tests.count_floor --base base
+---
+# ruleid: feature-no-codeowner-approval
+run: python -m tests.count_floor --base base --approvals
+---
+# ruleid: feature-no-codeowner-approval
+run: >-
+  python -m tests.count_floor
+  --base base --approvals
+---
+# ok: feature-no-codeowner-approval
+name: Signed retirement count floor
+run: python -m tests.count_floor --base base
