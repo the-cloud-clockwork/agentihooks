@@ -359,6 +359,10 @@ def renewing(number: int | None, environ: Mapping[str, str], console: Console) -
         print(renewal.renew(number, environ, renewal.by_hand if attended else renewal.by_browser))
     except (login.LoginRefused, openbao_kv.OpenBaoError) as exc:
         _fail(UNCHANGED.format(number=number, reason=exc))
+        if renewal.needs_person(number):
+            from scripts.routing import login_notices
+
+            login_notices.check()
         return 1
     return 0
 

@@ -12,6 +12,7 @@ if TYPE_CHECKING:
 
 T = TypeVar("T")
 OUTCOMES = ("success", "captcha", "failure")
+SUBJECT = "Master did not start without a claude.ai login"
 
 
 @dataclass(frozen=True)
@@ -84,7 +85,7 @@ def alert(environ: Mapping[str, str], target: Path, outcome: str, repo: str) -> 
         f"{agent} did not start: no stored claude.ai login is usable and the browser authorization ended in {outcome}. "
         "Sign in again with agentihooks claude login --master."
     )
-    refused = operator_email.send("Master did not start without a claude.ai login", text, environ, repo)
+    refused = operator_email.send(SUBJECT, text, environ, repo)
     if refused:
         notification(target, "refusal", outcome, "refused", agent, refused)
     else:

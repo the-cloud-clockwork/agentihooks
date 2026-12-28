@@ -247,7 +247,7 @@ def test_the_last_login_with_less_than_a_day_of_room_is_told_once_as_critical(fl
     [mail] = fleet.mails()
     assert fleet.mail.call_args.args[0] == f"Critical: {SUBJECT}"
     assert mail.startswith("Critical: master login slot 1") and "no other login has room" in mail
-    assert "about 13 hours" in mail or "about 14 hours" in mail or "about 15 hours" in mail
+    assert "about 16 hours of room" in mail
     assert len(fleet.items()) == 1
     assert not FORBIDDEN.search(mail)
 

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from scripts.routing import login_clock, login_expiry
+from scripts.routing import login_clock, login_expiry, login_notices
 from scripts.scheduler import service
 from scripts.scheduler.core import Scheduler
 from scripts.swarm import store
@@ -69,6 +69,7 @@ def running() -> list[str]:
 def main() -> int:
     login_expiry.warn_ahead(running())
     login_clock.start()
+    login_notices.check()
     return 0
 
 

@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import NotRequired, TypedDict, cast
 
 from scripts import aicode_tokens, master_login_browser, openbao_kv
 from scripts import master_claude_login as login
@@ -53,9 +53,12 @@ SignIn = Callable[[Mapping[str, str], Path, str], str]
 
 
 class Try(TypedDict):
+    """``hand`` stands only in a try by the person at a terminal."""
+
     at: float
     account: str
     result: str
+    hand: NotRequired[bool]
 
 
 def by_hand(environ: Mapping[str, str], target: Path, account: str) -> str:
@@ -157,13 +160,14 @@ def _tries() -> dict[str, Try]:
 
 
 @contextmanager
-def _recorded(number: int, account: str) -> Generator[None]:
+def _recorded(number: int, account: str, hand: bool) -> Generator[None]:
     """Keep this try of slot ``number`` as its last one, from before the sign in, so a killed one counts as well."""
     write = cast("Callable[[Path, dict[str, Try]], None]", login._write)  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
     at, path = time.time(), Path(login.hooks_config.AGENTIHOOKS_HOME) / TRIES
 
     def keep(result: str) -> None:
-        write(path, {**_tries(), str(number): {"at": at, "account": account, "result": result}})
+        found = Try(at=at, account=account, result=result)
+        write(path, {**_tries(), str(number): Try(**found, hand=True) if hand else found})
 
     keep(STARTED)
     try:
@@ -211,7 +215,7 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
     bao = openbao_kv.from_env(environ)
     if bao is None:
         raise login.LoginRefused(NO_STORE)
-    with _alone(), _recorded(number, account), _private(number) as target:
+    with _alone(), _recorded(number, account, sign_in is by_hand), _private(number) as target:
         record = openbao_kv.read(bao, login.creds(number))[0]
         refused = _signed_in(environ, target, account, sign_in)
         stored = login.order(cast("dict[str, object]", json.loads(record.get("grant") or "{}")))[0]
