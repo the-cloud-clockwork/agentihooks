@@ -118,3 +118,5 @@ def test_the_registered_check_passes_and_fails_once_nothing_is_folded() -> None:
     assert masters_member_inside_hive.folded() is True
     with patch.object(fold, "owners", return_value={}):
         assert masters_member_inside_hive.folded() is False
+    with patch.object(otel_presence, "hives", return_value=[]):
+        assert masters_member_inside_hive.folded() is False
