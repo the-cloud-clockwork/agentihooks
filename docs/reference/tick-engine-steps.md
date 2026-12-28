@@ -970,7 +970,7 @@ The delivered writers of each key:
 
 | Key | Written by | Example readers |
 | --- | --- | --- |
-| `config` | `config load`, then `stopped branch` and `drained resume` | `master wake`, `master stall`, `strays`, `orphans`, placement notices |
+| `config` | `config load`, then `stopped branch` and `drained resume` | `master wake`, `master stall`, `strays`, `orphans`, `long waits`, placement notices |
 | `finished` | `stopped branch` | The `start` group site in `scripts.swarm.tick`, which ends the pass |
 | `doc`, `rows` | `ledger state` | `automated cleanup`, `launch checks`, `sleeping`, `orphans` |
 | `sleeping` | `sleeping` | `drained resume`, `dispatch seat`, `night watch`, `codex hook order` |

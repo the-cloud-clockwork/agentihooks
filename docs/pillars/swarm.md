@@ -2096,7 +2096,7 @@ An agent that only waits holds a place another task could use. The tick step `lo
 | A bare wait of more than 30 minutes | At once |
 | Any other wait, and bare waits declared again and again | Once it passed one hour, counted over waits on the same thing with at most 10 minutes between them |
 
-The `long-wait` gate sets what follows. It is log only by default: each long wait writes one `observe` row to the gate log of the machine that ran the tick, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. Nothing else changes.
+The `long-wait` gate sets what follows. It is log only by default: each long wait writes one `observe` row to the gate log of the machine that ran the tick, and the same row stays in the swarm's store (`long-waits-logged`) for 7 days. The rows of one pass are stored in one write; when the store refuses it, the next pass logs those waits again. Nothing else changes.
 
 When the gate enforces, the swarm:
 

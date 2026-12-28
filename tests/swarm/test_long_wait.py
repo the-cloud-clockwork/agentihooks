@@ -13,6 +13,7 @@ from scripts.gates import log as gate_log
 from scripts.hive import auth, scope
 from scripts.inbox import store_calls
 from scripts.inbox.store import InboxStore
+from scripts.storage.errors import StoreError
 from scripts.swarm import idle, long_wait, waits
 from scripts.swarm.ledger_events import PullRequest
 from scripts.swarm.store import AgentRecord, RedisStore
@@ -115,12 +116,10 @@ class Rig:
         return self.step(host.listed(self.store, "sw"), now)
 
     def step(self, agents: list[AgentRecord] | None, now: int = NOW) -> list[str]:
-        """One run of the tick step in a pass that stored ``agents`` and the swarm config."""
-        config = SimpleNamespace(gates=self.gates)
-        self.store.config = lambda slug: config
+        """One run of the tick step in a pass that stored ``agents`` and the swarm config, which no read finds."""
         tick = SimpleNamespace(now_ms=lambda: now, skip_refused=lambda call, *args: call(*args))
         state = {"store": self.store, "slug": "sw", "ledger": self.ledger, "rows": self.rows, "inbox": self.inbox}
-        state |= {"view": self.pulls.get, "agents": agents, "config": config}
+        state |= {"view": self.pulls.get, "agents": agents, "config": SimpleNamespace(gates=self.gates)}
         return report._long_waits(tick, state.__getitem__)
 
     def asked(self) -> list[str]:
@@ -374,6 +373,24 @@ def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_on
         assert {line["agent"] for line in lines} == {f"engineer@a1b2c3-1{number:03}" for number in range(1, count, 2)}
         assert held.run(NOW + 21 * MINUTE) == []
     assert made[50][0] == made[2][0] <= MOST_LOGGING, f"{made[50]} for twenty five lines, for one {made[2]}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_refused_write_keeps_no_line_and_the_next_pass_logs_the_wait_again(
+    rig: Callable[..., Rig], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    held = rig("")
+    held.wait(240, TIME)
+
+    def refuse(*_: Any) -> None:
+        raise StoreError("refused")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(long_wait.quiet, "queue_lines", refuse)
+        with pytest.raises(StoreError):
+            held.run()
+    assert held.run(NOW + MINUTE) == [f"would free the place of {ME}: it waits until {AWAY}"]
+    assert len(long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)) == 1
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")

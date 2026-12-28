@@ -16,7 +16,7 @@ from typing import Any
 
 from scripts.gates import Who, modes, quiet
 from scripts.gates import log as gate_log
-from scripts.swarm import agent_reads, done_gate, hash_pages, idle, waits
+from scripts.swarm import agent_reads, done_gate, idle, waits
 from scripts.swarm.store import AgentRecord
 
 MINUTE_MS = 60_000
@@ -59,6 +59,7 @@ class Pass:
     reads: waits.Reads
     now_ms: int
     agents: list[AgentRecord]
+    gates: dict[str, Any]
 
     def key(self, name: str) -> str:
         return str(self.store.key(self.slug, name))
@@ -100,15 +101,14 @@ def why(held: dict[str, Any], start: int, now_ms: int) -> str:
 
 def run(work: Pass) -> list[str]:
     """Close the waiting tasks whose wait ended, then log or hand over each long wait of a worker by the gate mode."""
-    closed = _close(work)
+    opened, seen = _records(work)
+    closed = _close(work, opened)
     actions = [*closed.values()]
-    mode = str(modes.configured(GATE, work.store.config(work.slug).gates))  # pyright: ignore[reportUnknownMemberType]
+    mode = str(modes.configured(GATE, work.gates))  # pyright: ignore[reportUnknownMemberType]
     if mode == "off":
         return actions
     waiting, stored = _waiting(work, closed)
-    seen, kept = hash_pages.fields(work.store.redis, work.key(SEEN)), dict[str, int]()
-    tasks = [agent.task for agent, _ in waiting] if mode == "enforce" else []
-    hung = hash_pages.picked(work.store.redis, work.key(OPEN), tasks)
+    kept, lines = dict[str, int](), list[gate_log.Row]()
     for agent, wait in waiting:
         try:
             start, reason = _long(work, stored[agent.name], wait)
@@ -116,14 +116,24 @@ def run(work: Pass) -> list[str]:
                 continue
             kept[agent.name] = start
             if mode == "enforce":
-                actions += _hand_over(work, agent, wait, reason, hung.get(agent.task))
+                actions += _hand_over(work, agent, wait, reason, opened.get(agent.task))
             elif seen.get(agent.name) != str(start):
-                actions += _log(work, agent, reason)
+                lines.append(_log(work, agent, reason))
+                actions.append(f"would free the place of {agent.name}: {reason}")
         except Exception as exc:
             print(f"long wait of {agent.name} failed: {exc}", file=sys.stderr)
     if seen != {name: str(start) for name, start in kept.items()}:
-        _replace(work, kept)
+        _replace(work, kept, lines)
     return actions
+
+
+def _records(work: Pass) -> tuple[dict[str, str], dict[str, str]]:
+    """The open waiting tasks by the task that hangs on them and the long waits seen, read in one call."""
+    with work.store.redis.pipeline(transaction=False) as pipe:
+        pipe.hgetall(work.key(OPEN))
+        pipe.hgetall(work.key(SEEN))
+        opened, seen = pipe.execute()
+    return opened, seen
 
 
 def _waiting(
@@ -152,20 +162,22 @@ def _long(work: Pass, stored: dict[str, str], wait: dict[str, Any]) -> tuple[int
     return start, why(wait, start, work.now_ms)
 
 
-def _replace(work: Pass, kept: dict[str, int]) -> None:
+def _replace(work: Pass, kept: dict[str, int], lines: list[gate_log.Row]) -> None:
+    """Store the long waits seen and the new log lines in one write, so a refused one has the next pass log again."""
     pipe = work.store.redis.pipeline()
     pipe.delete(work.key(SEEN))
     if kept:
         pipe.hset(work.key(SEEN), mapping=kept)
+    if lines:
+        quiet.queue_lines(pipe, work.key(LOGGED), lines)
     pipe.execute()
 
 
-def _log(work: Pass, agent: AgentRecord, reason: str) -> list[str]:
+def _log(work: Pass, agent: AgentRecord, reason: str) -> gate_log.Row:
     who = Who(name=agent.name, task=agent.task)
     row = gate_log.Row.of(GATE.name, "observe", who, reason=reason, now_ms=work.now_ms)  # pyright: ignore[reportUnknownMemberType]
     gate_log.append(work.slug, row)  # pyright: ignore[reportUnknownMemberType]
-    quiet.keep_line(work.store, work.slug, LOGGED, row)
-    return [f"would free the place of {agent.name}: {reason}"]
+    return row
 
 
 def _hand_over(work: Pass, agent: AgentRecord, wait: dict[str, Any], reason: str, raw: str | None) -> list[str]:
@@ -235,11 +247,11 @@ def _waiting_task(row: dict[str, Any], waiting: str, reason: str, now_ms: int) -
     }
 
 
-def _close(work: Pass) -> dict[str, str]:
-    """Close each open waiting task whose wait ended, forget one that is already closed, and return a line for each
-    under the task that hung on it."""
+def _close(work: Pass, opened: dict[str, str]) -> dict[str, str]:
+    """Close each waiting task of ``opened`` whose wait ended, forget one that is already closed, and return a line for
+    each under the task that hung on it. A record saved again is replaced in ``opened`` too."""
     closed: dict[str, str] = {}
-    for task, raw in hash_pages.fields(work.store.redis, work.key(OPEN)).items():
+    for task, raw in list(opened.items()):
         record = json.loads(raw)
         try:
             ended = _ended(work, record)
@@ -248,6 +260,7 @@ def _close(work: Pass) -> dict[str, str]:
                 closed[task] = f"closed the waiting task {record['waiting']}: {ended}"
             elif json.dumps(record) != raw:
                 _save(work, task, record)
+                opened[task] = json.dumps(record)
         except Exception as exc:
             print(f"waiting task {record['waiting']} failed: {exc}", file=sys.stderr)
     return closed

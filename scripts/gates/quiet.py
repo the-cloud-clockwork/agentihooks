@@ -144,15 +144,19 @@ def keep_line(store: Any, slug: str, name: str, row: log.Row) -> None:
     that ran the tick. A store that refuses costs only this line."""
     from scripts.storage.errors import StoreError
 
-    key = store.key(slug, name)
     try:
         with store.redis.pipeline() as pipe:
-            pipe.zadd(key, {json.dumps(asdict(row)): row.at})
-            pipe.zremrangebyscore(key, -math.inf, f"({row.at - RAISED_KEPT_MS}")
-            pipe.pexpire(key, RAISED_KEPT_MS)
+            queue_lines(pipe, store.key(slug, name), [row])
             pipe.execute()
     except StoreError as exc:
         print(f"{row.gate} flag line of {row.agent} not kept in the store of {slug} ({exc})", file=sys.stderr)
+
+
+def queue_lines(pipe: Any, key: str, rows: list[log.Row]) -> None:
+    """Queue the gate log lines ``rows``, at least one and the newest last, on ``pipe`` to be kept for seven days."""
+    pipe.zadd(key, {json.dumps(asdict(row)): row.at for row in rows})
+    pipe.zremrangebyscore(key, -math.inf, f"({rows[-1].at - RAISED_KEPT_MS}")
+    pipe.pexpire(key, RAISED_KEPT_MS)
 
 
 def kept_lines(store: Any, slug: str, name: str, since_ms: int) -> list[dict[str, Any]]:

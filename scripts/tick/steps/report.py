@@ -482,7 +482,8 @@ def _long_waits(cli: Any, get: Get) -> list[str]:
     if agents is None:
         agents = listed(get("store"), slug)
     reads = waits.Reads(get("rows"), get("inbox"), get("view"), _reread(get), Verdicts(slug, intent.NAME))
-    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms(), agents)
+    gates = get("config").gates
+    work = long_wait.Pass(get("store"), slug, get("ledger"), reads, cli.now_ms(), agents, gates)
     found: list[str] = cli.skip_refused(long_wait.run, work)
     return found
 
@@ -493,7 +494,7 @@ registry.register(
         "wrapper events",
         held(viewed("long waits", _long_waits)),
         needs=VIEWED | {"page relay"},
-        reads=VIEW | ROWS | pass_domains("agents"),
+        reads=VIEW | ROWS | hook_domains("config") | pass_domains("agents"),
         writes=frozenset(),
         lane=Lane("slow"),
         effects=frozenset({"inbox", "ledger"}),
