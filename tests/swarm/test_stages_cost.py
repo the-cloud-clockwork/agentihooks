@@ -14,7 +14,7 @@ M = 60_000
 H = 60 * M
 NOW = 1_800_000_000_000
 WINDOW = 4 * H
-REPORT_CPU_S = 4.0
+REPORT_CPU_S = 10.0
 Row = dict[str, Any]
 
 
