@@ -1,18 +1,25 @@
 import argparse
+import gc
 import hashlib
 import json
 import resource
 import subprocess
 import time
+import tracemalloc
 import zipfile
 from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests, manifest_cache, manifests, memory_trace, mutation_build, pass_times
+from scripts.ci_lab import expand_tests, manifest_cache, manifests, memory_trace, mutation_build, pass_times, scheduler
 from scripts.ci_lab.digests import Toolchain
+from scripts.ci_lab.grade_hash import StoredGrade, grade_fields
+from scripts.ci_lab.grade_state import Flags, Slot, State
+from scripts.ci_lab.units import Priority
+from scripts.swarm_ledger.repository import heap
 
 
 def _batches(manifest: Mapping[str, Any], durations: Mapping[str, float], join: bool) -> list[tuple[str, ...]]:
@@ -135,12 +142,73 @@ def replay(
     return _report("encoded", started, counts)
 
 
+def _queue_document(count: int, tier: Priority) -> StoredGrade:
+    name = tier.name.lower()
+    slots = {
+        f"{number:064x}": Slot(
+            "test", f"{number:064x}", [f"tests/test_replay.py::test_{number}"], job=f"{name}:test:{number:064x}"
+        )
+        for number in range(count)
+    }
+    state = State(
+        name, "replay/repository", "a" * 40, "b" * 40, int(tier), name, "c" * 40, "d" * 40, Flags(), {}, [], units=slots
+    )
+    return grade_fields(asdict(state))
+
+
+def retention(archive: Path, *, backfill: int = 26984, promotion: int = 655) -> dict[str, Any]:
+    started = time.monotonic()
+    with zipfile.ZipFile(archive) as packed:
+        data = packed.read("packed.json")
+    bases = manifest_cache.Bases()
+    counts: dict[str, Any] = {
+        "backfill_units": backfill,
+        "promotion_units": promotion,
+        "queued_units": backfill + promotion,
+        "queue_source": "synthetic slots at reported cardinalities",
+        "archive_bytes": archive.stat().st_size,
+        "allocation_tracing": tracemalloc.is_tracing(),
+    }
+
+    def report(stage: str) -> dict[str, Any]:
+        counts["traced_bytes"] = tracemalloc.get_traced_memory()[0]
+        return _report(stage, started, counts)
+
+    for revision in range(2):
+        bases("replay", str(revision), lambda: scheduler.UNPACK(manifest_cache.shared_values(manifests.load(data))))
+        report(f"cache {revision + 1}")
+    kept = bases.found["replay"]
+    counts["cached_revisions"] = len(kept)
+    counts["cached_tests"] = sum(len(base["tests"]) for base in kept.values())
+    first, second = kept.values()
+    counts["shared_revision_records"] = first["tests"] is second["tests"]
+    documents = [_queue_document(backfill, Priority.BACKFILL), _queue_document(promotion, Priority.PROMOTION)]
+    states = [scheduler.parse_grade(document) for document in documents]
+    demand = [tuple(slot.job for slot in state.units.values()) for state in states]
+    counts["demand_jobs"] = sum(map(len, demand))
+    counts["grade_bytes"] = sum(
+        len(key.encode()) + len(value.encode()) for row in documents for key, value in row.items()
+    )
+    report("queue")
+    del documents, states, demand
+    gc.collect()
+    heap.release()
+    report("queue released")
+    del first, second, kept, bases, data
+    gc.collect()
+    heap.release()
+    return report("cache released")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Replay batch payloads or full test unit expansion against exact source"
     )
     parser.add_argument("archive", type=Path)
     parser.add_argument("--join", action="store_true")
+    parser.add_argument("--retention", action="store_true")
+    parser.add_argument("--backfill", type=int, default=26984)
+    parser.add_argument("--promotion", type=int, default=655)
     parser.add_argument("--store", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--source-commit", action="store_true")
@@ -148,7 +216,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--plant-paths", type=int, default=0)
     parser.add_argument("--limit-mib", type=int, default=0)
     args = parser.parse_args(argv)
-    if args.plant_tests < 0 or args.plant_paths < 0 or args.limit_mib < 0:
+    if min(args.plant_tests, args.plant_paths, args.limit_mib, args.backfill, args.promotion) < 0:
         parser.error("Plant counts and memory budget must be nonnegative")
     if args.plant_tests and args.store is None and not args.source_commit:
         parser.error("A planted note requires --store")
@@ -156,6 +224,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         with zipfile.ZipFile(args.archive) as packed:
             print(manifests.load(packed.read("packed.json"))["commit"])
         return 0
+    if args.retention:
+        result = retention(args.archive, backfill=args.backfill, promotion=args.promotion)
+        return int(bool(args.limit_mib and result["max_rss_bytes"] > args.limit_mib * 1024 * 1024))
     result = replay(
         args.archive, join=args.join, store=args.store, commit=args.commit, plant=(args.plant_tests, args.plant_paths)
     )
