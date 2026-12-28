@@ -1696,12 +1696,48 @@
    "6ca0fa9dca6fdbd0"
   ]
  },
+ "tests/test_credential_guard.py::test_masked_heredocs_restore_bodies_around_a_rewritten_command": {
+  "assertions": 2,
+  "calls": 5,
+  "cases": 1,
+  "texts": [
+   "5e27c204a674c84a",
+   "b15eec3d146efef2"
+  ]
+ },
+ "tests/test_credential_guard.py::test_search_command_end_keeps_the_surrounding_subshell_bracket": {
+  "assertions": 1,
+  "calls": 2,
+  "cases": 2,
+  "texts": [
+   "0cf6b1962a84d743"
+  ]
+ },
+ "tests/test_credential_guard.py::test_segment_fallback_keeps_the_rewrite_and_pipeline": {
+  "assertions": 2,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "49d3a46c12621ba2",
+   "bc9230854f7d9695"
+  ]
+ },
  "tests/test_credential_guard.py::test_stripping_heredocs_keeps_the_rest_of_the_delimiter_line": {
   "assertions": 1,
   "calls": 1,
   "cases": 1,
   "texts": [
    "7e3f6b952270e45d"
+  ]
+ },
+ "tests/test_credential_guard.py::test_substitution_fallback_checks_shorthand_file_reads": {
+  "assertions": 3,
+  "calls": 3,
+  "cases": 2,
+  "texts": [
+   "0c3138a1ea680b8b",
+   "55cfe73c514232ba",
+   "e5af185fa8902abe"
   ]
  },
  "tests/test_credential_guard.py::test_substitutions_nested_past_the_limit_are_refused": {
@@ -1726,6 +1762,25 @@
   "cases": 1,
   "texts": [
    "ace07165d3b6115f"
+  ]
+ },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_a_credential_refusal": {
+  "assertions": 3,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "0c3138a1ea680b8b",
+   "55cfe73c514232ba",
+   "fd37bf1af22cbd24"
+  ]
+ },
+ "tests/test_credential_guard.py::test_unparsed_shell_fallback_keeps_rewrites_and_command_separators": {
+  "assertions": 2,
+  "calls": 2,
+  "cases": 1,
+  "texts": [
+   "42ff698bcf88a1fd",
+   "49d3a46c12621ba2"
   ]
  },
  "tests/test_kubectl_mutation_guard.py::test_allowed_commands_are_not_blocked": {
