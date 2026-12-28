@@ -78,7 +78,7 @@ KV_HISTORY = 64
 WRONG_LAST_SEQUENCE = 10071
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
-    "hub-versions": {"history": 1},
+    "hub-versions": {"history": KV_HISTORY},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
