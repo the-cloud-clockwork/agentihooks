@@ -179,6 +179,31 @@ def test_a_landing_check_grades_the_change_note_again_once_the_branch_has_anothe
 
 
 @pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_check_on_no_branch_leaves_a_landing_nothing_to_reuse(pushed: tuple[Path, Path]) -> None:
+    repo, other = pushed
+    _git(repo, "checkout", "-q", "--detach")
+    _checked(repo)
+    _git(repo, "checkout", "-q", "work")
+    _commit(other, {"scripts/beta.py": "B = 3\n"}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == REUSED
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
+def test_a_check_whose_base_held_no_change_notes_leaves_a_landing_nothing_to_reuse(green: tuple[Path, Path]) -> None:
+    repo, other = green
+    _commit(other, {f"scripts/{NOTES}": "G = 1\n"}, "grader")
+    _git(other, "push", "-q", "origin", "HEAD:dev")
+    _git(repo, "fetch", "-q", "origin", "dev")
+    _git(repo, "rebase", "-q", "origin/dev")
+    _commit(repo, {"changelog.d/work.md": "Mine.\n"}, "mine")
+    _checked(repo)
+    _commit(other, {"changelog.d/README.md": "Notes.\n"}, "theirs")
+
+    assert _reusable(_rebased(repo, other)) == [SIZES, "no_comments.py", NOTES]
+
+
+@pytest.mark.feature("landing-checks-what-dev-moved")
 def test_the_second_landing_check_starts_from_the_first(green: tuple[Path, Path]) -> None:
     repo, other = green
     _commit(repo, {"scripts/long.py": "".join(["MINE = 1\n", *LINES])}, "mine")
