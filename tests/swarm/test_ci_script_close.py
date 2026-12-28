@@ -10,8 +10,6 @@ from scripts.swarm import fresh_proof, merge_queue
 from scripts.swarm.store import SwarmError
 from tests.swarm.landed_scripts import SHA, GitHub, checkout, step_of
 
-pytestmark = pytest.mark.feature("ci-script-fix-closes-on-its-job")
-
 COMMIT = f"https://github.com/{fresh_proof.PACKAGE}/commit/{SHA}"
 NAMED = "registered fresh session check"
 PROVE = "docker/ci-docker/prove"
@@ -90,6 +88,7 @@ def probe(sources: dict[str, str]) -> GitHub:
     return GitHub(sources, "check.yml", "check", STEP)
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_the_two_proof_scripts_of_the_image_close_on_the_job_that_ran_them(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -98,6 +97,7 @@ def test_the_two_proof_scripts_of_the_image_close_on_the_job_that_ran_them(
     assert marked() == ""
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_job(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -106,6 +106,7 @@ def test_the_failover_drill_closes_on_the_smoke_job_of_a_gate_red_for_another_jo
     assert unmarked() == ""
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone(
     dev: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,6 +116,7 @@ def test_a_script_a_session_check_also_loads_is_refused_by_name_and_it_alone(
         assert ROUNDS not in refusal
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -126,6 +128,7 @@ def test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other(
     assert (unmarked(), marked()) == ("", "")
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 @pytest.mark.parametrize(
     ("path", "text"),
     [
@@ -155,6 +158,7 @@ def test_a_file_an_agent_a_hive_or_a_session_also_runs_needs_its_check(
         assert NAMED in refusal and HELPER in refusal and path in refusal
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 @pytest.mark.parametrize(
     ("path", "text"),
     [
@@ -174,6 +178,7 @@ def test_a_text_that_starts_something_else_does_not_hold_the_script(
     assert (unmarked(), marked()) == ("", "")
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 @pytest.mark.parametrize(
     "broken",
     [
@@ -201,6 +206,7 @@ def test_a_script_no_green_job_ran_after_its_landing_waits_for_one(
         assert "green" in refusal and SCRIPT in refusal and NAMED not in refusal
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 @pytest.mark.parametrize("allowed", ["step", "job"])
 def test_a_step_that_may_fail_proves_nothing(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch, allowed: str
@@ -212,6 +218,7 @@ def test_a_step_that_may_fail_proves_nothing(
     assert unmarked() != "" and marked() != ""
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 @pytest.mark.parametrize("through", ["action", "script", "called", "matrix"])
 def test_a_script_is_traced_through_what_github_puts_between_it_and_the_job(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch, through: str
@@ -236,6 +243,7 @@ def test_a_script_is_traced_through_what_github_puts_between_it_and_the_job(
     assert (unmarked(), marked()) == ("", "")
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_tree_github_did_not_return_whole_places_nothing(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -244,6 +252,7 @@ def test_a_tree_github_did_not_return_whole_places_nothing(
     assert NAMED in unmarked() and NAMED in marked()
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,6 +265,7 @@ def test_a_github_that_does_not_answer_keeps_the_task_open_and_closes_it_later(
     assert (unmarked(), marked()) == ("", "")
 
 
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
 def test_a_landed_tree_is_read_once_on_a_host(
     small: dict[str, str], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
