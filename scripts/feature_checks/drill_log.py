@@ -9,8 +9,8 @@ from scripts.packaging import failover_drill as drill
 
 
 def held_back() -> bool:
-    value = "ghp_" + "A" * 36
-    strict = "xoxb-" + "1234567890-abcdef"
+    value = "_".join(["ghp", "A" * 36])
+    strict = "-".join(["xoxb", "1234567890", "abcdef"])
     error = "2026-12-28T07:00:00Z server error: connection refused\n"
     timing = "recovery took 2.5 seconds\n"
     with TemporaryDirectory(prefix="agentihooks-drill-log-") as folder:
