@@ -66,3 +66,30 @@ def test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_
 
     beside = found[power.stream(power.BESIDE)]
     assert not beside["takes"] and beside["revived"] == ["gone.0: ServiceUnavailableError, the rest was not read"]
+
+
+class Counting:
+    """A stream that takes every record."""
+
+    def __init__(self) -> None:
+        self.taken = 0
+
+    async def publish(self, subject: str, payload: bytes, timeout: float | None = None) -> None:
+        self.taken += 1
+        await asyncio.sleep(0)
+
+
+@pytest.mark.feature("keeper-waits-until-a-copy-is-let-go")
+def test_a_store_takes_no_more_records_than_it_was_given_once_an_older_copy_stands() -> None:
+    """The keeper writes back every record of a history that the older copy lacks, so the play gives that store a
+    number of records and not as many as a runner can write in the last seconds."""
+
+    async def written_for(seconds: float, written: power.Written) -> int:
+        js: Any = Counting()
+        writer = asyncio.create_task(power.write(js, power.BESIDE, 0, written))
+        await asyncio.sleep(seconds)
+        writer.cancel()
+        return js.taken
+
+    assert asyncio.run(written_for(0.5, power.Written(writes=100, most=150))) == 50
+    assert asyncio.run(written_for(0.5, power.Written())) > 50
