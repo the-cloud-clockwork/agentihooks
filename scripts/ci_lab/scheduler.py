@@ -2417,9 +2417,9 @@ class MirrorExpander:
     @pass_times.step("expand")
     def expand(self, request: GradeRequest) -> Plan:
         """Return one unit per supported static gate outside the protected exclusion catalog, with Actions retaining
-        authority for jobs with exclusions, keyed by the files each gate reads at head and at the merge base of head
-        and base, the unit job's test units of a plant pull request, merge group, promotion or backfill head and the
-        mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
+        authority for jobs with exclusions, keyed by the grader's tree and the files each gate reads at head and at the
+        merge base of head and base, the unit job's test units of a plant pull request, merge group, promotion or
+        backfill head and the mutation stats and mutant units of a hotfix, ordinary or plant pull request, promotion or backfill head,
         framed by the request's tier with the authoritative gates of the grader's delivery.yaml for a hotfix or pull
         request head, with the dev commit of the manifest its test units are keyed on. The wanted worker image is read
         once. The plan names the merge base when it is not the base itself. A request with a resolved test merge reads
@@ -2457,11 +2457,11 @@ class MirrorExpander:
             listed = frozenset(static_exclusions.authority(listed, excluded))
         own = head_steps.Commit(reading, head, partial(self._git, mirror), partial(self._workflows, mirror, reading))
         steps = head_steps.plan(request, discovered, (excluded, left_out), listed, own)
+        tree, scripts = (self._git(mirror, "rev-parse", f"{sha}^{{tree}}").strip() for sha in (reading, grader))
         for gate in steps.graded:
             ids = gate_commit_ids(gate, request.graded_commit, request.head, request.base)
-            inputs = StaticInputs(
-                gate.name, within(head, gate.paths), within(diffed, gate.base_paths), grader, toolchain, ids
-            )
+            files = within(head, gate.paths), within(diffed, gate.base_paths)
+            inputs = StaticInputs(gate.name, *files, scripts, toolchain, ids)
             gates.setdefault(gate.job, []).append(Unit(STATIC, static_key(inputs), (gate.name,)))
         commit, times, unlisted = "", "", 0
         if has_tests:
@@ -2492,7 +2492,6 @@ class MirrorExpander:
             lambda: (workflows, self._workflows(mirror, request.head)),
         )
         gates, elsewhere = release_gate.share(steps.held, gates, steps.left, listed if posts else None)
-        tree = self._git(mirror, "rev-parse", f"{reading}^{{tree}}").strip()
         plan = frame(
             request.tier,
             tree,

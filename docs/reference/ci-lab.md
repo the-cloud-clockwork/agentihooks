@@ -2665,7 +2665,7 @@ runner digest covers the mutmut pin, the `scripts/ci_mutation/` tree and the sha
 | `static` | `gate` | Gate name, such as `ruff` or `type_gate` |
 | `static` | `head` | Path to blob id of every head file the gate grades |
 | `static` | `base` | Path to blob id of every file the gate compares against, at the merge base of the head and its base |
-| `static` | `grader` | Digest of the grader script tree the gate runs: the gate script's import closure at the protected grader revision |
+| `static` | `grader` | Tree id of the protected grader revision, never its commit id, so two commits with one tree share their verdicts |
 | `static` | `toolchain` | The toolchain above |
 | `static` | `commit_ids` | The commit id context values the gate reads, among `static_gates.COMMIT_ID_FIELDS`; empty for a gate that reads none |
 | `test` | `tests` | Test id to its fingerprint from `scripts/dep_manifest.py` |
@@ -2975,7 +2975,9 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    block refuses an empty reason and a job no workflow has. A scheduler that does not know the key
    refuses the whole block, so the map lands only once the scheduler that reads it runs. A
    promotion pull request builds no mutation units, since the gate run on `dev` grades mutation for
-   that tree. The text of every `required`, relayed ones included, names each job of the grader
+   that tree. Its static units take the verdicts of that gate run while `main` holds the tree the gate run
+   compared with and the worker image is the same; only a step that reads a commit id runs again. The text of
+   every `required`, relayed ones included, names each job of the grader
    revision's `test.yml` that the grade holds no unit of: `Not graded by the lab, though Gate —
    Required needs them (<count>): <jobs>.` and `Not graded by the lab, other jobs (<count>): <jobs>.`,
    and its title ends in `needed jobs not graded: <count>`. Its conclusion stays that of the graded

@@ -63,7 +63,7 @@ def test_resolved_merge_uses_its_parent_for_every_protected_static_grader_read(
             f"{job}/check",
             {"src/a.py": _blob(repo, merge, "src/a.py")},
             {"src/a.py": _blob(repo, parent, "src/a.py")},
-            parent,
+            _tree(repo, parent),
             chain,
         )
         assert unit.key == static_key(expected)
