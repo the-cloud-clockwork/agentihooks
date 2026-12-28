@@ -436,6 +436,17 @@ class LedgerClient:
         else:
             self._call(slug, [op])
 
+    def last_comment(self, slug: str, task_id: str, by: str) -> str:
+        """The text of the newest comment ``by`` wrote on the task, answers to the operator aside, or an empty text
+        when there is none or the ledger does not answer the read."""
+        try:
+            rows: list[dict[str, Any]] = self._resource(slug, f"tasks/{task_id}/comments", collection=True)
+        except (OSError, LedgerUnreachable) as exc:
+            print(f"ledger {slug}: the comments of {task_id} were not read: {exc}", file=sys.stderr)
+            return ""
+        own = (row for row in reversed(rows) if row.get("by") == by and not row.get("deleted") and "to" not in row)
+        return next((str(row["text"]) for row in own), "")
+
     def comment(self, slug, task_id, text, by):
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
 
