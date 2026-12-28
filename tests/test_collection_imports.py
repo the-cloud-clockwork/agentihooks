@@ -43,13 +43,22 @@ def test_names_that_are_no_module_cost_one_listing_of_each_folder(
     monkeypatch.setattr(os, "stat", lambda path, **options: asked.append(path) or stat(path, **options))
     monkeypatch.setattr(os, "listdir", lambda path: asked.append(path) or listdir(path))
 
-    found = [collection_imports._module_file(tmp_path, name) for name in ("pkg", "pkg.leaf", "pkg.missing")]
-    members = {collection_imports._module_file(tmp_path, f"pkg.leaf.member_{index}") for index in range(50)}
+    found = [collection_imports._module_file(tmp_path, name) for name in ("pkg", "pkg.leaf")]
+    asked.clear()
+    names = ["pkg.missing", *(f"pkg.leaf.member_{index}" for index in range(50))]
+    missing = {collection_imports._module_file(tmp_path, name) for name in names}
     monkeypatch.undo()
 
-    assert found == [tmp_path / "pkg/__init__.py", tmp_path / "pkg/leaf.py", None]
-    assert members == {None}
-    assert sorted(asked) == [tmp_path, tmp_path / "pkg", tmp_path / "pkg/leaf"]
+    assert found == [tmp_path / "pkg/__init__.py", tmp_path / "pkg/leaf.py"]
+    assert missing == {None}
+    assert asked == [tmp_path / "pkg/leaf"]
+
+
+def test_a_folder_named_like_a_module_is_no_module(tmp_path: Path) -> None:
+    (tmp_path / "leaf.py").mkdir()
+    (tmp_path / "pkg/__init__.py").mkdir(parents=True)
+    assert not loads_heavy(tmp_path, "leaf", set())
+    assert not loads_heavy(tmp_path, "pkg", set())
 
 
 def test_the_check_follows_a_dotted_import_to_its_submodule(tmp_path: Path) -> None:
