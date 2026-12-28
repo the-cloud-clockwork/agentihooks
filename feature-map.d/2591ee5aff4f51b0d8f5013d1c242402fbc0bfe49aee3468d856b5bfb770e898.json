@@ -8,6 +8,7 @@
   "tests": [
     "tests/stream_keeper/test_mend.py::test_a_record_of_the_leaders_own_log_above_the_floor_is_no_write_after_the_return",
     "tests/stream_keeper/test_mend.py::test_the_time_the_servers_stored_a_record_and_the_last_record_of_a_stream_is_read",
-    "tests/stream_keeper/test_room.py::test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_writes_after_the_return"
+    "tests/stream_keeper/test_room.py::test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_writes_after_the_return",
+    "tests/chaos/test_power.py::test_the_stream_keeper_knows_the_older_copys_own_log_when_it_stands_and_leads_again"
   ]
 }
