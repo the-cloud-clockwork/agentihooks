@@ -5,6 +5,7 @@ from contextlib import closing
 from typing import Any, cast
 
 import pytest
+from nats.aio.msg import Msg
 from nats.js.api import ConsumerInfo
 from nats.js.errors import NotFoundError
 
@@ -63,6 +64,14 @@ def information(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> Co
         return None
 
 
+def counted(bus: nats.NatsBus, swarm: str, sequence: int) -> ConsumerInfo:
+    """The hub's reader once the server counted its acknowledgement of SEQUENCE, which is sent and never answered."""
+    info = information(bus, swarm)
+    assert info is not None and info.ack_floor is not None
+    assert info.ack_floor.stream_seq == sequence
+    return info
+
+
 def publish(bus: nats.NatsBus, swarm: str, identity: str) -> None:
     assert bus.events.publish(subject(swarm, "execution", "started"), event(swarm, identity))
 
@@ -110,9 +119,7 @@ def test_ending_removes_only_hub_readers_and_restart_replays_pending_events(
             first = reader.fetch(10, 2000)
             assert [delivery.event.id for delivery in first] == ["acknowledged"]
             first[0].ack()
-            acknowledged = information(hub, "ending")
-            assert acknowledged is not None and acknowledged.ack_floor is not None
-            assert acknowledged.ack_floor.stream_seq == 1
+            counted(hub, "ending", 1)
             publish(old, "ending", "pending")
             for delivery in outsider.fetch(10, 2000):
                 delivery.ack()
@@ -147,8 +154,7 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
             reader = hub.events.consumer(DURABLE, TOPIC, POLICY)
             for delivery in reader.fetch(10, 2000):
                 delivery.ack()
-            before = information(hub, "kept")
-            assert before is not None
+            before = counted(hub, "kept", 1)
             states["ending"] = "drained"
             reader.fetch(10, 2000)
             retired()
@@ -164,6 +170,35 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
             assert [delivery.event.id for delivery in deliveries] == ["after"]
             for delivery in deliveries:
                 delivery.ack()
+
+
+@pytest.mark.feature("hub-readers-running-swarms")
+def test_a_position_is_read_once_the_server_counted_the_acknowledgement(
+    signer: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    acknowledge, look = Msg.ack, information
+    held: list[Msg] = []
+    floors: list[int] = []
+
+    async def hold(message: Msg) -> None:
+        held.append(message)
+
+    with closing(started(signer)) as bus:
+
+        def looking(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> ConsumerInfo | None:
+            info = look(bus, swarm, durable)
+            assert info is not None and info.ack_floor is not None
+            floors.append(info.ack_floor.stream_seq)
+            while held:
+                cast(Any, bus)._loop.run(acknowledge(held.pop()))
+            return info
+
+        monkeypatch.setattr(Msg, "ack", hold)
+        monkeypatch.setattr(f"{__name__}.information", looking)
+        publish(bus, "kept", "read")
+        assert received(bus.events.consumer(DURABLE, TOPIC, POLICY)) == ["read"]
+        assert counted(bus, "kept", 1).num_ack_pending == 0
+        assert floors[0] == 0
 
 
 @pytest.mark.feature("hub-readers-running-swarms")
