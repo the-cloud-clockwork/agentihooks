@@ -299,6 +299,28 @@ def test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_r
     assert capsys.readouterr().out == json.dumps(record) + "\n"
 
 
+def test_the_probe_command_test_leaves_plugin_loading_on_for_the_tests_after_it() -> None:
+    import subprocess
+    import sys
+
+    order = [
+        f"tests/{Path(__file__).name}::"
+        "test_probe_command_uses_the_declared_scope_budget_and_shard_and_writes_its_record",
+        "tests/ci/test_dep_marks.py::test_the_browser_question_of_the_coverage_plugin_is_no_look_of_the_test_that_runs",
+    ]
+    env = {key: value for key, value in os.environ.items() if not key.startswith(("COV_CORE_", "COVERAGE_", "PYTEST_"))}
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-n", "0", "-p", "no:cacheprovider", *order],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "3 passed" in done.stdout
+
+
 def test_probe_command_requires_the_shared_stats_folder(monkeypatch):
     import sys
 
