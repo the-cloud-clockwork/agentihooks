@@ -66,6 +66,17 @@ def test_existing_hub_timers_bucket_is_updated_to_the_limits(url: str) -> None:
         bus.close()
 
 
+@pytest.mark.feature("hub-versions-store-history")
+def test_hub_versions_bucket_is_created_with_one_revision_and_neither_a_byte_cap_nor_an_age(url: str) -> None:
+    bus = nats.open_bus(BusConfig(url=url))
+    try:
+        bus.state(VERSIONS)
+        config = _stream(bus, f"KV_{VERSIONS}")
+        assert (config.max_msgs_per_subject, config.max_bytes, config.max_age or 0) == (1, -1, 0)
+    finally:
+        bus.close()
+
+
 def _mark(event_id: str, version: int) -> Envelope:
     return Envelope(event_id, "execution.started", "s", "execution", "e1", version, 0, "a", {})
 
