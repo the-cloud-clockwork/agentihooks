@@ -58,7 +58,7 @@ GATE = TracePlan()
 @dataclass(frozen=True)
 class Piece:
     what: str
-    areas: tuple
+    areas: tuple[str, ...]
     why: str
     repo: str = ""
 

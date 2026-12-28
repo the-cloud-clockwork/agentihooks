@@ -33,7 +33,7 @@ def _plan(folder: Path) -> None:
         "verdict": "pass",
         "plan_hash": trace_plan.plan_hash(pieces, trace_plan.intent({}, TASK)),
         "pieces": [{"areas": list(piece.areas), "kept": True} for piece in pieces],
-        "reasons": [],
+        "reasons": list[str](),
     }
     (folder / trace_plan.VERDICT).write_text(json.dumps(record))
 
@@ -54,7 +54,7 @@ def _probe(root: Path, folder: Path, home: Path) -> bool:
 
     boundaries = (
         ("scripts.swarm_ledger.ledger_workspace.folder", folder),
-        ("scripts.swarm_ledger.storage.read_ledger", {}),
+        ("scripts.swarm_ledger.storage.read_ledger", dict[str, object]()),
         ("scripts.swarm_ledger.storage.read_ids", ()),
         ("scripts.gates.modes.swarm_gates", None),
         ("scripts.gates.lift._shared", None),
