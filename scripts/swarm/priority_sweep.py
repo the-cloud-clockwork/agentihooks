@@ -131,7 +131,9 @@ def _split(path):
     return PATH.fullmatch(path).groups()
 
 
-def _writes(doc, rows, events):
+def _writes(
+    doc: dict[str, Any], rows: list[dict[str, Any]], events: list[dict[str, Any]]
+) -> Iterator[tuple[dict[str, Any], Write]]:
     for event in events:
         kind = WRITES.get(event["kind"])
         if kind is None or event["by"] in SELF:
