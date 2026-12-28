@@ -52,7 +52,8 @@ def completed() -> bool:
                 raise EOFError("the previous job's expiry killed the reused child")
 
     def replace() -> None:
-        worker._child, worker._conn = fresh, fresh_conn
+        setattr(worker, "_child", fresh)
+        setattr(worker, "_conn", fresh_conn)
 
     child.terminate.side_effect = terminate
     conn.poll.return_value = True
@@ -61,7 +62,8 @@ def completed() -> bool:
     fresh_conn.poll.return_value = True
     fresh_conn.recv_bytes.return_value = pickle.dumps(("ok", "second", 456, 0.2))
     timer.join.side_effect = finish_expiry
-    worker._child, worker._conn = child, conn
+    setattr(worker, "_child", child)
+    setattr(worker, "_conn", conn)
     first: cpu_worker.Reply | cpu_worker.WorkerError
     second: cpu_worker.Reply | cpu_worker.WorkerError
     with patch.object(worker, "_replace", replace), patch.object(cpu_worker.threading, "Timer", timers):
