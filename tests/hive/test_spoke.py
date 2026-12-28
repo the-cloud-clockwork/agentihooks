@@ -149,6 +149,62 @@ def test_a_withdrawn_task_is_terminated_without_launching(rig):
     rig.runtime.spawn.assert_not_called()
 
 
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+@pytest.mark.parametrize("raises", [False, True])
+def test_a_launch_of_a_taken_offer_holds_the_restart_until_it_ends(rig: SimpleNamespace, raises: bool) -> None:
+    from scripts.hive import dispatch
+
+    placed, held = rig.runtime.spawn.return_value, list[bool]()
+
+    def spawn(request: object) -> object:
+        held.append(dispatch.busy())
+        if raises:
+            raise RuntimeError("response lost")
+        return placed
+
+    rig.runtime.spawn.side_effect = spawn
+    assert dispatch.busy() is False
+    assert rig.spoke.poll() == ("retry" if raises else "started")
+    assert held == [True]
+    assert dispatch.busy() is False
+
+
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+def test_a_launch_asked_again_holds_the_restart_and_a_waiting_ask_does_not(rig: SimpleNamespace) -> None:
+    from scripts.hive import admission, dispatch
+
+    placed, held = rig.runtime.spawn.return_value, list[bool]()
+
+    def spawn(request: object) -> object:
+        held.append(dispatch.busy())
+        return placed
+
+    rig.runtime.spawn.side_effect = spawn
+    rig.tasks.request.side_effect = [admission.Unanswered("no responders for 'slots.rig.hive-a'"), rig.request]
+    assert rig.spoke.poll() == "asked"
+    assert dispatch.busy() is False
+    assert rig.spoke.poll() == "started"
+    assert held == [True]
+    assert dispatch.busy() is False
+
+
+@pytest.mark.feature("hive-restart-waits-lane-launches")
+def test_a_spoke_that_finds_no_offer_never_holds_the_restart(rig: SimpleNamespace) -> None:
+    from scripts.hive import dispatch
+
+    assert rig.spoke.poll() == "started"
+    held: list[bool] = []
+
+    def measure() -> dict[str, object]:
+        held.append(dispatch.busy())
+        return reading()
+
+    rig.spoke.measure = measure
+    assert rig.spoke.poll() == "empty"
+    assert held == [False]
+    assert dispatch.busy() is False
+
+
 @pytest.mark.feature("hub-admission-hive-max-agents")
 def test_an_offer_held_at_max_agents_stays_queued_and_a_hive_below_its_cap_takes_it(rig: SimpleNamespace) -> None:
     import json

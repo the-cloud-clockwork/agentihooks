@@ -5001,6 +5001,18 @@
       ]
     },
     {
+      "id": "hive-restart-waits-lane-launches",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-workstation-claims-lost",
+      "behaviour": "A lane spoke counts as running work from the offer it took, or the pending one it asks the hub for again, until that launch started, failed or was put back, so a hive whose checkout moved restarts on the new code only after the launch ended; a spoke that finds no offer, or whose ask waits for the next poll, holds nothing.",
+      "seam": "scripts.hive.spoke.Spoke.poll with scripts.hive.dispatch.launching and scripts.hive.dispatch.busy, read by scripts.hive.daemon.run",
+      "tests": [
+        "tests/hive/test_spoke.py::test_a_launch_of_a_taken_offer_holds_the_restart_until_it_ends",
+        "tests/hive/test_spoke.py::test_a_launch_asked_again_holds_the_restart_and_a_waiting_ask_does_not",
+        "tests/hive/test_spoke.py::test_a_spoke_that_finds_no_offer_never_holds_the_restart"
+      ]
+    },
+    {
       "id": "scheduled-run-hive-placement",
       "origin": "inventory",
       "ledger_item": "ledger:rig-grade-swarm/tasks/hvr4",
