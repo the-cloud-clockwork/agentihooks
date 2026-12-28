@@ -283,7 +283,8 @@ def handed_on(run: dict[str, Any], repository: str) -> bool:
 
 
 def records(repository: str) -> Iterator[bytes]:
-    """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork."""
+    """Yield the newest kept records of finished gates on dev, never one of a pull request or a fork. A record whose
+    run or download cannot be read is named, passed over and counted as one of those read."""
     from scripts.ci_test_plan import _api  # pyright: ignore[reportPrivateUsage]
 
     actions = f"repos/{repository}/actions"
@@ -291,11 +292,20 @@ def records(repository: str) -> Iterator[bytes]:
     live = sorted((item for item in listed if not item["expired"]), key=lambda item: item["created_at"], reverse=True)
     read = 0
     for item in live[:CANDIDATES]:
-        if read < RECORDS_READ and handed_on(
-            json.loads(_api(f"{actions}/runs/{item['workflow_run']['id']}")), repository
-        ):
-            read += 1
-            yield _api(f"{actions}/artifacts/{item['id']}/zip")
+        if read == RECORDS_READ:
+            return
+        record, origin = item["id"], item["workflow_run"]["id"]
+        try:
+            if not handed_on(json.loads(_api(f"{actions}/runs/{origin}")), repository):
+                continue
+            data = _api(f"{actions}/artifacts/{record}/zip")
+        except UNREADABLE as error:
+            said = f"Record {record} of run {origin} is lost, the others still count: {type(error).__name__}: {error}"
+            print(f"::warning title=Kept mutation results::{said}")
+            data = None
+        read += 1
+        if data is not None:
+            yield data
 
 
 def load(
