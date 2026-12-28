@@ -11928,7 +11928,7 @@
     {
       "id": "tick-step-starvation",
       "origin": "inventory",
-      "behaviour": "The closing step step starvation records each tick step's last completed run from the pass records journaled since the last pass; a step that ran without completing for three windows of its budgets.FLOORS interval sends the master seat one urgent inbox item and swarm status lists a step starvation finding naming the step, its last completion and the passes since.",
+      "behaviour": "The closing step step starvation records each tick step's last completed run from the pass records journaled since the last pass; a run cut at its lane end counts as completed once its own timed row reads success, unless its step hands writes to the pass; a step that ran without completing for three windows of its budgets.FLOORS interval sends the master seat one urgent inbox item and swarm status lists a step starvation finding naming the step, its last completion and the passes since.",
       "seam": "scripts.swarm.health.step_starvation.step and findings, registered as tick step step starvation",
       "tests": [
         "tests/tick/steps/test_step_starvation.py::test_step_starvation",
@@ -11954,7 +11954,18 @@
         "tests/tick/steps/test_step_starvation.py::test_a_second_pass_over_35_starved_steps_sends_nothing_in_three_store_requests",
         "tests/tick/steps/test_step_starvation.py::test_a_step_that_completes_and_starves_again_is_alarmed_again",
         "tests/tick/steps/test_step_starvation.py::test_a_failed_send_is_tried_again_and_the_steps_sent_before_it_stay_alarmed",
-        "tests/swarm/test_fresh_checks.py::test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds"
+        "tests/swarm/test_fresh_checks.py::test_the_step_starvation_check_refuses_a_costly_round_after_the_first_two_and_too_few_or_old_rounds",
+        "tests/tick/steps/test_step_starvation.py::test_the_stored_passes_whose_cut_runs_all_ended_with_success_raise_no_alarm",
+        "tests/tick/steps/test_step_starvation.py::test_a_cut_run_that_ends_after_the_read_of_its_pass_counts_at_the_next_read",
+        "tests/tick/steps/test_step_starvation.py::test_a_cut_run_that_outlives_the_next_pass_clears_the_held_miss_of_that_pass",
+        "tests/tick/steps/test_step_starvation.py::test_a_slow_cut_run_that_ended_before_the_last_read_counts_once_its_row_arrives",
+        "tests/tick/steps/test_step_starvation.py::test_cut_runs_that_never_complete_alarm_the_master_once",
+        "tests/tick/steps/test_step_starvation.py::test_a_cut_step_that_hands_its_writes_to_the_pass_alarms_though_its_runs_end",
+        "tests/tick/steps/test_step_starvation.py::test_a_success_of_another_pass_another_step_or_a_call_inside_the_run_completes_no_cut_run",
+        "tests/tick/steps/test_step_starvation.py::test_the_timed_rows_are_read_only_while_a_cut_run_is_open",
+        "tests/swarm/test_cut_runs_counted_check.py::test_the_registered_check_passes_while_cut_runs_that_ended_count",
+        "tests/swarm/test_cut_runs_counted_check.py::test_the_registered_check_fails_when_the_alarm_is_told_of_no_step_that_works_inside_its_run",
+        "tests/swarm/test_cut_runs_counted_check.py::test_the_registered_check_fails_when_no_starvation_is_alarmed"
       ]
     },
     {
