@@ -8,6 +8,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 SLUG = "probe"
+STATES = [{"id": "closed", "state": "done"}, {"id": "running", "state": "claimed"}]
 
 
 def cleaned() -> bool:
@@ -17,11 +18,10 @@ def cleaned() -> bool:
     from scripts.gates.subagents import SubagentBudget
 
     budget = Budget(SLUG, SubagentBudget.name)
-    states = [{"id": "closed", "state": "done"}, {"id": "running", "state": "claimed"}]
     with (
         tempfile.TemporaryDirectory() as root,
         patch("scripts.gates.log.swarm_home", return_value=Path(root)),
-        patch("scripts.swarm.ledger_client.LedgerClient.tasks_where", return_value=states),
+        patch("scripts.swarm.ledger_client.LedgerClient.tasks_where", return_value=STATES),
     ):
         old = time.time() - 2 * spent_files.TASK_KEPT_S
         for task in ("closed", "running"):

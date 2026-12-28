@@ -11,6 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import gate_files_leave
+from scripts.gates import spent_files
 from scripts.gates.budget import Budget
 from scripts.hive.orders import Consumer
 from scripts.swarm import ledger_client
@@ -146,3 +148,17 @@ def test_a_ledger_that_does_not_answer_keeps_every_count_and_the_beat(
     rig.beat()
     assert budget.spent("t1", "launches") == 1
     assert f"gate files of {SLUG} not cleaned" in capsys.readouterr().err
+
+
+@pytest.mark.feature("gate-count-files-leave")
+def test_the_live_check_passes_here_and_fails_once_files_stay_or_an_open_budget_goes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert gate_files_leave.cleaned()
+    everything_done = [{"id": name, "state": "done"} for name in ("closed", "running")]
+    for name, broken in (("_drop", Mock()), ("CALL_KEPT_S", 90 * DAY)):
+        with monkeypatch.context() as patched:
+            patched.setattr(spent_files, name, broken)
+            assert not gate_files_leave.cleaned()
+    monkeypatch.setattr(gate_files_leave, "STATES", everything_done)
+    assert not gate_files_leave.cleaned()
