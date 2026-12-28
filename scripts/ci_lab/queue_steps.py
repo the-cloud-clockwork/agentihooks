@@ -286,11 +286,6 @@ def defer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     return 1
 
 
-def offer(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
-    redis.hset(keys[0], args[0], args[1])
-    return 1
-
-
 def prune(redis: "Commands", keys: Sequence[str], args: Sequence[Any]) -> int:
     offers = redis.hgetall(keys[0])
     old = [worker for worker, offer in offers.items() if int(offer.split()[-1]) < args[0]]

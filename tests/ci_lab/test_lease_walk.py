@@ -4,12 +4,12 @@ what another one read."""
 import time
 from collections import Counter
 from collections.abc import Iterator, Sequence
-from threading import Thread
+from threading import Event, Thread
 from typing import Any
 
 import pytest
 
-from scripts.ci_lab import joined_writes, lease_times, leases, queue, requirements
+from scripts.ci_lab import lease_times, leases, queue, requirements
 from scripts.ci_lab.units import Unit
 from scripts.feature_checks import lab_shared_walks
 from scripts.swarm import fresh_proof
@@ -113,22 +113,31 @@ def test_a_walk_reads_nothing_a_walk_beside_it_read_meanwhile(clock: Clock) -> N
 def test_two_walks_that_need_the_same_jobs_at_once_read_them_once(monkeypatch: pytest.MonkeyPatch) -> None:
     jobs = queue.Queue(StoreDouble())
     names = jobs.enqueue([unit("a"), unit("b")], "head", {}, rank=1)
-    asked, beside = list[list[str]](), list[str]()
-    read = jobs.jobs
+    asked, beside, ordered = list[str](), list[str](), list[bool]()
+    both = Event()
+    read, zrange = jobs.jobs, jobs.client.zrange
     other = Thread(target=lambda: beside.extend(name for name, _ in jobs.waiting()), daemon=True)
 
+    def ordering(*given: Any, **options: Any) -> Any:
+        ordered.append(True)
+        if len(ordered) == 2:
+            both.set()
+        return zrange(*given, **options)
+
     def reading(wanted: Sequence[str]) -> Iterator[queue.Job | None]:
-        asked.append([*wanted])
-        if len(asked) == 1:
+        asked.extend(wanted)
+        if len(ordered) == 1:
             other.start()
-            other.join(0.5)
+            assert both.wait(30)
+            time.sleep(0.5)
         return read(wanted)
 
+    monkeypatch.setattr(jobs.client, "zrange", ordering)
     monkeypatch.setattr(jobs, "jobs", reading)
     assert [name for name, _ in jobs.waiting()] == names
     other.join(30)
     assert beside == names
-    assert asked == [names]
+    assert asked == names
 
 
 @pytest.mark.feature("lab-walks-share-reads")
@@ -143,25 +152,37 @@ def test_a_job_that_moved_is_read_again_at_its_new_place(clock: Clock) -> None:
 
 
 @pytest.mark.feature("lab-offers-stored-together")
-def test_the_offers_that_wait_at_the_same_time_are_stored_as_one_write(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("failing", [False, True])
+def test_the_offers_that_wait_at_the_same_time_are_stored_as_one_write(
+    monkeypatch: pytest.MonkeyPatch, failing: bool
+) -> None:
     jobs = queue.Queue(StoreDouble())
-    stored = list[int]()
-    store: Any = getattr(joined_writes, "_store")
+    writes, raised = list[int](), list[ConnectionError]()
+    hset = jobs.client.hset
 
-    def counted(client: Any, some: Sequence[Any]) -> None:
-        stored.append(len(some))
-        store(client, some)
+    def counted(name: str, *given: Any, mapping: dict[str, str] | None = None) -> Any:
+        writes.append(len(mapping or given[::2]))
+        if failing and len(writes) == 1:
+            raise ConnectionError("the store is gone")
+        return hset(name, *given, mapping=mapping)
 
-    monkeypatch.setattr(joined_writes, "_store", counted)
-    offering = [Thread(target=jobs.offer, args=(f"w{number}", number, 1000), daemon=True) for number in range(6)]
+    def offering(number: int) -> None:
+        try:
+            jobs.offer(f"w{number}", number, 1000)
+        except ConnectionError as error:
+            raised.append(error)
+
+    monkeypatch.setattr(jobs.client, "hset", counted)
+    waiting = [Thread(target=offering, args=(number,), daemon=True) for number in range(6)]
     with jobs.offering:
-        for one in offering:
+        for one in waiting:
             one.start()
         time.sleep(0.5)
-    for one in offering:
+    for one in waiting:
         one.join(30)
     assert jobs.offers(0) == {f"w{number}": (number, 1000) for number in range(6)}
-    assert sum(stored) == 6 and len(stored) <= 2
+    assert len(raised) == failing
+    assert len(writes) <= 2 + failing
 
 
 @pytest.mark.feature("lab-walks-share-reads")

@@ -23,7 +23,10 @@ def shared() -> bool:
             asked.update(jobs)
             return iter([Job(name, "head", records[name], DEFAULT, "pending", 0, "", "") for name in jobs])
 
-    lab = Counted(SimpleNamespace(cuts=lambda: 0, zrange=lambda *_, **__: order))
+    def ordered(*_: object, **__: object) -> list[tuple[str, float]]:
+        return order
+
+    lab = Counted(SimpleNamespace(cuts=int, zrange=ordered))
     first, second = lab.waiting(), lab.waiting()
     begun = [next(first), next(second)]
     walks = [[begun[0], *first], [begun[1], *second], [*lab.waiting()]]

@@ -2785,8 +2785,8 @@ it, and `ended on` names the error that ended the keep.
 Each lease call of a worker prints one line on stderr once it is answered (`scripts.ci_lab.lease_times`): `lease call of
 'w1' took 5.2 s, 0.41 s on the processor: order 3.1 s in 2, ...; walks 2, past 128 units, left out memory 120, ended on
 the deadline; asked with 3 slots, 3584 MiB and 5000 ms to wait, granted 0`. The steps read as in the line of a slow
-pass, and `turn` is the wait of its claims for the one turn the writes of the queue share and of its offers, which take turns among
-themselves; those that wait at the same time are stored as one write. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
+pass, and `turn` is the wait of its claims for the one turn the writes of the queue share; the offers take turns among
+themselves, and those that wait at the same time are stored as one write. `past` counts the waiting units of all walks of the call. A unit is left out as `unfit` for its slots, its
 capabilities or a record that is gone, for its `memory`, as a second `solo` unit or as `refused` by the claim; `room`
 counts the walks that stopped at a large unit the worker keeps room for. A call that granted units names them at its end
 by class, kind, the job of a static one and charge: `granted 2: 2 promotion test at 1024 MiB`. The call ends on full

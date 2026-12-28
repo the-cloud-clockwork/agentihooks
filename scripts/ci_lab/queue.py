@@ -198,7 +198,7 @@ class Queue:
         self._finish = Change(client, queue_steps.finish, self.turn, self.joined)
         self._reap = Change(client, queue_steps.reap, self.turn, self.joined)
         self._retry = Change(client, queue_steps.retry, self.turn, self.joined)
-        self._offer = Change(client, queue_steps.offer, self.offering)
+        self._offered: dict[str, str] = {}
         self._prune = Change(client, queue_steps.prune, self.offering)
         self._tally = Change(client, queue_steps.tally)
         self._demote = Change(client, queue_steps.demote, self.turn, self.joined)
@@ -547,9 +547,18 @@ class Queue:
     @step("offer")
     def offer(self, worker: str, free_slots: int, at_ms: int) -> None:
         """Record the free slots a worker offered on its latest lease poll and when. Offers stand in a record no other
-        write of the queue reads or changes, so they take turns among themselves alone, and those that wait at the same
-        time are stored together."""
-        self._offer(keys=[_key("offers")], args=[worker, f"{free_slots} {at_ms}"])
+        write of the queue reads or changes, so they take turns among themselves alone, and the first of those that
+        wait at the same time stores them all; one whose write failed leaves them to the next."""
+        self._offered[worker] = f"{free_slots} {at_ms}"
+        with self.offering:
+            some = dict(self._offered.popitem() for _ in range(len(self._offered)))
+            try:
+                if some:
+                    self.client.hset(_key("offers"), mapping=some)
+            except Exception:
+                for name, offered in some.items():
+                    self._offered.setdefault(name, offered)
+                raise
 
     def offers(self, since_ms: int) -> dict[str, tuple[int, int]]:
         """Return each worker's latest offered free slots and the millisecond it offered them, for offers made at or
