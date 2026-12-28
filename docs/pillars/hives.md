@@ -5467,7 +5467,7 @@ The hive image holds two users, each with its own home. It starts as `worker` un
 
 | User | Id | Home | `HIVE_RUNS` |
 |---|---|---|---|
-| `worker` | 10001 | `/home/worker` | `workers`, the default |
+| `worker` | 10001 | `/home/worker` | `workers`, the default, also when it is empty |
 | `master` | 10002 | `/home/master`, closed to every other user | `masters` |
 
 The image sets no `HOME`: the container runtime takes it from the user the container runs as. The start script puts the
