@@ -1,0 +1,12 @@
+{
+  "id": "prepare-landed-branch-gone",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-prepare-commit-link-gone-branch",
+  "behaviour": "Swarm prepare of a task whose link is a commit looks for the recorded branch on origin: it continues the branch while origin holds it and starts the worktree from dev once the landing removed it. A pull request whose branch is gone still refuses.",
+  "seam": "scripts.swarm.publish.prepare and the worktree command it runs",
+  "tests": [
+    "tests/swarm/test_publish_repositories.py::test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote",
+    "tests/swarm/test_prepare_commit_link_check.py::test_the_registered_check_passes",
+    "tests/swarm/test_prepare_commit_link_check.py::test_the_registered_check_rejects_a_broken_reading_of_the_link"
+  ]
+}

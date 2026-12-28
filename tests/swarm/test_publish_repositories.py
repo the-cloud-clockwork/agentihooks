@@ -177,6 +177,34 @@ def test_prepare_does_not_use_another_repositorys_merged_pull_request(repositori
     assert p.updates == []
 
 
+@pytest.mark.feature("prepare-landed-branch-gone")
+@pytest.mark.parametrize("held", [False, True], ids=["branch-gone", "branch-held"])
+def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
+    repositories: SimpleNamespace, github_origin: None, held: bool
+) -> None:
+    p = repositories
+    stack.WT_SCRIPT.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'base="${5:-origin/dev}"\n'
+        'git -C "$3" fetch origin "${base#origin/}" >&2\n'
+        'git -C "$3" worktree add --no-track -b engineer-test "$3-worktree" "$base" >&2\n'
+        'printf "%s\\n" "$3-worktree"\n'
+    )
+    work = git(p.swarm, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
+    git(p.swarm, "push", "origin", f"{work}:refs/heads/predecessor")
+    if not held:
+        git(p.swarm, "push", "origin", "--delete", "predecessor")
+    commit = f"https://github.com/example/repo/commit/{'a' * 40}"
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"}, pr_url=commit)
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == (work if held else git(p.swarm, "rev-parse", "origin/dev"))
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
+    assert p.task["pr_url"] == commit
+
+
 @pytest.mark.parametrize("command", ["prepare", "publish"])
 @pytest.mark.parametrize("recorded_branch", ["deleted-secondary", "dev"])
 @pytest.mark.parametrize("mapped", [False, True, "foreign"])
