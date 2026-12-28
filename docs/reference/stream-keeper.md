@@ -196,13 +196,16 @@ step.
 A look that finds nothing writes no line. Each look that read the servers' pages
 leaves its hour in `looks.json` of the rescue volume: the first and the last look
 of the running keeper and their count. The next `started` line carries that file
-as `looked_before`, so the journal alone shows every stretch in which no keeper
-looked, also after the pod and its log are gone.
+as `looked_before` and takes it away, so the journal alone shows every stretch in
+which no keeper looked, also after the pod and its log are gone, and a keeper that
+never looked is followed by a start that names no look. A look whose hour can not
+be written goes on.
 
 | Line | Meaning |
 |---|---|
-| `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds, and `looked_before` with the `first` and the `last` look of the keeper before it and their `count`, empty when none looked; kept in the journal |
+| `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds, and `looked_before` with the `first` and the `last` look of the keeper before it and their `count`, empty when that keeper never looked; kept in the journal |
 | `first look` | The leader of each kept stream, the kept streams that keep a history as `history`, and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
+| `look not kept` | The hour of a look could not be written to the rescue volume, with `why`; once for as long as it lasts, on the pod's standard output alone, and the look goes on |
 | `would repair` | Look only: the stream is due |
 | `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it is one the keeper would repair and needs more memory than the keeper may hold, with `why` `too large to repair` |
 | `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert`; or it is due, one the keeper repairs, and needs more memory than the keeper may hold, with `why` `too large to repair`: no repair starts and the gate is left as it is |
