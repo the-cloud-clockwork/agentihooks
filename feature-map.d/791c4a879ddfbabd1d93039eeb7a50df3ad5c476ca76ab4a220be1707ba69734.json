@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm/test_master_seat_fence.py::test_the_tick_fences_the_silent_master_before_its_successor_starts",
     "tests/swarm/test_master_seat_fence.py::test_the_tick_keeps_a_master_whose_own_hooks_still_beat",
-    "tests/swarm/test_master_seat_fence.py::test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retries"
+    "tests/swarm/test_master_seat_fence.py::test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retries",
+    "tests/swarm/test_fresh_checks.py::test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted"
   ]
 }
