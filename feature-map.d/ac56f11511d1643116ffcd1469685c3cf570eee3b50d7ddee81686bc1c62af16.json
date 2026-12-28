@@ -1,0 +1,10 @@
+{
+  "id": "hub-names-its-start-steps",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
+  "behaviour": "A hub that turns ready writes one line with the seconds since its process began and those of each step before: loading the program, its login, opening the bus, the buckets, its own copies, subscribing its answers and opening the swarms, so a slow start names the step that took the time.",
+  "seam": "scripts.hub.runner.main",
+  "tests": [
+    "tests/hub/test_runner.py::test_a_hub_names_the_seconds_of_each_step_of_its_start"
+  ]
+}
