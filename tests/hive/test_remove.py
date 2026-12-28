@@ -1301,9 +1301,10 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
 
 
 @pytest.mark.parametrize("handed", [False, True])
+@pytest.mark.parametrize("identified", [False, True])
 @pytest.mark.feature("hive-drain-settle-releases-ghosts")
 def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
-    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handed: bool
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handed: bool, identified: bool
 ) -> None:
     from scripts.handoff import envelope
 
@@ -1320,15 +1321,18 @@ def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
             SLUG,
             replace(
                 agent,
-                member="old" if agent.task == "t1" else "new",
-                runtime_target={"process_namespace": "boot/old" if agent.task == "t1" else "boot/new"},
+                member=("old" if agent.task == "t1" else "new") if identified else "",
+                runtime_target={"process_namespace": "boot/old" if agent.task == "t1" else "boot/new"}
+                if identified
+                else {},
             ),
         )
     if handed:
         store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
     ledger = Ledger([own, sibling])
     clock = Clock(store, hive, 99)
-    host = replace(_host(clock, Run(), tmp_path, ledger), namespace=lambda: "boot/old")
+    host = replace(_host(clock, Run(), tmp_path, ledger), namespace=lambda: "boot/old", started=lambda: 0)
+    store.redis.set(remove.reports.key(hive), json.dumps({"started_at": at - 1_000, "names": ["engineer@2"]}))
 
     remove.settle(store, hive, 0, host, "old")
 
@@ -1342,6 +1346,28 @@ def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
     assert ledger.rows["t2"]["state"] == "claimed"
     record = registry.show(store.redis, hive)
     assert record is not None and record.get("draining") != "yes"
+
+
+@pytest.mark.feature("hive-drain-settle-releases-ghosts")
+def test_a_settle_whose_retirement_is_refused_names_the_hive_and_keeps_the_handoff(
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    hive = _member(store)
+    row = _claimed(store, hive, "engineer@1", "t1")
+    store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
+    monkeypatch.setattr(store, "drop_agent", lambda slug, name: False)
+    ledger = Ledger([row])
+    host = _host(Clock(store, hive, 99), Run(), tmp_path, ledger)
+
+    with pytest.raises(auth.HiveError) as refused:
+        remove.settle(store, hive, 0, host)
+
+    assert str(refused.value) == f"engineer@1 on hive {hive} kept its record; run remove again"
+    assert [agent.name for agent in store.agents(SLUG)] == ["engineer@1"]
+    assert store.handoff(SLUG, "t1") == "agent handoff"
+    assert store.handoff_envelope(SLUG, "t1") == {"agent": "engineer@1"}
+    assert store.claimant(SLUG, "t1") is None
+    assert ledger.rows["t1"]["state"] == "open"
 
 
 @pytest.mark.feature("hive-roll-loses-no-work")
