@@ -12,8 +12,21 @@ from scripts.tick.steps import agents
 
 
 def rolled() -> bool:
-    own = AgentRecord(naming.build("engineer", "a1b2c3", 1), "eng", "task", member="old", hive="check-hive")
-    sibling = replace(own, name=naming.build("engineer", "a1b2c3", 2), task="other", member="new")
+    own = AgentRecord(
+        naming.build("engineer", "a1b2c3", 1),
+        "eng",
+        "task",
+        member="old",
+        hive="check-hive",
+        runtime_target={"process_namespace": "old-pod"},
+    )
+    sibling = replace(
+        own,
+        name=naming.build("engineer", "a1b2c3", 2),
+        task="other",
+        member="new",
+        runtime_target={"process_namespace": "new-pod"},
+    )
     live = [own, sibling]
     claims = {own.task: own.name, sibling.task: sibling.name}
     rows = {agent.task: {"state": "claimed", "claimed_by": agent.name} for agent in live}

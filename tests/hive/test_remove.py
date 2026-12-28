@@ -1316,7 +1316,14 @@ def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
     own = _claimed(store, hive, "engineer@1", "t1")
     sibling = _claimed(store, hive, "engineer@2", "t2")
     for agent in store.agents(SLUG):
-        store.put_agent(SLUG, replace(agent, member="old" if agent.task == "t1" else "new"))
+        store.put_agent(
+            SLUG,
+            replace(
+                agent,
+                member="old" if agent.task == "t1" else "new",
+                runtime_target={"process_namespace": "boot/old" if agent.task == "t1" else "boot/new"},
+            ),
+        )
     if handed:
         store.put_handoff(SLUG, "t1", "agent handoff", seat=SEAT, envelope={"agent": "engineer@1"})
     ledger = Ledger([own, sibling])
