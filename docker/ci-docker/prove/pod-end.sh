@@ -21,7 +21,7 @@ cat > "$table" <<'TABLE'
 | Image store | Container left | Disk at the end | Written before the signal MB | Written from the signal on MB | End took s |
 |---|---|---|---|---|---|
 TABLE
-trap 'cat "$table"' EXIT
+trap 'cat "$table" || true' EXIT
 declare -A end
 for round in "containerd none 0" "containerd none 1" "containerd running 0" "containerd running 1" \
   "classic running 0" "classic running 1"; do

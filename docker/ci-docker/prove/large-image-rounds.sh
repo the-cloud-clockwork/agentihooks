@@ -14,7 +14,7 @@ cat > "$times" <<'TABLE'
 | Round | Sidecar | Own disk | Image store | Pull s | Build s | Read s | Limit hit | Programs peak MiB | Unsaved peak MiB | Load before | Load after | Box stalled on I/O |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 TABLE
-trap 'cat "$times"' EXIT
+trap 'cat "$times" || true' EXIT
 off="other-box"
 on="other-box this-box"
 for round in $(seq "$ROUNDS"); do

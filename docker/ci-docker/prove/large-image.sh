@@ -81,7 +81,7 @@ else
 fi
 
 : > "$RUNNER_TEMP/build.log"
-in_sidecar sh -c "while sleep 1; do awk '\$1 == \"anon\" {a = \$2} \$1 == \"file_dirty\" || \$1 == \"file_writeback\" {u += \$2} END {printf \"%.0f %.0f\\n\", a, u}' $group/memory.stat; done" \
+in_sidecar sh -c "for _ in \$(seq 1800); do sleep 1; awk '\$1 == \"anon\" {a = \$2} \$1 == \"file_dirty\" || \$1 == \"file_writeback\" {u += \$2} END {printf \"%.0f %.0f\\n\", a, u}' $group/memory.stat; done" \
   > "$RUNNER_TEMP/memory-large" 2> /dev/null < /dev/null &
 phase=start
 trap ended ERR

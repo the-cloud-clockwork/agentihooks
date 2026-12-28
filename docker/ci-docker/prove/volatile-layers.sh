@@ -37,7 +37,7 @@ cat > "$table" <<'TABLE'
 | Daemon | Pull MB | Three step build MB | Five containers MB | In all MB | Took s | Sidecar peak MiB of its limit |
 |---|---|---|---|---|---|---|
 TABLE
-trap 'cat "$table"' EXIT
+trap 'cat "$table" || true' EXIT
 declare -A all
 for volatile in 0 1; do
   start "$volatile"
