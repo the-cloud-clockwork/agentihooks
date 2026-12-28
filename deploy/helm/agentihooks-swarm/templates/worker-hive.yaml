@@ -266,6 +266,10 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.name
+            - name: AGENTIHOOKS_MACHINE
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             - name: HIVE_CPU_REQUEST_MILLICPU
               valueFrom:
                 resourceFieldRef:

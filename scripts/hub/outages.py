@@ -49,6 +49,14 @@ def _at_s(at: object) -> float | None:
         return None
 
 
+def _again(known: dict[str, Any], boot_s: int, named: str) -> bool:
+    """Whether a reading is a boot after the known one: another name of the kernel for its boot where both sides
+    name one, since a step of the clock moves the boot second of one boot; else a later boot second."""
+    if named and known.get("boot_id"):
+        return bool(named != known["boot_id"])
+    return bool(boot_s > known["booted_s"])
+
+
 class Outages:
     def __init__(self, bus: Bus, clock: lease.Clock = lease.wall_ms, store: "RedisStore | None" = None) -> None:
         self._bus = bus
@@ -85,15 +93,16 @@ class Outages:
             return None
         return cast(dict[str, Any], found) if isinstance(found, dict) else None
 
-    def _readings(self, presence_by_hive: dict[str, dict[str, Any] | None]) -> list[tuple[str, str, int]]:
-        readings: list[tuple[str, str, int]] = []
+    def _readings(self, presence_by_hive: dict[str, dict[str, Any] | None]) -> list[tuple[str, str, int, str]]:
+        readings: list[tuple[str, str, int, str]] = []
         own = boot_clock.read()
         if own is not None:
-            readings.append((HUB, own[0], own[1]))
+            readings.append((HUB, own[0], own[1], boot_clock.boot_id()))
         for hive_id, data in presence_by_hive.items():
             machine, boot_s = (data or {}).get("machine"), (data or {}).get("booted_s")
+            named = (data or {}).get("boot_id")
             if isinstance(machine, str) and machine and isinstance(boot_s, int):
-                readings.append((hive_id, machine, boot_s))
+                readings.append((hive_id, machine, boot_s, named if isinstance(named, str) else ""))
         return readings
 
     def _joined(
@@ -151,13 +160,17 @@ class Outages:
         presence_by_hive = {hive_id: self._presence(hive_id) for hive_id in hives}
 
         changed = False
-        for source, machine, boot_s in self._readings(presence_by_hive):
+        for source, machine, boot_s, named in self._readings(presence_by_hive):
             known = boots.get(source)
-            if known is not None and boot_s <= known["booted_s"]:
+            moved = known is not None and known["machine"] != machine
+            if known is not None and not moved and not _again(known, boot_s, named):
+                if named and not known.get("boot_id"):
+                    boots[source] = known | {"boot_id": named}
+                    changed = True
                 continue
-            boots[source] = {"machine": machine, "booted_s": boot_s}
+            boots[source] = {"machine": machine, "booted_s": boot_s, "boot_id": named}
             changed = True
-            if known is None:
+            if known is None or moved:
                 continue
             open_ = self._joined(store, open_, boots, hives, (source, machine, boot_s), now)
 

@@ -24,9 +24,12 @@ def pod_key(hive: str, pod: str) -> str:
 
 
 def machine_fields() -> dict[str, str | int]:
-    """This machine's name and boot second, for a hive's own record; empty while they cannot be read."""
-    found = boot_clock.read()
-    return {"machine": found[0], "booted_s": found[1]} if found else {}
+    """This machine's name, boot second and, while the kernel names it, its boot, for a hive's own record; empty
+    while the boot second cannot be read."""
+    found, named = boot_clock.read(), boot_clock.boot_id()
+    if not found:
+        return {}
+    return {"machine": found[0], "booted_s": found[1]} | ({"boot_id": named} if named else {})
 
 
 def beat(bus: Bus, hive: str, at_ms: int) -> int:
