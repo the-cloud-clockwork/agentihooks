@@ -207,3 +207,25 @@ def test_retention_cli_reports_complete_work_before_its_memory_budget_fails(
     rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert rows[-1]["queued_units"] == 27639
     assert rows[-1]["stage"] == "cache released"
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_labels_planted_notes_and_releases_both_concurrent_merge_results(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4))
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["stage"] for row in rows] == [
+        "cache 1",
+        "cache 2",
+        "queue",
+        "note merge 1",
+        "note merge 2",
+        "notes released",
+        "queue released",
+        "cache released",
+    ]
+    assert result["planted_tests"] == 2
+    assert result["planted_paths"] == 4
+    assert result["merged_records"] == 6
+    assert result["merged_outside_mentions"] >= 16
