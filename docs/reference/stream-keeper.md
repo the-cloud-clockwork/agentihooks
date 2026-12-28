@@ -34,6 +34,7 @@ and every copy is in sight. For a due stream it:
    being written back.
 5. Writes back what the leading stream lacks and reads every subject back.
 6. Opens the gate as the copies held it, as its last step.
+7. Leaves the lines of the repair on the key beside the gate.
 
 A write that reached a key after the stream came back is newer than any copy, so the keeper leaves that key alone. It
 tells such a write by its place above the floor, the last record the leading copy held when it was secured. A copy that
@@ -42,6 +43,14 @@ and these stand above the floor too, though no write after the return made them.
 reads when the servers stored each record above the floor: one stored no later than the last record of the newest copy
 is the leader's own log, and its key is written back like any other; a later one is a write after the return. The
 journal line `own log` counts both.
+
+The record of step 7 is one value on the key `_keeper` of the swarm's records, beside the gate: the newest hundred
+lines of the journal that tell a repair of a stream, which are its steps, the leader's own log, the opening and every
+alert line, each with the hour, the stream, the step and the rest in few words. The hub's outage watch reads it and
+quotes the lines since an outage began in the item it leaves at the master seat. A keeper that acts therefore needs
+the right to publish on `$KV.swarm-records._keeper`, beside its rights on the gate. A record the servers do not take
+stays owed across the keeper's own start: the journal says `record not written` once for each reason, every later
+look tries again, and the gate stays open meanwhile.
 
 A step that fails after a copy was taken out stops the keeper for that stream:
 the copies stay in the rescue folder, the gate stays held, and the journal says
@@ -191,6 +200,7 @@ step.
 | `copies out of sight` | A kept stream leads and fewer copies than it wants were in sight for `leaderless_s` seconds, or no page shows a stream the keeper kept before while a server is silent, which it remembers across its own start; once for as long as it lasts, with the servers seen and `alert` |
 | `same name in two accounts` | Two accounts hold a stream of this name, so the keeper takes neither for a stream it keeps; once for as long as it lasts, with `alert` |
 | `not begun`, `stopped`, `look failed` | A repair or a look failed; each carries `alert` |
+| `record not written` | The servers did not take the record the keeper leaves beside the open gate: `why` names it, once for each reason; every later look tries again |
 | `alert not sent`, `alerts sent` | The topic did not take a line, once for each reason, and the lines kept for it have gone out |
 | `alert refused` | The topic refused one line for good, so it is left and the later lines go on |
 | `alert lines left out` | More than fifty lines waited for the topic: it was told how many only this journal holds |

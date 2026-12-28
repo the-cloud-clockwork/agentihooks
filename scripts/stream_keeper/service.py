@@ -8,6 +8,7 @@
 5. The gate of the swarm is held, so no process works on records that are still being written back.
 6. What the leading stream lacks is written back from the copies, then every subject of the copies is read back.
 7. Only when nothing is missing the gate is opened again as the copies held it.
+8. The lines of the repair are left on the key beside the gate, where the hub's outage watch reads them.
 
 A step that fails stops the repair: the copies stay in the rescue folder, the gate stays held, the journal says where
 it stopped, and nothing is tried again for that stream until `stopped.json` is removed from its rescue folder.
@@ -21,13 +22,13 @@ import shutil
 import tarfile
 import time
 from collections import deque
-from collections.abc import AsyncGenerator, Callable, Mapping
+from collections.abc import AsyncGenerator, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
@@ -62,6 +63,10 @@ REPAIR_STEPS = ("seen", "begun", "lowered", "raised", "led", "mended", "stopped"
 CHANGING = ("begun", "lowered", "raised", "led")
 MEND_TRIES, MEND_PAUSE_S = 5, 3.0
 MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
+RECORD_OWED = "record.owed"
+RECORDED = (*REPAIR_STEPS, "own log", "opened")
+UNSAID = ("at", "stream", "step", "alert", "folder")
+MOST_RECORDED, MOST_WORDS, RECORD_S = 100, 300, 5.0
 
 
 @dataclass(frozen=True)
@@ -73,7 +78,8 @@ class Settings:
     writes back every record a stream with a history lacks, not only the newest of each subject; without it such a
     stream is refused. `alert_url` is the topic address that takes the line of its start and its alert lines, none
     when empty. `memory` is the bytes the keeper may hold, read from its control group when the settings name none
-    and 0 when nothing says so: a stream of one record a key whose repair needs more is told as too large."""
+    and 0 when nothing says so: a stream of one record a key whose repair needs more is told as too large.
+    `record_subject` is the key beside the gate that takes the lines of a repair once the gate is open."""
 
     url: str
     monitors: Mapping[str, str]
@@ -83,6 +89,7 @@ class Settings:
     streams: tuple[str, ...] = ()
     gate_stream: str = "KV_swarm-records"
     gate_subject: str = "$KV.swarm-records._gate"
+    record_subject: str = "$KV.swarm-records._keeper"
     leaderless_s: float = 20.0
     tick_s: float = 5.0
     lead_on: str = ""
@@ -172,6 +179,22 @@ def needs(stream: watch.Stream) -> tuple[int, int]:
     return keys, ROOM_BASE + keys * (ROOM_PER_RECORD if stream.history else ROOM_PER_KEY)
 
 
+def in_words(value: Any) -> str:
+    """A value of a journal line in few words: yes or no, the items of a list side by side, a copy as its server,
+    whether it waits and its last record, any other mapping as its keys and values."""
+    if isinstance(value, bool):
+        return "yes" if value else "no"
+    if isinstance(value, Mapping):
+        held = cast(Mapping[str, Any], value)
+        if "server" in held and "last" in held:
+            waits = bool(held.get("paused")) and int(held.get("applied", 0)) < int(held.get("committed", 0))
+            return f"{held['server']} {'waits' if waits else 'stands'} at {held['last']}"
+        return " ".join(f"{key} {in_words(one)}" for key, one in held.items())
+    if isinstance(value, list | tuple):
+        return " ".join(in_words(one) for one in cast(Iterable[Any], value))
+    return str(value)
+
+
 class Keeper:
     def __init__(self, settings: Settings, tell: Callable[[dict[str, Any]], None] = lambda _: None) -> None:
         self.settings, self.tell = settings, tell
@@ -180,7 +203,7 @@ class Keeper:
         self.failed, self.changed, self.looked = "", False, False
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
-        self.owed, self.left_out, self.unsent = deque[dict[str, Any]](), 0, ""
+        self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
         self.owes = asyncio.Event()
         settings.rescue.mkdir(parents=True, exist_ok=True)
         self.known = self.recalled()
@@ -201,22 +224,57 @@ class Keeper:
         kept = {"subject": gate.subject, "headers": gate.headers, "data": base64.b64encode(gate.data).decode()}
         (self.settings.rescue / GATE).write_text(json.dumps(kept))
 
-    def unfinished(self) -> dict[str, str]:
-        """The step the journal ends on for every kept stream whose last repair had begun to take copies out and
-        neither ended well nor stopped. A line that was cut off while it was written is no step."""
-        last = dict[str, str]()
+    def journal(self) -> list[dict[str, Any]]:
+        """The lines of the journal; one that was cut off while it was written is left out."""
+        found = list[dict[str, Any]]()
         try:
             lines = (self.settings.rescue / "journal.jsonl").read_text().splitlines()
         except FileNotFoundError:
-            return {}
+            return found
         for line in lines:
             try:
-                said = json.loads(line)
+                found.append(json.loads(line))
             except ValueError:
                 continue
-            if said.get("step") in REPAIR_STEPS:
-                last[said["stream"]] = said["step"]
+        return found
+
+    def unfinished(self) -> dict[str, str]:
+        """The step the journal ends on for every kept stream whose last repair had begun to take copies out and
+        neither ended well nor stopped. A line that was cut off while it was written is no step."""
+        last = {said["stream"]: said["step"] for said in self.journal() if said.get("step") in REPAIR_STEPS}
         return {name: step for name, step in last.items() if step in CHANGING and not self.stopped(name)}
+
+    def record(self) -> list[dict[str, str]]:
+        """The newest lines of the journal that tell a repair of a stream: its steps, the leader's own log, the
+        opening and every alert line, each with the hour, the stream, the step and the rest in few words."""
+        found = list[dict[str, str]]()
+        for said in self.journal():
+            if not said.get("stream") or not (said.get("step") in RECORDED or said.get("alert")):
+                continue
+            rest = [(key.replace("_", " "), in_words(value)) for key, value in said.items() if key not in UNSAID]
+            details = ", ".join(f"{key} {words}" for key, words in rest if words)[:MOST_WORDS]
+            told = {"at": str(said.get("at", "")), "stream": str(said["stream"]), "step": str(said["step"])}
+            found.append(told | {"details": details})
+        return found[-MOST_RECORDED:]
+
+    async def leave(self, client: Client) -> bool:
+        """Write the record on the key beside the gate; whether the servers took it. One they do not take stays owed
+        and is written down once for each reason."""
+        settings = self.settings
+        try:
+            body = json.dumps(self.record()).encode()
+            answer = json.loads((await client.request(settings.record_subject, body, timeout=RECORD_S)).data)
+            why = str(answer["error"]) if "error" in answer else ""
+        except (NatsError, OSError, ValueError) as error:
+            why = repr(error)
+        if why:
+            if why != self.unleft:
+                self.unleft = why
+                self.note(settings.gate_stream, "record not written", {"why": why})
+            return False
+        self.unleft = ""
+        (settings.rescue / RECORD_OWED).unlink(missing_ok=True)
+        return True
 
     def stop(self, name: str, why: str) -> None:
         """Stop for this stream: everything stays as it is, and nothing is tried again until the marker is removed."""
@@ -710,8 +768,9 @@ class Keeper:
                     self.note(name, "lead handed", {"leader": settings.lead_on})
 
     async def tick(self, client: Client, now: float) -> list[Outcome]:
-        """One look at the servers, the repairs that are due, the gate opened last and the lead handed back. A keeper
-        that only looks writes down once, with its alert, each stream it would repair."""
+        """One look at the servers, the repairs that are due, the gate opened last, the record of the repair left
+        beside it and the lead handed back. A keeper that only looks writes down once, with its alert, each stream it
+        would repair."""
         settings = self.settings
         view = await asyncio.to_thread(watch.read, settings.monitors)
         if not self.looked:
@@ -737,9 +796,12 @@ class Keeper:
         mine = [one for one in down if settings.mends_history or not one.history]
         if (outcomes or (settings.rescue / GATE).exists()) and len(outcomes) == len(mine) and not stopped:
             if await self.open(client):
+                (settings.rescue / RECORD_OWED).touch()
                 self.note(settings.gate_stream, "opened")
             else:
                 self.stop(settings.gate_stream, "the gate can not be opened as it stood before the repair")
+        if (settings.rescue / RECORD_OWED).exists():
+            await self.leave(client)
         if not down and not stopped and not (settings.rescue / GATE).exists():
             self.settled()
         if settings.lead_on and not mine:
