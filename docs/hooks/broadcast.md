@@ -222,9 +222,10 @@ Text delivery lives in `hooks/context/broadcast_text.py`. The broadcast store an
 Removing the delivery file leaves registration, inbox addressing and account counting available. Disabling
 `BROADCAST_ENABLED` also leaves session registration and retirement active.
 
-The empty-master critical notice uses the ledger's seat alert inbox route, without a separate broadcast. Emit and
-the remaining channel, scheduler, connector and fleet senders retain delivery until their inbox migration removes
-the delivery file. Brain feed and emergency signal retirement are separate sender changes.
+The empty-master critical notice uses the ledger's seat alert inbox route, without a separate broadcast. The
+delivery file remains available while the command, channel, scheduler, connector and fleet senders migrate to
+inbox. Each migrated sender stops writing broadcast records; the last migration removes the delivery file.
+Brain feed and emergency signal retirement are separate sender changes.
 
 ### Broadcast File
 

@@ -177,7 +177,7 @@ def get_broadcast_context(session_id: str, message_ids: list[str]) -> str | None
     pending = [message for message in broadcast.get_pending_broadcasts(session_id) if message.get("id") in wanted]
     pending.sort(key=lambda message: broadcast.SEVERITY_RANK.get(message.get("severity", "info"), 9))
     fresh = {message["id"] for message in broadcast.not_held(session_id, pending)}
-    banners = []
+    banners: list[str] = []
     for message in pending:
         if broadcast.body_is_empty(message) or len(banners) >= broadcast.BROADCAST_MAX_PER_PROMPT:
             continue
