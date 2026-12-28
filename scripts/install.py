@@ -3103,6 +3103,8 @@ _CLI_NAME = "agentihooks"
 
 def _install_cli_tool() -> None:
     """Install the agentihooks CLI globally via ``uv tool install --editable .[nats]``, unless it is current."""
+    from scripts.updater import install_uv_tool
+
     if not _is_source_checkout():
         return _link_cli_tool()
     if not (uv := shutil.which("uv")):
@@ -3115,7 +3117,7 @@ def _install_cli_tool() -> None:
         return _cprint("  [OK] CLI already has every declared package of this commit; nothing installed")
     before = tool_deps.command_packages()
     label = " ".join(["uv tool install --editable", *cmd[5:]])
-    result = subprocess.run(cmd, cwd=str(AGENTIHOOKS_ROOT), capture_output=True, text=True)
+    result = install_uv_tool(cmd, cwd=str(AGENTIHOOKS_ROOT))
     if result.returncode == 0:
         for line in (f"  [OK] CLI installed via: {label}", *tool_deps.updated(before)):
             _cprint(line)
