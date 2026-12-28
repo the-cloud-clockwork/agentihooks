@@ -5,12 +5,12 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from scripts.hub.outages import Outages
 
 from scripts.events.config import BusConfig
 from scripts.events.memory import open_bus
 from scripts.hive import presence, registry
 from scripts.hub import outages as outages_module
+from scripts.hub.outages import Outages
 from scripts.inbox.store import InboxStore
 from scripts.swarm.store import RedisStore, SwarmConfig
 
@@ -24,6 +24,7 @@ def rig(monkeypatch: pytest.MonkeyPatch):
     from tests.store_double import StoreDouble
 
     monkeypatch.setattr(outages_module.boot_clock, "read", lambda: None)
+    monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "")
     store = RedisStore(StoreDouble())
     store.create(SwarmConfig("rig", "/repo", 1, 1))
     bus = open_bus(BusConfig())
@@ -33,7 +34,7 @@ def rig(monkeypatch: pytest.MonkeyPatch):
     return SimpleNamespace(store=store, bus=bus, now=now, outages=Outages(bus, lambda: now[0], store=store))
 
 
-def _presence(rig, hive_id: str, machine: str, boot_s: int, heartbeat_ms: int) -> None:
+def _presence(rig, hive_id: str, machine: str, boot_s: int, heartbeat_ms: int, boot_id: str = "") -> None:
     state = rig.bus.state(presence.BUCKET)
     value = json.dumps(
         {
@@ -42,6 +43,7 @@ def _presence(rig, hive_id: str, machine: str, boot_s: int, heartbeat_ms: int) -
             "machine": machine,
             "booted_s": boot_s,
         }
+        | ({"boot_id": boot_id} if boot_id else {})
     ).encode()
     entry = state.get(hive_id)
     if entry is None:
@@ -257,3 +259,47 @@ def test_a_boot_second_that_decreases_is_ignored_even_once_the_poll_is_due(rig):
     _presence(rig, "hive-a", "node-1", 500, T0 + 5_000)
     _tick(rig)
     assert _items(rig) == []
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_a_boot_second_that_a_step_of_the_clock_moved_is_the_same_boot_and_no_outage(rig):
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000, "boot-1")
+    rig.outages.poll()
+    _presence(rig, "hive-a", "node-1", 4_100, T0 + 5_000, "boot-1")
+    _tick(rig)
+    _tick(rig, outages_module.WORK_AFTER_S * 1000)
+    assert _items(rig) == []
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_a_boot_the_kernel_names_anew_is_an_outage_though_its_clock_reads_an_earlier_second(rig):
+    _presence(rig, "hive-a", "node-1", 900, T0 - 1_000, "boot-1")
+    rig.outages.poll()
+    _presence(rig, "hive-a", "node-1", 500, T0 + 5_000, "boot-2")
+    _tick(rig)
+    items = _items(rig)
+    assert len(items) == 1 and "node-1" in items[0].text
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_a_hive_that_names_its_boot_for_the_first_time_opens_no_outage(rig):
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000)
+    rig.outages.poll()
+    _presence(rig, "hive-a", "node-1", 500, T0 + 5_000, "boot-1")
+    _tick(rig)
+    _presence(rig, "hive-a", "node-1", 800, T0 + 40_000, "boot-1")
+    _tick(rig)
+    assert _items(rig) == []
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_the_hubs_own_boot_is_told_apart_by_the_name_the_kernel_gave_it(rig, monkeypatch):
+    monkeypatch.setattr(outages_module.boot_clock, "read", lambda: ("hub-node", 500))
+    monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "boot-1")
+    rig.outages.poll()
+    monkeypatch.setattr(outages_module.boot_clock, "read", lambda: ("hub-node", 900))
+    _tick(rig)
+    assert _items(rig) == []
+    monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "boot-2")
+    _tick(rig)
+    assert len(_items(rig)) == 1

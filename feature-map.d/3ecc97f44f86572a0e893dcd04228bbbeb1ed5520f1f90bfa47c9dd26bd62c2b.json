@@ -18,6 +18,10 @@
     "tests/hub/test_outages.py::test_the_keepers_absent_repair_lines_are_said_in_one_sentence",
     "tests/hub/test_outages.py::test_a_failed_read_of_the_keepers_lines_never_fails_the_reactor",
     "tests/hub/test_outages.py::test_a_clock_set_back_sends_nothing",
-    "tests/hub/test_outages.py::test_a_boot_second_that_decreases_is_ignored_even_once_the_poll_is_due"
+    "tests/hub/test_outages.py::test_a_boot_second_that_decreases_is_ignored_even_once_the_poll_is_due",
+    "tests/hub/test_outages.py::test_a_boot_second_that_a_step_of_the_clock_moved_is_the_same_boot_and_no_outage",
+    "tests/hub/test_outages.py::test_a_boot_the_kernel_names_anew_is_an_outage_though_its_clock_reads_an_earlier_second",
+    "tests/hub/test_outages.py::test_a_hive_that_names_its_boot_for_the_first_time_opens_no_outage",
+    "tests/hub/test_outages.py::test_the_hubs_own_boot_is_told_apart_by_the_name_the_kernel_gave_it"
   ]
 }

@@ -34,10 +34,20 @@ def test_heartbeat_creates_then_renews_the_same_hive_by_revision(bus, monkeypatc
 
 
 def test_a_beat_carries_this_machines_name_and_boot_second_while_they_can_be_read(bus, monkeypatch):
-    monkeypatch.setattr(presence.boot_clock, "read", lambda: ("pod-a", 42))
+    monkeypatch.setattr(presence.boot_clock, "read", lambda: ("node-a", 42))
+    monkeypatch.setattr(presence.boot_clock, "boot_id", lambda: "boot-1")
     presence.beat(bus, "hive-a", 1234)
     record = json.loads(bus.state("hive-presence").get("hive-a").value)
-    assert record == {"heartbeat_ms": 1234, "expires_ms": 46234, "machine": "pod-a", "booted_s": 42}
+    assert record == {
+        "heartbeat_ms": 1234,
+        "expires_ms": 46234,
+        "machine": "node-a",
+        "booted_s": 42,
+        "boot_id": "boot-1",
+    }
+    monkeypatch.setattr(presence.boot_clock, "boot_id", lambda: "")
+    presence.beat(bus, "hive-a", 2234)
+    assert "boot_id" not in json.loads(bus.state("hive-presence").get("hive-a").value)
 
 
 def test_a_beat_whose_boot_second_cannot_be_read_adds_no_machine_fields(bus, monkeypatch):
