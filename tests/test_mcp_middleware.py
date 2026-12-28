@@ -3,14 +3,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from fastmcp import Client
-from fastmcp.server.middleware.logging import LoggingMiddleware
-from fastmcp.server.middleware.timing import TimingMiddleware
-from fastmcp.utilities.tests import asgi_client
-from mcp.types import TextContent, TextResourceContents
 
 from hooks.mcp import build_server
-from scripts.mcp_serving.limits import CUT
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
@@ -28,6 +22,10 @@ def isolated(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_a_hundred_thousand_character_answer_is_cut_with_the_notice() -> None:
+    from fastmcp import Client
+
+    from scripts.mcp_serving.limits import CUT
+
     server = build_server([])
 
     @server.tool(output_schema=None)
@@ -43,6 +41,8 @@ async def test_a_hundred_thousand_character_answer_is_cut_with_the_notice() -> N
 
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_resource_pages_have_fifty_items_and_the_client_collects_every_page() -> None:
+    from fastmcp import Client
+
     server = build_server([])
 
     def read() -> str:
@@ -65,6 +65,9 @@ async def test_resource_pages_have_fifty_items_and_the_client_collects_every_pag
 @pytest.mark.parametrize("flag", [None, "0", "true", "1"])
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_logging_and_timing_are_enabled_only_by_one(monkeypatch: pytest.MonkeyPatch, flag: str | None) -> None:
+    from fastmcp.server.middleware.logging import LoggingMiddleware
+    from fastmcp.server.middleware.timing import TimingMiddleware
+
     if flag is not None:
         monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", flag)
     server = build_server([])
@@ -77,6 +80,8 @@ async def test_logging_and_timing_are_enabled_only_by_one(monkeypatch: pytest.Mo
 async def test_server_failures_use_the_mcp_log_without_argument_or_exception_values(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, enabled: bool
 ) -> None:
+    from fastmcp import Client
+
     if enabled:
         monkeypatch.setenv("AGENTIHOOKS_MCP_LOG", "1")
     server = build_server([])
@@ -105,6 +110,9 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
 async def test_refresh_tools_report_progress_and_context_diagnostics(
     monkeypatch: pytest.MonkeyPatch, operation: str
 ) -> None:
+    from fastmcp import Client
+    from mcp.types import TextContent
+
     from hooks.mcp import connectors
     from scripts.mcp_serving import watch
 
@@ -143,6 +151,10 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
 
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_http_list_answers_advertise_private_cache_lifetimes() -> None:
+    from fastmcp import Client
+    from fastmcp.utilities.tests import asgi_client
+    from mcp.types import TextResourceContents
+
     server = build_server([])
     values = ["one"]
 

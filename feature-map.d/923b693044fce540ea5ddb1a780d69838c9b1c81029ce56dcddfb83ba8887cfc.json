@@ -10,6 +10,7 @@
     "tests/test_mcp_middleware.py::test_logging_and_timing_are_enabled_only_by_one",
     "tests/test_mcp_middleware.py::test_server_failures_use_the_mcp_log_without_argument_or_exception_values",
     "tests/test_mcp_middleware.py::test_refresh_tools_report_progress_and_context_diagnostics",
-    "tests/test_mcp_middleware.py::test_http_list_answers_advertise_private_cache_lifetimes"
+    "tests/test_mcp_middleware.py::test_http_list_answers_advertise_private_cache_lifetimes",
+    "tests/test_collection_imports.py::test_no_test_module_loads_the_mcp_sdk_while_collecting"
   ]
 }

@@ -4,8 +4,6 @@ import asyncio
 import json
 from typing import Any
 
-from fastmcp import Context
-
 from hooks.connectors import brain, contract, discovery, host
 from hooks.connectors.host import Caller
 from hooks.connectors.settings import settings
@@ -81,18 +79,19 @@ def connector_refresh(name: str, session_id: str = "", cwd: str = "") -> str:
         return json.dumps({"success": False, "error": str(exc)})
 
 
-async def _refresh_tool(name: str, ctx: Context, session_id: str = "", cwd: str = "") -> str:
-    await ctx.info("Refreshing connector")
-    await ctx.debug("Reading the connector source")
-    await ctx.report_progress(0, 1, "Refreshing connector")
-    answer = await asyncio.to_thread(connector_refresh, name, session_id, cwd)
-    await ctx.report_progress(1, 1, "Connector refresh finished")
-    return answer
-
-
 def register(mcp: Any) -> None:
+    from fastmcp import Context
+
     from scripts.mcp_serving.connectors import mount
+
+    async def refresh(name: str, ctx: Context, session_id: str = "", cwd: str = "") -> str:
+        await ctx.info("Refreshing connector")
+        await ctx.debug("Reading the connector source")
+        await ctx.report_progress(0, 1, "Refreshing connector")
+        answer = await asyncio.to_thread(connector_refresh, name, session_id, cwd)
+        await ctx.report_progress(1, 1, "Connector refresh finished")
+        return answer
 
     mount(mcp)
     tool(mcp, reads=True)(connector_status)
-    mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(_refresh_tool)
+    mcp.tool(name="connector_refresh", description=connector_refresh.__doc__, output_schema=None)(refresh)

@@ -5,8 +5,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from fastmcp import Context
-
 from hooks.mcp._library import LIBRARY, caller_root
 from hooks.mcp._session import env_fallback_allowed
 from hooks.mcp._tags import WHOLE_TEXT
@@ -55,18 +53,19 @@ def doctrine_read(id: str, home: str = "") -> str:
     return json.dumps(answer(home, lambda root: {"id": id, "text": doctrine.read(root, id)}))
 
 
-async def doctrine_reload(ctx: Context) -> str:
-    from scripts.mcp_serving import watch
-
-    await ctx.info("Reloading doctrine")
-    await ctx.debug("Checking the loaded homes for changed content")
-    await ctx.report_progress(0, 1, "Reloading doctrine")
-    changed = await watch.refresh(ctx.fastmcp)
-    await ctx.report_progress(1, 1, "Doctrine reload finished")
-    return json.dumps({"success": True, "changed": changed})
-
-
 def register(mcp: Any) -> None:
+    from fastmcp import Context
+
+    async def doctrine_reload(ctx: Context) -> str:
+        from scripts.mcp_serving import watch
+
+        await ctx.info("Reloading doctrine")
+        await ctx.debug("Checking the loaded homes for changed content")
+        await ctx.report_progress(0, 1, "Reloading doctrine")
+        changed = await watch.refresh(ctx.fastmcp)
+        await ctx.report_progress(1, 1, "Doctrine reload finished")
+        return json.dumps({"success": True, "changed": changed})
+
     tool(mcp, reads=True, meta=WHOLE_TEXT)(doctrine_index)
     tool(mcp, reads=True, meta=READ_HINT)(doctrine_read)
     mcp.tool(output_schema=None, description="Reload changed doctrine and notify connected sessions.")(doctrine_reload)
