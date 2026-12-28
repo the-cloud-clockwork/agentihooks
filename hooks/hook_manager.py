@@ -15,7 +15,6 @@ Supported events:
     - Notification
     - PreCompact
     - PermissionRequest
-    - Elicitation
 
 PERFORMANCE NOTE: Heavy imports (email, transcript) are lazy-loaded only when needed
 to reduce startup time for frequent events like PreToolUse/PostToolUse.
