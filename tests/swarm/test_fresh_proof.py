@@ -363,6 +363,11 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     assert found == {}
 
 
+@pytest.mark.feature("lab-posts-gate-required")
+def test_the_missing_promotion_delivery_refusal_has_its_own_fresh_session_check() -> None:
+    assert fresh_proof.CHECKS["lab-names-missing-delivery"]()
+
+
 @pytest.mark.feature("inbox-wake-record-ends")
 def test_wake_record_check_refuses_retained_closed_records(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import inbox_wake_records
