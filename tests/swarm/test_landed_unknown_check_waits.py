@@ -3,7 +3,8 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import fresh_proof
+from scripts.feature_checks import landed_unknown_check_waits
+from scripts.swarm import fresh_proof, ledger_events
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import SwarmError
 from tests.helpers.seat import SLUG
@@ -116,3 +117,42 @@ def test_landing_registrations_are_gathered_before_the_ledger_rule_runs(
         assert fresh_proof.WAITS.format(check=NEW) in refusal
         assert len(asked) == before
     assert before > 0
+
+
+@pytest.mark.feature("landed-unknown-check-waits")
+@pytest.mark.parametrize("message", ["", "fix another task", None])
+def test_a_registration_off_dev_or_of_another_task_is_not_trusted(
+    landed: Any, monkeypatch: pytest.MonkeyPatch, message: str | None
+) -> None:
+    store, rows, _ = landed
+    task = {**rows.rows["t1"], fresh_proof.FIELD: NEW, "pr_url": COMMIT}
+    registrations(monkeypatch, NEW)
+    monkeypatch.setattr(ledger_events, "landed", lambda url: message)
+    assert fresh_proof.NAMELESS in fresh_proof.require(store.redis, SLUG, task)
+    assert not store.redis.hget(fresh_proof.PENDING, f"{SLUG}/t1")
+
+
+@pytest.mark.feature("landed-unknown-check-waits")
+def test_registration_evidence_is_scoped_to_its_ledger_write(landed: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    store, rows, _ = landed
+    task = {**rows.rows["t1"], fresh_proof.FIELD: NEW, "pr_url": COMMIT}
+    asked = registrations(monkeypatch, NEW)
+    monkeypatch.setattr(swarm_store, "connect", lambda environ=None: store)
+    gathered = fresh_proof.ask_landings(SLUG, [task])
+    before = len(asked)
+    with fresh_proof.landings_kept(gathered):
+        assert fresh_proof.WAITS.format(check=NEW) in fresh_proof.require(store.redis, SLUG, task)
+    with fresh_proof.landings_kept({}):
+        assert fresh_proof.NAMELESS in fresh_proof.require(store.redis, SLUG, task)
+    assert len(asked) == before
+
+
+@pytest.mark.feature("landed-unknown-check-waits")
+def test_the_fresh_check_detects_lost_landing_validation_and_receipt_gating(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert landed_unknown_check_waits.holds()
+    with monkeypatch.context() as broken:
+        broken.setattr(fresh_proof, "landed_checks", lambda task: ())
+        assert not landed_unknown_check_waits.holds()
+    with monkeypatch.context() as broken:
+        broken.setattr(fresh_proof, "require", lambda *args, **kwargs: "")
+        assert not landed_unknown_check_waits.holds()
