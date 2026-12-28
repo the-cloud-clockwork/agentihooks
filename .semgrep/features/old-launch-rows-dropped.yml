@@ -1,0 +1,17 @@
+rules:
+  - id: old-launch-rows-dropped
+    languages: [python]
+    severity: ERROR
+    message: Drop the old launch rows when migrate_one ends on a config it keeps or moves, or the rows nothing writes any more stay and every status read loads thousands of them.
+    patterns:
+      - pattern: |
+          def migrate_one(...):
+              ...
+      - pattern-not: |
+          def migrate_one(...):
+              ...
+              return <... drop_old_launches(...) ...>
+    paths:
+      include:
+        - /scripts/swarm/engine_migration.py
+        - '*.test.py'
