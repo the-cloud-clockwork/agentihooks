@@ -445,3 +445,41 @@ def test_fastmcp_build_passes_the_package_skill_standard() -> None:
         assert f"(references/{reference})" in body
     for step in ("doctrine://fastmcp/1", "contract test", "fastmcp inspect", "fastmcp_lint"):
         assert step in body
+
+
+@pytest.mark.asyncio
+@pytest.mark.feature("package-fastmcp-doctrine")
+async def test_fastmcp_reference_contracts(tmp_path: Path) -> None:
+    import runpy
+
+    from fastmcp import Client, FastMCP
+    from fastmcp.exceptions import ToolError
+
+    skill = Path(__file__).resolve().parents[1] / "profiles" / "package" / "skills" / "fastmcp-build"
+    root = tmp_path / "runbooks"
+    root.mkdir()
+    (root / "start.md").write_text("# Start")
+    private = tmp_path / "private.md"
+    private.write_text("private")
+    (root / "escape.md").symlink_to(private)
+    composition = runpy.run_path(str(skill / "references" / "composition_root.py"))
+    server = composition["build_server"](root)
+    async with Client(server, mode="legacy") as client:
+        assert [tool.name for tool in await client.list_tools()] == ["read_runbook"]
+        assert (await client.call_tool("read_runbook", {"path": "start.md"})).data == "# Start"
+        assert (await client.read_resource("runbook://start.md"))[0].text == "# Start"
+        for path in ("../private.md", "escape.md", str(private)):
+            with pytest.raises(ToolError, match="inside the runbook root"):
+                await client.call_tool("read_runbook", {"path": path})
+    provider = runpy.run_path(str(skill / "references" / "provider.py"))
+    notes = FastMCP("notes", on_duplicate="error")
+    notes.add_provider(provider["NotesProvider"]({"first": "public note"}))
+    async with Client(notes) as client:
+        assert [tool.name for tool in await client.list_tools()] == ["lookup_note"]
+        assert (await client.call_tool("lookup_note", {"name": "first"})).data == "public note"
+        with pytest.raises(ToolError, match="notes catalog"):
+            await client.call_tool("lookup_note", {"name": "absent"})
+    connector = runpy.run_path(str(skill / "references" / "connector.py"))
+    assert (await connector["decline"]("question", object, object(), object())).action == "decline"
+    with pytest.raises(ValueError, match="concrete caller"):
+        connector["connect"]("http://127.0.0.1:8000/mcp", "${CALLER}")
