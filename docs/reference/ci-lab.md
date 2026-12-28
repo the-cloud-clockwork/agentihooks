@@ -3615,7 +3615,7 @@ kubectl logs -n ci-lab deploy/ci-lab-scheduler | grep 'cannot expand'
 
 | Text after `cannot expand <head>:` | Cause |
 |---|---|
-| `<repo> lacks lab inputs at <sha>: <paths>` | The grader revision `<sha>` carries no `.github/workflows/test.yml`, `.github/input-keys.json` or `delivery.yaml`, each missing one named, so the repository is not set up for the lab. A promotion or backfill head needs only the first two |
+| `<repo> lacks lab inputs at <sha>: <paths>` | The grader revision `<sha>` carries no `.github/workflows/test.yml`, `.github/input-keys.json` or `delivery.yaml`, each missing one named, so the repository is not set up for the lab. Promotion and backfill expansion need only the first two; deciding the gate of main also requires the promotion head's `delivery.yaml`. Its absence names the repository, promotion commit and path and posts no gate of main |
 | `<job> uses <uses>, which was not given` | A static job calls a workflow that is not a file directly in `.github/workflows` at the grader revision, such as a workflow of another repository (`<owner>/<repo>/.github/workflows/<file>@<ref>`), or the caller passed no reusable workflows |
 | `<gate> names two gate steps` | Two gate steps resolve to the same gate name |
 | `'steps'` or `'jobs'` | The called workflow has no `jobs`, or one of its jobs has neither `steps` nor `uses` |
