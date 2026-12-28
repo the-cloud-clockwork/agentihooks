@@ -6,7 +6,7 @@ from typing import Any
 import pytest
 
 from scripts.swarm_ledger.repository import postgres, sqlite
-from tests.swarm_ledger import narrow_write_cases
+from tests.swarm_ledger import alert_expiry_cases, narrow_write_cases
 from tests.swarm_ledger.test_hierarchy_reads import PLAN_A, STATE
 
 URL = os.environ.get("LEDGER_TEST_POSTGRES_URL", "")
@@ -193,3 +193,11 @@ def test_a_narrow_claim_on_postgres_stores_what_the_whole_write_stores(monkeypat
 @pytest.mark.parametrize("prepare", narrow_write_cases.FALLBACKS)
 def test_a_claim_the_narrow_write_cannot_prove_on_postgres_writes_nothing(monkeypatch, prepare) -> None:
     narrow_write_cases.assert_falls_back(shared_store, prepare, monkeypatch)
+
+
+@pytest.mark.feature("ledger-alert-expiry-narrow-write")
+@pytest.mark.parametrize("case", sorted(alert_expiry_cases.CASES))
+def test_a_narrow_expiry_on_postgres_stores_what_the_whole_write_stores(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    alert_expiry_cases.assert_same_expiry(shared_store, case, monkeypatch)
