@@ -2410,8 +2410,8 @@ jobs:
           plants = {
               names[0]: 'LIMIT = 1\nLIMIT = 2\n',
               names[1]: 'import time\nNOW = time.time()\n',
-              names[2]: 'def client():\n    return None\n\ndef test_swap(monkeypatch):\n    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client)\n',
-              names[3]: 'import shutil\ndef test_terminal(monkeypatch):\n    monkeypatch.setattr(shutil, "get_terminal_size", lambda: (80, 24))\n',
+              names[2]: 'def client():\n    return None\n\ndef test_swap(monkeypatch):\n    monkeypatch.setattr("scripts.swarm.ledger_" r"client.Ledger" r"Client", client)\n',
+              names[3]: 'def test_terminal(monkeypatch):\n    monkeypatch.setattr("sh" r"util.get_terminal_size", lambda: (80, 24))\n',
           }
           folder = Path('tests') / 'outage_pattern_plants'
           folder.mkdir()

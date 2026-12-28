@@ -13,7 +13,7 @@ rules:
         - ledger-client-swapped-for-a-function.py
     patterns:
       - pattern-regex: |-
-          (?s)\A(?=.*(?:LedgerClient|ledger_client|\\|\+|['"]\s*['"])).*\z
+          (?s)\A(?=.*(?:LedgerClient|ledger_client|\\|\+|['"](?:\s|#[^\n]*\n)*[rRuUbBfF]{0,2}['"])).*\z
       - pattern-either:
         - patterns:
             - pattern-either:
