@@ -178,7 +178,9 @@ def test_with_the_lead_on_the_synced_drive_the_record_streams_outlast_one_host_l
     assert report["back"] and report["gate"].split()[:1] == ["records"], said
     assert {one["way"] for one in report["streams"].values()} == {"by itself"}, said
     assert not any(one["lost"] or one["unheld"] or one["revived"] for one in report["streams"].values()), said
-    assert not [line for line in report["keeper"] if line["step"] in REPAIR_STEPS], said
+    steps = [line["step"] for line in report["keeper"]]
+    assert steps[:1] == ["started"] and not set(steps) & set(REPAIR_STEPS), said
     assert set(report["home"].values()) == {power.SERVERS[3]}, said
     assert report["leaderless"] == [] and report["short_of_copies"] == {}, said
-    assert max(one["led_after_s"] for one in report["streams"].values()) < power.LIVE_WAITS_S, said
+    without = power.SCENES[scene].apart_s + max(one["led_after_s"] for one in report["streams"].values())
+    assert without < power.LIVE_WAITS_S, said

@@ -342,6 +342,8 @@ class Cluster:
     async def away(self) -> dict[str, dict[str, int]]:
         """Take the scene's machines away: cut from power, or with `apart_s` only held still for that long, with
         nothing of their disks lost; the bytes each file of each server lost."""
+        if (self.scene.lost and not self.taken) or (self.scene.apart_s and not self.scene.lost):
+            raise ValueError(f"the scene takes none of its machines away: {self.scene.lost}")
         if not self.scene.apart_s:
             return self.cut()
         pids = [one.pid() for one in self.taken]
