@@ -118,7 +118,8 @@ def test_the_tick_fences_the_silent_master_before_its_successor_starts(
     from tests.swarm.test_tick import tasks
 
     hive(store, "workstation", RETURN)
-    old = seated(store, on="workstation", state="suspect")
+    old = seated(store, on="workstation")
+    store.put_agent("sw", replace(old, state="suspect"))
     before_spawn: list[tuple[bool, tuple[bool, list[str]]]] = []
 
     class Runtime(FakeRuntime):
