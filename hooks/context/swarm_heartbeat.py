@@ -18,7 +18,7 @@ QUICK = ("Quick swarm nudge:", "Quick swarm room:")
 _TYPED_AT: dict[str, int] = {}
 STEADY, STEADY_TTL_S = "steady-work", 3600
 STEADY_GAP_MS, NOTED_EVERY_MS, RESULTS_KEPT = 10 * 60_000, 60_000, 50
-WITH_DIGIT = re.compile(r"\w*\d\w*")
+WORD, DIGIT = re.compile(r"\w+"), re.compile(r"\d")
 
 
 def beat(state: str, environ: Any = None, redis: Any = None, now_ms: int | None = None, session: str = "") -> bool:
@@ -213,7 +213,8 @@ def _result_print(payload: dict[str, Any]) -> str:
     if not answer:
         return ""
     given: dict[str, Any] = {k: v for k, v in (payload.get("tool_input") or {}).items() if k != "description"}
-    told = WITH_DIGIT.sub("", json.dumps(answer, sort_keys=True, default=str))
+    words: list[str] = WORD.findall(json.dumps(answer, sort_keys=True, default=str))
+    told = " ".join(word for word in words if not DIGIT.search(word))
     asked = json.dumps([payload.get("tool_name"), given], sort_keys=True, default=str)
     return hashlib.sha256(f"{asked}\n{told}".encode()).hexdigest()[:16]
 
