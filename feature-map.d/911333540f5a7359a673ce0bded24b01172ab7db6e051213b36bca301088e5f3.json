@@ -63,8 +63,6 @@
     "tests/drills/test_work_sources_contract.py::test_message_that_ended_after_the_listing_is_left_out",
     "tests/drills/test_work_sources_contract.py::test_bus_inventory_scope_counters_dead_letters_and_events_are_complete",
     "tests/drills/test_work_sources_contract.py::test_bus_capture_refuses_an_empty_scope",
-    "tests/drills/test_work_registry_contract.py::test_archive_replay_keeps_newest_values_live_overrides_and_removals",
-    "tests/drills/test_work_registry_contract.py::test_archive_cycles_and_missing_references_fail_closed",
     "tests/drills/test_work_registry_contract.py::test_legacy_registry_reads_only_execution_and_archive_hashes",
     "tests/drills/test_work_registry_contract.py::test_registry_record_identity_uses_execution_generation_and_terminal_state",
     "tests/drills/test_work_registry_contract.py::test_registry_sources_observe_each_backend_without_creating_state",
