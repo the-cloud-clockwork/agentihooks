@@ -197,3 +197,36 @@ def test_a_section_number_used_twice_makes_its_citation_ambiguous() -> None:
         doctrine.resolve("Core Manifesto §2", ids, {"core": ["CORE"]})
     assert doctrine.resolve("CORE#2", ids, {"core": ["CORE"]}) == "CORE#2"
     assert doctrine.resolve("Core Manifesto §3", ids, {"core": ["CORE"]}) == "CORE#3"
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_sidecar_preserves_level_and_manifesto_role_defaults(doctrine_world: dict[str, Path]) -> None:
+    from scripts.profiles import doctrine
+
+    manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
+    manifesto.write_text("---\nroles: [engineer]\n---\n" + manifesto.read_text())
+    home = _render(doctrine_world, _section("level: role\ndigest: Check the branch"))
+    row = doctrine.record(home)["sidecar"]["sections"][SECTION]
+    assert row["level"] == "role"
+    assert row["roles"] == ["engineer"]
+
+
+@pytest.mark.feature("doctrine-core-loader")
+@pytest.mark.parametrize("level", ["always", "role", "trigger"])
+def test_profile_sidecar_requires_eager_digests(doctrine_world: dict[str, Path], level: str) -> None:
+    with pytest.raises(ValueError, match="digest.*required"):
+        _render(doctrine_world, _section(f"level: {level}"))
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_sidecar_rejects_unknown_disclosure(doctrine_world: dict[str, Path]) -> None:
+    with pytest.raises(ValueError, match="unknown.*level|level.*unknown"):
+        _render(doctrine_world, _section("level: hidden"))
+
+
+@pytest.mark.feature("doctrine-core-loader")
+def test_profile_resolver_rejects_bare_section_as_ambiguous() -> None:
+    from scripts.profiles import doctrine
+
+    with pytest.raises(doctrine.AmbiguousCitation, match="ambiguous"):
+        doctrine.resolve("§3.1", ["CI#3.1"], {"ci": ["CI"]})
