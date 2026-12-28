@@ -6,6 +6,8 @@
   "seam": "scripts.tick.engine.run_graph over the registered settle step and kept dispatch prerequisite",
   "tests": [
     "tests/tick/test_settle_late_lane.py::test_settle_runs_after_the_lane_only_when_its_required_steps_finished",
-    "tests/tick/test_settle_late_lane.py::test_settle_stays_off_when_a_required_step_is_cut"
+    "tests/tick/test_settle_late_lane.py::test_settle_stays_off_when_a_required_step_is_cut",
+    "tests/tick/test_settle_late_lane.py::test_settle_stays_off_when_a_required_body_outlives_its_budget",
+    "tests/tick/test_settle_late_lane.py::test_settle_waits_for_a_pending_hook_only_inside_the_pass_deadline"
   ]
 }
