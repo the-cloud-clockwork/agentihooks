@@ -50,6 +50,7 @@ BESIDE = "beside-the-records"
 STORES = (*BUCKETS, BESIDE)
 KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
 GATE = f"$KV.{BUCKET}._gate"
+RECORD, RECORD_S = f"$KV.{BUCKET}._keeper", 15.0
 OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
@@ -511,6 +512,22 @@ async def gate(client: Client) -> str:
     return (held.data or b"").decode()
 
 
+async def record(client: Client, folder: Path, within_s: float = RECORD_S) -> list[dict[str, Any]]:
+    """The lines the keeper left beside the gate after a repair its journal shows, none when it left none in time or
+    began no repair."""
+    if not any(line["step"] == "seen" for line in journal(folder)):
+        return []
+    js, began = client.jetstream(timeout=5), time.monotonic()
+    while True:
+        try:
+            found: list[dict[str, Any]] = json.loads((await js.get_last_msg(stream(BUCKET), RECORD)).data or b"[]")
+            return found
+        except (NatsError, OSError, ValueError):
+            if time.monotonic() - began >= within_s:
+                return []
+            await asyncio.sleep(0.25)
+
+
 async def revived(client: Client, bucket: str) -> list[str]:
     """The keys deleted long before the cut that hold a value again; a stream that gives no answer is not asked for
     the rest."""
@@ -783,6 +800,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         streams = await came_back(client, owed, within_s)
         stages["read back"] = since(began)
         said = streams.pop("gate")
+        left = await record(client, folder)
         await client.close()
         report |= {
             "acknowledged": {stream(bucket): one.writes for bucket, one in written.items()},
@@ -796,6 +814,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             "streams": streams,
             "gate": said,
             "keeper": journal(folder),
+            "record": left,
             "servers": {one.name: one.holds() | {"log": one.stuck(marks[one.name])} for one in cluster.servers},
         }
         for name, one in streams.items():

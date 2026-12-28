@@ -26,6 +26,16 @@ def test_a_stream_with_more_than_one_copy_and_no_leader_after_the_way_back_is_a_
     ]
 
 
+@pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
+def test_a_play_whose_keeper_left_no_record_that_ends_with_the_gate_opened_is_a_miss() -> None:
+    opened, led = ({"stream": gate.GATE_STREAM, "step": step} for step in ("opened", "led"))
+    said = "the keeper left no record beside the gate that ends with the gate opened"
+
+    assert gate.misses(with_starters() | {"record": [led, opened]}) == []
+    assert gate.misses(with_starters() | {"record": []}) == [said]
+    assert gate.misses(with_starters() | {"record": [opened, led]}) == [said]
+
+
 @pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
 def test_a_stream_with_a_history_that_came_back_by_the_keeper_holds_more_than_one_record_of_a_subject() -> None:
     beside = power.stream(power.BESIDE)

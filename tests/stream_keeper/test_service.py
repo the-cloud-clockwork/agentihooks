@@ -284,7 +284,8 @@ def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_st
     asyncio.run(keeper.tick(cast(Client, client), 0.0))
     asyncio.run(keeper.tick(cast(Client, client), 5.0))
 
-    assert client.written == [(GATE_WAS.subject, GATE_WAS.data)] and client.headers == [{"KV-Operation": "PUT"}]
+    assert client.written[0] == (GATE_WAS.subject, GATE_WAS.data) and client.headers[0] == {"KV-Operation": "PUT"}
+    assert [subject for subject, _ in client.written] == [GATE_WAS.subject, keeper.settings.record_subject]
     assert journal(tmp_path) == [("KV_swarm-records", "opened")]
     assert not (tmp_path / "rescue" / service.GATE).exists() and keeper.held_gate is None
 

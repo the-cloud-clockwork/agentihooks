@@ -66,6 +66,9 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
     assert history["copy_messages"] > history["copy_subjects"] > 0, power.told(report)
     assert history["live_messages"] > history["live_subjects"] > 0, power.told(report)
     assert history["newest_copy"], power.told(report)
+    left = [(line["stream"], line["step"]) for line in report["record"]]
+    assert left[-1:] == [(gate.GATE_STREAM, "opened")], power.told(report)
+    assert all((name, step) in left for name in report["streams"] for step in ("seen", "led", "mended")), left
 
 
 @pytest.mark.timeout(500)

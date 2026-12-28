@@ -52,6 +52,9 @@ def misses(report: Mapping[str, Any]) -> list[str]:
     steps = [(line["stream"], line["step"]) for line in report.get("keeper", [])]
     if steps[-1:] != [(GATE_STREAM, "opened")]:
         found.append("the keeper did not open the gate as its last step")
+    left = [(line.get("stream"), line.get("step")) for line in report.get("record", [])]
+    if "record" in report and left[-1:] != [(GATE_STREAM, "opened")]:
+        found.append("the keeper left no record beside the gate that ends with the gate opened")
     for name, one in report.get("streams", {}).items():
         if not str(one.get("way", "")).startswith(BY_THE_KEEPER):
             found.append(f"{name} came back {one.get('way')}: the cut did not meet the fault")
