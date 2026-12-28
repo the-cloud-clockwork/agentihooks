@@ -1,0 +1,13 @@
+{
+  "id": "keeper-reads-the-clocks-before-it-trusts-an-hour",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The keeper tells a record of its leader's own log from a write after the return by the hour the servers stamped on it, and a clock that is wrong after an outage would mislead it. So a record above the floor that the newest copy holds as the same record at the same sequence is own log whatever hour it carries, and no clock is read for it. For a record the newest copy does not hold so, the keeper first reads the hour every server names on its page beside its own clock. Only when all stand within a few seconds of it does the hour of the record decide. When a server's clock is off or its page gives no hour, such a record is left alone as a write after the return, nothing is written over it, and the journal says clocks apart with its alert, the seconds each server stood ahead and the number of records left.",
+  "seam": "scripts.stream_keeper.watch.clocks; scripts.stream_keeper.service.Keeper.tail and Keeper.clocks_agree; scripts.stream_keeper.mend.apart, mend.stored and mend.ended",
+  "semgrep_rule": "keeper-reads-the-clocks-before-it-trusts-an-hour",
+  "tests": [
+    "tests/stream_keeper/test_watch.py::test_the_clock_of_every_server_is_read_from_its_page_beside_this_machines_own",
+    "tests/stream_keeper/test_room.py::test_a_record_the_newest_copy_holds_at_its_sequence_is_own_log_whatever_hour_it_carries",
+    "tests/stream_keeper/test_room.py::test_with_a_server_clock_off_or_unread_a_record_the_newest_copy_does_not_hold_is_left_as_a_later_write"
+  ]
+}

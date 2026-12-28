@@ -487,25 +487,84 @@ def test_records_a_leader_committed_from_its_own_log_once_it_led_are_told_from_w
 
     async def apart(client: Client, copy: Client, name: str, span: Iterable[int]) -> frozenset[int]:
         spans.append((cast(Reader, copy).server, list(span), len(lone.open)))
-        return frozenset({7})
+        return frozenset({7, 8, 9} & set(spans[-1][1]))
 
     monkeypatch.setattr(mend, "stored", stored)
     monkeypatch.setattr(mend, "ended", ended)
     monkeypatch.setattr(mend, "apart", apart)
+    monkeypatch.setattr(watch, "clocks", lambda monitors: dict.fromkeys(monitors, 0.2))
     keeper = Keeper(settings(tmp_path))
 
     own, parted = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
 
     assert own == frozenset({8}) and asked == [("nats-2", 0), ("live", 8), ("live", 9)]
-    assert (parted, spans) == (frozenset({7}), [("nats-2", [6, 7, 8], 1)])
+    assert (parted, spans) == (frozenset({7, 8}), [("nats-2", [8, 9], 1), ("nats-2", [6, 7], 1)])
     assert (lone.most, lone.opened) == (1, ["nats-2"])
     assert journal(tmp_path) == [(RECORDS.name, "own log")]
     said = lines(tmp_path)[0]
-    assert (said["records"], said["above"], said["apart"]) == (1, 2, 1)
+    assert (said["records"], said["above"], said["apart"]) == (1, 2, 2)
 
     Lone(monkeypatch, {"live": alone.Held(1, 5, {K1: 4, K3: 5}, 2)})
     nothing = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
-    assert nothing == (frozenset(), frozenset()) and len(asked) == 3 and len(spans) == 1
+    assert nothing == (frozenset(), frozenset()) and len(asked) == 3 and len(spans) == 2
+
+
+@pytest.mark.feature("keeper-reads-the-clocks-before-it-trusts-an-hour")
+def test_a_record_the_newest_copy_holds_at_its_sequence_is_own_log_whatever_hour_it_carries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Lone(monkeypatch, {"live": alone.Held(1, 30, {K1: 8, K2: 9, GATE: 30}, 3)})
+    lasts, read = {"nats-1": 5, "nats-2": 12, "nats-3": 12}, list[str]()
+
+    async def apart(client: Client, copy: Client, name: str, span: Iterable[int]) -> frozenset[int]:
+        return frozenset()
+
+    async def hour(*asked: object) -> datetime:
+        read.append("hour")
+        return datetime(2026, 12, 28, tzinfo=UTC)
+
+    def clocks(monitors: object) -> dict[str, float]:
+        read.append("clocks")
+        return {}
+
+    monkeypatch.setattr(mend, "apart", apart)
+    monkeypatch.setattr(mend, "stored", hour)
+    monkeypatch.setattr(mend, "ended", hour)
+    monkeypatch.setattr(watch, "clocks", clocks)
+
+    found = asyncio.run(Keeper(settings(tmp_path)).tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
+
+    assert (found, read) == ((frozenset({8, 9}), frozenset()), [])
+    assert [step for _, step in journal(tmp_path)] == ["own log"]
+
+
+@pytest.mark.feature("keeper-reads-the-clocks-before-it-trusts-an-hour")
+@pytest.mark.parametrize("ahead", [{"nats-1": 0.1, "nats-2": -130.0, "nats-3": 0.0}, {"nats-1": 0.0, "nats-3": 0.0}])
+def test_with_a_server_clock_off_or_unread_a_record_the_newest_copy_does_not_hold_is_left_as_a_later_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ahead: dict[str, float]
+) -> None:
+    Lone(monkeypatch, {"live": alone.Held(1, 30, {K1: 8, K2: 9, GATE: 30}, 3)})
+    lasts, read = {"nats-1": 5, "nats-2": 12, "nats-3": 12}, list[str]()
+
+    async def apart(client: Client, copy: Client, name: str, span: Iterable[int]) -> frozenset[int]:
+        return frozenset({9} & set(span))
+
+    async def hour(*asked: object) -> datetime:
+        read.append("hour")
+        return datetime(2026, 12, 28, tzinfo=UTC)
+
+    monkeypatch.setattr(mend, "apart", apart)
+    monkeypatch.setattr(mend, "stored", hour)
+    monkeypatch.setattr(mend, "ended", hour)
+    monkeypatch.setattr(watch, "clocks", lambda monitors: ahead)
+    keeper = Keeper(replace(settings(tmp_path), monitors=dict.fromkeys(lasts, "http://127.0.0.1:9")))
+
+    found = asyncio.run(keeper.tail(cast(Client, Answers()), RECORDS, copies(tmp_path), lasts, 5))
+
+    assert (found, read) == ((frozenset({8}), frozenset()), [])
+    said = lines(tmp_path)
+    assert [(line["step"], line.get("alert")) for line in said] == [("clocks apart", True), ("own log", None)]
+    assert (said[0]["ahead"], said[0]["records"], said[1]["records"]) == (ahead, 1, 1)
 
 
 @pytest.mark.feature("keeper-knows-where-its-own-log-parts-from-the-newest-copy")

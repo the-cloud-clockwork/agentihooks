@@ -1,3 +1,7 @@
+from datetime import UTC, datetime
+
+import pytest
+
 from scripts.stream_keeper import watch
 
 A, B, C = "nats-0", "nats-1", "nats-2"
@@ -56,3 +60,22 @@ def test_a_server_whose_page_does_not_answer_is_named_silent() -> None:
     view = watch.read({A: "http://127.0.0.1:9"})
 
     assert view == watch.View({}, "", (A,))
+
+
+@pytest.mark.feature("keeper-reads-the-clocks-before-it-trusts-an-hour")
+def test_the_clock_of_every_server_is_read_from_its_page_beside_this_machines_own(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    here = datetime(2026, 12, 28, 17, 0, 0, tzinfo=UTC)
+    pages = {"http://a": {"now": "2026-12-28T17:00:02.512345678Z"}, "http://b": {"now": "2026-12-28T16:58:00Z"}}
+
+    def page(monitor: str, path: str) -> watch.Said:
+        assert path == "/varz"
+        if monitor == "http://silent":
+            raise OSError("no answer")
+        return pages.get(monitor, {})
+
+    monkeypatch.setattr(watch, "page", page)
+    monitors = {A: "http://a", B: "http://b", C: "http://nameless", "nats-3": "http://silent"}
+
+    assert watch.clocks(monitors, lambda: here) == {A: 2.5, B: -120.0}
