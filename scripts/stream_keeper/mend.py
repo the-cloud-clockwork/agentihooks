@@ -79,9 +79,11 @@ async def own(client: Client) -> list[str]:
         answer = await client.request(rights.OWN, b"", timeout=OWN_S)
     except (NatsError, OSError) as error:
         raise Refused(f"{rights.OWN}: {type(error).__name__}") from error
-    said = json.loads(answer.data).get("data") or {}
-    may = (said.get("permissions") or {}).get("publish") or {}
-    return list(may.get("allow") or [">"])
+    said: dict[str, Any] = json.loads(answer.data).get("data") or {}
+    held: dict[str, Any] = said.get("permissions") or {}
+    may: dict[str, Any] = held.get("publish") or {}
+    allow: list[str] = may.get("allow") or [">"]
+    return list(allow)
 
 
 @dataclass(frozen=True)
