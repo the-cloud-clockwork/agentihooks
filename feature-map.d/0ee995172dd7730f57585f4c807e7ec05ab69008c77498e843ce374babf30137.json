@@ -1,0 +1,13 @@
+{
+  "id": "doctrine-shared-budgets",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t2-2",
+  "behaviour": "Doctrine exposes all eight shared text limits and reports overflow in the same UTF16 units as injection budgets while preserving advisory checker limits.",
+  "seam": "hooks.doctrine.budget.measure and scripts.profiles.doctrine_check.BUDGETS",
+  "tests": [
+    "tests/doctrine/test_budget.py::test_existing_checker_keeps_its_advisory_limits_and_opening_name",
+    "tests/doctrine/test_budget.py::test_every_named_limit_accepts_its_boundary_and_reports_overflow",
+    "tests/doctrine/test_budget.py::test_measure_uses_injection_budget_units",
+    "tests/doctrine/test_budget.py::test_section_alias_uses_the_soft_limit_and_unknown_kinds_fail"
+  ]
+}
