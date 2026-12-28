@@ -130,6 +130,33 @@ def test_the_accounts_are_checked_while_the_agents_of_the_hive_are_still_counted
 
 
 @pytest.mark.feature("claim-waits-side-by-side")
+def test_the_branch_a_claim_continues_from_is_read_while_the_agents_of_the_hive_are_still_counted(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rig.store.update(SLUG, repo_origin="github.com/acme/app")
+    rig.rows["t1"]["branch"] = "engineer-old"
+    asked = Event()
+    during: list[bool] = []
+    full = rig.admitter._full
+
+    def graphql(query: str, variables: dict[str, str], run: Any = None, timeout: float = 0) -> dict[str, Any]:
+        asked.set()
+        return {"repository": {"b0": {"target": {"oid": "abc123"}}}}
+
+    def count_agents(*args: Any) -> str:
+        during.append(asked.wait(2))
+        return full(*args)
+
+    monkeypatch.setattr(merge_queue, "graphql", graphql)
+    monkeypatch.setattr(rig.admitter, "_full", count_agents)
+
+    admitted = rig.admitter.admit(SLUG, ask())
+
+    assert during == [True]
+    assert admitted["task"]["reclaim"]["remote_head"] == "abc123"
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
 def test_one_account_check_of_a_claim_looks_up_the_live_masters_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
