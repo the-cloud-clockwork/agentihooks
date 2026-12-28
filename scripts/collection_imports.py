@@ -14,7 +14,7 @@ _IMPORT_BODY = (
 )
 _IMPORT = re.compile(r"(?:^|;[ \t]*)" + _IMPORT_BODY, re.MULTILINE)
 _ANY_IMPORT = re.compile(r"(?:^[ \t]*|;[ \t]*)" + _IMPORT_BODY, re.MULTILINE)
-_FUNCTION = re.compile(r"([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)\b")
+_FUNCTION = re.compile(r"^([ \t]*)(?:async[ \t]+)?def[ \t]+(\w+)\b.*\n?", re.MULTILINE)
 SDK_GROUP = 'xdist_group("mcp-sdk")'
 
 
@@ -59,24 +59,22 @@ def loads_heavy(root: Path, name: str, seen: set[str]) -> bool:
 
 
 @cache
-def _function_sources(path: Path) -> dict[str, str]:
-    lines = path.read_text().splitlines(keepends=True)
-    bodies: dict[str, str] = {}
-    for i, line in enumerate(lines):
-        if (match := _FUNCTION.match(line)) and match[2] not in bodies:
-            body: list[str] = []
-            for rest in lines[i + 1 :]:
-                stripped = rest.lstrip()
-                if stripped and len(rest) - len(stripped) <= len(match[1]) and not stripped.startswith(")"):
-                    break
-                body.append(rest)
-            bodies[match[2]] = "".join(body)
-    return bodies
+def _functions(path: Path) -> dict[str, re.Match[str]]:
+    return {match[2]: match for match in reversed(list(_FUNCTION.finditer(path.read_text())))}
+
+
+def _function_source(path: Path, function: str) -> str:
+    start = _functions(path).get(function)
+    if start is None:
+        return ""
+    text = start.string
+    after = re.compile(rf"^[ \t]{{0,{len(start[1])}}}[^\s)]", re.MULTILINE).search(text, start.end())
+    return text[start.end() : after.start() if after else len(text)]
 
 
 @cache
 def _function_imports(path: Path, function: str) -> frozenset[str]:
-    return frozenset(_import_names(_function_sources(path).get(function, ""), _ANY_IMPORT))
+    return frozenset(_import_names(_function_source(path, function), _ANY_IMPORT))
 
 
 def calls_heavy(root: Path, name: str, seen: set[str]) -> bool:
