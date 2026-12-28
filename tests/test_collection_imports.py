@@ -6,12 +6,12 @@ import pytest
 from scripts import collection_imports
 from scripts.ci_mutation import plan
 from scripts.collection_imports import (
-    SDK_GROUP,
     _function_imports,
     _import_names,
     calls_heavy,
     loads_heavy,
     loads_sdk_when_run,
+    ungrouped_sdk_tests,
 )
 from tests.shards import discover_test_files
 
@@ -183,8 +183,8 @@ def test_test_modules_that_load_the_mcp_sdk_when_run_share_one_worker() -> None:
         walked = set(clean)
         if not loads_sdk_when_run(_ROOT, source, walked):
             clean = walked
-        elif SDK_GROUP not in source:
-            offenders.append(f)
+        else:
+            offenders += [f"{f}::{name}" for name in ungrouped_sdk_tests(_ROOT, source)]
     assert offenders == []
 
 
@@ -215,11 +215,12 @@ def test_a_test_that_loads_the_sdk_beside_marked_ones_is_refused_by_name(tmp_pat
     "rest",
     [
         "def test_plain():\n    assert True\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_plain(tmp_path):\n    tmp_path.loaded('loaded')\n",
         "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_plain():\n    pass\n",
         f"{GROUPED}class TestIt:\n    def test_in_the_class(self):\n        load()\n",
         'pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]\n\ndef test_in_the_module():\n    load()\n',
     ],
-    ids=["loads nothing", "fixture of nobody", "class", "module"],
+    ids=["loads nothing", "same word", "fixture of nobody", "class", "module"],
 )
 def test_a_partly_marked_module_passes_when_each_test_that_loads_the_sdk_is_marked(tmp_path: Path, rest: str) -> None:
     _sdk_project(tmp_path, PARTLY_MARKED + rest)

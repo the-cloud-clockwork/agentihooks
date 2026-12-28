@@ -25,7 +25,7 @@ from scripts.ci_mutation.scope import discover_changes, graded_green, module_fac
 from scripts.ci_mutation.selection import estimated_seconds, file_seconds, mutation_counts, partition, stats_shards
 from scripts.ci_test_helpers import helpers
 from scripts.ci_test_plan import find_record
-from scripts.collection_imports import SDK_GROUP, loads_heavy, loads_sdk_when_run
+from scripts.collection_imports import loads_heavy, loads_sdk_when_run, ungrouped_sdk_tests
 from scripts.dep_manifest import (
     GLOBAL_FILES,
     MEASURED,
@@ -738,8 +738,8 @@ def validate_tests(root: Path, tests: list[str]) -> None:
         walked = set(clean)
         if not loads_sdk_when_run(root, source, walked):
             clean = walked
-        elif SDK_GROUP not in source:
-            raise SystemExit(f"{test}: loads the MCP SDK without the mcp-sdk worker group")
+        elif outside := ungrouped_sdk_tests(root, source):
+            raise SystemExit(f"{test}: loads the MCP SDK without the mcp-sdk worker group: {', '.join(outside)}")
 
 
 def main() -> int:
