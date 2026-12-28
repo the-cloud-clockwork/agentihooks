@@ -7,7 +7,6 @@ from importlib.util import find_spec
 from typing import Any
 from unittest.mock import Mock, patch
 
-
 TEST_ONLY = ("pytest", "mutmut", "mutmut.utils", "mutmut.utils.format_utils", "mutmut.mutation", "mutmut.mutation.data")
 
 
