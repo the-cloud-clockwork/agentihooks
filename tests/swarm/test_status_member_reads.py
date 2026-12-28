@@ -9,14 +9,17 @@ from typing import Any, cast
 
 import pytest
 
+from scripts.events import state
 from scripts.gates import catalog, modes, progress
-from scripts.hive import auth, registry
+from scripts.hive import auth, fold, registry
 from scripts.routing import master_account
+from scripts.storage.errors import NotPermitted
 from scripts.swarm import (
     agent_reads,
     capacity,
     cli,
     commands,
+    fresh_proof,
     hash_pages,
     idle,
     ledger_events,
@@ -125,6 +128,46 @@ def test_one_status_run_reads_the_hive_members_once_for_every_agent(
     assert len(member_reads) == 1
     cli.cmd_status(store, asked)
     assert len(member_reads) == 2
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_one_status_run_asks_a_store_that_refuses_the_member_links_once(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], as_json: bool
+) -> None:
+    store = swarm(monkeypatch, 3)
+    auth.link(store.redis, {"m2": "m1"})
+    asked: list[Any] = []
+
+    def refused(client: Any) -> dict[str, str]:
+        asked.append(client)
+        threading.Event().wait(0.2)
+        raise NotPermitted("no permission to read the links")
+
+    monkeypatch.setattr(auth, "parts", refused)
+    given = SimpleNamespace(slug="sw", json=as_json)
+    cli.cmd_status(store, given)
+    assert asked == [store.redis]
+    shown = capsys.readouterr().out
+    assert "hive-jr63" in shown
+    assert "hive-k7m2" in shown
+    cli.cmd_status(store, given)
+    assert asked == [store.redis] * 2
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_the_registered_check_passes_and_fails_once_a_refusal_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
+    check = fresh_proof.CHECKS["status-asks-refused-links-once"]
+    assert check()
+
+    def forgetful(client: Any, _hives: Any) -> dict[str, str]:
+        try:
+            return auth.parts(client)
+        except state.refused():
+            return {}
+
+    monkeypatch.setattr(fold, "owners", forgetful)
+    assert not check()
 
 
 @pytest.mark.feature("swarm-status-text-batched-agent-reads")

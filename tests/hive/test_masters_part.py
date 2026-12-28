@@ -9,6 +9,8 @@ import pytest
 from scripts import openbao_kv
 from scripts.events import bus, state
 from scripts.hive import auth, cli, fold, hive_names, invite, launch, names, registry, remove
+from scripts.storage.errors import NotPermitted, StoreSilent
+from scripts.swarm import status
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.codex_fakes import BAO_TOKEN, BAO_URL
 from tests.hive.test_invite import LIKE, SHARED_DEFINITION, TokenBao, _bao, _definition, _env, _hive_token_bao
@@ -256,6 +258,67 @@ def test_a_login_that_may_not_read_the_links_folds_nothing(
     monkeypatch.setenv("AGENTIHOOKS_BUS", "memory")
     monkeypatch.setattr(auth, "parts", refused)
     assert fold.owners(redis, [{"id": "main"}]) == {}
+
+
+LISTED = [{"id": "main"}]
+
+
+class Links:
+    """The links as a store answers them: each answer once, an error raised, and the last one from then on."""
+
+    def __init__(self, *answers: dict[str, str] | Exception) -> None:
+        self.answers = list(answers)
+        self.asked: list[object] = []
+
+    def __call__(self, client: object) -> dict[str, str]:
+        self.asked.append(client)
+        answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_a_timeout_that_is_no_refusal_is_raised_and_asked_again(
+    redis: "StoreClient", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    links = Links(StoreSilent("no answer"), {"part": "main"})
+    monkeypatch.setattr(auth, "parts", links)
+    with status.one_run():
+        with pytest.raises(StoreSilent):
+            fold.owners(redis, LISTED)
+        assert fold.owners(redis, LISTED) == {"part": "main"}
+    assert len(links.asked) == 2
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_a_login_that_may_read_the_links_sees_one_made_during_the_run(redis: "StoreClient") -> None:
+    with status.one_run():
+        assert fold.owners(redis, LISTED) == {}
+        auth.link(redis, {"part": "main"})
+        assert fold.owners(redis, LISTED) == {"part": "main"}
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_a_refusal_of_one_client_is_not_taken_for_another(
+    redis: "StoreClient", monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.store_double import StoreDouble
+
+    links = Links(NotPermitted("no permission"), {"part": "main"})
+    monkeypatch.setattr(auth, "parts", links)
+    with status.one_run():
+        assert fold.owners(redis, LISTED) == {}
+        assert fold.owners(cast(Any, StoreDouble()), LISTED) == {"part": "main"}
+        assert fold.owners(redis, LISTED) == {}
+
+
+@pytest.mark.feature("swarm-status-asks-refused-links-once")
+def test_a_refusal_outside_a_status_run_is_asked_again(redis: "StoreClient", monkeypatch: pytest.MonkeyPatch) -> None:
+    links = Links(NotPermitted("no permission"), {"part": "main"})
+    monkeypatch.setattr(auth, "parts", links)
+    assert fold.owners(redis, LISTED) == {}
+    assert fold.owners(redis, LISTED) == {"part": "main"}
 
 
 @pytest.mark.feature("hive-masters-part")
