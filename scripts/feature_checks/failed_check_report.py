@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
 from unittest.mock import patch
 
 THREAD, REASON = "thread-probe", "profile canary has no supported live harness ancestor"
@@ -20,9 +21,13 @@ def told() -> bool:
     with TemporaryDirectory() as folder:
         report = Path(folder) / "report.json"
 
-        def after(thread: str) -> dict[str, str]:
-            report.write_text(json.dumps({"state": "pending", "sandbox_launch": {"thread": THREAD}}))
+        def write(path: Path, data: dict[str, Any]) -> None:
+            path.write_text(json.dumps(data))
+
+        def after(thread: str) -> dict[str, Any]:
+            write(report, {"state": "pending", "sandbox_launch": {"thread": THREAD}})
             with (
+                patch.object(binding, "_report", write),
                 patch.dict(os.environ, {binding.REPORT: str(report), "CODEX_THREAD_ID": thread}),
                 patch.object(binding, "process", side_effect=ValueError(REASON)),
                 patch.object(binding, "_sandbox_process", side_effect=ValueError(REASON)),
