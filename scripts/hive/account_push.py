@@ -152,9 +152,10 @@ async def _confirmed_by_all(client: Any, jwt: str, timeout_s: float) -> list[str
 async def connect(url: str, credentials: str, timeout_s: float) -> Any:
     """A client that never comes back by itself once its connection ends."""
     library: Any = import_module("nats")
-    login: Any = import_module("scripts.events.nats").auth_options(credentials)
+    bus: Any = import_module("scripts.events.nats")
+    options: dict[str, Any] = {"name": bus.connection_name(), **bus.auth_options(credentials)}
     async with asyncio.timeout(timeout_s):
-        return await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **login)
+        return await library.connect(url, allow_reconnect=False, connect_timeout=timeout_s, **options)
 
 
 async def send(url: str, credentials: str, jwt: str, timeout_s: float) -> list[str]:

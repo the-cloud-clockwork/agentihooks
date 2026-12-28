@@ -25,7 +25,10 @@ from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 from hooks.memory import archive
 from scripts.events import nats_batch
 from scripts.events.config import REPLICAS_ENV, BusConfig, copied_stores
-from scripts.events.nats import auth_options  # pyright: ignore[reportUnknownVariableType]
+from scripts.events.nats import (
+    auth_options,  # pyright: ignore[reportUnknownVariableType]
+    connection_name,
+)
 from scripts.events.subjects import state_store
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
 
@@ -165,7 +168,7 @@ async def _session[T](server: Server, work: Callable[[_Bus], Awaitable[T]]) -> T
     if server.inbox:
         options["inbox_prefix"] = server.inbox
     connect = nats_client.connect  # pyright: ignore[reportUnknownMemberType, reportUnknownVariableType]
-    client = await connect(server.url, allow_reconnect=False, **options)
+    client = await connect(server.url, allow_reconnect=False, name=connection_name(), **options)
     try:
         return await work(_Bus(client, client.jetstream()))  # pyright: ignore[reportUnknownMemberType]
     finally:

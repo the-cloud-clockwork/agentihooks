@@ -388,6 +388,7 @@ async def serve(store, me, active=True):
 def main(active: bool = True) -> None:
     import anyio
 
+    sys.argv[0] = "inbox-channel"
     try:
         me = identity() if active else ""
     except InboxError as exc:

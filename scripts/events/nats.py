@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import re
+import socket
 import sys
 import threading
 import time
@@ -202,10 +203,20 @@ class _Lifecycle:
         _log.info("NATS bus reconnected")
 
 
+def connection_name() -> str:
+    """``program@host`` for the connection list of a server. The word after a program is its command only for
+    agentihooks; after any other it can be a swarm, an account or a task, so it is left out."""
+    program = request_counts.program_file()
+    if program == "agentihooks":
+        program = request_counts.program()
+    return f"{program}@{socket.gethostname()}"
+
+
 def connect_options(config: BusConfig) -> dict[str, Any]:
     """Bound a reconnecting client's first connect to FIRST_CONNECT_RETRIES; otherwise try twice within seconds and log no attempt."""
+    named = {"name": connection_name()}
     if config.reconnect:
-        return {"allow_reconnect": True, "max_reconnect_attempts": FIRST_CONNECT_RETRIES}
+        return {"allow_reconnect": True, "max_reconnect_attempts": FIRST_CONNECT_RETRIES, **named}
     return {
         "allow_reconnect": False,
         "max_reconnect_attempts": 1,
@@ -213,6 +224,7 @@ def connect_options(config: BusConfig) -> dict[str, Any]:
         "connect_timeout": config.connect_s or FIRST_CONNECT_S,
         "error_cb": _unreported,
         **({"tls_handshake_first": True} if config.tls_first else {}),
+        **named,
     }
 
 

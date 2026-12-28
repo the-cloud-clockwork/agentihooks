@@ -34,7 +34,7 @@ from nats.aio.client import Client
 from nats.errors import Error as NatsError
 
 from scripts.events.config import URL_ENV, BusConfig
-from scripts.events.nats import auth_options
+from scripts.events.nats import auth_options, connection_name
 from scripts.ntfy import ntfy
 from scripts.scheduler.process_timer import async_wait as scheduled_wait
 from scripts.stream_keeper import alone, files, lead, mend, watch
@@ -820,10 +820,11 @@ class Keeper:
 async def connected(keeper: Keeper) -> Client:
     """A connection to the servers, asked for again every second until one takes it."""
     settings, failed = keeper.settings, ""
+    options: dict[str, Any] = {"name": connection_name(), **settings.connect}
     while True:
         client = Client()
         try:
-            await client.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **settings.connect)
+            await client.connect(settings.url, max_reconnect_attempts=-1, reconnect_time_wait=1, **options)
             return client
         except (NatsError, OSError) as error:
             if repr(error) != failed:
