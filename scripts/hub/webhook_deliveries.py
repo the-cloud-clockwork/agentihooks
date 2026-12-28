@@ -2,7 +2,7 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from typing import TypedDict, cast
+from typing import Any, TypedDict, cast
 
 from scripts.events.bus import Bus, StateConflict
 from scripts.hub.pulls import BUCKET
@@ -22,25 +22,31 @@ class Delivery(TypedDict):
     time: float
 
 
+def _object(value: object) -> dict[str, Any]:
+    return cast(dict[str, Any], value) if isinstance(value, dict) else {}
+
+
 def metadata(body: bytes) -> tuple[str, str]:
     try:
-        payload = json.loads(body)
+        payload = _object(json.loads(body))
     except (ValueError, UnicodeError):
         return "", ""
-    if not isinstance(payload, dict):
-        return "", ""
-    repository = payload.get("repository", {})
-    repository = repository.get("full_name", "") if isinstance(repository, dict) else ""
-    if not isinstance(repository, str) or re.fullmatch(r"[\w.-]{1,100}/[\w.-]{1,100}", repository) is None:
+    repository = _object(payload.get("repository")).get("full_name", "")
+    if (
+        not isinstance(repository, str)
+        or re.fullmatch(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}", repository) is None
+    ):
         repository = ""
     candidates = [payload.get("after"), payload.get("head")]
     for name in ("pull_request", "merge_group", "check_suite", "check_run"):
-        event = payload.get(name)
-        if isinstance(event, dict):
-            head = event.get("head")
-            candidates.extend([head.get("sha") if isinstance(head, dict) else None, event.get("head_sha")])
+        event = _object(payload.get(name))
+        candidates.extend([_object(event.get("head")).get("sha"), event.get("head_sha")])
     head = next(
-        (value for value in candidates if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{40,64}", value)),
+        (
+            value
+            for value in candidates
+            if isinstance(value, str) and re.fullmatch(r"(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})", value)
+        ),
         "",
     )
     return repository, head

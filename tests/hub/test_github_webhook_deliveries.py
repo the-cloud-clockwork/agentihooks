@@ -1,6 +1,6 @@
 import json
 from concurrent.futures import ThreadPoolExecutor
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -39,12 +39,12 @@ def test_answer_and_time_survive_receiver_restart(url: str) -> None:
     provisioner = nats.open_bus(BusConfig(url=url))
     provisioner.state("hub-github")
     provisioner.close()
-    receiver = nats.open_bus(BusConfig(url=url, provision=False))
+    receiver = cast(Bus, nats.open_bus(BusConfig(url=url, provision=False)))
     try:
         assert ("status", 200) in deliver(receiver, "before-restart")
     finally:
         receiver.close()
-    restarted = nats.open_bus(BusConfig(url=url, provision=False))
+    restarted = cast(Bus, nats.open_bus(BusConfig(url=url, provision=False)))
     try:
         audit = DeliveryLog(restarted, clock=lambda: 101.0)
         assert audit.find("before-restart") == {
@@ -66,7 +66,7 @@ def test_answer_and_time_survive_receiver_restart(url: str) -> None:
 
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_records_expire_and_the_collection_is_bounded() -> None:
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
     now = [100.0]
     audit = DeliveryLog(bus, clock=lambda: now[0])
     audit.record(headers("old"), BODY, 200)
@@ -86,7 +86,7 @@ def test_records_expire_and_the_collection_is_bounded() -> None:
 @pytest.mark.parametrize("answer,body", [(401, BODY), (400, b"not json"), (503, BODY)])
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) -> None:
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
     audit = DeliveryLog(bus, clock=lambda: 100.0)
     audit.record(headers("rejected"), body, answer)
     found = audit.find("rejected")
@@ -99,7 +99,7 @@ def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) ->
 
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
     store = bus.state("hub-github")
     audit = DeliveryLog(bus, clock=lambda: 100.0)
     create = store.create
@@ -119,7 +119,7 @@ def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: p
 
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPatch) -> None:
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
 
     def unavailable(bucket: str, fleet: bool = False) -> Any:
         raise ConnectionError("store unavailable")
@@ -133,7 +133,7 @@ def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPat
 def test_delivery_lookup_does_not_start_a_receiver(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    bus = memory.open_bus(BusConfig())
+    bus = cast(Bus, memory.open_bus(BusConfig()))
     DeliveryLog(bus).record(headers("lookup"), BODY, 200)
     monkeypatch.setattr(github_webhooks, "open_bus", lambda config: bus)
     monkeypatch.delenv(github_webhooks.SECRET_ENV, raising=False)

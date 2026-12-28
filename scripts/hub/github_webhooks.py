@@ -204,7 +204,7 @@ def handler(ingress: Ingress, audit: DeliveryLog | None = None) -> type[BaseHTTP
                 status = answer(self.headers, body)
             if audit is not None:
                 try:
-                    audit.record(self.headers, body, status)
+                    audit.record(dict(self.headers.items()), body, status)
                 except Exception:
                     print("github-webhook: could not retain delivery answer", file=sys.stderr)
                     status = 503
