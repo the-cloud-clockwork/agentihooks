@@ -72,18 +72,19 @@ def test_the_fresh_check_of_the_front_door_handoff_passes_on_the_installed_code(
 
 @pytest.mark.feature("front-door-handoff-check")
 @pytest.mark.parametrize(
-    "fault",
+    ("fault", "point"),
     [
-        _finished_written_back,
-        _handoff_not_taken,
-        _started_in_another_seat,
-        _confirmed_by_anybody,
-        _confirmation_not_kept,
-        _started_beside_the_old_session,
+        (_finished_written_back, front_door_handoff.STAYS_FINISHED),
+        (_handoff_not_taken, front_door_handoff.SUCCEEDS),
+        (_started_in_another_seat, front_door_handoff.SUCCEEDS),
+        (_confirmed_by_anybody, front_door_handoff.CONFIRMED),
+        (_confirmation_not_kept, front_door_handoff.CONFIRMED),
+        (_started_beside_the_old_session, front_door_handoff.ALONE),
     ],
 )
 def test_the_fresh_check_of_the_front_door_handoff_sees_each_rule_taken_away(
-    fault: Fault, monkeypatch: pytest.MonkeyPatch
+    fault: Fault, point: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fault(monkeypatch)
+    assert front_door_handoff.missing() == point
     assert fresh_proof.CHECKS[CHECK]() is False

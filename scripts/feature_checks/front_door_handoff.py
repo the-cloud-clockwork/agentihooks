@@ -11,6 +11,10 @@ from typing import Any, cast
 from unittest.mock import Mock, patch
 
 SLUG, HARNESS, NOW_MS = "probe", "claude", 1_800_000_000_000
+STAYS_FINISHED = "a master that handed off stays finished when a pass writes an older copy of its record back"
+SUCCEEDS = "its successor starts once in the same seat with that Handoff v2"
+ALONE = "no successor starts while the old session runs"
+CONFIRMED = "only the holder of the seat confirms the handoff, which then stands there"
 
 
 class Sessions:
@@ -85,8 +89,21 @@ def _confirms(store: Any, transfer: str, agent: Any) -> bool:
     return True
 
 
-def _played() -> bool:
-    from scripts.handoff import contracts, transfers
+def _only_the_holder_confirms(store: Any, transfer: str, old: str, holder: Any) -> bool:
+    """Whether the old master and a stranger are refused and the confirmation of ``holder`` stands in its seat."""
+    from scripts.handoff import transfers
+
+    others = [replace(holder, name=name) for name in (old, store.next_name(SLUG, holder.lane))]
+    if any(_confirms(store, transfer, other) for other in others) or not _confirms(store, transfer, holder):
+        return False
+    kept = cast(Any, transfers).get(store, SLUG, transfer)
+    held = (kept["predecessor"], kept["successor"], kept["seat"], kept["continuity"].get("by"))
+    return held == (old, holder.name, holder.seat, holder.name)
+
+
+def _played() -> str:
+    """The first point the played handoff does not show, empty when it shows all four."""
+    from scripts.handoff import contracts
     from scripts.inbox.seats import seat_address
     from scripts.swarm import cli, fresh_proof
     from scripts.swarm.seat_words_smoke import DOCUMENT
@@ -98,11 +115,10 @@ def _played() -> bool:
     old: str = store.next_name(SLUG, MASTER)
     record = AgentRecord(old, MASTER, MASTER, seat=seat, state="working", started_at=NOW_MS)
     if contracts.problems(DOCUMENT, bool, store, SLUG, record):
-        return False
+        return SUCCEEDS
     store.start_execution(SLUG, record)
     store.seats.occupy(seat, old, NOW_MS)
     sessions.live.add(old)
-
     ledger = Mock()
     ledger.task.return_value = None
 
@@ -111,31 +127,28 @@ def _played() -> bool:
 
     sessions.seen, sessions.stays = hands_off, True
     _pass(store, sessions)
-    if [(agent.name, agent.state) for agent in store.agents(SLUG)] != [(old, "finished")]:
-        return False
+    if [agent.state for agent in store.agents(SLUG) if agent.name == old] != ["finished"]:
+        return STAYS_FINISHED
     _pass(store, sessions)
     if sessions.started or old not in sessions.live:
-        return False
+        return ALONE
     sessions.stays = False
     _pass(store, sessions)
     if len(sessions.started) != 1:
-        return False
+        return SUCCEEDS
     [(new, task, beside)], [holder] = sessions.started, store.agents(SLUG)
+    if beside:
+        return ALONE
     given: dict[str, Any] = task["transfer"] or {}
-    if beside or (holder.name, holder.seat) != (new, seat) or given.get("handoff") != DOCUMENT:
-        return False
-    others = [replace(holder, name=name) for name in (old, store.next_name(SLUG, MASTER))]
-    if any(_confirms(store, given["id"], other) for other in others) or not _confirms(store, given["id"], holder):
-        return False
-    kept = cast(Any, transfers).get(store, SLUG, given["id"])
-    return (kept["predecessor"], kept["successor"], kept["seat"], kept["continuity"].get("by")) == (old, new, seat, new)
+    if (holder.name, holder.seat) != (new, seat) or given.get("handoff") != DOCUMENT:
+        return SUCCEEDS
+    return "" if _only_the_holder_confirms(store, given["id"], old, holder) else CONFIRMED
 
 
-def brings_up() -> bool:
-    """Whether a front door master that hands off with a Handoff v2, while a tick pass holds an older copy of its
-    record, stays finished once that pass wrote the copy back; whether no successor starts while the old session runs
-    and one starts in the same seat with that handoff once it is gone; and whether only the holder of the seat confirms
-    the handoff, which then stands confirmed there."""
+def missing() -> str:
+    """The first of the four points the installed code does not show, empty when it shows them all: a front door master
+    hands off with a Handoff v2 while a tick pass holds an older copy of its record, and that pass writes the copy
+    back; the next passes find the old session still running, then gone; the successor confirms the handoff."""
     from hooks import config
     from scripts.events import state
     from scripts.handoff import envelope
@@ -154,3 +167,8 @@ def brings_up() -> bool:
         patch.object(envelope, "with_orders", return_value={}),
     ):
         return _played()
+
+
+def brings_up() -> bool:
+    """Whether the installed code shows all four points of a front door handoff."""
+    return not missing()
