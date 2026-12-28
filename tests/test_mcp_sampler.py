@@ -62,7 +62,7 @@ async def test_without_a_sampler_the_refusal_names_the_setting() -> None:
     sampler = configured({})
     assert sampler == NoSampler()
     with pytest.raises(ToolError) as refused:
-        await sampler.sample("system", "text")
+        await sampler.complete("system", "text", 20)
     assert str(refused.value) == f"no model is configured: set {SETTING}"
 
 
@@ -149,7 +149,11 @@ async def test_the_brief_of_the_gateway_holds_three_sections_in_four_hundred_cha
 @pytest.mark.feature("mcp-doctrine-brief")
 @pytest.mark.parametrize("content", [None, "a brief"])
 async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
-    home: Path, monkeypatch: pytest.MonkeyPatch, content: str | None
+    home: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    content: str | None,
+    capsys: pytest.CaptureFixture[str],
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     _gateway(monkeypatch, content)
     server = _server(monkeypatch, GATEWAY)
@@ -157,6 +161,8 @@ async def test_no_answer_of_the_server_holds_what_opens_the_gateway(
         brief = await text_of(client, "doctrine_brief", words="landing")
         tools = str(await client.list_tools())
     assert PLANTED not in brief and PLANTED not in tools
+    captured = capsys.readouterr()
+    assert PLANTED not in captured.err + captured.out + caplog.text
     assert json.loads(brief)["success"] is (content is not None)
 
 
