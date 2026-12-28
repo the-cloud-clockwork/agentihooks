@@ -14,6 +14,7 @@
   ],
   "tests": [
     "tests/lifecycle/test_reinstall.py::test_install_schedules_one_five_minute_cron_connected_to_the_sweep_slot",
+    "tests/lifecycle/test_reinstall.py::test_the_sweep_schedules_on_the_scheduler_of_this_machine",
     "tests/lifecycle/test_reinstall.py::test_install_cancels_a_prior_live_entry_before_rescheduling",
     "tests/lifecycle/test_reinstall.py::test_scheduled_never_mixes_with_the_gc_timers_entries",
     "tests/lifecycle/test_reinstall.py::test_install_captures_the_notify_address_from_the_swarm_env",

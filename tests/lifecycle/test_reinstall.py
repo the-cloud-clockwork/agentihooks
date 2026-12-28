@@ -1,4 +1,5 @@
 import json
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -66,6 +67,15 @@ def test_install_schedules_one_five_minute_cron_connected_to_the_sweep_slot(sche
     entry = scheduler.get(entry_id)
     assert entry.record["expression"] == reinstall.CRON
     assert any(slot["signal"] == "timeout" for slot in entry.record["slots"])
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
+def test_the_sweep_schedules_on_the_scheduler_of_this_machine():
+    from hooks.lifecycle import reinstall
+
+    built = reinstall._scheduler()
+    assert isinstance(built, Scheduler)
+    assert (built.machine, built.namespace) == (socket.gethostname(), None)
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
