@@ -650,8 +650,8 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
     run("swarm_ledger", _swarm_ledger, payload)
     run("trace_flush", _request_trace_flush, payload, "prompt")
     run("quota_refresh", _inject_quota_refresh, session_id)
-    if not run("quota_policy", _prompt_quota_policy, payload, session_id, typed):
-        run("quota_usage", _prompt_quota_usage, session_id)
+    run("quota_policy", _prompt_quota_policy, payload, session_id, typed)
+    run("quota_usage", _prompt_quota_usage, session_id)
     run("claude_md_cap", _prompt_claude_md_cap, payload, session_id, typed)
     run("enforcements", _prompt_enforcements, payload, session_id)
     run("rules_refresh", _prompt_rules_refresh, session_id)
@@ -677,9 +677,9 @@ def _prompt_quota_usage(session_id: str, *, force: bool = False) -> None:
         log("quota usage user prompt failed", {"error": str(e)})
 
 
-def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) -> bool:
+def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) -> None:
     if sys.platform == "win32":
-        return False
+        return
     try:
         from hooks.config import QUOTA_POLICY_ENABLED
 
@@ -697,10 +697,8 @@ def _prompt_quota_policy(payload: dict[str, Any], session_id: str, typed: bool) 
             if _policy_text:
                 _inject_quota_policy(_policy_text, also_log=False, skip_compression=True, kind="alert")
                 _prompt_quota_usage(session_id, force=True)
-                return True
     except Exception as e:
         log("quota policy user prompt failed", {"error": str(e)})
-    return False
 
 
 def _prompt_secrets(payload: dict) -> None:

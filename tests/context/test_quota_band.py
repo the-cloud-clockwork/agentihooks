@@ -232,5 +232,6 @@ def test_a_prompt_quota_directive_forces_one_banner(monkeypatch: pytest.MonkeyPa
     _read(75)
     assert quota_usage.banner_on_change(SID)
     hook_manager._prompt_quota_policy({"cwd": ""}, SID, False)
+    hook_manager._prompt_quota_usage(SID)
     assert sum("7D REMAINING: 75%" in text for text in seen) == 1
     assert any("QUOTA: HAND OFF NOW" in text for text in seen)

@@ -237,11 +237,13 @@ def _window_line(label: str, window: object) -> str | None:
     return f"{label} REMAINING: {100.0 - used:.0f}% | {_reset_text(window.get('resets_at'))}"
 
 
-def quota_banner(session_id: str) -> str | None:
-    reading = live_reading(session_id)
-    if reading is None:
-        return None
-    week = _window_line("7D", reading[2].get("seven_day"))
+def quota_banner(session_id: str, *, limits: Mapping[str, Any] | None = None) -> str | None:
+    if limits is None:
+        reading = live_reading(session_id)
+        if reading is None:
+            return None
+        limits = reading[2]
+    week = _window_line("7D", limits.get("seven_day"))
     return f"{_TITLE}\n{week}" if week else None
 
 
@@ -277,14 +279,14 @@ def _new_band(session_id: str, bands: Mapping[str, int], *, force: bool = False,
 
 def quota_banner_if_changed(session_id: str, *, force: bool = False, tool_call: bool = True) -> str | None:
     reading = live_reading(session_id) if session_id else None
-    week = _window_line("7D", reading[2].get("seven_day")) if reading else None
+    banner = quota_banner(session_id, limits=reading[2]) if reading else None
     if (
         reading is None
-        or week is None
+        or banner is None
         or not _new_band(session_id, _bands(reading[2]), force=force, tool_call=tool_call)
     ):
         return None
-    return f"{_TITLE}\n{week}"
+    return banner
 
 
 def banner_on_change(session_id: str) -> str | None:

@@ -517,6 +517,7 @@ def test_quota_spacing_defers_a_change_without_periodic_repeats(
     _record_banner_week(banner_session, 75)
     assert quota_usage.quota_banner_if_changed(banner_session) is not None
     _record_banner_week(banner_session, 48)
+    assert all(quota_usage.quota_banner_if_changed(banner_session, tool_call=False) is None for _ in range(3))
     assert quota_usage.quota_banner_if_changed(banner_session) is None
     assert quota_usage.quota_banner_if_changed(banner_session) is None
     assert quota_usage.quota_banner_if_changed(banner_session) is not None
