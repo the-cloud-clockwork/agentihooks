@@ -200,6 +200,7 @@ def test_the_ledger_keeps_how_a_replacement_continued_and_from_which_watermark()
         "pull_scopes",
         "watchdog",
         "review_rounds",
+        "review_reader_launches",
         "pending_comments",
         "pending_release",
         "batching_oversize",
