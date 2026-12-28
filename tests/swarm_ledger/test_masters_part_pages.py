@@ -282,10 +282,10 @@ def test_links_that_do_not_come_in_time_fail_the_answer(
 def test_an_answer_that_failed_does_not_wait_for_the_links(
     store: RedisStore, now: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    answered = threading.Event()
+    answered, in_time = threading.Event(), list[bool]()
 
     def slow(_: object) -> dict[str, str]:
-        answered.wait(10)
+        in_time.append(answered.wait(5))
         return {}
 
     def failed(*_: object) -> None:
@@ -293,12 +293,10 @@ def test_an_answer_that_failed_does_not_wait_for_the_links(
 
     monkeypatch.setattr(auth, "parts", slow)
     monkeypatch.setattr(launch, "in_few_rounds", failed)
-    began = time.monotonic()
     with pytest.raises(ConnectionError, match="the store is gone"):
         hives.view(store, now)
-    took = time.monotonic() - began
     answered.set()
-    assert took < 5
+    assert False not in in_time
 
 
 @pytest.mark.feature("hives-links-beside-first-reads")
