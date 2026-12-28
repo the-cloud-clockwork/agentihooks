@@ -75,15 +75,15 @@ class HttpListCache:
         self.cache_ttl = cache_ttl
 
     async def __call__(self, ctx: sdk.ServerRequestContext[Any, Any], call_next: sdk.CallNext) -> sdk.HandlerResult:
-    result = await call_next(ctx)
-    if (
-        ctx.request is not None
-        and ctx.method in {"tools/list", "resources/list", "resources/templates/list", "prompts/list"}
-        and ctx.protocol_version >= "2026-07-28"
-        and isinstance(result, dict)
-    ):
-        return {**result, "ttlMs": self.cache_ttl * 1000, "cacheScope": "private"}
-    return result
+        result = await call_next(ctx)
+        if (
+            ctx.request is not None
+            and ctx.method in {"tools/list", "resources/list", "resources/templates/list", "prompts/list"}
+            and ctx.protocol_version >= "2026-07-28"
+            and isinstance(result, dict)
+        ):
+            return {**result, "ttlMs": self.cache_ttl * 1000, "cacheScope": "private"}
+        return result
 
 
 def limits() -> list[Middleware]:
