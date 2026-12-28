@@ -409,11 +409,16 @@ def _match(check: str, expected: object, actual: object) -> None:
         )
 
 
-def _unbound_working(agent: AgentRecord, order: Start) -> bool:
-    """The master start watch marks a live master working on its own hook beat before its acknowledgement binds it."""
-    return (
-        agent.lane == placement.MASTER and agent.state == "working" and agent.runtime_target == {"host_id": order.hive}
-    )
+def _unbound(agent: AgentRecord, order: Start) -> bool:
+    """Whether a watch marked the agent of a start before its acknowledgement binds it: the master start watch marks a
+    master working on its own beat, and the tick marks an agent of any lane suspect while its hive reports no pane for
+    it, then working."""
+    return agent.state in ("working", "suspect") and agent.runtime_target == {"host_id": order.hive}
+
+
+def reap_id(slug: str, execution_id: str, generation: int) -> str:
+    """The id of the order that ends one execution on its hive, under which the hive's answer is kept."""
+    return f"reap:{slug}:{execution_id}:{generation}"
 
 
 def _ttl(route_kind: str) -> int:
@@ -767,7 +772,7 @@ class HiveLaunch:
         self.orders.command(
             order.hive,
             CommandOrder(
-                f"reap:{order.slug}:{order.execution_id}:{order.generation}",
+                reap_id(order.slug, order.execution_id, order.generation),
                 "reap_execution",
                 slug=order.slug,
                 execution_id=order.execution_id,
@@ -1083,7 +1088,7 @@ class HiveLaunch:
             current = self.store.execution_occupants(self.slug).get(agent.seat)
             _match("seat occupant", order.execution_id, current.execution_id if current else None)
             _match("generation", order.generation, agent.generation)
-            if agent.state == "launching" or _unbound_working(agent, order):
+            if agent.state == "launching" or _unbound(agent, order):
                 agent = self.record(agent, order, ack)
             _match("runtime target", agent.runtime_target, ack.target)
             _match("pane", agent.pane_id, ack.execution.get("pane_id", agent.pane_id))

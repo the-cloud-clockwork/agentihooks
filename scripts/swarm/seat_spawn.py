@@ -2,6 +2,7 @@
 
 import re
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
@@ -48,17 +49,20 @@ def room_refused(error: BaseException) -> bool:
 def may_live(
     store: Any, slug: str, runtime: Any, record: AgentRecord, error: BaseException, spawned: bool, after_ms: int
 ) -> bool:
-    """Whether a session whose spawn call raised may still be running. The runtime's own live names answer at once.
+    """Whether a session whose spawn call raised may still be running. A session its hive answered it ended is dead,
+    whatever an older report still names; otherwise the runtime's own live names answer at once.
     Missing from there, a session known to be on this very host is proven dead only by this host's own process
     list; one known to be on another hive, only by that hive's own report, observed after the launch call ended,
     naming others but not it. With no machine known, a spawn call that itself returned a placement opened a
     session whatever the error says, so it may be alive; otherwise see no_machine_may_live."""
     try:
+        host = record.runtime_target.get("host_id") or record.hive
+        if host and record.execution_id and reaped(store, slug, record, host):
+            return False
         if record.name in runtime.live_names():
             return True
         from scripts.swarm.commands import hive_id
 
-        host = record.runtime_target.get("host_id") or record.hive
         if host:
             if host == hive_id():
                 from scripts.terminate_agent import sessions
@@ -73,6 +77,21 @@ def may_live(
     except Exception as exc:
         print(f"could not tell whether {record.name} is alive: {exc}", file=sys.stderr)
         return True
+
+
+def reaped(store: Any, slug: str, record: AgentRecord, hive: str) -> bool:
+    """Whether the hive answered that it ended this very execution. An order to end it that has no answer yet is waited
+    for, at most three heartbeats, since a hive reads its orders once each heartbeat."""
+    from scripts.hive import launch, orders, registry
+
+    sent, order = orders.Orders(store.redis), launch.reap_id(slug, record.execution_id, record.generation)
+    if not store.redis.hexists(sent.command_receipt(hive, order), "sent"):
+        return False
+    for _ in range(3 * registry.BEAT_SECONDS):
+        if ack := sent.command_ack(hive, order):
+            return ack.status == orders.DONE
+        time.sleep(1)
+    return False
 
 
 def no_machine_may_live(store: Any, slug: str, record: AgentRecord, error: BaseException) -> bool:
