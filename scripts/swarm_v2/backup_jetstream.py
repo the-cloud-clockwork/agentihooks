@@ -25,10 +25,7 @@ from nats.js.errors import APIError, NoStreamResponseError, NotFoundError
 from hooks.memory import archive
 from scripts.events import nats_batch
 from scripts.events.config import REPLICAS_ENV, BusConfig, copied_stores
-from scripts.events.nats import (
-    auth_options,  # pyright: ignore[reportUnknownVariableType]
-    connection_name,
-)
+from scripts.events.nats import auth_options, connection_name  # pyright: ignore[reportUnknownVariableType]
 from scripts.events.subjects import state_store
 from scripts.swarm_v2.backup import FAILED, PARTIAL, VERIFIED, Refused
 
