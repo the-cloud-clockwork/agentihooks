@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 from typing import Any, cast
 
+from scripts.inbox.record_layout import INLINE_ITEMS
 from scripts.swarm import automated_gc, fresh_proof, launch_check, naming
 from scripts.swarm.store import AgentRecord, RedisStore
 from scripts.tick.steps.claims import Runtime
@@ -38,7 +39,7 @@ def dropped() -> bool:
     for agent in agents:
         launch_check.record(store, SLUG, agent, miss, AT, 1, held=agent == held)
     key = store.key(SLUG, "launch-check-reports")
-    for number in range(batch + 1):
+    for number in range(max(batch + 1, INLINE_ITEMS + 1)):
         agent = AgentRecord(naming.build("engineer", "a1b2c3", number + 4), "eng", f"old-{number}")
         launch_check.record(store, SLUG, agent, miss, AT, 1)
     before = int(store.redis.hlen(key))
