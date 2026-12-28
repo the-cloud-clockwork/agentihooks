@@ -72,33 +72,12 @@ def layers(tmp_path, monkeypatch):
     loose_condition = _condition(loose_repo / ".agentihooks" / "conditions")
     runtime_condition = _condition(config.AGENTIHOOKS_HOME / "conditions")
 
-    broadcasts = tmp_path / "broadcast.json"
-    stamp = {"created_at": "2026-10-05T00:00:00Z", "ttl_seconds": 3600, "expires_at": "2999-01-01T00:00:00Z"}
-    broadcasts.write_text(
-        json.dumps(
-            [
-                {"id": "bc-op", "message": TEXT, "severity": "alert", "source": "operator", **stamp},
-                {"id": "bc-other", "message": "deploy freeze", "severity": "alert", "source": "operator", **stamp},
-                {
-                    "id": "bc-brain",
-                    "message": f"[Operator Intent]\n{TEXT}",
-                    "severity": "info",
-                    "source": "brain-adapter",
-                    "channel": "brain",
-                    "origin": {"id": "operator-intent", "file": "http://brain/feed"},
-                    **stamp,
-                },
-            ]
-        )
-    )
-
     with (
         patch("hooks.context.enforcement._store_path", return_value=runtime),
         patch("hooks.context.enforcement._get_bundle_path", return_value=bundle),
         patch("hooks.context.enforcement._get_active_profile", return_value="anton"),
         patch("hooks.context.enforcement._get_linked_profiles", return_value={}),
         patch("hooks.context.conditions.profile_chain.read_state", return_value={}),
-        patch("hooks.context.broadcast._broadcast_path", return_value=broadcasts),
     ):
         yield {
             "dev": dev,
@@ -111,7 +90,6 @@ def layers(tmp_path, monkeypatch):
             "loose_store": loose_store,
             "loose_condition": loose_condition,
             "runtime_condition": runtime_condition,
-            "broadcasts": broadcasts,
         }
 
 
@@ -148,8 +126,6 @@ def test_a_planted_directive_is_found_in_every_layer(layers):
         ("enforcement", str(layers["loose_store"]), "clear"),
         ("condition", str(layers["loose_condition"]), "clear"),
         ("condition", str(layers["runtime_condition"]), "clear"),
-        ("broadcast", "bc-op", "clear"),
-        ("brain", "operator-intent", "followup"),
     }
 
 
@@ -173,7 +149,7 @@ def _ids(path):
     return {e["id"] for e in json.loads(path.read_text())["enforcements"]}
 
 
-def test_apply_clears_the_runtime_layers_and_files_a_brain_followup(layers):
+def test_apply_clears_the_runtime_layers_and_files_a_follow_up_for_each_tracked_file(layers):
     _correct()
     filed = []
 
@@ -183,12 +159,6 @@ def test_apply_clears_the_runtime_layers_and_files_a_brain_followup(layers):
     assert _ids(layers["loose_store"]) == set()
     assert not layers["loose_condition"].exists()
     assert not layers["runtime_condition"].exists()
-    remaining = {m["id"] for m in json.loads(layers["broadcasts"].read_text())}
-    assert remaining == {"bc-other", "bc-brain"}
-    assert (
-        "The operator intent brain entry still carries a directive marked wrong for the agentihooks repo: "
-        "qitp rule leaked here. Brain regenerates it, so fix it at its source."
-    ) in filed
     assert sorted(text for text in filed if text.startswith("One ")) == [
         "One enforcement directive in the bundle repo is marked wrong for the agentihooks repo: "
         "qitp rule leaked here. Remove it with a commit pushed straight to dev.",
@@ -252,7 +222,6 @@ def test_the_cli_prints_the_sweep_plan(layers, capsys):
 
     out = capsys.readouterr().out
     assert f"bad-1\tenforcement\tpr\t{layers['tracked_store']}" in out
-    assert "bad-1\tbrain\tfollowup\toperator-intent" in out
     assert _ids(layers["runtime"]) == {"r-bad", "r-keep"}
 
 

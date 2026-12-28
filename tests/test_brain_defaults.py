@@ -32,7 +32,6 @@ _BRAIN_KEYS = (
     "BRAIN_CHANNEL",
     "BRAIN_REFRESH_TOOL_CALLS",
     "BRAIN_HTTP_TIMEOUT",
-    "BRAIN_HOT_ARCS_TOP_N",
     "BRAIN_PAYLOAD_MAX_BYTES",
 )
 
@@ -174,7 +173,6 @@ def test_brain_owned_client_policy_is_loaded_from_agentibrain(brain_env, monkeyp
         "BRAIN_CHANNEL=memory\n"
         "BRAIN_REFRESH_TOOL_CALLS=17\n"
         "BRAIN_HTTP_TIMEOUT=4\n"
-        "BRAIN_HOT_ARCS_TOP_N=7\n"
         "BRAIN_PAYLOAD_MAX_BYTES=2048\n"
     )
 
@@ -184,7 +182,6 @@ def test_brain_owned_client_policy_is_loaded_from_agentibrain(brain_env, monkeyp
     assert config.BRAIN_CHANNEL == "memory"
     assert os.environ["BRAIN_REFRESH_TOOL_CALLS"] == "17"
     assert config.BRAIN_HTTP_TIMEOUT == 4
-    assert config.BRAIN_HOT_ARCS_TOP_N == 7
     assert config.BRAIN_PAYLOAD_MAX_BYTES == 2048
 
 

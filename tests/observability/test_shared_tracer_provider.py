@@ -86,13 +86,15 @@ def test_hook_and_brain_spans_share_one_tracer_provider(
 
     exporter, providers, register = sdk
     if brain_first:
-        telemetry.emit_span("brain.delivery", {"brain": True})
+        with telemetry.span_ctx("brain.delivery", {"brain": True}):
+            pass
     tracer = otel.get_tracer()
     assert tracer is not None
     with tracer.start_as_current_span("hook.dispatch", attributes={"hook": True}):
         pass
     if not brain_first:
-        telemetry.emit_span("brain.delivery", {"brain": True})
+        with telemetry.span_ctx("brain.delivery", {"brain": True}):
+            pass
     telemetry.flush()
     spans = {span.name: span for span in exporter.get_finished_spans()}
     assert set(spans) == {"hook.dispatch", "brain.delivery"}
@@ -105,46 +107,25 @@ def test_hook_and_brain_spans_share_one_tracer_provider(
 
 
 @pytest.mark.feature("hooks-brain-shared-tracer-provider")
-def test_emit_span_preserves_name_attributes_and_times(
-    sdk: tuple[InMemorySpanExporter, list[TracerProvider], Mock], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from hooks import telemetry
-
-    monkeypatch.setattr(telemetry, "time", SimpleNamespace(time_ns=Mock(side_effect=[1_000_000_000, 2_000_000_000])))
-    telemetry.emit_span(
-        "brain.ingest",
-        {"text": "value", "count": 2, "ratio": 0.5, "ready": True, "omitted": None, "items": [1], "long": "x" * 600},
-        duration_ms=12.5,
-    )
-    telemetry.flush()
-    (span,) = sdk[0].get_finished_spans()
-    assert span.name == "brain.ingest"
-    assert span.attributes == {
-        "text": "value",
-        "count": 2,
-        "ratio": 0.5,
-        "ready": True,
-        "items": "[1]",
-        "long": "x" * 600,
-    }
-    assert span.start_time == 987_500_000
-    assert span.end_time == 2_000_000_000
-    assert span.instrumentation_scope is not None
-    assert span.instrumentation_scope.name == "agentihooks.brain"
-
-
-@pytest.mark.feature("hooks-brain-shared-tracer-provider")
 def test_span_ctx_exports_attributes_and_updated_attributes(
     sdk: tuple[InMemorySpanExporter, list[TracerProvider], Mock],
 ) -> None:
     from hooks import telemetry
 
-    with telemetry.span_ctx("brain.tick", {"initial": 1, "omitted": None}) as handle:
+    given = {"initial": 1, "omitted": None, "text": "value", "ratio": 0.5, "ready": True, "long": "x" * 600}
+    with telemetry.span_ctx("brain.tick", given) as handle:
         handle.set_attrs({"initial": 2, "items": [3], "omitted": None})
     telemetry.flush()
     (span,) = sdk[0].get_finished_spans()
     assert span.name == "brain.tick"
-    assert span.attributes == {"initial": 2, "items": "[3]"}
+    assert span.attributes == {
+        "initial": 2,
+        "items": "[3]",
+        "text": "value",
+        "ratio": 0.5,
+        "ready": True,
+        "long": "x" * 600,
+    }
     assert span.instrumentation_scope is not None
     assert span.instrumentation_scope.name == "agentihooks.brain"
     assert span.start_time is not None
@@ -161,7 +142,6 @@ def test_telemetry_without_spans_never_starts_the_sdk(
 
     telemetry.flush()
     monkeypatch.setattr(config, "OTEL_HOOKS_ENABLED", False)
-    telemetry.emit_span("disabled", {})
     with telemetry.span_ctx("disabled", {}) as handle:
         handle.set_attrs({"value": 1})
     telemetry.flush()
@@ -180,7 +160,8 @@ def test_telemetry_flush_drains_the_shared_otel_providers(
 
     flush = Mock(wraps=otel.flush)
     monkeypatch.setattr(otel, "flush", flush)
-    telemetry.emit_span("brain.flush", {"value": 1})
+    with telemetry.span_ctx("brain.flush", {"value": 1}):
+        pass
     telemetry.flush()
     flush.assert_called_once_with()
     (span,) = sdk[0].get_finished_spans()
@@ -200,10 +181,9 @@ def test_sdk_unavailable_keeps_direct_http_span_fallback(
     monkeypatch.setattr(
         telemetry, "time", SimpleNamespace(time_ns=lambda: 1_000_000_000, time=Mock(side_effect=[10.0, 10.25]))
     )
-    telemetry.emit_span("brain.fallback", {"value": "kept", "omitted": None}, duration_ms=12.5)
-    with telemetry.span_ctx("brain.context.fallback", {"initial": "kept"}) as handle:
+    with telemetry.span_ctx("brain.context.fallback", {"initial": "kept", "omitted": None}) as handle:
         handle.set_attrs({"extra": [1]})
-    assert post.call_count == 2
+    assert post.call_count == 1
     spans = []
     for call in post.call_args_list:
         request = call.args[0]
@@ -212,11 +192,10 @@ def test_sdk_unavailable_keeps_direct_http_span_fallback(
         (scope,) = json.loads(request.data)["resourceSpans"][0]["scopeSpans"]
         assert scope["scope"] == {"name": "agentihooks.brain"}
         spans.extend(scope["spans"])
-    assert [span["name"] for span in spans] == ["brain.fallback", "brain.context.fallback"]
-    assert [span["startTimeUnixNano"] for span in spans] == ["987500000", "750000000"]
-    assert [span["endTimeUnixNano"] for span in spans] == ["1000000000", "1000000000"]
-    assert spans[0]["attributes"] == [{"key": "value", "value": {"stringValue": "kept"}}]
-    assert spans[1]["attributes"] == [
+    assert [span["name"] for span in spans] == ["brain.context.fallback"]
+    assert [span["startTimeUnixNano"] for span in spans] == ["750000000"]
+    assert [span["endTimeUnixNano"] for span in spans] == ["1000000000"]
+    assert spans[0]["attributes"] == [
         {"key": "initial", "value": {"stringValue": "kept"}},
         {"key": "extra", "value": {"stringValue": "[1]"}},
     ]
@@ -234,17 +213,15 @@ def test_tracer_acquisition_failure_keeps_direct_http_fallback(
     post = Mock()
     monkeypatch.setattr(otel, "get_tracer", acquire)
     monkeypatch.setattr(telemetry.urllib.request, "urlopen", post)
-    telemetry.emit_span("brain.acquire.error", {"value": "kept"})
     with telemetry.span_ctx("brain.context.error", {"initial": "kept"}) as handle:
         handle.set_attrs({"extra": "kept"})
-    assert acquire.call_count == 2
-    assert post.call_count == 2
+    assert acquire.call_count == 1
+    assert post.call_count == 1
     spans = [
         json.loads(call.args[0].data)["resourceSpans"][0]["scopeSpans"][0]["spans"][0] for call in post.call_args_list
     ]
-    assert [span["name"] for span in spans] == ["brain.acquire.error", "brain.context.error"]
-    assert spans[0]["attributes"] == [{"key": "value", "value": {"stringValue": "kept"}}]
-    assert spans[1]["attributes"] == [
+    assert [span["name"] for span in spans] == ["brain.context.error"]
+    assert spans[0]["attributes"] == [
         {"key": "initial", "value": {"stringValue": "kept"}},
         {"key": "extra", "value": {"stringValue": "kept"}},
     ]

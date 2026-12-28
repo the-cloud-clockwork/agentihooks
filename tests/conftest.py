@@ -427,12 +427,6 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("hooks.context.documentation_session.HOME", fake_state_dir)
     monkeypatch.setattr("hooks.config.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))
     monkeypatch.setattr("hooks.context.broadcast.BROADCAST_FILE", str(fake_state_dir / "broadcast.json"))
-    monkeypatch.setattr(
-        "hooks.config.BROADCAST_DELIVERY_STATE_FILE", str(fake_state_dir / "broadcast_delivery_state.json")
-    )
-    monkeypatch.setattr(
-        "hooks.context.broadcast.BROADCAST_DELIVERY_STATE_FILE", str(fake_state_dir / "broadcast_delivery_state.json")
-    )
     monkeypatch.setattr("hooks.context.context_recycle.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_policy.AGENTIHOOKS_HOME", fake_state_dir)
     monkeypatch.setattr("hooks.context.quota_usage.AGENTIHOOKS_HOME", fake_state_dir)

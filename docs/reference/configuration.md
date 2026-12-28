@@ -68,7 +68,7 @@ reaches over HTTP. See [MCP Transport](../hooks/mcp-transport.md).
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_URL` | -- | Base URL of the gateway's chat completions endpoint. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_MODEL` | -- | Model name the gateway is asked for. |
 | `AGENTIHOOKS_DOCTRINE_SAMPLER_KEY_VARIABLE` | -- | Name of the variable that holds the gateway key, never the key itself. |
-| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the session-scoped tools (`channel_acknowledge`). One process serves every session, so its environment cannot identify the caller. |
+| `MCP_SESSION_ID_BANNER_ENABLED` | `true` | Inject the session's own id at SessionStart, so the agent can pass it to the tools that take a `session_id`: timers, stopwatches, crons, workflows and connectors. One process serves every session, so its environment cannot identify the caller. |
 | `AGENTIHOOKS_MCP_TRANSPORT` | -- | Read by `agentihooks init` only, overriding `MCP_TRANSPORT` for that run. Use for a one-off install without editing `~/.agentihooks/.env`. |
 
 ---
@@ -178,13 +178,11 @@ periodic re-injection.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BROADCAST_ENABLED` | `true` | Enable/disable broadcast text delivery; the session registry and inbox addressing remain active. |
-| `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Path to the broadcast file. Set to a shared mount for multi-node deployments. |
-| `BROADCAST_MAX_MESSAGES` | `50` | Maximum concurrent broadcasts. Oldest expire first when limit is reached. |
-| `BROADCAST_CRITICAL_ON_PRETOOL` | `true` | Inject critical broadcasts on `PreToolUse` via `additionalContext` JSON. |
+| `BROADCAST_ENABLED` | `true` | Off, `agentihooks status` reports no sessions. Sessions register and get inbox messages either way. |
+| `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Its folder holds the session list, `active-sessions.json`. No broadcast text is stored. |
 | `AGENTIHOOKS_BASE_CHANNELS` | `""` (empty) | Comma-separated channel subscription floor. Default ships in `profiles/default/.claude/settings.overrides.json` env block as `"brain,amygdala"`. Layered: profile env → repo `.claude/settings.json` env → repo `.claude/settings.local.json` env → container launch ENV (highest). Empty / unset → session only receives global broadcasts (no `channel` field). Wildcard `*` subscribes to everything. Whitespace and duplicates are trimmed/deduped at parse time. Mid-session change requires a session restart. |
 
-See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI documentation.
+See [Broadcast System](../hooks/broadcast.md) for the commands and who gets a message.
 
 ---
 
@@ -566,8 +564,7 @@ duplicating them into its own environment file.
 | `BRAIN_SOURCE_TYPE` | `file` | Legacy fallback backend used only when `BRAIN_URL` is unset. |
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
 | `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
-| `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum rows a session is shown of a hot arcs table in a broadcast. |
-| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall and of a broadcast as a session is shown it. |
+| `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall as a session is shown it. |
 | `BRAIN_REFRESH_TOOL_CALLS` | `20` | Tool calls between two refreshes of a brain connector of the brain kernel; `every` in the profile wins. AgentiHooks only hands it on from the brain's `.env`: its own adapter reads the feed at a start and on no tool call. |
 
 ---

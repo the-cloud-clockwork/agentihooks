@@ -61,48 +61,6 @@ def client(monkeypatch, url, *, swarm=False, reference="SWARM_BRAIN_API_TOKEN", 
         monkeypatch.delenv(brain_binding.VARIABLE, raising=False)
 
 
-def test_retiring_unscoped_entries_locks_the_shared_broadcast_file(brains, monkeypatch):
-    import contextlib
-
-    locked = []
-    real_lock = broadcast._file_lock
-
-    @contextlib.contextmanager
-    def recording_lock(path):
-        locked.append(path)
-        with real_lock(path):
-            yield
-
-    monkeypatch.setattr(broadcast, "_file_lock", recording_lock)
-    assert broadcast.retire_channel_source("brain", "brain-adapter") == 0
-    assert locked == [broadcast._broadcast_path()]
-
-
-def test_fleet_emergency_channels_reach_every_brain_audience(brains, monkeypatch):
-    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
-    broadcast.create_broadcast("fleet notice", severity="info")
-
-    for url, swarm in ((PERSONAL, False), (SWARM, True), ("", True)):
-        client(monkeypatch, url, swarm=swarm)
-        messages = [m["message"] for m in broadcast.get_pending_broadcasts(f"session-{url}-{swarm}")]
-        assert "fleet halt" in messages and "fleet notice" in messages
-
-
-@pytest.mark.feature("hook-modules-marked")
-@pytest.mark.parametrize("subscribed", [("brain", "amygdala"), ("*",)])
-@pytest.mark.parametrize("channel", ["amygdala", f"amygdala@{brain_identity(url=PERSONAL)}"])
-def test_an_emergency_signal_an_older_install_stored_reaches_no_session(
-    brains: Brains, monkeypatch: pytest.MonkeyPatch, channel: str, subscribed: tuple[str, ...]
-) -> None:
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", subscribed)
-    stored = {"message": "vault disk full", "severity": "critical", "persistent": True, "source": "amygdala-hook"}
-    broadcast.reconcile_channel_broadcasts(channel, [stored])
-    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
-    client(monkeypatch, PERSONAL)
-
-    assert [m["message"] for m in broadcast.get_pending_broadcasts("reader")] == ["fleet halt"]
-
-
 def test_overlapping_outbox_files_drain_only_into_their_own_brain(brains, same_names, monkeypatch):
     client(monkeypatch, PERSONAL)
     writer._write_to_outbox([MARKER], "personal-session", str(brains.outbox))
@@ -251,7 +209,6 @@ def test_a_swarm_drain_holds_while_the_ambient_brain_differs_from_the_binding(br
 
 
 def test_a_bound_marker_records_the_binding_brain_and_reference(brains, monkeypatch):
-    from scripts.swarm_v2.keyspace import brain_identity
 
     client(monkeypatch, SWARM, swarm=True)
     writer._write_to_outbox([MARKER], "swarm-session", str(brains.outbox))

@@ -42,17 +42,6 @@ def stores(tmp_path):
         yield {"bundle": bundle, "profile": profile, "runtime": runtime, "local": local, "repo": repo}
 
 
-@pytest.fixture()
-def broadcast_file(tmp_path):
-    path = tmp_path / "broadcast.json"
-    path.write_text("[]")
-    with (
-        patch("hooks.context.broadcast._broadcast_path", return_value=path),
-        patch("hooks.context.broadcast.BASE_CHANNELS", ["brain"]),
-    ):
-        yield path
-
-
 def _locators():
     return {row["source"]: row.get("locator") for row in injection_trace.trace(SID)}
 
@@ -79,36 +68,6 @@ def test_a_condition_names_its_file_and_layer():
     assert _locators() == {
         "pre-bash.guard.sh": {"layer": "profile", "file": "/profiles/anton/conditions/pre-bash.guard.sh"}
     }
-
-
-def test_a_broadcast_names_its_message_id(broadcast_file):
-    from hooks.context.broadcast import create_broadcast, get_broadcast_context
-
-    message_id = create_broadcast("Deploy freeze", "alert", source="operator")
-    assert get_broadcast_context(SID, [message_id])
-
-    assert _locators() == {message_id: {"id": message_id}}
-
-
-def test_a_brain_entry_names_its_entry_id_and_file(broadcast_file):
-    from hooks.context.broadcast import get_broadcast_context, reconcile_channel_broadcasts
-
-    origin = {"id": "arc-42", "file": "/feed/hot-arcs.md"}
-    entry = {"message": "Arc forty two is hot.", "source": "brain-adapter", "origin": origin}
-    [message_id] = reconcile_channel_broadcasts("brain", [entry])["created_ids"]
-    assert get_broadcast_context(SID, [message_id])
-
-    assert _locators() == {message_id: origin}
-
-
-def test_a_republished_brain_entry_keeps_the_new_file(broadcast_file):
-    from hooks.context.broadcast import reconcile_channel_broadcasts
-
-    for file in ("/old/arc.md", "/new/arc.md"):
-        origin = {"id": "arc-1", "file": file}
-        reconcile_channel_broadcasts("brain", [{"message": "body", "source": "brain-adapter", "origin": origin}])
-
-    assert [m["origin"] for m in json.loads(broadcast_file.read_text())] == [{"id": "arc-1", "file": "/new/arc.md"}]
 
 
 def test_a_correction_copies_the_locator_and_both_listings_print_it(stores, capsys):

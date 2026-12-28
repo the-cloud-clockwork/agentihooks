@@ -8,13 +8,8 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _clean_broadcast(tmp_path):
-    """Redirect broadcast state to tmp dir."""
-    bcast_file = tmp_path / "broadcast.json"
-    sessions_file = tmp_path / "active-sessions.json"
-    with (
-        patch("hooks.context.broadcast._broadcast_path", return_value=bcast_file),
-        patch("hooks.context.broadcast._sessions_path", return_value=sessions_file),
-    ):
+    """Redirect the session list to tmp dir."""
+    with patch("hooks.context.broadcast._sessions_path", return_value=tmp_path / "active-sessions.json"):
         yield
 
 
@@ -49,83 +44,6 @@ class TestBaseChannelsEnv:
         monkeypatch.setenv("AGENTIHOOKS_BASE_CHANNELS", "brain,amygdala")
         cfg, bcast = self._reload_config()
         assert bcast.BASE_CHANNELS == cfg.BASE_CHANNELS == ("brain", "amygdala")
-
-
-class TestChannelFiltering:
-    def test_global_message_reaches_all(self):
-        from hooks.context.broadcast import _message_matches_channel
-
-        assert _message_matches_channel({"message": "global"}, []) is True
-        assert _message_matches_channel({"message": "global"}, ["brain"]) is True
-        assert _message_matches_channel({"message": "global"}, ["*"]) is True
-
-    def test_channel_message_filtered(self):
-        from hooks.context.broadcast import _message_matches_channel
-
-        msg = {"message": "brain msg", "channel": "brain"}
-        assert _message_matches_channel(msg, ["brain"]) is True
-        assert _message_matches_channel(msg, ["ops"]) is False
-        assert _message_matches_channel(msg, []) is False
-
-    def test_wildcard_receives_all(self):
-        from hooks.context.broadcast import _message_matches_channel
-
-        msg = {"message": "brain msg", "channel": "brain"}
-        assert _message_matches_channel(msg, ["*"]) is True
-
-    def test_get_pending_filters_by_channel(self):
-        from hooks.context.broadcast import create_broadcast, get_pending_broadcasts
-
-        create_broadcast("global msg", severity="info")
-        create_broadcast("brain msg", severity="info", channel="brain")
-        create_broadcast("ops msg", severity="info", channel="ops")
-
-        # Mock session channels
-        with patch("hooks.context.broadcast._get_session_channels", return_value=["brain"]):
-            pending = get_pending_broadcasts("sess-1")
-        # Should get global + brain, not ops
-        messages = [m["message"] for m in pending]
-        assert "global msg" in messages
-        assert "brain msg" in messages
-        assert "ops msg" not in messages
-
-    def test_no_channels_gets_only_global(self):
-        from hooks.context.broadcast import create_broadcast, get_pending_broadcasts
-
-        create_broadcast("global msg", severity="info")
-        create_broadcast("brain msg", severity="info", channel="brain")
-
-        with patch("hooks.context.broadcast._get_session_channels", return_value=[]):
-            pending = get_pending_broadcasts("sess-2")
-        messages = [m["message"] for m in pending]
-        assert "global msg" in messages
-        assert "brain msg" not in messages
-
-
-class TestClearByChannel:
-    def test_clear_specific_channel(self):
-        from hooks.context.broadcast import _load_broadcasts, clear_broadcasts, create_broadcast
-
-        create_broadcast("global msg", severity="info")
-        create_broadcast("brain 1", severity="info", channel="brain")
-        create_broadcast("brain 2", severity="info", channel="brain")
-        create_broadcast("ops msg", severity="info", channel="ops")
-
-        count = clear_broadcasts(channel="brain")
-        assert count == 2
-        remaining = _load_broadcasts()
-        channels = [m.get("channel") for m in remaining]
-        assert "brain" not in channels
-        assert None in channels  # global still there
-        assert "ops" in channels
-
-    def test_clear_all(self):
-        from hooks.context.broadcast import clear_broadcasts, create_broadcast
-
-        create_broadcast("msg1", severity="info")
-        create_broadcast("msg2", severity="info", channel="brain")
-        count = clear_broadcasts()
-        assert count == 2
 
 
 class TestBrainAdapter:

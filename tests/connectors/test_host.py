@@ -116,32 +116,6 @@ def test_the_blocks_of_one_event_share_the_size_its_profile_allows(codex: Callab
     assert sum(len(text.encode()) for text in texts) <= 200
 
 
-@pytest.mark.feature("connector-blocks")
-def test_channel_blocks_replace_what_the_connector_published_and_reach_a_subscriber_once(
-    codex: Callable[..., Fake], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("news",))
-    fake = codex(Fake(every=1))
-    lifecycle.start("one", "/w")
-    fake.says = {"refresh": [Block("first", channel="news", severity="alert")]}
-    ((kind, text),) = lifecycle.tool_call({}, "one")
-    assert kind == "connector" and "first" in text
-    assert lifecycle.tool_call({}, "one") == []
-
-    def held() -> list[tuple[str, str]]:
-        return [(row["message"], row["source"]) for row in broadcast._load_broadcasts() if row.get("channel") == "news"]
-
-    fake.says = {"refresh": [Block("second", channel="news")]}
-    lifecycle.tool_call({}, "one")
-    assert held() == [("second", "connector:fake")]
-    fake.says = {"refresh": []}
-    lifecycle.tool_call({}, "one")
-    assert held() == [("second", "connector:fake")]
-    fake.says = {"refresh": [Block("", channel="news")]}
-    lifecycle.tool_call({}, "one")
-    assert held() == []
-
-
 @pytest.mark.feature("emit-through-inbox")
 def test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing(home: Homes, install: Install) -> None:
     def to_a_channel(_event: Event) -> Any:

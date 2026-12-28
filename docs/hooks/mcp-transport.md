@@ -126,8 +126,8 @@ unexpanded reference counts as none. Failing beats acting as the wrong agent.
 of the loopback connection and asks whether it is a master session. When it finds
 none, for example on a machine without `/proc`, it refuses.
 
-SessionStart injects a banner naming the session's own id for
-`channel_acknowledge`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
+SessionStart injects a banner naming the session's own id for the tools that
+take a `session_id`. Set `MCP_SESSION_ID_BANNER_ENABLED=false` to suppress it.
 
 ## What a shared server costs
 
@@ -269,9 +269,7 @@ in `~/.claude.json`.
 journalctl --user -u agentihooks-mcp.service -f   # or: tail -f the nohup log
 ```
 
-In a live session, `channel_acknowledge("<message id>", session_id="<your id>")`
-should return success, and a call with the argument omitted should return
-`no session id resolvable` — that error is the guard working, not a fault.
+In a live session, `enforcement_list()` should return success.
 
 ## Configuration
 

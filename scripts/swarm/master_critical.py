@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from hooks.context import broadcast
 from scripts.master_login_chain import BUDGET
 from scripts.swarm import lifetime, master_move, master_start, operator_grace, runtime
 from scripts.swarm.health.findings import MINUTE_MS, Finding
@@ -141,8 +140,7 @@ def _pass(
     """The record's part of a watch pass, run under the swarm's lock. The outage starts at the last beat of the front
     door master's own hooks, and no start is forced within a retry window of one."""
     state = read(store, slug)
-    if alert := state.pop("alert", None):
-        broadcast.clear_broadcasts(message_id=alert)
+    state.pop("alert", None)
     if why:
         return _clear(store, slug, state, why)
     beat = min(master_move.reported_at(store, slug), now_ms)

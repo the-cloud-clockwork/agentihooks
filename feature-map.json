@@ -10289,10 +10289,9 @@
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-otel-one-tracer-provider",
       "behaviour": "Hook and brain spans share one tracer provider in either call order, preserving exported brain scope, names, attributes and times; telemetry flush drains the shared provider, no span telemetry stays lazy, and missing SDK keeps direct HTTP fallback.",
-      "seam": "hooks.telemetry.emit_span, span_ctx and flush through hooks.observability.otel.get_tracer",
+      "seam": "hooks.telemetry.span_ctx and flush through hooks.observability.otel.get_tracer",
       "tests": [
         "tests/observability/test_shared_tracer_provider.py::test_hook_and_brain_spans_share_one_tracer_provider",
-        "tests/observability/test_shared_tracer_provider.py::test_emit_span_preserves_name_attributes_and_times",
         "tests/observability/test_shared_tracer_provider.py::test_span_ctx_exports_attributes_and_updated_attributes",
         "tests/observability/test_shared_tracer_provider.py::test_telemetry_without_spans_never_starts_the_sdk",
         "tests/observability/test_shared_tracer_provider.py::test_telemetry_flush_drains_the_shared_otel_providers",
@@ -19436,6 +19435,21 @@
       "id": "brain-alert-scope",
       "reason": "The hook that gave a session the emergency signal of its brain is gone, so no alert belongs to one brain any more; hook-modules-marked holds that no session is told such a signal, one an older install stored included.",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-amygdala-out"
+    },
+    {
+      "id": "standing-broadcast-sent-once",
+      "reason": "The delivery of broadcast text by hooks is gone, so no standing text is held or repeated; emit-through-inbox holds that a broadcast reaches the inbox once and no hook injects it.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
+    },
+    {
+      "id": "broadcast-record-forgets-ended-session",
+      "reason": "The record of what broadcast text a session was told is gone with the delivery of that text; emit-through-inbox holds that no hook injects a broadcast.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
+    },
+    {
+      "id": "broadcast-record-forgets-ended-sub-agent",
+      "reason": "The record of what broadcast text a sub agent was told is gone with the delivery of that text; broadcast-delivery-file-keeps-session-registry holds that a stopped sub agent closes its own record.",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox"
     }
   ]
 }

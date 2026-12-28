@@ -306,7 +306,7 @@ def _run_start_conditions(payload: dict) -> None:
 def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, subagent: bool = False) -> None:
     try:
         from hooks.context.account_sessions import agent_pid, session_account
-        from hooks.context.broadcast import HAS_TEXT, register_session
+        from hooks.context.broadcast import register_session
 
         pid = agent_pid()
         register_session(
@@ -318,22 +318,8 @@ def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, sub
             supersede=not subagent,
             name="" if subagent else os.environ.get("AGENTIHOOKS_AGENT_NAME", ""),
         )
-        if HAS_TEXT:
-            from hooks.context.broadcast import check_and_inject_broadcasts
-
-            check_and_inject_broadcasts(session_id)
     except Exception as error:
         log("broadcast session start failed", {"error": str(error)})
-
-
-def _broadcast_tool_blocks(payload: dict[str, Any], session_id: str, can_inject: bool) -> list[tuple[str, str]]:
-    from hooks.context.broadcast import HAS_TEXT
-
-    if not HAS_TEXT:
-        return []
-    from hooks.context.broadcast import pretool_blocks
-
-    return pretool_blocks(payload, session_id, can_inject)
 
 
 def on_session_start(payload: dict[str, Any]) -> None:
@@ -399,7 +385,7 @@ def on_session_start(payload: dict[str, Any]) -> None:
         _inject_sid(
             f"Your {_host} session_id is `{session_id}`. Pass it as the "
             "`session_id` argument to the agentihooks MCP tools that need caller "
-            "identity — channel_acknowledge."
+            "identity — the timer, stopwatch, cron, workflow and connector tools."
         )
 
     from hooks.targets import is_codex as _is_codex
@@ -616,26 +602,6 @@ def on_session_end(payload: dict[str, Any]) -> None:
             log("broadcast session_end failed", {"error": str(e)})
 
 
-def _prompt_broadcasts(session_id: str) -> None:
-    from hooks.context.broadcast import HAS_TEXT
-
-    if not HAS_TEXT:
-        return
-    try:
-        from hooks.context.broadcast import _get_session_channels
-        from scripts.swarm_v2 import broadcast_bridge
-
-        broadcast_bridge.claim(session_id, _get_session_channels(session_id), os.environ)
-    except Exception as e:
-        log("fleet broadcast claim failed", {"error": str(e)})
-    try:
-        from hooks.context.broadcast import check_and_inject_broadcasts
-
-        check_and_inject_broadcasts(session_id)
-    except Exception as e:
-        log("broadcast user_prompt failed", {"error": str(e)})
-
-
 def on_user_prompt_submit(payload: dict[str, Any]) -> None:
     guard_model_limit(payload)
     session_id = payload.get("session_id", "")
@@ -659,7 +625,6 @@ def _prompt_overrun(budget: PromptBudget) -> None:
 
 
 def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str) -> None:
-    from hooks.config import BROADCAST_ENABLED
     from hooks.context import keep_going, scheduled_prompts, swarm_gates
 
     his = _keep_typed_time(payload)
@@ -690,8 +655,6 @@ def _prompt_steps(budget: PromptBudget, payload: dict[str, Any], session_id: str
         run("connectors", connectors.prompt, payload, session_id)
     run("voice", _prompt_voice, payload, session_id, typed)
     run("controls", _prompt_controls, payload, session_id, typed)
-    if BROADCAST_ENABLED:
-        run("broadcasts", _prompt_broadcasts, session_id)
     run("refocus", _inject_refocus, session_id, "prompt")
 
 
@@ -1508,11 +1471,8 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
     secrets written to files, but detection, logging and telemetry still run; inline secrets that write no
     file are noted, never blocked. The credential read guard runs on every target and blocks rather than
     redacts, because a value that reaches the transcript must be rotated; bypass mode does not lift it.
-    Broadcast and enforcement context merge into one hookSpecificOutput object, because Claude Code drops
-    a second JSON line. Codex PreToolUse has no context channel, so enforcement is recovered on
-    PostToolUse and broadcasts use their UserPromptSubmit path.
-    The critical on PreToolUse broadcast opt in is owned by the broadcast module; this handler checks only
-    BROADCAST_ENABLED.
+    The context blocks merge into one hookSpecificOutput object, because Claude Code drops a second JSON
+    line. Codex PreToolUse has no context channel, so enforcement is recovered on PostToolUse.
     """
     from hooks.config import SECRETS_MODE
 
@@ -1873,10 +1833,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("quota usage pretool failed", {"error": str(e)})
 
-    from hooks.context.broadcast import record_told
-
-    _pretool_blocks.extend(_broadcast_tool_blocks(payload, session_id, _can_inject_pretool))
-
     if _can_inject_pretool:
         _pretool_blocks.extend(_session_blocks(payload, session_id))
 
@@ -1922,8 +1878,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
                 "pretool context dropped — no PreToolUse context channel on this target",
                 {"blocks": len(_pretool_blocks)},
             )
-    if _can_inject_pretool and (_emitter.forced() or _emitter.has_buffered()):
-        _emitter.when_last_sent(partial(record_told, session_id, _pretool_context, payload.get("agent_id", "")))
 
 
 _NEAR_CREDENTIAL = re.compile(
@@ -2023,22 +1977,10 @@ def on_post_tool_use(payload: dict[str, Any]) -> None:
 
         if not can_inject_context("PreToolUse"):
             from hooks.common import inject_context
-            from hooks.config import BROADCAST_ENABLED
-            from hooks.context.broadcast import HAS_TEXT
 
             recycle_context = _recycle_directive(_trace_session_id, payload.get("agent_id", ""))
             if recycle_context:
                 inject_context(recycle_context, also_log=False, skip_compression=True)
-            if BROADCAST_ENABLED and HAS_TEXT:
-                from hooks.context.broadcast import get_posttool_context, record_told
-                from hooks.targets import emitter
-
-                broadcast_context = get_posttool_context(_trace_session_id)
-                if broadcast_context:
-                    inject_context(broadcast_context, also_log=False, skip_compression=True)
-                    emitter.when_last_sent(
-                        partial(record_told, _trace_session_id, broadcast_context, payload.get("agent_id", ""))
-                    )
             if ENFORCEMENT_INJECTION_ENABLED:
                 from hooks.context.enforcement import get_posttool_enforcements
 
@@ -2467,7 +2409,6 @@ def on_subagent_start(payload: dict[str, Any]) -> None:
 
     Mirrors on_session_start brain logic so dispatched subagents get:
       - task recall injected via brain_adapter
-      - broadcasts delivered via broadcast.check_and_inject_broadcasts
       - brain.delivery spans visible in ClickHouse/Langfuse
 
     This is the fix for the "subagents have no brain" gap (BRAIN-MVP item #21).
@@ -2642,14 +2583,13 @@ def on_pre_compact(payload: dict[str, Any]) -> None:
     except Exception as e:
         log("enforcement compact reset failed", {"error": str(e)})
     try:
-        from hooks.context import broadcast, cron_texts, quota_policy, quota_usage
+        from hooks.context import cron_texts, quota_policy, quota_usage
 
         quota_usage.forget_bands(session_id)
         quota_policy.forget_told(session_id)
-        broadcast.forget_told(payload.get("agent_id") or session_id)
         cron_texts.compacted(payload)
     except (ImportError, OSError) as e:
-        log("quota band or broadcast compact reset failed", {"error": str(e)})
+        log("quota band compact reset failed", {"error": str(e)})
     _request_trace_flush(payload, "compact")
 
 

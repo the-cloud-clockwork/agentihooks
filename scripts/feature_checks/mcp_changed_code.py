@@ -20,7 +20,7 @@ SECONDS = 60
 HOST = "127.0.0.1"
 PACKAGES = ("hooks", "scripts", "profiles")
 LOADED_AT_START = "scripts/events/config.py"
-LOADED_BY_THE_CALL = "hooks/context/broadcast.py"
+LOADED_BY_THE_CALL = "hooks/context/enforcement.py"
 ADDED = "added_by_the_pull"
 RESTARTS = "server restarts"
 ANSWERED = '"success": true'
@@ -62,8 +62,8 @@ def pull(root: Path) -> None:
 
 
 def called(port: int) -> str:
-    """The text channel_list answers, or an empty one while the server is not there or leaves in the middle of it."""
-    params: dict[str, Any] = {"name": "channel_list", "arguments": {}}
+    """The text enforcement_list answers, or an empty one while the server is not there or leaves in the middle of it."""
+    params: dict[str, Any] = {"name": "enforcement_list", "arguments": {}}
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": params}
     headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
     connection = http.client.HTTPConnection(HOST, port, timeout=SECONDS)

@@ -8,7 +8,6 @@
     "tests/test_no_deleted_injections.py::test_a_start_and_twenty_tool_calls_carry_no_text_of_a_deleted_module",
     "tests/test_no_deleted_injections.py::test_a_deleted_hook_module_is_gone",
     "tests/test_no_deleted_injections.py::test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one",
-    "tests/context/test_brain_scope_isolation.py::test_an_emergency_signal_an_older_install_stored_reaches_no_session",
     "tests/test_docs_hook_modules.py::test_the_check_names_each_fault_of_a_planted_page",
     "tests/test_docs_hook_modules.py::test_a_condition_is_named_without_its_step_matcher_and_suffix",
     "tests/test_docs_hook_modules.py::test_an_emptied_module_needs_no_row",

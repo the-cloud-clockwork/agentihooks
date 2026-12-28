@@ -87,17 +87,6 @@ def test_unknown_kind_ranks_last():
     assert fit(blocks, 9000) == "notice\nbrain\nnote"
 
 
-@pytest.mark.parametrize(
-    ("severity", "kind"),
-    [("nuclear", "alert"), ("critical", "alert"), ("alert", "brain"), ("warning", "brain"), ("info", "brain")],
-)
-def test_only_critical_and_nuclear_broadcasts_rank_as_alerts(severity, kind):
-    from hooks.context.broadcast import context_kind, format_critical_context
-
-    msg = {"id": "b1", "severity": severity, "message": "signal quoting [CRITICAL] and\n  - [NUCLEAR] text"}
-    assert context_kind(format_critical_context([msg], "")) == kind
-
-
 def test_claimed_inbox_block_is_never_shortened_or_dropped():
     from hooks.context.injection_budget import fit
 
@@ -122,7 +111,7 @@ def test_plain_context_is_dropped_from_a_block_message(monkeypatch):
     emitter.force_buffer(plain=True)
     emitter.buffer_context("session context", "enforcement")
     assert emitter.drain_for_block() == ""
-    assert not emitter.has_buffered()
+    assert emitter.drain() == ""
     emitter.force_buffer()
     emitter.buffer_context("tool context")
     assert emitter.drain_for_block() == "tool context"

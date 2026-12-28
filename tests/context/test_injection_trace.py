@@ -10,20 +10,6 @@ from scripts.trace_cli import main as trace
 SID = "sess-trace-1"
 
 
-@pytest.fixture()
-def broadcasts(tmp_path):
-    path = tmp_path / "broadcast.json"
-    messages = [
-        {"id": "bc-op", "message": "Deploy freeze", "severity": "alert", "persistent": True, "source": "operator"},
-        {"id": "bc-brain", "message": "Hot arcs", "severity": "info", "persistent": False, "source": "brain-adapter"},
-    ]
-    for message in messages:
-        message.update(created_at="2026-10-05T00:00:00Z", ttl_seconds=3600, expires_at="2999-01-01T00:00:00Z")
-    path.write_text(json.dumps(messages))
-    with patch("hooks.context.broadcast._broadcast_path", return_value=path):
-        yield [m["id"] for m in messages]
-
-
 def _enforcements():
     return [
         {"id": "bundle-rule", "message": "from the bundle", "cadence": 5, "source": "bundle"},
@@ -32,9 +18,8 @@ def _enforcements():
     ]
 
 
-def _deliver_one_of_each(broadcast_ids):
+def _deliver_one_of_each():
     from hooks.context import conditions, enforcement
-    from hooks.context.broadcast import get_broadcast_context
 
     with patch.object(enforcement, "load_all_enforcements", return_value=_enforcements()):
         assert enforcement.get_session_start_enforcements(SID)
@@ -43,15 +28,14 @@ def _deliver_one_of_each(broadcast_ids):
         "pre", {"session_id": SID, "tool_name": "Bash"}, [(entry, {"returncode": 0, "stdout": "mind it"})]
     )
     assert result.contexts
-    assert get_broadcast_context(SID, broadcast_ids)
 
 
 def _rows(out):
     return [line.split("\t") for line in out.splitlines() if line and not line.startswith("corrections")]
 
 
-def test_one_directive_from_each_layer_lists_all_six(broadcasts, capsys):
-    _deliver_one_of_each(broadcasts)
+def test_one_directive_from_each_layer_lists_all_four(capsys):
+    _deliver_one_of_each()
 
     assert trace([SID]) == 0
     rows = _rows(capsys.readouterr().out)
@@ -61,21 +45,19 @@ def test_one_directive_from_each_layer_lists_all_six(broadcasts, capsys):
         "profile-rule": "profile",
         "runtime-rule": "enforcement",
         "pre-bash.guard.sh": "condition",
-        "bc-op": "broadcast",
-        "bc-brain": "brain",
     }
     assert all(row[0].endswith("Z") for row in rows)
 
 
-def test_a_session_with_nothing_injected_lists_nothing(broadcasts, capsys):
-    _deliver_one_of_each(broadcasts)
+def test_a_session_with_nothing_injected_lists_nothing(capsys):
+    _deliver_one_of_each()
 
     assert trace(["another-session"]) == 0
     assert capsys.readouterr().out == ""
 
 
-def test_a_correction_is_stored_and_shown(broadcasts, capsys):
-    _deliver_one_of_each(broadcasts)
+def test_a_correction_is_stored_and_shown(capsys):
+    _deliver_one_of_each()
 
     assert trace([SID, "--wrong", "profile-rule", "--repo", "/repos/qitp", "--reason", "not here"]) == 0
     capsys.readouterr()
@@ -87,8 +69,8 @@ def test_a_correction_is_stored_and_shown(broadcasts, capsys):
     assert "profile-rule" in capsys.readouterr().out
 
 
-def test_a_correction_for_a_source_the_session_never_received_is_refused(broadcasts, capsys):
-    _deliver_one_of_each(broadcasts)
+def test_a_correction_for_a_source_the_session_never_received_is_refused(capsys):
+    _deliver_one_of_each()
 
     assert trace([SID, "--wrong", "no-such-rule", "--repo", "/r", "--reason", "x"]) == 2
     assert trace(["--corrections"]) == 0

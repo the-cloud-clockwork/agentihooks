@@ -112,7 +112,6 @@ A message with no channel reaches every live session on the host. When nobody li
 | Tool | Purpose |
 |------|---------|
 | `channel_publish(channel, message, severity, ttl_seconds)` | Send to the inbox of every session that listens |
-| `channel_list()` | List active channels with message counts |
 | `channel_subscribe(channel)` | Removed — subscriptions are operator-configured via the `AGENTIHOOKS_BASE_CHANNELS` env var (see [Subscribing](#subscribing) above), not via runtime tool calls. |
 | `channel_unsubscribe(channel)` | Removed — same reason. Edit the env var in `settings.json` / `settings.local.json` and restart the session. |
 
@@ -172,7 +171,7 @@ severity: info
 
 ### Refresh mechanism
 
-The adapter reads the source again at each `SessionStart` and `SubagentStart`, and on request; no tool call reads it. Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
+The adapter reads the source again at each `SessionStart` and `SubagentStart`, and on request; no tool call reads it. An unavailable source leaves the kept feed as it is.
 
 ### Configuration
 
@@ -184,8 +183,7 @@ BRAIN_ENABLED=true                       # master switch (default: true with BRA
 BRAIN_WRITER_ENABLED=true                # marker write-back (same default rule)
 BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BRAIN_URL is set
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
-BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs shown of an arc table in a broadcast
-BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall and of a broadcast
+BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall
 ```
 
 ### MCP tools
@@ -233,13 +231,9 @@ Any agent launched in the antoncore working directory inherits this list (Claude
 
 ## Design decisions
 
-**Why channels on broadcast, not a separate system?**
+**Why do channels live in the session list?**
 
-The broadcast system already solves delivery: per-turn injection, severity tiers, TTL, expiry, dedup. Adding a `channel` field and a read-time filter gives us targeted delivery without duplicating infrastructure. One state file, one delivery path, one set of hooks.
-
-**Why read-time filtering instead of write-time routing?**
-
-Messages are written once, read many times. A session's subscriptions can change without touching the message store. No session-specific message copies to manage. The tradeoff is that every session scans every message — but with a 50-message cap and JSON parsing, this is sub-millisecond.
+A sender reads the channels of each live session from the session list and sends one inbox message to those that listen. The list is written when a session starts, so a send needs no message store of its own and no hook reads one.
 
 **Why does no tool call read the brain feed?**
 

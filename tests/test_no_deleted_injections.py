@@ -132,7 +132,6 @@ def test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one(
     session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     from hooks import config
-    from hooks.context import broadcast
     from hooks.hook_manager import EVENT_HANDLERS
     from hooks.targets import emitter
 
@@ -141,16 +140,11 @@ def test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one(
     monkeypatch.setattr("hooks._brain_http.brain_http_enabled", lambda: True)
     monkeypatch.setattr(config, "BRAIN_URL", "http://brain.example")
     monkeypatch.setattr(config, "AMYGDALA_ENABLED", True, raising=False)
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
-    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True)
-    monkeypatch.setattr(broadcast, "BASE_CHANNELS", ("amygdala",))
-    broadcast.create_broadcast("fleet halt", severity="critical", channel="amygdala")
     emitter.drain()
 
     EVENT_HANDLERS["UserPromptSubmit"]({**session, "hook_event_name": "UserPromptSubmit", "prompt": "Go on."})
 
     told = capsys.readouterr().out + "\n".join(text for _, text in emitter.drain_blocks())
-    assert "fleet halt" in told, "the fleet message is missing, so this run proves nothing"
     assert "the vault disk is full" not in told
     asked.assert_not_called()
 
@@ -167,7 +161,7 @@ def test_a_broadcast_an_older_install_stored_reaches_no_session(
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
     monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
-    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True)
+    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True, raising=False)
     stored = Path(broadcast.BROADCAST_FILE)
     stored.parent.mkdir(parents=True, exist_ok=True)
     rows = [

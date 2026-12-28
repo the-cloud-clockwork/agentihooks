@@ -111,16 +111,16 @@ def test_the_session_reaches_what_made_each_deleted_module_speak(
 
 
 PUBLISHER = """
-from hooks.context import brain_adapter, broadcast
+from hooks.common import inject_context
+from hooks.context import brain_adapter
 
 read = brain_adapter._refresh
 
 
 def publish():
     changed = read()
-    entries = brain_adapter._get_source().fetch()
-    rows = [{"message": entry.content, "source": "brain-adapter", "persistent": True} for entry in entries]
-    broadcast.reconcile_channel_broadcasts(brain_adapter.feed_channel(), rows)
+    for entry in brain_adapter._get_source().fetch():
+        inject_context(entry.content)
     return changed
 
 

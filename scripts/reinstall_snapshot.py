@@ -24,6 +24,7 @@ STATE_FILES = frozenset(
         ".sync-daemon.singleton.lock",
         "active-sessions.json",
         "mcp-tool-cache.json",
+        "broadcast.json",
         "broadcast_delivery_state.json",
         "broadcast_delivery_ended.json",
     }

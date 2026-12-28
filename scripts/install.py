@@ -1396,7 +1396,7 @@ def _clean_state_dir() -> None:
                 pass
 
     print(f"  {_GREEN}[OK] Clean install: reset {removed} items (install state + session caches){_RESET}")
-    print(f"  {_DIM}[--] Preserved: broadcasts, enforcements, brain data, logs, .env, .venv{_RESET}")
+    print(f"  {_DIM}[--] Preserved: enforcements, brain data, logs, .env, .venv{_RESET}")
     print(f"  {_DIM}[--] Untouched: settings.local.json and every asset agentihooks did not install{_RESET}")
 
 
@@ -1779,7 +1779,6 @@ def _discover_user_env_defaults() -> dict[str, str]:
             "CLAUDE_HOOK_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "hooks.log"),
             "AGENT_LOG_FILE": str(AGENTIHOOKS_STATE_DIR / "logs" / "agent.log"),
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
-            "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),
             "ENFORCEMENT_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcement_delivery_state.json"),
         }
@@ -4612,23 +4611,13 @@ _BROADCAST_EMIT_SYSTEM_PROMPT = """\
 You are a broadcast CLI agent. You MUST run an agentihooks broadcast command. \
 NEVER respond conversationally. NEVER skip the command. ALWAYS execute a Bash tool call.
 
-RULE: The user's ENTIRE input is ALWAYS a broadcast to send, unless it \
-explicitly says "clear", "delete", "remove", "list", or "show". \
-When in doubt, CREATE the broadcast. Do not interpret the message — just send it.
+RULE: The user's ENTIRE input is ALWAYS a broadcast to send. Do not interpret the message — just send it.
 
-ACTIONS:
-1. DEFAULT — CREATE a broadcast (this is what you do 95% of the time):
+ACTION — CREATE a broadcast:
    Parse for severity hints: "critical"/"urgent"/"emergency"/"stop" → -s critical; \
 "alert"/"warning"/"attention"/"heads up" → -s alert; otherwise omit -s (defaults to info).
    Parse for TTL: "2 hours" → -t 2h, "30 min" → -t 30m, "1 day" → -t 1d. Omit if absent.
    Command: agentihooks broadcast "the message" [-s severity] [-t ttl]
-
-2. CLEAR (only if user explicitly says clear/delete/remove/cancel):
-   agentihooks broadcast --clear
-   agentihooks broadcast --clear <id>
-
-3. LIST (only if user explicitly says list/show/check):
-   agentihooks broadcast --list
 
 Examples:
 - "deploy freeze for 2 hours, critical"
@@ -4637,8 +4626,6 @@ Examples:
   → agentihooks broadcast "this is a quick message, acknowledge it"
 - "sonarqube is down on anton"
   → agentihooks broadcast "sonarqube is down on anton"
-- "clear all broadcasts" → agentihooks broadcast --clear
-- "what broadcasts are active" → agentihooks broadcast --list
 
 You MUST call the Bash tool. Text-only responses are FORBIDDEN.\
 """
@@ -4719,37 +4706,14 @@ def _send_to_channel(text: str, args: argparse.Namespace, channel: str = "") -> 
 def _cmd_channel(args: argparse.Namespace) -> None:
     """Handle the channel CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    action = args.action
-
-    if action == "list":
-        from hooks.context.broadcast import list_broadcasts
-
-        msgs = list_broadcasts()
-        channels: dict[str, int] = {}
-        global_count = 0
-        for m in msgs:
-            ch = m.get("channel")
-            if ch:
-                channels[ch] = channels.get(ch, 0) + 1
-            else:
-                global_count += 1
-        if not channels and global_count == 0:
-            print("No active messages.")
-            return
-        if global_count:
-            print(f"  global: {global_count} message(s)")
-        for ch, count in sorted(channels.items()):
-            print(f"  {ch}: {count} message(s)")
-
-    elif action == "publish":
-        if not args.channel_name:
-            print("Error: channel name required.", file=sys.stderr)
-            sys.exit(1)
-        msg_text = " ".join(args.chan_message) if args.chan_message else ""
-        if not msg_text:
-            print("Error: message required.", file=sys.stderr)
-            sys.exit(1)
-        _send_to_channel(msg_text, args, args.channel_name)
+    if not args.channel_name:
+        print("Error: channel name required.", file=sys.stderr)
+        sys.exit(1)
+    msg_text = " ".join(args.chan_message) if args.chan_message else ""
+    if not msg_text:
+        print("Error: message required.", file=sys.stderr)
+        sys.exit(1)
+    _send_to_channel(msg_text, args, args.channel_name)
 
 
 def _cmd_brain(args: argparse.Namespace) -> None:
@@ -4847,36 +4811,10 @@ def _cmd_refresh_rules(args: argparse.Namespace) -> None:
 def _cmd_broadcast(args: argparse.Namespace) -> None:
     """Handle the broadcast CLI command."""
     sys.path.insert(0, str(AGENTIHOOKS_ROOT))
-    from hooks.context.broadcast import clear_broadcasts, list_broadcasts
-
-    if getattr(args, "bcast_list", False):
-        msgs = list_broadcasts()
-        if not msgs:
-            print("No active broadcasts.")
-            return
-        for m in msgs:
-            sev = m.get("severity", "?").upper()
-            mid = m.get("id", "?")
-            msg = m.get("message", "")
-            exp = m.get("expires_at", "")
-            pers = " [persistent]" if m.get("persistent") else ""
-            print(f"  [{sev}] {mid} — {msg}{pers}  (expires: {exp})")
-        return
-
-    bcast_clear = getattr(args, "bcast_clear", None)
-    if bcast_clear is not None:
-        if bcast_clear == "__ALL__":
-            clear_broadcasts()
-            print("All broadcasts cleared.")
-        else:
-            clear_broadcasts(message_id=bcast_clear)
-            print(f"Broadcast {bcast_clear} cleared.")
-        return
-
     # Join nargs="*" words into a single message
     words = getattr(args, "message", None) or []
     if not words:
-        print("Error: message is required (or use --list / --clear)", file=sys.stderr)
+        print("Error: message is required", file=sys.stderr)
         sys.exit(1)
 
     # AI-assisted emit mode
@@ -5382,9 +5320,6 @@ examples:
   agentihooks broadcast "SonarQube is down"
   agentihooks broadcast "Deploy freeze until 3am" -s alert
   agentihooks broadcast "STOP ALL WRITES" -s critical -t 15m
-  agentihooks broadcast --list
-  agentihooks broadcast --clear
-  agentihooks broadcast --clear abc123  # clear specific message
 
 ai-assisted (emit):
   agentihooks broadcast emit "deploy freeze for the next 2 hours, critical"
@@ -5404,28 +5339,18 @@ ai-assisted (emit):
         help="Message severity (default: info)",
     )
     bcast_p.add_argument("-t", "--ttl", default=None, help="TTL: 5m, 30m, 1h, 8h, 24h, or seconds")
-    bcast_p.add_argument("--list", action="store_true", dest="bcast_list", help="List active broadcasts")
-    bcast_p.add_argument(
-        "--clear",
-        nargs="?",
-        const="__ALL__",
-        default=None,
-        dest="bcast_clear",
-        help="Clear all broadcasts, or a specific ID",
-    )
 
     # --- Channel subcommand ---
     chan_p = sub.add_parser(
         "channel",
-        help="Manage broadcast channels (targeted messaging)",
+        help="Send to a broadcast channel (targeted messaging)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
-  agentihooks channel list
   agentihooks channel publish brain "Hot arcs updated" -s info -t 1h
 """,
     )
-    chan_p.add_argument("action", choices=["list", "publish"], help="Channel action")
+    chan_p.add_argument("action", choices=["publish"], help="Channel action")
     chan_p.add_argument("channel_name", nargs="?", default=None, help="Channel name")
     chan_p.add_argument("chan_message", nargs="*", default=None, help="Message (for publish)")
     chan_p.add_argument("-s", "--severity", default="info", choices=["info", "alert", "critical"])

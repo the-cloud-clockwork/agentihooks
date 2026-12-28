@@ -1,4 +1,4 @@
-"""Channel + brain MCP tools — publish to and list broadcast channels.
+"""Channel + brain MCP tools — publish to broadcast channels.
 
 Subscriptions are not exposed as MCP tools — they are operator-configured via
 the `AGENTIHOOKS_BASE_CHANNELS` env var (settings.overrides.json env block,
@@ -70,102 +70,6 @@ def register(mcp: Any) -> None:
             )
         except Exception as e:
             log("MCP channel_publish failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp, reads=True)
-    def channel_list() -> str:
-        """List all channels with active (non-expired) messages.
-
-        Returns:
-            JSON with channels list, message counts per channel, and global message count.
-        """
-        try:
-            from hooks.context.broadcast import list_broadcasts
-
-            msgs = list_broadcasts()
-            channels: dict[str, int] = {}
-            global_count = 0
-            for m in msgs:
-                ch = m.get("channel")
-                if ch:
-                    channels[ch] = channels.get(ch, 0) + 1
-                else:
-                    global_count += 1
-
-            return json.dumps(
-                {
-                    "success": True,
-                    "channels": channels,
-                    "global_messages": global_count,
-                    "total_messages": len(msgs),
-                }
-            )
-        except Exception as e:
-            log("MCP channel_list failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp)
-    def channel_acknowledge(message_id: str, session_id: str = "") -> str:
-        """Acknowledge a broadcast message — stops it from re-injecting for this session.
-
-        Use when you've processed a persistent broadcast and don't need to see it again.
-        The message remains active for other sessions that haven't acknowledged it.
-        The message ID is shown in broadcast banners as 'ID: <id>'.
-
-        Args:
-            message_id: The broadcast message ID to acknowledge
-            session_id: THIS session's own id, shown to you at session start.
-                The ack is recorded against it, so it must name a real session
-                — required under a network MCP transport, which has no
-                per-caller environment to fall back on.
-
-        Returns:
-            JSON with success status.
-        """
-        try:
-            from hooks.context.broadcast import acknowledge_broadcast
-            from hooks.mcp._session import resolve_session_id
-
-            caller = resolve_session_id(session_id)
-            if not caller:
-                # Previously this defaulted to the literal "unknown", which
-                # recorded the ack against a session that does not exist — the
-                # broadcast then kept re-injecting for every real session
-                # forever. Failing loudly is the fix.
-                return json.dumps({"success": False, "error": "no session id resolvable — pass session_id explicitly"})
-            found = acknowledge_broadcast(caller, message_id)
-            if found:
-                return json.dumps({"success": True, "message_id": message_id, "acknowledged": True})
-            return json.dumps({"success": False, "error": f"Message {message_id} not found"})
-        except Exception as e:
-            log("MCP channel_acknowledge failed", {"error": str(e)})
-            return json.dumps({"success": False, "error": str(e)})
-
-    @tool(mcp)
-    def channel_clear(channel: str = "", message_id: str = "") -> str:
-        """Clear broadcast messages.
-
-        If message_id is provided: clear that specific message.
-        If channel is provided: clear all messages on that channel.
-        If neither: clear all broadcasts.
-
-        Args:
-            channel: Channel name to clear (optional)
-            message_id: Specific message ID to clear (optional)
-
-        Returns:
-            JSON with success status and count of messages removed.
-        """
-        try:
-            from hooks.context.broadcast import clear_broadcasts
-
-            count = clear_broadcasts(
-                message_id=message_id or None,
-                channel=channel or None,
-            )
-            return json.dumps({"success": True, "cleared": count})
-        except Exception as e:
-            log("MCP channel_clear failed", {"error": str(e)})
             return json.dumps({"success": False, "error": str(e)})
 
     @tool(mcp)

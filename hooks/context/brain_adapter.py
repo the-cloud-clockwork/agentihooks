@@ -245,47 +245,6 @@ def feed_channel() -> str:
     return f"{BRAIN_CHANNEL}@{brain_id()}"
 
 
-def _trim_hot_arcs_table(content: str, top_n: int) -> str:
-    """If content contains a markdown table with header 'Arc | Heat | ...', keep top_n rows."""
-    lines = content.splitlines()
-    header_idx = None
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("| Arc") and "Heat" in stripped:
-            header_idx = i
-            break
-    if header_idx is None or header_idx + 2 >= len(lines):
-        return content
-    sep_idx = header_idx + 1
-    data_start = header_idx + 2
-    data_end = data_start
-    while data_end < len(lines) and lines[data_end].strip().startswith("|"):
-        data_end += 1
-    kept = lines[data_start : data_start + top_n]
-    dropped = (data_end - data_start) - len(kept)
-    tail = lines[data_end:]
-    result = lines[: sep_idx + 1] + kept
-    if dropped > 0:
-        result.append(f"| ... | ... | ... | ... | *({dropped} more arcs trimmed)* |")
-    result.extend(tail)
-    return "\n".join(result)
-
-
-def as_read(message: str) -> str:
-    """A stored feed message within the limits of the session that reads it; title and framing do not count."""
-    from hooks.config import BRAIN_HOT_ARCS_TOP_N, BRAIN_PAYLOAD_MAX_BYTES
-
-    title, mark, body = message.partition("]\n")
-    head = title + mark
-    if body.startswith(_FRAMING):
-        head, body = head + _FRAMING, body[len(_FRAMING) :]
-    content = _trim_hot_arcs_table(body, BRAIN_HOT_ARCS_TOP_N) if BRAIN_HOT_ARCS_TOP_N > 0 else body
-    if 0 < BRAIN_PAYLOAD_MAX_BYTES < len(content):
-        cut = len(content) - BRAIN_PAYLOAD_MAX_BYTES
-        content = content[:BRAIN_PAYLOAD_MAX_BYTES] + f"\n…[+{cut} bytes trimmed]"
-    return head + content
-
-
 def _compute_hash(entries: list[BrainEntry]) -> str:
     """Compute a hash of entries to detect changes."""
     raw = json.dumps(
@@ -315,9 +274,7 @@ def clear_session_state(session_id: str) -> None:
 
 
 def _refresh() -> bool:
-    """Read the brain env and source again and keep the feed on disk; whether the feed changed.
-
-    Feed messages an older version stored are taken out first, so they reach no session while the brain is away."""
+    """Read the brain env and source again and keep the feed on disk; whether the feed changed."""
     try:
         from hooks.config import reload_brain_env
 
@@ -325,9 +282,6 @@ def _refresh() -> bool:
     except Exception:  # noqa: BLE001
         pass
 
-    from hooks.context.broadcast import retire_channel_source
-
-    retire_channel_source(feed_channel(), "brain-adapter")
     source = _get_source()
     if source is None:
         return False

@@ -365,18 +365,16 @@ def test_windows_session_start_registers_no_broadcast_session(
     from hooks import config
     from hooks.hook_manager import EVENT_HANDLERS
 
-    register, deliver = Mock(), Mock()
+    register = Mock()
     monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.account_sessions.session_account", Mock(return_value=""))
     monkeypatch.setattr("hooks.context.broadcast.register_session", register)
-    monkeypatch.setattr("hooks.context.broadcast.check_and_inject_broadcasts", deliver)
     monkeypatch.setattr(sys, "platform", "win32")
 
     EVENT_HANDLERS["SessionStart"]({"session_id": "windows", "cwd": str(tmp_path)})
 
     register.assert_not_called()
-    deliver.assert_not_called()
 
 
 @pytest.mark.parametrize(("platform", "calls"), [("win32", 0), ("linux", 1)])

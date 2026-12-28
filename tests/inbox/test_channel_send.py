@@ -54,7 +54,7 @@ def sessions(monkeypatch: pytest.MonkeyPatch, inbox: InboxStore) -> InboxStore:
 
 
 def _broadcast(*words: str, **options: Any) -> None:
-    given = {"bcast_list": False, "bcast_clear": None, "severity": "info", "ttl": None, **options}
+    given = {"severity": "info", "ttl": None, **options}
     install._cmd_broadcast(argparse.Namespace(message=list(words), **given))
 
 

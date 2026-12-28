@@ -199,8 +199,6 @@ agentihooks broadcast [OPTIONS] MESSAGE
 |------|---------|-------------|
 | `-s`, `--severity` | `info` | `critical`, `alert`, or `info`; the first two are named at the start of the text |
 | `-t`, `--ttl` | none | Adds the time the message ends to its text: `5m`, `30m`, `1h`, `8h`, `24h`, or seconds |
-| `--list` | | Show the texts other senders still keep in the broadcast file |
-| `--clear [ID]` | | Clear those texts, or a specific one by ID |
 
 ### Whom it reaches
 
@@ -242,9 +240,6 @@ agentihooks broadcast -s info "SonarQube is down"
 # AI-assisted emit
 agentihooks broadcast emit "prod database is read-only until the migration completes"
 
-# Texts other senders keep in the broadcast file
-agentihooks broadcast --list
-agentihooks broadcast --clear
 ```
 
 ---
@@ -257,13 +252,11 @@ Sends a message to the inbox of the live sessions on this host that listen to a 
 
 ```bash
 agentihooks channel publish CHANNEL MESSAGE [-s SEVERITY] [-t TTL]
-agentihooks channel list
 ```
 
 | Subcommand | Purpose |
 |---|---|
 | `publish` | Publish a message to a named channel. Same severity tiers as `broadcast` (`info` / `alert` / `critical`). |
-| `list` | Show active channels in `~/.agentihooks/broadcast.json` with message counts per channel. |
 
 ### Subscriptions live in `settings.json`, not in CLI
 
@@ -278,8 +271,6 @@ agentihooks channel publish deploy "Image roll-out paused on cluster-west" -s al
 # Knowledge for every session subscribed to "brain"
 agentihooks channel publish brain "Hot arcs updated: 3 active" -s info -t 4h
 
-# Inspect what's flowing
-agentihooks channel list
 ```
 
 ---
@@ -2150,7 +2141,7 @@ agentihooks status
 | **Redis** | Pings Redis, categorizes all `agenticore:*` keys by type |
 | **OTEL** | Checks if OpenTelemetry hook telemetry is enabled |
 | **Guardrails** | Lists all 8 guardrails with descriptions and enabled/disabled state |
-| **Broadcast** | If `BROADCAST_ENABLED=true`, reports active session count and pending message count from `~/.agentihooks/broadcast.json`. Channel subscriptions aren't summarised here — they're visible per-session on statusline Line 3 (read from `AGENTIHOOKS_BASE_CHANNELS`). |
+| **Broadcast** | If `BROADCAST_ENABLED=true`, reports the count of live sessions in the session list. Channel subscriptions aren't summarised here — they're visible per-session on statusline Line 3 (read from `AGENTIHOOKS_BASE_CHANNELS`). |
 | **MCP** | Reads `~/.claude.json` for all servers, resolves `${ENV_VAR}` auth, queries each HTTP server via MCP protocol for real tool counts, shows fleet total vs active in current project |
 
 ### MCP fleet introspection

@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-from hooks.context import broadcast as hb
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2 import broadcasts
 from scripts.swarm_v2.auth_context import GrantRefused
@@ -158,108 +157,6 @@ def test_a_critical_operator_warning_reaches_local_and_remote_subscribers_once_p
         "expired-warning",
         "personal-note",
         "agent-note",
-    ]
-
-
-def test_claimed_fleet_revisions_land_in_the_local_cache_in_the_hook_format(world, tmp_path, monkeypatch):
-    path = tmp_path / "broadcast.json"
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: path)
-    hb._save_broadcasts([{"id": "local-1", "message": "Local note", "severity": "info"}])
-    local = world.token(LOCAL)
-    world.announce({**WARNING, "project_id": PROJECT, "target_role": "eng"})
-    world.fleet.publish(local, dict(NOTE))
-    entries = [broadcasts.local_entry(d, "s-local") for d in world.fleet.claim(local, CHANNELS)]
-    assert hb.cache_fleet_broadcasts(entries) == 2
-    cached = hb.list_broadcasts()
-    assert [m["id"] for m in cached] == [
-        "local-1",
-        "fixture:agent-note:1:s-local",
-        "fixture:fleet-warning:1:s-local",
-    ]
-    warning = {
-        "id": "fixture:fleet-warning:1:s-local",
-        "message": WARNING["message"],
-        "severity": "critical",
-        "persistent": True,
-        "source": "fleet",
-        "created_at": "1970-01-01T00:00:01Z",
-        "ttl_seconds": 600,
-        "expires_at": "1970-01-01T00:10:01Z",
-        "delivered_to": [],
-        "fleet": {
-            "swarm": SLUG,
-            "broadcast_id": "fleet-warning",
-            "revision": 1,
-            "session": "s-local",
-            "brain_id": "swarm",
-            "project_id": PROJECT,
-            "target_role": "eng",
-        },
-        "channel": "amygdala",
-    }
-    assert cached[2] == {**warning, "content_hash": hb._msg_hash(warning)}
-    assert type(cached[2]["ttl_seconds"]) is int
-    assert cached[1]["persistent"] is False and cached[1]["channel"] == "brain"
-    assert hb._message_matches_channel(cached[2], ["amygdala"])
-    assert not hb._message_matches_channel(cached[2], ["brain"])
-
-
-def test_the_local_cache_keeps_only_the_newest_fleet_revision_and_leaves_local_entries(world, tmp_path, monkeypatch):
-    path = tmp_path / "broadcast.json"
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: path)
-    local_note = {"id": "local-1", "message": "Local note", "severity": "info"}
-    hb._save_broadcasts([local_note])
-    local = world.token(LOCAL)
-    world.announce({**WARNING, "channel": ""})
-    first = [broadcasts.local_entry(d, "s-local") for d in world.fleet.claim(local, CHANNELS)]
-    assert "channel" not in first[0]
-    world.announce({**WARNING, "channel": "", "message": "Merges into dev are open again."})
-    second = [broadcasts.local_entry(d, "s-local") for d in world.fleet.claim(local, CHANNELS)]
-    other_session = [broadcasts.local_entry(d, "s-other") for d in world.fleet.claim(local, CHANNELS)]
-    assert hb.cache_fleet_broadcasts(second) == 1
-    assert hb.cache_fleet_broadcasts(first) == 0
-    assert [m["id"] for m in hb.list_broadcasts()] == ["local-1", "fixture:fleet-warning:2:s-local"]
-    hb._save_broadcasts([local_note])
-    assert hb.cache_fleet_broadcasts(first) == 1
-    assert hb.cache_fleet_broadcasts(second + first) == 1
-    assert hb.cache_fleet_broadcasts(other_session) == 1
-    assert [m["id"] for m in hb.list_broadcasts()] == [
-        "local-1",
-        "fixture:fleet-warning:2:s-local",
-        "fixture:fleet-warning:2:s-other",
-    ]
-    hb._save_broadcasts([local_note, *first, *second])
-    assert hb.cache_fleet_broadcasts(second) == 0
-    assert [m["id"] for m in hb.list_broadcasts()] == ["local-1", "fixture:fleet-warning:2:s-local"]
-    saves = []
-    monkeypatch.setattr(hb, "_save_broadcasts", saves.append)
-    assert hb.cache_fleet_broadcasts(second) == 0
-    assert hb.cache_fleet_broadcasts([]) == 0
-    assert saves == []
-
-
-def test_the_local_cache_evicts_the_oldest_fleet_entries_before_local_ones_at_the_cap(world, tmp_path, monkeypatch):
-    path = tmp_path / "broadcast.json"
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: path)
-    monkeypatch.setattr(hb, "BROADCAST_MAX_MESSAGES", 2)
-    hb._save_broadcasts([{"id": "local-1", "message": "Local note", "severity": "critical", "persistent": True}])
-    local = world.token(LOCAL)
-    world.announce(WARNING)
-    world.announce(FOLLOWUP)
-    world.fleet.publish(local, dict(NOTE))
-    entries = [broadcasts.local_entry(d, "s-local") for d in world.fleet.claim(local, CHANNELS)]
-    assert hb.cache_fleet_broadcasts(entries) == 1
-    assert [m["id"] for m in hb.list_broadcasts()] == ["local-1", "fixture:fleet-warning:1:s-local"]
-    hb._save_broadcasts([{"id": f"local-{n}", "message": "Local note", "severity": "info"} for n in (1, 2, 3)])
-    assert hb.cache_fleet_broadcasts(entries[:1]) == 0
-    assert [m["id"] for m in hb.list_broadcasts()] == ["local-2", "local-3"]
-    monkeypatch.setattr(hb, "BROADCAST_MAX_MESSAGES", 4)
-    hb._save_broadcasts([{"id": "local-1", "message": "Local note", "severity": "info"}])
-    assert hb.cache_fleet_broadcasts(entries[:2]) == 2
-    assert [m["id"] for m in hb.list_broadcasts()] == [
-        "local-1",
-        "fixture:agent-note:1:s-local",
-        "fixture:fleet-followup:1:s-local",
     ]
 
 
@@ -613,51 +510,10 @@ def test_c_a_delivered_unacknowledged_warning_replays_to_the_next_generation_and
     assert world.fleet.acknowledge(new, "fleet-followup", 1) is True
 
 
-def test_the_local_bridge_claims_into_the_cache_only_while_the_fleet_path_is_on(world, tmp_path, monkeypatch):
-    path = tmp_path / "broadcast.json"
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: path)
-    local = world.token(LOCAL)
-    world.announce(WARNING)
-    before = snapshot(world)
-    assert broadcasts.sync_local(world.fleet, local, "s-local", CHANNELS, {}) == 0
-    assert broadcasts.sync_local(world.fleet, local, "s-local", CHANNELS, {broadcasts.FLAG: "0"}) == 0
-    assert snapshot(world) == before and hb.list_broadcasts() == []
-    assert broadcasts.sync_local(world.fleet, local, "s-local", CHANNELS, {broadcasts.FLAG: "1"}, "claim-1") == 1
-    assert json.loads(world.store.redis.hget(world.fleet.key("broadcast-claims"), LOCAL))["claim_id"] == "claim-1"
-    cached = hb.list_broadcasts()
-    assert [m["id"] for m in cached] == ["fixture:fleet-warning:1:s-local"]
-    assert broadcasts.acknowledge_local(world.fleet, local, cached[0]) is True
-    assert broadcasts.acknowledge_local(world.fleet, local, cached[0]) is False
-    for entry in ({"id": "local-1"}, {**cached[0], "fleet": {**cached[0]["fleet"], "swarm": "other"}}):
-        assert refusal(broadcasts.acknowledge_local, world.fleet, local, entry) == "forbidden_scope"
-    assert broadcasts.sync_local(world.fleet, local, "s-local", CHANNELS, {broadcasts.FLAG: "1"}) == 0
-
-
 class Epoch(datetime):
     @classmethod
     def now(cls, tz=None):
         return datetime(1970, 1, 1, 0, 1, 1, tzinfo=timezone.utc)
-
-
-def test_a_cached_fleet_revision_reaches_only_the_session_it_was_claimed_for(world, tmp_path, monkeypatch):
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: tmp_path / "broadcast.json")
-    monkeypatch.setattr(hb, "_sessions_path", lambda: tmp_path / "active-sessions.json")
-    monkeypatch.setattr(hb, "_get_session_channels", lambda session_id: list(CHANNELS))
-    monkeypatch.setattr(hb, "datetime", Epoch)
-    monkeypatch.setattr(hb.quarantine, "mode", lambda: "off")
-    local, remote = world.token(LOCAL), world.token(REMOTE)
-    world.announce(WARNING)
-    world.announce({**FOLLOWUP, "target_role": "ci"})
-    world.announce(PERSONAL)
-    remote_fleet = world.broadcasts(RedisStore(world.store.redis))
-    flag = {broadcasts.FLAG: "1"}
-    assert broadcasts.sync_local(world.fleet, local, "s-local", CHANNELS, flag) == 1
-    assert broadcasts.sync_local(remote_fleet, remote, "s-remote", CHANNELS, flag) == 1
-    hb._save_broadcasts([*hb.list_broadcasts(), {"id": "local-1", "message": "Local note", "severity": "info"}])
-    assert [m["id"] for m in hb.get_pending_broadcasts("s-local")] == ["fixture:fleet-warning:1:s-local", "local-1"]
-    assert [m["id"] for m in hb.get_critical_broadcasts("s-remote")] == ["fixture:fleet-warning:1:s-remote"]
-    assert [m["id"] for m in hb.get_unseen_broadcasts("s-personal")] == ["local-1"]
-    assert hb.get_critical_broadcasts("s-personal") == []
 
 
 def test_draft_constants_and_name_rules_hold_their_published_values(world):
@@ -707,15 +563,6 @@ def test_an_older_generation_is_fenced_once_its_successor_claims_with_nothing_to
     assert ids(world.fleet.claim(new, CHANNELS)) == ["fleet-followup"]
     assert world.fleet.claim(new, CHANNELS) == world.fleet.claim(new, CHANNELS)
     assert world.store.redis.hget(world.fleet.key("broadcast-generations"), LOCAL) == "2"
-
-
-def test_the_local_cache_takes_the_broadcast_file_lock(tmp_path, monkeypatch):
-    path = tmp_path / "broadcast.json"
-    monkeypatch.setattr(hb, "_broadcast_path", lambda: path)
-    locked, real = [], hb._file_lock
-    monkeypatch.setattr(hb, "_file_lock", lambda target: locked.append(target) or real(target))
-    assert hb.cache_fleet_broadcasts([]) == 0
-    assert locked == [path]
 
 
 def test_a_draft_may_carry_only_the_required_fields_or_every_field(world):

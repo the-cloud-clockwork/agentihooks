@@ -52,7 +52,7 @@ from fastmcp import Client
 async def main() -> None:
     async with Client("http://localhost:8700/mcp") as client:
         print([tool.name for tool in await client.list_tools()])
-        print((await client.call_tool("channel_list")).content[0].text)
+        print((await client.call_tool("enforcement_list")).content[0].text)
 
 
 asyncio.run(main())

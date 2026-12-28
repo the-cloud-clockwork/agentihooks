@@ -2,12 +2,10 @@
   "id": "broadcast-delivery-file-keeps-session-registry",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hook-broadcast-text-out",
-  "behaviour": "A session remains registered and receives inbox messages when broadcast text is disabled or its delivery file is unavailable.",
-  "seam": "Session lifecycle registration, optional broadcast delivery and named inbox receipt",
+  "behaviour": "A session stays registered, a stopped sub agent closes its own record and a named session takes its inbox mail, with no broadcast text delivery in the package.",
+  "seam": "Session lifecycle registration and named inbox receipt",
   "tests": [
-    "tests/context/test_broadcast_text.py::test_a_session_can_register_and_prompt_without_the_delivery_file",
-    "tests/context/test_broadcast_text.py::test_remaining_operator_broadcast_text_uses_the_delivery_file",
-    "tests/context/test_broadcast_text.py::test_a_stopped_subagent_closes_with_broadcast_text_disabled",
+    "tests/context/test_broadcast.py::test_a_stopped_subagent_closes_its_record_and_leaves_its_session_alive",
     "tests/inbox/test_standalone_session.py::test_a_started_init_agent_session_takes_mail_under_its_name"
   ]
 }

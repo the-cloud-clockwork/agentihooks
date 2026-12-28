@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import pytest
 
 from hooks import config, hook_manager
-from hooks.context import brain_adapter, broadcast, enforcement, project_cache, project_sessions
+from hooks.context import brain_adapter, enforcement, project_cache, project_sessions
 from scripts.swarm_v2.keyspace import key, stamp
 
 pytestmark = pytest.mark.unit
@@ -56,7 +56,6 @@ def test_a_pack_an_older_version_held_reaches_no_session(project: Path, monkeypa
     held.write_text(json.dumps(stamp(scope, "pending", {"context": PACK})), encoding="utf-8")
     told = Mock()
     monkeypatch.setattr("hooks.common.inject_context", told)
-    monkeypatch.setattr(broadcast, "get_posttool_context", lambda _: None)
     monkeypatch.setattr(enforcement, "get_posttool_enforcements", lambda *_, **__: "a kept enforcement")
     call = {"tool_name": "Bash", "tool_input": {"command": "true"}, "tool_response": {"exitCode": 0}}
     hook_manager.on_post_tool_use({"session_id": "held", "cwd": str(project), **call})

@@ -4,8 +4,7 @@ Designed as a thin, fail-silent wrapper around the OTel SDK. If the SDK is
 missing, falls back to direct OTLP HTTP POST to /v1/traces. Never blocks the
 calling hook, never raises, never logs errors above DEBUG.
 
-Three entry points:
-    emit_span(name, attrs)           fire-and-forget span without timing
+Two entry points:
     span_ctx(name, attrs)            context manager measuring wall duration
     flush()                          drain queued spans (call at process exit)
 
@@ -54,30 +53,6 @@ def _coerce(attrs: dict[str, Any]) -> dict[str, Any]:
         else:
             out[k] = str(v)[:500]
     return out
-
-
-def emit_span(name: str, attrs: dict[str, Any], duration_ms: float | None = None) -> None:
-    """Fire-and-forget span emitter. Safe in all conditions."""
-    if not _enabled():
-        return
-    try:
-        tracer = _try_init_sdk()
-        coerced = _coerce(attrs)
-        if tracer is not None:
-            start_ns = time.time_ns() - int((duration_ms or 0) * 1_000_000)
-            end_ns = time.time_ns() if duration_ms else None
-            with tracer.start_as_current_span(
-                name,
-                start_time=start_ns if duration_ms else None,
-                attributes=coerced,
-            ) as span:
-                if end_ns:
-                    span.end(end_time=end_ns)
-                    return
-        else:
-            _http_fallback(name, coerced, duration_ms)
-    except Exception:
-        pass
 
 
 class _Span:

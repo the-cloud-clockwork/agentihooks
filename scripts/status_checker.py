@@ -520,14 +520,12 @@ def check_broadcast() -> dict[str, Any]:
         from hooks.config import BROADCAST_ENABLED
 
         if not BROADCAST_ENABLED:
-            return {"enabled": False, "sessions": 0, "messages": 0, "ok": True}
-        from hooks.context.broadcast import get_active_sessions, list_broadcasts
+            return {"enabled": False, "sessions": 0, "ok": True}
+        from hooks.context.broadcast import get_active_sessions
 
-        sessions = get_active_sessions(cleanup=True)
-        msgs = list_broadcasts()
-        return {"enabled": True, "sessions": len(sessions), "messages": len(msgs), "ok": True}
+        return {"enabled": True, "sessions": len(get_active_sessions(cleanup=True)), "ok": True}
     except Exception:
-        return {"enabled": False, "sessions": 0, "messages": 0, "ok": True}
+        return {"enabled": False, "sessions": 0, "ok": True}
 
 
 def check_serena_router() -> dict[str, Any]:
@@ -630,7 +628,7 @@ def format_cli(results: dict[str, Any]) -> str:
     # Broadcast
     b = results.get("broadcast", {})
     if b.get("enabled"):
-        lines.append(_cprint(f"[OK] Broadcast: {b['sessions']} sessions, {b['messages']} messages"))
+        lines.append(_cprint(f"[OK] Broadcast: {b['sessions']} sessions"))
     else:
         lines.append(_cprint("[--] Broadcast: disabled"))
 

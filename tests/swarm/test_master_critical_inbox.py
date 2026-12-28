@@ -31,7 +31,6 @@ class ScratchLedger:
 
 @pytest.fixture
 def critical_notice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[InboxStore, str, str]:
-    monkeypatch.setattr(broadcast, "_broadcast_path", lambda: tmp_path / "broadcasts.json")
     monkeypatch.setattr(broadcast, "_sessions_path", lambda: tmp_path / "sessions.json")
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", RECEIVER)
     monkeypatch.delenv("AGENTIHOOKS_SWARM", raising=False)
@@ -71,4 +70,4 @@ def test_scratch_empty_master_notice_arrives_in_a_registered_sessions_inbox(
 def test_the_critical_notice_has_no_separate_broadcast(
     critical_notice: tuple[InboxStore, str, str],
 ) -> None:
-    assert broadcast.list_broadcasts() == []
+    assert not Path(broadcast.BROADCAST_FILE).exists()

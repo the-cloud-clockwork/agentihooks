@@ -1,19 +1,16 @@
 """Fleet broadcasts: canonical messages and per-seat delivery state under the swarm's Redis keys. Routing matches fleet,
-brain, project, target role and channel together, so a channel name alone never reaches another fleet or brain. The
-local broadcast file only caches what a seat claimed; it is never the fleet authority."""
+brain, project, target role and channel together, so a channel name alone never reaches another fleet or brain."""
 
 import json
 import re
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
 
 from scripts.swarm import lease
 from scripts.swarm.store import RedisStore, SwarmError
 from scripts.swarm_v2.auth_context import TOKEN_PREFIX, Registration
 
-FLAG = "AGENTIHOOKS_FLEET_BROADCASTS"
 ONCE, UNTIL_ACK = "once", "until_ack"
 POLICIES = {
     "nuclear": UNTIL_ACK,
@@ -349,60 +346,3 @@ class FleetBroadcasts:
 
     def frozen(self) -> bool:
         return bool(self.redis.exists(self.key("broadcasts-frozen")))
-
-
-def _iso(ms: int) -> str:
-    return datetime.fromtimestamp(ms / 1000, timezone.utc).isoformat().replace("+00:00", "Z")
-
-
-def local_entry(delivery: Delivery, session_id: str) -> dict:
-    """The local broadcast file shape of a revision claimed for one session; the hook delivers it to that session only."""
-    broadcast = delivery.broadcast
-    entry = {
-        "id": f"{broadcast.fleet}:{broadcast.broadcast_id}:{broadcast.revision}:{session_id}",
-        "message": broadcast.message,
-        "severity": broadcast.severity,
-        "persistent": broadcast.policy == UNTIL_ACK,
-        "source": "fleet",
-        "created_at": _iso(broadcast.published_ms),
-        "ttl_seconds": (broadcast.expires_ms - broadcast.published_ms) // 1000,
-        "expires_at": _iso(broadcast.expires_ms),
-        "delivered_to": [],
-        "fleet": {
-            "swarm": broadcast.fleet,
-            "broadcast_id": broadcast.broadcast_id,
-            "revision": broadcast.revision,
-            "session": session_id,
-            "brain_id": broadcast.brain_id,
-            "project_id": broadcast.project_id,
-            "target_role": broadcast.target_role,
-        },
-    }
-    if broadcast.channel:
-        entry["channel"] = broadcast.channel
-    return entry
-
-
-def sync_local(
-    fleet: FleetBroadcasts,
-    token: str,
-    session_id: str,
-    channels: list[str],
-    environ: Mapping[str, str],
-    claim_id: str = "",
-) -> int:
-    """Claim this seat's fleet broadcasts into the local broadcast file; nothing while the fleet path is off."""
-    if environ.get(FLAG) != "1":
-        return 0
-    from hooks.context.broadcast import cache_fleet_broadcasts
-
-    found = fleet.claim(token, channels, claim_id)
-    return cache_fleet_broadcasts([local_entry(delivery, session_id) for delivery in found])
-
-
-def acknowledge_local(fleet: FleetBroadcasts, token: str, entry: dict) -> bool:
-    """Carry a local acknowledgement of a cached fleet entry back to the fleet."""
-    tag = entry.get("fleet")
-    if not tag or tag["swarm"] != fleet.slug:
-        raise SwarmError("forbidden_scope")
-    return fleet.acknowledge(token, tag["broadcast_id"], tag["revision"])

@@ -1,4 +1,4 @@
-"""Runs the connectors a profile home names, for one session, and turns their blocks into text or broadcasts.
+"""Runs the connectors a profile home names, for one session, and turns their blocks into text.
 
 A home names its connectors in its doctrine record, written there from the ``connectors`` key of its profiles. A home
 that names none costs one read of that record. A connector that fails, answers badly or stays silent loses its own
@@ -40,12 +40,11 @@ class Caller:
 
 @dataclass
 class Said:
-    """What connectors said at one moment: text for the session, the same by connector for each that answered, ids of
-    new broadcasts, and who failed and how."""
+    """What connectors said at one moment: text for the session, the same by connector for each that answered, and
+    who failed and how."""
 
     texts: list[Text] = field(default_factory=list[Text])
     told: dict[str, list[str]] = field(default_factory=dict[str, list[str]])
-    created: list[str] = field(default_factory=list[str])
     faults: dict[str, str] = field(default_factory=dict[str, str])
 
 
@@ -117,36 +116,16 @@ def _within(blocks: Sequence[Block], room: int) -> list[tuple[Block, str]]:
     return said
 
 
-def _publish(name: str, said: Sequence[tuple[Block, str]]) -> list[str]:
-    """Put each channel's blocks in the place of those the connector published there; the ids of the new ones."""
-    from hooks.context.broadcast import reconcile_channel_broadcasts  # pyright: ignore[reportUnknownVariableType]
-
-    reconcile = cast("Callable[[str, list[dict[str, Any]]], dict[str, Any]]", reconcile_channel_broadcasts)
-    channels: dict[str, list[dict[str, Any]]] = {}
-    for block, text in said:
-        row = {"message": text, "severity": block.severity, "ttl_seconds": block.ttl}
-        channels.setdefault(block.channel, []).append({**row, "source": f"{KIND}:{name}", "persistent": True})
-    results = [reconcile(channel, rows) for channel, rows in channels.items()]
-    return [str(created) for result in results for created in result["created_ids"]]
-
-
 def _deliver(name: str, setting: Setting, answer: object, said: Said) -> None:
-    from hooks.config import BROADCAST_ENABLED
-
     try:
         blocks = _within(contract.blocks(answer), setting.max_bytes)
     except ConnectorError as exc:
         log("connector answer left out", {"connector": name, "reason": str(exc)})
         said.faults[name] = str(exc)
         return
-    texts = [
-        (KIND if block.severity == "info" else "alert", text) for block, text in blocks if text and not block.channel
-    ]
+    texts = [(KIND if block.severity == "info" else "alert", text) for block, text in blocks if text]
     said.texts += texts
     said.told[name] = [text for _, text in texts]
-    channelled = [(block, text) for block, text in blocks if block.channel]
-    if BROADCAST_ENABLED and channelled:
-        said.created += _publish(name, channelled)
 
 
 def ask(caller: Caller, method: str, names: Sequence[str], prompt: str = "") -> Said:

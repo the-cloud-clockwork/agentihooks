@@ -40,15 +40,9 @@ def source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Source:
 def start(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> Callable[[str], str]:
     def said(session: str) -> str:
         brain_adapter.inject_on_session_start(session, str(tmp_path))
-        broadcast.check_and_inject_broadcasts(session)
         return capsys.readouterr().out
 
     return said
-
-
-def _refreshed(session: str) -> str:
-    brain_adapter.force_refresh()
-    return "\n".join(str(message["message"]) for message in broadcast.get_pretool_broadcasts(session))
 
 
 @pytest.mark.feature("brain-feed-not-injected")
@@ -59,28 +53,12 @@ def test_a_start_brings_the_recall_and_no_feed(start: Callable[[str], str]) -> N
 
 
 @pytest.mark.feature("brain-feed-not-injected")
-def test_no_refresh_brings_the_feed(source: Source) -> None:
-    said = _refreshed("busy")
+def test_no_refresh_brings_the_feed(source: Source, capsys: pytest.CaptureFixture[str]) -> None:
+    brain_adapter.force_refresh()
     source.text = f"{FEED}, changed"
-    said += _refreshed("busy")
-    assert FEED not in said
+    brain_adapter.force_refresh()
+    assert FEED not in capsys.readouterr().out
     assert source.text in project_cache.feed_file().read_text()
-
-
-@pytest.mark.feature("brain-feed-not-injected")
-@pytest.mark.parametrize("away", [False, True], ids=["brain there", "brain away"])
-def test_an_entry_an_older_version_stored_is_gone_at_the_next_start(
-    start: Callable[[str], str], monkeypatch: pytest.MonkeyPatch, away: bool
-) -> None:
-    stored = {"message": f"[Active Hot Arcs]\n{FEED}", "source": "brain-adapter", "persistent": True}
-    channel = brain_adapter.feed_channel()
-    broadcast.reconcile_channel_broadcasts(channel, [stored])
-    broadcast.create_broadcast("words of an agent", channel=channel, source="agent")
-    if away:
-        monkeypatch.setattr(brain_adapter, "_get_source", brain_adapter.BrainSource)
-    said = start("later")
-    assert FEED not in said
-    assert "words of an agent" in said
 
 
 @pytest.mark.feature("brain-feed-not-injected")

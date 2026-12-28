@@ -43,25 +43,17 @@ class Event:
 
 @dataclass(frozen=True)
 class Block:
-    """Text for the session itself, or, with a channel, for every session subscribed to that channel.
-
-    The blocks one event returns for a channel replace what the connector published there before, and an empty text
-    clears it. An event that returns none for a channel leaves it as it is.
-    """
+    """Text for the session itself."""
 
     text: str
     title: str = ""
     severity: str = "info"
-    channel: str = ""
-    ttl: int = 0
 
     def __post_init__(self) -> None:
-        for part in (self.text, self.title, self.channel):
+        for part in (self.text, self.title):
             if not isinstance(part, str):  # pyright: ignore[reportUnnecessaryIsInstance]
-                raise ConnectorError("text, title and channel of a block are strings")
+                raise ConnectorError("text and title of a block are strings")
             part.encode()
-        if type(self.ttl) is not int or self.ttl < 0:
-            raise ConnectorError("ttl of a block is a number of seconds")
         if self.severity not in SEVERITIES:
             raise ConnectorError(f"severity {self.severity!r} is not one of {', '.join(SEVERITIES)}")
 

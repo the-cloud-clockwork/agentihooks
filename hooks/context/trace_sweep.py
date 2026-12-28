@@ -1,10 +1,9 @@
 """Trace sweep: find every place a corrected directive still lives, clear the runtime ones, plan the rest.
 
 A hit is one place the directive of an open correction lives, matched by its
-source key (enforcement id, condition file, broadcast id) or by its text. Its
+source key (enforcement id, condition file) or by its text. Its
 action: ``clear`` for runtime layers, ``pr`` for files tracked by git (never
-edited here), ``followup`` for brain entries (brain regenerates them),
-``manual`` for an untracked file no clear function owns, ``held`` for a culture
+edited here), ``manual`` for an untracked file no clear function owns, ``held`` for a culture
 line or learned note (withheld from priming until its source is fixed). A correction closes
 when a sweep finds nothing for it.
 """
@@ -16,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from hooks.context import broadcast, conditions, enforcement, injection_trace, profile_chain, quarantine
+from hooks.context import conditions, enforcement, injection_trace, profile_chain, quarantine
 
 _NEEDLE_MAX = 120
 _NEEDLE_MIN = 20
@@ -170,27 +169,11 @@ def _condition_hits(correction: dict, needle: str, directories: list[Path]) -> l
     return hits
 
 
-def _broadcast_hits(correction: dict, needle: str) -> list[Hit]:
-    hits = []
-    wanted = (correction.get("locator") or {}).get("id")
-    for msg in broadcast.list_broadcasts():
-        origin = msg.get("origin") or {}
-        by_origin = bool(wanted and origin.get("id") == wanted)
-        if not (by_origin or _matches(correction, needle, msg.get("id", ""), msg.get("message", ""))):
-            continue
-        if msg.get("source") == "brain-adapter":
-            hits.append(Hit(correction["source"], "brain", origin.get("id") or msg["id"], msg["id"], "followup"))
-        else:
-            hits.append(Hit(correction["source"], "broadcast", msg["id"], msg["id"], "clear"))
-    return hits
-
-
 def find(correction: dict, root: str | Path) -> list[Hit]:
     needle = _needle(correction)
     stores, condition_dirs = _stores(Path(root).expanduser())
     hits = _enforcement_hits(correction, needle, stores)
     hits += _condition_hits(correction, needle, condition_dirs)
-    hits += _broadcast_hits(correction, needle)
     hits += _file_source_hits(correction)
     hits += _priming_hits(correction)
     return list(dict.fromkeys(hits))
@@ -246,8 +229,6 @@ def _file_followup(ledger: str, text: str, *flags: str) -> None:
 
 def _clear(hit: Hit) -> str:
     path = Path(hit.location)
-    if hit.layer == "broadcast":
-        return f"cleared {broadcast.clear_broadcasts(message_id=hit.key)}"
     if hit.layer == "enforcement":
         local = path != enforcement._store_path()
         return f"cleared {enforcement.clear_enforcement(hit.key, local=local, cwd=path.parent.parent)}"
@@ -280,14 +261,7 @@ def _apply_one(hit: Hit, correction: dict[str, Any], ledger: str) -> str:
         return f"{plan}; {_followup(ledger, text)}"
     if hit.action == "manual":
         return f"edit by hand: {hit.location} is outside git and has no clear function"
-    if hit.action == "held":
-        return "withheld from priming until its source is fixed"
-    entry = re.sub(r"[-_]+", " ", hit.location)
-    text = (
-        f"The {entry} brain entry still carries a directive marked wrong for the {repo} repo: "
-        f"{correction.get('reason', '')}. Brain regenerates it, so fix it at its source."
-    )
-    return _followup(ledger, text)
+    return "withheld from priming until its source is fixed"
 
 
 def _followup(ledger: str, text: str) -> str:
