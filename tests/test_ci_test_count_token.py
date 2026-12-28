@@ -33,7 +33,7 @@ def test_the_live_check_is_registered_and_holds_here() -> None:
         ([COUNT], [READ, MINT], False),
         ([COUNT], [MINT, MINT, READ], False),
     ],
-    ids=["moved", "back-in-count", "gone-from-collect", "unread", "read-before-mint", "minted-twice"],
+    ids=["holds", "back-in-count", "gone-from-collect", "unread", "read-before-mint", "minted-twice"],
 )
 def test_the_live_check_fails_on_each_way_back(
     tmp_path: Path, count: list[dict[str, Any]], collect: list[dict[str, Any]], holds: bool
