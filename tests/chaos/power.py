@@ -51,7 +51,7 @@ STORES = (*BUCKETS, BESIDE)
 KEYS, FILL, WRITERS, COLD, REMEMBERED = 400, 2000, 4, 300, 64
 GATE = f"$KV.{BUCKET}._gate"
 OPEN = b"records"
-KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S = 8.0, 2.0, 20.0, 60.0
+KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -292,11 +292,13 @@ class Cluster:
             if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
-    def end_early(self) -> None:
-        if self.scene.early is not None:
-            early = self.servers[self.scene.early]
-            disk.settle(early.data, early.journal)
-            early.end()
+    def end_early(self) -> bool:
+        if self.scene.early is None:
+            return False
+        early = self.servers[self.scene.early]
+        disk.settle(early.data, early.journal)
+        early.end()
+        return True
 
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server at once and take away what each had not synced; the bytes each file of each server
@@ -469,14 +471,16 @@ async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
         await asyncio.sleep(0.05)
 
 
-async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Written]) -> None:
+async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) -> None:
     """Wait until every store holds enough for every copy to have compacted its log, then through the last seconds
-    before the cut."""
+    before the cut. A scene's early server ends before them, and they begin once every stream leads without it."""
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
-    cluster.end_early()
-    await last_seconds(js, cluster)
+    if cluster.end_early():
+        for bucket in STORES:
+            await led(client, stream(bucket), EARLY_S)
+    await last_seconds(client.jetstream(), cluster)
 
 
 async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[str]:
@@ -754,7 +758,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for bucket in STORES
             for number in range(WRITERS)
         ]
-        await fill(js, cluster, written)
+        await fill(client, cluster, written)
         stages["written"] = since(began)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in STORES}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
