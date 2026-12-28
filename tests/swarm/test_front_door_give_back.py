@@ -111,6 +111,7 @@ def world(store: RedisStore, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path))
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr("scripts.swarm.commands.hive_id", lambda: "spare")
+    monkeypatch.setattr("scripts.swarm.hook_redis.client", lambda: store.redis)
     return World(store, now)
 
 
