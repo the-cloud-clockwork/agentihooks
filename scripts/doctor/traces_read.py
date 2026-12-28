@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-import httpx
+import httpx2 as httpx
 
 from hooks.config import langfuse_route
 from hooks.observability.signals import safe_name

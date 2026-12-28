@@ -1,4 +1,6 @@
 name: Proofs
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 run-name: ${{ inputs.proof == 'mutation-gate' && format('Mutation of {0} since {1}', inputs.head || github.sha, inputs.base) || '' }}
 
 on:

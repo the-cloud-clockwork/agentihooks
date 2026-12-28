@@ -1,4 +1,6 @@
 name: Feature suite
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 
 on:
   workflow_call:

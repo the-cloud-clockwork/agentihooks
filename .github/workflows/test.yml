@@ -1,4 +1,6 @@
 name: Tests
+env:
+  FASTMCP_MCP_CAMELCASE_COMPAT: "false"
 run-name: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && github.actor != 'tcc-main-ci[bot]' && 'Skipped, since only CI starts a gate on dev. Rerun Start the gate in the Dev push run of the commit' || github.event_name == 'workflow_dispatch' && inputs.base && (inputs.head && inputs.head != github.sha && format('Tests of {0} since {1}', inputs.head, inputs.base) || format('Tests since {0}', inputs.base)) || '' }}
 
 on:
@@ -295,7 +297,7 @@ jobs:
 
       - name: Install the wheel into a clean venv
         run: |
-          uv venv --python 3.12 "$RUNNER_TEMP/install-smoke-venv"
+          uv venv --seed --python 3.12 "$RUNNER_TEMP/install-smoke-venv"
           wheel=$(realpath "$RUNNER_TEMP"/install-smoke-dist/agentihooks-*.whl)
           bash .github/scripts/pypi-retry.sh "Install the wheel" -- uv pip install --python "$RUNNER_TEMP/install-smoke-venv/bin/python" "$wheel[all]"
 
@@ -307,12 +309,14 @@ jobs:
           from pathlib import Path
 
           import hooks
+          import hooks.mcp
           import scripts
 
-          for package in (hooks, scripts):
+          for package in (hooks, hooks.mcp, scripts):
               assert Path(package.__file__).resolve().is_relative_to(Path(sys.prefix).resolve()), package.__name__
           print("Installed wheel imports succeeded")
           PY
+          "$RUNNER_TEMP/install-smoke-venv/bin/python" -m pip show mcp fastmcp
           env -u PYTHONPATH -u PYTHONHOME "$RUNNER_TEMP/install-smoke-venv/bin/agentihooks" --help > /dev/null
 
   ledger-load:

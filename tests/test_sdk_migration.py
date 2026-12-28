@@ -35,7 +35,7 @@ def test_the_wheel_smoke_imports_the_server_and_reports_both_sdk_versions() -> N
     assert "-I -" in commands
 
 
-@pytest.mark.parametrize("workflow", ["test.yml", "feature-suite.yml"])
+@pytest.mark.parametrize("workflow", ["test.yml", "feature-suite.yml", "proofs.yml", "protected-execution.yml"])
 @pytest.mark.feature("sdk-two-httpx2-migration")
 def test_ci_exercises_the_sdk_without_camelcase_compatibility(workflow: str) -> None:
     document = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())

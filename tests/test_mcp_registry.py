@@ -85,6 +85,7 @@ class TestMCPRegistry:
             "workflow_unschedule",
         } <= set(tools)
 
+    @pytest.mark.feature("sdk-two-httpx2-migration")
     def test_build_server_callable(self) -> None:
         from fastmcp import FastMCP
 
