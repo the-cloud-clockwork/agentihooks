@@ -292,19 +292,26 @@ def recheck_pass(store: Any, slug: str, doc: dict, ledger: Any, now_ms: int, git
 def _landed(store: Any, slug: str, task: dict[str, Any]) -> bool:
     """Whether the task's stored proof holds its own commit on dev, so no older pull request reopens it. A GitHub that
     does not answer counts as yes for this pass; a commit seen on dev is not read again."""
-    if task.get("split"):
-        return False
     for link in COMMIT_LINK.finditer((task.get("proof") or {}).get("evidence", "")):
         seen = store.key(slug, "done-landed", task["id"], link[0])
         if store.redis.exists(seen):
             return True
-        message = ledger_events.landed(link[0])
-        if message is None:
+        own = own_commit(task, link[0])
+        if own is None:
             return True
-        if message and names_task(task, message):
+        if own:
             store.redis.set(seen, 1, ex=SEEN_TTL_S)
             return True
     return False
+
+
+def own_commit(task: dict[str, Any], link: str) -> bool | None:
+    """Whether dev contains the commit and its message names the task or its issue, None when GitHub did not answer.
+    A split task has no commit of its own: its pull requests close it."""
+    if task.get("split"):
+        return False
+    message = ledger_events.landed(link)
+    return None if message is None else names_task(task, message)
 
 
 def _pulls(task, url=None):
