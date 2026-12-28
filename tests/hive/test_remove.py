@@ -1303,10 +1303,14 @@ def test_a_stopping_hive_writes_a_recovery_handoff_for_each_agent_still_running_
 @pytest.mark.parametrize("handed", [False, True])
 @pytest.mark.feature("hive-drain-settle-releases-ghosts")
 def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
-    store: Any, tmp_path: Path, handed: bool
+    store: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, handed: bool
 ) -> None:
+    from scripts.handoff import envelope
+
     hive = _member(store)
     at = 1_793_500
+    monkeypatch.setattr(registry, "wall_ms", lambda: at)
+    monkeypatch.setattr(envelope, "build", lambda swarm, slug, agent, reason, rows, at, run: {"agent": agent.name})
     registry.join(store.redis, hive, "old", at - 5_000)
     registry.join(store.redis, hive, "new", at - 1_000)
     own = _claimed(store, hive, "engineer@1", "t1")
