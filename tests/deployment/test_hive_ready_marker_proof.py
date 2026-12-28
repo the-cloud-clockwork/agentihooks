@@ -31,17 +31,14 @@ def kubectl() -> None:
 @pytest.mark.feature("hive-image-marker-proof-steady")
 @pytest.mark.parametrize("shared", [False, True], ids=["private", "shared"])
 @pytest.mark.parametrize("beats", [False, True], ids=["quiet", "every-exec"])
-def test_marker_proof_accepts_only_private_markers_despite_beats(
-    tmp_path: Path, shared: bool, beats: bool
-) -> None:
+def test_marker_proof_accepts_only_private_markers_despite_beats(tmp_path: Path, shared: bool, beats: bool) -> None:
     for container in ("shared",) if shared else ("masters", "worker-hive"):
         directory = tmp_path / container
         directory.mkdir()
         (directory / "hive-ready").touch()
     executable = tmp_path / "kubectl"
     executable.write_text(
-        f'#!/usr/bin/env bash\nset -euo pipefail\nexec {shlex.quote(sys.executable)} '
-        f'{shlex.quote(__file__)} "$@"\n'
+        f'#!/usr/bin/env bash\nset -euo pipefail\nexec {shlex.quote(sys.executable)} {shlex.quote(__file__)} "$@"\n'
     )
     executable.chmod(0o755)
     source = (ROOT / "deploy/worker/kind-proof.sh").read_text()
@@ -49,7 +46,7 @@ def test_marker_proof_accepts_only_private_markers_despite_beats(
     end = 'kubectl exec "$masters_pod" -c masters -- agentihooks hive drain'
     block = source[source.index(start) : source.index(end)]
     result = subprocess.run(
-        ["bash", "-c", 'set -euo pipefail\nmasters_pod=proof\n' + block],
+        ["bash", "-c", "set -euo pipefail\nmasters_pod=proof\n" + block],
         cwd=ROOT,
         env={
             **os.environ,
