@@ -149,6 +149,22 @@ def test_missing_server_identity_holds_the_execution_without_using_its_viewer(ri
     rig.herdr.assert_not_called()
 
 
+@pytest.mark.parametrize("missing", ["record", "pid", "start"])
+def test_unknown_managed_server_identity_is_not_a_live_census_entry(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    if missing == "record":
+        monkeypatch.setattr(BindingStore, "get", Mock(return_value=None))
+    else:
+        field = "server_pid" if missing == "pid" else "server_start_identity"
+        rig.bindings.put(SLUG, replace(rig.record, **{field: 0}))
+
+    assert rig.runner.status(rig.agent) == "unknown"
+    assert rig.agent.name not in rig.runner.live_names(others=False)
+    assert not rig.runner.retire(rig.agent)
+    assert rig.runner.refusal(rig.agent)["refusal"] == "managed server identity is unknown"
+
+
 @pytest.mark.parametrize("state", ["exited", "failed"])
 def test_terminal_transport_is_dead_even_with_a_matching_live_server(rig, state):
     rig.bindings.put(SLUG, replace(rig.record, state=state))
