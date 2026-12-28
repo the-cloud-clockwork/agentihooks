@@ -8,9 +8,9 @@ from packaging.requirements import Requirement
 from packaging.version import Version
 
 ROOT = Path(__file__).resolve().parents[1]
-pytestmark = pytest.mark.feature("sdk-two-httpx2-migration")
 
 
+@pytest.mark.feature("sdk-two-httpx2-migration")
 def test_the_sdk_stack_declares_httpx2_without_the_old_transport() -> None:
     project = tomllib.loads((ROOT / "pyproject.toml").read_text())
     requirements = {item.name: item for item in map(Requirement, project["project"]["dependencies"])}
@@ -23,6 +23,7 @@ def test_the_sdk_stack_declares_httpx2_without_the_old_transport() -> None:
     assert Version("2.5") in requirements["httpx2"].specifier
 
 
+@pytest.mark.feature("sdk-two-httpx2-migration")
 def test_the_wheel_smoke_imports_the_server_and_reports_both_sdk_versions() -> None:
     workflow = yaml.safe_load((ROOT / ".github/workflows/test.yml").read_text())
     steps = workflow["jobs"]["install-smoke"]["steps"]
@@ -35,6 +36,7 @@ def test_the_wheel_smoke_imports_the_server_and_reports_both_sdk_versions() -> N
 
 
 @pytest.mark.parametrize("workflow", ["test.yml", "feature-suite.yml"])
+@pytest.mark.feature("sdk-two-httpx2-migration")
 def test_ci_exercises_the_sdk_without_camelcase_compatibility(workflow: str) -> None:
     document = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
     assert document["env"]["FASTMCP_MCP_CAMELCASE_COMPAT"] == "false"
