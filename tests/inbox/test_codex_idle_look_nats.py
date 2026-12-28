@@ -16,7 +16,7 @@ from tests.inbox.records_backend import opened
 from tests.inbox.test_codex_pump import ME, SLUG, THREAD
 from tests.inbox.test_codex_pump_bus import SEAT, BusRig
 
-pytestmark = [pytest.mark.xdist_group("nats-inbox"), pytest.mark.wall_clock, pytest.mark.integration]
+pytestmark = pytest.mark.wall_clock
 LOOKS = 10
 SETTLED = 3
 
