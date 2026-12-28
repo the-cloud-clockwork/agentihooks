@@ -50,21 +50,30 @@ def describe(step: str, budget_s: float | None, error: BaseException) -> Failure
 
 def keep(what: str, failure: Failure) -> None:
     with contextlib.suppress(OSError):
-        mark(what).write_text(json.dumps(failure), encoding="utf-8")
+        mark(what).write_text(json.dumps({"recorded_at": time.time(), "failure": failure}), encoding="utf-8")
 
 
-def previous(what: str) -> tuple[Failure | str, float | None]:
-    age_s = None
+def previous(what: str, life_s: float) -> tuple[Failure | str, float | None]:
     try:
         with mark(what).open("rb") as source:
-            age_s = max(0.0, time.time() - os.fstat(source.fileno()).st_mtime)
             value = json.loads(source.read(1024))
     except (OSError, ValueError):
-        return "unknown", age_s
+        return "unknown", None
     match value:
-        case {"program": str(program), "pid": int(pid), "step": str(step), "budget_s": budget, "error": str(error)}:
+        case {
+            "recorded_at": (int() | float()) as recorded_at,
+            "failure": {
+                "program": str(program),
+                "pid": int(pid),
+                "step": str(step),
+                "budget_s": budget,
+                "error": str(error),
+            },
+        }:
+            age_s = time.time() - recorded_at
             if (
-                program in PROGRAMS
+                0 <= age_s < life_s
+                and program in PROGRAMS
                 and type(pid) is int
                 and pid > 0
                 and step in {"opening", "gate"}
@@ -73,8 +82,8 @@ def previous(what: str) -> tuple[Failure | str, float | None]:
             ):
                 return {"program": program, "pid": pid, "step": step, "budget_s": budget, "error": error}, age_s
         case _:
-            return "unknown", age_s
-    return "unknown", age_s
+            return "unknown", None
+    return "unknown", None
 
 
 def report(current: Failure, prior: Failure | str, age_s: float | None) -> None:
