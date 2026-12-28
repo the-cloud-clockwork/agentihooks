@@ -116,6 +116,77 @@ def test_a_live_sized_snapshot_fits_the_worker_without_losing_report_inputs(
 
 
 @pytest.mark.feature("metrics-report-process")
+@pytest.mark.parametrize("rule", ["scope", "park", "receipt", "feature", "focus", "watched", "review"])
+def test_projection_preserves_current_readiness_and_historical_opening_rules(
+    process: ModuleType, monkeypatch: pytest.MonkeyPatch, rule: str
+) -> None:
+    rows, tasks = replay()
+    task: dict[str, Any] = {
+        "id": "waiting",
+        "state": "open",
+        "phase": "p-doc-two",
+        "slice": "slices/s",
+        "lane": "eng",
+        "depends_on": ["t1"],
+        "branch": "waiting",
+        "swarm_lane": 2,
+    }
+    tasks.append(task)
+    doc: dict[str, Any] = {
+        "tasks": tasks,
+        "plans": [{"id": "plan"}],
+        "phases": [
+            {"id": "p-doc-one", "done": True},
+            {"id": "p-doc-two", "plan": "plans/plan", "depends_on": ["p-doc-one"], "swarm_lane": 2},
+        ],
+        "slices": [{"id": "s", "phase": "phases/p-doc-two"}],
+    }
+    if rule in {"scope", "park", "receipt", "feature"}:
+        task.update(
+            {
+                "scope": {"out_of_scope": True},
+                "park": {"parked_on": ["missing"]},
+                "receipt": {"awaiting": "fresh_session", "fresh_check": "probe"},
+                "feature": {"change": "feature", "territory": ["scripts/swarm/"], "ordered": {"at": NOW - 1000}},
+            }[rule]
+        )
+    elif rule == "focus":
+        doc["freezes"] = [{"verb": "focus", "target": "phases/p-doc-two", "by": "operator"}]
+    elif rule == "watched":
+        doc["watched_focus"] = True
+    else:
+        task.update(kind="review", description="Review tasks/t1", swarm_lane=1)
+    rows["ledger_events"].extend(
+        [
+            {"kind": "added", "target": "tasks/waiting", "ts_ms": NOW - 5000},
+            {"kind": "checked", "target": "phases/p-doc-one", "ts_ms": NOW - 4000},
+            {"kind": "focused", "target": "phases/p-doc-two", "ts_ms": NOW - 3000},
+            {
+                "kind": "unfrozen",
+                "target": "tasks/waiting",
+                "ts_ms": NOW - 2000,
+                "payload": '{"cleared": ["tasks/waiting"], "unused": "ignore"}',
+            },
+        ]
+    )
+    ready = stages.claimable(doc, "p-fixes", {"eng": 7, "ci": 3})
+    expected = stage_detector.report(rows, tasks, NOW, 3_600_000, ready)
+
+    def compare(_name: str, payload: Any, _deadline: Deadline) -> cpu_worker.Reply:
+        compact_rows, compact_tasks, _, _, compact_ready = payload
+        assert compact_ready.seats == ready.seats and compact_ready.fix_phase == ready.fix_phase
+        assert [compact_ready(row) for row in compact_tasks] == [ready(row) for row in tasks]
+        marks = stages.history(rows["ledger_events"])
+        for original, compact in zip(tasks, compact_tasks, strict=True):
+            assert list(map(ready.opens(original), marks)) == list(map(compact_ready.opens(compact), marks))
+        assert stage_detector.report(compact_rows, compact_tasks, NOW, 3_600_000, compact_ready) == expected
+        return cpu_worker.Reply(expected, 123, 0.0)
+
+    monkeypatch.setattr(process.WORKER, "run", compare)
+    assert process.report(rows, tasks, NOW, 3_600_000, ready, deadline=Deadline.after(30)) == expected
+
+
+@pytest.mark.feature("metrics-report-process")
 def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
     process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
