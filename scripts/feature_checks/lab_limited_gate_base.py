@@ -70,6 +70,7 @@ def _received() -> bool:
     if len(held) != 1 or json.loads(held[0]).get("limited_ms") != (START_S + LIMIT_S) * 1000:
         return False
     request = GradeRequest(**json.loads(held[0])["request"])
+
     def start(*args: object) -> GradeRequest:
         return head_bases.read_again(request, ports.expander)
 
