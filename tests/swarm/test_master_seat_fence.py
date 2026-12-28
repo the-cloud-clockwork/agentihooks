@@ -199,9 +199,8 @@ def test_an_unreadable_holder_list_waits_without_fencing_and_the_next_pass_retri
             return super().live_names()
 
     runtime = Runtime()
-    actions = tick_module._master("sw", store.config("sw"), store, runtime, RETURN)
-
-    assert any("probe" in action for action in actions)
+    with pytest.raises(SwarmError, match="probe"):
+        tick_module._master("sw", store.config("sw"), store, runtime, RETURN)
     assert runtime.masters == []
     assert store.seats.occupant(SEAT).occupant == old.name
     assert any(agent.name == old.name for agent in store.agents("sw"))

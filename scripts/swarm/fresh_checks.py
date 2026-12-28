@@ -885,7 +885,7 @@ def tick_master_start_keeps_session() -> bool:
 
     def kept(answer: Any) -> bool:
         listed: dict[str, Any] = {"agents.return_value": [], "redis.get.return_value": None}
-        calls: dict[str, Any] = {"live_names.side_effect": [answer]}
+        calls: dict[str, Any] = {"live_names.side_effect": [gone, answer]}
         store: Any = Mock(**listed)
         runtime: Any = Mock(**calls)
         cast(Any, masters)._launch_master("probe", SimpleNamespace(state="running"), store, runtime, 1, False)
