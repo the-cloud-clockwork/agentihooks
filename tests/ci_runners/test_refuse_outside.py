@@ -15,11 +15,13 @@ REFUSED = "::error title=Refused by these runners::"
 
 LISTENER = """trap 'echo interrupted >> "$TREE/log"; kill -KILL "$(cat "$TREE/worker")"' INT
 "$BASH" "$TREE/worker.sh" &
+/bin/sleep 0.1
 while kill -0 $! 2>/dev/null; do wait $!; code=$?; done
 exit "$code"
 """
 DEAF_LISTENER = """trap 'echo interrupted >> "$TREE/log"' INT
 "$BASH" "$TREE/worker.sh" &
+/bin/sleep 0.1
 while kill -0 $! 2>/dev/null; do wait $!; code=$?; done
 exit "$code"
 """
