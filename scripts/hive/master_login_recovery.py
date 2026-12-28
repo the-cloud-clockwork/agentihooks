@@ -30,10 +30,10 @@ def refresh(environ: Mapping[str, str]) -> None:
                     refused[number] = (account, copy[master_claude_login.REFUSED])
     _snapshot = (monotonic(), offered)
     master_claude_login.tend_all(environ)
-    refused_logins.probe(environ, offered)
     if bao is not None:
         master_claude_login.share_history(bao)
     _tell(refused)
+    refused_logins.probe(environ, offered)
 
 
 def _tell(refused: Mapping[int, tuple[str, str]]) -> None:

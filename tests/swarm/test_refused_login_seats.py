@@ -59,14 +59,25 @@ def test_a_master_the_operator_waits_for_is_recycled_at_once_when_it_can_no_long
 
 
 @pytest.mark.feature("master-login-refused-seats-restart")
-def test_a_master_that_still_answers_him_stays_while_he_talks_to_it(store: RedisStore) -> None:
+def test_a_master_that_still_answers_him_stays_with_its_slave_while_he_talks_to_it(store: RedisStore) -> None:
     agent, runtime = master(store)
     idle.prompted(store.redis, "sw", agent.name, NOW - 5000)
     _refuse(store, agent.name, silent=False)
-    assert _pass(store, runtime) == [f"holding {agent.name} in its seat: {operator_grace.TALKING}"]
+    slave = _slave(store, runtime)
+    _refuse(store, slave.name)
+    stays = f"{agent.name} stays: {operator_grace.TALKING}"
+    assert sorted(_pass(store, runtime)) == [
+        f"holding {agent.name} in its seat, {stays}",
+        f"holding {slave.name} in its seat, {stays}",
+    ]
+    assert runtime.killed == []
     later = NOW + operator_grace.GRACE_MS
-    _refuse(store, agent.name, silent=False, at=later)
-    assert _pass(store, runtime, later)[0].startswith(f"recycled master {agent.name}")
+    for name in (agent.name, slave.name):
+        _refuse(store, name, silent=False, at=later)
+    assert sorted(_pass(store, runtime, later)) == [
+        f"recycled master {agent.name} in its seat: master login slot 3 was refused",
+        f"retired {slave.name}: master login slot 3 was refused",
+    ]
 
 
 @pytest.mark.feature("master-login-refused-seats-restart")
@@ -92,7 +103,7 @@ def test_a_slave_is_retired_with_its_own_handoff_and_kept_while_it_will_not_end(
     [row] = transfers.list_transfers(store, "sw")
     assert (row["task"], row["seat"]) == (SLAVE, "slave@sw")
     assert row["next"] == "Re-read the ledger and the slave inbox, then continue as slave."
-    assert "inbox:slave" in row["handoff"] and "got no answer" not in row["handoff"]
+    assert "inbox:slave" in row["handoff"] and "no answer seen" not in row["handoff"]
 
 
 @pytest.mark.feature("master-login-refused-seats-restart")
