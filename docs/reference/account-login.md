@@ -320,6 +320,27 @@ reports, and `--list` shows them for this machine. Both say `in use` for a slot 
 its Claude sessions, and until when its renewal waits for them. `--list` calls a slot `free` only when no master holds
 it and no process of this machine reads it.
 
+### History of a login
+
+Each login keeps a history of four events, so an early end can be explained:
+
+| Event | When a row is added |
+|---|---|
+| `login` | a sign in ended well: `--master`, `--renew` or the browser sign in of a launch |
+| `refresh` | this machine stored a login of the same sign in with a later access end |
+| `restored` | the stored login replaced the copy of this machine |
+| `refused` | the launch check failed (`launch check`), also when the check got no answer, or the service refused the key of a renewal (`renewal key`) |
+
+A row holds the time, the machine, the account and the two end dates of the login, never a key, a part of one or a
+digest of one. The newest 100 rows of each event are kept. `--master --list` prints the newest five rows below each
+login; `--master --list --slot N` prints all rows of slot N, also when the slot holds no login any more.
+
+A machine writes its rows to `history.json` beside the slot at the event. The keeper of a hive carries new rows into
+`secret/agentihooks/master-claude-login-history-N` at its next pass, within about a minute, and the list reads that
+record together with the rows of its own machine. With no OpenBao, or while it does not answer, the list shows this
+machine only. Claude Code refreshes a login inside a session as well; that row appears when the machine next stores
+the login, so with no OpenBao there is no `refresh` row. `--remove N` keeps the history.
+
 ### One renewer at a time
 
 Claude Code renews a login by itself when its access ends within five minutes,

@@ -6,7 +6,7 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 
-from scripts import aicode_tokens, front_door_route, master_logins, openbao_kv
+from scripts import aicode_tokens, front_door_route, master_login_history, master_logins, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER, claude_home, claude_json, outside_login
 from scripts.profiles import binding
@@ -109,6 +109,7 @@ def prepare(environ: Mapping[str, str], cwd: Path, slot: int | None = None) -> t
         try:
             native_login.check(child, found)
         except native_login.LoginError as exc:
+            login.note(login.root(number), login.home(number), "refused", master_login_history.CHECK)
             reasons.append(f"{found}: {exc}")
             continue
         if spent[number]:
@@ -125,6 +126,7 @@ def _front(environ: Mapping[str, str], cwd: Path) -> tuple[dict[str, str], str, 
         if native_login.rejected(child, found):
             raise native_login.LoginError(native_login.EXPIRED)
     except native_login.LoginError as exc:
+        login.note(target.parent, target, "refused", master_login_history.CHECK)
         moved = login.move(environ, cwd, target) if str(exc) == native_login.EXPIRED else None
         if moved is None:
             login.release(target, environ)

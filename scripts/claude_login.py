@@ -19,7 +19,15 @@ from pathlib import Path
 from typing import Any, cast
 
 from hooks.context.account_sessions import TOKEN_PREFIX
-from scripts import aicode_tokens, master_login_provenance, openbao_kv, openbao_step, pane_restore, term_colors
+from scripts import (
+    aicode_tokens,
+    master_login_history,
+    master_login_provenance,
+    openbao_kv,
+    openbao_step,
+    pane_restore,
+    term_colors,
+)
 from scripts.openbao_step import Console, StoreRefused
 
 PROG = "agentihooks claude login"
@@ -47,6 +55,7 @@ STEP_RECOVERY = "Storing the master login recovery copy in OpenBao"
 MASTER_SLUG = "--master takes no slug: the master login is one home per slot for every swarm"
 SLOT_NEEDS_MASTER = "--slot picks a master login slot and needs --master"
 LISTED = "slot {number}: {account}, {state}, 5h {five:.0f}% used, 7d {week:.0f}% used"
+SHOWN = 5
 HELD_BACK = ", sessions read it, so its renewal waits until {until}"
 NONE_STORED = "no master claude ai login is stored: run agentihooks claude login --master"
 REMOVED = "master login slot {number} ({account}) removed"
@@ -261,6 +270,7 @@ def master(openbao: bool | None, environ: Mapping[str, str], deps: Deps, slot: i
                 return 1
             if not code:
                 master_login_provenance.completed(target.parent, epoch)
+                login.note(target.parent, target, "login")
     except login.LoginRefused as exc:
         _fail(str(exc))
         return 1
@@ -291,16 +301,32 @@ def _used(sessions: int) -> str:
     return f"in use by {sessions} session{'s' if sessions > 1 else ''}" if sessions else "in use"
 
 
-def listing() -> int:
+def _history(number: int, environ: Mapping[str, str], newest: int = 0) -> None:
+    from scripts import master_claude_login as login
+
+    rows = master_login_history.rows(login.root(number), openbao_kv.from_env(environ), number)
+    for row in rows[-newest:]:
+        print(master_login_history.words(row))
+
+
+def listing(environ: Mapping[str, str] | None = None, slot: int | None = None) -> int:
+    """Print each stored login with the newest events of its history, or slot ``slot`` alone with all of them, also
+    once it lost its login."""
     import time
 
     from scripts import master_claude_login as login
     from scripts import master_login_renewal, master_logins
     from scripts.routing import login_clock, login_expiry
 
+    environ = os.environ if environ is None else environ
+    if slot is not None and slot not in login.numbers():
+        _fail(login.SLOT_RANGE.format(number=slot, cap=login.MAX_SLOTS))
+        return 2
     found, read, waits = login.logins(), login.readers(), login_clock.held_back(time.time())
+    if slot is not None:
+        found = {number: account for number, account in found.items() if number == slot}
     if not found:
-        print(NONE_STORED)
+        print(NONE_STORED if slot is None else login.EMPTY.format(number=slot))
     for number, account in found.items():
         used = [_used(read[number])] if number in read else []
         held = ", ".join([*sorted(login.holders(login.root(number))), *used]) or "free"
@@ -312,6 +338,10 @@ def listing() -> int:
             LISTED.format(number=number, account=account or "unknown", state=held, five=five, week=week)
             + f", {model}, ends {ends}, {master_login_renewal.tried(number)}{until}"
         )
+        if slot is None:
+            _history(number, environ, SHOWN)
+    if slot is not None:
+        _history(slot, environ)
     return 0
 
 
@@ -397,7 +427,7 @@ def main(
         return provenance(options.provenance)
     _validate(options, parser)
     if options.list:
-        return listing()
+        return listing(environ, options.slot)
     if options.remove is not None:
         return removal(options.remove, options.openbao, environ, Deps(console=console, opener=opener))
     if options.master and options.sync:

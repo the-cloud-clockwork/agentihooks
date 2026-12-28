@@ -18,7 +18,7 @@ from typing import cast
 from hooks import config as hooks_config
 from hooks.context import account_sessions, profile_chain
 from hooks.context.account_sessions import API_MARKER, INTERACTIVE_PREFIX, TOKEN_PREFIX
-from scripts import aicode_tokens, master_login_provenance, openbao_kv
+from scripts import aicode_tokens, master_login_history, master_login_provenance, openbao_kv
 from scripts.claude_config import claude_home, claude_json, outside_login
 from scripts.profiles import binding, homes
 from scripts.routing import launch_override, master_account
@@ -503,6 +503,35 @@ def _email(doc: object) -> str:
     return found if isinstance(found, str) else ""
 
 
+def note(
+    folder: Path,
+    target: Path,
+    event: master_login_history.Event,
+    why: str = "",
+    grant: Mapping[str, object] | None = None,
+) -> None:
+    """Add ``event`` to the history of the slot in ``folder``, with the account of ``target`` and the end dates of
+    ``grant``, by default those of the login ``target`` holds."""
+    email = _email(_read(target / CONFIG).get(ACCOUNT))
+    sign_in, access = order(_grant(target) if grant is None else grant)
+    row = master_login_history.Row(
+        at=time.time(),
+        machine=machine(),
+        event=event,
+        why=why,
+        account=aicode_tokens.slug(email) if email else "",
+        sign_in_ends=sign_in,
+        access_ends=access,
+    )
+    master_login_history.add(folder, row)
+
+
+def share_history(bao: openbao_kv.OpenBao) -> None:
+    """Carry the new history rows of every slot of this machine into the record all machines read."""
+    for number in numbers():
+        master_login_history.share(bao, root(number), number)
+
+
 def other_account(stored: Mapping[str, str], target: Path) -> str:
     """Why the stored login and the login held in ``target`` never replace each other: they are of two accounts."""
     kept, here = _email(json.loads(stored.get("account") or "{}")), _email(_read(target / CONFIG).get(ACCOUNT))
@@ -723,6 +752,7 @@ def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now
     _write(folder / CONFIG, {ACCOUNT: _read(target / CONFIG).get(ACCOUNT)})
     native_login.rejected({**child(environ, folder), SELECTORS[1]: str(target)}, login_account(number))
     if not _grant(target).get("accessToken"):
+        note(root(number), target, "refused", master_login_history.KEY, before)
         renewal(bao, number, now, _marks(before))
 
 
@@ -825,10 +855,13 @@ def publish(
         **({"renewer": machine()} if renews() else {}),
     }
     refusals: list[str] = []
+    refreshed: list[bool] = []
 
     def change(current: dict[str, str]) -> dict[str, str]:
         other = "" if replace else other_account(current, target)
         newer = not current.get("grant") or after(grant, stored_grant(current))
+        known = bool(current.get("grant")) and not other_account(current, target)
+        refreshed[:] = [known and order(stored_grant(current))[0] == order(grant)[0]]
         refusals[:] = [] if newer and not other else [other]
         return {} if refusals else entries | {key: "" for key in (ASKED, REFUSED) if current.get(key)}
 
@@ -839,6 +872,8 @@ def publish(
         raise
     if refusals and refusals[0]:
         print(refusals[0], file=sys.stderr)
+    if any(refreshed) and not refusals:
+        note(target.parent, target, "refresh")
     master_login_provenance.publication(target.parent, "superseded" if refusals else "published", epoch, generation)
     return not refusals
 
@@ -866,6 +901,7 @@ def restore(stored: Mapping[str, str], target: Path, force: bool = False, replac
         master_login_provenance.recovery(target.parent, "failed", epoch, generation, forced=force)
         raise
     master_login_provenance.recovery(target.parent, "restored", epoch, generation, order(grant)[1], force)
+    note(target.parent, target, "restored")
     return True
 
 
@@ -883,9 +919,12 @@ def _usable(target: Path, environ: Mapping[str, str], found: str) -> bool:
     session = claude_ai.session(environ, target, found)
     try:
         native_login.check(session, found)
+        usable = not native_login.rejected(session, found)
     except native_login.LoginError:
-        return False
-    return not native_login.rejected(session, found)
+        usable = False
+    if not usable:
+        note(target.parent, target, "refused", master_login_history.CHECK)
+    return usable
 
 
 def checked(target: Path, environ: Mapping[str, str], found: str) -> bool:
@@ -1251,6 +1290,8 @@ def prepare_launch(environ: Mapping[str, str], cwd: Path) -> tuple[Path, str]:
         chain.notification(target, "current", "unavailable")
         _unmark(target, environ["AGENTIHOOKS_AGENT_NAME"])
         reported = chain.authorize(environ, target)
+        if reported == "success":
+            note(target.parent, target, "login")
         return reported
 
     prepared = chain.run(current, browser)

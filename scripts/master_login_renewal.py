@@ -226,6 +226,7 @@ def renew(number: int, environ: Mapping[str, str], sign_in: SignIn) -> str:
             raise login.LoginRefused(refused)
         if not login.publish(bao, target, 0, number=number):
             raise login.LoginRefused(NOT_STORED)
+        login.note(login.root(number), target, "login")
         ends = time.strftime(DATE, time.gmtime(_ends(target) / 1000))
     taken = TAKEN if login.sync(environ, number) == login.TAKE else WAITING
     return RENEWED.format(number=number, account=account, ends=ends, taken=taken)
