@@ -1,0 +1,25 @@
+rules:
+  - id: module-constant-assigned-twice
+    languages: [python]
+    severity: ERROR
+    message: >-
+      A module assigns one constant twice, so the second value silently replaces the first for every reader, and a
+      guard that read the first one was broken while lint and the type proof stayed green. Keep one assignment, or give
+      the second value its own name.
+    paths:
+      include:
+        - "*.py"
+    patterns:
+      - pattern-either:
+          - pattern: |
+              $NAME = $FIRST
+              ...
+              $NAME = $SECOND
+          - pattern: |
+              $NAME: $KIND = $FIRST
+              ...
+              $NAME: $OTHER = $SECOND
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^_*[A-Z][A-Z0-9_]*$
+      - focus-metavariable: $SECOND
