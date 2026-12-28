@@ -499,7 +499,12 @@ def mutate_files(
 
 
 def record_shard_measurement(
-    report: dict, output: Path, stats: SharedStats | None, started: float, budget: float, shard: tuple[int, int]
+    report: dict[str, Any],
+    output: Path,
+    stats: SharedStats | None,
+    started: float,
+    budget: float,
+    shard: tuple[int, int],
 ) -> None:
     """Record the shard's expected and graded mutant counts, owning names by the plan or by sorted slice per run."""
     if stats is None or stats.part is not None:
@@ -527,9 +532,8 @@ def record_shard_measurement(
         )
         + sum(row["status"] != "not checked" for entry in report.get("units", []) for row in entry["rows"])
         + sum(
-            row["status"] != "not checked"
-            for entry in report.get("graded", [])
-            if entry["path"] not in {file["path"] for file in report["files"]}
+            row["name"] in owned and row["status"] != "not checked"
+            for entry in report.get("partial", ())
             for row in entry["rows"]
         ),
     )
@@ -598,7 +602,7 @@ def run_gate(
     selection = json.loads(selection_path.read_text()) if selection_path.is_file() else None
     split = split_plan_names(stats)
     share = kept.take(root, changes, shard[0], stats)
-    report = {"files": [], "not_mutated": [], "failed": False, **share.record}
+    report: dict[str, Any] = {"files": [], "not_mutated": [], "failed": False, **share.record}
     rows, reasons, selected, failing = dict(share.rows), dict(share.reasons), {}, []
     for path, lines in share.todo.items():
         if holds_no_mutant(root, path, lines, selection):
@@ -639,7 +643,7 @@ def run_gate(
             print(f"{path}: not mutated, {reasons[path]}", flush=True)
             report["failed"] = True
             if rows.get(path):
-                grade_shard_rows(report, path, rows[path], lines, cleared, split)
+                report.setdefault("partial", []).append({"path": path, "lines": sorted(lines), "rows": rows[path]})
             continue
         result = grade_shard_rows(report, path, rows[path], lines, cleared, split)
         report["files"].append(result)
