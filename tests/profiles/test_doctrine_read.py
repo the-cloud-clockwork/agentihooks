@@ -77,7 +77,9 @@ def test_doctrine_read_takes_an_explicit_home_under_a_network_transport(
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(disclosed))
 
-    assert json.loads(tools.doctrine_read("ci#2.1", str(disclosed))) == {
+    result = json.loads(tools.doctrine_read("ci#2.1", str(disclosed)))
+    assert set(result.pop("_meta")) == {"doctrine/etag", "doctrine/disclosure", "doctrine/version"}
+    assert result == {
         "success": True,
         "home": str(disclosed),
         "id": "ci#2.1",
