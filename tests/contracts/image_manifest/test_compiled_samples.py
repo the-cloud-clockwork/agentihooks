@@ -22,6 +22,28 @@ def scanner() -> None:
     subprocess.run([*SCAN, "--pull-scanner"], check=True, timeout=180)
 
 
+@pytest.fixture(scope="module", autouse=True)
+def timed() -> Iterator[None]:
+    import time
+    import warnings
+
+    def wrap(real, name):
+        def call(*args, **kwargs):
+            start = time.monotonic()
+            try:
+                return real(*args, **kwargs)
+            finally:
+                words = " ".join(map(str, args[0])) if isinstance(args[0], list) else str(args[0])
+                warnings.warn(f"MEASURED {name} {time.monotonic() - start:.2f}s {words}", stacklevel=2)
+
+        return call
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(subprocess, "run", wrap(subprocess.run, "run"))
+        patch.setattr(shutil, "copytree", wrap(shutil.copytree, "copy"))
+        yield
+
+
 @contextmanager
 def built(folder: Path) -> Iterator[str]:
     packages, image = folder / PACKAGES, f"compiled-samples:{uuid4().hex[:12]}"
