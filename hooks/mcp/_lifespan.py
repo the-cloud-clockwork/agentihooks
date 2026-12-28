@@ -3,27 +3,41 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, Callable
 from contextlib import asynccontextmanager, suppress
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Protocol, cast, runtime_checkable
 from weakref import WeakKeyDictionary
 
 import mcp.types as mt
+import watchfiles
 from fastmcp import FastMCP
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from watchfiles import Change, DefaultFilter, awatch
+from watchfiles import Change, DefaultFilter
 
 from hooks.context import profile_chain
 from hooks.mcp._library import LIBRARY, named_homes
 from scripts.profiles import sidecar
+from scripts.scheduler.process_timer import async_wait as scheduled_wait
 
 logger = logging.getLogger(__name__)
 STATES: WeakKeyDictionary[FastMCP[Any], Changes] = WeakKeyDictionary()
 SESSIONS_KEPT = 1024
 NOTIFICATIONS = (mt.ResourceListChangedNotification, mt.PromptListChangedNotification, mt.ToolListChangedNotification)
+
+
+awatch = cast(Callable[..., AsyncGenerator[set[tuple[Change, str]], None]], getattr(watchfiles, "awatch"))
+
+
+class ChainState(Protocol):
+    read_state: Callable[[], dict[str, Any]]
+    bundle_path: Callable[[dict[str, Any]], Path | None]
+    user_bundle_path: Callable[[dict[str, Any]], Path | None]
+    shared_bundle_path: Callable[[dict[str, Any]], Path | None]
+    active_profile: Callable[[dict[str, Any]], str | None]
+    linked_profiles: Callable[[dict[str, Any]], dict[str, Path]]
 
 
 class Changes(Middleware):
@@ -76,12 +90,13 @@ def invalidate(mcp: FastMCP[Any]) -> None:
 
 
 def source_layers(home: Path | None = None) -> tuple[Path, ...]:
-    state = profile_chain.read_state()
-    bundle = profile_chain.bundle_path(state)
-    user, shared = profile_chain.user_bundle_path(state), profile_chain.shared_bundle_path(state)
+    source = cast(ChainState, profile_chain)
+    state = source.read_state()
+    bundle = source.bundle_path(state)
+    user, shared = source.user_bundle_path(state), source.shared_bundle_path(state)
     chain = profile_chain.rendered_chain(home) if home is not None else []
-    names = ",".join(chain) if chain else profile_chain.active_profile(state) or "default"
-    dirs = profile_chain.rendered_dirs(bundle, names, profile_chain.linked_profiles(state), user, shared)
+    names = ",".join(chain) if chain else source.active_profile(state) or "default"
+    dirs = profile_chain.rendered_dirs(bundle, names, source.linked_profiles(state), user, shared)
     roots = [path for _, path in profile_chain.package_layer(dirs, ("package", sidecar.PACKAGE))]
     roots += [path for _, path in profile_chain.bundle_roots(state, layer=True)]
     roots += [path for _, path in dirs]
@@ -113,7 +128,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
             members = _memberships()
             roots = tuple(dict.fromkeys((*source_layers(), *(root for layers in members.values() for root in layers))))
             if not roots:
-                await asyncio.sleep(0.2)
+                await scheduled_wait(0.2)
                 continue
             async for batch in awatch(
                 *roots, watch_filter=_inputs, debounce=100, rust_timeout=200, yield_on_timeout=True
@@ -131,11 +146,11 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                     break
         except Exception:
             logger.exception("the reload of the source layers failed")
-            await asyncio.sleep(1)
+            await scheduled_wait(1)
 
 
 @asynccontextmanager
-async def source_lifespan(mcp: FastMCP[Any]) -> AsyncIterator[None]:
+async def source_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[None]:
     state = changes(mcp)
     state.users += 1
     if state.watcher is None:
@@ -145,7 +160,7 @@ async def source_lifespan(mcp: FastMCP[Any]) -> AsyncIterator[None]:
         yield
     finally:
         state.users -= 1
-        if state.users == 0 and state.watcher is not None:
+        if state.users == 0:
             state.watcher.cancel()
             with suppress(asyncio.CancelledError):
                 await state.watcher
@@ -165,6 +180,7 @@ async def reload(mcp: FastMCP[Any]) -> bool:
 def register(mcp: FastMCP[Any]) -> None:
     mcp.add_middleware(changes(mcp))
 
-    @mcp.custom_route("/reload", methods=["POST"])
     async def reload_route(_request: Request) -> JSONResponse:
         return JSONResponse({"changed": await reload(mcp)})
+
+    mcp.custom_route("/reload", methods=["POST"])(reload_route)
