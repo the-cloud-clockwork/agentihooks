@@ -490,7 +490,6 @@ def start_holding() -> None:
 
 
 def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
-    from scripts.hive import starts
     from scripts.hive.daemon_failures import RecoveryWait, WriteFailures, lost, reopen
 
     _persist_deployment()
