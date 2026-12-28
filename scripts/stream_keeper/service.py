@@ -198,7 +198,7 @@ class Keeper:
         self.since, self.unready = dict[str, float](), dict[str, float]()
         self.said = dict[str, str]()
         self.failed, self.changed, self.looked = "", False, False
-        self.looks = dict[str, Any]()
+        self.first_look, self.look_count = "", 0
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
@@ -350,18 +350,28 @@ class Keeper:
         return found
 
     def before(self) -> dict[str, Any]:
+        kept, found = self.settings.rescue / LOOKS, dict[str, Any]()
         try:
-            found: dict[str, Any] = json.loads((self.settings.rescue / LOOKS).read_text())
-        except (FileNotFoundError, ValueError):
-            return {}
+            found = json.loads(kept.read_text())
+        except FileNotFoundError:
+            return found
+        except ValueError:
+            found = {}
+        kept.unlink()
         return found
 
     def look_kept(self) -> None:
         now = datetime.now(UTC).isoformat(timespec="seconds")
-        self.looks = {"first": self.looks.get("first", now), "last": now, "count": self.looks.get("count", 0) + 1}
+        self.first_look, self.look_count = self.first_look or now, self.look_count + 1
         fresh = self.settings.rescue / f"{LOOKS}.new"
-        fresh.write_text(json.dumps(self.looks))
-        fresh.replace(self.settings.rescue / LOOKS)
+        try:
+            fresh.write_text(json.dumps({"first": self.first_look, "last": now, "count": self.look_count}))
+            fresh.replace(self.settings.rescue / LOOKS)
+        except OSError as error:
+            if self.told_once(LOOKS, repr(error)):
+                self.tell({"step": "look not kept", "why": repr(error)})
+            return
+        self.said.pop(LOOKS, None)
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
