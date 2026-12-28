@@ -2931,7 +2931,7 @@ def refresh_job_no_checkout() -> bool:
     ):
         for refresh in refresh_job.refreshes(store, "probe", Mock(), 0)[1:4]:
             refresh()
-    repos = [step.call_args.args[1].repo for step in steps]
+    repos = [step.call_args.args[1].repo if step.called else "" for step in steps]
     port: Any = stack.located_source_control(repos[0])
     run = Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
     cast(Any, defects)._log(repos[1], 1, run)

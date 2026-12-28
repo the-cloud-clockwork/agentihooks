@@ -155,7 +155,7 @@ def sonar_run(message, extra_jobs=(), extra_steps=()):
     found = [sonar, {"name": "Gate — Required", "conclusion": "failure"}, *extra_jobs]
 
     def run(argv, **kwargs):
-        assert kwargs["env"] == named()
+        assert kwargs["env"] == named() and "cwd" not in kwargs
         if "/annotations" in argv[2]:
             assert argv == [
                 "gh",
@@ -958,12 +958,15 @@ def test_the_tick_hands_the_watch_its_ledger_state_and_clock(store, monkeypatch)
     assert "watched" in actions
 
 
-def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(store, monkeypatch):
-    monkeypatch.setattr(release_wait, "lookup", lambda config: ([], ""))
-    config = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
-    red = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW, gh([RED], JOBS))
+def test_a_ledger_without_task_or_alert_lists_still_files_and_closes(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(release_wait, "lookup", lambda _config: ([], ""))
+    config: Any = SimpleNamespace(repo="/repo", repo_origin="github.com/o/r")
+    ledgers: list[Any] = [Ledger(), Ledger()]
+    red = promotion_watch.refresh(SLUG, config, store, ledgers[0], {}, NOW, gh([RED], JOBS))
     assert red[-2] == "raised the promotion alert for dev gate run 900"
-    green = promotion_watch.refresh(SLUG, config, store, Ledger(), {}, NOW * 2, gh([GREEN]))
+    green = promotion_watch.refresh(SLUG, config, store, ledgers[1], {}, NOW * 2, gh([GREEN]))
     assert green == []
     assert store.redis.get(promotion_watch.key(SLUG, "seen")) == "901"
 
