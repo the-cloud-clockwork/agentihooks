@@ -51,6 +51,7 @@ def fail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Callable[[
         raise StoreSilent(PRIVATE) from TimeoutError(PRIVATE)
 
     monkeypatch.setattr(hook_records, "_connected", opening)
+    monkeypatch.setattr(hook_records, "Answering", lambda *args, **kwargs: SimpleNamespace(get=gate))
 
     def attempt(step: str) -> None:
         with pytest.raises((StoreGone, StoreSilent)):
