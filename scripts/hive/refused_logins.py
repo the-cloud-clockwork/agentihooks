@@ -17,7 +17,7 @@ from hooks.secrets import redact
 from scripts import herdr_host, openbao_kv
 from scripts import master_claude_login as login
 from scripts.profiles import homes
-from scripts.swarm import idle, pane, typed_time
+from scripts.swarm import idle, pane
 
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
@@ -27,7 +27,6 @@ TAIL_LINES = 40
 READ_S = 5.0
 ANSWER_S = 300.0
 TRY_AGAIN_S = 120.0
-BEFORE_S = 60.0
 NAME, FOLDER = b"AGENTIHOOKS_AGENT_NAME", login.SELECTORS[1].encode()
 FAILED = "hive refused logins failed ({kind}: {error}); retrying next beat"
 _answered: dict[int, float] = {}
@@ -117,16 +116,6 @@ def ready(now: float) -> bool:
     return any(now - at < ANSWER_S and not refused(number) and not login.failed(number) for number, at in answers)
 
 
-def _sent(slug: str, name: str, since: float) -> list[str]:
-    """His messages this session answered with the dead login line only: those typed from a minute before the line was
-    first seen, and his last one when no turn after it ended before that."""
-    start = since - BEFORE_S
-    typed, answered = typed_time.last(slug, name), typed_time.answered(slug, name)
-    if typed is not None and (answered is None or answered < typed or answered >= start * 1000):
-        start = min(start, typed / 1000 - READ_S)
-    return operator_words.since(name, start)
-
-
 def _unsent(slug: str, pane_id: str) -> list[str]:
     """What he typed into the input line and never sent."""
     try:
@@ -140,7 +129,7 @@ def _waits(slug: str, agent: "AgentRecord", herdr: Any, since: float) -> tuple[b
     """Whether the session shows the dead login line, and the operator words that wait in it."""
     pane_id = agent.pane_id or herdr_host.agent_name(agent.name)
     silent = bool(pane.login_expired(agent.harness, herdr.pane_tail(pane_id, TAIL_LINES)))
-    words = [*(_sent(slug, agent.name, since) if silent else []), *_unsent(slug, pane_id)]
+    words = [*(operator_words.waiting(slug, agent.name, since) if silent else []), *_unsent(slug, pane_id)]
     return silent, [redact(text, mode="strict") for text in words]
 
 

@@ -29,6 +29,7 @@ KEPT_OUTSIDE = 1000
 BUCKET = "operator-words"
 NAMES_KEY = "names"
 AMEND_TRIES = 8
+BEFORE_S, KEEP_S = 60.0, 5.0
 _SHARED = []
 _REFUSED: list[str] = []
 
@@ -343,6 +344,16 @@ def since(name: str, at: float) -> list[str]:
         return [words for (words,) in rows]
     finally:
         connection.close()
+
+
+def waiting(slug: str, name: str, silent_since: float) -> list[str]:
+    """What he sent ``name`` that a session silent since then never answered: his words from a minute before that, and
+    his last ones when no turn after them ended before."""
+    start = silent_since - BEFORE_S
+    typed, answered = typed_time.last(slug, name), typed_time.answered(slug, name)
+    if typed is not None and (answered is None or answered < typed or answered >= start * 1000):
+        start = min(start, typed / 1000 - KEEP_S)
+    return since(name, start)
 
 
 def _save(name: str, data: Any) -> None:

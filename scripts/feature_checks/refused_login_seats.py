@@ -95,7 +95,7 @@ class Runtime:
         self.live.add(name)
         self.panes[name], self.slots[name] = shown, number
         path = login.root(number) / login.OWNER
-        held = json.loads(path.read_text())["holders"] if path.is_file() else {}
+        held: dict[str, int] = json.loads(path.read_text())["holders"] if path.is_file() else {}
         path.write_text(json.dumps({"epoch": 1, "holders": {**held, name: os.getpid()}}))
 
     def live_names(self, *, others: bool = True) -> set[str]:
@@ -169,9 +169,12 @@ def _patched(now: float, runtime: Runtime, answers: bool) -> ExitStack:
     def session(_environ: object, _target: Path, _found: str) -> dict[str, str]:
         return {}
 
+    def from_env(_environ: object) -> SimpleNamespace:
+        return SimpleNamespace()
+
     patches = ExitStack()
-    for target, name, stand_in in (
-        (openbao_kv, "from_env", lambda environ: SimpleNamespace()),
+    seams: tuple[tuple[Any, str, Any], ...] = (
+        (openbao_kv, "from_env", from_env),
         (openbao_kv, "read", read),
         (openbao_kv, "update", update),
         (login_schedule, "running", none),
@@ -182,7 +185,8 @@ def _patched(now: float, runtime: Runtime, answers: bool) -> ExitStack:
         (operator_words, "_publish_pending", none),
         (master_stall, "pass_state", tasks),
         (master_move, "account_moved", none),
-    ):
+    )
+    for target, name, stand_in in seams:
         patches.enter_context(patch.object(target, name, stand_in))
     return patches
 
@@ -219,7 +223,7 @@ def world(now: float, answers: bool = True) -> tuple[Any, Runtime, ExitStack]:
     from hooks.context import operator_words
     from scripts.feature_checks import successor_remote_slot
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
-    from scripts.swarm import idle, typed_time
+    from scripts.swarm import typed_time
     from scripts.swarm.store import MASTER, SLAVE, RedisStore, SwarmConfig
 
     runtime, now_ms = Runtime(), int(now * 1000)
@@ -234,7 +238,7 @@ def world(now: float, answers: bool = True) -> tuple[Any, Runtime, ExitStack]:
     _seat(store, runtime, SLAVE, now_ms)
     operator_words.record(master.name, SENT, now - 5, SLUG)
     typed_time.keep(SLUG, master.name, now_ms - 5000)
-    idle.prompted(store.redis, SLUG, master.name, now_ms - 5000)  # pyright: ignore[reportUnknownMemberType]
+    typed_time.send(store.redis, SLUG, master.name)
     return store, runtime, patches
 
 
@@ -256,7 +260,7 @@ def tick_pass(store: Any, runtime: Runtime, now: float) -> list[str]:
     now_ms, config = int(now * 1000), store.config(SLUG)
     actions = cast(Any, agents)._reap(SLUG, store, SimpleNamespace(state=_no_ledger), runtime, {}, now_ms)
     actions += cast(Any, master_steps)._master(SLUG, config, store, runtime, now_ms)
-    held = masters.held(store.redis, SLUG, store.agents(SLUG))
+    held: dict[str, str] = cast(Any, masters).held(store.redis, SLUG, store.agents(SLUG))
     name = held.get(f"{MASTER}@{SLUG}")
     if name in runtime.live and f"slave@{SLUG}" not in slave_seats.taken_slave_seats(store, SLUG, runtime.live_names()):
         actions.append(slave_seats.launch(SLUG, config, store, runtime, "slave", {"master": name}, now_ms))
@@ -278,10 +282,11 @@ def _restarted(now: float) -> list[str]:
         for lane, name in before.items()
     )
     task = runtime.tasks.get(after.get("master", ""), {})
-    text = str((task.get("transfer") or {}).get("handoff", ""))
+    transfer: dict[str, Any] = task.get("transfer") or {}
+    text = str(transfer.get("handoff", ""))
     quoted = all(f"> {line}" in text for line in [*SENT.splitlines(), UNSENT])
     cause = f"master login slot {REFUSED_SLOT}" in text
-    first = "Answer the operator" in str((task.get("transfer") or {}).get("next", ""))
+    first = "Answer the operator" in str(transfer.get("next", ""))
     return [
         f"{'moved' if moved else 'FAIL'}: master and slave run on slot {GOOD_SLOT} after two passes",
         f"{'quoted' if quoted else 'FAIL'}: the words he sent and the ones he typed are in the handoff",
