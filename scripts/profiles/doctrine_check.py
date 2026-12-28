@@ -14,16 +14,17 @@ from typing import Any, cast
 
 from hooks import targets
 from hooks.context import profile_chain
+from hooks.doctrine import budget
 from scripts.profiles import binding, doctrine, sidecar
 from scripts.profiles.sidecar import DoctrineError
 
 BUDGETS = {
-    "kernel": 12_000,
-    "role": 4_000,
-    "trigger": 2_000,
-    "digest": 400,
-    "instructions": 2_000,
-    "opening": 512,
+    "kernel": budget.KERNEL,
+    "role": budget.ROLE,
+    "trigger": budget.TRIGGER,
+    "digest": budget.DIGEST,
+    "instructions": budget.INSTRUCTIONS,
+    "opening": budget.INSTRUCTIONS_HEAD,
 }
 PERSONAS = ("CLAUDE.md", "AGENTS.md", "copilot-instructions.md")
 CODE = re.compile(r"`([^`\n]*)`")
