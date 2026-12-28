@@ -40,18 +40,11 @@ class Look:
         """Have the next look be a full one."""
         self._quiet = False
 
-    def read(self, waited: bool, held: Iterable[str], pause_s: float) -> None:
-        """Take over from a full look that ended. While mail still waited in it, or the pool of a master holds items, time
-        alone can free some, so the next look is a full one too. held names the items whose state the reader follows,
-        and pause_s is how long it waits between two looks."""
+def follow(self, held: Iterable[str], pause_s: float, keys: Iterable[str] = ()) -> list[str]:
         store = self._store
-        if waited:
-            return
         addresses = store.reached([self._me])[self._me]
         name, seat = addresses[0], next((address for address in addresses if is_seat(address)), "")
         pools = [store.pool.key(seat.partition("@")[2])] if seat and naming.lane_of(name) == MASTER else []
-        if any(store.redis.zcard(pool) for pool in pools):
-            return
         self._addresses = {self._me, *addresses}
         self._keys = [
             *(store.key("pending", address) for address in addresses),
@@ -60,11 +53,26 @@ class Look:
             *store.names.watched("aliases-of", name),
             *(store.key("item", item_id) for item_id in held),
             *pools,
+            *keys,
         ]
-        now, window = now_ms(), redelivery_ms()
-        due_ms = min(store.oldest_delivered() or now, now) + window - now
-        self._due = time.monotonic() + min(FULL_EVERY_S - pause_s, due_ms / 1000)
+        self._due = time.monotonic() + FULL_EVERY_S - pause_s
         self._quiet = True
+        return pools
+
+    def read(self, waited: bool, held: Iterable[str], pause_s: float) -> None:
+        """Take over from a full look that ended. While mail still waited in it, or the pool of a master holds items, time
+        alone can free some, so the next look is a full one too. held names the items whose state the reader follows,
+        and pause_s is how long it waits between two looks.
+        """
+        if waited:
+            return
+        pools = self.follow(held, pause_s)
+        if any(self._store.redis.zcard(pool) for pool in pools):
+            self.rung()
+            return
+        now, window = now_ms(), redelivery_ms()
+        due_ms = min(self._store.oldest_delivered() or now, now) + window - now
+        self._due = min(self._due, time.monotonic() + due_ms / 1000)
 
     def wait(self, bell: Any, pause_s: float) -> None:
         """Listen for at most pause_s; a ring for one of the reader's addresses ends the wait and asks for a full
