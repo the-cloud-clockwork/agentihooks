@@ -46,6 +46,7 @@ class Limit:
     used: int
     maximum: int
     replacement: int = 0
+    reservation: str = ""
 
 
 @dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Scope:
     lane: str
     name: str
     predecessor: str = ""
+    execution: str = ""
 
 
 def hive_id() -> str:
@@ -154,12 +156,18 @@ def _host_limits(store: RedisStore, scope: Scope, records: list[tuple[str, Agent
         if cap is not None:
             result.append(Limit("hive max agents", max(held, len(names)), cap, credit))
             maximum = min(maximum, cap)
-    previous = (
-        redis.zscore(admission.key(scope.machine), f"{scope.slug}/{scope.predecessor}") if scope.predecessor else None
-    )
+    previous_name = f"{scope.slug}/{scope.predecessor}"
+    exact = f"{previous_name}/{scope.execution}"
+    if scope.execution and redis.zscore(admission.key(scope.machine), exact) is not None:
+        previous_name = exact
+    previous = redis.zscore(admission.key(scope.machine), previous_name) if scope.predecessor else None
     pending = admission.pending(redis, scope.machine) - int(previous is not None and previous > now)
     room = admission.room(measured, running, 0, top).room
-    result.append(Limit("hive room", pending, room, int(scope.predecessor in names)))
+    result.append(
+        Limit(
+            "hive room", pending, room, int(scope.predecessor in names), previous_name if previous is not None else ""
+        )
+    )
     return result, min(maximum, held + found.room)
 
 
@@ -183,19 +191,27 @@ def _account_identity(environ: dict[str, str], scope: Scope, live: Sequence[Sess
         execution = ""
     environ[account_slots.HIVE_ENV] = scope.machine
     environ[account_slots.PREVIOUS_ENV] = execution or (f"pid:{scope.machine}:{old.process.pid}" if old else "")
-    environ[account_slots.EXECUTION_ENV] = uuid4().hex
+    resource = RESOURCE.get()
+    environ[account_slots.EXECUTION_ENV] = resource[1].member.rsplit("/", 1)[1] if resource is not None else uuid4().hex
     environ[MARK] = "1"
     environ[MASTER] = "1" if scope.lane in ("master", "slave") else "0"
 
 
 def _scope(environ: Mapping[str, str], name: str, live: Sequence[Session]) -> Scope:
     old = predecessor(environ, live)
+    machine = hive_id()
+    previous_hive, execution = (
+        agent_environ(old.process.pid, (account_slots.ADMITTED_HIVE, account_slots.ADMITTED_EXECUTION))
+        if old
+        else ("", "")
+    )
     return Scope(
-        hive_id(),
+        machine,
         environ.get(SWARM) or environ.get("AGENTIHOOKS_SWARM", ""),
         environ.get(LANE) or environ.get("AGENTIHOOKS_SWARM_LANE", "eng"),
         name,
         old.name if old else _quick_predecessor(environ, name),
+        execution if previous_hive == machine else "",
     )
 
 
@@ -272,7 +288,7 @@ def _claim(store: RedisStore, request: local_slots.Successor, resource: Limit, *
             request.machine,
             f"{request.slug}/{request.name}/{uuid4().hex}",
             resource.maximum + resource.replacement,
-            f"{request.slug}/{request.predecessor}" if request.predecessor else "",
+            resource.reservation,
         )
         if held is None:
             raise RuntimeError("hive room cap: pending launches filled the resource room")

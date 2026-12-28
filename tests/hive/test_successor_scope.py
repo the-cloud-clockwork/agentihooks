@@ -25,7 +25,8 @@ def test_successor_scope_preserves_override_precedence_and_worker_defaults(
         env.update({"AGENTIHOOKS_SWARM": "inherited", "AGENTIHOOKS_SWARM_LANE": "ci"})
     if mode == "explicit":
         env.update({guard.SWARM: "chosen", guard.LANE: "review"})
-    old = SimpleNamespace(session_id="old-session", name="old")
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: ("", ""))
+    old = SimpleNamespace(session_id="old-session", name="old", process=SimpleNamespace(pid=7))
     expected = {"explicit": ("chosen", "review"), "inherited": ("inherited", "ci"), "default": ("", "eng")}
     slug, lane = expected[mode]
     assert guard._scope(env, "next", cast(Any, [old])) == guard.Scope("host", slug, lane, "next", "old")
