@@ -485,6 +485,7 @@ def collect_shard_stats(runner: Any, test_runner: Any, tests: list[str], output:
         "1",
         "-m",
         "not wall_clock",
+        "--maxfail=0",
         f"--basetemp={basetemp}",
     ]
     measured = bool(os.environ.get("MUTATION_STATS_CACHE"))

@@ -1875,7 +1875,7 @@ This applies to every job that runs `python -m scripts.ci_mutation`: in the muta
 
 ### A failing test in a gate that keeps results
 
-In a gate that keeps results and has more than one statistics part, a part with a failing test runs again without it, until it passes, names no new failing test or is out of time. It records the tests it set aside in `aside-N.json` beside its statistics. The measured plan then assigns no mutant of a file one of those tests is selected for. Each report names that file as not mutated with `a selected test fails on the code as it is` and the test, so the run stays red, and the other files are graded.
+In a gate that keeps results and has more than one statistics part, a part with a failing test runs again without it, until it passes, names no new failing test or is out of time. The test run of a part does not stop at a failure (`--maxfail=0`, after the `-x` of mutmut), so one pass names every failing test: with one pass for each of them, the five parts of run [52260812802](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52260812802), about 95 seconds a pass, all ended at the limit. It records the tests it set aside in `aside-N.json` beside its statistics. The measured plan then assigns no mutant of a file one of those tests is selected for. Each report names that file as not mutated with `a selected test fails on the code as it is` and the test, so the run stays red, and the other files are graded.
 
 ### A lost statistics part
 
