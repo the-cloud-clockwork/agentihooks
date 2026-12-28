@@ -2495,17 +2495,23 @@ true` makes git find the commits it shares with the lab before it builds the pac
 The `post-receive` hook runs `python -m scripts.ci_lab.remote.post_receive` from the image with the
 container's environment; [Push a head to the lab remote](#push-a-head-to-the-lab-remote) describes
 what it publishes and prints. It reads `CI_LAB_URL`, `CI_LAB_REPOSITORY`, `CI_LAB_REMOTE_ACTOR` and
-the `AGENTIHOOKS_BUS` settings from that environment, and needs a bus login allowed to publish
-`ci.lab.head.notice`. The chart gives the remote container only `CI_LAB_REMOTE_PORT`,
-`CI_LAB_REMOTE_ROOT`, `GIT_CONFIG_GLOBAL` and `CI_LAB_REMOTE_TOKEN`. The chart's only bus login,
-the Secret `ci-lab-nats` read from the OpenBao key in the chart value `openbao.nats`, belongs to the
-scheduler, so the remote does not share it; a follow up gives the remote its own login and the
-hook's settings. The
-NetworkPolicy already lets the pod reach the bus, and nothing on the remote uses that route yet.
+the `AGENTIHOOKS_BUS` settings. The chart supplies them:
 
-Until then the hook fails on every grade push after git has written the ref: the push lands, the
-pusher reads the hook's error in place of a grade url, and the lab records no head. Reads never run
-a hook, so `git ls-remote` and fetches answer as described above.
+| Environment | Chart source |
+|---|---|
+| `CI_LAB_URL` | `scheduler.labUrl`, the scheduler's address on metrics port 9108, which serves `/grades/<sha>` |
+| `CI_LAB_REPOSITORY` | `scheduler.repository` without its `.git` suffix |
+| `CI_LAB_REMOTE_ACTOR` | `remote.actor` |
+| `AGENTIHOOKS_BUS` | `nats` |
+| `AGENTIHOOKS_BUS_URL` | `bus.url` |
+| `AGENTIHOOKS_BUS_SCOPED` | `1` |
+| `AGENTIHOOKS_BUS_CREDENTIALS` | The same named key in Secret `ci-lab-remote`, populated from `openbao.remoteNats`, property `credentials` |
+
+The remote has its own bus login, `swarm-ci-lab-remote` in account `LAB`, allowed to publish
+`ci.lab.head.notice` and subscribe to `_INBOX.>`. It uses the NetworkPolicy's bus route; the
+scheduler keeps its separate `ci-lab-nats` login. A grade push publishes the head and prints its
+grade URL after git writes the ref. A hook failure leaves that ref written and prints an error.
+Reads never run a hook, so `git ls-remote` and fetches answer as described above.
 
 ### Token and client settings
 
