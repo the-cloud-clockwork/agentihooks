@@ -798,6 +798,7 @@ def test_the_tests_plan_checks_the_paths_before_it_splits_them_into_legs() -> No
         "actions/checkout@v4",
         "Require explicit test paths",
         "actions/setup-python@v5",
+        "Refuse a named test that does not exist",
         "Split the requested tests into legs by recorded durations",
         "Pass on that the admission put this job on a home machine",
     ]
