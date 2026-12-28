@@ -190,9 +190,9 @@ def test_with_no_stream_named_every_stream_that_asks_for_more_than_one_copy_is_c
     settled(root, "KV_one", b'{"name":"KV_one","num_replicas":1}')
     settled(root, "KV_torn", b'{"name":"KV_to')
 
-    whole = files.keep(root, into, [], "20261228T080000Z")
+    whole = into / "20261228T080000Z"
 
-    assert whole == into / "20261228T080000Z"
+    assert files.keep(root, into, [], "20261228T080000Z") == whole
     assert sorted(one.name for one in (whole / "jetstream" / "ACME" / "streams").iterdir()) == ["KV_three", "KV_torn"]
 
 
