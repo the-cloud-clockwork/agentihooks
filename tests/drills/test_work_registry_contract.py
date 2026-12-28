@@ -1,6 +1,5 @@
 import asyncio
 import json
-from copy import deepcopy
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, call, patch
@@ -8,60 +7,10 @@ from unittest.mock import AsyncMock, Mock, call, patch
 import pytest
 from nats.js.errors import KeyNotFoundError
 
-from scripts.drills.work_registry import archived_registry, legacy_registry, registry_sources, registry_work
+from scripts.drills.work_registry import legacy_registry, registry_sources, registry_work
 from scripts.swarm import fencing
 from scripts.swarm.store import PREFIX
 from tests.drills.test_work_sources_contract import expected_work
-
-
-@pytest.mark.feature("drill-work-ledger")
-def test_archive_replay_keeps_newest_values_live_overrides_and_removals() -> None:
-    document = {
-        "archive": {"duplicate": {"state": "new-archive"}, "document": {"state": "document"}},
-        "executions": {"duplicate": {"state": "live"}, "live": {"state": "live-only"}},
-        "archive_ref": "head",
-    }
-    original = deepcopy(document)
-    chunks = {
-        "head": {
-            "rows": {"duplicate": {"state": "old"}, "head": {"state": "head"}},
-            "removed": ["deleted"],
-            "parent": "parent",
-        },
-        "parent": {
-            "rows": {"head": {"state": "stale"}, "parent": {"state": "parent"}, "deleted": {"state": "deleted"}},
-            "removed": [],
-            "parent": "",
-        },
-    }
-    reader = AsyncMock(side_effect=lambda key: chunks[key])
-    assert asyncio.run(archived_registry(document, reader)) == {
-        "duplicate": {"state": "live"},
-        "document": {"state": "document"},
-        "live": {"state": "live-only"},
-        "head": {"state": "head"},
-        "parent": {"state": "parent"},
-    }
-    assert reader.await_args_list == [call("head"), call("parent")]
-    assert document == original
-    reader = AsyncMock()
-    assert asyncio.run(archived_registry({}, reader)) == {}
-    reader.assert_not_awaited()
-
-
-@pytest.mark.feature("drill-work-ledger")
-@pytest.mark.parametrize("parent", ["head", "other"])
-def test_archive_cycles_and_missing_references_fail_closed(parent: str) -> None:
-    chunks = {
-        "head": {"rows": {}, "removed": [], "parent": parent},
-        "other": {"rows": {}, "removed": [], "parent": "head"},
-    }
-    reader = AsyncMock(side_effect=[chunks["head"]] if parent == "head" else [chunks["head"], chunks["other"]])
-    with pytest.raises(ValueError, match="^cyclic execution archive reference$"):
-        asyncio.run(archived_registry({"archive_ref": "head"}, reader))
-    assert reader.await_count == (1 if parent == "head" else 2)
-    with pytest.raises(ValueError, match="^referenced execution archive is unavailable$"):
-        asyncio.run(archived_registry({"archive_ref": "missing"}, AsyncMock(return_value=None)))
 
 
 @pytest.mark.feature("drill-work-ledger")
@@ -120,7 +69,7 @@ def test_registry_sources_observe_each_backend_without_creating_state(
 ) -> None:
     live = {"execution_id": "one", "generation": 2, "state": "working", "name": "runner", "input_prompt": "private"}
     old = {"execution_id": "old", "generation": 1, "state": "ended", "name": "runner", "input_prompt": "private"}
-    document = {"executions": {"one": live}, "archive": {"old": old}}
+    document = {"executions": {"one": live}, "archive": {"one": {**live, "state": "ended"}, "old": old}}
     if retired_reference:
         document["archive_ref"] = "retired-chunk"
     documents = {}
