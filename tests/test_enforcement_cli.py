@@ -146,7 +146,15 @@ def test_conditions_list_shows_layers_and_matches(tmp_path, monkeypatch, capsys)
 
 
 @pytest.fixture
-def one_condition_per_step(tmp_path, monkeypatch):
+def ambient_conditions(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    conditions_dir = repo / ".claude" / "conditions"
+    conditions_dir.mkdir(parents=True)
+    (conditions_dir / "pre-any-ambient.sh").write_text("echo")
+    monkeypatch.chdir(repo)
+
+
+@pytest.fixture
+def one_condition_per_step(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ambient_conditions: None) -> None:
     conditions_dir = tmp_path / "bundle" / ".claude" / "conditions"
     conditions_dir.mkdir(parents=True)
     for name in ("pre-bash-guard.sh", "post-any-trim.sh", "stop-idle.sh", "start-greet.sh"):

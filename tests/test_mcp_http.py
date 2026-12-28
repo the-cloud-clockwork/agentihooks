@@ -170,7 +170,17 @@ async def test_a_call_without_identity_is_refused_and_never_answered_from_the_se
 
 
 @pytest.mark.feature("mcp-server-one-code-state")
-async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link(url: str) -> None:
+async def test_a_call_is_answered_while_a_loaded_file_gets_and_loses_a_hard_link(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = os.link
+
+    def mounted_link(source: Path, destination: Path) -> None:
+        if source.is_relative_to(ROOT):
+            raise OSError(18, "Invalid cross-device link")
+        link(source, destination)
+
+    monkeypatch.setattr(os, "link", mounted_link)
     from hooks.mcp.doctrine import NETWORK as NO_HOME
 
     refused = {"success": False, "error": NO_HOME}

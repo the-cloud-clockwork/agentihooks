@@ -3,6 +3,7 @@ import socket
 import threading
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -646,7 +647,15 @@ def test_the_controller_loop_runs_as_before_without_an_api_port(tmp_path, monkey
 
 
 @pytest.mark.parametrize("port", ["1", "65535"])
-def test_hosting_takes_each_end_of_the_tcp_range(tmp_path, port):
+def test_hosting_takes_each_end_of_the_tcp_range(tmp_path: Path, port: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    bind = socket.socket.bind
+
+    def unprivileged_bind(sock: socket.socket, address: tuple[str, int]) -> None:
+        if address[1] < 1024:
+            raise PermissionError("privileged port")
+        bind(sock, address)
+
+    monkeypatch.setattr(socket.socket, "bind", unprivileged_bind)
     environ = {**_environ(tmp_path), _cs().PORT_ENV: port, _cs().SWARM_ENV: SLUG}
 
     with pytest.raises(SwarmError, match="scoped controller grant"):
