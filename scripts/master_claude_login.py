@@ -747,15 +747,11 @@ def in_use(number: int, proc: Path = homes.PROC) -> bool:
     return number in readers(proc)
 
 
-def renewed() -> bool:
-    """Wait until Claude Code renews no login of this machine, ``RENEWAL_WAIT_S`` at most, since a process ended
-    between sending the key and saving the answer loses the login; whether that came in time."""
+def await_renewal() -> None:
+    """Wait, ``RENEWAL_WAIT_S`` at most, until Claude Code renews no login here: a renewal cut short loses its login."""
     ends = time.monotonic() + RENEWAL_WAIT_S
-    while any((home(number) / REFRESH_LOCK).exists() for number in numbers()):
-        if time.monotonic() >= ends:
-            return False
+    while any((home(number) / REFRESH_LOCK).exists() for number in numbers()) and time.monotonic() < ends:
         time.sleep(0.1)
-    return True
 
 
 def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:

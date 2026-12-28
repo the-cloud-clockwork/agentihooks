@@ -435,7 +435,7 @@ def _execute(args: argparse.Namespace, items: list[Session]) -> int:
     if selected.target == "claude":
         from scripts import master_claude_login
 
-        master_claude_login.renewed()
+        master_claude_login.await_renewal()
     marked = _mark_exit(selected.process.pid)
     try:
         escalated = terminate(selected, members, args.term_timeout)
