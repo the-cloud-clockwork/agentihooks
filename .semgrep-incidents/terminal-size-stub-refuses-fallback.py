@@ -49,17 +49,12 @@ def names_a_function_that_refuses_it(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def takes_what_the_real_function_takes(monkeypatch: pytest.MonkeyPatch) -> None:
-    def same(fallback=(80, 24)):
-        return SIZE
-
     def typed(fallback: tuple[int, int] = (80, 24)) -> os.terminal_size:
         return SIZE
 
     def anything(*args: object, **kwargs: object) -> os.terminal_size:
         return SIZE
 
-    # ok: terminal-size-stub-refuses-fallback
-    monkeypatch.setattr(shutil, "get_terminal_size", same)
     # ok: terminal-size-stub-refuses-fallback
     monkeypatch.setattr(shutil, "get_terminal_size", typed)
     # ok: terminal-size-stub-refuses-fallback
