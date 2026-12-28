@@ -10,6 +10,7 @@ from typing import Any, cast
 import pytest
 
 from scripts.events import state
+from scripts.feature_checks import refused_links_once
 from scripts.gates import catalog, modes, progress
 from scripts.hive import auth, fold, registry
 from scripts.routing import master_account
@@ -158,6 +159,7 @@ def test_one_status_run_asks_a_store_that_refuses_the_member_links_once(
 @pytest.mark.feature("swarm-status-asks-refused-links-once")
 def test_the_registered_check_passes_and_fails_once_a_refusal_is_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
     check = fresh_proof.CHECKS["status-asks-refused-links-once"]
+    assert check is refused_links_once.once
     assert check()
 
     def forgetful(client: Any, _hives: Any) -> dict[str, str]:
