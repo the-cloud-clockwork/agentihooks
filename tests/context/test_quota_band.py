@@ -24,7 +24,7 @@ SID = "band-session"
 def folder(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     monkeypatch.setattr(quota_usage, "AGENTIHOOKS_HOME", tmp_path)
     monkeypatch.setattr(quota_usage, "_router_reading", lambda: None)
-    return tmp_path / "quota_policy"
+    return tmp_path / "quota_usage"
 
 
 def _week(left: float) -> dict[str, float]:
