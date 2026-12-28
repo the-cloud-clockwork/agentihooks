@@ -332,6 +332,19 @@ def recorded(pattern: str) -> list[str]:
     return sorted(name for name in {name for (name,) in names} | shared if fnmatchcase(name, pattern))
 
 
+def since(name: str, at: float) -> list[str]:
+    """What he typed to ``name`` on this machine from ``at`` on, oldest first. It only reads: it publishes nothing."""
+    path = _dir() / "words.sqlite3"
+    if not path.is_file():
+        return []
+    connection = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rows = connection.execute("SELECT words FROM entries WHERE name = ? AND at >= ? ORDER BY at, id", (name, at))
+        return [words for (words,) in rows]
+    finally:
+        connection.close()
+
+
 def _save(name: str, data: Any) -> None:
     path = _path(name)
     path.parent.mkdir(parents=True, exist_ok=True)

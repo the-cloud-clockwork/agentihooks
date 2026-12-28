@@ -15,7 +15,7 @@ from hooks import config as hooks_config
 from scripts import aicode_tokens, master_login_history
 from scripts import master_claude_login as login
 from scripts.herdr_host import agent_name
-from scripts.hive import master_login_recovery
+from scripts.hive import master_login_recovery, refused_logins
 from scripts.routing import login_expiry
 from scripts.routing.slots import account_key
 from scripts.swarm import pane
@@ -210,14 +210,18 @@ def moves(hosted: Iterable[tuple[str, "AgentRecord"]], put: Put, tell: Told = lo
 
 
 def beat(redis: "StoreClient", herdr: Any, now: float) -> None:
-    """One beat over the sessions of this machine: the moved ones first, then the screens. A fault in one is named,
-    leaves the other its beat and never ends the beat of the hive."""
+    """One beat over the sessions of this machine: the moved ones first, then the screens, then those on a refused
+    login. A fault in one is named, leaves the others their beat and never ends the beat of the hive."""
     try:
         hosted, store = sessions(redis, herdr), cast("Any", RedisStore(redis))
     except Exception as exc:
         print(FAILED.format(kind=type(exc).__name__, error=exc), file=sys.stderr)
         return
-    for work in (lambda: moves(hosted, store.put_agent), lambda: step(hosted, herdr, now)):
+    for work in (
+        lambda: moves(hosted, store.put_agent),
+        lambda: step(hosted, herdr, now),
+        lambda: refused_logins.step(redis, hosted, herdr, now, episodes()),
+    ):
         try:
             work()
         except Exception as exc:
