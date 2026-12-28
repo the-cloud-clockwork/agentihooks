@@ -794,7 +794,7 @@ def stacked_kind_steps(task: dict[str, Any], steps: list[str], me: str, led: str
         ]
     if task.get("stack_base"):
         return stacked_steps(me, led, naming.plain(name), task)
-    if _continue_from(task):
+    if _continue_from(task) and ledger_kinds.kind(task) == "code":
         steps[2] = f"2. Prepare your task worktree: {me} prepare (never edit the primary checkout), then call {SERENA}"
     return steps
 
