@@ -636,10 +636,7 @@ def run_gate(
                 continue
         result = grade_shard_rows(report, path, rows[path], lines, cleared, split)
         report["files"].append(result)
-        if path in selected:
-            print(json.dumps(result), flush=True)
-        else:
-            print(f"{path}: {kept.note(report, path)}", flush=True)
+        print(json.dumps(result) if path in selected else f"{path}: {kept.note(report, path)}", flush=True)
         if result["failures"]:
             print(survivor_text(result))
             report["failed"] = True
