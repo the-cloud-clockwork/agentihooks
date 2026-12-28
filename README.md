@@ -5,10 +5,28 @@
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://python.org)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://the-cloud-clockwork.github.io/agentihooks/)
 
+**Turn Claude Code and Codex into a fleet that ships.**
+
 AgentiHooks is a harness for [Claude Code](https://code.claude.com/docs) and
-[Codex](https://developers.openai.com/codex). It installs lifecycle hooks, an MCP
-tool server, rules, skills and settings into each agent's config home, then runs
-those agents on their own or as a swarm that works a shared task ledger.
+[Codex](https://developers.openai.com/codex) that turns your machine into an
+orchestrated swarm of agents working one shared task ledger. You talk to one
+master. Planners, engineers and CI agents take the tasks and deliver the
+changes.
+
+- **Agents that keep going.** When an agent's context fills up, it writes a
+  handoff and a fresh agent picks up the same task from there.
+- **Your rules, enforced.** Lifecycle hooks check every tool call, so secrets,
+  protected branches and production stay guarded.
+- **Yours to extend.** Add your own rules, skills, MCP servers and instructions,
+  and every agent gets them.
+
+Start small and grow without changing tools:
+
+| Mode | What you get | What it needs |
+|---|---|---|
+| **Quick swarm** | Up to 5 agents side by side in one terminal tab | [herdr](https://herdr.dev) |
+| **Developer** | The full swarm with its ledger and web page on your computer | Docker Compose and herdr |
+| **Distributed** | The same swarm across your machines and worker Pods | Kubernetes |
 
 Full documentation: [the-cloud-clockwork.github.io/agentihooks](https://the-cloud-clockwork.github.io/agentihooks/)
 
@@ -168,6 +186,8 @@ concerns as an inbox message.
 
 The page has a Ledger tab for the plan and its tasks and a Swarm tab for the
 agents, quota, capacity and health findings.
+
+![AgentiHooks home page: one running swarm, 55 Claude and Codex agents on four hives](docs/images/home-page.png)
 
 ![Ledger tab of a working ledger: priorities, outline and stats](docs/images/ledger-tab.png)
 
