@@ -415,6 +415,8 @@ def shell_verdict(command: str, ctx: Context) -> Verdict | None:
         pending = [root]
         while pending:
             node = pending.pop()
+            if node.type == "heredoc_body":
+                continue
             if node.is_missing and first_sensitive(SENSITIVE_FRAGMENT.findall(command))[1]:
                 return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
             pending.extend(node.children)
