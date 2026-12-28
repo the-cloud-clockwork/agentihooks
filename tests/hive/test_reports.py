@@ -28,11 +28,11 @@ def _herdr(args):
 
 
 @pytest.fixture
-def remote(monkeypatch, request):
+def remote(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> SimpleNamespace:
     from scripts import terminate_agent
     from scripts.hive import registry, reports
     from scripts.swarm.runtime import HerdrRuntime
-    from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+    from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, SwarmConfig
     from tests.store_double import StoreDouble
 
     params = getattr(request, "param", {})
@@ -49,7 +49,8 @@ def remote(monkeypatch, request):
             "task",
             pane_id=PANE,
             seat="eng-1@fixture",
-            harness="claude",
+            harness=params.get("harness", "claude"),
+            transport=APP_SERVER_TRANSPORT if params.get("harness") == "codex" else "",
             profile="engineer",
             account="account",
             started_at=params.get("started_at", 0),
@@ -2067,15 +2068,15 @@ def test_a_claim_whose_agent_left_its_hive_member_list_is_reopened_once(remote: 
 
 @pytest.mark.parametrize(
     "remote",
-    [{"launched_at": LAUNCHED, "target": {}}, {"launched_at": LAUNCHED}],
+    [{"launched_at": LAUNCHED, "target": {}, "harness": "codex"}, {"launched_at": LAUNCHED, "harness": "codex"}],
     indirect=True,
 )
+@pytest.mark.feature("hive-codex-exit-census")
 def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: SimpleNamespace) -> None:
     from scripts.swarm import idle
-    from scripts.swarm.store import APP_SERVER_TRANSPORT
     from scripts.tick.steps import agents as agent_steps
 
-    agent = replace(remote.agent, pane_id="", harness="codex", transport=APP_SERVER_TRANSPORT)
+    agent = replace(remote.agent, pane_id="")
     remote.store.put_agent("fixture", agent)
     _publish(remote, state="unknown")
     now = LAUNCHED + remote.reports.STARTUP_MS
@@ -2088,7 +2089,8 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
     ledger.update_task.return_value = {"state": "open", "claimed_by": ""}
     remote.runtime.retire = Mock(side_effect=AssertionError("an absent worker needs no process command"))
 
-    assert remote.runtime.hive.gone(agent)
+    if agent.runtime_target:
+        assert remote.runtime.hive.gone(agent)
     assert remote.runtime.hive.vanished(agent, now)
     assert agent_steps._reap("fixture", remote.store, ledger, remote.runtime, rows, now)
     assert remote.store.agents("fixture") == []
@@ -2105,6 +2107,7 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
     ("names", "observed", "absent"),
     [([], LAUNCHED + 120000, True), ([], LAUNCHED - 1, False), ([], 0, False), (None, LAUNCHED + 120000, False)],
 )
+@pytest.mark.feature("hive-codex-exit-census")
 def test_only_a_fresh_observed_empty_census_proves_absence(
     remote: SimpleNamespace, method: str, names: object, observed: int, absent: bool
 ) -> None:

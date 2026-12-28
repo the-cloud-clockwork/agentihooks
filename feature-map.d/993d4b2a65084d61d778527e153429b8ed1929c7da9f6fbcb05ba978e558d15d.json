@@ -1,0 +1,17 @@
+{
+  "id": "hive-codex-exit-census",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-dead-codex-alive",
+  "behaviour": "A hive counts a managed Codex execution in its local live census only with positive server process identity proof. Missing transport, PID or start identity remains unknown and never permits signaling an arbitrary process. An authoritative empty hive census observed after startup proves an absent execution gone and releases its agent, seat and task claim once, even with a fresh agent heartbeat. Missing, malformed and prelaunch observations, startup grace, foreign process ownership and silent sibling pods remain protected.",
+  "seam": "HerdrRuntime.live_names, Reports.gone and Reports.vanished through tick agent reaping",
+  "tests": [
+    "tests/swarm/test_managed_lifecycle.py::test_unknown_managed_server_identity_is_not_a_live_census_entry",
+    "tests/hive/test_reports.py::test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim",
+    "tests/hive/test_reports.py::test_only_a_fresh_observed_empty_census_proves_absence"
+  ],
+  "semgrep_rule": "feature-hive-codex-positive-census",
+  "rules": [
+    "feature-hive-empty-census-gone",
+    "feature-hive-empty-census-vanished"
+  ]
+}

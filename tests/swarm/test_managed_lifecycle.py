@@ -141,14 +141,15 @@ def test_an_unavailable_thread_is_unknown_and_keeps_the_live_execution(rig):
     assert rig.connection.close.call_count == 2
 
 
-def test_missing_server_identity_holds_the_execution_without_using_its_viewer(rig):
+def test_missing_server_identity_holds_the_execution_without_using_its_viewer(rig: SimpleNamespace) -> None:
     rig.bindings.put(SLUG, replace(rig.record, server_start_identity=0))
     assert rig.runner.status(rig.agent) == "unknown"
-    assert rig.agent.name in rig.runner.live_names()
+    assert rig.agent.name not in rig.runner.live_names()
     assert rig.runner.bindings([rig.agent]) == {rig.agent.name: {"process": None}}
     rig.herdr.assert_not_called()
 
 
+@pytest.mark.feature("hive-codex-exit-census")
 @pytest.mark.parametrize("missing", ["record", "pid", "start"])
 def test_unknown_managed_server_identity_is_not_a_live_census_entry(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, missing: str

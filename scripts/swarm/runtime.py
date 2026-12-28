@@ -1346,7 +1346,7 @@ class HerdrRuntime:
         names = (ordinary - managed.keys()) | {
             name
             for name, record in records.items()
-            if name not in foreign and live_binding.server_alive(record) is not False
+            if name not in foreign and live_binding.server_alive(record) is True
         }
         if self.hive is not None:
             return names | self.hive.names()
