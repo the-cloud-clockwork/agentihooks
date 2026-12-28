@@ -22,7 +22,7 @@ from datetime import datetime
 from typing import Any
 
 from scripts.inbox.exits import COUNT_OPENING
-from scripts.inbox.store import CLOSED, InboxError
+from scripts.inbox.store import CLOSED, InboxError, InboxStore, Item
 from scripts.swarm import github_reads, gitlab_pull, idle, merge_queue, outage, pull_head, run_wait, stack, timing
 from scripts.swarm.health import stall_blockers
 from scripts.swarm.naming import lane_of
@@ -811,7 +811,7 @@ def _raised_for_operator(doc, events):
     return {f"followups/{f['id']}" for f in doc.get("followups", []) if f.get("needs_operator")} & added
 
 
-def _settle_red_notices(mail, github):
+def _settle_red_notices(mail: Mail, github: Callable[[str], PullRequest | None]) -> list[str]:
     mail.once("red-notices:backfill", lambda: _backfill_red_notices(mail))
     index, settled = mail.red_index(), []
     for item_id, url in mail.store.redis.hgetall(index).items():
@@ -835,7 +835,7 @@ def _open(inbox, item_id):
     return _open_item(inbox, item_id) is not None
 
 
-def _open_item(inbox, item_id):
+def _open_item(inbox: InboxStore, item_id: str) -> Item | None:
     try:
         item = inbox.receiving(item_id)
     except InboxError:
@@ -843,7 +843,7 @@ def _open_item(inbox, item_id):
     return None if item.state in CLOSED else item
 
 
-def _backfill_red_notices(mail):
+def _backfill_red_notices(mail: Mail) -> None:
     for inbox in mail.inbox.worlds():
         prefix = inbox.key("address", "")
         for key in inbox.redis.scan_iter(match=f"{prefix}*@{mail.slug}"):
@@ -1068,7 +1068,7 @@ def _tell_engineer(mail, ledger, task, key, text, url=""):
     return [f"told {address}: {key}"] if mail.once(key, tell) else []
 
 
-def _move_task_notices(mail, ledger, tasks):
+def _move_task_notices(mail: Mail, ledger: Any, tasks: dict[str, Any]) -> list[str]:
     index, moved = mail.task_index(), []
     for item_id, task_id in mail.store.redis.hgetall(index).items():
         task, item = tasks.get(task_id), _open_item(mail.inbox, item_id)

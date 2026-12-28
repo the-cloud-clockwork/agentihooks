@@ -170,7 +170,7 @@ def show(ledger: Any, slug: str, item: Any, sender: str, entry: str, line: str) 
     return ledger.relay(slug, item.text, sender, item.id, line)
 
 
-def operator_line(inbox, slug, item):
+def operator_line(inbox: InboxStore, slug: str, item: Item) -> str:
     if not item.ref:
         return ""
     try:
