@@ -338,7 +338,7 @@ def test_a_planted_hold_with_its_number_passes_and_is_judged_after_48_hours(
 
     spec = hold_expiry.HoldSpec("planted", "merged", hold_expiry.UP, hold_expiry.GITHUB)
     monkeypatch.setattr(hold_expiry, "HOLDS", {**hold_expiry.HOLDS, "planted": spec})
-    monkeypatch.setattr(hold_expiry, "READERS", {hold_expiry.GITHUB: reader})
+    monkeypatch.setattr(hold_expiry, "READERS", dict.fromkeys(hold_expiry.READERS, reader))
     assert unregistered_on(path, *planted_path(path)) == PATHS_PREDATE_RULE[path]
     redis = StoreDouble()
     hold_expiry.evaluate_registered(redis, 0, "")
