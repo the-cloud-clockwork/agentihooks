@@ -106,22 +106,28 @@ def test_a_row_shows_the_lane_of_a_phase_the_page_has_not_loaded_and_follows_its
     late = state["phases"][-1]
     assert tab.locator(f"#item-phases-{late['id']}").count() == 0
     assert {name: int(value) for name, (value, _) in picks(tab).items()} == LANES
-    late["swarm_lane"] = 3
-    state["_meta"]["rev"] = 10
-    tab.evaluate(
-        """async change => {
-            const main = document.querySelector('script[type=module]').src;
-            (await import(new URL('seed.js', main))).receiveChange(change);
-        }""",
-        {
-            "from": 9,
-            "rev": 10,
-            "patch": {"o": {"phases": {"u": [late]}}},
-            "rows": {"phases": {"u": [late["id"]], "gone": []}},
-        },
-    )
-    tab.wait_for_function("document.querySelector('#item-tasks-late .lane-pick').value === '3'")
-    assert {name: int(value) for name, (value, _) in picks(tab).items()} == {**LANES, "late": 3}
+
+    def move(lane: int, rev: int) -> None:
+        late["swarm_lane"] = lane
+        tab.evaluate(
+            """async change => {
+                const main = document.querySelector('script[type=module]').src;
+                (await import(new URL('seed.js', main))).receiveChange(change);
+            }""",
+            {
+                "from": rev - 1,
+                "rev": rev,
+                "patch": {"o": {"phases": {"u": [late]}, "_meta": {}}},
+                "rows": {"phases": {"u": [late["id"]], "gone": []}},
+            },
+        )
+        tab.wait_for_function(f"document.querySelector('#item-tasks-late .lane-pick').value === '{lane}'")
+        assert {name: int(value) for name, (value, _) in picks(tab).items()} == {**LANES, "late": lane}
+
+    state["_meta"]["rev"] = 11
+    with tab.expect_response(lambda reply: "/sections/meta" in reply.url):
+        move(3, 10)
+    move(1, 11)
     context.close()
 
 

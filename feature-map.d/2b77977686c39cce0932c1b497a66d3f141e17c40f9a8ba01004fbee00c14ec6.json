@@ -2,7 +2,7 @@
   "id": "swarm-lane-settings",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/sl-settings",
-  "behaviour": "A swarm stores three lane weights, default 60, 20, 20, and one optional intent line per swarm lane 1, 2 and 3. The weights are three whole numbers from 0 to 100 that add up to 100 with lane 1 above 0, and an intent is one line; anything else is refused with that reason. A swarm stored before the setting reads the default and no intent. Only the operator or a master of the swarm sets them with lane-weights and lane-N-intent, and an empty intent clears its lane. The set reply, the settings the page reads and swarm status show both. No seat decision reads them. A fresh session check, lane-settings-stored, drives the installed set command over a swarm held in memory and fails once the default, a stored set, the caller check or the refusal breaks.",
+  "behaviour": "A swarm stores three lane weights, default 60, 20, 20, and one optional intent line per swarm lane 1, 2 and 3. The weights are three whole numbers from 0 to 100 that add up to 100 with lane 1 above 0, and an intent is one line; anything else is refused with that reason. A swarm stored before the setting reads the default and no intent. Only the operator, a master of the swarm or the slave on its front door's own seat sets them with lane-weights and lane-N-intent, and an empty intent clears its lane. The set reply, the settings the page reads and swarm status show both. No seat decision reads them. A fresh session check, lane-settings-stored, drives the installed set command over a swarm held in memory and fails once the default, a stored set, the caller check or the refusal breaks.",
   "seam": "scripts.swarm.store.SwarmConfig, scripts.swarm.cli.cmd_set, scripts.swarm.cli.cmd_status, scripts.swarm.commands.live_config, scripts.swarm.lane_settings, scripts.feature_checks.lane_settings_stored",
   "tests": [
     "tests/swarm/test_lane_settings.py::test_a_swarm_stored_before_the_setting_reads_the_default",
@@ -16,6 +16,8 @@
     "tests/swarm/test_lane_settings.py::test_an_empty_intent_clears_only_its_lane",
     "tests/swarm/test_lane_settings.py::test_status_prints_the_weights_and_one_line_per_lane_with_an_intent",
     "tests/swarm/test_lane_settings.py::test_the_settings_list_of_the_page_reads_a_set_back_at_once",
-    "tests/swarm/test_lane_settings.py::test_the_registered_check_passes_and_fails_once_the_setting_breaks"
+    "tests/swarm/test_lane_settings.py::test_the_registered_check_passes_and_fails_once_the_setting_breaks",
+    "tests/swarm/test_lane_claimable.py::test_a_master_and_the_slave_of_the_front_door_set_lanes",
+    "tests/swarm/test_lane_claimable.py::test_the_set_command_takes_the_slave_of_the_front_door_and_no_other"
   ]
 }
