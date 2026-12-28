@@ -83,3 +83,52 @@ def test_a_setting_left_by_one_test_never_reaches_the_next(tmp_path: Path) -> No
     )
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
     assert run.stdout.count(" PASSED") == 9, run.stdout[-4000:]
+
+
+OPENS_THE_CLIENT = """
+import os
+
+from scripts.swarm import store
+
+
+def test_1_patches_the_factory(monkeypatch):
+    monkeypatch.setattr(store, "_pooled_client", lambda pid: "patched")
+    assert store._pooled_client(os.getpid()) == "patched"
+
+
+def test_2_opens_the_client():
+    assert store._pooled_client(os.getpid()) is store._pooled_client(os.getpid())
+    assert store._pooled_client.cache_info().currsize == 1
+"""
+READS_THE_CLIENT = """
+import pytest
+
+from scripts.swarm import store
+
+
+@pytest.fixture(scope="module")
+def kept():
+    return store._pooled_client.cache_info().currsize
+
+
+def test_3_gets_a_fixture_set_up_before_its_own(kept):
+    assert kept == 0
+"""
+
+
+@pytest.mark.feature("test-store-client-dropped")
+def test_a_module_fixture_never_gets_the_store_client_of_the_test_before_it(tmp_path: Path) -> None:
+    planted = [tmp_path / "test_first.py", tmp_path / "test_second.py"]
+    for path, text in zip(planted, (OPENS_THE_CLIENT, READS_THE_CLIENT), strict=True):
+        path.write_text(text)
+    options = ["-v", "-p", "no:xdist", "-p", "no:cacheprovider", "-p", "tests.conftest", "--rootdir", str(ROOT)]
+    run = subprocess.run(
+        [sys.executable, "-m", "pytest", *options, *map(str, planted)],
+        cwd=ROOT,
+        env={**os.environ, "PYTEST_ADDOPTS": ""},
+        capture_output=True,
+        text=True,
+        timeout=50,
+    )
+    assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
+    assert run.stdout.count(" PASSED") == 3, run.stdout[-4000:]
