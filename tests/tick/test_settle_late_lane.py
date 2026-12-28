@@ -57,6 +57,7 @@ def test_settle_stays_off_when_a_required_step_is_cut(monkeypatch: pytest.Monkey
     named = {step.name: step for step in registry.steps()}
     settle, reap, dispatch = (named[name] for name in ("settle", "reap", "dispatch seat"))
     running, release = Event(), Event()
+    now = [0.0]
     called: list[str] = []
     monkeypatch.setattr(reap, "needs", frozenset())
     monkeypatch.setattr(dispatch, "needs", frozenset())
@@ -71,10 +72,11 @@ def test_settle_stays_off_when_a_required_step_is_cut(monkeypatch: pytest.Monkey
     monkeypatch.setitem(reap.__dict__, "run", holds)
     try:
         with pool.running(critical_s=60.0, reserves={}) as current:
+            current.critical = Deadline(60.0, lambda: now[0])
 
             def finish(ctx: Context) -> Result:
                 assert running.wait(10.0)
-                current.critical = Deadline.after(-1.0)
+                now[0] = 61.0
                 return Result()
 
             monkeypatch.setitem(dispatch.__dict__, "run", finish)
