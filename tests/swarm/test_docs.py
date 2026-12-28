@@ -82,7 +82,7 @@ def test_the_pages_name_the_master_launch_model_and_efforts_the_launch_code_give
     fallback = model_pick.master(SwarmConfig("sw", "/repo", 1, 1), "claude").model
     front, other = (effort_range.master(seat)[0] for seat in (True, False))
     lines = _text().splitlines()
-    lane = next(line for line in lines if line.startswith("| `model`, `effort` |"))
+    settings = next(line for line in lines if line.startswith("| `model`, `effort` |"))
     for fact in (
         "`master-model`",
         f"`{fallback}` while it is `auto`",
@@ -90,16 +90,22 @@ def test_the_pages_name_the_master_launch_model_and_efforts_the_launch_code_give
         f"front door master launches at `{front}`",
         f"every other master at `{other}`",
     ):
-        assert fact in lane, fact
+        assert fact in settings, fact
     passage = " ".join((PAGE.parents[1] / "reference" / "classifier.md").read_text().split())
     passage = passage.partition("Explicit lane efforts never consult the classifier")[2].partition(
         "records `frontier`"
     )[0]
-    for fact in ("`master-model`", f"{fallback.title()} while it is automatic", "`codex-model`", front, other):
+    for fact in (
+        "`master-model`",
+        f"{fallback.title()} while it is automatic",
+        "`codex-model`",
+        f"{front} in the front door seat and {other} in every other master seat",
+    ):
         assert fact in passage, fact
     rows = [
         next(line for line in lines if line.startswith(f"| `agentihooks swarm <id> {command}"))
         for command in ("master up", "restore [", "set master-agent=")
     ]
-    for text in (lane, passage, *rows):
+    for text in (settings, passage, *rows):
         assert "`master-model`" in text and "frontier model" not in text, text[:80]
+    assert "at frontier effort" not in _text()
