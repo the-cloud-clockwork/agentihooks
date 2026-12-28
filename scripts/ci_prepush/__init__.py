@@ -327,7 +327,7 @@ def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
 
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
     command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
-    steps = []
+    steps: list[tuple[str, list[str]]] = []
     if names := [name for name in touched if is_test_file(name)]:
         steps.append(("feature markers", [*command, "--files", *names]))
     if any(name == FEATURE_MAP or name.startswith((f"{FEATURE_FRAGMENTS}/", ".semgrep/features/")) for name in touched):
