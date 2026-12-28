@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -204,8 +205,13 @@ class StandIn:
     backend = "chaos-tasks"
     capabilities: frozenset[Capability] = frozenset()
 
-    def __init__(self, journal: Journal, fresh: frozenset[str] = frozenset()) -> None:
-        self.journal, self.fresh = journal, fresh
+    def __init__(
+        self,
+        journal: Journal,
+        fresh: frozenset[str] = frozenset(),
+        joined: Callable[[str, str, str, int], None] = lambda *_: None,
+    ) -> None:
+        self.journal, self.fresh, self.joined = journal, fresh, joined
         self._lock = threading.Lock()
         self._processes: dict[str, subprocess.Popen[bytes]] = {}
         self._tasks: dict[str, str] = {}
@@ -255,6 +261,7 @@ class StandIn:
             revision=fence["revision"],
             conversation=bool(conversation),
         )
+        self.joined(request.name, task["id"], task["execution_id"], task["execution_generation"])
         placed = SimpleNamespace(
             pane_id=pane, harness="chaos", account=SEAT.name, launched_at=launched, conversation_id=conversation
         )
@@ -295,6 +302,23 @@ class StandIn:
             pane_id=pane, harness=agent.harness, account=agent.account, launched_at=launched, profile_decision={}
         )
         return Outcome("recover", Status.OK, self.backend, value=placed)
+
+
+def _joins(store: Any, slug: str, hive: str) -> Callable[[str, str, str, int], None]:
+    """Files for a started agent the join report its session files on a real hive, every check passed: without one
+    the hub's launch check takes the launch for failed and orders the agent stopped a minute after its start."""
+    from scripts.hive import join_report
+
+    checks = dict.fromkeys((*join_report.REQUIRED, *join_report.OPTIONAL), True)
+
+    def file(name: str, task: str, execution: str, generation: int) -> None:
+        agent = AgentRecord(name, LANE, task, hive=hive, execution_id=execution, generation=generation)
+        try:
+            join_report.start(store.redis, slug, agent, f"session-{name}", checks, {}, now_ms())
+        except Exception as exc:
+            print(f"chaos tasks: join report of {name} failed ({type(exc).__name__}: {exc})", file=sys.stderr)
+
+    return file
 
 
 def _accounts(*_args: Any, **_kwargs: Any) -> list[capacity.Account]:
@@ -403,7 +427,7 @@ def serve(url: str, slug: str, hive: str, journal_path: Path, fresh: frozenset[s
         except Exception as exc:
             journal.write("waiting", error=f"{type(exc).__name__}: {exc}")
             time.sleep(1.0)
-    runtime = StandIn(journal, fresh)
+    runtime = StandIn(journal, fresh, _joins(store, slug, hive))
     spoke_config = SpokeConfig(config, LANE, hive, accounts=_accounts)
     tasks = LaneTasks(bus, hive, store.config)
     spoke = Spoke(spoke_config, bus, runtime, tasks, measure=lambda: dict(ROOM))

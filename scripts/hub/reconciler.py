@@ -333,11 +333,11 @@ class Reconciler:
         due = completed is None or now >= completed + INTERVAL_MS
         if not due and now < self._looked + LOOK_MS:
             return
+        self._looked = now
         if self._store is None:
             if BusConfig.from_environ().backend == "memory":
                 return
             self._store = connect()
-        self._looked = now
         snapshots = reports.Reports(self._store.redis).live()
         if due or _back(snapshots, completed or 0):
             try:

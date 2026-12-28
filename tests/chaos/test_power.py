@@ -127,6 +127,8 @@ def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_g
     for one in held.values():
         before, after = one["owners"][0]["name"], one["owners"][-1]["name"]
         assert (before == after) == one["resumed"], told
+    hub = (tmp_path / str(report["cuts"] - 1) / "starters" / "hub.log").read_text(errors="replace")
+    assert "launch check failed" not in hub, told
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
