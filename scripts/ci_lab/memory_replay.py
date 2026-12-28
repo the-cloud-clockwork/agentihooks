@@ -6,11 +6,12 @@ import subprocess
 import time
 import zipfile
 from collections.abc import Mapping, Sequence
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 from scripts import dep_manifest
-from scripts.ci_lab import expand_tests, manifests, memory_trace, mutation_build, pass_times
+from scripts.ci_lab import expand_tests, manifest_cache, manifests, memory_trace, mutation_build, pass_times
 from scripts.ci_lab.digests import Toolchain
 
 
@@ -44,15 +45,32 @@ def _files(store: Path, commit: str) -> dict[str, str]:
     return files
 
 
+def planted(manifest: Mapping[str, Any], count: int, paths: Sequence[str]) -> dict[str, Any]:
+    note = {"tests": list(islice(manifest["tests"], count)), "outside": list(paths)}
+    return manifest_cache.merged(dict(manifest), [note])
+
+
 def _full_payloads(
-    manifest: Mapping[str, Any], store: Path, commit: str, join: bool
+    manifest: Mapping[str, Any], store: Path, commit: str, join: bool, plant: tuple[int, int]
 ) -> tuple[list[str], dict[str, Any]]:
     files = _files(store, commit)
     tree = mutation_build.contents(store, files)
     former = _files(store, manifest["commit"])
     durations = json.loads(tree.get(".test_durations", b"{}"))
     toolchain = Toolchain("3.12", {}, "", "", "archive-replay", {})
+    paths = sorted(files)[: plant[1]] if plant[0] else []
+    note = {"tests": list(islice(manifest["tests"], plant[0])), "outside": paths}
+    summary = memory_trace.NoteStats(
+        manifest["commit"],
+        int(bool(note["tests"])),
+        len(json.dumps(note).encode()) if note["tests"] else 0,
+        len(paths),
+        len(note["tests"]),
+    )
     with pass_times.counted("full unit expansion") as measured:
+        memory_trace.note(summary)
+        with pass_times.part("planted note"):
+            manifest = planted(manifest, plant[0], paths)
         units = expand_tests.units(manifest, tree, files, durations, toolchain, former, join=join)
     peaks = {} if measured.memory is None else measured.memory.parts
     return [unit.manifest for unit in units], {
@@ -61,13 +79,21 @@ def _full_payloads(
         "source_bytes": sum(map(len, tree.values())),
         "batches": len(units),
         "members": sum(len(unit.members) for unit in units),
+        "planted_tests": summary.max_tests,
+        "planted_paths": summary.max_outside,
+        "planted_note_bytes": summary.total_bytes,
         "steps": {name: sum(took) for name, took in measured.items()},
         "step_peak_rss_bytes": {name: peak.parent if peak is not None else None for name, peak in peaks.items()},
     }
 
 
 def replay(
-    archive: Path, *, join: bool = False, store: Path | None = None, commit: str | None = None
+    archive: Path,
+    *,
+    join: bool = False,
+    store: Path | None = None,
+    commit: str | None = None,
+    plant: tuple[int, int] = (0, 0),
 ) -> dict[str, Any]:
     started = time.monotonic()
     with zipfile.ZipFile(archive) as packed:
@@ -86,7 +112,7 @@ def replay(
         _report("batches", started, counts)
         payloads = batch_payloads(manifest, batches)
     else:
-        payloads, expanded = _full_payloads(manifest, store, commit or manifest["commit"], join)
+        payloads, expanded = _full_payloads(manifest, store, commit or manifest["commit"], join, plant)
         counts.update(expanded)
         _report("units", started, counts)
     counts["payload_characters"] = sum(map(len, payloads))
@@ -110,13 +136,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--store", type=Path)
     parser.add_argument("--commit")
     parser.add_argument("--source-commit", action="store_true")
+    parser.add_argument("--plant-tests", type=int, default=0)
+    parser.add_argument("--plant-paths", type=int, default=0)
+    parser.add_argument("--limit-mib", type=int, default=0)
     args = parser.parse_args(argv)
+    if args.plant_tests < 0 or args.plant_paths < 0 or args.limit_mib < 0:
+        parser.error("Plant counts and memory budget must be nonnegative")
+    if args.plant_tests and args.store is None and not args.source_commit:
+        parser.error("A planted note requires --store")
     if args.source_commit:
         with zipfile.ZipFile(args.archive) as packed:
             print(manifests.load(packed.read("packed.json"))["commit"])
-    else:
-        replay(args.archive, join=args.join, store=args.store, commit=args.commit)
-    return 0
+        return 0
+    result = replay(
+        args.archive, join=args.join, store=args.store, commit=args.commit, plant=(args.plant_tests, args.plant_paths)
+    )
+    return int(bool(args.limit_mib and result["max_rss_bytes"] > args.limit_mib * 1024 * 1024))
 
 
 if __name__ == "__main__":

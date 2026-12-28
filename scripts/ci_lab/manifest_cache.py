@@ -11,6 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from threading import Lock
 from typing import Any
 
+from scripts.ci_lab import memory_trace
 from scripts.ci_lab.expand_tests import UNLISTED
 from scripts.ci_lab.manifests import FRESH_S, FetchPending, FetchRefused, Nearest, Packed
 from scripts.ci_lab.objects import Objects, manifest_folder, unit_path
@@ -143,19 +144,35 @@ class Notes:
 
     def __init__(self) -> None:
         self.read: dict[str, dict[str, Note]] = {}
+        self.sizes: dict[str, dict[str, int]] = {}
         self.lock = Lock()
 
     def __call__(self, objects: Objects, base: Manifest, folder: str) -> Manifest:
-        """Return a copy of the manifest with every note stored under the folder merged into it."""
         with self.lock:
             held = self.read[folder] = self.read.pop(folder, {})
+            sizes = self.sizes.setdefault(folder, {})
             while len(self.read) > FOLDERS:
-                del self.read[next(iter(self.read))]
+                oldest = next(iter(self.read))
+                del self.read[oldest]
+                del self.sizes[oldest]
         names = objects.keys(folder)
         for name in names:
             if name not in held:
-                held[name] = json.loads(objects.read(name))
-        return merged(base, [held[name] for name in names])
+                raw = objects.read(name)
+                held[name] = json.loads(raw)
+                sizes[name] = len(raw)
+                del raw
+        found = [held[name] for name in names]
+        memory_trace.note(
+            memory_trace.NoteStats(
+                base["commit"],
+                len(names),
+                sum(sizes[name] for name in names),
+                max((len(note["outside"]) for note in found), default=0),
+                max((len(note["tests"]) for note in found), default=0),
+            )
+        )
+        return merged(base, found)
 
 
 def merged(base: Manifest, found: Iterable[Note]) -> Manifest:

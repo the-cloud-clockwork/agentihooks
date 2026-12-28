@@ -24,7 +24,7 @@ on:
         required: false
         default: ''
       plants:
-        description: Space separated names of the plants under tests/ci_lab/plants the lab-plants proof grades; empty grades lint and gate-script
+        description: Space separated lab plant names; memory replay instead accepts two counts, tests and outside paths; empty means no note plant
         type: string
         required: false
         default: ''
@@ -81,6 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           LAB_ARTIFACT: ${{ inputs.archive }}
           LAB_HEAD: ${{ inputs.head }}
+          LAB_NOTE_PLANT: ${{ inputs.plants }}
         run: |
           set -euo pipefail
           [[ "$LAB_ARTIFACT" =~ ^[0-9]+$ ]]
@@ -90,7 +91,9 @@ jobs:
           head=${LAB_HEAD:-$source}
           [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$source" "$head"
-          "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
+          [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+          "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
       - name: Retain every completed memory stage
         if: always()
         uses: actions/upload-artifact@v4

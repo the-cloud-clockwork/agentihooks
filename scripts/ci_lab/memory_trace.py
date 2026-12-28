@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from types import FrameType
 
 MIB = 1024**2
 WARNING = 2048 * MIB
@@ -69,12 +70,44 @@ def read(pid: int | None = None, proc: Path = Path("/proc")) -> Reading | None:
     return Reading(resident, children, total)
 
 
+@dataclass(frozen=True)
+class NoteStats:
+    manifest: str
+    count: int
+    total_bytes: int
+    max_outside: int
+    max_tests: int
+
+    def line(self) -> str:
+        return (
+            f"manifest={self.manifest} count={self.count} bytes={self.total_bytes} "
+            f"max_outside={self.max_outside} max_tests={self.max_tests}"
+        )
+
+
+def _stack(frame: FrameType | None) -> str:
+    found = []
+    while frame is not None and len(found) < 8:
+        found.append(f"{frame.f_code.co_name}@{Path(frame.f_code.co_filename).name}:{frame.f_lineno}")
+        frame = frame.f_back
+    return " <- ".join(found)
+
+
+def _stacks() -> str:
+    frames = sys._current_frames()
+    try:
+        return " | ".join(f"{thread}: {_stack(frame)}" for thread, frame in sorted(frames.items()))
+    finally:
+        frames.clear()
+
+
 @dataclass
 class Work:
     name: str
     parent: Work | None = None
     peak: Reading | None = None
     parts: dict[str, Reading | None] = field(default_factory=dict)
+    notes: NoteStats | None = None
 
     def include(self, held: Reading) -> None:
         self.peak = held if self.peak is None else self.peak.highest(held)
@@ -92,6 +125,13 @@ class Trace:
         self.held: Reading | None = None
         self.above = False
 
+    def note(self, summary: NoteStats) -> None:
+        with self.lock:
+            work = self.current.get()
+            while work is not None:
+                work.notes = summary
+                work = work.parent
+
     def sample(self) -> None:
         with self.lock:
             if not self.active:
@@ -108,14 +148,22 @@ class Trace:
             above = self.held.tree >= WARNING
             if above and not self.above:
                 names = ", ".join(sorted({work.name for work in self.active.values()}))
+                notes = (
+                    " | ".join(sorted({work.notes.line() for work in self.active.values() if work.notes is not None}))
+                    or "none"
+                )
                 print(
-                    f"scheduler memory past 2048 MiB: {self.held.line()}; active: {names}", file=sys.stderr, flush=True
+                    f"scheduler memory past 2048 MiB: {self.held.line()}; active: {names}; "
+                    f"notes: {notes}; Python stacks: {_stacks()}",
+                    file=sys.stderr,
+                    flush=True,
                 )
             self.above = above
 
     @contextmanager
     def watching(self, name: str) -> Generator[Work]:
-        work = Work(name, self.current.get())
+        parent = self.current.get()
+        work = Work(name, parent, notes=None if parent is None else parent.notes)
         token = self.current.set(work)
         with self.lock:
             self.active[id(work)] = work
@@ -159,6 +207,10 @@ class Trace:
 
 
 TRACE = Trace()
+
+
+def note(summary: NoteStats) -> None:
+    TRACE.note(summary)
 
 
 @contextmanager
