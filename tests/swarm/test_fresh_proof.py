@@ -21,6 +21,7 @@ from scripts.feature_checks import loaded_modules
 from scripts.feature_checks.register import Register
 from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
+from scripts.tick import registry as tick_registry
 from tests.swarm.hold_discovery import tracked
 
 READ_PULL = ledger_events.view
@@ -231,7 +232,9 @@ def holding_test_packages() -> set[str]:
 
 @contextmanager
 def without_test_packages() -> Generator[None]:
-    """Hide the packages a hive lacks and set aside each loaded module of ours that already took from them."""
+    """Hide the packages a hive lacks and set aside each loaded module of ours that already took from them. The steps of
+    the tick load first: dropped after a check, they would register a second time in the registry that stays."""
+    tick_registry.steps()
     aside = {name: name.rpartition(".") for name in holding_test_packages()}
     spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
     kept = {parent: dict(space) for parent, space in spaces.items()}
