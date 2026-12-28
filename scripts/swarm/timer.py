@@ -398,13 +398,13 @@ def _kept():
         return f"the swarm tick delivery could not be read: {type(exc).__name__}: {exc}"
 
 
-def worktree_run(unit_dir: Path, units: str = "swarm timer units") -> str:
+def worktree_run(unit_dir: Path, label: str = "swarm timer units") -> str:
     from scripts.targets._common import _install_module
 
     running = _install_module().AGENTIHOOKS_ROOT.resolve()
     if unit_dir.resolve() != UNIT_DIR.resolve() or not (running / ".git").is_file():
         return ""
-    return f"this run comes from the git worktree {running}, so it leaves the shared {units} in {unit_dir} alone"
+    return f"this run comes from the git worktree {running}, so it leaves the shared {label} in {unit_dir} alone"
 
 
 def _foreign_run(unit_dir: Path) -> str:
