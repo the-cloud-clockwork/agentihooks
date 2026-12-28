@@ -175,7 +175,11 @@ def retention(archive: Path, *, backfill: int = 26984, promotion: int = 655) -> 
         return _report(stage, started, counts)
 
     for revision in range(2):
-        bases("replay", str(revision), lambda: scheduler.UNPACK(manifest_cache.shared_values(manifests.load(data))))
+        bases(
+            "replay",
+            str(revision),
+            lambda raw=data: scheduler.UNPACK(manifest_cache.shared_values(manifests.load(raw))),
+        )
         report(f"cache {revision + 1}")
     kept = bases.found["replay"]
     counts["cached_revisions"] = len(kept)
