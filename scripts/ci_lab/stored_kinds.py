@@ -16,11 +16,11 @@ def kind(subject: str) -> str:
     follows names a commit, a job or a generation, so it is left out and the kinds stay few. It is asked once the write
     is stored, so any other subject is one of `other` and none raises."""
     match subject.split(".")[2:]:
-        case [sort, *_] if sort == CHECKS:
+        case [family, *_] if family == CHECKS:
             return "check"
-        case [sort, _, first, *rest] if sort in (HEADS, PARTS):
+        case [family, _, first, *rest] if family in (HEADS, PARTS):
             held = " ".join([first, *rest[:1]]) if first == "queue" else first
-            return f"{held} part" if sort == PARTS else held
+            return f"{held} part" if family == PARTS else held
         case _:
             return "other"
 
