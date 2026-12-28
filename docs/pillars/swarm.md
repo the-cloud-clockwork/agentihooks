@@ -1996,9 +1996,10 @@ of a pull request.
 ### Take a standing finding of a direct landing to its judge
 
 A direct landing has no pull request, so the intent check judges its plan, and a
-finding that stands refuses `swarm done --commit`. Each new commit given to that
-command counts one fix round, and the same commit counts once. Two rounds never
-pass the task by themselves: they take the finding to its judge.
+finding that stands refuses `swarm done --commit`. The commit of the first
+refused close counts no fix round, like the first head of a pull request. Each new
+commit given to that command after it counts one, and the same commit counts once.
+Two rounds never pass the task by themselves: they take the finding to its judge.
 
 1. Land a fix for the finding and give its commit to `done`, twice at most.
 2. Write your answer as a comment on the task that starts with `Answer:`.
@@ -2011,7 +2012,7 @@ pass the task by themselves: they take the finding to its judge.
 | Comment of the judge | What follows |
 |---|---|
 | `Intent met: <why>` | The verdict is a pass and `done` closes the task. |
-| `Intent unmet: <what is missing>` | The verdict stays a fail with that text, and two new rounds begin. |
+| `Intent unmet: <what is missing>` | The verdict stays a fail with that text, and two new rounds begin. A commit the judge was shown counts none. |
 
 The judge is the agent or master seat the task's contract named when the plan
 first failed. A contract that names no live agent and no master seat, in free
