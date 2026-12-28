@@ -291,9 +291,9 @@ def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_w
 def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from scripts.swarm import runtime
+    from scripts.tick.steps import agents
 
-    monkeypatch.setattr(runtime, "_mutmut_mutated", ModuleType("mutmut.mutation.trampoline"), raising=False)
+    monkeypatch.setattr(agents, "_mutmut_mutated", ModuleType("mutmut.mutation.trampoline"), raising=False)
     before = tick_registry.steps()
     assert "scripts.tick.steps.agents" in holding_test_packages()
     for _ in range(2):
