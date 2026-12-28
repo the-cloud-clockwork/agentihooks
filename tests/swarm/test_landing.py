@@ -9,9 +9,11 @@ from typing import Any
 import pytest
 
 from scripts.swarm import landing, merge_queue, publish, run_wait
-from scripts.swarm.store import AgentRecord, SwarmError
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
+from tests.swarm.expert_fixture import EXPERT, SECOND_EXPERT, started, store
 
 pytestmark = pytest.mark.unit
+_fixtures = (store,)
 
 GATE = """import argparse, json, subprocess, sys
 from pathlib import Path
@@ -460,3 +462,61 @@ def test_an_expert_lands_no_worktree_of_another_agent(bench: Bench, monkeypatch:
         landing.land("sw", agent, repo, ledger, lambda: None)
 
     assert (bench.dev(), bench.checks()) == (dev, [])
+
+
+@pytest.fixture
+def left(bench: Bench, store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+    """The worktree expert 1 left when expert 2 took its seat, with expert 3 on another lineage; the trees judged."""
+    judged: list[Path] = []
+    first, other = started(store).seat, started(store).seat
+    for at, (seat, name) in enumerate([(first, EXPERT), (first, SECOND_EXPERT), (other, "expert@a1b2c3-0003")]):
+        store.seats.occupy(seat, name, at)
+    git(bench.root, "branch", "-m", "expert-a1b2c3-0001")
+    monkeypatch.setattr(publish, "gate_python", lambda primary: sys.executable)
+    monkeypatch.setattr(landing, "judge", lambda root, slug: judged.append(root))
+    monkeypatch.chdir(bench.root)
+    return judged
+
+
+def landed_by(bench: Bench, store: RedisStore, monkeypatch: pytest.MonkeyPatch, agent: AgentRecord) -> None:
+    store.put_agent("sw", agent)
+    monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", agent.name)
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "sw")
+    landing.command(store, "sw", agent, lambda: agent, str(bench.root.parent / "first"))
+
+
+@pytest.mark.feature("one-landing-step")
+def test_an_expert_lands_the_worktree_an_earlier_expert_of_its_lineage_left(
+    bench: Bench,
+    store: RedisStore,
+    left: list[Path],
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dev = bench.dev()
+
+    landed_by(bench, store, monkeypatch, AgentRecord(SECOND_EXPERT, "expert", "expert-1", seat="expert-1@sw"))
+
+    assert json.loads(capsys.readouterr().out)["head"] == bench.dev() != dev
+    assert (len(bench.checks()), left) == (1, [bench.root])
+
+
+@pytest.mark.feature("one-landing-step")
+@pytest.mark.parametrize(
+    "agent",
+    [
+        AgentRecord("expert@a1b2c3-0003", "expert", "expert-2", seat="expert-2@sw"),
+        AgentRecord("engineer@a1b2c3-0002", "eng", "t1", seat="eng-1@sw"),
+    ],
+)
+def test_a_worktree_an_expert_left_is_refused_to_every_agent_outside_its_lineage(
+    bench: Bench, store: RedisStore, left: list[Path], monkeypatch: pytest.MonkeyPatch, agent: AgentRecord
+) -> None:
+    held = {"id": "t1", "claimed_by": agent.name, "state": "claimed"}
+    monkeypatch.setattr(landing, "LedgerClient", lambda: SimpleNamespace(task=lambda slug, task_id: held))
+    dev = bench.dev()
+
+    with pytest.raises(SwarmError, match="does not belong to this task"):
+        landed_by(bench, store, monkeypatch, agent)
+
+    assert (bench.dev(), bench.checks(), left) == (dev, [], [])
