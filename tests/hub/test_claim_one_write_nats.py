@@ -132,6 +132,47 @@ def test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead(
         assert [root for root in whole if ".agents." in root or ".executions." in root] == []
 
 
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_check_whether_a_task_is_claimed_borrows_the_agent_lists_read_ahead(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
+        hub.view = admission_view.Narrow(lambda: rig.store, hub.ledger, claims=admission_view.claimed)
+        rig.store.redis.forget()
+        aside, snapshot_of, first_refusal = hub._aside, hub.view._snapshot, hub._first_refusal
+        below = records.Records.below
+        started, whole, judged = list[Future[Any]](), list[str](), list[list[str]]()
+
+        def beside(read: Callable[[], Any]) -> Future[Any]:
+            started.append(aside(read))
+            return started[-1]
+
+        def once_read(*args: Any) -> Any:
+            assert not wait(started, 10).not_done
+            whole.clear()
+            return snapshot_of(*args)
+
+        def after_withdrawal(*args: Any) -> Any:
+            judged.append([root for root in whole if ".agents." in root or ".executions." in root])
+            return first_refusal(*args)
+
+        def counted(self: Any, root: str, beside: str = "", revision: int = 0) -> Any:
+            if joined() is not None:
+                whole.append(root)
+            return below(self, root, beside, revision)
+
+        monkeypatch.setattr(hub, "_aside", beside)
+        monkeypatch.setattr(hub.view, "_snapshot", once_read)
+        monkeypatch.setattr(hub, "_first_refusal", after_withdrawal)
+        monkeypatch.setattr(records.Records, "below", counted)
+
+        assert hub.admit(SLUG, ask()) is not None
+        assert judged == [[]]
+
+
 @pytest.mark.feature("hub-claim-one-write")
 def test_the_write_of_a_claim_asks_for_what_a_name_is_made_from_together(
     url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
