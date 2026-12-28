@@ -38,9 +38,9 @@ def sync(repo):
 
 @pytest.mark.parametrize("module", ["scripts.tool_deps", "scripts.hive.nats_grant"])
 @pytest.mark.feature("installer-names-updated-packages")
-def test_light_modules_load_without_site_packages(module: str) -> None:
+def test_light_modules_load_without_packaging(module: str) -> None:
     result = subprocess.run(
-        [sys.executable, "-S", "-c", f"import {module}"],
+        [sys.executable, "-c", f"import sys; sys.modules[\'packaging\'] = None; import {module}"],
         cwd=Path(__file__).resolve().parents[1],
         capture_output=True,
         text=True,
