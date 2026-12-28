@@ -7422,7 +7422,11 @@
         "tests/inbox/test_channel_server.py::test_the_heartbeat_is_due_exactly_one_period_after_the_last",
         "tests/inbox/test_channel_server.py::test_a_failed_subscription_close_is_logged_and_the_loop_goes_on",
         "tests/inbox/test_channel_server.py::test_a_failed_connect_is_logged_and_retried",
-        "tests/inbox/test_channel_server.py::test_a_seat_feed_that_fails_to_bind_falls_back_to_the_redis_notify"
+        "tests/inbox/test_channel_server.py::test_a_seat_feed_that_fails_to_bind_falls_back_to_the_redis_notify",
+        "tests/inbox/test_inbox_push_loop.py::test_the_registered_check_passes_on_the_installed_loop",
+        "tests/inbox/test_inbox_push_loop.py::test_the_check_fails_when_a_failed_pass_ends_the_loop",
+        "tests/inbox/test_inbox_push_loop.py::test_the_check_fails_when_the_loop_goes_on_over_an_ended_session",
+        "tests/inbox/test_inbox_push_loop.py::test_the_check_fails_when_nothing_is_pushed_after_the_failed_pass"
       ]
     },
     {
