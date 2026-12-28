@@ -336,8 +336,8 @@ def shell_redirect_text(node: Node) -> str:
     if node.type != "heredoc_redirect":
         return text.decode()
     opener = next((child for child in node.named_children if child.type == "heredoc_start"), None)
-    body = next((child for child in node.named_children if child.type == "heredoc_body"), None)
-    if opener is None or body is None:
+    line_end = text.find(b"\n")
+    if opener is None or line_end < 0:
         return text.decode()
     redirects = b" ".join(child.text or b"" for child in node.named_children if child.type == "file_redirect")
     return (
@@ -378,6 +378,8 @@ def shell_nodes(
         yield node, ctx, downstream, redirects
     elif node.type != "heredoc_body":
         for child in node.named_children:
+            if node.type == "heredoc_redirect" and child.start_point.row != node.start_point.row:
+                continue
             inner = (
                 Context(ctx.cwd, ctx.recursive, ctx.allow_rewrite)
                 if node.type.endswith("_statement") and node.type != "compound_statement"
