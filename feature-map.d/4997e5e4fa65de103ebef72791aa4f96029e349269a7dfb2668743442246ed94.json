@@ -1,0 +1,11 @@
+{
+  "id": "mutation-process-memory-limit",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutant-memory-limit",
+  "behaviour": "Each mutant and clean statistics run records its peak virtual address space and resident memory, so the memory bound can be chosen from the ordinary complete gate without starting another gate for measurement.",
+  "seam": "scripts.ci_mutation.selection.run_unit and run_stats_with_flake_ledger",
+  "tests": [
+    "tests/test_ci_mutation_memory_limit.py::test_each_mutant_records_its_own_peak_address_space_and_resident_memory",
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_record_the_same_memory_measurements"
+  ]
+}
