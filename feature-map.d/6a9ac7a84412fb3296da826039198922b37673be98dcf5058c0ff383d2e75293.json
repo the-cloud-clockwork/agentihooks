@@ -28,6 +28,7 @@
     "tests/plans/test_ingest.py::test_ingest_accepts_an_intact_revision_and_preserves_the_original_plan",
     "tests/swarm_ledger/test_plan_retention.py::test_operator_phase_cut_uses_the_swarms_recorded_words",
     "tests/swarm_ledger/test_plan_retention.py::test_retention_preserves_indentation_and_comments_in_code",
-    "tests/swarm_ledger/test_reload.py::TestImportedCode::test_every_agentihooks_folder_the_server_imports_is_watched"
+    "tests/swarm_ledger/test_reload.py::TestImportedCode::test_every_agentihooks_folder_the_server_imports_is_watched",
+    "tests/swarm_ledger/test_server_code.py::test_the_server_and_the_swarm_share_one_list_of_code_folders"
   ]
 }
