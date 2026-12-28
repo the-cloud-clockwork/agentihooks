@@ -5,7 +5,7 @@ import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from threading import Event, Lock
+from threading import Event, Lock, get_ident
 from typing import Any, cast
 
 import pytest
@@ -642,6 +642,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
     lock = Lock()
     four_started, excess, release = Event(), Event(), Event()
     active = peak = 0
+    readers: set[int] = set()
 
     def runner(args: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         nonlocal active, peak
@@ -653,6 +654,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
             )
         assert "/compare/" in path
         with lock:
+            readers.add(get_ident())
             active += 1
             peak = max(peak, active)
             if active == 4:
@@ -675,6 +677,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
             release.set()
         assert count.result(timeout=5) == {week.date().isoformat(): 4}
     assert peak == 4
+    assert len(readers) == 4
 
 
 @pytest.mark.feature("swarm-weekly-delivery-metrics")
