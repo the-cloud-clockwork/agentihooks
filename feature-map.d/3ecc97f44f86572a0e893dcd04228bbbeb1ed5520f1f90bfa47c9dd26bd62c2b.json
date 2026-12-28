@@ -27,6 +27,7 @@
     "tests/hub/test_outages.py::test_the_index_names_the_machine_and_boot_of_every_hive_that_beats_into_its_swarms_scope",
     "tests/hub/test_outages.py::test_a_hive_of_two_swarms_is_judged_by_its_newest_beat",
     "tests/hub/test_outages.py::test_a_swarm_that_does_not_answer_is_left_out_with_its_reason_and_the_others_are_read",
+    "tests/hub/test_outages.py::test_a_hive_of_a_swarm_that_is_being_restored_is_still_seen",
     "tests/hub/test_outages.py::test_while_no_swarm_answers_the_poll_fails_and_an_open_outage_waits",
     "tests/hub/test_outages_nats.py::test_the_hubs_own_login_reads_the_beats_two_hives_left_with_theirs_and_opens_no_view_of_a_swarm",
     "tests/feature_checks/test_outage_watch_sees_hives.py::test_the_registered_check_proves_the_installed_watch",

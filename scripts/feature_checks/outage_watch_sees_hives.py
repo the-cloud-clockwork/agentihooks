@@ -23,9 +23,9 @@ def names_the_hive_of_a_scoped_beat() -> bool:
         with (
             patch.object(boot_clock, "read", return_value=None),
             patch.object(registry, "hives", return_value=[{"id": PROBE}]),
-            patch.object(outages, "event_slugs", return_value=[PROBE]),
         ):
-            outages.Outages(bus, lambda: 1, store=cast(Any, SimpleNamespace(redis=None))).poll()
+            store = cast(Any, SimpleNamespace(redis=None, slugs=lambda: [PROBE]))
+            outages.Outages(bus, lambda: 1, store=store).poll()
         index = bus.state(outages.BUCKET).get(outages.INDEX)
     finally:
         bus.close()

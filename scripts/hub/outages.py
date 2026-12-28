@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any, cast
 from scripts.events.bus import Bus, OpensOneStore, StateConflict, StateEntry, StateStore
 from scripts.hive import boot_clock, master_notice, presence, registry
 from scripts.hub import lease
-from scripts.hub.reconciler import event_slugs
 from scripts.hub.registry import Polled, Reactor
 from scripts.swarm import store as swarm_store
 
@@ -107,10 +106,11 @@ class Outages(Polled):
         return self._bus.for_swarm(slug).state(presence.BUCKET)
 
     def _presence(self, store: "RedisStore", hives: list[str]) -> dict[str, dict[str, Any] | None]:
-        """Each hive's newest beat among the swarms the hub serves, since a hive beats into each swarm's own scope. A
-        swarm that does not answer is left out; the poll fails only when none does."""
+        """Each hive's newest beat among the swarms the hub serves, since a hive beats into each swarm's own scope,
+        that of a swarm being restored too. A swarm that does not answer is left out; the poll fails only when none
+        does."""
         newest: dict[str, dict[str, Any] | None] = dict.fromkeys(hives)
-        slugs, failures = event_slugs(store), list[Exception]()
+        slugs, failures = store.slugs(), list[Exception]()
         for slug in slugs:
             try:
                 beats = self._beats(slug)

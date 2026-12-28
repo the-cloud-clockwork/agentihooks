@@ -122,6 +122,17 @@ def test_a_swarm_that_does_not_answer_is_left_out_with_its_reason_and_the_others
 
 
 @pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_a_hive_of_a_swarm_that_is_being_restored_is_still_seen(rig):
+    from scripts.swarm import restore_parts
+
+    rig.store.redis.set(rig.store.key("rig", restore_parts.UNFINISHED), "")
+    assert restore_parts.refusal(rig.store, "rig")
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000)
+    rig.outages.poll()
+    assert _boots(rig)["hive-a"]["machine"] == "node-1"
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
 def test_while_no_swarm_answers_the_poll_fails_and_an_open_outage_waits(rig, monkeypatch):
     _presence(rig, "hive-a", "node-1", 500, T0 - 1_000)
     _presence(rig, "hive-b", "node-1", 500, T0 - 1_000)
