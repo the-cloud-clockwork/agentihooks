@@ -475,6 +475,7 @@ def test_the_master_fallback_check_fails_once_a_slow_start_is_cut_or_its_output_
 
 @pytest.mark.feature("master-fence-before-tick")
 def test_the_tick_fence_check_fails_once_the_supersede_call_is_omitted() -> None:
+    from scripts.feature_checks import master_fence_before_tick
     from scripts.swarm import master_move
 
     check = fresh_proof.CHECKS["master-fence-before-tick"]
