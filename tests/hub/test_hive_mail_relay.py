@@ -12,7 +12,7 @@ from scripts.inbox.store import Gone, InboxStore, Item
 from scripts.swarm.store_faults import Changed
 from tests.hub.test_inbox_wake import rig as rig
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hub-relays-hive-mail")]
+pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
@@ -48,6 +48,7 @@ def observe(mail: SimpleNamespace, how: str) -> None:
 
 
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_observed_external_hive_mail_arrives_once_without_waiting_for_a_pass(mail: SimpleNamespace, how: str) -> None:
     observe(mail, how)
     destination = mail.rig.inbox.get(mail.item.id)
@@ -73,6 +74,7 @@ def test_observed_external_hive_mail_arrives_once_without_waiting_for_a_pass(mai
     assert len(mail.rig.inbox.history(mail.item.id)) == 1
 
 
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,6 +97,7 @@ def test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once(
     assert mail.source.get(mail.item.id).reason == relay.RELAYED
 
 
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_a_relay_retries_a_destination_write_conflict_without_losing_source_mail(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,6 +119,7 @@ def test_a_relay_retries_a_destination_write_conflict_without_losing_source_mail
     assert mail.source.get(mail.item.id).reason == relay.RELAYED
 
 
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -131,6 +135,7 @@ def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
 
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
 @pytest.mark.parametrize("address,sender", [("local", "sender"), ("eng-2@sw", "stranger")])
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str, address: str, sender: str
 ) -> None:
@@ -158,6 +163,7 @@ def test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender(
         mail.rig.inbox.get(mail.item.id)
 
 
+@pytest.mark.feature("hub-relays-hive-mail")
 def test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
