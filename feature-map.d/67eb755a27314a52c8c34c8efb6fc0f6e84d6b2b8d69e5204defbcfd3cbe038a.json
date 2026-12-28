@@ -14,6 +14,8 @@
     "tests/hive/test_drain_failures.py::test_an_error_leaves_the_command_as_it_was_raised_and_a_refusal_still_prints_and_ends_with_1",
     "tests/hive/test_drain_failures.py::test_an_unexpected_error_in_the_drain_is_kept_with_its_traceback_hive_pod_and_time",
     "tests/hive/test_drain_failures.py::test_the_error_behind_the_error_is_kept",
+    "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_opens_no_store_and_is_kept",
+    "tests/hive/test_drain_failures.py::test_the_failing_drain_of_a_live_proof_writes_no_record_even_where_the_store_answers",
     "tests/hive/test_drain_failures.py::test_the_kept_text_holds_no_environment_value_and_no_secret"
   ]
 }

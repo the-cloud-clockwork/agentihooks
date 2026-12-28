@@ -188,3 +188,48 @@ def test_a_clean_drain_keeps_nothing(
 
     assert capsys.readouterr().out == "drained\n"
     assert not (home / "logs").exists()
+
+
+PROOF = {"AGENTIHOOKS_SWARM_STORE": "refused", "AGENTIHOOKS_HIVE_ID": "drain-proof", "SWARM_HIVE_ID": "drain-proof"}
+
+
+@pytest.fixture
+def proof_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_URL", "https://hive.example:8770")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL", raising=False)
+    for name, value in PROOF.items():
+        monkeypatch.setenv(name, value)
+    return tmp_path / "home"
+
+
+@pytest.mark.feature("hive-drain-failure-kept")
+def test_the_failing_drain_of_a_live_proof_opens_no_store_and_is_kept(
+    proof_env: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    opened: list[int] = []
+    monkeypatch.setattr("scripts.swarm.store._pooled_client", opened.append)
+
+    assert cli.main(["drain", "--wait", "1"]) == 1
+
+    assert opened == []
+    assert "hive drain refused: " in capsys.readouterr().err
+    kept = _kept(proof_env).splitlines()
+    assert "the drain of hive drain-proof on pod " in kept[0]
+    assert kept[-1].startswith("scripts.hive.auth.HiveError: ")
+
+
+@pytest.mark.feature("hive-drain-failure-kept")
+def test_the_failing_drain_of_a_live_proof_writes_no_record_even_where_the_store_answers(
+    proof_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    double: Any = StoreDouble()
+    registry.update(double, HIVE, ["ui=no"])
+    held = {key: double.dump(key) for key in double.keys("*")}
+    monkeypatch.setattr(cli, "redis_client", lambda: double)
+
+    assert cli.main(["drain", "--wait", "1"]) == 1
+
+    assert held
+    assert {key: double.dump(key) for key in double.keys("*")} == held
+    assert _kept(proof_env).splitlines()[-1].endswith("HiveError: hive drain-proof has no record to drain")
