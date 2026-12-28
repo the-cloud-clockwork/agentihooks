@@ -4,6 +4,8 @@ import subprocess
 import unittest
 from typing import Any
 
+import pytest
+
 from tests.swarm_ledger.ledger_page import page_source
 
 
@@ -264,7 +266,8 @@ def refuted_task() -> dict[str, Any]:
     }
 
 
-class RefutedTasksOnThePage(unittest.TestCase):
+class TestRefutedTasksOnThePage(unittest.TestCase):
+    @pytest.mark.feature("refuted-on-page")
     def test_refutation_uses_the_existing_proof_list(self) -> None:
         tree = render(refuted_task())["tree"]
         shown = texts(tree)
@@ -280,6 +283,7 @@ class RefutedTasksOnThePage(unittest.TestCase):
         ):
             self.assertIn(text, shown)
 
+    @pytest.mark.feature("refuted-on-page")
     def test_an_ordinary_done_task_and_blank_refutation_keep_done(self) -> None:
         for proof in ({}, {"refuted": "   "}, {"evidence": "https://example.com/fix"}):
             with self.subTest(proof=proof):
@@ -288,6 +292,7 @@ class RefutedTasksOnThePage(unittest.TestCase):
                 self.assertIn("done", texts(meta))
                 self.assertNotIn("cause refuted", texts(meta))
 
+    @pytest.mark.feature("refuted-on-page")
     def test_only_a_closed_refutation_changes_the_state_word(self) -> None:
         for state in ("open", "claimed", "blocked", "pr"):
             with self.subTest(state=state):
