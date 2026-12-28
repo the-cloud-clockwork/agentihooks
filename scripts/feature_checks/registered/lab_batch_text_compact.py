@@ -1,4 +1,4 @@
-def check() -> bool:
+def compact() -> bool:
     import hashlib
     import json
     import tracemalloc
@@ -40,3 +40,6 @@ def check() -> bool:
             and LocalObjects(root).read(stored) == payload
             and all(unit.manifest_digest == digest and unit.members == (member,) for unit in found)
         )
+
+
+check = compact
