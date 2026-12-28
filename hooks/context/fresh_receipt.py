@@ -36,14 +36,15 @@ def _record(session: str, source: str, started_ms: int) -> list[dict[str, Any]]:
     return fresh_proof.record(store.redis, session, source, started_ms)
 
 
-def run(payload: dict[str, Any]) -> list[dict[str, Any]]:
+def run(payload: dict[str, Any], started_ms: int | None = None) -> list[dict[str, Any]]:
     """Record a receipt for every pending fix this freshly started session can prove."""
     from scripts.storage.errors import StoreError
     from scripts.swarm.store import SwarmError
 
     session: str = payload.get("session_id", "")
     source: str = payload.get("source", "")
-    started_ms = int(time.time() * 1000)
+    if started_ms is None:
+        started_ms = int(time.time() * 1000)
     try:
         return _record(session, source, started_ms)
     except (StoreError, SwarmError):

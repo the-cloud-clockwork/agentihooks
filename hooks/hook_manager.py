@@ -324,6 +324,7 @@ def _register_broadcast_session(payload: dict[str, Any], session_id: str, *, sub
 
 def on_session_start(payload: dict[str, Any]) -> None:
     """Handle SessionStart event."""
+    started_ms = int(time.time() * 1000)
     session_id = payload.get("session_id", "")
     log("Session started", {"session_id": session_id})
     if payload.get("source") == "compact":
@@ -349,8 +350,9 @@ def on_session_start(payload: dict[str, Any]) -> None:
         log("start kicks failed", {"error": str(e)})
     _herdr_resume(payload)
     _swarm_ledger(payload)
-    _hive_join(payload, "start")
-    _fresh_receipt(payload)
+    from hooks._async import fork_and_call
+
+    fork_and_call(_session_start_reports, payload, started_ms, task_name="session-start-reports")
     otel.emit_event(
         "agentihooks.session.started",
         {
@@ -1113,23 +1115,32 @@ def _herdr_resume(payload: Any) -> None:
         log("herdr resume report failed", {"error": type(exc).__name__})
 
 
-def _hive_join(payload: dict, event: str) -> None:
+def _hive_join(payload: dict[str, Any], event: str, started_ms: int | None = None) -> None:
     try:
         from hooks.context.hive_join import run
 
-        run(payload, event)
+        if started_ms is None:
+            run(payload, event)
+        else:
+            run(payload, event, started_ms)
     except Exception as exc:
         log("hive join report failed", {"error": type(exc).__name__})
 
 
-def _fresh_receipt(payload: dict) -> None:
+def _fresh_receipt(payload: dict[str, Any], started_ms: int | None = None) -> None:
     try:
         from hooks.context.fresh_receipt import run
 
-        for receipt in run(payload):
+        receipts = run(payload) if started_ms is None else run(payload, started_ms)
+        for receipt in receipts:
             log("fresh session receipt", {"task": receipt["task"], "passed": receipt["passed"]})
     except Exception as exc:
         log("fresh session receipt failed", {"error": type(exc).__name__})
+
+
+def _session_start_reports(payload: dict[str, Any], started_ms: int) -> None:
+    _hive_join(payload, "start", started_ms)
+    _fresh_receipt(payload, started_ms)
 
 
 def _fresh_receipt_retry(payload: dict[str, Any]) -> None:
