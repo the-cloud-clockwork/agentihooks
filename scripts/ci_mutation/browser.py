@@ -73,8 +73,9 @@ def needs_browser(root: Path, tests: list[str]) -> bool:
 
 
 def has_docker_mark(node: ast.AST) -> bool:
-    if isinstance(node, ast.Module):
-        marks = [
+    marks = list(node.decorator_list) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else []
+    if isinstance(node, (ast.Module, ast.ClassDef)):
+        marks.extend(
             child.value
             for child in node.body
             if isinstance(child, (ast.Assign, ast.AnnAssign))
@@ -83,11 +84,7 @@ def has_docker_mark(node: ast.AST) -> bool:
                 isinstance(target, ast.Name) and target.id == "pytestmark"
                 for target in (child.targets if isinstance(child, ast.Assign) else [child.target])
             )
-        ]
-    elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        marks = node.decorator_list
-    else:
-        return False
+        )
     return any(
         isinstance(mark, ast.Attribute)
         and mark.attr == "docker"

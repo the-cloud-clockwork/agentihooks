@@ -25,6 +25,9 @@ def selections(tmp_path: Path) -> Path:
         "@pytest.mark.docker\ndef test_container(): pass\n"
         "@pytest.mark.docker\nclass TestContainer:\n    def test_runs(self): pass\n"
     )
+    (tests / "test_class.py").write_text(
+        "import pytest\nclass TestContainer:\n    pytestmark = pytest.mark.docker\n    def test_runs(self): pass\n"
+    )
     return tmp_path
 
 
@@ -37,7 +40,10 @@ def selections(tmp_path: Path) -> Path:
         (["tests/test_mixed.py::test_container[case]"], ["tests/test_mixed.py::test_container[case]"]),
         (["tests/test_mixed.py::TestContainer::test_runs"], ["tests/test_mixed.py::TestContainer::test_runs"]),
         (["tests/test_plain.py", "tests/test_marked.py"], ["tests/test_marked.py"]),
-        (["tests/"], ["tests/test_marked.py", "tests/test_mixed.py"]),
+        (["tests/test_class.py"], ["tests/test_class.py"]),
+        (["tests/test_class.py::TestContainer"], ["tests/test_class.py::TestContainer"]),
+        (["tests/test_class.py::TestContainer::test_runs"], ["tests/test_class.py::TestContainer::test_runs"]),
+        (["tests/"], ["tests/test_class.py", "tests/test_marked.py", "tests/test_mixed.py"]),
     ],
 )
 @pytest.mark.feature("focused-tests-refuse-docker-before-install")
@@ -56,6 +62,7 @@ def test_marks_in_strings_do_not_require_docker(selections: Path) -> None:
 @pytest.mark.feature("focused-tests-refuse-docker-before-install")
 def test_mutation_and_focused_proofs_share_mark_reading(selections: Path) -> None:
     assert browser.needs_docker(selections, ["tests/test_marked.py"])
+    assert browser.needs_docker(selections, ["tests/test_class.py"])
 
 
 @pytest.mark.feature("focused-tests-refuse-docker-before-install")
