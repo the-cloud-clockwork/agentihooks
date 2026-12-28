@@ -20,6 +20,9 @@ def freed() -> bool:
 
     kept: dict[str, str] = {}
 
+    def named(*parts: str) -> str:
+        return ":".join(parts)
+
     def keep(key: str, value: str, px: int) -> None:
         kept[key] = value
 
@@ -30,7 +33,7 @@ def freed() -> bool:
 
     redis = Mock(get=kept.get, set=keep, delete=kept.pop, exists=read)
     redis.pipeline.side_effect = lambda: nullcontext(redis)
-    store: Any = Mock(redis=redis, key=lambda *parts: ":".join(parts))
+    store: Any = Mock(redis=redis, key=named)
     with (
         patch.object(lease, "acquire", return_value=lease.Lease(SLUG, 1, 0)),
         patch.object(lease, "require"),
