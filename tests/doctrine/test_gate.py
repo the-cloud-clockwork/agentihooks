@@ -65,12 +65,27 @@ def _swap(old: str, new: str) -> Callable[[Path], None]:
 
 
 def _file(name: str, text: str) -> Callable[[Path], None]:
-    return lambda root: _write(root / name, text)
+    def plant(root: Path) -> None:
+        _write(root / name, text)
+
+    return plant
 
 
 @pytest.mark.feature("doctrine-drift-gate")
 def test_a_clean_set_of_layers_gives_no_finding(layers: list[Layer]) -> None:
     assert gate.check(load(layers), layers) == []
+
+
+@pytest.mark.feature("doctrine-drift-gate")
+def test_the_package_manifestos_are_those_the_render_reads(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    package = [Layer("package", tmp_path / "package")]
+    _write(tmp_path / "package" / "manifestos" / "CI-MANIFESTO.md", MANIFESTO)
+    _write(tmp_path / "package" / "doctrine.yaml", "version: 1\nsections:\n  CI Manifesto §2.1: {digest: Fast.}\n")
+    assert gate.check(load(package), package) == []
+
+    monkeypatch.setattr(gate, "PACKAGE_FEATURES_DIR", tmp_path / "package")
+
+    assert _found(package) == [("heading", "CI Manifesto §2.1")]
 
 
 @pytest.mark.feature("doctrine-drift-gate")
@@ -98,7 +113,7 @@ def test_a_clean_set_of_layers_gives_no_finding(layers: list[Layer]) -> None:
         (_swap("templates: [change]", "templates: [gone]"), "template", "gone"),
         (_file("engineer/CLAUDE.md", "Review follows §4.4.\n"), "citation", "engineer/CLAUDE.md"),
         (
-            _file("bundle/manifestos/BASE-MANIFESTO.md", "# Base — CI Manifesto\n\n## 2. Other\n"),
+            _file("bundle/manifestos/BASE-MANIFESTO.md", "# Base — CI Manifesto\n\n## 2.1 Other\n"),
             "citation",
             "engineer/CLAUDE.md",
         ),
@@ -150,6 +165,13 @@ def test_long_text_that_stands_twice_is_a_finding(layers: list[Layer], output: s
     spread = f"Lead. {LONG.upper().replace(' ', chr(10))} End."
 
     assert _found(layers, gate.Compiled({output: f"A. {LONG} B."}, {"ci.2.1": spread})) == [("duplicate", "ci.2.1")]
+
+
+@pytest.mark.feature("doctrine-drift-gate")
+def test_a_skill_that_repeats_the_role_is_a_soft_finding(layers: list[Layer]) -> None:
+    (found,) = gate.check(load(layers), layers, gate.Compiled({"role": LONG}, {"skill/ship": LONG}))
+
+    assert (found.kind, found.where, found.soft) == ("duplicate", "skill/ship", True)
 
 
 @pytest.mark.feature("doctrine-drift-gate")

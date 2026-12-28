@@ -9,9 +9,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from hooks import config
 from hooks.context import guards_registry, tool_matcher
 from hooks.doctrine import budget, cite, slicer
-from hooks.doctrine.layers import Layer
+from hooks.doctrine.layers import PACKAGE_FEATURES_DIR, Layer
 from hooks.doctrine.schema import Doctrine, DoctrineError, Section
 
 if TYPE_CHECKING:
@@ -19,14 +20,14 @@ if TYPE_CHECKING:
 
 RUN = 240
 BLOCK = RUN // 2
-NUMBER = re.compile(r"\d+(?:\.\d+)*$")
 NUMBERED = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+")
 TITLED = re.compile(r"^#{1,6} (.+)$", re.M)
 FENCED = re.compile(r"^(```|~~~).*?^\1[^\n]*$", re.S | re.M)
 CITED = re.compile(
-    r"(?:((?:[A-Z][\w-]*\s+)*(?:Manifesto|Addendum)|`[^`\n]+`)\s+)?§\s*(\d+(?:\.\d+)*)"
+    r"(?:((?:[A-Z][\w-]*\s+)*(?:Manifesto|Addendum)|`[^`\n]+`)\s+)?§\s*\d+(?:\.\d+)*"
     r"(?:\s*(?:,|and|or|to)\s*§\s*\d+(?:\.\d+)*)*"
 )
+CITED_NUMBER = re.compile(r"§\s*(\d+(?:\.\d+)*)")
 
 
 @dataclass(frozen=True)
@@ -72,9 +73,10 @@ def _catalogue(layers: Sequence[Layer]) -> Catalogue:
     rules: dict[str, tuple[Path, str]] = {}
     manifestos: dict[str, Path] = {}
     skills: dict[str, Path] = {}
-    for root in (folder for layer in layers for folder in (layer.root, layer.root / ".claude")):
+    for root in (path for layer in layers for path in (layer.root, layer.root / ".claude")):
         rules |= {path.name: (path, path.read_text()) for path in _documents(root / "rules")}
-        manifestos |= {path.stem: path for path in _documents(root / "manifestos")}
+        folder = config.PACKAGE_MANIFESTOS if root == PACKAGE_FEATURES_DIR else root / "manifestos"
+        manifestos |= {path.stem: path for path in _documents(folder)}
         skills |= {path.parent.name: path.parent for path in sorted((root / "skills").glob("*/SKILL.md"))}
     bundles = {layer.name: layer.root for layer in layers if layer.name in doctrine.LABELS}
     dirs = [(layer.name, layer.root) for layer in layers if layer.name not in {*doctrine.LABELS, "package"}]
@@ -99,11 +101,11 @@ def _numbered(key: str, section: Section, doctrine: Doctrine) -> Source | None:
     path = doctrine.documents[owner].path if owner in doctrine.documents else None
     if path is None:
         return None
-    number = NUMBER.search(key.removeprefix(f"{owner}."))
-    held = {part.number: part for part in slicer.sections(path.read_text())}
-    if number is None or number[0] not in held:
+    number = key.removeprefix(f"{owner}.")
+    part = next((part for part in slicer.sections(path.read_text()) if part.number == number), None)
+    if part is None:
         raise DoctrineError(f"{key} names no heading of {path.name}")
-    return Source(key, f"{number[0]} {held[number[0]].title}", held[number[0]].text)
+    return Source(key, f"{number} {part.title}", part.text)
 
 
 def _source(key: str, section: Section, doctrine: Doctrine, held: Catalogue) -> Source:
@@ -240,7 +242,7 @@ def _duplicates(doctrine: Doctrine, compiled: Compiled) -> Iterator[Finding]:
     for key, request in compiled.requests.items():
         for name, run in _longest(_plain(request), index, outputs).items():
             message = f"the {name} output and {key} share {len(run)} characters: {run[:60].strip()}"
-            yield Finding("duplicate", key, message)
+            yield Finding("duplicate", key, message, soft=key.startswith("skill/"))
 
 
 def _front(doctrine: Doctrine, layers: Sequence[Layer]) -> tuple[str, ...]:
@@ -301,7 +303,7 @@ def _citations(layers: Sequence[Layer], held: Catalogue) -> Iterator[Finding]:
             continue
         path = layer.root / "CLAUDE.md"
         prose = FENCED.sub("", path.read_text()) if path.is_file() else ""
-        cited = [(found[1] or "", found[2]) for found in CITED.finditer(prose)]
+        cited = [(found[1] or "", part) for found in CITED.finditer(prose) for part in CITED_NUMBER.findall(found[0])]
         for title, number in dict.fromkeys(cited):
             if fault := _ambiguity(title, number, held):
                 yield Finding("citation", f"{layer.name}/CLAUDE.md", f"the profile {layer.name} {fault}")
