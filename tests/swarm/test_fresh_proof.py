@@ -364,8 +364,16 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
 
 
 @pytest.mark.feature("lab-posts-gate-required")
-def test_the_missing_promotion_delivery_refusal_has_its_own_fresh_session_check() -> None:
-    assert fresh_proof.CHECKS["lab-names-missing-delivery"]()
+def test_the_missing_promotion_delivery_refusal_has_its_own_fresh_session_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks import lab_names_missing_delivery
+
+    check = fresh_proof.CHECKS["lab-names-missing-delivery"]
+    assert check is lab_names_missing_delivery.check
+    assert check()
+    monkeypatch.setattr("scripts.ci_lab.release_gate.flagged", lambda *args: True)
+    assert not check()
 
 
 @pytest.mark.feature("inbox-wake-record-ends")
