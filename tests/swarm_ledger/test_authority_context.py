@@ -33,18 +33,6 @@ def test_trusted_authority_derives_worker_tokens_without_entering_the_environmen
     assert authority_context.secret() is None
 
 
-def nodes_of(tree: ast.AST) -> list[ast.AST]:
-    """The nodes ast.walk gives, in its order, from one loop with no generator to resume at each node."""
-    found = [tree]
-    for node in found:
-        for value in vars(node).values():
-            if isinstance(value, ast.AST):
-                found.append(value)
-            elif isinstance(value, list):
-                found += [item for item in value if isinstance(item, ast.AST)]
-    return found
-
-
 def source_aliases(nodes: list[ast.AST], package: str) -> dict[str, str]:
     result: dict[str, str] = {}
     for node in nodes:
@@ -90,7 +78,7 @@ def calls_in(source: str, path: Path) -> list[tuple[str, int, str, str]]:
     text = unicodedata.normalize("NFKC", source)
     if not (NAMED_MODULE.search(text) and NAMED_CALL.search(text)):
         return result
-    nodes = nodes_of(ast.parse(source))
+    nodes = list(ast.walk(ast.parse(source)))
     aliases = source_aliases(nodes, ".".join(path.parent.parts))
     functions = [node for node in nodes if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
     owners: dict[int, str] = {}
@@ -163,18 +151,6 @@ def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with
         f"{path}:2:os.popen('x').read",
     ]
     assert calls_in("import json\njson.loads(", path) == []
-
-
-def test_the_scan_of_a_source_never_takes_the_slow_walk_of_the_ast_module(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delattr(ast, "walk")
-    path = Path("scripts/swarm_ledger/example.py")
-    source = "import subprocess as s\ndef f():\n    s.run([])\n"
-    assert calls_in(source, path) == [(str(path), 3, "subprocess.run", "f")]
-
-
-def test_the_one_walk_of_a_source_gives_every_node_in_the_order_of_the_ast_module() -> None:
-    tree = ast.parse(Path(__file__).read_text(encoding="utf-8"))
-    assert [id(node) for node in nodes_of(tree)] == [id(node) for node in ast.walk(tree)]
 
 
 def test_every_discovered_child_launch_inherits_no_server_authority(monkeypatch, capsys):
