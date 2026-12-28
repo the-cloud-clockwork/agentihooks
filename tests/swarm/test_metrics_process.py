@@ -1,0 +1,183 @@
+import importlib
+import os
+import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import partial
+from pathlib import Path
+from types import ModuleType, SimpleNamespace
+from typing import Any
+from unittest.mock import Mock
+
+import pytest
+
+from scripts.swarm import metrics, stage_detector, stages
+from scripts.swarm.metrics_outbox import Outbox, Settings
+from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.tick import cpu_worker
+from scripts.tick.deadline import Deadline
+from scripts.tick.steps import report
+from tests.store_double import StoreDouble
+from tests.swarm.test_stage_detector import NOW, replay
+
+pytestmark = [pytest.mark.unit, pytest.mark.feature("metrics-report-process")]
+HERE = "tests.swarm.test_metrics_process"
+
+
+def crash(payload: Any) -> None:
+    os._exit(17)
+
+
+def pause(payload: Any) -> dict:
+    rows = payload[0]
+    Path(rows["entered"]).touch()
+    with Path(rows["release"]).open("rb") as stream:
+        stream.read(1)
+    return {"at": payload[2]}
+
+
+@pytest.fixture
+def process(monkeypatch: pytest.MonkeyPatch) -> Iterator[ModuleType]:
+    module = importlib.import_module("scripts.swarm.metrics_process")
+    worker = cpu_worker.Worker(frozenset({module.JOB, f"{HERE}.crash", f"{HERE}.pause"}))
+    monkeypatch.setattr(module, "WORKER", worker)
+    try:
+        yield module
+    finally:
+        worker.close()
+
+
+@contextmanager
+def sample_step(sample: dict, *args: Any) -> Iterator[dict]:
+    yield sample
+
+
+def test_report_runs_in_its_own_process_with_the_same_input_result_and_time(
+    process: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows, tasks = replay()
+    ready = stages.claimable({"tasks": tasks}, stages.NO_FIX_PHASE, {"eng": 7})
+    expected = stage_detector.report(rows, tasks, NOW, 3_600_000, ready)
+    sample: dict = {}
+    monkeypatch.setattr(process.timing, "step", partial(sample_step, sample))
+    assert process.WORKER is not cpu_worker.WORKER
+    assert process.report(rows, tasks, NOW, 3_600_000, ready, deadline=Deadline.after(30)) == expected
+    assert sample["worker_pid"] != os.getpid()
+    assert sample["worker_cpu_s"] >= 0
+
+
+def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
+    process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows, tasks = replay()
+    store = RedisStore(StoreDouble())
+    store.create(SwarmConfig("scratch", "/repo", 7, 0))
+    ready = stages.claimable({"tasks": tasks}, stages.NO_FIX_PHASE, {"eng": 7})
+    expected = stage_detector.report(rows, tasks, NOW, 3_600_000, ready)
+    monkeypatch.setattr(stages, "read_rows", lambda *args: rows)
+    environ = {"AGENTIHOOKS_STAGE_DETECTOR_TICKS": "2", "AGENTIHOOKS_STAGE_DETECTOR_WINDOW_HOURS": "1"}
+    compute = Mock(wraps=partial(process.report, deadline=Deadline.after(30)))
+    box = Outbox(tmp_path / "rows.sqlite", Settings("http://unused", "", ""))
+    try:
+        assert stage_detector.record(box, store, "scratch", NOW, tasks, environ, ready, compute=compute) == expected
+        assert box.recent(stages.TABLE.name, NOW) == sorted(
+            stages.stage_rows("scratch", expected), key=lambda row: (row["ts_ms"], row["event_id"])
+        )
+        assert stage_detector.record(box, store, "scratch", NOW + 1000, tasks, environ, ready, compute=compute) == expected
+        assert compute.call_count == 1
+    finally:
+        box.close()
+
+
+def test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its_snapshot(
+    process: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    doc, found, deadline = {"tasks": []}, [], Deadline.after(30)
+    captured: list[Any] = []
+    monkeypatch.setattr(metrics, "record_pass", lambda *args: captured.append(args[-1]) or [])
+    values = {
+        "slug": "scratch",
+        "count": 7,
+        "store": "store",
+        "doc": doc,
+        "box": {"found": found},
+        "view": "view",
+        "ledger": "ledger",
+        "deadline": deadline,
+    }
+    assert report._metrics(SimpleNamespace(now_ms=lambda: NOW), values.__getitem__) == []
+    (swarm,) = captured
+    assert swarm.doc is doc and swarm.findings is found
+    assert swarm.stage_report.func is process.report
+    assert swarm.stage_report.keywords == {"deadline": deadline}
+
+
+@pytest.mark.parametrize("job", ["crash", "pause"])
+def test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry(
+    process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str
+) -> None:
+    process.WORKER.start()
+    first = process.WORKER._child
+    original = process.JOB
+    rows, tasks = replay()
+    fifo = tmp_path / "release"
+    os.mkfifo(fifo)
+    with monkeypatch.context() as patch:
+        patch.setattr(process, "JOB", f"{HERE}.{job}")
+        with pytest.raises(cpu_worker.WorkerError, match="lost its worker|no reply"):
+            process.report(
+                {"entered": str(tmp_path / "entered"), "release": str(fifo)},
+                [],
+                NOW,
+                1,
+                None,
+                deadline=Deadline.after(1),
+            )
+    assert first.poll() is not None
+    assert process.WORKER.live() == 1
+    assert process.JOB == original
+    assert process.report(rows, tasks, NOW, 3_600_000, None, deadline=Deadline.after(30)) == stage_detector.report(
+        rows, tasks, NOW, 3_600_000
+    )
+
+
+def test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline(
+    process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    process.WORKER.start()
+    fifo, entered = tmp_path / "release", tmp_path / "entered"
+    os.mkfifo(fifo)
+    result: list[Any] = []
+    failures: list[BaseException] = []
+    monkeypatch.setattr(process, "JOB", f"{HERE}.pause")
+
+    def run() -> None:
+        try:
+            result.append(
+                process.report(
+                    {"entered": str(entered), "release": str(fifo)}, [], NOW, 1, None, deadline=Deadline.after(10)
+                )
+            )
+        except BaseException as exc:
+            failures.append(exc)
+
+    thread = threading.Thread(target=run)
+    thread.start()
+    try:
+        for _ in range(500):
+            if entered.exists():
+                break
+            threading.Event().wait(0.01)
+        assert entered.exists()
+        with pytest.raises(cpu_worker.Expired, match="single flight|worker"):
+            process.report({}, [], NOW + 1, 1, None, deadline=Deadline.after(0.05))
+        assert process.WORKER.live() == 1
+        with fifo.open("wb") as stream:
+            stream.write(b"1")
+        thread.join(10)
+        assert not thread.is_alive()
+        assert failures == []
+        assert entered.exists() and result == [{"at": NOW}]
+    finally:
+        process.WORKER.close()
+        thread.join(10)
