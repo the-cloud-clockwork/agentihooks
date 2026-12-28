@@ -484,30 +484,33 @@ class Keeper:
 
     async def tail(
         self, client: Client, stream: watch.Stream, copies: Mapping[str, Path], lasts: Mapping[str, int], floor: int
-    ) -> frozenset[int]:
+    ) -> tuple[frozenset[int], frozenset[int]]:
         """The records above the floor that the leader committed from its own log once it led: a copy that becomes
         the leader counts the entries it had taken and not yet counted when it was secured. The servers stored
         them no later than the last record of the newest copy; a write after the return is later. The gate and the
-        keeper's own filling are no part of it, and a record that has gone since it was listed is passed over."""
+        keeper's own filling are no part of it, and a record that has gone since it was listed is passed over. With
+        them, the sequences of that own log at which the newest copy holds another record or none: writes the
+        leader took alone, which no other copy ever held."""
         name, left = stream.name, (self.settings.gate_subject,)
         shown = (await self.shown(client, name)).subjects
         above = sorted(
             at for subject, at in shown.items() if at > floor and subject not in left and FILLER not in subject
         )
         if not above:
-            return frozenset()
+            return frozenset(), frozenset()
         newest = min(lasts, key=lambda one: (-lasts[one], one))
+        own = set[int]()
         async with self.reading(stream, copies[newest]) as reader:
             cut = await mend.ended(reader, name)
-        own = set[int]()
-        for at in above:
-            try:
-                if await mend.stored(client, name, at) <= cut:
-                    own.add(at)
-            except mend.Refused:
-                continue
-        self.note(name, "own log", {"records": len(own), "above": len(above), "newest": newest})
-        return frozenset(own)
+            for at in above:
+                try:
+                    if await mend.stored(client, name, at) <= cut:
+                        own.add(at)
+                except mend.Refused:
+                    continue
+            apart = await mend.apart(client, reader, name, range(floor + 1, max(own, default=floor) + 1))
+        self.note(name, "own log", {"records": len(own), "above": len(above), "newest": newest, "apart": len(apart)})
+        return frozenset(own), apart
 
     async def repair(self, client: Client, stream: watch.Stream) -> Outcome:
         """The steps of the module's head for one stream. Until the first copy is taken out nothing of the servers
@@ -544,8 +547,9 @@ class Keeper:
                 held_at = await self.hold(client)
                 void = 0 if led.kept else held_at
             outcome.filled = await self.fill(client, stream.name, top) if led.kept else 0
-            own = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else frozenset[int]()
-            floor = mend.Floor(outcome.floor, void, own)
+            none = frozenset[int]()
+            own, apart = await self.tail(client, stream, copies, lasts, outcome.floor) if led.kept else (none, none)
+            floor = mend.Floor(outcome.floor, void, own, apart)
             if stream.history:
                 newest = min(lasts, key=lambda one: (-lasts[one], one))
                 async with self.reading(stream, copies[newest]) as reader:
@@ -659,7 +663,7 @@ class Keeper:
         shown = (await self.shown(client, name)).subjects
         left = frozenset({self.settings.gate_subject})
         raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
-        owed = mend.owed(rows, shown, raced, kept, left)
+        owed = mend.owed(rows, shown, raced, kept, left, floor.apart)
         done, last = mend.HistoryMended(len(owed), 0, raced), dict(shown)
         for wave in mend.waves(owed):
             written = await mend.write_wave(client, copy, name, wave, last, raced, (MEND_TRIES, MEND_PAUSE_S))
