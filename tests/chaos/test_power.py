@@ -56,6 +56,18 @@ def test_the_stream_keeper_brings_both_record_streams_back_after_that_cut_and_op
 
 
 @pytest.mark.timeout(500)
+@pytest.mark.feature("keeper-needs-no-spare-server")
+def test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_no_spare_one(tmp_path: Path) -> None:
+    """With a fourth server the servers make the copies the keeper took out of the group anew on it; here the only
+    places left for them are the two servers whose copies were taken out."""
+    report = gate.played(tmp_path, power.SCENES["night-keeper-three"], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    assert sorted(report["servers"]) == list(power.SERVERS[:3]), power.told(report)
+    assert report["leaderless"] == [], power.told(report)
+
+
+@pytest.mark.timeout(500)
 def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_server(tmp_path: Path) -> None:
     report = gate.played(tmp_path, power.SCENES["night-keeper-served"], gate.WITHIN_S, binary())
 
