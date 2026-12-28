@@ -25,6 +25,7 @@ HALTED = Event()
 SYSTEM = Path("/proc")
 LONGEST_SECONDS = 660
 DRAIN_SECONDS = 10
+DUE_SECONDS = 60
 FOLLOWED: list[tuple[str, subprocess.Popen[bytes]]] = []
 
 
@@ -32,6 +33,13 @@ def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     if HALTED.is_set():
         raise SystemExit(143)
     return subprocess.run(["docker", *args], check=check, text=True, capture_output=True, timeout=180)
+
+
+def due_wait(recovered: dict[str, Any]) -> float:
+    waited = recovered.get("due_wait")
+    if isinstance(waited, bool) or not isinstance(waited, int | float) or not 0 <= waited <= DUE_SECONDS:
+        raise EvidenceError(f"impossible wait for a due minute: {waited!r}")
+    return waited
 
 
 class Drill:
@@ -153,7 +161,7 @@ class Drill:
                 self.stop(workstation)
                 time.sleep(1.2)
             recovered = self.call("vm", "dispatch" if scenario == "scheduler-death" else "recover")
-        phases = [time.monotonic() - start]
+        phases, due_waits = [time.monotonic() - start], [due_wait(recovered)]
         if scenario == "fallback":
             self.call("vm", "receive")
             start = time.monotonic()
@@ -161,6 +169,7 @@ class Drill:
             time.sleep(1.2)
             recovered = self.call("fallback", "recover")
             phases.append(time.monotonic() - start)
+            due_waits.append(due_wait(recovered))
         target = "fallback" if scenario == "fallback" else "vm"
         received = self.call(target, "receive")
         isolation = self.isolation(workstation)
@@ -180,6 +189,7 @@ class Drill:
             "return": returned,
             "death": death,
             "phases": phases,
+            "due_waits": due_waits,
         }
 
     def evidence(self, scenario: str, observed: dict[str, Any]) -> dict[str, Any]:
@@ -237,8 +247,11 @@ class Drill:
             "scenario": scenario,
             "lease_seconds": observed["seeded"]["lease_seconds"],
             "launch_seconds": 45,
-            "elapsed": max(observed["phases"]),
+            "elapsed": max(
+                phase - waited for phase, waited in zip(observed["phases"], observed["due_waits"], strict=True)
+            ),
             "phases": observed["phases"],
+            "due_waits": observed["due_waits"],
             "rows": list(rows.values()),
             "drain": observed["drain"],
             "return": observed["return"],
@@ -254,7 +267,11 @@ class Drill:
                 return {**record, "grade": grade(record)}
             except EvidenceError as error:
                 phases = ", ".join(f"{phase:.1f}s" for phase in record["phases"])
-                raise EvidenceError(f"{error}; phases {phases}; steps {', '.join(self.steps)}") from error
+                waits = ", ".join(f"{waited:.1f}s" for waited in record["due_waits"])
+                raise EvidenceError(
+                    f"{error}; phases {phases}; steps {', '.join(self.steps)}; "
+                    f"waited for a due minute {waits}; counted {record['elapsed']:.1f}s"
+                ) from error
         finally:
             for container in self.containers:
                 docker("rm", "-f", "-v", container, check=False)

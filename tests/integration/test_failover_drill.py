@@ -589,7 +589,7 @@ def test_a_recovery_over_its_budget_names_its_time_and_every_step(docker: Docker
     assert "vm drain 1.0s, workstation graceful 1.0s, vm resume 81.0s, vm receive 1.0s" in str(refused.value)
 
 
-def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: float) -> None:
+def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: Any) -> None:
     world = World(docker, clock)
 
     def answer(args: tuple[str, ...]) -> str:
@@ -604,11 +604,11 @@ def second_recovery(docker: Docker, clock: Clock, seconds: float, due_wait: floa
 
 @pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_wait_for_the_due_minute_is_no_recovery_time(docker: Docker, clock: Clock) -> None:
-    second_recovery(docker, clock, 74, 55.5)
+    second_recovery(docker, clock, 74, 52)
     result = drill.Drill("net", "image", 3).run("fallback")
     assert result["phases"] == pytest.approx([6.2, 78.2])
-    assert result["due_waits"] == [0.0, 55.5]
-    assert result["elapsed"] == pytest.approx(22.7)
+    assert result["due_waits"] == [0.0, 52]
+    assert result["elapsed"] == pytest.approx(26.2)
     assert result["grade"]["budget"] == 75.0
 
 
@@ -619,6 +619,14 @@ def test_a_recovery_that_is_slow_by_itself_still_fails(docker: Docker, clock: Cl
         drill.Drill("net", "image", 3).run("fallback")
     assert str(refused.value).startswith("recovery exceeded budget; phases 6.2s, 134.2s; steps workstation seed 1.0s, ")
     assert str(refused.value).endswith("; waited for a due minute 0.0s, 55.0s; counted 79.2s")
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("due_wait", [None, "52", True, -0.1, 60.1, float("nan")])
+def test_a_wait_that_cannot_be_true_fails_the_drill(docker: Docker, clock: Clock, due_wait: Any) -> None:
+    second_recovery(docker, clock, 1, due_wait)
+    with pytest.raises(EvidenceError, match="^impossible wait for a due minute: "):
+        drill.Drill("net", "image", 3).run("fallback")
 
 
 class Subject:
