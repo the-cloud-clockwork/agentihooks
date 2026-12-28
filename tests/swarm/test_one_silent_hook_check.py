@@ -2,6 +2,7 @@ import os
 
 import pytest
 
+from scripts.feature_checks import one_silent_hook
 from scripts.inbox import hook_records
 from scripts.swarm import fresh_proof
 
@@ -31,6 +32,7 @@ def test_the_fresh_check_restores_the_live_hook_state_and_opening_cache(monkeypa
     opening, settings, opener = hook_records._opened, hook_records._settings, nats.open_bus
     environ, home, cached = config.store_environ, os.environ.get("AGENTIHOOKS_HOME"), opening.cache_info()
     check = fresh_proof.CHECKS["one-silent-hook-fails-alone"]
+    assert check is one_silent_hook.kept
     assert check() is True
     assert check() is True
     assert hook_records._unanswered is unanswered
