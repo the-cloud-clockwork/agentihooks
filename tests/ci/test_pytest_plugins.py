@@ -68,7 +68,7 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         "elif module == 'scripts.ci_test_plugins':\n"
         "    os.execv(sys.executable, [sys.executable, '-m', module, os.environ['PLUGIN_WORKFLOW']])\n"
         "elif sys.argv[1] == '-c' or module == 'pytest':\n"
-        "    Path(os.environ['PLUGIN_CAPTURE']).write_text(json.dumps(sys.argv[3:]))\n"
+        "    Path(os.environ['PLUGIN_CAPTURE']).write_text(json.dumps({'args': sys.argv[3:], 'evidence': os.environ.get('CI_LEG_EVIDENCE')}))\n"
         "elif module != 'scripts.ci_proof_outcome':\n"
         "    raise SystemExit(2)\n"
     )
@@ -84,6 +84,7 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
             "TEST_PATHS": "tests/ci/test_pytest_plugins.py",
             "GITHUB_EVENT_NAME": "workflow_dispatch",
             "RUNNER_TEMP": str(tmp_path),
+            "PROOF_REPORT_DIR": str(tmp_path / "proof-reports"),
             "PLUGIN_WORKFLOW": str(source),
             "PLUGIN_CAPTURE": str(capture),
         },
@@ -92,7 +93,14 @@ def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: st
         check=False,
     )
     assert result.returncode == 0, result.stderr
-    args = json.loads(capture.read_text())
+    captured = json.loads(capture.read_text())
+    args = captured["args"]
+    assert captured["evidence"] == str(tmp_path / "proof-reports" / "leg-evidence")
+    assert [
+        args[index + 1]
+        for index, value in enumerate(args)
+        if value == "-p" and args[index + 1] == "tests.ci_leg_evidence"
+    ] == ["tests.ci_leg_evidence"]
     actual = [
         args[index + 1] for index, value in enumerate(args) if value == "-p" and args[index + 1].startswith("no:")
     ]
@@ -115,6 +123,8 @@ def test_reader_tracks_the_full_command_without_coverage_options(tmp_path: Path)
         *[token for plugin in _disables(step["run"]) for token in ("-p", plugin)],
         "--timeout=60",
         "--timeout-method=thread",
+        "-p",
+        "tests.ci_leg_evidence",
     ]
     assert "no:pytest_cov" not in result.stdout
 
@@ -135,6 +145,8 @@ def test_reader_refuses_missing_source_or_disables(tmp_path: Path, run: str | No
 @pytest.mark.parametrize(
     "change",
     [
+        ("-p tests.ci_leg_evidence", ""),
+        ("-p tests.ci_leg_evidence", "-p tests.ci_leg_evidence -p tests.ci_leg_evidence"),
         ("--timeout=60", ""),
         ("--timeout-method=thread", ""),
         ("--timeout=60", "--timeout=60 --timeout=73"),

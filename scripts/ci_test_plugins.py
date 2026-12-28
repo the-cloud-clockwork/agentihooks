@@ -24,7 +24,10 @@ def plugin_args(workflow: Path) -> list[str]:
         if len(values) != 1:
             raise ValueError(f"expected one --{name} option in the full pytest command")
         options.extend(values)
-    return options
+    evidence = re.findall(r"(?:^|\s)-p\s+(tests\.ci_leg_evidence)(?=\s|$)", lines[0])
+    if len(evidence) != 1:
+        raise ValueError("expected one timeout diagnostic plugin in the full pytest command")
+    return [*options, "-p", evidence[0]]
 
 
 def main() -> None:
