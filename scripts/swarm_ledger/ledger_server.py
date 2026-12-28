@@ -65,6 +65,7 @@ from scripts.swarm_ledger import (
     ledger_life,
     ledger_link,
     ledger_media,
+    page_assets,
     page_policy,
     ports,
     request_body,
@@ -249,9 +250,10 @@ def page_for(slug: str) -> str:
         "PORT": str(PORT),
         "TITLE": html.escape(title),
     }
-    return re.sub(
+    page = re.sub(
         r"__LEDGER_(PAGE|SLUG|PORT|TITLE)__", lambda m: values[m.group(1)], core.SHELL.read_text(encoding="utf-8")
     )
+    return page_assets.preloaded(page, values["PAGE"])
 
 
 SESSION_COOKIE = "ledger-session-"

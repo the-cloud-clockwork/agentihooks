@@ -8,6 +8,7 @@ PAGES = Path(__file__).resolve().parent
 PALETTE = PAGES / "palette.css"
 TOOLTIPS = PAGES / "tooltips.js"
 MODULES = PAGES / "static" / "js"
+WORKER = "js/cache_worker.js"
 SHELL = PAGES / "shell.html"
 HOME = PAGES / "home.html"
 TOKEN_RE = re.compile(r'<meta name="ledger-token" content="([A-Za-z0-9_-]{16,})">')
@@ -35,6 +36,12 @@ def page_version(assets=None):
     for name, data in assets.items():
         digest.update(name.encode() + b"\0" + data)
     return digest.hexdigest()[:12]
+
+
+def preloaded(page: str, version: str) -> str:
+    names = (name for name in static_assets() if name.startswith("js/") and name != WORKER)
+    links = "".join(f'<link rel="modulepreload" href="/static/{version}/{name}">\n' for name in names)
+    return page.replace("</head>", f"{links}</head>", 1)
 
 
 def read_token(html):
