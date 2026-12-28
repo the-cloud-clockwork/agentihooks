@@ -274,6 +274,10 @@ class Library:
             changed, self._changed = frozenset(self._changed), set()
             return changed
 
+    def roots(self) -> frozenset[Path]:
+        with self._lock:
+            return frozenset(self._homes) | frozenset(self._left)
+
     def notice(self, root: Path) -> dict[str, str]:
         """What an answer adds once the home changed under this server, for a client that hears no notification."""
         when = self.home(root).reloaded
