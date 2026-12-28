@@ -11,7 +11,6 @@ import json
 import os
 import re
 import shutil
-import subprocess
 import sys
 import sysconfig
 from collections.abc import Callable, Generator, Sequence
@@ -25,6 +24,7 @@ from urllib.parse import urlparse
 from urllib.request import url2pathname
 
 from scripts import balance_cli, conditions_cli, enforcement_cli, init_profiles, platform_compat, runtime_env, tool_deps
+from scripts import updater
 from scripts.claude_config import claude_home
 from scripts.claude_config import claude_json as claude_json_path
 from scripts.cli_delegates import add_read_commands, delegated_cli
@@ -3103,8 +3103,6 @@ _CLI_NAME = "agentihooks"
 
 def _install_cli_tool() -> None:
     """Install the agentihooks CLI globally via ``uv tool install --editable .[nats]``, unless it is current."""
-    from scripts.updater import install_uv_tool
-
     if not _is_source_checkout():
         return _link_cli_tool()
     if not (uv := shutil.which("uv")):
@@ -3117,7 +3115,7 @@ def _install_cli_tool() -> None:
         return _cprint("  [OK] CLI already has every declared package of this commit; nothing installed")
     before = tool_deps.command_packages()
     label = " ".join(["uv tool install --editable", *cmd[5:]])
-    result = install_uv_tool(cmd, cwd=str(AGENTIHOOKS_ROOT))
+    result = updater.install_uv_tool(cmd, cwd=str(AGENTIHOOKS_ROOT))
     if result.returncode == 0:
         for line in (f"  [OK] CLI installed via: {label}", *tool_deps.updated(before)):
             _cprint(line)
