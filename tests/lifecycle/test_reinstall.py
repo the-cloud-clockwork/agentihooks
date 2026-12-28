@@ -130,6 +130,20 @@ def test_an_init_run_without_a_swarm_stores_no_address(scheduler, monkeypatch):
 
 
 @pytest.mark.feature("fleet-reinstall-sweep")
+def test_the_real_scheduler_uses_the_configured_store(monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.lifecycle import reinstall
+    from tests.store_double import StoreDouble
+
+    state = RedisStateStore(StoreDouble(), "scheduler")
+    monkeypatch.setattr("scripts.events.scheduler_state.open_scheduler_state", Mock(return_value=state))
+
+    actual = reinstall._scheduler()
+
+    assert isinstance(actual, Scheduler)
+    assert actual.state is state
+
+
+@pytest.mark.feature("fleet-reinstall-sweep")
 def test_remove_timer_cancels_the_cron(scheduler):
     from hooks.lifecycle import reinstall
 
