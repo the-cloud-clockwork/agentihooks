@@ -12,9 +12,7 @@ from scripts.swarm import naming
 from scripts.tick.adapters.fakes import fake_tools
 from scripts.tick.deadline import Deadline
 
-SLUG = naming.proof_slug(
-    {"AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "a1b2c3", 1), "AGENTIHOOKS_SWARM_TASK": "t3004"}
-)
+SLUG = naming.plain(naming.build("engineer", "a1b2c3", 1))
 REPO = "https://github.com/proof/review"
 
 
