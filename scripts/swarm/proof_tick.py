@@ -58,7 +58,7 @@ def begin(store: RedisStore, args: argparse.Namespace) -> dict[str, str] | None:
     if known:
         settle(store, [args.slug])
     elif args.command == "create":
-        if not ledger_link.shared_directory():
+        if not ledger_link.shared_directory():  # pyright: ignore[reportUnknownMemberType]
             _take(args.slug)
     elif args.command not in BRING_BACK:
         restore_parts.check(store, args.slug)
