@@ -89,7 +89,7 @@ def scope_refusal(task: dict[str, Any], fields: dict[str, Any], by: str) -> str:
     writer other than the swarm, a master or a slave takes a held piece out."""
     text, sent = fields.get("description"), fields.get("pending_scope")
     cleared = text is not None and not text.strip() and text != task.get("description", "")
-    if cleared and task.get("state") == "pr" and sent != []:
+    if cleared and task.get("state") == "pr":
         return f"tasks/{task['id']}: the description cannot be cleared while its pull request is open"
     if sent is None or by == "swarm" or naming.master_lane(by):
         return ""
