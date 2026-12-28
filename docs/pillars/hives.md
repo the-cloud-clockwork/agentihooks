@@ -5531,7 +5531,8 @@ agentihooks hive invite hive-ab23 --masters
 
 The hive must exist. The command makes a second member with a code, an OpenBao record and an OpenBao token of its own
 and prints all but the token; the hive's own member and record stay as they are. The same command again replaces the
-masters member and keeps its code. The hub keeps which hive the member is part of beside the hive logins, where no
+masters member and keeps its code. The replaced one stays listed inside the hive as lost until
+`hive remove`. The hub keeps which hive the member is part of beside the hive logins, where no
 member can write it, and the link follows when the hive's own member is replaced. The invite does not allow the member
 to host masters: add its id to `hive.join.masterMembers` for that.
 

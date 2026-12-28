@@ -159,6 +159,8 @@ def _invite(args: argparse.Namespace) -> str:
         raise auth.HiveError(f"{openbao_kv.URL_ENV} and {openbao_kv.TOKEN_ENV} must both be set")
     redis = redis_client()
     if args.masters:
+        if args.path:
+            raise auth.HiveError("the record of a masters member is named after its code; leave --path out")
         label, made_as, part_of = invite.masters_identity(redis, args.label)
     else:
         label, made_as = invite.identity(redis, args.label or names.fresh(machine.recorded(redis)))

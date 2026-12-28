@@ -70,10 +70,10 @@ function nameCell(hive) {
 }
 
 function stateCell(hive) {
-  const lost = (hive.parts || []).filter((part) => !part.live), state = label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled");
-  if (!hive.live || !lost.length) return state;
+  const parts = hive.parts || [], state = label(hive.live ? "live" : "quiet", hive.live ? "live" : "stalled");
+  if (!hive.live || !parts.length || parts.some((part) => part.live)) return state;
   const mark = label("masters lost", "stalled");
-  mark.title = `${lost.map((part) => part.name).join(", ")} sends no heartbeat`;
+  mark.title = `${parts.map((part) => part.name).join(", ")} sends no heartbeat`;
   return h("span", {}, state, " ", mark);
 }
 

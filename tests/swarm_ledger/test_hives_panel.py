@@ -159,7 +159,10 @@ def test_a_hive_names_its_pods_inside_its_row_only_when_it_wants_more_than_one(
 def test_a_live_hive_names_a_lost_masters_member_in_its_state_and_a_live_one_not_at_all(browser: Any) -> None:
     page = HivesPage(browser, status(), 1920)
     page.hives[0]["parts"] = [{"id": "p1", "name": "hive-cd45", "live": False, "heartbeat_at": 1}]
-    page.hives[1]["parts"] = [{"id": "p2", "name": "hive-ef67", "live": True, "heartbeat_at": 1}]
+    page.hives[1]["parts"] = [
+        {"id": "replaced", "name": "hive-ef67", "live": False, "heartbeat_at": 1},
+        {"id": "p2", "name": "hive-ef67", "live": True, "heartbeat_at": 1},
+    ]
     page.tab.reload()
     page.tab.locator("#swarm-hives tr#hive-desk").wait_for(timeout=3000)
 

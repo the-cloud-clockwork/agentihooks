@@ -7,6 +7,7 @@
   "tests": [
     "tests/hive/test_masters_part.py::test_the_masters_invite_makes_a_second_member_linked_to_its_hive",
     "tests/hive/test_masters_part.py::test_a_second_masters_invite_replaces_the_part_and_keeps_its_name",
+    "tests/hive/test_masters_part.py::test_a_failed_invite_revokes_its_member_also_when_the_links_cannot_be_put_back",
     "tests/hive/test_masters_part.py::test_a_part_follows_its_hive_to_the_member_that_replaces_it",
     "tests/hive/test_masters_part.py::test_an_invite_whose_record_is_not_written_leaves_every_link_as_it_was",
     "tests/hive/test_masters_part.py::test_a_masters_invite_without_its_hive_is_refused_before_any_member_is_made",
@@ -25,7 +26,7 @@
     "tests/swarm_ledger/test_masters_part_pages.py::test_the_login_rows_of_a_part_stay_on_its_hives_row",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_part_that_stopped_beating_shows_as_lost_on_its_live_hive_however_long_ago",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_live_part_of_a_quiet_hive_counts_as_that_hive_on_the_home_page",
-    "tests/swarm_ledger/test_masters_part_pages.py::test_a_part_whose_hive_left_the_table_has_a_row_of_its_own",
+    "tests/swarm_ledger/test_masters_part_pages.py::test_a_hive_silent_for_a_day_keeps_its_row_while_its_part_lives_and_leaves_with_it",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_hive_whose_part_reports_no_load_counts_as_not_measured",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_part_adds_only_the_load_its_own_limits_hold",
     "tests/swarm_ledger/test_masters_part_pages.py::test_a_request_for_the_part_answers_with_its_hive",
