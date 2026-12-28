@@ -508,14 +508,17 @@ jobs:
         run: |
           unreadable=0
           scan() {
-            local name="$1" report="$2" code=0 log cause
+            local name="$1" report="$2" code=0 log cause reports=("$2")
             shift 2
             log="$(mktemp -p "$RUNNER_TEMP")"
             "$@" > "$log" 2>&1 || code=$?
             cat "$log" >&2
             if [[ "$report" == - && "$code" == 0 ]]; then return; fi
+            if [[ "$report" == "$RUNNER_TEMP/semgrep.json" && -e "$RUNNER_TEMP/semgrep-helpers.json" ]]; then
+              reports+=("$RUNNER_TEMP/semgrep-helpers.json")
+            fi
             if [[ "$report" != - && ( "$code" == 0 || "$code" == 1 ) ]] &&
-              jq -e '(.results | type) == "array" and (.errors | type) == "array" and (.errors | length) == 0' "$report" > /dev/null 2>&1; then
+              jq -s -e --arg code "$code" 'all(.[]; (.results | type) == "array" and (.errors | type) == "array" and (.errors | length) == 0) and ($code == "0" or any(.[]; (.results | length) > 0))' "${reports[@]}" > /dev/null 2>&1; then
               return
             fi
             unreadable=1

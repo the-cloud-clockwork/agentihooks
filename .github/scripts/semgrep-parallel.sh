@@ -78,7 +78,7 @@ baseline() {
   fi
   if [[ "$code" == 0 ]] && ! jq -e '(.results | type) == "array" and (.errors | type) == "array"' "$report" > /dev/null 2>&1; then
     echo "Semgrep passed but wrote no valid report to $report" >&2
-    code=2
+    code=1
   fi
   if [[ "$code" == 0 ]] && ((${#helpers[@]})); then
     echo "Scanning the changed CI helpers past .semgrepignore: ${helpers[*]}"
