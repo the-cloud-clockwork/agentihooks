@@ -562,12 +562,20 @@ measure_masters_base "$masters_pod" "$out"
 masters_use_their_servers "$masters_pod"
 worker_is_refused "$masters_pod" worker-hive '' '8644 8645'
 kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready
-kubectl exec "$masters_pod" -c masters -- python3 -c 'from pathlib import Path; Path("/tmp/hive-ready").unlink()'
+kubectl exec "$masters_pod" -c masters -- python3 -c '
+from pathlib import Path
+from tempfile import TemporaryDirectory
+with TemporaryDirectory() as staging:
+    marker = Path(staging) / "unready"
+    marker.symlink_to("/tmp", target_is_directory=True)
+    marker.replace("/tmp/hive-ready")
+'
 if kubectl exec "$masters_pod" -c masters -- python3 -m scripts.hive.rollout ready; then
   echo 'masters readiness did not use its own temporary marker' >&2
   exit 1
 fi
 kubectl exec "$masters_pod" -c worker-hive -- python3 -m scripts.hive.rollout ready
+kubectl exec "$masters_pod" -c masters -- python3 -c 'from pathlib import Path; marker = Path("/tmp/hive-ready"); marker.unlink(); marker.touch()'
 kubectl exec "$masters_pod" -c masters -- agentihooks hive drain --wait 0
 worker_member="$(kubectl exec "$masters_pod" -c worker-hive -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
 master_member="$(kubectl exec "$masters_pod" -c masters -- python3 -c 'import hooks.config; from scripts.hive.scope import member; print(member())')"
