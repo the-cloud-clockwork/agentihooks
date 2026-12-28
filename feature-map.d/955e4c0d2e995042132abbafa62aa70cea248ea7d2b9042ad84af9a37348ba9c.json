@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-bus-open-failure-closes-client",
   "behaviour": "An opening of the event bus that fails after its client connected or is interrupted inside its first handshake closes that client before it stops its loop, within a limit of its own, so the server keeps no connection of it. The caller sees the first error, also when the shared deadline has passed or the close fails or hangs. A bus that opens keeps its connection until it is closed.",
-  "seam": "scripts.events.nats.NatsBus on a real message server whose monitoring address counts the open connections, and the failed-bus-opening-closes-client session check",
+  "seam": "scripts.events.nats.NatsBus on a real message server whose monitoring address counts the open connections, with the caller deadline preceding the first handshake retry timeout, and the failed-bus-opening-closes-client session check",
   "tests": [
     "tests/events/test_nats_failed_opening.py::test_a_bus_that_opens_keeps_its_connection_until_it_is_closed",
     "tests/events/test_nats_failed_opening.py::test_an_opening_cut_inside_its_first_handshake_leaves_no_connection",
