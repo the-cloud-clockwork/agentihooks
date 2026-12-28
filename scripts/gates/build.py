@@ -60,7 +60,7 @@ def _forms(area: str, repo: str) -> tuple[str, ...]:
     return (area, area.removeprefix(f"{repo}/"), _area(area.removeprefix(f"{repo}:"))) if repo else (area,)
 
 
-def git_root(path):
+def git_root(path: Path) -> Path | None:
     for candidate in (path, *path.parents):
         if (candidate / ".git").exists():
             return candidate
@@ -170,6 +170,17 @@ def refusal(who, outside, areas, plan):
         f"agentihooks swarm {who.swarm} trace-plan; otherwise propose it: agentihooks api --slug {who.swarm} "
         f'--as {who.name} followup add "<text>"'
     )
+
+
+def committed_paths(directory: Path) -> list[tuple[str, str]]:
+    root = git_root(directory)
+    if root is None:
+        raise RuntimeError("cannot compare landing with origin/dev outside a Git repository")
+    result = _git(root, "diff", "--name-only", "--no-renames", "-z", "origin/dev...HEAD", "--")
+    if result.returncode:
+        raise RuntimeError("cannot compare landing with origin/dev; the committed diff could not be read")
+    repo = naming.repo_name(root)
+    return [(repo, path) for path in result.stdout.split("\0") if path]
 
 
 def scope_decision(

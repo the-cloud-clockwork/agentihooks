@@ -3,6 +3,7 @@ import shlex
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -80,6 +81,7 @@ def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
     monkeypatch.delenv("AGENTIHOOKS_GATE_BUILD_LANDING", raising=False)
     monkeypatch.setattr(modes, "swarm_gates", lambda *args: None)
     monkeypatch.setattr(lift, "_shared", lambda home: None)
+    monkeypatch.setattr("scripts.gates.build_landing.connect", lambda: SimpleNamespace(redis=None))
     monkeypatch.setattr(storage, "read_ledger", lambda *args: {})
     monkeypatch.setattr(storage, "read_ids", lambda *args: ())
     monkeypatch.setattr(landing.blocker_window, "held_push", lambda *args: None)
