@@ -23,10 +23,10 @@ def findings(
         for record, subject, title in fold.titled(hives, inside)
         if record.get("ephemeral") != "yes" and registry.quiet(record, now_ms)
     ]
-    subjects, owner = {subject for _, subject, _ in silent}, inside or {}
+    ids, owner = {record["id"] for record, _, _ in silent}, inside or {}
     found: list[Finding] = []
     for record, subject, title in silent:
-        if owner.get(record["id"]) in subjects:
+        if owner.get(record["id"]) in ids:
             continue
         minutes: int = (now_ms - record["heartbeat_at"]) // MINUTE_MS
         parts = [part for part, _, _ in silent if owner.get(part["id"]) == record["id"]]

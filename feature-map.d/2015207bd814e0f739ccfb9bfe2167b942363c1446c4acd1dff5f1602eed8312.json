@@ -49,6 +49,7 @@
     "tests/swarm/test_masters_part_shown.py::test_a_masters_member_forms_no_worker_pool_of_its_own",
     "tests/swarm/test_masters_part_shown.py::test_an_agent_on_the_masters_member_of_the_workstation_hive_counts_on_the_workstation",
     "tests/swarm/test_masters_part_shown.py::test_the_probe_counts_one_hive_and_fails_while_its_masters_member_is_lost",
-    "tests/swarm/test_masters_part_shown.py::test_the_probe_counts_the_launches_of_a_masters_member_on_its_hive"
+    "tests/swarm/test_masters_part_shown.py::test_the_probe_counts_the_launches_of_a_masters_member_on_its_hive",
+    "tests/swarm/test_masters_part_shown.py::test_a_refused_count_of_the_hive_stays_whatever_its_masters_member_reads"
   ]
 }

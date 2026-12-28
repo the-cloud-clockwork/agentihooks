@@ -97,6 +97,16 @@ def test_a_refused_count_of_the_masters_member_is_named_on_its_hive_unless_the_h
 
 
 @pytest.mark.feature("hive-masters-part")
+def test_a_refused_count_of_the_hive_stays_whatever_its_masters_member_reads(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    refused = {HIVE: "No permissions to access a key"}
+    monkeypatch.setattr(status, "readable_hives", lambda _store: ([room(PART, CODE, 2)], refused))
+
+    assert status.shown_hives(store) == ([], refused)
+
+
+@pytest.mark.feature("hive-masters-part")
 def test_placement_still_reads_the_two_members_apart(store: RedisStore) -> None:
     assert {hive["id"] for hive in status.readable_hives(store)[0]} == {HIVE, PART}
 
@@ -153,8 +163,9 @@ def test_a_slow_link_and_a_failing_write_of_a_masters_member_are_named_inside_it
     beat(store, PART, heartbeat_at=late, daemon_write_failures=[failure])
 
     assert found(store, slow_links.KIND) == [(f"{HIVE}/{PART}", f"{MEMBER} last beat 31 seconds ago")]
-    [write] = hive_writes.findings(store.redis)
-    assert (write.subject, write.summary) == (f"{HIVE}/{PART}/config", f"{MEMBER} keeps failing its config step")
+    written = [(f"{HIVE}/{PART}/config", f"{MEMBER} keeps failing its config step")]
+    assert found(store, "daemon write failure") == written
+    assert [(each.subject, each.summary) for each in hive_writes.findings(store.redis)] == written
 
 
 @pytest.mark.feature("hive-masters-part")
@@ -270,9 +281,11 @@ def test_the_probe_counts_one_hive_and_fails_while_its_masters_member_is_lost(st
 @pytest.mark.usefixtures("offline")
 def test_the_probe_counts_the_launches_of_a_masters_member_on_its_hive(store: RedisStore, now: int) -> None:
     for lane, hive_id in (("eng", HIVE), ("master", PART)):
-        store.start_execution(SLUG, AgentRecord(lane, lane, lane, harness="claude", hive=hive_id))
-        started = {"agent": lane, "state": "started", "at": now}
-        store.redis.hset(store.key(SLUG, "launches"), lane, json.dumps(started))
+        name = store.next_name(SLUG, lane)
+        seat = f"{lane}-{name}@{SLUG}"
+        store.start_execution(SLUG, AgentRecord(name, lane, lane, harness="claude", seat=seat, hive=hive_id))
+        started = {"agent": name, "state": "started", "at": now}
+        store.redis.hset(store.key(SLUG, "launches"), name, json.dumps(started))
 
     names = [each.name for each in probe.run(store, SLUG, cast(Any, None), now)]
 

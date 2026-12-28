@@ -175,7 +175,7 @@ def shown_hives(store: Any) -> tuple[list[dict[str, Any]], dict[str, str]]:
     shown = {hive["id"]: hive for hive in hives if hive["id"] not in inside}
     for part in hives:
         own = inside.get(part["id"])
-        if own is not None and own not in shown:
+        if own is not None and own not in shown and own not in refused:
             record: Any = registry.show(store.redis, own) or {}
             shown[own] = {**part, "id": own, "name": record.get("name", own)}
     unread = {inside.get(hive_id, hive_id): why for hive_id, why in refused.items()}
