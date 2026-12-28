@@ -427,6 +427,7 @@ def test_the_container_env_carries_the_langfuse_settings_to_sshd_sessions(tmp_pa
     assert sourced.stdout == "fixture-langfuse-public|fixture-langfuse-private|https://langfuse.example.test"
 
 
+@pytest.mark.feature("brain-settings-handed-on")
 def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monkeypatch):
     from dotenv import dotenv_values
 
@@ -434,15 +435,16 @@ def test_the_container_env_carries_brain_clients_to_sshd_sessions(tmp_path, monk
         "BRAIN_URL": "http://brain.example.test:8080",
         "BRAIN_ENABLED": "true",
         "KB_ROUTER_TOKEN": "fixture-brain-client",
-        "AMYGDALA_ENABLED": "true",
         "SWARM_BRAIN_MCP_KEY": "fixture-brain-mcp",
     }
+    monkeypatch.setenv("AMYGDALA_ENABLED", "true")
     for name, value in brain.items():
         monkeypatch.setenv(name, value)
     result, _, home, _ = startup(tmp_path)
     assert result.returncode == 0, result.stderr
     saved = dotenv_values(home / "hive-container.env")
     assert {name: saved.get(name) for name in brain} == brain
+    assert "AMYGDALA_ENABLED" not in saved
 
 
 @pytest.mark.feature("master-login-one-store")
