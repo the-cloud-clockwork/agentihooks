@@ -80,13 +80,21 @@ def test_baseline_proof_checks_out_only_pinned_source_repositories() -> None:
     workflow = yaml.safe_load((ROOT / ".github" / "workflows" / "proofs.yml").read_text())
     job = workflow["jobs"]["disclosure-baseline"]
     checkouts = [step["with"] for step in job["steps"] if step.get("uses") == "actions/checkout@v4"]
-    assert len(checkouts) == 4
+    assert len(checkouts) == 2
     assert all(
         (len(checkout["ref"]) == 40 or checkout["ref"] == "${{ github.sha }}")
         and checkout["persist-credentials"] is False
+        and checkout["repository"] == "the-cloud-clockwork/agentihooks"
+        and "token" not in checkout
         for checkout in checkouts
     )
-    assert {checkout["repository"] for checkout in checkouts} == {
-        "the-cloud-clockwork/agentihooks",
-        "the-cloud-clockwork/agentihooks-bundle",
-    }
+    archives = next(
+        step for step in job["steps"] if step.get("name") == "Read pinned private source archives through the API"
+    )
+    downloads = [line.split()[2] for line in archives["run"].splitlines() if line.startswith("gh api ")]
+    assert len(downloads) == 2
+    assert all(
+        path.startswith("repos/the-cloud-clockwork/agentihooks-bundle/tarball/") and len(path.rsplit("/", 1)[1]) == 40
+        for path in downloads
+    )
+    assert archives["env"]["GH_TOKEN"] == "${{ steps.source-token.outputs.token }}"
