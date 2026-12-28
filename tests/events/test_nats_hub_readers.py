@@ -178,6 +178,7 @@ def test_eligible_readers_keep_their_cursor_when_another_swarm_ends(signer: Any,
                 delivery.ack()
 
 
+@pytest.mark.feature("hub-readers-running-swarms")
 def test_a_position_is_read_once_the_server_counted_the_acknowledgement(
     signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
