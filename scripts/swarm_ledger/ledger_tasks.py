@@ -912,7 +912,16 @@ def closed_tasks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[st
         for op in ops
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
-    return [{**task, **closing[task["id"]]} for task in doc.get("tasks", []) if task["id"] in closing]
+    births: dict[str, int] = {}
+    for event in doc.get("_meta", {}).get("events", []):
+        at, target = event.get("at"), event.get("target", "")
+        if event.get("kind") == "added" and type(at) is int and at > 0 and target.startswith("tasks/"):
+            births[target] = min(at, births.get(target, at))
+    return [
+        {**task, **closing[task["id"]], "_history_since": births.get(f"tasks/{task['id']}")}
+        for task in doc.get("tasks", [])
+        if task["id"] in closing
+    ]
 
 
 def _apply_update(
