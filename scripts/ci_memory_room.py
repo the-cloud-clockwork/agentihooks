@@ -3,7 +3,6 @@ import ast
 from pathlib import Path
 
 OWNERS = {
-    ("tests.memory_room", "free_bytes"),
     ("tests.swarm_ledger.chrome", "in_memory"),
     ("tests.gates.test_claim_stop_executor", "test_the_ledger_of_the_rig_waits_on_no_disk"),
 }
