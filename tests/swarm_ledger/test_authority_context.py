@@ -153,6 +153,13 @@ def test_each_way_to_start_a_child_or_read_the_secret_is_found_and_a_source_with
     assert calls_in("import json\njson.loads(", path) == []
 
 
+def test_the_scan_of_a_source_never_takes_the_slow_walk_of_the_ast_module(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delattr(ast, "walk")
+    path = Path("scripts/swarm_ledger/example.py")
+    source = "import subprocess as s\ndef f():\n    s.run([])\n"
+    assert calls_in(source, path) == [(str(path), 3, "subprocess.run", "f")]
+
+
 def test_every_discovered_child_launch_inherits_no_server_authority(monkeypatch, capsys):
     secret = secrets.token_hex(32)
     monkeypatch.setenv("SWARM_SECRET", secret)
