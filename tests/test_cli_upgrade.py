@@ -135,7 +135,8 @@ def test_init_after_a_new_commit_installs_once_though_uv_kept_the_build_of_an_ol
     assert done.returncode == 0, done.stderr
     machine.env |= {"PATH": f"{tools / 'bin'}:{machine.env['PATH']}", "UV_CACHE_DIR": str(tmp_path / "shipped-cache")}
     seed = [tools / "bin" / "uv", "tool", "install", "--editable", "--force", ".[nats]"]
-    done = machine.run(*seed, SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS="0.dev1+g1111111111")
+    older = {"SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev1+g1111111111"}
+    done = machine.run(*seed, "--reinstall-package", "agentihooks", **older)
     assert done.returncode == 0, done.stderr
     assert machine.version("agentihooks") == "0.dev1+g1111111111"
 

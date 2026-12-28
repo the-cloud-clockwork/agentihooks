@@ -189,10 +189,12 @@ def test_a_replacement_retires_only_old_environments_no_process_uses(
     ages = {".agentihooks-idle": 2, ".agentihooks-used": 2, ".agentihooks-young": 0.5, "agentihooks": 2, "semgrep": 2}
     for name, hours in ages.items():
         (tools / name / "tools").mkdir(parents=True)
-        os.utime(tools / name, (time.time() - hours * hour,) * 2)
+        at = time.time() - hours * hour
+        os.utime(tools / name, (at, at))
     for name, days in {".agentihooks-forgotten": 60, ".agentihooks-linked": 1}.items():
         (tools / name).symlink_to("semgrep")
-        os.utime(tools / name, (time.time() - days * 24 * hour,) * 2, follow_symlinks=False)
+        at = time.time() - days * 24 * hour
+        os.utime(tools / name, (at, at), follow_symlinks=False)
     argv = (f"{tools}/.agentihooks-used/tools/agentihooks/bin/python", f"{binary}/agentihooks", "hive", "run")
     table = {7: proc.Process(7, 1, 7, 7, 1, "S", "python", argv)} if listed else {}
     monkeypatch.setattr(proc, "processes", lambda: table)
