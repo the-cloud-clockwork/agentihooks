@@ -55,6 +55,12 @@ report reads `validated` or `failed`, or when the launch deadline runs out. By
 default the canary wait gets the rest of the launch deadline, never
 `--route-timeout`.
 
+A failed check writes `failed` and its reason into the report, also when it
+fails before it can name its own session, and the launch ends on the next poll
+with that reason. A check that has not run, or that a hook refused, leaves the
+report `pending`. A failed check in another thread of a sandboxed planner does
+not end the planner's launch.
+
 The wait counts from the route report, so it also covers the harness's own
 start before it reads the opening prompt; a slow session start uses launch
 time, never a separate fixed canary allowance.
