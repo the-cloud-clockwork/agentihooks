@@ -2,7 +2,7 @@
   "id": "swarm-lane-shares",
   "origin": "inventory",
   "ledger_item": "ledger:rig-grade-swarm/tasks/sl-core",
-  "behaviour": "One module without store or network answers the swarm lane questions. Each unfinished task works in its own swarm lane, and a lane 1 task that a lane 2 or 3 task waits on, at any depth, works in the waiting lane, lane 2 before lane 3. The worker seats split over the lanes that want them by weight and largest remainder, the lower lane winning a tie, each lane with at least one seat while the seats cover them. The task order takes urgent tasks first, then each next task from the lane furthest under its share, and keeps the given order inside a lane. A fresh session check, swarm-lane-shares, asks the installed module all three over a ledger held in memory and fails once one of the answers breaks. The lanes of a ledger are read with one walk over its phases and at most two over its tasks, however many tasks it holds, and every task gets the lane it reads alone. A second fresh session check, swarm-lane-walks, counts those walks over a ledger of 15000 tasks and 1400 phases.",
+  "behaviour": "One module without store or network answers the swarm lane questions. Each unfinished task works in its own swarm lane, and a lane 1 task that a lane 2 or 3 task waits on, at any depth, works in the waiting lane, lane 2 before lane 3. The worker seats split over the lanes that want them by weight and largest remainder, the lower lane winning a tie, each lane with at least one seat while the seats cover them. When every wanting lane has no claimable room, its share is zero and every seat stays free. The task order takes urgent tasks first, then each next task from the lane furthest under its share, and keeps the given order inside a lane. A fresh session check, swarm-lane-shares, asks the installed module all three over a ledger held in memory and fails once one of the answers breaks. The lanes of a ledger are read with one walk over its phases and at most two over its tasks, however many tasks it holds, and every task gets the lane it reads alone. A second fresh session check, swarm-lane-walks, counts those walks over a ledger of 15000 tasks and 1400 phases.",
   "seam": "scripts.swarm.swarm_lanes work_lanes, targets and interleave; scripts.feature_checks.swarm_lane_shares; scripts.feature_checks.swarm_lane_walks",
   "tests": [
     "tests/swarm/test_swarm_lanes.py::test_every_unfinished_task_works_in_its_own_lane",
@@ -11,6 +11,7 @@
     "tests/swarm/test_swarm_lanes.py::test_a_lane_3_task_a_lane_2_task_waits_on_stays_in_lane_3",
     "tests/swarm/test_swarm_lanes.py::test_a_finished_or_unknown_dependency_and_a_cycle_end_the_walk",
     "tests/swarm/test_swarm_lanes.py::test_the_seats_each_wanting_lane_is_owed",
+    "tests/swarm/test_swarm_lanes.py::test_lanes_without_claimable_room_leave_every_seat_free",
     "tests/swarm/test_swarm_lanes.py::test_tasks_of_one_lane_come_back_unchanged",
     "tests/swarm/test_swarm_lanes.py::test_the_lane_furthest_under_its_share_comes_first",
     "tests/swarm/test_swarm_lanes.py::test_ten_free_seats_go_out_by_the_weights_in_the_order_of_each_lane",

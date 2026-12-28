@@ -101,6 +101,18 @@ def test_the_seats_each_wanting_lane_is_owed(
 
 
 @pytest.mark.feature("swarm-lane-shares")
+def test_lanes_without_claimable_room_leave_every_seat_free() -> None:
+    asked: dict[int, int] = {}
+
+    def room(lane: int, seats: int) -> int:
+        asked[lane] = seats
+        return 0
+
+    assert swarm_lanes.shares(WEIGHTS, 10, {1, 2, 3}, room) == {1: 0, 2: 0, 3: 0}
+    assert asked == {1: 6, 2: 2, 3: 2}
+
+
+@pytest.mark.feature("swarm-lane-shares")
 @pytest.mark.parametrize("lane", [1, 2])
 def test_tasks_of_one_lane_come_back_unchanged(lane: int) -> None:
     tasks: list[Task] = [{"id": "focused", "rank": "high"}, {"id": "hot", "rank": "urgent"}, {"id": "last"}]
