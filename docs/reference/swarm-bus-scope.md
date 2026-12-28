@@ -189,6 +189,8 @@ the swarm's keys as records, and write there exactly the keys a member may write
 value under `$KV.swarm-records.p.agentihooks.hive.m1.quota.<generation>.<part>`. `scripts.hive.auth.writable_keys` lists the key
 patterns. A state admin writes every record, `_gate` included, which says whether the keys live on Redis or
 on NATS. A member also publishes to and hears `agentihooks.bell.*`.
+A state admin may ask the info of every stream and consumer, named once by wildcard. Every store request that goes to a
+stream's leader carries the login's whole grant to every server, so a shorter one spares them that traffic.
 Never write `_gate` by hand: once it says `records` the hub and the hive join endpoint remove old parts from these
 buckets, whatever `AGENTIHOOKS_SWARM_STORE` says, so only the move command of release 2.17.1581, the last one that carries it, may change it, and the script
 of the [Kubernetes guide](../getting-started/kubernetes-quick-start.md#bring-old-keys-into-a-store-that-is-already-in-use),

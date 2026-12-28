@@ -73,6 +73,8 @@ MEMBER_DENY = (
     f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",
     *(f"{subjects.PREFIX}.*.{family}execution.exited" for family in ("", "events.")),
 )
+INFO = ("$JS.API.STREAM.INFO.", "$JS.API.CONSUMER.INFO.")
+EVERY_INFO = ("$JS.API.STREAM.INFO.*", "$JS.API.CONSUMER.INFO.*.*")
 HUB_REQUESTS = (subjects.SLOTS, subjects.EXITS, subjects.GRANTS)
 MEMBER_SUB_DENY = (f"{subjects.PREFIX}.*.{stop_names.FAMILY}.>",)
 SCHEDULER_BUCKET = "scheduler"
@@ -361,8 +363,11 @@ def member_claims(
             subjects.grant_request(swarm, member),
         )
     ]
-    publish += own
-    publish += [subject for swarm in swarms for subject in stop_publish(swarm, member)]
+    stops = [subject for swarm in swarms for subject in stop_publish(swarm, member)]
+    if state_admin and shared:
+        publish = [*EVERY_INFO, *(subject for subject in publish if not subject.startswith(INFO))]
+        stops = [subject for subject in stops if not subject.startswith(INFO)]
+    publish += own + stops
     return {
         **base,
         "pub": {"allow": publish, "deny": list(MEMBER_DENY)} if publish else {"deny": [">"]},
