@@ -687,7 +687,9 @@ def services(docker: Docker, probes: list[int], running: str = "true\n") -> None
     def answer(args: tuple[str, ...]) -> tuple[int, str, str] | str:
         if args == PROBE:
             return next(codes), "", ""
-        return {NATS: "nats-id\n", CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(args, "")
+        return {NATS: "nats-id\n", CLUSTER: "cluster-id\n", STATE: running, LOGS: (0, LONG, "c" + "d" * 3000)}.get(
+            args, ""
+        )
 
     docker.answer = answer
 
