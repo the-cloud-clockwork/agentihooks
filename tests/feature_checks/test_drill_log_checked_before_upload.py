@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import drill_log
 from scripts.packaging import failover_drill as drill
 from scripts.swarm import fresh_proof
 
@@ -22,6 +23,7 @@ def test_the_registered_check_plays_cleanup_without_touching_live_resources(
 
     monkeypatch.setattr(subprocess, "run", refused)
     assert CHECK in fresh_proof.CHECKS
+    assert fresh_proof.CHECKS[CHECK] is drill_log.held_back
     assert fresh_proof.CHECKS[CHECK]() is True
     assert drill.FOLLOWED is pending
     assert len(pending) == 1
