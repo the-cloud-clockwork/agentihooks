@@ -466,7 +466,7 @@ def continued(root: Path, task: dict[str, Any], delivery: str) -> str:
     return delivery if unsettled_head(remote, task) == delivery else ""
 
 
-def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict:
+def prepare(slug: str, agent: AgentRecord, repo: str, ledger: LedgerClient) -> dict[str, Any]:
     task = task_row(slug, agent, ledger)
     fields, cleared = [], {}
     declared = task.get("repositories")
