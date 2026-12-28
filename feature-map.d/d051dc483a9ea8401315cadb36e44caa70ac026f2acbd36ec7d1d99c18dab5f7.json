@@ -1,0 +1,11 @@
+{
+  "id": "lab-batch-text-retention",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-scheduler-memory-cause",
+  "behaviour": "Large batch texts fit a bounded retained memory budget while preserving exact UTF-8 bytes, unit identity and immutable replacement; unchanged object storage and restart paths keep every unit.",
+  "seam": "scripts.ci_lab.units.Unit construction and manifest text access",
+  "tests": [
+    "tests/ci_lab/test_units.py::test_large_batch_texts_fit_a_retained_memory_budget_without_losing_any_text",
+    "tests/ci_lab/test_units.py::test_batch_text_identity_and_replacement_preserve_the_exact_utf8_bytes"
+  ]
+}
