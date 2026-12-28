@@ -2161,6 +2161,7 @@ def test_publish_after_a_direct_landing_keeps_the_successor_branch(
     assert p.task["pr_url"] == url
     assert git(p.repo, "ls-remote", "origin", "refs/heads/engineer-test").split()[0] == result["head"]
 
+
 @pytest.mark.feature("swarm-publish-landed-task")
 @pytest.mark.parametrize(("state", "merged"), [("open", False), ("closed", False), ("closed", True)])
 def test_successor_publishes_past_a_settled_pull_request_only(
