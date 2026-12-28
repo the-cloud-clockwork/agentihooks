@@ -549,7 +549,7 @@ def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     if not held.returncode or repository is None:
         return []
     command = [sys.executable, "-m", "scripts.ci_prepush.fresh_checks_proof", "--base", base]
-    command += ["--repository", "/".join(repository), "--branch", branch or _fragment_branch(root, base)]
+    command += ["--repository", "/".join(repository), "--branch", branch or _git(root, "branch", "--show-current")]
     return [*command, "--tests", *tests]
 
 

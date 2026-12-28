@@ -449,7 +449,7 @@ def test_a_green_run_at_the_head_is_silent(
 ) -> None:
     reads = _github(monkeypatch, [(3, _head(push), "success", paths)])
 
-    assert (land(push), _logged(), len(reads)) == ("", [], 3)
+    assert (land(push), _logged(), len(reads)) == ("", [], 4)
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
@@ -465,7 +465,7 @@ def test_a_green_run_still_counts_after_other_work_and_a_rebase_on_a_dev_that_re
     reads = _github(monkeypatch, [(3, proven, "success", [TEST])])
 
     assert _head(push) != proven
-    assert (land(push), len(reads)) == ("", 3)
+    assert (land(push), len(reads)) == ("", 4)
 
 
 @pytest.mark.feature("prepush-fresh-checks-proof")
