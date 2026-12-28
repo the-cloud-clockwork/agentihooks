@@ -19,7 +19,7 @@ jobs:
       AGENTIHOOKS_FEATURE_SUITE: "1"
       AGENTIHOOKS_SWARM_DATABASE_URL: postgresql://postgres@127.0.0.1:5434/ledger
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
 
@@ -31,7 +31,7 @@ jobs:
       - name: Restore the service images saved on dev
         if: steps.key.outputs.hit != 'true'
         id: service-images
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         continue-on-error: true
         timeout-minutes: 5
         env:
@@ -57,7 +57,7 @@ jobs:
 
       - name: Save the service images for later runs
         if: steps.key.outputs.hit != 'true' && steps.service-images.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         continue-on-error: true
         timeout-minutes: 5
         with:
@@ -70,7 +70,7 @@ jobs:
           docker run --pull never --rm -d --name "feature-postgres-$GITHUB_RUN_ID" -p 127.0.0.1:5434:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=ledger public.ecr.aws/docker/library/postgres:16
           timeout 60 bash -c "until docker exec feature-postgres-$GITHUB_RUN_ID pg_isready -h 127.0.0.1 -p 5432 -d ledger; do sleep 1; done"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.key.outputs.hit != 'true'
         with:
           python-version: '3.12'

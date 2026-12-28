@@ -18,12 +18,12 @@ jobs:
     env:
       SWARM_SMOKE_IMAGE: local/agentihooks-swarm:clients-check
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Restore the runtime images saved on dev
         id: runtime-images
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "2"
         with:
@@ -60,7 +60,7 @@ jobs:
           wait "$nats" || status=$?
           wait "$build" || status=$?
           exit "$status"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         with:
           python-version: '3.12'
@@ -110,7 +110,7 @@ jobs:
             public.ecr.aws/docker/library/nats:2.15.4-alpine mirror.gcr.io/library/nats:2.15.4-alpine
       - name: Save the runtime images for later runs
         if: steps.runtime-images.outputs.cache-hit != 'true' && steps.build.outcome == 'success'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/swarm-smoke-runtime-images
           key: swarm-smoke-runtime-images-nats-2.15.4

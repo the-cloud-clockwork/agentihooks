@@ -169,7 +169,7 @@ jobs:
       minutes: ${{ steps.select.outputs.minutes }}
     steps:
     - name: Read the protected admission policy
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: the-cloud-clockwork/agentihooks
         ref: ${{ job.workflow_sha }}
@@ -198,7 +198,7 @@ jobs:
     - name: Mint the organization App token
       id: token
       continue-on-error: true
-      uses: actions/create-github-app-token@v3.2.0
+      uses: actions/create-github-app-token@v3.5.0
       with:
         client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
         private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -223,7 +223,7 @@ jobs:
     timeout-minutes: 60
     steps:
     - name: Check out the admitted commit
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -352,7 +352,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -362,17 +362,17 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v7
       with:
         python-version: '3.12'
-    - uses: astral-sh/setup-uv@v10.2.0
+    - uses: astral-sh/setup-uv@v10.4.2
       with:
         version: 0.12.23
         enable-cache: false
-    - uses: azure/setup-helm@v4
+    - uses: azure/setup-helm@v5
       with:
         version: v3.18.6
-    - uses: docker/setup-buildx-action@v3
+    - uses: docker/setup-buildx-action@v4
       with:
         driver: docker-container
         driver-opts: 'network=host
@@ -445,7 +445,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -455,7 +455,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
         filter: blob:none
@@ -467,7 +467,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: head
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 2
         repository: ${{ needs.admission.outputs.repository }}
@@ -478,7 +478,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.base }}
       working-directory: base
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         sparse-checkout: 'scripts
 
@@ -559,7 +559,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -569,7 +569,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: the-cloud-clockwork/agentihooks
         ref: ${{ job.workflow_sha }}
@@ -661,7 +661,7 @@ jobs:
       state_soft: ${{ steps.judged.outputs.state_soft }}
       state_cleanup: ${{ steps.cleanup.outputs.state_cleanup }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -788,7 +788,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -798,7 +798,7 @@ jobs:
       env:
         ADMITTED: ${{ needs.admission.outputs.commit }}
       working-directory: source
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         sparse-checkout: .github/actions
         sparse-checkout-cone-mode: false
@@ -840,7 +840,7 @@ jobs:
         key: executor-transfer-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: source/cache
         fail-on-cache-miss: false
-    - uses: actions/cache/save@v4
+    - uses: actions/cache/save@v6
       with:
         key: executor-transfer-${{ runner.os }}-${{ github.run_id }}-${{ github.run_attempt }}
         path: source/cache
@@ -863,7 +863,7 @@ jobs:
         COMMAND: ${{ inputs.command }}
       shell: bash
       working-directory: source
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@v7
       with:
         name: executor-transfer-command
         path: source/transfer
@@ -953,7 +953,7 @@ jobs:
       service_pgvector: ${{ steps.services.outputs.service_pgvector }}
       service_redis: ${{ steps.services.outputs.service_redis }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -1038,7 +1038,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -1117,7 +1117,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -1194,7 +1194,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -1271,7 +1271,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with:
         repository: ${{ needs.admission.outputs.repository }}
         ref: ${{ needs.admission.outputs.commit }}
@@ -1348,7 +1348,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id001
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1364,7 +1364,7 @@ jobs:
       with:
         context: ${{ inputs.command }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id001
   execute_job_apps:
     needs: admission
@@ -1425,7 +1425,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id002
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1443,7 +1443,7 @@ jobs:
         TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
         TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id002
   execute_job_agenticore:
     needs: admission
@@ -1504,7 +1504,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id003
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1522,7 +1522,7 @@ jobs:
         AGENTICORE_APP_ID: ${{ secrets.AGENTICORE_APP_ID }}
         AGENTICORE_APP_PRIVATE_KEY: ${{ secrets.AGENTICORE_APP_PRIVATE_KEY }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id003
   execute_job_sonar:
     needs: admission
@@ -1583,7 +1583,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id004
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1606,7 +1606,7 @@ jobs:
         TCC_CI_APP_PRIVATE_KEY: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
         TCC_CI_CLIENT_ID: ${{ secrets.TCC_CI_CLIENT_ID }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id004
   execute_job_docs:
     needs: admission
@@ -1667,7 +1667,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id005
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1684,7 +1684,7 @@ jobs:
         context: ${{ inputs.command }}
         DOCS_SANITY_KEYWORDS: ${{ secrets.DOCS_SANITY_KEYWORDS }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id005
   execute_job_services:
     needs: admission
@@ -1764,7 +1764,7 @@ jobs:
       stats_parts: ${{ steps.command.outputs.stats_parts }}
       tick: ${{ steps.command.outputs.tick }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@v7
       with: &id006
         sparse-checkout: .github
         repository: ${{ needs.admission.outputs.repository }}
@@ -1780,5 +1780,5 @@ jobs:
       with:
         context: ${{ inputs.command }}
     - if: always()
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
       with: *id006

@@ -23,12 +23,12 @@ jobs:
       matrix:
         proof: [startup, rebuild, profiles]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Pull the locked worker base with bounded rate limit retries
         run: bash docker/swarm-node/pull-base.sh
-      - uses: actions/cache/restore@v4
+      - uses: actions/cache/restore@v6
         with:
           path: ${{ env.WORKER_SCANNER_CACHE }}
           key: worker-scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('docker/swarm-node/scan.sh', 'docker/swarm-node/versions.lock') }}-${{ github.run_id }}
@@ -38,7 +38,7 @@ jobs:
           WORKER_PROOF: ${{ matrix.proof }}
           WORKER_KEEP_IMAGE: ${{ matrix.proof == 'startup' && env.WORKER_PROVEN_IMAGE || '' }}
         run: bash docker/swarm-node/smoke.sh "$RUNNER_TEMP/worker-image-evidence" "$WORKER_PROOF"
-      - uses: actions/cache/save@v4
+      - uses: actions/cache/save@v6
         if: success() && matrix.proof == 'startup'
         with:
           path: ${{ env.WORKER_SCANNER_CACHE }}
@@ -81,7 +81,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Require every independent worker proof

@@ -24,7 +24,7 @@ jobs:
       BASE_PYTHON: ${{ github.workspace }}/base-python/bin/python
       GRADER: ${{ github.workspace }}/base
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           path: head
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -44,12 +44,12 @@ jobs:
             echo "changed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::No ledger file changed since the released revision $sha; nothing to compare."
           fi
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: steps.base.outputs.changed == 'true'
         with:
           path: base
           ref: ${{ steps.base.outputs.sha }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.base.outputs.changed == 'true'
         with:
           python-version: '3.12'

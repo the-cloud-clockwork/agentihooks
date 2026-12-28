@@ -60,7 +60,7 @@ jobs:
       - name: Mint the graded head read token
         id: app-token
         if: inputs.head != ''
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -102,16 +102,16 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Mint the queue admission read token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -136,7 +136,7 @@ jobs:
       - name: Check out dev without old file contents
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: &low-speed
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
@@ -148,7 +148,7 @@ jobs:
 
       - name: Check out dev without old file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *dev-checkout
 
@@ -156,7 +156,7 @@ jobs:
         id: grader
         run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: hashFiles('scripts/ci_reuse.py') != ''
         with:
           python-version: "3.12"
@@ -170,7 +170,7 @@ jobs:
       - name: Mint the tcc main ci App token
         id: app-token
         if: github.event_name == 'merge_group' && hashFiles('scripts/ci_reuse.py') != ''
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -272,12 +272,12 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -344,7 +344,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Key the declared inputs
@@ -370,7 +370,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Key the declared inputs
@@ -394,7 +394,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
 
@@ -405,7 +405,7 @@ jobs:
           job: tick-pattern-tree
           environment: commit=${{ github.event.inputs.head || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.key.outputs.hit != 'true'
         with:
           python-version: "3.12"
@@ -428,7 +428,7 @@ jobs:
     outputs:
       due: ${{ steps.key.outputs.hit != 'true' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
 
@@ -452,13 +452,13 @@ jobs:
     outputs:
       authoritative: ${{ steps.authority.outputs.authoritative }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}
           path: grader
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -501,13 +501,13 @@ jobs:
       lab_sonar: ${{ steps.verdict.outputs['lab_sonar'] }}
       lab_mutation: ${{ steps.verdict.outputs['lab_mutation'] }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}
           path: grader
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
 
@@ -533,7 +533,7 @@ jobs:
       - name: Mint a checks read token
         id: app-token
         if: steps.authority.outputs.authoritative != '{}'
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -569,7 +569,7 @@ jobs:
       count: ${{ steps.select.outputs.count }}
       sonar: ${{ steps.select.outputs.sonar }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
@@ -580,7 +580,7 @@ jobs:
           GIT_HTTP_LOW_SPEED_LIMIT: "1000"
           GIT_HTTP_LOW_SPEED_TIME: "60"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
         with:
           python-version: '3.12'
@@ -630,7 +630,7 @@ jobs:
       - name: Mint the tcc main ci App token
         id: app-token
         if: (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -763,7 +763,7 @@ jobs:
 
       - name: Check out the upload action for artifact republishing
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           path: .upload-action
@@ -859,7 +859,7 @@ jobs:
         name: Check out the graded commit without old file contents
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &count-checkout-depth
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -869,14 +869,14 @@ jobs:
       - &count-checkout-retry
         name: Check out the graded commit without old file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *count-checkout-depth
 
       - &python
         name: Set up Python ${{ matrix.python-version }}
         id: python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
 
@@ -894,7 +894,7 @@ jobs:
         name: Restore the test environment
         if: runner.environment != 'self-hosted'
         id: venv
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -945,7 +945,7 @@ jobs:
 
       - name: Restore exact count collections
         id: counts
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -972,7 +972,7 @@ jobs:
 
       - name: Save exact count collections
         if: steps.counts.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ${{ runner.temp }}/count-collections
           key: ${{ steps.counts.outputs.cache-primary-key }}
@@ -997,7 +997,7 @@ jobs:
       - name: Check out the graded commit without old file contents
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &collect-checkout
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -1006,7 +1006,7 @@ jobs:
 
       - name: Check out the graded commit without old file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *collect-checkout
 
@@ -1020,7 +1020,7 @@ jobs:
       - name: Mint the token that reads the dev count record
         id: app-token
         if: github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -1158,7 +1158,7 @@ jobs:
       - name: Restore the last coverage record
         if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
         continue-on-error: true
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -1209,7 +1209,7 @@ jobs:
       - name: Check out what the split reads
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &split-checkout
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -1226,7 +1226,7 @@ jobs:
 
       - name: Check out what the split reads, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *split-checkout
 
@@ -1235,7 +1235,7 @@ jobs:
       - name: Mint the token that reads the collection job
         id: app-token
         if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -1245,7 +1245,7 @@ jobs:
       - name: Take the times an earlier gate kept
         id: kept-times
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -1387,7 +1387,7 @@ jobs:
       - name: Check out the graded commit
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &unit-checkout
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -1396,7 +1396,7 @@ jobs:
 
       - name: Check out the graded commit, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *unit-checkout
 
@@ -1413,7 +1413,7 @@ jobs:
       - &save-venv
         name: Save the test environment from dev
         if: steps.venv.outcome == 'success' && steps.venv.outputs.cache-hit != 'true' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/venv
           key: ${{ steps.venv.outputs.cache-primary-key }}
@@ -1425,7 +1425,7 @@ jobs:
       - name: Restore the Codex CLI
         id: codex
         if: matrix.python-version == '3.12' && matrix.shard == 1
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -1473,7 +1473,7 @@ jobs:
       - name: Mint the token that reads the dev coverage
         id: dev-token
         if: &reused-coverage needs.split.outputs.run != '' && needs.split.outputs.reused != '0' && matrix.python-version == '3.12' && github.event_name != 'merge_group'
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -1711,14 +1711,14 @@ jobs:
     outputs:
       matrix: ${{ steps.classify.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - name: Mint the tcc main ci App token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -1762,7 +1762,7 @@ jobs:
       matrix:
         python-version: ["3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event_name == 'pull_request' && github.base_ref || github.event.merge_group.base_sha || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && (github.event.inputs.head || github.sha) || github.event.before || (inputs.base == 'origin/dev' && 'dev' || inputs.base) }}
           persist-credentials: false
@@ -1795,7 +1795,7 @@ jobs:
 
       - name: Mint the tcc main ci App token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -1918,7 +1918,7 @@ jobs:
     permissions:
       contents: read
     steps: &sonar-steps
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: env.SONAR_HAND_OFF != 'true'
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -1950,7 +1950,7 @@ jobs:
           printf 'event=%s\nbase=%s\nhead=%s\ntest_only=%s\n' "$EVENT" "$BASE" "$HEAD" "$test_only" > sonar-scope.txt
           cat sonar-scope.txt
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: steps.source.outputs.test_only != 'true'
         with:
           python-version: "3.12"
@@ -1963,7 +1963,7 @@ jobs:
         if: needs.select.outputs.scope != 'none' && steps.source.outputs.test_only != 'true'
         continue-on-error: true
         timeout-minutes: ${{ github.event_name == 'push' && github.ref == 'refs/heads/dev' && 75 || 45 }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           SHARDS: ${{ needs.select.outputs.scope == 'selected' && needs.select.outputs.count || 20 }}
           SCOPE: ${{ needs.select.outputs.scope }}
@@ -2262,7 +2262,7 @@ jobs:
       - *count-checkout
       - *count-checkout-retry
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -2368,7 +2368,7 @@ jobs:
       - name: Check out the graded commit without old file contents
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &docs-checkout
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -2378,7 +2378,7 @@ jobs:
 
       - name: Check out the graded commit without old file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *docs-checkout
 
@@ -2447,7 +2447,7 @@ jobs:
       - name: Check out the graded commit without old file contents
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &lint-checkout
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -2456,13 +2456,13 @@ jobs:
 
       - name: Check out the graded commit without old file contents, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *lint-checkout
 
       # A failed cache download leaves the segment timer holding the step open until it fires.
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -2714,7 +2714,7 @@ jobs:
       - *count-checkout-retry
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -2743,7 +2743,7 @@ jobs:
 
       - name: Check out kernel marker vector authority
         if: ${{ !cancelled() }}
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: the-cloud-clockwork/agentibrain-kernel
           ref: dev
@@ -2785,7 +2785,7 @@ jobs:
       - name: Mint the antoncore and bundle read token
         if: ${{ !cancelled() }}
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3041,7 +3041,7 @@ jobs:
       matrix:
         python-version: ["3.12"]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
       - name: Key the declared inputs
@@ -3052,7 +3052,7 @@ jobs:
       - name: Set up Python
         if: steps.key.outputs.hit != 'true'
         id: python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - uses: ./.github/actions/setup-uv
@@ -3095,7 +3095,7 @@ jobs:
       - *count-checkout
       - *count-checkout-retry
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -3115,7 +3115,7 @@ jobs:
       - name: Restore the exact coverage baseline
         id: cached
         if: github.event_name != 'workflow_dispatch'
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -3138,7 +3138,7 @@ jobs:
       - name: Mint the tcc main ci App token
         id: app-token
         if: steps.cached.outcome == 'success' && steps.cached.outputs.cache-hit != 'true' && steps.restored.outputs.commit == '' || github.event_name == 'workflow_dispatch' && needs.unit.result == 'failure'
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3397,14 +3397,14 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 33
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           persist-credentials: false
 
       - name: Mint the tcc main ci App token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3431,7 +3431,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: github.event_name == 'merge_group'
         with:
           ref: ${{ github.event.merge_group.base_sha }}
@@ -3440,7 +3440,7 @@ jobs:
       - name: Mint the tcc main ci App token
         id: app-token
         if: github.event_name == 'merge_group'
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3471,14 +3471,14 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}
         with:
           ref: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || inputs.base }}
           path: grader
           persist-credentials: false
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}
         with:
           python-version: '3.12'
@@ -3490,7 +3490,7 @@ jobs:
       - name: Mint a current lab checks read token
         id: current-lab-token
         if: ${{ (github.event_name == 'pull_request' || github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev') && needs.lab-verdict.result == 'success' && needs.lab-verdict.outputs.authoritative != '{}' && needs.lab-verdict.outputs.authoritative != '' }}
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3576,7 +3576,7 @@ jobs:
     runs-on: ${{ (github.event_name != 'pull_request_target' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) || (github.event_name == 'merge_group' || github.event_name == 'push' && github.ref == 'refs/heads/dev') && github.actor == 'github-merge-queue[bot]' && (github.triggering_actor == 'github-merge-queue[bot]' || contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor))) && 'anton-oss-light' || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         if: ${{ always() }}
         with:
           ref: ${{ github.sha }}
@@ -3617,11 +3617,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -3638,7 +3638,7 @@ jobs:
         run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e ".[dev,all]"
 
       - name: Restore recent shard durations
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -3683,13 +3683,13 @@ jobs:
         run: mkdir -p ~/dev-durations && cp .test_durations* ~/dev-durations/
 
       - name: Save merged durations to the cache
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/dev-durations
           key: durations-merged-${{ github.event.inputs.head || github.sha }}
 
       - name: Save recent shard durations
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/durations-samples
           key: durations-samples-${{ github.event.inputs.head || github.sha }}
@@ -3705,7 +3705,7 @@ jobs:
       - name: Check out the start script with the history of dev
         id: checkout
         continue-on-error: true
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: &mutation-start-checkout
           ref: ${{ github.sha }}
@@ -3720,17 +3720,17 @@ jobs:
 
       - name: Check out the start script with the history of dev, attempt 2
         if: steps.checkout.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         env: *low-speed
         with: *mutation-start-checkout
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Mint the tcc main ci App token
         id: app-token
-        uses: actions/create-github-app-token@v3.2.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           client-id: ${{ secrets.TCC_CI_CLIENT_ID }}
           private-key: ${{ secrets.TCC_CI_APP_PRIVATE_KEY }}
@@ -3753,17 +3753,17 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
       - name: Restore the flake history
         id: restore-flake-history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env: &flake-budget-restore-the-flake-history-env
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with: &flake-budget-restore-the-flake-history
@@ -3783,7 +3783,7 @@ jobs:
       - name: Restore the flake history, attempt 2
         id: restore-flake-history-2
         if: steps.restore-flake-history.outputs.cache-matched-key == ''
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env: *flake-budget-restore-the-flake-history-env
         with: *flake-budget-restore-the-flake-history
 
@@ -3825,7 +3825,7 @@ jobs:
           retention-days: 14
 
       - name: Save the flake history
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/flake-history
           key: ${{ (steps.restore-flake-history.outputs.cache-matched-key || steps.restore-flake-history-2.outputs.cache-matched-key) && 'flake-history' || 'flake-seed' }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -3839,7 +3839,7 @@ jobs:
       - *count-checkout
       - *count-checkout-retry
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -3855,7 +3855,7 @@ jobs:
           echo "previous=$(git rev-parse "$PREVIOUS^{tree}")" >> "$GITHUB_OUTPUT"
 
       - name: Restore measured coverage history
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         env:
           SEGMENT_DOWNLOAD_TIMEOUT_MINS: "1"
         with:
@@ -3898,7 +3898,7 @@ jobs:
             --previous "$HOME/coverage-baseline/baseline.json"
 
       - name: Save the passed dev coverage baseline
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: ~/coverage-baseline
           key: coverage-baseline-${{ steps.tree.outputs.tree }}

@@ -30,7 +30,7 @@ jobs:
       hit: ${{ steps.key.outputs.hit }}
       key: ${{ steps.key.outputs.key }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         continue-on-error: true
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
@@ -65,7 +65,7 @@ jobs:
       matrix:
         pair: [1, 2, 3, 4]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         id: checkout-head
         continue-on-error: true
         with:
@@ -75,7 +75,7 @@ jobs:
           filter: tree:0
       - name: Retry the head checkout once if the partial clone could not fetch a commit from the promisor remote
         if: steps.checkout-head.outcome == 'failure'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           path: head
@@ -90,11 +90,11 @@ jobs:
           [[ -n "$BASE" ]] || BASE="$BEFORE"
           [[ -n "$BASE" ]] || BASE=$(git -C head merge-base HEAD origin/dev)
           echo "sha=$BASE" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.base.outputs.sha }}
           path: base
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Set up uv
@@ -159,7 +159,7 @@ jobs:
       matrix:
         pair: [1, 2, 3, 4, 5]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
           path: head
@@ -174,11 +174,11 @@ jobs:
           [[ -n "$BASE" ]] || BASE="$BEFORE"
           [[ -n "$BASE" ]] || BASE=$(git -C head merge-base HEAD origin/dev)
           echo "sha=$BASE" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ steps.base.outputs.sha }}
           path: base
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Set up uv
@@ -270,10 +270,10 @@ jobs:
     env:
       HIERARCHY_SAME_CODE_MARGIN: '1.3'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.inputs.head || github.sha }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: needs.input-key.outputs.hit != 'true'
         with:
           python-version: '3.12'
