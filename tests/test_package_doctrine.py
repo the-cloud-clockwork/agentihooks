@@ -17,6 +17,7 @@ def sidecar() -> dict[str, Any]:
 
 
 class TestPackageContent:
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_document_is_available_to_every_role(self, sidecar: dict[str, Any]) -> None:
         document = sidecar["documents"]["fastmcp"]
         assert document["path"] == "manifestos/FASTMCP-MANIFESTO.md"
@@ -26,6 +27,7 @@ class TestPackageContent:
         assert "Copilot" not in text
 
     @pytest.mark.parametrize("number", NUMBERS)
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_each_number_has_an_independent_slice(self, sidecar: dict[str, Any], number: int) -> None:
         text = (PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md").read_text()
         headings = list(re.finditer(r"^## (\d+)\. (.+)$", text, re.M))
@@ -42,6 +44,7 @@ class TestPackageContent:
         assert sliced.splitlines()[1:] and len(sliced.strip()) > len(heading[0])
         assert sliced.count("\n## ") == 0
 
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_scope_digest_and_exact_triggers(self, sidecar: dict[str, Any]) -> None:
         entry = sidecar["sections"]["fastmcp.0"]
         assert 0 < len(entry["digest"]) <= 400
@@ -56,6 +59,7 @@ class TestPackageContent:
         assert patterns[1].search("from mcp.server import Server")
         assert not patterns[1].search("from mcpXserver import Server")
 
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_rules_and_front_door(self, sidecar: dict[str, Any]) -> None:
         rules = sidecar["rules"]
         for name, tool in (("worktrees", "bash.git"), ("code-intelligence", "mcp__serena")):
@@ -68,6 +72,7 @@ class TestPackageContent:
         assert sidecar["front_door"] == ["worktree", "handoff"]
         assert all((PACKAGE / "skills" / name / "SKILL.md").is_file() for name in sidecar["front_door"])
 
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_toolbelt_is_split_at_every_heading(self, sidecar: dict[str, Any]) -> None:
         text = (PACKAGE / "rules" / "agentihooks-toolbelt.md").read_text()
         headings = re.findall(r"^## (.+)$", text, re.M)
@@ -82,6 +87,7 @@ class TestPackageContent:
         assert {entry["heading"] for entry in entries.values() if entry["level"] == "always"} == always
 
     @pytest.mark.parametrize("name", ("read-docs", "swarm-maker"))
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_skill_descriptions_replace_routing_rules(self, name: str) -> None:
         assert not (PACKAGE / "rules" / f"{name}.md").exists()
         _, front, _ = (PACKAGE / "skills" / name / "SKILL.md").read_text().split("---", 2)
@@ -98,6 +104,7 @@ class TestPackageContent:
         )
         assert all(term in description for term in expected)
 
+    @pytest.mark.feature("package-fastmcp-doctrine")
     def test_enforcement_mapping_covers_every_lint_section(self) -> None:
         text = (PACKAGE / "manifestos" / "FASTMCP-MANIFESTO.md").read_text()
         mapping = text.split("## 15. Enforcement mapping", 1)[1]
@@ -107,6 +114,7 @@ class TestPackageContent:
         assert all(rule.startswith("fastmcp-") for rule, _ in rows)
 
 
+@pytest.mark.feature("package-fastmcp-doctrine")
 def test_package_layer_alone_passes_the_doctrine_gate() -> None:
     layers = importlib.import_module("hooks.doctrine.layers")
     loader = importlib.import_module("hooks.doctrine.loader")
