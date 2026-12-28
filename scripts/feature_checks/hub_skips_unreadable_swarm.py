@@ -73,7 +73,7 @@ def _opening_isolated(silent: bool) -> bool:
             released.wait(0.5)
         elif mode[0] == "all" or swarm == "blocked" and mode[0] == "refused":
             raise RuntimeError("no quorum")
-        return SimpleNamespace(events=backend.for_swarm(swarm).events, select_readers=lambda readers: None)
+        return SimpleNamespace(events=backend.for_swarm(swarm).events, select_readers=Mock())
 
     def receive() -> set[str]:
         deliveries = consumer.fetch(10, 10)
