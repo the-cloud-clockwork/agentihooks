@@ -278,6 +278,7 @@ def test_the_live_check_plays_the_lease_and_fails_once_it_never_ends(
     assert front_door_lease.main() == 1
     assert "FAIL" in capsys.readouterr().out
 
+
 @pytest.mark.feature("front-door-lease")
 def test_the_live_check_fails_if_a_replaced_master_can_renew(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.feature_checks import front_door_lease
