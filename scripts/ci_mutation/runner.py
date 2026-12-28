@@ -618,8 +618,7 @@ def run_gate(
             stats and stats.group(index),
             first,
         )
-        for path, found in results.items():
-            rows[path] = [*rows.get(path, []), *found]
+        rows.update({path: [*rows.get(path, []), *found] for path, found in results.items()})
         if reason:
             reasons.update(dict.fromkeys(group, reason))
             failing += failing_tests(work / "run.log") if reason.startswith("mutmut failed") else []

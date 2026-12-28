@@ -1993,11 +1993,15 @@ The mutation jobs stay red while a file is left, a survivor is uncleared, a shar
 Mutation files kept from earlier gates: 190; graded by this gate: 41; left for the next gate: 330
 ```
 
-A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant grades the file again.
+A file counts as completely graded when every row the measured plan owes for it arrived and each mutant was killed, survived or has no tests. A timeout or an unchecked mutant leaves the file unfinished. Completed mutants are kept even when their file is unfinished; the next run selects only its missing mutants. Every test slice of a split mutant must arrive before its result is kept. Older records containing complete files remain readable.
+
+A mutation shard reserves 60 seconds inside its unchanged 1080-second budget for reporting. Selection stops at most 1020 seconds after the shard began. On a timeout or process failure with persisted metadata, the report reads the results that arrived; unfinished names remain explicitly unchecked. Each report prints `Mutation report seconds` for the report subprocess itself. A killed pod that uploads nothing repeats its share.
+
+The joining job records the expected names and unit counts alongside the completed rows. Files with missing rows remain unfinished, and later batches put them after healthy files, one file alone. A gate plan that still exceeds its budget fills its existing shards and leaves the other mutants for a later run. It never labels these mutants survived or without tests.
 
 ### Files on few shards
 
-A file is kept only when all its rows arrived, so a gate that keeps results places the mutants of one file on as few shards as fit. A shard that loses its runner then costs the files it held and no others. The slices of split mutants go first, each on its own shard as before. Then the files go in order of their work, largest first. A file goes whole to the fullest shard with room for it, else its mutants fill the emptiest shard and the rest goes on to the next. A shard has room up to an even share of the work plus the dearest mutant, or plus 5 percent when that is less. When this pushes a shard past its budget, those mutants stay spread as in any other run. A mutant the early stage settled costs nothing more and always goes to a shard of its file.
+A file is complete only when all its rows arrived, so a gate that keeps results places the mutants of one file on as few shards as fit. A shard that loses its runner then costs the files it held and no others. The slices of split mutants go first, each on its own shard as before. Then the files go in order of their work, largest first. A file goes whole to the fullest shard with room for it, else its mutants fill the emptiest shard and the rest goes on to the next. A shard has room up to an even share of the work plus the dearest mutant, or plus 5 percent when that is less. When this pushes a shard past its budget, those mutants stay spread as in any other run. A mutant the early stage settled costs nothing more and always goes to a shard of its file.
 
 The shard budget is that of any other run, but the plan after the early stage fills a shard to 90 percent of it at most, and takes more shards when that needs them. The price of one file can be wrong, and no other files on its shard make up for it. Only a plan step that wrote `.mutation-kept.json` turns this on; every other run spreads its mutants as before.
 
@@ -2028,7 +2032,7 @@ A file an earlier run graded is priced from its kept rows instead, found by its 
 
 The price above charged about 26 seconds a mutant, while the kept rows of the gates of 26 and 27 December 2026 average 7 to 13. Run [51940120292](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51940120292) priced 36 files, 31 of them without rows of their own, at 68,809 worker seconds; its measured plan charged 14,466 and 272 files waited.
 
-A kept price can still be too low, because the file, its changed lines or its tests are others by now. When the measured plan or the plan after the early stage is over the shard budget, `within_budget` in `scripts/ci_mutation/measured.py` leaves files for the next run until the shards hold the rest: first each file with a mutant no shard holds, else the dearest ones. The run grades the others, names each left file as `left for the next gate` and prints `Mutation files left for the next gate`. Only a plan that keeps files together does this, and a plan of one file is refused as before.
+A kept price can still be too low, because the file, its changed lines or its tests are others by now. When the measured plan or the plan after the early stage is over the shard budget, `within_budget` in `scripts/ci_mutation/measured.py` leaves files for the next run until the shards hold the rest: first each file with a mutant no shard holds, else the dearest ones. The run grades the others, names each left file as `left for the next gate` and prints `Mutation files left for the next gate`. Only a plan that keeps files together does this. A remaining oversized file fills the existing shards with the mutants they hold and leaves the others unfinished for the next run.
 
 Run [51870485574](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51870485574) priced its 21 files at 68,101 worker seconds, its measured plan charged 21,582, and 159 files waited. The 59 files of that run and of run [51911498891](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/51911498891) fill the room of 69,984 seconds with 25 files at the old price and with all 59 at the kept one (`tests/test_ci_mutation_kept_price.py`). The plan prints how many files it priced this way:
 
@@ -2042,7 +2046,7 @@ Files of this gate priced from earlier results: 58
 |---|---|
 | The kept count falls to zero | Something every key holds changed: the grading code, a dependency file, the root conftest or a helper it imports |
 | Two gates grade the same batch | The first one kept nothing. Read its merge job: statistics parts that reach every file, or a plan over budget, end a gate before the merge, and the kept count then does not grow |
-| `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades these files again |
+| `Mutation files planned but not completely graded` is not zero | A shard died, ran out of time or left a mutant unsettled; the next gate grades only their missing mutants |
 | `not graded, no report from mutation shards 4` | The runner of that shard was lost and the file had rows on it, or no shard reported at all; the next run takes the file again |
 | Each mutation run starts at the same old base | The last run did not grade all it planned. A plan or statistics part that fails every time holds the range: repair the cause its log names |
 
