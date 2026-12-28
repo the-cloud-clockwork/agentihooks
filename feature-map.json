@@ -16041,10 +16041,9 @@
       "id": "lab-sandbox-bwrap-pull-request-tier",
       "origin": "regression",
       "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-sandbox-bwrap-ci",
-      "behaviour": "A direct run of the writer lock workflow runs the tests of the lab sandbox module and of the static gate and test unit runners that build it on a GitHub hosted runner where bubblewrap can create user and network namespaces; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips. A gate run skips it.",
-      "seam": "writer-lock.yml lab-sandbox job",
+      "behaviour": "The daily Lab sandbox workflow runs the tests of the lab sandbox module and of the static gate and test unit runners that build it on a GitHub hosted runner where bubblewrap can create user and network namespaces; the job fails when bubblewrap cannot isolate there or when any of those tests fails or skips.",
+      "seam": "lab-sandbox.yml lab-sandbox job",
       "tests": [
-        "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted",
         "tests/test_ci_lab_sandbox_pr.py::test_the_job_installs_bubblewrap_from_the_ubuntu_archive_when_the_runner_lacks_it",
         "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_run_fails_on_a_skipped_or_failed_test"

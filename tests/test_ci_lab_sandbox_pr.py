@@ -21,7 +21,7 @@ def workflow(name: str) -> dict:
 
 
 def lab_step(name: str) -> dict:
-    return next(step for step in workflow("writer-lock")["jobs"]["lab-sandbox"]["steps"] if step.get("name") == name)
+    return next(step for step in workflow("lab-sandbox")["jobs"]["lab-sandbox"]["steps"] if step.get("name") == name)
 
 
 def fake(folder: Path, name: str, body: str) -> None:
@@ -32,21 +32,11 @@ def fake(folder: Path, name: str, body: str) -> None:
 
 
 @pytest.mark.feature("lab-sandbox-bwrap-pull-request-tier")
-def test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock() -> None:
-    jobs = workflow("writer-lock")["jobs"]
-    job = jobs["lab-sandbox"]
-    assert job["needs"] == ["inputs"]
-    assert job["if"] == "github.workflow == 'Writer lock'"
-    assert job["runs-on"] == "ubuntu-latest"
-    assert "lab-sandbox" not in jobs["scenario"]["needs"]
-
-
-@pytest.mark.feature("lab-sandbox-bwrap-pull-request-tier")
 @pytest.mark.parametrize(("probe", "code"), [(0, 0), (1, 1)], ids=["isolates", "cannot-isolate"])
 def test_the_job_fails_unless_bubblewrap_isolates_after_the_userns_restriction_is_lifted(
     probe: int, code: int, tmp_path: Path
 ) -> None:
-    names = [step.get("name") for step in workflow("writer-lock")["jobs"]["lab-sandbox"]["steps"]]
+    names = [step.get("name") for step in workflow("lab-sandbox")["jobs"]["lab-sandbox"]["steps"]]
     assert names.index(PREPARE) < names.index(RUN)
     record = tmp_path / "record"
     fake(tmp_path / "bin", "sudo", 'printf "%s\\n" "$*" >> "$RECORD"\n')
@@ -130,12 +120,11 @@ def test_the_lab_sandbox_tests_run_once_a_day_and_nothing_waits_for_them() -> No
 
 @pytest.mark.feature("lab-sandbox-daily")
 @pytest.mark.parametrize(("event", "ref"), [("schedule", "refs/heads/dev"), ("workflow_dispatch", "own-commit")])
-def test_the_daily_run_takes_the_steps_of_the_writer_lock_job_on_dev(event: str, ref: str) -> None:
+def test_the_daily_run_tests_dev_and_a_dispatch_its_own_commit(event: str, ref: str) -> None:
     [job] = workflow("lab-sandbox")["jobs"].values()
-    checkout, *steps = job["steps"]
-    kept, *expected = workflow("writer-lock")["jobs"]["lab-sandbox"]["steps"]
-    assert steps == expected
+    checkout = job["steps"][0]
     assert job["runs-on"] == "ubuntu-latest"
     assert "if" not in job
+    assert checkout["uses"] == "actions/checkout@v4"
     assert _evaluate(checkout["with"]["ref"], event_name=event, sha="own-commit") == ref
-    assert {**checkout, "with": {**checkout["with"], "ref": kept["with"]["ref"]}} == kept
+    assert checkout["with"]["persist-credentials"] is False
