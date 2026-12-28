@@ -12,7 +12,8 @@ and complexity grader, the Python comment gate, the changelog fragment
 check, the gate lint stage, for a push that adds a Python file the
 [untested modules stage](#untested-modules-stage), for a push that adds or removes a
 coordination module, the [module groups page stage](#module-groups-page-stage), for a push that
-changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a
+changes a file the list of allowed dead code counts, the [dead code list stage](#dead-code-list-stage), for a push that
+changes a module under `hooks` or `scripts`, the [patched names stage](#patched-names-stage), for a
 push that touches a public page, the [public page words stage](#public-page-words-stage) and, for a push that adds or
 changes a test file, the [wall clock markers stage](#wall-clock-markers-stage). The strict type gate and the touched tests run only with
 `AGENTIHOOKS_ALLOW_LOCAL_TEST_RUN=true`; CI grades types on every pull request
@@ -531,6 +532,32 @@ When the command leaves the list as it was, the file gained another unused name 
 write the list again. The measurement itself stays with the [type proof](#type-proof-notice). The stage is left out of a
 push that touches no file of the list and of a repository without the list or without
 `scripts/ci_prepush/dead_names.py`.
+
+The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
+landing, and is judged and left out in the same way.
+
+## Patched names stage
+
+A test that patches a helper by its name in text fails once a push removes or renames that helper, and the type proof
+does not see it. This stage refuses the push and names the test:
+
+```text
+patched names: 1 errors in 2 changed modules
+::error::tests/test_tool.py:9 test_the_tool patches _helper of scripts.tool, which this push takes away; patch a name the module has now
+```
+
+It takes the names each changed module under `hooks` and `scripts` had at its top level at the merge base and has no
+more: functions, classes, values and imports. It then reads the tests that write one of them in a `patch`,
+`patch.object`, `setattr` or `delattr` call and resolves the patched module by the imports of the test. It runs no test.
+
+| Not refused | Why |
+|---|---|
+| The same name patched in another module, also one with the same last name | The push leaves that module alone. |
+| A patch with `raising=False` or `create=True` | It allows a missing name. |
+| A name the module writes as text beside a `__getattr__` of its own | The module still answers it. |
+
+It does not see a name held in a variable, a member of a class or the built in `setattr`. The stage is left out of a push
+that changes no such module and of a repository without `scripts/ci_patched_names.py`.
 
 The stage is a hold with the number of the [untested modules stage](#untested-modules-stage), the red `Dev push` runs per
 landing, and is judged and left out in the same way.
