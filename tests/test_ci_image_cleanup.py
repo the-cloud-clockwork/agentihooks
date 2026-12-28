@@ -838,3 +838,41 @@ def test_build_cleanup_keeps_in_use_tags_and_release_retags(
     monkeypatch.setattr(cleanup, "repository_heads", heads)
     assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), "--build-listing-reviewed") == 0
     assert github.deleted == ([] if retagged else [3, 4])
+
+
+@pytest.mark.feature("agentihooks-image-cleanup-keeps-images-in-use")
+@pytest.mark.parametrize("qualified", [False, True])
+def test_repository_only_reference_retains_the_package(
+    github: GitHub,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    qualified: bool,
+) -> None:
+    prefix = f"ghcr.io/the-cloud-clockwork/{APP}"
+    reference = prefix + ":missing" if qualified else prefix
+    github.add(1, "dev-1234567", parts=(2,))
+    github.add(2)
+    github.add(3, "sha-" + "a" * 40)
+    github.lists[0][0].update({"pods": [], "charts": [reference], "unread_charts": []})
+    refs = tmp_path / "references.json"
+    refs.write_text(
+        json.dumps(
+            {
+                "observed_at": NOW.isoformat(),
+                "sources": ["pods", "workloads", "runner_sets"],
+                "images": [prefix + ":dev-1234567"],
+            }
+        )
+    )
+
+    def pins() -> tuple[set[str], set[str], dict[str, str]]:
+        return set(), set(), {"main": "main-head"}
+
+    monkeypatch.setattr(cleanup, "repository_pins", pins)
+    assert run(tmp_path, "--include-build-tags", "--image-references", str(refs), apply=False) == int(qualified)
+    assert github.deleted == []
+    report = json.loads((tmp_path / "report.json").read_text())
+    if not qualified:
+        assert report["protection"]["complete"] is True
+        assert report["protection"]["retained_packages"] == {APP: [prefix]}
+        assert report["candidates"][APP] == []
