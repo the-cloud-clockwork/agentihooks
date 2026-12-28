@@ -2,6 +2,7 @@ import io
 import json
 import subprocess
 import zipfile
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -66,6 +67,7 @@ def proof(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(tests_only_proof.ci_test_plan, "find_record", lambda *args: state["manifest"])
     monkeypatch.setattr(github_reads, "rest", fetch)
+    state["job_log"] = github_reads.job_log
     monkeypatch.setattr(github_reads, "job_log", lambda endpoint, fetch: fetch())
     monkeypatch.setattr(fresh_proof, "_read", read)
     monkeypatch.setattr(fresh_proof, "_unloaded", lambda *args: False)
@@ -105,6 +107,32 @@ def _read(state: dict[str, Any], path: str) -> Any:
             "total_count": 1,
         }
     raise AssertionError(path)
+
+
+@pytest.mark.parametrize("evidence", ["passed", "failed-run", "skipped", "missing"])
+@pytest.mark.feature("job-log-without-stored-login")
+def test_tests_only_close_without_a_stored_user_still_requires_executed_green_tests(
+    proof: dict[str, Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path, evidence: str
+) -> None:
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+
+    def identity(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        raise subprocess.CalledProcessError(1, command, stderr="could not find key user")
+
+    monkeypatch.setattr(github_reads.subprocess, "run", identity)
+    monkeypatch.setattr(github_reads, "job_log", proof["job_log"])
+    if evidence == "failed-run":
+        proof["run"]["conclusion"] = "failure"
+    elif evidence == "skipped":
+        proof["log"] = "[gw0] [100%] SKIPPED tests/swarm/test_example.py::test_one\n"
+    elif evidence == "missing":
+        proof["log"] = "[gw0] [100%] PASSED tests/swarm/test_other.py::test_other\n"
+    assert bool(close()) == (evidence != "passed")
+    if evidence == "passed":
+        assert "repos/o/r/actions/jobs/8/logs" in proof["downloads"]
 
 
 @pytest.mark.feature("tests-only-fix-closes-on-dev-tests")

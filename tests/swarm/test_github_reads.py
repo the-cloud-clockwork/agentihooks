@@ -20,6 +20,29 @@ READ = ["gh", "api", ENDPOINT]
 TOKEN = "ghp_value_that_never_reaches_disk"
 
 
+@pytest.mark.parametrize("account", ["missing", "blank"])
+@pytest.mark.feature("job-log-without-stored-login")
+def test_job_logs_without_account_identity_are_read_without_retaining_a_copy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, account: str
+) -> None:
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("GH_CONFIG_DIR", str(tmp_path / "gh"))
+    monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
+
+    def identity(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+        if account == "missing":
+            raise subprocess.CalledProcessError(1, command, stderr="could not find key user")
+        return subprocess.CompletedProcess(command, 0, " \n", "")
+
+    monkeypatch.setattr(github_reads.subprocess, "run", identity)
+    endpoint = "repos/o/r/actions/jobs/1/logs"
+    logs = iter(["first account log", "second account log"])
+    assert github_reads.job_log(endpoint, lambda: next(logs)) == "first account log"
+    assert github_reads.job_log(endpoint, lambda: next(logs)) == "second account log"
+    assert not list((tmp_path / "state").rglob("*.log"))
+
+
 @pytest.fixture
 def clock(monkeypatch):
     for name in ("GH_TOKEN", "GITHUB_TOKEN", "GH_CONFIG_DIR"):

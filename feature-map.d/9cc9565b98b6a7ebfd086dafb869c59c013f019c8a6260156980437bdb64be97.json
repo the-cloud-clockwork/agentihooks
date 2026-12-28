@@ -1,0 +1,12 @@
+{
+  "id": "job-log-without-stored-login",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-job-log-without-stored-login",
+  "behaviour": "Job logs remain readable without a stored GitHub user, keeping unknown accounts uncached, known accounts isolated and tests only closures dependent on executed green tests.",
+  "seam": "github_reads.job_log and fresh_proof.require",
+  "tests": [
+    "tests/swarm/test_github_reads.py::test_job_logs_without_account_identity_are_read_without_retaining_a_copy",
+    "tests/doctor/test_ci_read.py::test_retained_logs_follow_the_gh_account_without_preference_invalidation",
+    "tests/swarm/test_tests_only_proof.py::test_tests_only_close_without_a_stored_user_still_requires_executed_green_tests"
+  ]
+}

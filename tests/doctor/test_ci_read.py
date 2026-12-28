@@ -4,6 +4,8 @@ import re
 import subprocess
 import time
 from collections import Counter
+from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -290,7 +292,10 @@ def test_job_logs_survive_attempt_cache_loss_and_concurrent_collectors(monkeypat
     assert github_reads.counts(0, clock[0] + 1)["doctor.ci.job_log"] == 2
 
 
-def test_retained_logs_follow_the_gh_account_without_preference_invalidation(monkeypatch, tmp_path):
+@pytest.mark.feature("job-log-without-stored-login")
+def test_retained_logs_follow_the_gh_account_without_preference_invalidation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     from scripts.swarm import github_reads
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "state"))
@@ -301,7 +306,7 @@ def test_retained_logs_follow_the_gh_account_without_preference_invalidation(mon
     host = ["github.com"]
     monkeypatch.delenv("GH_HOST", raising=False)
 
-    def identity(command, **kwargs):
+    def identity(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         assert command == ["gh", "config", "get", "user", "--host", host[0]]
         assert kwargs == {"capture_output": True, "text": True, "check": True, "timeout": 5}
         return subprocess.CompletedProcess(command, 0, account[0], "")
@@ -312,7 +317,7 @@ def test_retained_logs_follow_the_gh_account_without_preference_invalidation(mon
     preferences = config / "config.yml"
     preferences.touch()
     endpoint = "repos/o/r/actions/jobs/1/logs"
-    logs = iter(["first", "second", "enterprise"])
+    logs = iter(["first", "second", "enterprise", "unknown", "unknown again"])
     assert github_reads.job_log(endpoint, lambda: next(logs)) == "first"
     preferences.unlink()
     preferences.touch()
@@ -325,8 +330,8 @@ def test_retained_logs_follow_the_gh_account_without_preference_invalidation(mon
     monkeypatch.setenv("GH_HOST", host[0])
     assert github_reads.job_log(endpoint, lambda: next(logs)) == "enterprise"
     account[0] = ""
-    with pytest.raises(ValueError, match="^GitHub account identity is unavailable$"):
-        github_reads.job_log(endpoint, lambda: next(logs))
+    assert github_reads.job_log(endpoint, lambda: next(logs)) == "unknown"
+    assert github_reads.job_log(endpoint, lambda: next(logs)) == "unknown again"
 
 
 def test_attempt_reader_downloads_only_completed_unskipped_jobs():
