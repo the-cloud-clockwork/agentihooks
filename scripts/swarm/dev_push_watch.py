@@ -1,16 +1,19 @@
 """Dev push watch: tells the agents whose landings are in a red Dev push round about each error the round added.
 
 The promotion refresh of the tick calls it. It reads the failed jobs of a round while the round still runs, so a repair
-can join the next one. An error the last finished round already held is not told again. An error in a file that landings
-since the last green round changed goes to those landings, else to those that changed a file its failure text names,
-else to every landing since then; the master hears of an error when one of its landings has no live agent or names no
-task. A job whose runner was lost goes to no landing: the slave seat hears of it and the round starts again once.
+can join the next one. Each receiver gets one notice for a round, and another only when the round shows a new error text:
+failed tests with the same error text are one cause. An error or a cause the last finished round already held is not
+told again. An error goes to the landings since the last green round that changed its own file or a file its failure
+text names, for a cause in several test files the file all of them name, else to every landing since then; the master
+hears of an error when one of its landings has no live agent or names no task. One agent takes the repair of a round,
+and later notices name it. A job whose runner was lost goes to no landing: the slave seat hears of it and the round starts again once.
 
 In the swarm of this repository it also tells the master of each failed run a schedule started, here or in antoncore.
 """
 
 from __future__ import annotations
 
+import argparse
 import json
 import re
 import subprocess
@@ -21,12 +24,14 @@ from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 
 from scripts.ci_gate_dispatch import SHORT_RUN, SHORT_SET
+from scripts.inbox.record_step import step
 from scripts.inbox.store import InboxStore
 from scripts.swarm import dev_red, github_reads, naming, panic, promotion_owner, promotion_watch, release_wait
 from scripts.swarm.ledger_events import Mail
-from scripts.swarm.store import PREFIX
+from scripts.swarm.store import PREFIX, SwarmError
 
 if TYPE_CHECKING:
+    from scripts.inbox.record_store import Commands
     from scripts.swarm.store import RedisStore, SwarmConfig
 
 CALLER = "swarm.dev_push_watch"
@@ -43,7 +48,13 @@ SELECTED = re.compile(r"\bfiles_\d+=(.*)")
 SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
+BARE_TASK = re.compile(r"(?<![\w/.-])(?:(?:t|doc|sl)(?:-[a-z0-9]+){2,}|t\d{3,})(?![\w/-])")
 FILE = re.compile(r"(?<!\S)\S+?\.py\b")
+REST = re.compile(r".*")
+RAISED = re.compile(r"^E\s+(\w[\w.]*(?:Error|Exception|Exit|Interrupt): .*\S)", re.MULTILINE)
+VAGUE = re.compile(r"(?:[\w.]+:?)?")
+COMPARED = re.compile(r"(?:AssertionError: )?assert\b")
+RUN_URL = re.compile(r"https://github\.com/[^/]+/[^/]+/actions/runs/(\d+)(?:[/?#].*)?")
 STAMP = re.compile(r"^\S+Z ", re.MULTILINE)
 SECTION = re.compile(
     r"^_+ (?:ERROR (?:at \w+ of|collecting) )?(\S[^\s\[]*)(?:\[[^\n]*)? _+\n(.*?)(?=^(?:_+ [^\n]* _+$|=+ |-+ Captured ))",
@@ -57,15 +68,19 @@ LOGS_A_PASS = 4
 PATHS_A_PASS = 10
 GREENS_A_PASS = 4
 NAMED = 10
+SAID = 300
 LOG_TRIES = 3
 KEEP_S = 86_400
-TEXT = (
-    "Dev push round {url} is red on errors it added: {errors}. {why}{landed} Repair yours on dev now: no image and no "
-    "full gate comes out until a round is green."
-)
+TEXT = "Dev push round {url} is red on errors it added: {causes}{landed} {repair}"
 LANDED = " The landings looked at, cancelled rounds included, likeliest first: {tasks}."
+REPAIR = (
+    "Repair yours on dev now: no image and no full gate comes out until a round is green. Take the repair first, which "
+    "also tells who holds it once somebody does: agentihooks swarm {slug} repair {url}"
+)
+HELD = "{holder} holds the repair of this round, so send it what you know and repair nothing beside it."
+HOLDING = "You hold the repair of this round: no image and no full gate comes out until a round is green."
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
-UNNAMED = "a landing that names no task"
+UNNAMED = "commit {sha} that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
 LOST_SIGN = "lost communication with the server"
 LOST_TEXT = (
@@ -123,13 +138,41 @@ def _read(repo: str, endpoint: str, jq: str, run: Callable[..., Any], pages: tup
 
 
 def _failure_text(error: str, sections: list[tuple[str, str]]) -> str:
-    """What the pytest report says of a failed test, which heads its section with the test's name and no file."""
-    title = ".".join(error.split("::")[1:]) or error
+    """What the pytest report says of a failed test, which heads its section with the test's name, without the file
+    and the group a test runs in."""
+    title = ".".join(error.split("@")[0].split("::")[1:]) or error
     return "".join(body for name, body in sections if name == title)
 
 
+def _said(log: str) -> dict[str, str]:
+    """The error text the summary line of each failed test ends with."""
+    said: dict[str, str] = {}
+    for found in promotion_watch.FAILED_TEST.finditer(log):
+        rest = REST.match(log, found.end()) if found[0].endswith(" - ") else None
+        if rest:
+            said.setdefault(found[1].split("[")[0], rest[0].strip()[:SAID])
+    return said
+
+
+def _error_text(report: str) -> str:
+    """The error text of a failed test, whose report starts with its summary text: the last exception of the report
+    when that line says nothing, and empty when neither says a thing."""
+    said = report.partition("\n")[0].strip()
+    if not VAGUE.fullmatch(said):
+        return said
+    raised = RAISED.findall(report)
+    return raised[-1][:SAID] if raised else ""
+
+
+def _cause(error: str, report: str) -> str:
+    """What failed tests of one cause share: their error text, which counts for one test file only when it compares
+    values and gives no reason; an error without a text stands for itself."""
+    said = _error_text(report)
+    return f"{error.split('::')[0]} {said}" if COMPARED.match(said) else said or error
+
+
 def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Callable[..., Any]) -> dict[str, str]:
-    """The errors a job's log names, each with its failure text."""
+    """The errors a job's log names, each with its summary text and, below it, its failure text."""
     try:
         log = _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/jobs/{job['id']}/logs", "--allow-escape-sequences")
     except dev_red.READ_ERRORS:
@@ -139,8 +182,10 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
         if count < LOG_TRIES:
             raise
         log = ""
-    sections = SECTION.findall(STAMP.sub("", log))
-    return {error: _failure_text(error, sections) for error in errors_of(_job_name(job), log)}
+    sections, said = SECTION.findall(STAMP.sub("", log)), _said(log)
+    return {
+        error: f"{said.get(error, '')}\n{_failure_text(error, sections)}" for error in errors_of(_job_name(job), log)
+    }
 
 
 def _job_name(job: dict[str, Any]) -> str:
@@ -149,10 +194,12 @@ def _job_name(job: dict[str, Any]) -> str:
 
 def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tuple[dict[str, set[str]], list[str]]:
     """The tasks each commit since a base names, by commit, and the files changed since; a commit that names no task
-    counts as a landing no agent holds."""
+    counts under its own name as a landing no agent holds."""
     asked = f"repos/{{owner}}/{{repo}}/compare/{before}...{head}?per_page=100"
     found = _read(repo, asked, LANDED_JQ, run, ("--paginate",))
-    tasks = {row["sha"]: set(TASK.findall(row["message"])) or {UNNAMED} for row in found if "sha" in row}
+    tasks = {
+        row["sha"]: _tasks_of(row["message"]) or {UNNAMED.format(sha=row["sha"][:10])} for row in found if "sha" in row
+    }
     return tasks, [row["filename"] for row in found if "filename" in row]
 
 
@@ -162,6 +209,11 @@ def _checkout(match: re.Match[str]) -> str:
         if parts[index] and parts[index] == parts[index + 1]:
             return "/".join(parts[index + 2 :])
     return match[0]
+
+
+def _tasks_of(message: str) -> set[str]:
+    """The tasks a commit message names behind the word task, else every task id in it."""
+    return set(TASK.findall(message) or BARE_TASK.findall(message))
 
 
 def _named(text: str, files: Iterable[str]) -> list[str]:
@@ -179,8 +231,8 @@ def _names(path: str) -> str:
 def _pointed(
     repo: str, head: str, errors: dict[str, list[str]], landings: dict[str, set[str]], run: Callable[..., Any]
 ) -> dict[str, set[str]]:
-    """The tasks each error, given with the files its text names, points at: those that changed its own file, else
-    those that changed such a file."""
+    """The tasks each error, given with the files its text names, points at: those that changed its own file or such a
+    file."""
     changed: dict[str, set[str]] = {}
 
     def landed(paths: list[str]) -> set[str]:
@@ -194,7 +246,21 @@ def _pointed(
         return {task for path in paths for task in changed[path]}
 
     own = {error: landed(FILE.findall(error.removeprefix("type errors in "))[:1]) for error in errors}
-    return {error: own[error] or landed(files) for error, files in errors.items()}
+    return {error: own[error] | landed(files) for error, files in errors.items()}
+
+
+def _shared(found: dict[str, str], named: dict[str, list[str]]) -> dict[str, list[str]]:
+    """The files that every report of a cause names, by cause, for a cause with failed tests in several files. A report
+    that names no file is left out of the count."""
+    causes: dict[str, list[str]] = {}
+    for error, report in found.items():
+        causes.setdefault(_cause(error, report), []).append(error)
+    shared: dict[str, list[str]] = {}
+    for cause, errors in causes.items():
+        lists = [named[error] for error in errors if named[error]]
+        if lists and len({error.split("::")[0] for error in errors}) > 1:
+            shared[cause] = [path for path in lists[0] if all(path in names for names in lists)]
+    return shared
 
 
 def _ran(repo: str, green: dict[str, Any], tests: set[str], run: Callable[..., Any]) -> set[str]:
@@ -234,10 +300,14 @@ def _since(
     repo: str, base: str, head: str, found: dict[str, str], run: Callable[..., Any]
 ) -> tuple[dict[str, set[str]], set[str]]:
     """The tasks each error, given with its failure text, points at among the landings since a base, and every task
-    landed since."""
+    landed since. The errors of one cause point at the landings of the files all of them name, where there are any."""
     landings, files = _landings(repo, base, head, run)
     named = {error: _named(text, files) for error, text in found.items()}
-    return _pointed(repo, head, named, landings, run), {task for tasks in landings.values() for task in tasks}
+    shared = _pointed(repo, head, _shared(found, named), landings, run)
+    pointed = {error: shared.get(_cause(error, text), set[str]()) for error, text in found.items()}
+    alone = {error: named[error] for error, tasks in pointed.items() if not tasks}
+    pointed |= _pointed(repo, head, alone, landings, run)
+    return pointed, {task for tasks in landings.values() for task in tasks}
 
 
 def _blame(
@@ -268,29 +338,83 @@ def _list(names: list[str]) -> str:
     return ", ".join(names[:NAMED]) + more
 
 
+def _causes(errors: Iterable[str], reports: dict[str, str]) -> str:
+    """The errors by cause, the cause with the most failed tests first, each error text shown once."""
+    causes: dict[str, list[str]] = {}
+    for error in sorted(errors):
+        causes.setdefault(_cause(error, reports.get(error, "")), []).append(error)
+    lines: list[str] = []
+    for names in sorted(causes.values(), key=len, reverse=True):
+        said = _error_text(reports.get(names[0], ""))
+        count = f"{len(names)} failed tests" if len(names) > 1 else "a failed test"
+        lines.append(f'{count} with the error text "{said}": {_list(names)}' if said else _list(names))
+    return _list(lines)
+
+
 def _tell(
-    mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]], landed: Iterable[str] = ()
+    mail: Any,
+    doc: dict[str, Any],
+    last: dict[str, Any],
+    suspects: dict[str, set[str]],
+    landed: Iterable[str] = (),
+    reports: dict[str, str] | None = None,
+    holder: str = "",
 ) -> list[str]:
+    """Send each receiver one notice with all its errors, by the landings of it that can have caused them."""
     rows = {task["id"]: task for task in doc.get("tasks", [])}
-    told: dict[tuple[str, frozenset[str], int], set[str]] = {}
+    told: dict[str, dict[tuple[frozenset[str], int], set[str]]] = {}
     for error, tasks in suspects.items():
         holders = {task: mail.seats.get(rows.get(task, {}).get("claimed_by")) for task in tasks}
         for address in {seat for seat in holders.values() if seat}:
             mine = frozenset(task for task, seat in holders.items() if seat == address)
-            told.setdefault((address, mine, len(tasks)), set()).add(error)
+            told.setdefault(address, {}).setdefault((mine, len(tasks)), set()).add(error)
         gone = frozenset(task for task, seat in holders.items() if not seat)
         if gone or not tasks:
-            told.setdefault((mail.master, gone, 0), set()).add(error)
+            told.setdefault(mail.master, {}).setdefault((gone, 0), set()).add(error)
+    since = LANDED.format(tasks=", ".join(landed)) if landed else ""
     actions: list[str] = []
-    for (address, tasks, count), errors in told.items():
-        listed = sorted(errors)
-        names = ", ".join(sorted(tasks)) or "a task"
-        why = YOURS.format(tasks=names, count=count) if count else GONE.format(tasks=names)
-        since = LANDED.format(tasks=", ".join(landed)) if landed else ""
-        text = TEXT.format(url=last["html_url"], errors=_list(listed), why=why, landed=since)
-        digest = sha256("\n".join([*listed, *sorted(tasks)]).encode()).hexdigest()[:16]
+    for address, groups in told.items():
+        parts: list[str] = []
+        for (tasks, count), errors in groups.items():
+            names = _list(sorted(tasks)) or "a task"
+            why = YOURS.format(tasks=names, count=count) if count else GONE.format(tasks=names)
+            parts.append(f"{_causes(errors, reports or {})}. {why}")
+        repair = _repair_line(mail, address, holder, last["html_url"])
+        text = TEXT.format(url=last["html_url"], causes=" Also: ".join(parts), landed=since, repair=repair)
+        listed = sorted({error for errors in groups.values() for error in errors})
+        digest = sha256("\n".join(listed).encode()).hexdigest()[:16]
         actions += mail.send(f"dev-push-{last['id']}-{address}-{digest}", address, text)
     return actions
+
+
+def _repair_line(mail: Any, address: str, holder: str, url: str) -> str:
+    """Who repairs the round: the live agent that took it, else the receiver, who is asked to take it."""
+    if holder not in mail.seats:
+        return REPAIR.format(slug=mail.slug, url=url)
+    return HOLDING if mail.seats[holder] == address else HELD.format(holder=holder)
+
+
+def repair_command(store: RedisStore, args: argparse.Namespace) -> None:
+    """agentihooks swarm SLUG repair RUN_URL: take the repair of a red Dev push round, or print the live agent that
+    holds it already."""
+    from scripts.swarm import cli
+
+    found = RUN_URL.fullmatch(args.url)
+    if found is None:
+        raise SwarmError(f"{args.url} is no link of a GitHub Actions run")
+    me: str = cli._me(store, args).name  # pyright: ignore[reportPrivateUsage, reportUnknownMemberType]
+    live = {agent.name for agent in store.agents(args.slug) if agent.state != "finished"}
+    held = key(args.slug, f"repair:{found[1]}")
+
+    def body(commands: Commands) -> str:
+        holder = commands.get(held)
+        if holder in live:
+            return str(holder)
+        commands.set(held, me, ex=KEEP_S)
+        return me
+
+    holder = step(store.redis, body, (held,))
+    print(json.dumps({"round": args.url, "holder": holder, "yours": holder == me}))
 
 
 def _lost(repo: str, job: dict[str, Any], run: Callable[..., Any]) -> bool:
@@ -331,6 +455,11 @@ def _tell_lost(store: RedisStore, slug: str, last: dict[str, Any], lost: set[str
     return mail.send(f"dev-push-lost-{last['id']}-{last['run_attempt']}", address, text)
 
 
+def _new(found: dict[str, str], held: set[str]) -> dict[str, str]:
+    """The errors, given with their failure texts, that are held neither by name nor by cause."""
+    return {error: found[error] for error in sorted(found) if held.isdisjoint((error, _cause(error, found[error])))}
+
+
 def _round(
     slug: str, store: RedisStore, doc: dict[str, Any], repo: str, last: dict[str, Any], earlier: list[Any], run: Any
 ) -> tuple[list[str], bool]:
@@ -351,17 +480,17 @@ def _round(
             redis.expire(gone, KEEP_S)
         else:
             found |= _job_errors(redis, slug, repo, job, run)
-    new = sorted(found.keys() - redis.smembers(key(slug, "open")) - redis.smembers(errors))
+    new = _new(found, redis.smembers(key(slug, "open")) | redis.smembers(errors))
     actions: list[str] = []
     if new:
-        suspects, landed = _blame(repo, last, earlier, {error: found[error] for error in new}, run)
+        suspects, landed = _blame(repo, last, earlier, new, run)
         mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
-        actions = _tell(mail, doc, last, suspects, landed)
+        actions = _tell(mail, doc, last, suspects, landed, new, redis.get(key(slug, f"repair:{last['id']}")) or "")
     if now:
         redis.sadd(read, *(str(job["id"]) for job in now))
         redis.expire(read, KEEP_S)
     if found:
-        redis.sadd(errors, *found)
+        redis.sadd(errors, *found, *(_cause(error, report) for error, report in found.items()))
         redis.expire(errors, KEEP_S)
     cancelled = last["conclusion"] == "cancelled"
     if last["status"] != "completed" or len(unread) > len(now) or (cancelled and not failed):

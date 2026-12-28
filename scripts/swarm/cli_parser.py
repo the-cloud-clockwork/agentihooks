@@ -6,6 +6,7 @@ def build_parser() -> argparse.ArgumentParser:
     from scripts.inbox import warrant
     from scripts.swarm import cli as cli_module
     from scripts.swarm import (
+        dev_push_watch,
         instruction_cli,
         landing_stop,
         launch_starts,
@@ -149,6 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
     landings.add_argument("--repo", action="append", default=[], help="stop: OWNER/NAME, else the three swarm repos")
     landings.add_argument("--exempt", action="append", default=[], help="stop: an agent or task let through")
     landings.set_defaults(handler=landing_stop.command)
+    repair = sub.add_parser("repair")
+    repair.add_argument("url", help="the link of the red Dev push run")
+    repair.set_defaults(handler=dev_push_watch.repair_command)
     sub.add_parser("prepare")
     publish = sub.add_parser("publish")
     publish.add_argument("--message", "-m", required=True)
