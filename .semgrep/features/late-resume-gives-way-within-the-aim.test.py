@@ -1,0 +1,9 @@
+RESUME_RUN_SECONDS = 120
+# ruleid: late-resume-gives-way-within-the-aim
+RESUME_DEADLINE_MS = 1_800_000
+# ruleid: late-resume-gives-way-within-the-aim
+RESUME_DEADLINE_MS = 300_001
+# ok: late-resume-gives-way-within-the-aim
+RESUME_DEADLINE_MS = 300_000
+# ok: late-resume-gives-way-within-the-aim
+RESUME_DEADLINE_MS = 240_000

@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from tests.chaos import power
+from tests.chaos import power, tasks
 
 SCENE, WHOLE = "night-keeper", "night-whole"
 PLAYS, MOST_CUTS, WITHIN_S, AIM_S, MOST_SAID = 5, 3, 120.0, 600.0, 400
@@ -90,9 +90,10 @@ def misses(report: Mapping[str, Any]) -> list[str]:
         f"{name} leads short of its copies after the way back: {said}"
         for name, said in report.get("short_of_copies", {}).items()
     ]
-    if "cut" in report["stages"] and report.get("streams") and back_after_s(report) > AIM_S:
-        found.append(f"the gate opened {back_after_s(report)} s after the servers started, the aim is {AIM_S:g} s")
-    return found
+    took = back_after_s(report) if "cut" in report["stages"] and report.get("streams") else None
+    if took is not None and took > AIM_S:
+        found.append(f"the gate opened {took} s after the servers started, the aim is {AIM_S:g} s")
+    return found + tasks.misses(report.get("tasks") or {}, took, AIM_S)
 
 
 def played(folder: Path, scene: power.Scene, within_s: float, binary: str | None = None) -> dict[str, Any]:
@@ -115,6 +116,7 @@ def line(number: int, report: Mapping[str, Any], short: list[str]) -> dict[str, 
         "cuts": report["cuts"],
         "back_after_s": back_after_s(report) if report.get("streams") else None,
         "starters": (report.get("starters") or {}).get("at_work_after_s"),
+        "tasks": {task: tasks.way(one) for task, one in (report.get("tasks") or {}).items()},
         "streams": {
             name: {key: one.get(key) for key in ("way", "leader", "led_after_s", "after_s")}
             for name, one in report.get("streams", {}).items()

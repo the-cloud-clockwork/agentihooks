@@ -1,0 +1,25 @@
+rules:
+  - id: power-cut-plays-interrupted-tasks
+    languages: [python]
+    severity: ERROR
+    message: >-
+      The whole play of the power cut once counted a first launch after the cut as a task's one successor: the hive of
+      the play had launched nothing before the cut, and the play was green with no task interrupted. The tasks part of
+      a play falls short for every task no agent held when the power was cut: keep that judgement in misses.
+    paths:
+      include:
+        - /tests/chaos/tasks.py
+        - power-cut-plays-interrupted-tasks.test.py
+    patterns:
+      - pattern: |
+          def misses(...):
+              ...
+      - pattern-not: |
+          def misses(...):
+              ...
+              for $TASK, $ONE in $FOUND.items():
+                  ...
+                  if not $ONE["interrupted"]:
+                      ...
+                  ...
+              ...

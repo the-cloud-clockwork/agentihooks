@@ -1,0 +1,12 @@
+{
+  "id": "hub-follows-resume-orders",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The hub reads the answer to a resume order that holds an agent's exit every fifteen seconds, not at its next pass five minutes later: an order its hive answered failed, or left unanswered until its deadline, gives the task to a fresh agent at that look, also when the hive reports nothing new. A look after the hive resumed the agent orders no second resume and takes nothing away. The exits it follows are those the last pass found held, so a swarm with none costs no read between two passes.",
+  "seam": "scripts.hub.reconciler.Reconciler.poll, Reconciler._follow and reconciler._unanswered over scripts.hub.exit_holds.records; scripts.hub.lifecycle.Lifecycle.follow and Lifecycle._resumed",
+  "semgrep_rule": "hub-follows-resume-orders",
+  "tests": [
+    "tests/hub/test_dead_resume_hub.py::test_a_failed_resume_hands_the_task_to_a_fresh_agent_at_the_next_look_not_the_next_pass",
+    "tests/hub/test_dead_resume_hub.py::test_a_look_after_the_hive_resumed_the_agent_orders_no_second_resume_and_takes_nothing_away"
+  ]
+}
