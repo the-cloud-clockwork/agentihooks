@@ -204,14 +204,39 @@ bytes as before.
 The layers of a home are the package, the bundles and the profiles of its chain, linked ones included. The chain is
 the one the home was rendered for, or the installed one for a home `agentihooks init` wrote.
 
-A size over budget is marked and does not fail the check. These faults do, with exit code 1:
+A size over budget is a fault, and so are these; one fault makes the exit code 1:
 
 - a guard named in inline code, such as `branch_guard.py`, that no hook module, role guard or condition of the
   home's layers has;
 - a skill the front door names that the home was rendered without;
 - a file a skill links that is missing or outside the skill;
 - a citation that two documents answer, or of a number the cited manifesto has no heading for;
-- an enforcement or asset of a sidecar that no longer exists.
+- an enforcement or asset of a sidecar that no longer exists;
+- a section of a `doctrine.yaml` whose id or title no heading of its document holds;
+- a tool trigger, path glob or content pattern that does not compile, the `paths:` of a rule included;
+- an `enforcements` name that is no guard of the package, no enforcement id, no condition name and no
+  `conditions:<file>` of the home's layers;
+- a digest over 400 characters, or a front door skill whose description holds more than 1,024;
+- 240 characters or more, spacing and case aside, that stand both in the persona and in a section on demand; a digest may
+  repeat its section;
+- a front door skill or template that no layer ships;
+- a citation such as `§4.4` in a profile's `CLAUDE.md` that names no document, or one that two documents answer.
+
+A section on demand over 8,000 characters is printed as a `NOTE` and does not fail the check.
+
+The check reads this session's home, or another one:
+
+```bash
+agentihooks doctrine check --home <home>
+agentihooks doctrine check --profile engineer
+agentihooks doctrine check --bundle
+agentihooks doctrine check --bundle ~/dev/my-bundle --profile engineer --json
+```
+
+`--profile` renders the profile into a scratch folder and checks that home. `--bundle` alone checks the package and the
+linked bundle without a home, so no size of a persona is reported. With a path it checks the bundle in that folder as if
+it were the only one linked; the shared, user and linked profiles of this machine are left out. `--json` prints the sizes
+and the findings, each with its `kind`, the place it is in, its message and whether it is only a note.
 
 The digests and the instructions text of a sidecar are checked like the documents. A citation of a manifesto the role
 does not receive is not reported. A home without disclosure needs `--home`, and there citations are not checked.

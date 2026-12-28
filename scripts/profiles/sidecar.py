@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import cast
 
-from hooks.context import conditions, profile_chain, tool_matcher
+from hooks.context import guards_registry, profile_chain, tool_matcher
 from hooks.doctrine import schema
 from hooks.doctrine.schema import DoctrineError, Section
 
@@ -96,33 +95,7 @@ def load(root: Path, registry: frozenset[str]) -> Sidecar | None:
     return Sidecar(path, instructions, sections)
 
 
-def _condition_names(folder: Path) -> Iterable[str]:
-    parse = cast(Callable[[str], dict[str, object]], conditions.parse_filename)
-    for path in folder.glob("*"):
-        if path.is_file() and not conditions.is_ignored(path.name):
-            try:
-                yield str(parse(path.name)["name"])
-            except ValueError:
-                continue
-
-
-def _enforcement_ids(path: Path) -> Iterable[str]:
-    try:
-        loaded: object = json.loads(path.read_text())
-    except (OSError, ValueError):
-        return
-    rows = cast(dict[str, object], loaded).get("enforcements") if isinstance(loaded, dict) else loaded
-    for row in cast(list[object], rows) if isinstance(rows, list) else []:
-        if isinstance(row, dict) and isinstance(found := cast(dict[str, object], row).get("id"), str):
-            yield found
-
-
 def registered(roots: Iterable[Path]) -> frozenset[str]:
     """Every guard and enforcement a session of these layers can meet: hook modules, role guards, conditions and ids."""
-    modules = [Path(conditions.__file__).parent, profile_chain.PACKAGE_ROLES / "_guards"]
-    names = {path.stem for folder in modules for path in folder.glob("*.py")}
-    names.update(_condition_names(PACKAGE / "conditions"))
-    for root in roots:
-        names.update(_condition_names(root / ".claude" / "conditions"))
-        names.update(_enforcement_ids(root / "enforcements.json"))
-    return frozenset(names)
+    modules = Path(guards_registry.__file__).parent.glob("*.py")
+    return guards_registry.known(roots) | {path.stem for path in modules}
