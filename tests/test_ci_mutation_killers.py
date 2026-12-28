@@ -198,7 +198,7 @@ def test_the_selection_runner_orders_by_kills_and_records_them_only_for_mutants(
 
     class PytestRunner:
         def execute_pytest(self, params, **kwargs):
-            plugins = kwargs.get("plugins", [])
+            plugins = [plugin for plugin in kwargs.get("plugins", []) if hasattr(plugin, "pytest_runtest_logreport")]
             runs.append((list(params), len(plugins)))
             for plugin in plugins:
                 plugin.pytest_runtest_logreport(_report("tests/test_c.py::slow"))
@@ -257,7 +257,7 @@ def test_a_mutant_killed_only_by_a_branch_new_test_dies_on_the_first_test_run(tm
 
     class PytestRunner:
         def execute_pytest(self, params, **kwargs):
-            plugins = kwargs.get("plugins", [])
+            plugins = [plugin for plugin in kwargs.get("plugins", []) if hasattr(plugin, "pytest_runtest_logreport")]
             runs.append(list(params))
             for plugin in plugins:
                 for test in params:
