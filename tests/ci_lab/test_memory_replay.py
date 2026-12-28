@@ -174,3 +174,36 @@ def test_replay_budget_is_red_only_after_it_reports_the_complete_workload(
     reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert reports[-1]["members"] == reports[-1]["tests"] == 3
     assert reports[-1]["payload_bytes"] > 0
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_counts_every_queued_unit_beside_two_independent_cached_manifests(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    result = memory_replay.retention(archive, backfill=26984, promotion=655)
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [row["stage"] for row in reports] == ["cache 1", "cache 2", "queue", "queue released", "cache released"]
+    assert result["backfill_units"] == 26984
+    assert result["promotion_units"] == 655
+    assert result["queued_units"] == result["demand_jobs"] == 27639
+    assert result["cached_revisions"] == 2
+    assert result["cached_tests"] == 6
+    assert result["shared_revision_records"] is False
+    assert result["queue_source"] == "synthetic slots at reported cardinalities"
+    assert all(row["rss_bytes"] > 0 for row in reports)
+    assert all(row["traced_bytes"] >= 0 for row in reports)
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_cli_reports_complete_work_before_its_memory_budget_fails(
+    archive: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert (
+        memory_replay.main(
+            [str(archive), "--retention", "--backfill", "26984", "--promotion", "655", "--limit-mib", "1"]
+        )
+        == 1
+    )
+    rows = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert rows[-1]["queued_units"] == 27639
+    assert rows[-1]["stage"] == "cache released"
