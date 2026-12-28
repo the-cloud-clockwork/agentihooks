@@ -1,0 +1,10 @@
+{
+  "id": "lab-audit-hook-frame",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-audit-hook-frame",
+  "behaviour": "The installed lab audit hook releases its caller immediately with cyclic collection disabled while preserving the recorded relative file name and process log location.",
+  "seam": "scripts.ci_lab.open_capture.install audit callback",
+  "tests": [
+    "tests/ci_lab/test_open_capture.py::test_an_installed_capture_releases_its_caller_without_cyclic_collection"
+  ]
+}
