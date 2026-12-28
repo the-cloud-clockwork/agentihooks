@@ -454,6 +454,7 @@ async def test_fastmcp_reference_contracts(tmp_path: Path) -> None:
 
     from fastmcp import Client, FastMCP
     from fastmcp.exceptions import ToolError
+    from mcp.types import TextResourceContents
 
     skill = Path(__file__).resolve().parents[1] / "profiles" / "package" / "skills" / "fastmcp-build"
     root = tmp_path / "runbooks"
@@ -467,7 +468,9 @@ async def test_fastmcp_reference_contracts(tmp_path: Path) -> None:
     async with Client(server, mode="legacy") as client:
         assert [tool.name for tool in await client.list_tools()] == ["read_runbook"]
         assert (await client.call_tool("read_runbook", {"path": "start.md"})).data == "# Start"
-        assert (await client.read_resource("runbook://start.md"))[0].text == "# Start"
+        contents = await client.read_resource("runbook://start.md")
+        assert isinstance(contents[0], TextResourceContents)
+        assert contents[0].text == "# Start"
         for path in ("../private.md", "escape.md", str(private)):
             with pytest.raises(ToolError, match="inside the runbook root"):
                 await client.call_tool("read_runbook", {"path": path})

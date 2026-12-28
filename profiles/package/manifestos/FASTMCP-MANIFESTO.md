@@ -44,7 +44,7 @@ Applies to every role building, changing or consuming an MCP server. Read the re
 
 ## 7. Notifications and reload
 
-- Emit `list_changed` only inside an active request with the negotiated notification capability. An out-of-request watcher updates shared catalog state and records a pending invalidation; the next eligible request sends it. Never fabricate a request context or notify historical sessions.
+- Emit **list_changed** only inside an active request with the negotiated notification capability. An out-of-request watcher updates shared catalog state and records a pending invalidation; the next eligible request sends it. Never fabricate a request context or notify historical sessions.
 - Use `watchfiles` in development and the daemon. Debounce edits, build a complete replacement snapshot and swap atomically. Keep the last valid snapshot on parse failure. Notify only affected catalog categories and changed resource contents. Test additions, removals, failed reload and requestless changes.
 
 ## 8. Elicitation guard pattern and the Elicitation hook
@@ -75,7 +75,7 @@ Applies to every role building, changing or consuming an MCP server. Read the re
 
 - An in-memory `Client` over the composition root proves catalog names, schemas, annotations, results and refusals. Use `mode="legacy"` for legacy capability tests and separately cover default negotiation and its refusals. Direct decorated-function calls skip the contract.
 - Freeze supported catalogs and cover tags, versions, completions, resources, prompts, traversal and symlink escape, two concurrent callers, hidden direct access, reload, elicitation, sampling disabled mode, middleware masking, limits and pagination. HTTP-only behavior uses an in-process ASGI client; the supervised entry point also gets one real-process call.
-- Run `fastmcp inspect` against the root and compare its catalog to the fixture. Add `fastmcp_lint` to the project's gates using section 15's mapping; inspection alone enforces no rule. Tests run in the project's authorized CI environment.
+- Run `fastmcp inspect` against the root and compare its catalog to the fixture. Add **fastmcp_lint** to the project's gates using section 15's mapping; inspection alone enforces no rule. Tests run in the project's authorized CI environment.
 
 ## 13. Connectors
 
@@ -92,20 +92,20 @@ Fetch only the page the next decision needs, verify it against the pinned releas
 | Resources and templates | https://gofastmcp.com/servers/resources |
 | Prompts and completions | https://gofastmcp.com/servers/prompts |
 | Providers | https://gofastmcp.com/servers/providers/overview |
-| Transforms and visibility | https://gofastmcp.com/servers/transforms/overview |
-| Authentication | https://gofastmcp.com/servers/auth/overview |
+| Transforms and visibility | https://gofastmcp.com/docs/servers/transforms/transforms.md |
+| Authentication | https://gofastmcp.com/docs/servers/auth/authentication.md |
 | Context and notifications | https://gofastmcp.com/servers/context |
 | Elicitation | https://gofastmcp.com/servers/elicitation |
 | Sampling | https://gofastmcp.com/servers/sampling |
 | Middleware | https://gofastmcp.com/servers/middleware |
 | Client testing | https://gofastmcp.com/clients/client |
-| SDK migration guide | https://github.com/modelcontextprotocol/python-sdk/blob/main/MIGRATION.md |
+| SDK migration guide | https://py.sdk.modelcontextprotocol.io/migration/ |
 | Claude Code MCP | https://code.claude.com/docs/en/mcp |
 | Codex MCP | https://developers.openai.com/codex/mcp/ |
 
 ## 15. Enforcement mapping
 
-The project's `fastmcp_lint` gate implements this rule contract. Link diagnostics to these sections and prove a planted violation turns each rule red before claiming enforcement.
+The project's **fastmcp_lint** gate implements this rule contract. Link diagnostics to these sections and prove a planted violation turns each rule red before claiming enforcement.
 
 | Lint rule | Sections | Required finding |
 |---|---|---|
