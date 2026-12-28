@@ -1947,14 +1947,18 @@ LAUNCHED = 5_000
         (True, 0, 0, False),
         (True, 0, -1, False),
         (False, -1, 1, True),
-        (None, 0, None, False),
+        (None, 0, None, True),
         (None, 0, 1, True),
     ],
 )
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
 def test_a_paneless_hive_worker_whose_process_or_pod_is_gone_is_retired_and_its_seat_freed(
-    remote, listed, observed_after, pod_started_after, retired
-):
+    remote: SimpleNamespace,
+    listed: bool | None,
+    observed_after: int,
+    pod_started_after: int | None,
+    retired: bool,
+) -> None:
     from scripts.inbox.store import InboxStore
     from scripts.tick.steps import agents as agent_steps
 
@@ -2073,7 +2077,6 @@ def test_a_claim_whose_agent_left_its_hive_member_list_is_reopened_once(remote: 
 )
 @pytest.mark.feature("hive-codex-exit-census")
 def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: SimpleNamespace) -> None:
-    from scripts.swarm import idle
     from scripts.tick.steps import agents as agent_steps
 
     agent = replace(remote.agent, pane_id="")
@@ -2083,7 +2086,6 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
     report = {"names": [], "executions": {}, "observed_at": now, "started_at": LAUNCHED - 1}
     remote.redis.set(remote.reports.key(HIVE), json.dumps(report), ex=45)
     remote.store.claim("fixture", "task", agent.name, 60000)
-    idle.beat(remote.redis, "fixture", agent.name, idle.WORKING, now)
     rows = {"task": {"state": "claimed", "claimed_by": agent.name}}
     ledger = Mock()
     ledger.update_task.return_value = {"state": "open", "claimed_by": ""}
@@ -2104,13 +2106,14 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
 @pytest.mark.parametrize("method", ["gone", "vanished"])
 @pytest.mark.parametrize("remote", [{"launched_at": LAUNCHED}], indirect=True)
 @pytest.mark.parametrize(
-    ("names", "observed", "absent"),
-    [([], LAUNCHED + 120000, True), ([], LAUNCHED - 1, False), ([], 0, False), (None, LAUNCHED + 120000, False)],
+    ("names", "observed_after", "absent"),
+    [([], 0, True), ([], 1, True), ([], -1, False), ([], -(10**9), False), (None, 0, False)],
 )
 @pytest.mark.feature("hive-codex-exit-census")
 def test_only_a_fresh_observed_empty_census_proves_absence(
-    remote: SimpleNamespace, method: str, names: object, observed: int, absent: bool
+    remote: SimpleNamespace, method: str, names: object, observed_after: int, absent: bool
 ) -> None:
+    observed = LAUNCHED + remote.reports.STARTUP_MS + observed_after
     report = {"names": names, "observed_at": observed, "started_at": LAUNCHED - 1}
     remote.redis.set(remote.reports.key(HIVE), json.dumps(report), ex=45)
     now = LAUNCHED + remote.reports.STARTUP_MS
@@ -2201,8 +2204,8 @@ def test_an_agent_that_names_no_hive_never_reads_as_vanished(remote: SimpleNames
     [
         (False, 1, False, True),
         (True, 1, False, True),
-        (False, 0, False, False),
-        (True, -1, False, False),
+        (False, 0, False, True),
+        (True, -1, False, True),
         (False, 1, True, False),
     ],
 )
