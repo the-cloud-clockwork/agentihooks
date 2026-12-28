@@ -829,10 +829,11 @@ def test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records(bus
     records.provision()
     put(records, **{GATE: ON_RECORDS.encode()})
     client = StoreClient(lambda: records)
-    with client.pipeline() as pipe:
-        for number in range(2000):
-            pipe.set(f"foreign-{number}", "x")
-        pipe.execute()
+    for begin in range(0, 2000, 500):
+        with client.pipeline() as pipe:
+            for number in range(begin, begin + 500):
+                pipe.set(f"foreign-{number}", "x")
+            pipe.execute()
     expected = {f"task-{number}": f"report-{number}" for number in range(INLINE_ITEMS + 1)}
     client.hset("reports", mapping=expected)
     cursor, page = client.hash_page("reports", count=3)
