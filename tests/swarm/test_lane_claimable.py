@@ -26,12 +26,49 @@ def restricted(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def shares(third: dict[str, Any], agents: int = 10) -> list[int]:
-    held = [task(f"t{at}", state="claimed") for at in range(agents)]
-    tasks = [*held, task("second", 2), task("third", 3, **third)]
+    pairs = [task(name, 2) for name in ("second", "second more")]
+    return owed([*pairs, *(task(name, 3, **third) for name in ("third", "third more"))], agents)
+
+
+def owed(waiting: list[dict[str, Any]], *agents: int) -> list[int]:
+    """The share of each lane while so many agents work in lane 1, 2 and 3 and the tasks ``waiting`` are open."""
+    held = [
+        task(f"held{lane}-{at}", lane, state="claimed") for lane, count in enumerate(agents, 1) for at in range(count)
+    ]
     phases = [{"id": "p1"}, {"id": "p9", "title": "Later", "out_of_scope": True}]
-    seats = [AgentRecord(f"a{at}", "eng", f"t{at}") for at in range(agents)]
-    found = status.lane_rows({"tasks": tasks, "phases": phases}, SwarmConfig(SLUG, "/repo", 1, 1), seats)
+    seats = [AgentRecord(f"agent on {row['id']}", "eng", row["id"]) for row in held]
+    found = status.lane_rows({"tasks": [*held, *waiting], "phases": phases}, SwarmConfig(SLUG, "/repo", 1, 1), seats)
     return [row["share"] for row in found.values()]
+
+
+@pytest.mark.feature("swarm-lane-metrics")
+@pytest.mark.parametrize(
+    ("waiting", "agents", "expected"),
+    [
+        (lanes(two=1), (10,), [9, 1, 0]),
+        (
+            [*lanes(two=1), *(task(f"feature{n}", 2, change="feature", territory=["scripts/swarm"]) for n in range(6))],
+            (10,),
+            [9, 1, 0],
+        ),
+        (lanes(two=1), (19, 1), [18, 2, 0]),
+        (lanes(two=1, three=5), (10,), [7, 1, 2]),
+        (lanes(one=9, two=9), (2, 8), [8, 2, 0]),
+        ([], (10, 2), [10, 2, 0]),
+    ],
+    ids=[
+        "one task",
+        "one task beside held features",
+        "an agent and a task",
+        "the rest by weight",
+        "enough work",
+        "agents alone",
+    ],
+)
+def test_a_lane_is_owed_no_more_seats_than_it_can_fill(
+    waiting: list[dict[str, Any]], agents: tuple[int, ...], expected: list[int]
+) -> None:
+    assert owed(waiting, *agents) == expected
 
 
 @pytest.mark.feature("swarm-lane-metrics")
