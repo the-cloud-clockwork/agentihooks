@@ -164,7 +164,7 @@ def _note_retention(
 ) -> None:
     note = _planted_note(base, plant[0], [f"replay/outside/{number}.py" for number in range(plant[1])])
     counts.update(planted_tests=len(note["tests"]), planted_paths=len(note["outside"]))
-    held = []
+    held: list[manifest_cache.Manifest] = []
     for number in range(2):
         held.append(manifest_cache.merged(base, [note]))
         report(f"note merge {number + 1}")
