@@ -33,7 +33,7 @@ def test_recorded_lost_split_run_has_one_outage_cause() -> None:
 
 @pytest.mark.feature("promotion-lost-split")
 @pytest.mark.parametrize("read", [{}, {"unit (3.12, 4)": {"tests/test_sample.py::test_real"}}])
-def test_real_test_failure_beside_lost_split_keeps_its_cause(read: dict[str, set[str]]) -> None:
+def test_real_test_failure_beside_lost_split_keeps_its_cause(read: dict[str, set[str] | None]) -> None:
     failed = ("unit (3.12, 4)", "Run tests; AssertionError: expected 2, got 1")
     causes = [("split (3.12)", "The runner lost communication with the server"), failed]
 
