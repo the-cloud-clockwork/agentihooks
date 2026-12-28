@@ -22,7 +22,7 @@ core: Any = cases.core
 HOLDER = f"eng-1@{SLUG}"
 TASK = "tasks/t1"
 THIRD = f"master-3@{SLUG}"
-NAMESAKE, NAMESAKE_SEAT = "engineer@abcdef-0006", f"eng-2@{SLUG}"
+NAMESAKE_SEAT = f"eng-2@{SLUG}"
 
 
 @pytest.fixture
@@ -274,40 +274,42 @@ def test_a_live_master_is_still_refused_at_another_masters_slave(world: Any) -> 
         send(world, name, f"slave-2@{SLUG}")
 
 
-def named_like_a_slave(world: Any, task: str, phase: str) -> None:
+def named_like_a_slave(world: Any, task: str, phase: str) -> str:
     """Another engineer, who holds a ledger task whose id reads like a slave seat."""
     added = {"op": "task_add", "id": f"add-{task}", "by": "swarm", "task": task, "title": task, "lane": "eng"}
     core.sync(SLUG, ops=[added | {"phase": phase}])
-    world.store.put_agent(SLUG, AgentRecord(NAMESAKE, "eng", task, pane_id="p-namesake", seat=NAMESAKE_SEAT))
-    world.store.seats.occupy(NAMESAKE_SEAT, NAMESAKE, 1)
+    name: str = world.store.names.next(SLUG, "eng")
+    world.store.put_agent(SLUG, AgentRecord(name, "eng", task, pane_id="p-namesake", seat=NAMESAKE_SEAT))
+    world.store.seats.occupy(NAMESAKE_SEAT, name, 1)
+    return name
 
 
 def owners(world: Any, task: str) -> list[tuple[str, str, str, str]]:
     return [(row["owner"], row["seat"], row["by"], row["message"]) for row in world.cross().get(f"tasks/{task}", [])]
 
 
-@pytest.mark.parametrize("address", [NAMESAKE, NAMESAKE_SEAT])
+@pytest.mark.parametrize("by_name", [True, False])
 @pytest.mark.parametrize("task", ["slave-docs", "slave-2"])
 @pytest.mark.feature("slave-owner-by-receiver-lane")
 def test_an_engineer_task_named_like_a_slave_belongs_to_the_seat_of_its_phase(
-    world: Any, task: str, address: str
+    world: Any, task: str, by_name: bool
 ) -> None:
-    named_like_a_slave(world, task, "p2")
+    engineer = named_like_a_slave(world, task, "p2")
 
-    sent = send(world, LEAD_NAME, address)
+    sent = send(world, LEAD_NAME, engineer if by_name else NAMESAKE_SEAT)
 
-    assert [item.sender for item in inbox(world).mailbox(NAMESAKE)] == [LEAD_NAME]
+    assert [item.sender for item in inbox(world).mailbox(engineer)] == [LEAD_NAME]
     assert owners(world, task) == [(SECOND, LEAD, LEAD_NAME, sent["id"])]
     assert world.refusals() == 0
 
 
-@pytest.mark.parametrize("address", [NAMESAKE, NAMESAKE_SEAT])
+@pytest.mark.parametrize("by_name", [True, False])
 @pytest.mark.feature("slave-owner-by-receiver-lane")
-def test_a_slave_to_an_engineer_task_named_like_a_slave_is_recorded_as_its_master(world: Any, address: str) -> None:
-    named_like_a_slave(world, "slave-docs", "p1")
+def test_a_slave_to_an_engineer_task_named_like_a_slave_is_recorded_as_its_master(world: Any, by_name: bool) -> None:
+    engineer = named_like_a_slave(world, "slave-docs", "p1")
     name = slave(world, "slave-2")
 
-    sent = send(world, name, address)
+    sent = send(world, name, engineer if by_name else NAMESAKE_SEAT)
 
     assert owners(world, "slave-docs") == [(LEAD, SECOND, name, sent["id"])]
 
