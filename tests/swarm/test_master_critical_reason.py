@@ -19,6 +19,7 @@ SAID = "the new master could not start: no Claude account has room for a master"
         ("{refusal}\n{tls_end}\n", "{refusal}"),
         ("{tls_end}\n{refusal}\n", "{refusal}"),
         ('{{"swarm": "sw"}}\n\n{refusal}\nclosing the store\n', "{refusal}"),
+        ("swarm: an earlier refusal\n{refusal}\n", "{refusal}"),
         ("starting\nValueError: no hive answered\n\n", "ValueError: no hive answered"),
     ],
 )
@@ -37,6 +38,6 @@ def test_a_failed_forced_start_keeps_the_refusal_its_command_printed_and_never_t
     line = master_critical.ended(store, "sw", at, 1, printed.format(**said), at + MINUTE)
 
     [attempt] = master_critical.read(store, "sw")["attempts"]
-    assert said["refusal"] == f"swarm: {SAID}"
+    assert said["refusal"] == f"{master_critical.REFUSAL_PREFIX}{SAID}"
     assert attempt["reason"] == reason.format(**said)
     assert line == f"forced master up of swarm sw at 1970-01-01 00:30Z failed: {attempt['reason']}"
