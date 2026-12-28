@@ -143,7 +143,7 @@ def invite(
         scoped = member_swarms.FIELD in signer
         if scoped:
             member_settings["AGENTIHOOKS_BUS_SCOPED"] = "1"
-        entries[CREDENTIAL] = auth.env_text(url, grant) + "".join(
+        entries[CREDENTIAL] = auth.env_text(url, grant | auth.named_hive(redis, grant["id"])) + "".join(
             f"{key}={value}\n" for key, value in member_settings.items() if value
         )
         total = openbao_kv.merge(bao, request.path, entries)

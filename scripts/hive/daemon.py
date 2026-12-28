@@ -392,19 +392,24 @@ def publish_headroom(redis: "StoreClient", waiter: "StoreClient", local_id: str,
 
 def emit_presence(redis: "StoreClient", local_id: str, now_ms: int) -> None:
     """Marks this hive seen over OpenTelemetry with its name, headed flag, release and agent processes by harness, then
-    exports the agent sessions seen on this home and their last token fill and burn rate."""
+    exports the agent sessions seen on this home and their last token fill and burn rate. A masters member carries the
+    name of the hive it is part of, from its own login."""
     from hooks.observability import presence, token_monitor
+    from scripts.hive import auth
 
     shown = registry.show(redis, local_id) or {}
     agents = {harness: len(pids) for harness, pids in TABLE.read().items()}
+    own = os.environ.get("AGENTIHOOKS_HIVE_ID") == local_id
+    part_of = os.environ.get(auth.PART_OF_ENV, "") if own else ""
     presence.hive(
         local_id,
-        str(shown.get("name") or local_id),
+        part_of or str(shown.get("name") or local_id),
         shown.get("ui") == "yes",
         updater.installed_version(),
         agents,
         now_ms / 1000,
         **pod_identity.own(),
+        **({"part_of": part_of} if part_of else {}),
     )
     presence.export_agents(now_ms / 1000)
     token_monitor.export_tokens(now_ms / 1000)

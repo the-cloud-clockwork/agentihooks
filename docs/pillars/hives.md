@@ -5619,7 +5619,9 @@ hive, for example `The masters member hive-cd45 of hive hive-ab23 has sent no he
 went quiet together with its hive is a line of evidence on the hive's own finding. The
 [hive metrics](swarm.md#ledger-response-time-and-hive-recovery) hold one row per hive.
 `agentihooks swarm <slug> probe` counts the two as one hive and fails while the masters member is lost, and the Doctor's
-worker pools leave the masters member out.
+worker pools leave the masters member out. The hub tells the member the name of its hive at the invite and at every
+`hive refresh`, as `AGENTIHOOKS_HIVE_PART_OF` in its login; its live gauges carry that name as `hive.name` and
+`hive.part_of`, and their reader adds its agents to the hive.
 A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
 treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
 member first, then the hive; `hive remove` with the member's own code removes only that member.
@@ -6896,7 +6898,8 @@ and placement see one hive.
   names its pod.
 - **Placed starts.** A pod with no room, or without the login a master start names, leaves the start to a live sibling
   that has it. When no pod has it, the pod that reads the start claims and answers it.
-- **Metrics.** The hive gauges carry the pod as `hive.member`.
+- **Metrics.** The hive gauges carry the pod as `hive.member`, and those of a
+  [masters member](#the-masters-member-of-a-hive) its hive as `hive.part_of`.
 - **Missing pod.** The hive records how many pods `HIVE_MEMBERS` gives it and since when it has fewer live ones. After
   10 minutes the status shows one `missing hive pod` finding, until the pod is back.
 

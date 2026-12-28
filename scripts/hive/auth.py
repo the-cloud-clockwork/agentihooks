@@ -26,6 +26,7 @@ from scripts.swarm.keyspace import ROOT
 
 PREFIX = f"{ROOT}-hive"
 NAME_ENV = "AGENTIHOOKS_HIVE_NAME"
+PART_OF_ENV = "AGENTIHOOKS_HIVE_PART_OF"
 NO_MEMBER = "the ledger credential belongs to no hive member"
 # Only keys a traced worker command writes; an entry with no writer widens every member's login.
 WORKER_KEYS = (
@@ -211,6 +212,13 @@ def parts(client: Any) -> dict[str, str]:
     return dict(hive_state.read(_store(client), PARTS) or {})
 
 
+def named_hive(client: Any, member_id: str) -> dict[str, str]:
+    """The name of the hive a masters member is part of, as its login carries it; empty for any other member."""
+    hive = parts(client).get(member_id)
+    name = recorded_name(client, hive) if hive else None
+    return {"part_of": name} if name else {}
+
+
 def link(redis: Any, changes: Mapping[str, str]) -> None:
     """Record the hive each given member is part of, in one write; an empty hive takes the member's link away."""
 
@@ -264,7 +272,7 @@ def refresh(redis: Any, credential: str) -> dict[str, str]:
             raise HiveError(NO_MEMBER)
     except _refusals() as exc:
         raise _refused(exc, "the refreshed member") from exc
-    return {"id": member_id, "name": recorded_name(redis, member_id) or ""}
+    return {"id": member_id, "name": recorded_name(redis, member_id) or "", **named_hive(redis, member_id)}
 
 
 def rename(redis: Any, member_id: str, name: str, made_as: str) -> None:
@@ -728,6 +736,8 @@ def env_text(url: str, grant: dict) -> str:
     if "hive_write_lead" in grant:
         bus += f"{both_stores.LEAD_ENV}={grant['hive_write_lead']}\n"
     name = f"{NAME_ENV}={grant['name']}\n" if grant.get("name") else ""
+    if grant.get("part_of"):
+        name += f"{PART_OF_ENV}={grant['part_of']}\n"
     return (
         f"AGENTIHOOKS_HIVE_ID={grant['id']}\n"
         f"{name}"
