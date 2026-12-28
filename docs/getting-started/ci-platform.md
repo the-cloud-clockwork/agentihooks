@@ -16,14 +16,11 @@ but CI, and settings that keep job files out of the drive.
 | Part | Where it comes from | State |
 |---|---|---|
 | Runner controller and runner sets | GitHub's own Actions Runner Controller charts | ready, maintained by GitHub |
-| [CI box settings](../reference/ci-box-settings.md) | the chart `ci-box-settings` from this repository | published; ran on one machine so far |
-| Saving in drive writes | the box settings | not measured yet |
-| Docker inside jobs, kept in memory too | the box settings | still being built, not in this version |
+| [CI box settings](../reference/ci-box-settings.md) | the chart `ci-box-settings` from this repository | published; runs on six machines |
+| Saving in drive writes | the box settings, and Docker layers kept in memory | from 45 TB a day to a rate of 8 TB on six machines, measured over an hour |
+| Docker inside jobs, kept in memory too | a Docker sidecar image | runs on the same six machines, not published yet |
 | Priorities, spreading, network rules and tested runner examples | charts of this repository | planned, not published |
 | [CI lab](../reference/ci-lab.md) | this repository | its chart is not published |
-
-On the one machine a power cut was rehearsed: it was back after 40 seconds and all its pods were ready after four and a
-half minutes.
 
 ## What you need
 
@@ -134,7 +131,8 @@ Its pod turns Ready without a change on the machine. Which versions exist is und
 ## 6. Turn it on, read the numbers, then the next machine
 
 Follow [One machine, step by step](../reference/ci-box-settings.md#one-machine-step-by-step): empty the machine, set
-`enabled: true`, rehearse a power cut, and compare its numbers with the day before. Go on with the next machine only
+`enabled: true`, rehearse a power cut, and compare its numbers with the day before. Add
+[`keepFree` and `podDisk`](../reference/ci-box-settings.md#three-options-for-a-machine) once that works. Go on with the next machine only
 when the first one is better and its jobs are no slower. `enabled: false` puts a machine back.
 
 ## Keep it in git

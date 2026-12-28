@@ -54,10 +54,12 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
         "Install kind",
         "Install the packaged release chart in kind",
         "Publish the release chart that kind installed",
+        "Publish the CI platform charts of the release",
     ]
     assert steps[0]["with"] == {"version": "v3.18.6"}
     assert all(not step.get("continue-on-error") and "if" not in step for step in steps)
-    assert steps[-1]["env"] == {"GHCR_TOKEN": "${{ github.token }}"}
+    assert steps[-2]["env"] == {"GHCR_TOKEN": "${{ github.token }}"}
+    assert 'scripts.ci_chart_publish --commit "$GITHUB_SHA" --release "$RELEASE"' in steps[-1]["run"]
     github = ROOT / ".github"
     texts = {
         path.relative_to(github).as_posix(): path.read_text()
@@ -69,6 +71,10 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
     assert [name for name, text in texts.items() if "scripts.swarm_dev_images publish" in text] == [
         "workflows/swarm-dev-images.yml"
     ]
+    assert {name for name, text in texts.items() if "-m scripts.ci_chart_publish" in text} == {
+        "jobs/swarm-node-image/hive/action.yml",
+        "workflows/ci-charts.yml",
+    }
     assert 'python3 -m scripts.swarm_dev_images release-tags "$version"' in steps[1]["run"]
     assert steps[1]["run"].index("release-tags") < steps[1]["run"].index("helm package")
     promote = yaml.safe_load((WORKFLOWS / "promote.yml").read_text())
@@ -78,7 +84,7 @@ def test_the_hive_job_proves_and_pushes_the_release_chart_on_its_own_runner() ->
 
 @pytest.mark.feature("release-chart-proven-and-pushed-by-the-hive-job")
 def test_the_chart_publishes_only_after_kind_installs_the_packaged_archive() -> None:
-    _, package, install, kind, publish = _chart_steps()
+    _, package, install, kind, publish, _ = _chart_steps()
     assert install["env"] == {"KIND_VERSION": KIND_VERSION}
     assert kind["env"] == {"KIND_NODE_IMAGE": KIND_NODE_IMAGE, "CHART_DIR": "${{ runner.temp }}/chart"}
     assert kind["run"] == 'bash deploy/helm/agentihooks-swarm/ci/kind-published.sh "$RELEASE"'

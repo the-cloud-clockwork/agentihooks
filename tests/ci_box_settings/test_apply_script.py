@@ -14,6 +14,7 @@ DROPIN = "var/lib/rancher/k3s/agent/etc/containerd/config-v3.toml.d/50-volatile.
 UNITS = "etc/systemd/system"
 WRITTEN = {
     "usr/local/etc/ci-box-throwaway": "throwaway",
+    "usr/local/etc/ci-box-pod-disk": "pod-disk",
     "usr/local/sbin/ci-box-boot": "ci-box-boot.sh",
     f"{UNITS}/ci-box-boot.service": "ci-box-boot.service",
     f"{UNITS}/ci-box-sweep.service": "ci-box-sweep.service",
@@ -22,12 +23,19 @@ WRITTEN = {
     DROPIN: "50-volatile.toml",
 }
 NEW = {
-    "background_ratio": 25,
-    "ratio": 50,
-    "expire_centisecs": 360000,
-    "writeback_centisecs": 500,
+    "dirty_background_ratio": 40,
+    "dirty_ratio": 60,
+    "dirty_expire_centisecs": 360000,
+    "dirty_writeback_centisecs": 90000,
+    "watermark_boost_factor": 0,
 }
-OLD = NEW | {"background_ratio": 10, "ratio": 20, "expire_centisecs": 3000}
+OLD = {
+    "dirty_background_ratio": 10,
+    "dirty_ratio": 20,
+    "dirty_expire_centisecs": 3000,
+    "dirty_writeback_centisecs": 500,
+    "watermark_boost_factor": 15000,
+}
 RESTART = "timeout 180 systemctl restart k3s-agent.service"
 UNSEEN = "overlayfs: Cannot mount volatile when upperdir has an unseen error."
 SLEPT = 7
@@ -59,6 +67,8 @@ case "$1 ${2:-}" in
   "sync -f") exit 1 ;;
   "timeout 180") [[ ! -e "$FAKE/dropin-breaks-the-agent" || ! -e "$dropin" ]] ;;
   "journalctl -kq") cat "$FAKE/kernel" ;;
+  "cat /sys/block/loop7/loop/dio") echo 1 ;;
+  "df -h") printf 'Size Used Use%%\n296G 6.1G 3%%\n' ;;
   "systemctl enable") mkdir -p "$wants"; ln -sfn /x "$wants/$3" ;;
   "systemctl start") touch "$FAKE/$3.active" ;;
   "systemctl disable") unlink "$wants/$4"; unlink "$FAKE/$4.active" ;;
@@ -99,19 +109,33 @@ class Host:
         (folder / "dump").write_text(DUMP.format("'volatile'"))
         (folder / "dump-merged").write_text(DUMP.format("'volatile'"))
         (folder / "kernel").write_text("")
+        self.free(20_000_000)
         program(folder / "bin", "nsenter", NSENTER)
         program(folder / "bin", "sync", 'echo "fsync $*" >> "$FAKE/log"\n')
         program(folder / "bin", "sleep", f"exit {SLEPT}\n")
 
     def sysctl(self, name: str) -> Path:
-        return self.proc / f"sys/vm/dirty_{name}"
+        return self.proc / f"sys/vm/{name}"
+
+    def free(self, kilobytes: int, large: str = "0 0 64") -> None:
+        """Plant how much memory is free and how many blocks of 1, 2 and 4 MB it holds."""
+        zones = [("DMA32", "9 9 9"), ("Normal", large)]
+        lines = [f"Node 0, zone {zone} 1 1 1 1 1 1 1 1 {blocks}\n" for zone, blocks in zones]
+        (self.proc / "buddyinfo").write_text("".join(lines))
+        (self.proc / "meminfo").write_text(f"MemTotal: 65000000 kB\nMemFree: {kilobytes} kB\nCached: 9 kB\n")
 
     def run(
-        self, enabled: str = "true", root_mount: str = "", dropin: str | None = None
+        self,
+        enabled: str = "true",
+        root_mount: str = "",
+        dropin: str | None = None,
+        pod_disk: str = "",
+        keep_free: str = "",
+        save_root_every: str = "",
     ) -> tuple[bool, list[str], str]:
         """One start of the pod: whether it turned Ready, what it called, what it printed."""
-        self.data = files()
-        given = environment("ci-node-1", enabled)
+        self.data = files(pod_disk)
+        given = environment("ci-node-1", enabled, keep_free, save_root_every)
         given["ROOT_MOUNT"] = root_mount or given["ROOT_MOUNT"]
         if dropin is not None:
             self.data["50-volatile.toml"] = dropin
@@ -337,3 +361,53 @@ def test_an_unread_drive_error_is_cleared_and_named(host: Host) -> None:
 def test_new_host_files_of_others_are_synced_too(host: Host) -> None:
     (young,) = [call for call in host.run()[1] if call.startswith("find ")]
     assert young == ("find /etc /usr/local /var/lib/rancher/k3s/data -xdev -type f -mmin -20 -exec sync {} +")
+
+
+@pytest.mark.feature("ci-box-pod-folder-on-its-own-disk")
+def test_the_pod_says_where_the_pod_folder_is(host: Host) -> None:
+    def said(pod_disk: str) -> str:
+        ready, _, output = host.run(pod_disk=pod_disk)
+        assert ready
+        (line,) = [text for text in output.splitlines() if text.startswith("pod folder")]
+        return line
+
+    assert said("") == "pod folder: plain"
+    assert said("300G") == (
+        "pod folder: plain, its disk of 300G did not come at the last boot or waits for the next one"
+    )
+    with (host.proc / "1/mounts").open("a") as mounts:
+        mounts.write("/dev/loop7 /var/lib/kubelet/pods ext4 rw,noatime 0 0\n")
+    assert said("300G") == "pod folder: own disk /dev/loop7, direct I/O 1, size 296G, used 6.1G (3%)"
+
+
+@pytest.mark.feature("ci-box-keeps-memory-free")
+@pytest.mark.parametrize(
+    ("enabled", "keep", "free", "large", "dropped"),
+    [
+        ("true", "8G", 7_999_999, "0 0 64", True),
+        ("true", "8G", 8_000_000, "0 0 64", False),
+        ("true", "8G", 8_000_000, "56 100 0", False),
+        ("true", "8G", 8_000_000, "55 100 0", True),
+        ("true", "", 1, "0 0 0", False),
+        ("false", "8G", 1, "0 0 0", False),
+    ],
+)
+def test_saved_files_leave_memory_only_below_the_floor(
+    host: Host, enabled: str, keep: str, free: int, large: str, dropped: bool
+) -> None:
+    host.free(free, large)
+    assert host.run(enabled, keep_free=keep)[0]
+    drop = host.proc / "sys/vm/drop_caches"
+    assert (drop.read_text() if drop.exists() else "") == ("1\n" if dropped else "")
+
+
+@pytest.mark.feature("ci-box-saves-the-disk-of-a-hive")
+def test_a_box_that_saves_its_root_disk_goes_back_to_short_timers_when_the_pod_ends(host: Host) -> None:
+    ready, calls, output = host.run(save_root_every="30")
+    assert ready
+    assert calls.count("sync -f /") == 1
+    assert output.index("the values of sysctls\n") < output.index("the values of sysctl-defaults\n")
+    assert host.values() == OLD
+    ready, calls, _ = host.run("false", save_root_every="30")
+    assert ready
+    assert "sync -f /" not in calls

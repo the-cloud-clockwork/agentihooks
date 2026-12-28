@@ -1,7 +1,11 @@
 # One entry per box, for example worker-004: {enabled: true}. enabled: false puts the box back to
 # its defaults and changes nothing on a box that was never on. List a box as false first, and remove
 # an entry only after its pod with false turned Ready. sysctls and rootMount in an entry override the
-# shared values below for that box alone.
+# shared values below for that box alone. podDisk: 300G puts /var/lib/kubelet/pods, from the next boot
+# on, on an ext4 disk of that size without a journal: a file on /. Without it the folder stays on /.
+# keepFree: 12G drops the cache of files already on the drive whenever less than that is free, or less than
+# 256 MB of the free memory is in blocks of 1 MB or more.
+# saveRootEvery: 30 saves every file on / that often, whatever the timers below say. A box with a hive needs it.
 nodes: {}
 # Nodes that must never be listed above. The render fails when one is.
 refusedNodes: []
@@ -20,16 +24,18 @@ resources:
     memory: 256Mi
 
 sysctls:
-  vm.dirty_background_ratio: 25
-  vm.dirty_ratio: 50
+  vm.dirty_background_ratio: 40
+  vm.dirty_ratio: 60
   vm.dirty_expire_centisecs: 360000
-  vm.dirty_writeback_centisecs: 500
+  vm.dirty_writeback_centisecs: 90000
+  vm.watermark_boost_factor: 0
 # The value of each key above on a box that is off.
 sysctlDefaults:
   vm.dirty_background_ratio: 10
   vm.dirty_ratio: 20
   vm.dirty_expire_centisecs: 3000
   vm.dirty_writeback_centisecs: 500
+  vm.watermark_boost_factor: 15000
 
 # Any of (no)auto_da_alloc, commit=<seconds>, noatime, relatime. What is not named is at its default.
 rootMount: noauto_da_alloc,commit=60,noatime

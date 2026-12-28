@@ -6,6 +6,7 @@ Before=k3s-agent.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+TimeoutStartSec=300
 ExecStart=/usr/local/sbin/ci-box-boot start
 ExecStop=/usr/local/sbin/ci-box-boot stop
 TimeoutStopSec=300

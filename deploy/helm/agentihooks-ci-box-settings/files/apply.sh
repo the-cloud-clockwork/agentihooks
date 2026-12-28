@@ -13,6 +13,7 @@ stamp="$host/run/ci-box/containerd.sha256"
 refused="$host/run/ci-box/refused.sha256"
 files=(
   "throwaway /usr/local/etc/ci-box-throwaway 0644"
+  "pod-disk /usr/local/etc/ci-box-pod-disk 0644"
   "ci-box-boot.sh /usr/local/sbin/ci-box-boot 0755"
   "ci-box-boot.service $units/ci-box-boot.service 0644"
   "ci-box-sweep.service $units/ci-box-sweep.service 0644"
@@ -202,9 +203,42 @@ sync_young_host_files() {
     || say "could not sync every new host file" >&2
 }
 
-pause() {
-  sleep 600 &
-  wait $!
+say_pod_folder() {
+  local device wanted=""
+  [[ "$mode" == off ]] || wanted="$(< "$config/pod-disk")"
+  device="$(awk '$2 == "/var/lib/kubelet/pods" { device = $1 } END { print device }' "$proc/1/mounts")"
+  if [[ -n "$device" ]]; then
+    echo "pod folder: own disk $device, direct I/O $(on_host cat "/sys/block/${device##*/}/loop/dio")," \
+      "$(on_host df -h --output=size,used,pcent /var/lib/kubelet/pods | awk 'END { print "size " $1 ", used " $2 " (" $3 ")" }')"
+  elif [[ -n "$wanted" ]]; then
+    echo "pod folder: plain, its disk of $wanted did not come at the last boot or waits for the next one"
+  else
+    echo "pod folder: plain"
+  fi
+}
+
+wait_and_keep_free() {
+  local end=$(( SECONDS + 600 )) again=0 save=0 times=0 floor=0 name free large blocks
+  [[ "$mode" == off || -z "$KEEP_FREE" ]] || floor=$(( ${KEEP_FREE%G} * 1000000 ))
+  while (( SECONDS < end )); do
+    if (( floor && SECONDS >= again )); then
+      while read -r name free _; do [[ "$name" != MemFree: ]] || break; done < "$proc/meminfo"
+      while read -ra blocks; do [[ "${blocks[3]}" != Normal ]] || break; done < "$proc/buddyinfo"
+      large=$(( blocks[12] + 2 * blocks[13] + 4 * blocks[14] ))
+      if (( free < floor || large < 256 )); then
+        echo 1 > "$proc/sys/vm/drop_caches"
+        again=$(( SECONDS + 10 ))
+        times=$(( times + 1 ))
+      fi
+    fi
+    if [[ "$mode" == on && -n "$SAVE_ROOT_EVERY" ]] && (( SECONDS >= save )); then
+      on_host sync -f / || say "could not save /, check the drive" >&2
+      save=$(( SECONDS + SAVE_ROOT_EVERY ))
+    fi
+    sleep 2 &
+    wait $!
+  done
+  (( ! floor )) || echo "free memory: cache dropped $times times in ten minutes to keep $KEEP_FREE free and 256M of it in large blocks"
 }
 
 if [[ "$ENABLED" == true ]]; then mode=on; else mode=off; fi
@@ -212,16 +246,18 @@ if [[ "$ENABLED" == true ]]; then mode=on; else mode=off; fi
 "${mode}_is_in_place" || exit 1
 touch "$ready"
 say "settings in place, enabled=$ENABLED"
+[[ "$mode" == off || -z "$SAVE_ROOT_EVERY" ]] || trap 'set_sysctls sysctl-defaults' EXIT
 trap 'exit 0' TERM
 looked=$(( $(date +%s) - 600 ))
 while true; do
   awk '$3 == "overlay" && /snapshotter.v1.overlayfs/ { if (/volatile/) v++; else p++ }
     END { print "container mounts: volatile " v + 0 ", plain " p + 0 }' "$proc/1/mounts"
+  say_pod_folder || true
   if [[ "$mode" == on ]]; then
     clear_drive_error "$looked"
     sync_young_host_files
   fi
   looked="$(date +%s)"
-  pause
+  wait_and_keep_free
   "${mode}_is_in_place" || exit 1
 done

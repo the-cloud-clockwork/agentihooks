@@ -37,6 +37,7 @@ MOVED = {
     ("pages.yml", "build"): STANDARD,
     ("pages.yml", "deploy"): LIGHT,
     ("publish-pypi.yml", "verify"): LIGHT,
+    ("ci-charts.yml", "publish"): LIGHT,
     ("ci-templates.yml", "actionlint"): LIGHT,
     ("dev-push.yml", "gate"): LIGHT,
     ("dev-push.yml", "reserve"): LIGHT,
@@ -391,7 +392,9 @@ def test_only_a_job_with_a_recorded_reason_names_a_hosted_machine() -> None:
 
 
 @pytest.mark.feature("own-jobs-run-at-home")
-@pytest.mark.parametrize("workflow", ["dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"])
+@pytest.mark.parametrize(
+    "workflow", ["ci-charts.yml", "dev-push.yml", "dev-short.yml", "pages.yml", "swarm-dev-images.yml"]
+)
 def test_a_push_to_dev_by_the_operator_names_no_hosted_machine(workflow: str) -> None:
     pushed = event("push", ref="refs/heads/dev")
     jobs = {job: spec for (name, job), spec in runner_jobs().items() if name == workflow}

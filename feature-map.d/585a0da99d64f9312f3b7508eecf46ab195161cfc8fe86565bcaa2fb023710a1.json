@@ -1,0 +1,9 @@
+{
+  "id": "ci-box-keeps-memory-free",
+  "origin": "inventory",
+  "behaviour": "A CI machine with a free memory floor drops the cache of files already on the drive when less than the floor is free or less than 256 MB of it is in blocks of 1 MB or more, and never otherwise.",
+  "seam": "files/apply.sh of the agentihooks-ci-box-settings chart run against a made up host with a planted meminfo and buddyinfo",
+  "tests": [
+    "tests/ci_box_settings/test_apply_script.py::test_saved_files_leave_memory_only_below_the_floor"
+  ]
+}
