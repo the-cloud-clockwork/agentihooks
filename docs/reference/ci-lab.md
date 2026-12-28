@@ -428,7 +428,7 @@ the served load's age and the GitHub calls left, on one `scripts.ci_lab.metrics.
 | `ci_lab_job_memory_readings_total` | One per finished attempt whose report held a positive `tree_peak_memory_bytes` |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `cache="verdict"`: each verdict store lookup a grade's placement makes; `cache="git"` and `cache="uv"`: the lookups a finished attempt's report carries under `caches` |
 | `ci_lab_heads_graded_total` | Each grade a pass closes, by class and conclusion |
-| `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost |
+| `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | Each expired lease a pass requeues or marks lost; both start at 0 when the scheduler is built |
 | `ci_lab_mirror_age_seconds` | `metrics.observe_mirror` at each GET of `/metrics` or `/capacity` on 9108: the seconds since the epoch second in the `fetched-at` stamp under `CI_LAB_GIT_MIRROR`, never below zero; no sample while the stamp is missing or holds no whole number. The node cache writes that stamp; the scheduler's own fetch writes none |
 | `ci_lab_load_age_seconds` | `metrics.observe_age` at each GET of `/metrics` or `/capacity` on 9108: the seconds since the build of the load snapshot the port serves started, never below zero; see [Capacity document](#capacity-document) |
 | `ci_lab_github_rate_remaining` | `metrics.observe_rate` on every check runs answer the scheduler's `Checks` poster gets and every dispatch answer the relay's `Dispatches` poster gets, retries and refusals included: its `x-ratelimit-remaining` header when that holds a whole number; an answer without one keeps the last value |
@@ -775,6 +775,7 @@ inhibit_rules:
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
 | `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`. The alert's own text names the cloud autoscaler, which manages none of the workers' nodes |
 | `CILabUnitsOverdue` | At least one leased unit has run past the [limit of its kind](#limit-per-kind) | 15 minutes | kind, with its measured seconds and its limit; its value is the overdue units of the kind | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
+| `CILabUnitsLost` | `ci_lab_units_lost_total` rose in the last hour, or its series first appeared in that hour above 0 | no hold | the lab | The `reaped <job> lost` lines of the scheduler log, then the workers that held those jobs for evictions, memory kills and node loss; see [Retry policy](#retry-policy). It clears an hour after the last lost unit |
 | `CILabVerdictMismatch` | A gate's shadow mismatch counter rose in the last hour, or its series first appeared in that hour above 0 | no hold | gate | The mismatch rows of the [shadow report](#report), before the lab grades that gate for merges. It clears an hour after the gate's last new mismatch |
 
 The rule expressions, without labels and annotations:
@@ -820,6 +821,10 @@ The rule expressions, without labels and annotations:
 - alert: CILabUnitsOverdue
   expr: max by (kind, middle, slow, limit) (ci_lab_units_overdue) > 0
   for: 15m
+- alert: CILabUnitsLost
+  expr: >-
+    sum(increase(ci_lab_units_lost_total[1h])) > 0
+    or sum(ci_lab_units_lost_total unless last_over_time(ci_lab_units_lost_total[15m] offset 1h)) > 0
 - alert: CILabVerdictMismatch
   expr: >-
     sum by (gate) (increase(ci_lab_verdict_mismatch_total[1h])) > 0
@@ -857,8 +862,10 @@ loop rebuilds on its own cadence (see [Capacity document](#capacity-document)):
 - `ci_lab_slots_total`, `ci_lab_slots_busy` and `ci_lab_slots_wanted`
 - `ci_lab_workers_ready`, `ci_lab_units_overdue` and `ci_lab_oldest_unit_age_seconds`
 
-These gauges hold a sample from the first scrape of a running scheduler. Every other series has
-none until the scheduler first sets or counts it: the registry writes only the `HELP` and `TYPE`
+These gauges hold a sample from the first scrape of a running scheduler.
+`ci_lab_units_redelivered_total` and `ci_lab_units_lost_total` start at 0 when the scheduler is
+built, so the first loss after a restart rises from a stored zero. Every other series has none
+until the scheduler first sets or counts it: the registry writes only the `HELP` and `TYPE`
 lines of a metric with no sample, so Prometheus stores no series for it until then.
 [Metrics](#metrics) gives what each value counts.
 
@@ -872,7 +879,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 | `ci_lab_heads_graded_total` | Commits graded by the lab per day, Lab totals | `Scheduler._advance`, once for each grade it closes |
 | `ci_lab_cache_hits_total`, `ci_lab_cache_misses_total` | `CILabCacheMissRatioHigh`, Lab cache hits | `Scheduler._place` counts the `verdict` cache and `metrics.observe_unit` counts the `git` and `uv` lookups a unit report carries |
 | `ci_lab_unit_duration_seconds` | Lab unit time per day | `metrics.observe_unit`, from the report's `seconds` |
-| `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | No alert or panel; the [Worker loss drill](#worker-loss-drill) reads them | `Scheduler._reap`, one for each expired lease it requeues or marks lost |
+| `ci_lab_units_redelivered_total`, `ci_lab_units_lost_total` | `CILabUnitsLost` reads the lost count; Lab totals and the [Worker loss drill](#worker-loss-drill) read both | `Scheduler._reap`, one for each expired lease it requeues or marks lost, from 0 at the scheduler's start |
 | `ci_lab_verdict_mismatch_total` | `CILabVerdictMismatch` | `shadow.Shadow.record`, on the scheduler's registry once `AGENTIHOOKS_LAB_APP` names the lab App, each time a gate and head turn into a mismatch |
 | `ci_lab_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror`, on every scheduler scrape, from its local mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample |
 | `ci_lab_node_mirror_age_seconds` | No alert or panel | `metrics.observe_mirror` with the worker's `CI_LAB_NODE_NAME`, on every worker scrape, from the node mirror's `fetched-at` stamp. A missing or invalid stamp removes the sample; a worker without a node name sets none |
@@ -1704,11 +1711,8 @@ ci_lab_units_redelivered_total
 ci_lab_units_lost_total
 ```
 
-`ci_lab_units_redelivered_total` rises by at least one. A counter writes no sample until its first
-count, so when the scheduler has reaped nothing since it started, the series is absent before the
-kill and its first sample after the reap is the count itself. `increase()` over a window that
-holds the series' first sample misses that count, so compare the raw values.
-`ci_lab_units_lost_total` keeps its value, or stays absent. Both counters live in the scheduler
+`ci_lab_units_redelivered_total` rises by at least one, from 0 when the scheduler has reaped nothing
+since it started. `ci_lab_units_lost_total` keeps its value. Both counters live in the scheduler
 process and restart from zero with it, so a scheduler restart between the two reads voids the
 comparison.
 

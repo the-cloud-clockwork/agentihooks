@@ -881,6 +881,8 @@ class Scheduler:
         self.ports = ports
         self.settings = settings
         self.registry = metrics.Registry()
+        for counter in REAPED.values():
+            self.registry.inc(counter, 0.0)
         self.held: defaultdict[str, int] = defaultdict(int)
         self._demand_cache: dict[str, tuple[str, _Demand]] = {}
         self._quiets: dict[str, _Quiet] = {}
