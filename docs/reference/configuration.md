@@ -564,7 +564,6 @@ duplicating them into its own environment file.
 | `BRAIN_SOURCE_PATH` | `~/.agentihooks/brain-feed` | Directory containing fallback brain `.md` files (YAML frontmatter + markdown body). |
 | `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
 | `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall as a session is shown it. |
-| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Tool calls between two refreshes of a brain connector of the brain kernel; `every` in the profile wins. AgentiHooks only hands it on from the brain's `.env`: its own adapter reads the feed at a start and on no tool call. |
 
 ---
 
