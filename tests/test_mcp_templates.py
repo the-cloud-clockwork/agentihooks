@@ -1,17 +1,24 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
 import pytest
 from fastmcp import Client, FastMCP
-from mcp.types import ResourceTemplateReference
+from mcp.types import BlobResourceContents, ResourceTemplateReference, TextResourceContents
 
 pytestmark = pytest.mark.asyncio
 
 TEMPLATE = "template://{kind}/{name}{?format}"
 PACKAGE = Path(__file__).resolve().parents[1] / "profiles" / "package"
+
+
+def _text(contents: Sequence[TextResourceContents | BlobResourceContents]) -> str:
+    content = contents[0]
+    assert isinstance(content, TextResourceContents)
+    return content.text
 
 
 def _write(root: Path, name: str, text: str) -> None:
@@ -43,7 +50,7 @@ def _server(layers: tuple[Path, ...]) -> FastMCP[Any]:
 async def test_index_lists_both_layers(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         result = await client.read_resource("template://index")
-        entries = json.loads(result[0].text)
+        entries = json.loads(_text(result))
     assert {entry["id"] for entry in entries} == {"ci/delivery", "ledger/content", "handoff/brief"}
     assert all(entry["uri"] == f"template://{entry['id']}" for entry in entries)
 
@@ -53,8 +60,8 @@ async def test_bundle_template_with_same_id_wins(layers: tuple[Path, Path]) -> N
     _write(layers[1], "templates/ci/delivery.yaml", "name: bundle\n")
     async with Client(_server(layers)) as client:
         result = await client.read_resource("template://ci/delivery")
-        index = json.loads((await client.read_resource("template://index"))[0].text)
-    assert result[0].text == "name: bundle\n"
+        index = json.loads(_text(await client.read_resource("template://index")))
+    assert _text(result) == "name: bundle\n"
     assert sum(entry["id"] == "ci/delivery" for entry in index) == 1
 
 
@@ -62,7 +69,7 @@ async def test_bundle_template_with_same_id_wins(layers: tuple[Path, Path]) -> N
 async def test_json_format_on_json_template_parses(layers: tuple[Path, Path]) -> None:
     async with Client(_server(layers)) as client:
         result = await client.read_resource("template://ledger/content?format=json")
-    assert json.loads(result[0].text) == {"title": "Plan"}
+    assert json.loads(_text(result)) == {"title": "Plan"}
     assert result[0].mime_type == "application/json"
 
 
@@ -76,12 +83,12 @@ async def test_sidecar_templates_override_and_add_entries(layers: tuple[Path, Pa
         "version: 1\ntemplates:\n  pr/release: forms/release.md\n  ci/delivery: forms/delivery.yaml\n",
     )
     async with Client(_server(layers)) as client:
-        index = json.loads((await client.read_resource("template://index"))[0].text)
+        index = json.loads(_text(await client.read_resource("template://index")))
         release = await client.read_resource("template://pr/release")
         delivery = await client.read_resource("template://ci/delivery")
     assert "pr/release" in {entry["id"] for entry in index}
-    assert release[0].text == "# Release\n"
-    assert delivery[0].text == "name: sidecar\n"
+    assert _text(release) == "# Release\n"
+    assert _text(delivery) == "name: sidecar\n"
 
 
 @pytest.mark.feature("mcp-templates-provider")
@@ -99,9 +106,9 @@ async def test_extension_mime_formats_and_template_tags(layers: tuple[Path, Path
     assert TEMPLATE in {template.uri_template for template in templates}
     assert markdown[0].mime_type == "text/markdown"
     assert yaml[0].mime_type == "application/yaml"
-    assert text[0].mime_type == "text/plain" and text[0].text == "# Brief\n"
-    assert md[0].mime_type == "text/markdown" and "name: package" in md[0].text
-    assert json.loads(structured[0].text)["content"] == "# Brief\n"
+    assert text[0].mime_type == "text/plain" and _text(text) == "# Brief\n"
+    assert md[0].mime_type == "text/markdown" and "name: package" in _text(md)
+    assert json.loads(_text(structured))["content"] == "# Brief\n"
 
 
 @pytest.mark.feature("mcp-templates-provider")
@@ -138,7 +145,7 @@ async def test_discovery_refuses_sidecar_escape_and_symlinks(layers: tuple[Path,
     outside.write_text("outside\n")
     (layers[0] / "templates" / "ci" / "link.md").symlink_to(outside)
     async with Client(_server(layers)) as client:
-        index = json.loads((await client.read_resource("template://index"))[0].text)
+        index = json.loads(_text(await client.read_resource("template://index")))
     assert "ci/link" not in {entry["id"] for entry in index}
     _write(layers[1], "doctrine.yaml", "version: 1\ntemplates:\n  ci/escape: ../outside.md\n")
     with pytest.raises(ValueError):
@@ -156,8 +163,8 @@ async def test_requested_package_templates_are_served() -> None:
         "fastmcp/fastmcp-server": "fastmcp-server.py",
     }
     async with Client(_server((PACKAGE,))) as client:
-        index = json.loads((await client.read_resource("template://index"))[0].text)
+        index = json.loads(_text(await client.read_resource("template://index")))
         assert expected.keys() <= {entry["id"] for entry in index}
         for key, file in expected.items():
             result = await client.read_resource(f"template://{key}")
-            assert result[0].text == (PACKAGE / "templates" / file).read_text()
+            assert _text(result) == (PACKAGE / "templates" / file).read_text()
