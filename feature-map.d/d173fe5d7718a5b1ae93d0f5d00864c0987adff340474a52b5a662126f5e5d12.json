@@ -14,7 +14,8 @@
     "tests/inbox/test_channel_send.py::test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too",
     "tests/test_no_deleted_injections.py::test_a_broadcast_an_older_install_stored_reaches_no_session",
     "tests/connectors/test_host.py::test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing",
-    "tests/test_swarm_v2_broadcast_bridge.py::test_a_worker_claims_no_fleet_broadcast_into_a_text_file",
+    "tests/test_swarm_v2_broadcast_bridge.py::test_the_claim_path_of_the_swarm_interface_is_an_unknown_path",
+    "tests/test_swarm_v2_broadcast_bridge.py::test_no_module_keeps_or_serves_a_fleet_broadcast",
     "tests/test_mcp_registry.py::TestToolFilters::test_the_channels_keep_the_send_and_no_tool_of_the_message_store",
     "tests/test_status_checker.py::test_the_status_counts_the_sessions_whatever_the_old_switch_says",
     "tests/test_no_deleted_injections.py::test_no_setting_of_the_removed_delivery_is_left"

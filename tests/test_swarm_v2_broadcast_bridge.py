@@ -1,3 +1,5 @@
+import importlib.util
+import inspect
 import io
 import socket
 import stat
@@ -7,22 +9,18 @@ from pathlib import Path
 
 import pytest
 
-from hooks import hook_manager
-from hooks.context import broadcast as hb
-from scripts.swarm_v2 import broadcast_bridge, broadcasts, worker_home
-from tests.test_swarm_v2_broadcasts import REMOTE, Epoch
-from tests.test_swarm_v2_broadcasts_api import Fleet
+from scripts.swarm_v2 import broadcast_bridge, worker_home
+from tests.sv2_ldg02_cases import World
 
 pytestmark = pytest.mark.unit
 
+REMOTE = "eng-2@fixture"
 UNSERVED = "http://127.0.0.1:9"
 
 
 @pytest.fixture
-def world(monkeypatch, tmp_path):
-    found = Fleet(monkeypatch)
-    monkeypatch.setattr(hb, "_sessions_path", lambda: tmp_path / "active-sessions.json")
-    monkeypatch.setattr(hb, "datetime", Epoch)
+def world(monkeypatch):
+    found = World(monkeypatch)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         monkeypatch.setenv("AGENTIHOOKS_SWARM_REDIS_URL", f"redis://127.0.0.1:{probe.getsockname()[1]}/0")
@@ -35,7 +33,8 @@ def grant(monkeypatch, attempt, text):
 
 
 def launch(world, tmp_path, seat, monkeypatch, url=UNSERVED):
-    agent, token = world.worker(seat)
+    agent, token = world.start(seat, "task-1")
+    assert world.register(agent, token)[0] == 200
     attempt = tmp_path / "attempt"
     (attempt / "run").mkdir(parents=True, exist_ok=True)
     assert grant(monkeypatch, attempt, token + "\n") == 0
@@ -62,10 +61,22 @@ def test_a_rewritten_grant_replaces_the_previous_one(tmp_path):
 
 
 @pytest.mark.feature("emit-through-inbox")
-def test_a_worker_claims_no_fleet_broadcast_into_a_text_file():
-    assert not hasattr(broadcast_bridge, "claim")
-    assert not hasattr(broadcasts, "sync_local")
-    assert not hasattr(hook_manager, "_prompt_broadcasts")
+def test_the_claim_path_of_the_swarm_interface_is_an_unknown_path(world):
+    from scripts.swarm_v2.api import server
+
+    agent, token = world.start(REMOTE, "task-1")
+    assert world.register(agent, token)[0] == 200
+    assert "broadcasts" not in inspect.signature(server.Routes).parameters
+    routes = server.Routes(world.api, None)
+    unknown = routes.route("POST", "/v2/nothing-here", f"Bearer {token}", {})
+    assert unknown[0] == 404
+    assert routes.route("POST", "/v2/broadcasts/claim", f"Bearer {token}", {"channels": []}) == unknown
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize("module", ["scripts.swarm_v2.broadcasts", "scripts.swarm_v2.api.broadcasts"])
+def test_no_module_keeps_or_serves_a_fleet_broadcast(module):
+    assert importlib.util.find_spec(module) is None
 
 
 def test_the_grant_is_staged_beside_its_file_and_never_in_the_shared_temporary_folder(tmp_path, monkeypatch):
