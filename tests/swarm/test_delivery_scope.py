@@ -54,10 +54,65 @@ def test_pending_comments_refuse_malformed_maps(value: object) -> None:
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
-@pytest.mark.parametrize("value", [None, {}, "scope", [""], [" "], [1]])
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        {},
+        "scope",
+        [""],
+        [" "],
+        [1],
+        [{}],
+        [{"text": "scope"}],
+        [{"by": "operator"}],
+        [{"by": "operator", "text": " "}],
+        [{"by": " ", "text": "scope"}],
+        [{"by": "operator", "text": 1}],
+        [{"by": "operator", "text": "scope", "quote": "scope"}],
+        ["scope", {"by": "operator"}],
+    ],
+)
 def test_pending_guards_refuse_malformed_scope(value: object) -> None:
     with pytest.raises(ValueError, match="^if_match pending_scope must list held scope pieces$"):
         scope.check_pending_guards({"pending_scope": value})
+    with pytest.raises(ValueError, match="^pending_scope must list held scope pieces$"):
+        scope.check_pending_scope({"pending_scope": value})
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize(
+    "value", [[], ["plain"], [{"by": "operator", "text": "named"}], ["plain", {"by": "operator", "text": "named"}]]
+)
+def test_held_scope_takes_plain_and_named_pieces(value: list[object]) -> None:
+    scope.check_pending_guards({"pending_scope": value})
+    scope.check_pending_scope({"pending_scope": value})
+    scope.check_pending_scope({})
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_only_the_pieces_a_write_adds_are_signed_by_its_writer() -> None:
+    named = {"by": "master", "text": "named"}
+    task = {"pending_scope": ["plain", named]}
+    sent = ["plain", named, "plain", named, {"by": "operator", "text": "claimed"}]
+    signed = scope.signed_scope(task, {"pending_scope": sent, "awaiting": "checks"}, "engineer")
+    assert signed == {
+        "awaiting": "checks",
+        "pending_scope": [
+            "plain",
+            named,
+            {"by": "engineer", "text": "plain"},
+            {"by": "engineer", "text": "named"},
+            {"by": "engineer", "text": "claimed"},
+        ],
+    }
+    assert task == {"pending_scope": ["plain", named]}
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("fields", [{}, {"pending_scope": []}, {"description": "new"}])
+def test_a_write_without_pieces_signs_nothing(fields: dict[str, Any]) -> None:
+    assert scope.signed_scope({"pending_scope": ["plain"]}, fields, "engineer") is fields
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")

@@ -112,7 +112,7 @@ def test_failed_send_keeps_a_release_for_the_next_pass() -> None:
         (
             "engineer@one",
             "Scope held on tasks/t1 while its pull request checks ran is released:\n"
-            "- first\n- second\n- In scope: retry",
+            "- first\n- second\n- operator wrote: In scope: retry",
         )
     ]
     assert delivery.attempts[0] == delivery.attempts[1]
@@ -225,7 +225,7 @@ def test_missing_tasks_is_an_empty_pass() -> None:
 def test_comments_only_scope_is_delivered() -> None:
     delivery = Delivery([held(pending_scope=[])])
     assert delivery.run() == ["released pending scope on tasks/t1"]
-    assert list(delivery.messages.values())[0][1].endswith("\n- In scope: retry")
+    assert list(delivery.messages.values())[0][1].endswith("\n- operator wrote: In scope: retry")
     assert delivery.doc["tasks"][0]["description"] == "original"
 
 

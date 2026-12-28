@@ -44,16 +44,33 @@ def test_a_description_change_on_a_pr_task_is_held_as_pending_scope() -> None:
     assert rejected == []
     held = row(state, "t1")
     assert held["description"] != "new scope"
-    assert held["pending_scope"] == ["new scope"]
+    assert held["pending_scope"] == [{"by": ENGINEER, "text": "new scope"}]
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_a_second_description_change_while_held_appends_to_the_pending_list() -> None:
     claim_in_pr()
     update("t1", {"description": "first piece"}, by=ENGINEER)
-    state, rejected = update("t1", {"description": "second piece"}, by=ENGINEER)
+    state, rejected = update("t1", {"description": "second piece"}, by=MASTER)
     assert rejected == []
-    assert row(state, "t1")["pending_scope"] == ["first piece", "second piece"]
+    assert row(state, "t1")["pending_scope"] == [
+        {"by": ENGINEER, "text": "first piece"},
+        {"by": MASTER, "text": "second piece"},
+    ]
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("sent", ["wider scope", {"by": "operator", "text": "wider scope"}])
+def test_a_piece_sent_with_the_held_list_is_signed_by_its_writer(sent: str | dict[str, str]) -> None:
+    claim_in_pr()
+    first, _ = update("t1", {"description": "first piece"}, by=MASTER)
+    before = row(first, "t1")["pending_scope"]
+    state, rejected = update("t1", {"pending_scope": [*before, sent]}, by=ENGINEER)
+    assert rejected == []
+    assert row(state, "t1")["pending_scope"] == [
+        {"by": MASTER, "text": "first piece"},
+        {"by": ENGINEER, "text": "wider scope"},
+    ]
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
@@ -128,7 +145,7 @@ def test_a_stale_consume_is_refused_and_a_later_addition_is_kept() -> None:
     state, rejected = settle("t1", "first piece", if_match={"pending_scope": observed, "pending_comments": {}})
     assert rejected == []
     held = row(state, "t1")
-    assert held["pending_scope"] == ["first piece", "second piece"]
+    assert [piece["text"] for piece in held["pending_scope"]] == ["first piece", "second piece"]
     assert held["description"] == ""
 
 
