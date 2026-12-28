@@ -67,11 +67,15 @@ change.
 
 ## Versions
 
-The tag is the start of the SHA-256 of the Dockerfile, so an image never changes under its tag:
+The tag names the Docker release, the runner release and the start of the SHA-256 of the Dockerfile, so an image never
+changes under its tag:
 
 ```bash
-sha256sum docker/ci-docker/Dockerfile | cut -c1-12
+bash docker/ci-docker/tag.sh   # 29.9.0-2.338.2-16c6232a33b4
 ```
+
+Use the image whose runner release is the one of your runner image, because a job container starts the Node of the
+sidecar.
 
 To raise the Docker release, change it in all four places of the Dockerfile. The build stops when the patch no longer
 applies or when the two daemons do not have the same version. Then change the tag in

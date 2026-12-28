@@ -23,7 +23,7 @@ gha-runner-scale-set:
           effect: NoSchedule
       initContainers:
         - name: dind
-          image: ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:16c6232a33b4
+          image: ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:29.9.0-2.338.2-16c6232a33b4
           restartPolicy: Always
           args:
             - dockerd

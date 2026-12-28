@@ -1,6 +1,7 @@
 """The Docker sidecar image: what it is built from, how it is named and what proves it before it is published."""
 
 import re
+import subprocess
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -60,11 +61,15 @@ def test_the_workflow_runs_every_proof() -> None:
 
 @pytest.mark.feature("ci-docker-image-proven-before-it-is-published")
 def test_the_example_names_the_image_of_the_dockerfile() -> None:
-    digest = sha256(DOCKERFILE.read_bytes()).hexdigest()[:12]
-    assert "agentihooks-ci-docker:${digest:0:12}" in WORKFLOW.read_text()
+    named = subprocess.run(["bash", FOLDER / "tag.sh"], capture_output=True, text=True, check=True).stdout.strip()
+    docker, runner, digest = named.split("-")
+    assert f"\nFROM docker:{docker}-dind\n" in DOCKERFILE.read_text()
+    assert DOCKERFILE.read_text().startswith(f"FROM ghcr.io/actions/actions-runner:{runner} AS runner\n")
+    assert digest == sha256(DOCKERFILE.read_bytes()).hexdigest()[:12]
+    assert "agentihooks-ci-docker:$(bash docker/ci-docker/tag.sh)" in WORKFLOW.read_text()
     spec = yaml.safe_load(EXAMPLE.read_text())["gha-runner-scale-set"]["template"]["spec"]
     [sidecar] = spec["initContainers"]
-    assert sidecar["image"] == f"ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:{digest}"
+    assert sidecar["image"] == f"ghcr.io/the-cloud-clockwork/agentihooks-ci-docker:{named}"
     assert "--feature=containerd-snapshotter=false" in sidecar["args"]
     switches = {entry["name"]: entry["value"] for entry in sidecar["env"]}
     assert (switches["DOCKER_OWN_DISK"], switches["DOCKER_OVERLAY_VOLATILE"]) == ("1", "1")
