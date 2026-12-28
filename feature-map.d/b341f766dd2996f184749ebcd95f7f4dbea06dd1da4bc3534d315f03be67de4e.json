@@ -1,0 +1,13 @@
+{
+  "id": "disclosure-baseline-evidence",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t0-1",
+  "behaviour": "Committed baseline tools preserve canonical transcript hook totals and reconstruct eight isolated profile homes with explicit source provenance, Unicode character counts and missing file status without launching a harness; a GitHub proof reads only pinned source repositories.",
+  "seam": "disclosure evidence tools, rendered profile homes and the static baseline proof",
+  "tests": [
+    "tests/profiles/test_disclosure_baseline.py::test_committed_transcript_tool_preserves_grouping_and_missing_file_error",
+    "tests/profiles/test_disclosure_baseline.py::test_snapshot_distinguishes_characters_bytes_and_missing_files",
+    "tests/profiles/test_disclosure_baseline.py::test_snapshot_renders_eight_isolated_homes_with_source_provenance",
+    "tests/profiles/test_disclosure_baseline.py::test_baseline_proof_checks_out_only_pinned_source_repositories"
+  ]
+}
