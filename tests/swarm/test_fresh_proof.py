@@ -1009,6 +1009,26 @@ def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
     assert not fresh_proof.CHECKS["lab-batch-text-compact"]()
 
 
+@pytest.mark.feature("lab-batch-text-fresh-check")
+def test_the_compact_batch_text_check_counts_no_memory_of_another_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    from threading import Thread
+
+    from scripts.ci_lab import units
+
+    built = units.Unit.__init__
+    kept: list[bytes] = []
+
+    def beside(unit: units.Unit, *given: Any, **named: Any) -> None:
+        other = Thread(target=lambda: kept.append(bytes(1024**2)))
+        other.start()
+        other.join()
+        built(unit, *given, **named)
+
+    monkeypatch.setattr(units.Unit, "__init__", beside)
+    assert fresh_proof.CHECKS["lab-batch-text-compact"]()
+    assert len(kept) == 12
+
+
 @pytest.mark.feature("master-line-follows-occupant")
 def test_master_mail_check_is_registered_and_passes() -> None:
     from itertools import product
