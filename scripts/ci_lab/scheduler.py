@@ -1198,8 +1198,7 @@ class Scheduler:
         do not hold dev ungraded. The held head arriving again with a grade ref keeps its window and takes that ref,
         while a gate of the held head that names another base, or none, replaces it, unless it is the scheduler's own
         regrade. A request that names a pull request first drops the waiting notice of its head, and a request that
-        names none, as a signed notice does, is not held while a pull request of its head waits or a grade of its head
-        on a resolved merge is live: the pull request grades that head on its merge."""
+        names none, as a signed notice does, is not held while its pull request waits or its resolved merge grade is live."""
         unhold_notice(self.client, request)
         if covered := self._covered(request, ref):
             return f"left {request.head} to {covered}"
