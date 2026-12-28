@@ -24,7 +24,6 @@ import shutil
 import subprocess
 import sys
 import time
-import urllib.request
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -512,12 +511,19 @@ def _already_running() -> bool:
     return pid_alive(read_pidfile().get("pid"))
 
 
-def _own_request(path: str, data: bytes | None = None) -> urllib.request.Request:
-    """A request to the running server, with the secret of this home when it keeps one."""
+def _answer(method: str, path: str) -> bytes | None:
+    """What the running server answers this home, which sends its secret when it keeps one; None when it gives none."""
     from scripts import local_secret
 
-    url = f"http://{configured_host()}:{configured_port()}{path}"
-    return urllib.request.Request(url, data=data, headers=local_secret.carried())
+    server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=10)
+    try:
+        server.request(method, path, headers=local_secret.carried())
+        answer = server.getresponse()
+        return answer.read() if answer.status == 200 else None
+    except (OSError, http.client.HTTPException):
+        return None
+    finally:
+        server.close()
 
 
 def serves_current(transport: str, python: str, cwd: str) -> bool:
@@ -534,26 +540,16 @@ def serves_current(transport: str, python: str, cwd: str) -> bool:
         if time.monotonic() >= deadline:
             return False
         time.sleep(0.2)
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     try:
-        with direct.open(_own_request(STATE_PATH), timeout=10) as answer:
-            state = json.load(answer)
-    except (OSError, ValueError, http.client.HTTPException):
+        state = json.loads(_answer("GET", STATE_PATH) or b"")
+    except ValueError:
         return False
     return state == {"python": python, "transport": transport, "root": str(Path(cwd).resolve()), "changed": []}
 
 
 def reload() -> bool:
     """Ask the running server to read changed profile homes now, not at its next look; False when none answers so."""
-    host, port = configured_host(), configured_port()
-    if not port_open(host, port):
-        return False
-    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    try:
-        with direct.open(_own_request(RELOAD_PATH, b""), timeout=10):
-            return True
-    except (OSError, http.client.HTTPException):
-        return False
+    return port_open(configured_host(), configured_port()) and _answer("POST", RELOAD_PATH) is not None
 
 
 def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = True) -> DaemonState:

@@ -166,14 +166,14 @@ def test_kind_proof_starts_the_image_as_the_master_user_beside_a_worker_home_it_
 @pytest.mark.feature("local-servers-ask-for-a-secret")
 def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it() -> None:
     proof = PROOF.read_text()
-    steps = ("masters_use_their_servers\n", "worker_is_refused\n")
+    steps = ("masters_use_their_servers hive-masters\n", "worker_is_refused hive-masters worker 2222 '8652 8653'\n")
     assert [proof.count(f"\n{step}") for step in steps] == [1, 1]
     assert proof.index(steps[0]) < proof.index(steps[1]) < proof.index('kubectl logs "$pod" > "$out/worker.log"')
-    refused = proof.split("worker_is_refused() {\n", 1)[1].split("\n}\n", 1)[0]
-    assert "kubectl exec -i hive-masters -c worker -- " in refused
+    refused = proof.split("worker_is_refused() {\n", 1)[1].split("\nPY\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c "$2" -- ' in refused
     assert "/proc/net/tcp" in refused and "/proc/net/unix" in refused
-    used = proof.split("masters_use_their_servers() {\n", 1)[1].split("\n}\n", 1)[0]
-    assert "kubectl exec -i hive-masters -c masters -- " in used
+    used = proof.split("masters_use_their_servers() {\n", 1)[1].split("\nSCRIPT\n}\n", 1)[0]
+    assert 'kubectl exec -i "$1" -c masters -- ' in used
     assert "activate_project" in used and "connector_status" in used and "claude mcp list" in used
 
 

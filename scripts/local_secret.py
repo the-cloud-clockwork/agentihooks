@@ -17,11 +17,13 @@ import os
 import re
 import secrets
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from scripts import mcp_daemon
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
+
     from starlette.middleware import Middleware
     from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -57,7 +59,7 @@ def to_router(spec: dict[str, Any]) -> dict[str, Any]:
     url, found = _ROUTER_URL.subn(rf"\g<1>{router_port()}", str(spec.get("url", "")))
     if not found:
         return dict(spec)
-    headers = {**(spec.get("headers") or {}), **reference()}
+    headers = {**cast("dict[str, str]", spec.get("headers") or {}), **reference()}
     return {**spec, "url": url, **({"headers": headers} if headers else {})}
 
 
@@ -77,7 +79,7 @@ class Guard:
         self._app, self._secret = app, secret.encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        sent = dict(scope.get("headers") or ()).get(HEADER.encode(), b"")
+        sent = dict(cast("Iterable[tuple[bytes, bytes]]", scope.get("headers", ()))).get(HEADER.encode(), b"")
         if scope["type"] == "lifespan" or hmac.compare_digest(sent, self._secret):
             await self._app(scope, receive, send)
             return

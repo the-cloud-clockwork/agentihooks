@@ -291,11 +291,11 @@ SCRIPT
 masters_home
 echo 'the image started as user 10002 joined with its own credential, runs its herdr and sshd from /home/master and wrote nothing under /home/worker' | tee -a "$out/masters.txt"
 masters_use_their_servers() {
-kubectl exec -i hive-masters -c masters -- bash -euo pipefail -s <<'SCRIPT'
+kubectl exec -i "$1" -c masters -- bash -euo pipefail -s <<'SCRIPT'
   export PATH="$HOME/.local/bin:$PATH"
-  uv tool install --quiet serena-agent==1.7.0
+  env -u SSL_CERT_FILE uv tool install --quiet serena-agent==1.7.0
   agentihooks mcp start < /dev/null
-  agentihooks serena start < /dev/null
+  env -u SSL_CERT_FILE agentihooks serena start < /dev/null
   git init --quiet "$HOME/dev/own"
   printf 'def own() -> None: ...\n' > "$HOME/dev/own/own.py"
   git -C "$HOME/dev/own" add own.py
@@ -335,7 +335,7 @@ PY
 SCRIPT
 }
 worker_is_refused() {
-kubectl exec -i hive-masters -c worker -- python3 - <<'PY'
+kubectl exec -i "$1" -c "$2" -- env LOGIN_PORT="$3" SERVER_PORTS="$4" python3 - <<'PY'
 import os, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 
@@ -356,12 +356,14 @@ def code(url, body):
 assert os.getuid() == 10001
 tables = {'/proc/net/tcp': '127.0.0.1', '/proc/net/tcp6': '[::1]'}
 listening = {
-    (host, int(row[1].rpartition(':')[2], 16)) for table, host in tables.items() for row in rows(table) if row[3] == '0A'
+    (host, int(row[1].rpartition(':')[2], 16)) for table, host in tables.items() for row in rows(table)
+    if row[3] == '0A' and row[7] == '10002'
 }
-assert {2222, 8652, 8653} <= {port for _, port in listening}, listening
+login_port, servers = int(os.environ['LOGIN_PORT']), {int(port) for port in os.environ['SERVER_PORTS'].split()}
+assert {login_port, *servers} <= {port for _, port in listening}, listening
 for host, port in sorted(listening):
-    if port == 2222:
-        login = ['ssh', '-n', '-p', '2222', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no']
+    if port == login_port:
+        login = ['ssh', '-n', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=no']
         login += ['-o', 'UserKnownHostsFile=/dev/null', 'master@' + host.strip('[]'), 'true']
         done = subprocess.run(login, capture_output=True, text=True, timeout=60)
         assert done.returncode == 255 and 'Permission denied' in done.stderr, done
@@ -384,8 +386,8 @@ assert "this process is not part of the master's session" in done.stderr, done
 print('the Google sign in holder of the masters container refused the worker')
 PY
 }
-masters_use_their_servers
-worker_is_refused
+masters_use_their_servers hive-masters
+worker_is_refused hive-masters worker 2222 '8652 8653'
 echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"

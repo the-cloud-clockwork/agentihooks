@@ -30,6 +30,13 @@ fi
 umask 077
 export AGENTIHOOKS_HOME="${AGENTIHOOKS_HOME:-$HOME/.agentihooks}"
 drop_master_inputs
+if [[ "$HIVE_RUNS" == masters ]]; then
+  mkdir -p "$AGENTIHOOKS_HOME"
+  python3 -m scripts.local_secret
+  set -a
+  . "$AGENTIHOOKS_HOME/local-servers.env"
+  set +a
+fi
 
 if [[ -z "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
   if [[ -n "${GITHUB_APP_PRIVATE_KEY:-}" ]]; then
@@ -46,12 +53,6 @@ if [[ -n "${HIVE_GITHUB_AUTH_MODE:-}" ]]; then
 fi
 export HIVE_REPO_ROOT="${HIVE_REPO_ROOT:-$HOME/dev}"
 mkdir -p "$AGENTIHOOKS_HOME" "$HIVE_REPO_ROOT" "$HOME/dev/tcc-ecosystem"
-if [[ "$HIVE_RUNS" == masters ]]; then
-  python3 -m scripts.local_secret
-  set -a
-  . "$AGENTIHOOKS_HOME/local-servers.env"
-  set +a
-fi
 if [[ -n "${HIVE_BRAIN_BINDING_FILE:-}" ]]; then
   mkdir -p "$AGENTIHOOKS_HOME/swarm"
   install -m 0600 "$HIVE_BRAIN_BINDING_FILE" "$AGENTIHOOKS_HOME/swarm/brain-binding.json.next"
