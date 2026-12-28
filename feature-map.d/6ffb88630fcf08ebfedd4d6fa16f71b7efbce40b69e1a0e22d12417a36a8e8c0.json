@@ -5,6 +5,7 @@
   "behaviour": "A CI lab worker that lacks a mutation statistics record takes it from the lab's object store when another worker made it for the same content of the test file and all it reaches, and stores each record it made itself; a store or scheduler that refuses, does not answer or holds a broken object costs a trace and never changes a unit's outcome. The fresh session check lab-shared-stats and the check lab-stopped-trace-shared play this with the installed worker and lease API, also where no test package is installed.",
   "seam": "executors.mutation of workers with their own trees and folders over one lease API and one HTTP object store, with the real mutation runner",
   "tests": [
+    "tests/ci_lab/test_shared_stats.py::test_shared_stats_startup_diagnostic",
     "tests/ci_lab/test_shared_stats.py::test_a_second_worker_traces_nothing_the_first_one_recorded",
     "tests/ci_lab/test_shared_stats.py::test_a_worker_with_every_record_at_hand_asks_the_store_for_nothing",
     "tests/ci_lab/test_shared_stats.py::test_a_record_of_other_content_is_never_taken",
