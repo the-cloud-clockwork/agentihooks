@@ -18,6 +18,10 @@ prove_container_homes() {
     [[ "$container" != masters ]] || uid=10002
     [[ "$(kubectl exec "$pod" -c "$container" -- id -u)" == "$uid" ]]
     kubectl exec "$pod" -c "$container" -- bash -ec 'umask 077; printf private > "$HOME/proof-private"; test "$(stat -c %a "$HOME/proof-private")" = 600; printf "%s\n" "$HOME" > /tmp/proof-home'
+  done
+  for container in worker-hive masters; do
+    uid=10001
+    [[ "$container" != masters ]] || uid=10002
     other=masters
     [[ "$container" != masters ]] || other=worker-hive
     name="$(python3 -c 'import uuid; print("home-denied-" + uuid.uuid4().hex[:12])')"
