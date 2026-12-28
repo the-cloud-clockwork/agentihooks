@@ -491,6 +491,7 @@ def test_the_workflow_deletes_weekly_and_by_hand_only_when_asked() -> None:
         "permission-actions": "read",
         "permission-contents": "read",
         "permission-packages": "read",
+        "permission-pull-requests": "read",
     }
     step = next(step for step in job["steps"] if "scripts.ci_image_cleanup" in step.get("run", ""))
     assert step["env"]["APPLY"] == "${{ (github.event_name == 'schedule' || inputs.delete) && 'yes' || '' }}"

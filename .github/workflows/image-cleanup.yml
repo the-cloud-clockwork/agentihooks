@@ -55,6 +55,7 @@ jobs:
           permission-actions: read
           permission-contents: read
           permission-packages: read
+          permission-pull-requests: read
       - name: List the images nothing uses and delete them when asked
         env:
           READ_TOKEN: ${{ steps.app-token.outputs.token }}
