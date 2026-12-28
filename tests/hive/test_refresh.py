@@ -171,7 +171,7 @@ def test_the_refresh_endpoint_answers_with_the_refreshed_grant(admin: Any, hive:
     body = json.dumps({"ledger_credential": grant["ledger_credential"]}).encode()
 
     with urllib.request.urlopen(urllib.request.Request(hive + "/hive/refresh", data=body), timeout=5) as response:
-        assert json.load(response) == {"id": grant["id"], "name": "laptop", "redis_url": ""}
+        assert json.load(response) == {"id": grant["id"], "name": "laptop"}
 
 
 @pytest.mark.parametrize(

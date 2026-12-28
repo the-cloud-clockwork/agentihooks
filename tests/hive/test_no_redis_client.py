@@ -97,11 +97,11 @@ def test_a_delivery_to_a_machine_names_no_redis() -> None:
 
 
 @pytest.mark.feature("hive-members-without-redis")
-def test_a_host_on_an_older_release_still_finds_the_field_it_reads(store: Any, endpoint: str) -> None:
+def test_the_endpoint_answers_no_redis_address(store: Any, endpoint: str) -> None:
     grant = auth.mint(store, "laptop")
     body = json.dumps({"ledger_credential": grant["ledger_credential"], "member": "pod-0"}).encode()
     with urllib.request.urlopen(urllib.request.Request(endpoint + "/hive/refresh", data=body), timeout=5) as response:
-        assert json.load(response) == {"id": grant["id"], "name": "laptop", "redis_url": ""}
+        assert json.load(response) == {"id": grant["id"], "name": "laptop"}
 
 
 @pytest.mark.feature("hive-members-without-redis")
