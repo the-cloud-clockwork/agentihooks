@@ -17,7 +17,7 @@ SUCCESSOR, ORDINARY = (naming.build("engineer", "a1b2c3", number) for number in 
 
 
 def _play(resource: str, first: str) -> bool:
-    store = RedisStore(fresh_proof._lab_client(fresh_proof._LabRecords()))
+    store = RedisStore(fresh_proof.memory_client())
     store.create(SwarmConfig(SLUG, "agentihooks", 10, 10, local_max_agents=10))
     reading = {"cpus": 1000, "load5": 0, "total_mb": 100000, "available_mb": 100000}
     if resource == admission.CPU:
