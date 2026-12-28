@@ -4,11 +4,8 @@ editable install does, asked of the installed lab with a small tree, since a ses
 import importlib
 import subprocess
 import sys
-from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
-from unittest.mock import Mock
 
 from scripts.feature_checks import loaded_modules
 
@@ -25,8 +22,7 @@ def _found(python: Path, cwd: Path) -> str:
 
 
 def as_an_editable_install() -> bool:
-    missing: dict[str, Any] = {} if find_spec("pytest") else {"pytest": Mock()}
-    with TemporaryDirectory() as made, loaded_modules.lent(missing):
+    with TemporaryDirectory() as made, loaded_modules.lent(loaded_modules.absent()):
         venvs = importlib.import_module("scripts.ci_lab.venvs")
         root = Path(made).resolve()
         for folder, files in (("tree", TREE), ("copy", COPY), ("elsewhere", ()), ("unit", ())):

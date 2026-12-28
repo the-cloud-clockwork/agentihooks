@@ -9,6 +9,7 @@ import sys
 import time
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, nullcontext
+from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -26,6 +27,7 @@ READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
 TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
+ON_TEST_PACKAGES = ("scripts.ci_mutation.", "scripts.ci_lab.", "scripts.ci_leg_evidence")
 ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
 PR = "https://github.com/o/r/pull/12"
 
@@ -209,9 +211,14 @@ def refers(value: Any) -> str:
 
 
 def holding_test_packages() -> set[str]:
-    """The loaded modules of ours that took something from a test package, themselves or through one another."""
+    """The loaded modules of ours that took something from a test package, themselves or through one another. A package
+    takes nothing from a module of its own just by holding it. A bare number names no origin, so every module of the CI
+    code that builds on those packages counts."""
     ours = {name: module for name, module in sys.modules.copy().items() if name.startswith(("scripts.", "hooks."))}
-    taken = {name: {refers(value) for value in list(vars(module).values())} for name, module in ours.items()}
+    taken = {
+        name: {refers(value) for key, value in list(vars(module).items()) if refers(value) != f"{name}.{key}"}
+        for name, module in ours.items()
+    }
     held: set[str] = set()
     while more := {
         name
@@ -219,7 +226,7 @@ def holding_test_packages() -> set[str]:
         if name not in held and any(source in held or source.partition(".")[0] in TEST_PACKAGES for source in sources)
     }:
         held |= more
-    return held
+    return held | {name for name in ours if name.startswith(ON_TEST_PACKAGES)}
 
 
 @contextmanager
@@ -264,19 +271,17 @@ def test_every_registered_check_loads_in_a_process_without_the_test_packages() -
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
-def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_with_it() -> None:
-    from scripts.ci_mutation import killers, runner
+@pytest.mark.parametrize("module", ["scripts.ci_mutation.runner", "scripts.ci_lab.pricing"])
+def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_with_it(module: str) -> None:
+    loaded = import_module(module)
 
     def needs() -> bool:
-        from scripts.ci_mutation import runner as found
-
-        return found is not None
+        return import_module(module) is not None
 
     with without_test_packages():
         assert "pytest" in failing({"needs": needs})["needs"]
     assert failing({"needs": needs}) == {}
-    assert sys.modules["scripts.ci_mutation.runner"] is runner
-    assert sys.modules["scripts.ci_mutation.killers"] is killers
+    assert sys.modules[module] is loaded
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")

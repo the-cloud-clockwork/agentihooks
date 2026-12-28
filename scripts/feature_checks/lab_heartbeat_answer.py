@@ -12,6 +12,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any
 
+from scripts.feature_checks import loaded_modules
+
 SECONDS, BEAT_S = 10.0, 0.01
 MALFORMED = ("no json", "null", "{}")
 JOB, TOKEN, URL = "the probe's job", "the probe's token", "https://probe.invalid"
@@ -32,7 +34,8 @@ GRANT = {
 def goes_on() -> bool:
     """Whether the beats go on after each malformed answer, each told in one line without token or address, and end at
     the first refused token, after which the unit asks the scheduler nothing more."""
-    from scripts.ci_lab import worker
+    with loaded_modules.lent(loaded_modules.absent()):
+        from scripts.ci_lab import worker
 
     answers = [*MALFORMED, json.dumps({"expires_ms": 2})]
     refused, later, said = threading.Event(), threading.Event(), StringIO()
