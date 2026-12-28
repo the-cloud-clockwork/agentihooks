@@ -490,8 +490,6 @@ STORED_RUNS = [
     ("32cd8ced3cfd42d5872a423a5604cbb0", "cut", 1_798_434_699_537, 1_798_434_705_121, 1_798_434_711_370),
     ("2b546aee67d14d2aa6be57827801b5a0", "cut", 1_798_434_820_195, 1_798_434_833_741, 1_798_434_834_440),
 ]
-"""The passes of 28 December 2026, 05:04 to 05:14 UTC: pass, outcome of the exits sweep row, when that row was stored,
-when the run's own row was stored, reading success, and when the step starvation step read."""
 
 
 def ran(store: RedisStore, at: int, step: str, run: str, outcome: str, **fields: Any) -> None:
@@ -539,7 +537,9 @@ def cut_passes(
 def test_the_stored_passes_whose_cut_runs_all_ended_with_success_raise_no_alarm(
     store: RedisStore, registered: Callable[[int], list[str]]
 ) -> None:
-    """The exits sweep of 28 December was cut at its lane end in four passes and ended with success in each."""
+    """The exits sweep of 28 December 2026, 05:04 to 05:14 UTC, was cut at its lane end in four passes and ended with
+    success in each. A stored run names its pass, its row's outcome, when that row and the run's own timed row were
+    stored, and when the step starvation step read."""
     registered(STORED_RUNS[0][2] - 60_000)
     for run, outcome, row_at, ended_at, read_at in STORED_RUNS:
         row = {"step": EXITS, "pass_id": run, "outcome": outcome, "abandoned": False, "rested": False}
