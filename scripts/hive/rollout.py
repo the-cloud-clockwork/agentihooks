@@ -615,6 +615,11 @@ def current_replica_set(api: Kubernetes, namespace: str, deployment: Json) -> Js
     return matches[0] if revision and len(matches) == 1 else None
 
 
+def hive_containers(workload: Json) -> tuple[str, ...]:
+    containers = workload.get("spec", {}).get("template", {}).get("spec", {}).get("containers", [])
+    return ("worker-hive", "masters") if any(item.get("name") == "masters" for item in containers) else ("worker-hive",)
+
+
 def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set: Json, image: str) -> bool:
     """Tell whether every worker pod is a live pod of replica_set whose worker container runs image."""
     listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
@@ -623,11 +628,14 @@ def runs_release(api: Kubernetes, namespace: str, deployment: Json, replica_set:
     return (
         bool(image)
         and len(pods) == deployment["spec"]["replicas"]
-        and all(live_pod(pod, uid) and image_id(pod, "worker-hive") == image for pod in pods)
+        and all(
+            live_pod(pod, uid) and all(image_id(pod, name) == image for name in hive_containers(deployment))
+            for pod in pods
+        )
     )
 
 
-def started(pod: Json, owner: str) -> bool:
+def started(pod: Json, owner: str, expected: tuple[str, ...] = ()) -> bool:
     """Tell whether pod is a live pod of the ReplicaSet whose uid is owner, Running with every container ready."""
     status: Json = pod.get("status") or {}
     containers: list[Json] = status.get("containerStatuses") or []
@@ -635,6 +643,7 @@ def started(pod: Json, owner: str) -> bool:
         live_pod(pod, owner)
         and status.get("phase") == "Running"
         and bool(containers)
+        and set(expected).issubset({item.get("name") for item in containers})
         and all(item.get("ready") is True for item in containers)
     )
 
@@ -652,7 +661,12 @@ def member_reading(api: Kubernetes, namespace: str, stateful_set: Json) -> dict[
     listed: Json = api.request("GET", core_path(namespace, "pods") + selected(stateful_set)) or {}
     items: list[Json] = listed.get("items") or []
     uid, revision = stateful_set["metadata"]["uid"], stateful_set["status"]["updateRevision"]
-    pods = [pod for pod in items if started(pod, uid) and pod["metadata"]["labels"].get(REVISION_LABEL) == revision]
+    expected = ("worker-hive", "masters") if "masters" in hive_containers(stateful_set) else ()
+    pods = [
+        pod
+        for pod in items
+        if started(pod, uid, expected) and pod["metadata"]["labels"].get(REVISION_LABEL) == revision
+    ]
     if len(pods) != stateful_set["spec"]["replicas"]:
         raise ProbeFailed(PROBE_FAILED)
     return {f"{pod['metadata']['name']}/{pod['metadata']['uid']}": restarts(pod) for pod in pods}
@@ -670,7 +684,8 @@ def probe_reading(api: Kubernetes, namespace: str, deployment: Json) -> dict[str
     listed: Json = api.request("GET", core_path(namespace, "pods") + selected(deployment)) or {}
     items: list[Json] = listed.get("items") or []
     pods = [pod for pod in items if owned(pod, uid)]
-    if not pods or not all(started(pod, uid) for pod in pods):
+    expected = ("worker-hive", "masters") if "masters" in hive_containers(deployment) else ()
+    if not pods or not all(started(pod, uid, expected) for pod in pods):
         raise ProbeFailed(PROBE_FAILED)
     return {pod["metadata"]["name"]: restarts(pod) for pod in pods}
 
