@@ -540,18 +540,27 @@ class Consumer:
 
     def run_resume(self, order: CommandOrder) -> None:
         """Answer one resume order off the hive heartbeat, renewing its running marker while it works so no second
-        process starts it, and store the first acknowledgement only."""
+        process starts it, and store the first acknowledgement only, before a renewal that hangs can raise."""
         receipt = self.orders.command_receipt(self.hive, order.id)
-        redis: Any = self.orders.redis
-        renewal = Interval(lambda: redis.expire(f"{receipt}:running", RESUME_RUN_SECONDS), every=RESUME_RENEW_SECONDS)
+        renewal = Interval(lambda: self._renew_running(order, receipt), every=RESUME_RENEW_SECONDS)
         renewal.start()
         try:
-            ack = self.command(order)
-        except Exception as exc:
-            ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
+            try:
+                ack = self.command(order)
+            except Exception as exc:
+                ack = Ack(FAILED, {}, f"error: {type(exc).__name__}")
+            answer(self.orders.redis, receipt, ack)
         finally:
             renewal.close()
-        answer(redis, receipt, ack)
+
+    def _renew_running(self, order: CommandOrder, receipt: str) -> None:
+        """Keep the running marker of a resume order; a store error is logged by its type, since its message can hold a
+        login, and the next renewal tries again."""
+        redis: Any = self.orders.redis
+        try:
+            redis.expire(f"{receipt}:running", RESUME_RUN_SECONDS)
+        except Exception as exc:
+            print(f"hive resume {order.id}: marker not renewed ({type(exc).__name__}); trying again", file=sys.stderr)
 
     def _spawn_resume(self, order: CommandOrder) -> None:
         """Run a resume order in its own process so a slow herdr resume never holds the heartbeat, and keep that
