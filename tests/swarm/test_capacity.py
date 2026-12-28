@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -1650,6 +1651,28 @@ def test_a_claude_only_spawn_with_only_a_warned_account_refuses_naming_it(tmp_pa
     refusal = "no claude account has placeable quota seats: claude w is at its week quota warning; claude v is at its"
     with pytest.raises(SpawnError, match=f"^{refusal} week quota warning$") as error:
         runtime.spawn(config, "plan", "planner@a1b2c3-0001", task)
+    assert error.value.status == "unavailable"
+    assert seen == []
+
+
+@pytest.mark.feature("quota-refusal-every-account")
+def test_a_refused_start_names_each_requested_account_and_its_reason(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    warned = account("warned", left=5)
+    runtime, config, seen = _runtime_probe(
+        tmp_path,
+        monkeypatch,
+        [warned, account("full", sessions=3), account("closed", cap=0), warned, account("cx", harness="codex")],
+    )
+    task = {"id": "p", "title": "Plan", "profile": "frontend"}
+    with pytest.raises(SpawnError) as error:
+        runtime.spawn(config, "plan", "planner@a1b2c3-0001", task)
+    assert str(error.value) == (
+        "no claude account has placeable quota seats: "
+        "claude warned is at its week quota warning; "
+        "claude full has all places taken (3/3); claude closed is closed"
+    )
     assert error.value.status == "unavailable"
     assert seen == []
 

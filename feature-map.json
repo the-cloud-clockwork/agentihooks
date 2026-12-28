@@ -18804,6 +18804,16 @@
       "tests": [
         "tests/test_ci_gate_leftovers.py::test_tests_has_no_push_trigger_or_push_only_steps_or_unit_copy_paths"
       ]
+    },
+    {
+      "id": "quota-refusal-every-account",
+      "origin": "regression",
+      "ledger_item": "ledger:rig-grade-swarm/tasks/t3315",
+      "behaviour": "A refused start names every account of the requested harnesses once with its quota warning, occupied place count, or closed reason, retaining the opening words and routing.",
+      "seam": "HerdrRuntime.spawn account refusal",
+      "tests": [
+        "tests/swarm/test_capacity.py::test_a_refused_start_names_each_requested_account_and_its_reason"
+      ]
     }
   ],
   "unmapped_rules": [
