@@ -82,6 +82,7 @@ def prompt_text(result: Any) -> str:
         ),
     ],
 )
+@pytest.mark.feature("mcp-operator-workflows")
 async def test_workflows_include_their_required_sources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, needles: tuple[str, ...]
 ) -> None:
@@ -108,6 +109,7 @@ async def test_workflows_include_their_required_sources(
 
 
 @pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+@pytest.mark.feature("mcp-operator-workflows")
 async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
         with pytest.raises(Exception, match="(?i)(argument|extra|unexpected|validation)"):
@@ -116,6 +118,7 @@ async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> No
             await client.get_prompt(name, {"request": "x" * 4001})
 
 
+@pytest.mark.feature("mcp-operator-workflows")
 async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
     server = build_server(["doctrine", "disclosure"])
     first = workflow_home(tmp_path / "first", "first")
@@ -126,6 +129,7 @@ async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
     assert "second delivery doctrine." in prompt_text(results[1]) and "first" not in prompt_text(results[1])
 
 
+@pytest.mark.feature("mcp-operator-workflows")
 async def test_release_requires_repository_release_instructions(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -135,6 +139,7 @@ async def test_release_requires_repository_release_instructions(
             await client.get_prompt("release_dance")
 
 
+@pytest.mark.feature("mcp-operator-workflows")
 async def test_workflow_builders_return_prompt_results(tmp_path: Path) -> None:
     from hooks.mcp.prompts import compose
 
