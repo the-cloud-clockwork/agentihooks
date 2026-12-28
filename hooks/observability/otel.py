@@ -8,13 +8,14 @@ Design constraints:
   - BatchSpanProcessor / BatchLogRecordProcessor — non-blocking export;
     emit returns immediately, a background thread batches + ships. Short
     hook processes may lose the tail on exit, but hooks MUST NOT block
-    on OTel I/O. atexit force_flush(500ms) best-effort catches most.
+    on OTel I/O.
   - No-op when OTEL SDK not installed or endpoint not configured
-  - All providers shut down via atexit with a short flush budget
+  - A normal exit flushes once, for FLUSH_TIMEOUT_SEC at most
 """
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import os
 import time
@@ -68,6 +69,7 @@ import threading as _threading
 _worker: _threading.Thread | None = None
 _q: _queue.Queue | None = None
 _init_done = _threading.Event()  # set once _init_sdk finishes (success OR fail)
+_flush_waits = _threading.Event()
 _worker_lock = _threading.Lock()
 _counts: dict[tuple[str, str, str], int] = {}
 _counts_lock = _threading.Lock()
@@ -137,6 +139,7 @@ def _dispatch_op(op: tuple) -> None:
     elif kind == "histogram":
         _record_histogram(op)
     elif kind == "flush":
+        _flush_waits.clear()
         try:
             succeeded = True
             for provider in _providers:
@@ -229,29 +232,26 @@ def _init_sdk() -> None:
         resource = Resource.create({"service.name": OTEL_HOOKS_SERVICE_NAME})
 
         # Traces — immediate export (safe for short-lived processes)
-        tp = TracerProvider(resource=resource)
+        tp = TracerProvider(resource=resource, shutdown_on_exit=False)
         tp.add_span_processor(BatchSpanProcessor(OTLPSpanExporter(endpoint=endpoints["traces"])))
         trace.set_tracer_provider(tp)
         _tracer = trace.get_tracer("agentihooks")
 
-        # Metrics — periodic export, flushed on atexit
+        # Metrics — periodic export
         reader = PeriodicExportingMetricReader(
             OTLPMetricExporter(endpoint=endpoints["metrics"]), export_interval_millis=60_000
         )
-        mp = MeterProvider(resource=resource, metric_readers=[reader])
+        mp = MeterProvider(resource=resource, metric_readers=[reader], shutdown_on_exit=False)
         metrics.set_meter_provider(mp)
         _meter = metrics.get_meter("agentihooks")
 
         # Logs/Events — immediate export (matches Claude Code's event pattern)
-        lp = LoggerProvider(resource=resource)
+        lp = LoggerProvider(resource=resource, shutdown_on_exit=False)
         lp.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=endpoints["logs"])))
         _log_emitter = lp.get_logger("agentihooks")
         _providers.extend((tp, mp, lp))
-
-        # No atexit flush — both our worker and OTEL's internal batch threads
-        # are daemons; they die with the process. force_flush() honors its
-        # timeout arg inconsistently (C-extension blocking) so we skip it
-        # entirely rather than risk a hang at process exit.
+        # The SDK's own exit handlers join their export threads for up to 30s each.
+        atexit.register(_flush_at_exit)
 
     except Exception:
         pass  # OTEL SDK not installed or init failed — all functions remain no-ops
@@ -362,6 +362,23 @@ def _flush_pending() -> bool:
     except _queue.Full:
         return False
     return done.wait(FLUSH_TIMEOUT_SEC) and result[0]
+
+
+def _flush_at_exit() -> None:
+    """Give the collector one bounded flush; a forked child has no worker and exits at once."""
+    if _worker is not None and _worker.is_alive():
+        _flush_pending()
+
+
+def flush_soon() -> None:
+    """Queue a flush and return at once; while one waits, later signals go with the next export."""
+    if _q is None or _flush_waits.is_set():
+        return
+    _flush_waits.set()
+    try:
+        _q.put_nowait(("flush", _threading.Event(), [False]))
+    except _queue.Full:
+        _flush_waits.clear()
 
 
 def flush() -> None:

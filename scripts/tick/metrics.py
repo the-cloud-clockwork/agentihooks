@@ -24,11 +24,11 @@ def step_finished(slug: str, record: dict[str, Any]) -> None:
 
 
 def pass_finished(slug: str, record: dict[str, Any]) -> None:
-    """Record a finished pass's wall time and end, count it when it did not succeed, then flush the process's metrics."""
+    """Record a finished pass's wall time and end, count it when it did not succeed, and queue a flush nobody waits for."""
     outcome = str(record["outcome"])
     labels = {"swarm": slug, "outcome": outcome}
     otel.record_histogram(PASS_DURATION, float(record["wall_s"]), labels)
     otel.record_gauge(PASS_END, record["end_ms"] / MS_PER_S, {"swarm": slug})
     if outcome != SUCCESS:
         otel.add_counter(PASS_FAILURES, 1, labels)
-    otel.flush()
+    otel.flush_soon()
