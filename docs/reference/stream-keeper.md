@@ -171,6 +171,17 @@ which must be the release the message servers run.
 | `streamKeeper.tokenSecret` | The secret and key of the token the file servers ask for |
 | `streamKeeper.rescue` | Size and storage class of the rescue volume |
 
+Each message server's pod carries two parts of the swarm image for the keeper, on the volume that holds the server's
+`jetstream`:
+
+| Part | Command | What it does |
+|---|---|---|
+| The step before the server's start | `python -m scripts.stream_keeper.files keep ROOT INTO` | Copies every stream whose own settings ask for more than one copy into a new folder under `INTO`, as the power cut left it. `INTO` holds at most three copies: a start that finds three makes no new one and removes none. It says `no copy` with the reason and ends well when it can not copy, so the server always starts |
+| The file server beside the server | `python -m scripts.stream_keeper.files ROOT HOST:PORT TOKEN_FILE INTO` | Hands a stream's folder to the keeper, as it stands or as a copy from before a start holds it, and on the keeper's word that every stream leads keeps only the newest copy |
+
+Only a keeper that acts gives that word. Beside a keeper that only looks the copies stay, so the fourth start after
+the last word makes none.
+
 The settings the pod reads name no address, so the keeper takes the address and
 the login of the swarm from `AGENTIHOOKS_BUS_URL` and
 `AGENTIHOOKS_BUS_CREDENTIALS`, as every other part does. A change of the
