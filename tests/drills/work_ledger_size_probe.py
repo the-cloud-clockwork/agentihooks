@@ -29,6 +29,7 @@ from scripts.events.subjects import stream_name, subject
 from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
 from scripts.inbox.record_store import Answering
 from scripts.inbox.store import PREFIX as INBOX
+from scripts.swarm.keyspace import ENV as KEY_ROOT
 from scripts.swarm.keyspace import ROOT
 from scripts.swarm.store import PREFIX
 from scripts.tick.adapters.records_redis import META, fence_key
@@ -58,8 +59,27 @@ CUT_S = 540
 TEXT = "x" * 400
 RUN = """
 import json, sys
+from contextlib import contextmanager
 from pathlib import Path
-from scripts.drills import work_ledger
+from nats.aio.client import Client
+from scripts.drills import work_ledger, work_sources
+
+sent, publish, timed = [0], Client.publish, work_sources.timed
+
+async def counted(*args, **kwargs):
+    sent[0] += 1
+    return await publish(*args, **kwargs)
+
+@contextmanager
+def with_requests(step):
+    before = sent[0]
+    try:
+        with timed(step):
+            yield
+    finally:
+        print(f"{step}: {sent[0] - before} requests", file=sys.stderr, flush=True)
+
+Client.publish, work_sources.timed = counted, with_requests
 tasks = json.loads(Path(sys.argv[1]).read_text())
 work_ledger.ledger.resource = lambda *_, **__: tasks
 sys.exit(work_ledger.main(sys.argv[2:]))
@@ -182,7 +202,7 @@ def fill_items(bus: NatsBus, client: StoreClient) -> None:
 def fill_registry(client: StoreClient) -> None:
     client.hset(fence_key(SWARM, META), "layout", json.dumps({"r": 1, "v": "records"}))
     for section, count, state in (("executions", ASSUMED_LIVE, "running"), ("archive", ASSUMED_ARCHIVED, "ended")):
-        for some in batched(range(count), 2_000):
+        for some in batched(range(count), 400):
             rows = {}
             for number in some:
                 row = {"execution_id": f"{section}-{number}", "generation": 1, "state": state, "hive": "hive-1"}
@@ -218,6 +238,7 @@ def seed(url: str, parts: set[str]) -> None:
 def environment(url: str, home: Path) -> dict[str, str]:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     return kept | {
+        KEY_ROOT: ROOT,
         "HOME": str(home),
         "PYTHONUNBUFFERED": "1",
         "AGENTIHOOKS_BUS": "nats",
@@ -269,3 +290,7 @@ def test_the_steps_of_a_snapshot(tmp_path: Path, part: str) -> None:
         print(f"work: {json.dumps(kinds, sort_keys=True)}", file=lines)
     if "state" in PARTS[part]:
         assert kinds["spoke-work"] == STATE["spoke-work"][1]
+    if "store" in PARTS[part]:
+        assert kinds["inbox"] >= ITEMS // (HIVES + 1) * (HIVES + 1)
+    if "registry" in PARTS[part]:
+        assert (kinds["live-execution"], kinds["task"]) == (ASSUMED_LIVE + ASSUMED_ARCHIVED, ASSUMED_TASKS)
