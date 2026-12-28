@@ -127,7 +127,9 @@ pod before the new one subscribes and leave the swarm with no slots responder.
    seconds, and logs `hub: opened the bus of every swarm in <n> seconds`. A swarm that did not open leaves one
    `hub: the bus of swarm '<slug>' is not open yet: <reason>` line, and `hub: swarms not open after <n> seconds: <count>`
    takes the place of the line above. The hub goes on, and its next read tries those swarms again.
-6. It creates the file, then starts its reactors and reads them again every 30 seconds.
+6. It creates the file and logs `hub: ready <n> seconds after its process began:` with the seconds of each step:
+   `load` the program, `login` its credential, `bus`, `buckets`, `copies` step 3, `answers` step 4, `swarms` step 5.
+   Then it starts its reactors and reads them again every 30 seconds.
 
 The hub never deletes the file while it runs or when it stops. With the variable unset or empty, the hub creates no
 file and runs the same way. A hosted hub that refuses to start for want of the shared database exits before step 2,
