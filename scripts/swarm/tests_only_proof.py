@@ -10,7 +10,6 @@ from urllib.parse import quote
 
 from scripts import ci_test_plan
 from scripts.swarm import done_gate, github_reads, merge_queue
-from scripts.swarm.dev_push_watch import TASK
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
@@ -43,9 +42,7 @@ def _collect(rows: list[dict[str, Any]], changed: set[str]) -> bool:
 
 
 def _owns(task: dict[str, Any], message: str) -> bool:
-    return done_gate.names_task({"id": task["id"]}, message) or (
-        done_gate.names_task(task, message) and not TASK.search(message)
-    )
+    return done_gate.names_task({"id": task["id"]}, message)
 
 
 def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], Any]) -> set[str] | None:
