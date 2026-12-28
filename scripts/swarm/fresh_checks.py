@@ -1714,7 +1714,7 @@ def promotion_unread_unit_log() -> bool:
         patch.object(watch, "repaired", return_value=set()),
         patch.object(watch, "_lane", return_value="ci"),
         patch.object(watch, "_tell_master", return_value=[]),
-        patch.object(watch.release_wait, "repository", return_value=""),
+        patch.object(watch.release_wait, "repository", return_value="o/r"),
         patch("sys.stderr"),
     ):
         for n in range(1, 5):

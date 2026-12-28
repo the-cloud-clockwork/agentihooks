@@ -533,8 +533,8 @@ def _refresh(
     if naming.PROOF_RE.fullmatch(slug) or now_ms - int(redis.get(key(slug, "checked")) or 0) < REFRESH_MS:
         return []
     redis.set(key(slug, "checked"), now_ms)
-    repo = release_wait.repository(config) or config.repo
     try:
+        repo = release_wait.named_repository(config)
         last = dev_red.latest(repo, run)
         if last is None or int(redis.get(key(slug, "seen")) or 0) >= last["id"]:
             return []
@@ -598,9 +598,9 @@ def _untaken(
     if now_ms - int(redis.get(key(slug, "untaken-checked")) or 0) < UNTAKEN_CHECK_MS:
         return []
     redis.set(key(slug, "untaken-checked"), now_ms)
-    repo = release_wait.repository(config) or config.repo
     read = key(slug, "untaken-read")
     with contextlib.suppress(*dev_red.READ_ERRORS):
+        repo = release_wait.named_repository(config)
         listed = _read(repo, GATE_RUNS, UNTAKEN_RUNS_JQ, run, pages=())
         if stale := redis.smembers(read) - {str(r["id"]) for r in listed}:
             redis.srem(read, *stale)

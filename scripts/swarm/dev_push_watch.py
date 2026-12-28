@@ -377,9 +377,9 @@ def _round(
 
 
 def _refresh(slug: str, config: SwarmConfig, store: RedisStore, doc: dict[str, Any], run: Any) -> list[str]:
-    repo = cast(Any, release_wait).repository(config) or config.repo
     actions: list[str] = []
     try:
+        repo = cast(Any, release_wait).named_repository(config)
         rounds = sorted(_read(repo, RUNS, RUNS_JQ, run), key=lambda found: found["id"])
         done = int(store.redis.get(key(slug, "done")) or 0)
         for at, last in enumerate(rounds):

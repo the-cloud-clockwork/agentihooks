@@ -3637,8 +3637,8 @@ This detector exists because the Worker hive pod workflow failed 93 of its last 
 The detector runs with the other detectors on every Doctor detection pass, against the watched swarm's repository.
 When that swarm's settings store a GitHub origin, it calls `gh api` with that repository name and needs no checkout
 folder, so it also runs in the deployed controller. A swarm with no stored origin needs its checkout: the name comes
-from the checkout's remote, and `gh` runs inside the checkout when that remote is not on GitHub. Each call has a
-60 second timeout. A pass makes these reads:
+from the checkout's `origin` remote. When neither names a GitHub repository, the detector fails and says so; it never
+reads through the checkout folder. Each call has a 60 second timeout. A pass makes these reads:
 
 1. The newest 100 completed `dev` push runs of every workflow:
    `repos/{owner}/{repo}/actions/runs?branch=dev&event=push&status=completed&per_page=100`.
@@ -3732,6 +3732,7 @@ gh api 'repos/{owner}/{repo}/actions/runs/<run id>/jobs?per_page=100' --jq '.job
 | `failing jobs in run <id>: none read` | No job of the newest run ended `failure`, `timed_out` or `startup_failure`, for example a run that failed before any job started | Open the run URL in the evidence |
 | `no green dev push run found` | The workflow has no successful `dev` push run in its whole history on GitHub | Expected for a new workflow that never passed |
 | The Doctor tick prints `the dev workflow detector failed: CalledProcessError: ...` | A `gh api` call failed or timed out | Check `gh auth status` on the machine that runs the Doctor. The other detectors of the pass still report |
+| The Doctor tick prints `the dev workflow detector failed: ValueError: ... names no GitHub repository` | Neither the swarm's stored origin nor its checkout's `origin` remote is a GitHub address | Give the checkout an `origin` remote with a plain `github.com` address |
 
 Delivered in [pull request 4679](https://github.com/the-cloud-clockwork/agentihooks/pull/4679), with
 [issue 4678](https://github.com/the-cloud-clockwork/agentihooks/issues/4678) as the spec. Its tests cover five

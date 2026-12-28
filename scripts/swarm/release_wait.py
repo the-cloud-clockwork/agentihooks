@@ -10,6 +10,8 @@ from typing import TYPE_CHECKING
 from scripts.tick.deadline import Deadline
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from scripts.swarm.ledger_events import Mail
     from scripts.swarm.store import SwarmConfig
 
@@ -22,7 +24,7 @@ UNREAD = (
     "Dev gate run {run_id} of Tests promoted dev, but the release tag lookup failed: {url}. "
     "Check the newest release and that the hub, controller and hive images rolled out to it."
 )
-HOST = "github.com"
+HOSTS = ("github.com/", "ssh.github.com/443/", "ssh.github.com/")
 SECONDS = 15
 FAILURES = (OSError, subprocess.SubprocessError, TimeoutError, ValueError, KeyError, TypeError)
 
@@ -38,20 +40,38 @@ def newest(found: list[str]) -> str:
     return max((tag for tag in found if version(tag)), key=lambda tag: version(tag) or (), default="")
 
 
-def repository(config: SwarmConfig) -> str:
-    """The swarm's GitHub owner and name: its stored repository origin, else the origin its checkout's git config
-    names, empty when neither is on GitHub."""
+def _origins(config: SwarmConfig) -> Iterator[str]:
+    """The addresses that can name the repository, the settings first: the stored origin, the one the checkout's git
+    config holds, and the one git itself gives for a subfolder or a short form."""
     from scripts.hive.daemon import origin
+    from scripts.swarm import stack
 
-    host, _, name = (config.repo_origin or origin(Path(config.repo))).partition("/")
-    return name if host == HOST else ""
+    yield config.repo_origin
+    yield origin(Path(config.repo))
+    yield stack.origin_key(config.repo)
+
+
+def repository(config: SwarmConfig) -> str:
+    """The swarm's GitHub owner and name by the first of its origins with a real host, empty when that host is not
+    GitHub or no origin has one."""
+    address = next((found for found in _origins(config) if "." in found.partition("/")[0]), "")
+    return next((address.removeprefix(host) for host in HOSTS if address.startswith(host)), "")
+
+
+def named_repository(config: SwarmConfig) -> str:
+    """The swarm's GitHub owner and name; a ValueError says so when neither its settings nor its checkout name one."""
+    name = repository(config)
+    if not name:
+        raise ValueError(f"{config.repo} names no GitHub repository")
+    return name
 
 
 def lookup(config: SwarmConfig) -> tuple[list[str], str]:
     """The repository's tags read through the GitHub API, a failed read retried once, and why it failed or ''."""
-    name = repository(config)
-    if not name:
-        return [], f"{config.repo} names no GitHub repository"
+    try:
+        name = named_repository(config)
+    except ValueError as exc:
+        return [], str(exc)
     found, why = _attempt(name)
     return (found, why) if not why else _attempt(name)
 

@@ -143,7 +143,7 @@ def _ci(store, tasks, now_ms):
 
 
 def _dev_workflows(config: SwarmConfig) -> list[Finding]:
-    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.repository(config) or config.repo))
+    return ci.red_dev_workflows(ci_read.dev_pushes(release_wait.named_repository(config)))
 
 
 def readers(
