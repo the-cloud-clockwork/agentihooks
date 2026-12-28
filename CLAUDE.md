@@ -65,7 +65,7 @@ AgentiHooks is organized around four pillars. When working on this codebase, und
 | **Identity** | `scripts/install.py`, `profiles/`, `settings.base.json`, `scripts/targets/` | Profile system, chaining, two-axis model, bundle merge, install targets |
 | **Guardrails** | `hooks/secrets.py`, `hooks/context/retry_breaker.py`, `hooks/context/branch_guard.py`, `hooks/context/prod_lockdown.py`, `hooks/context/ci_manifesto.py`, `hooks/context/_strip.py`, `hooks/context/version_guard.py`, `hooks/context/claude_md_sanity.py` | Two-tier secrets, retry breaker, branch/PR gating, prod lockdown, CI manifesto signal parsing, shared command stripping, version guard, CLAUDE.md bloat guard |
 | **Context Intelligence** | `hooks/context/preprocessor.py`, `hooks/context/brain_adapter.py`, `hooks/context/rules_refresh.py`, `hooks/context/conditions.py`, `hooks/context/tool_matcher.py` | Token compression, task recall, one-shot rule refresh to running sessions, bundle conditions and the tool matcher they share with enforcements |
-| **Fleet Command** | `hooks/context/broadcast.py`, `hooks/mcp/channels.py`, broadcast sections in `hook_manager.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | Real-time messaging with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
+| **Fleet Command** | `hooks/context/broadcast.py`, `scripts/inbox/channel_send.py`, `hooks/mcp/channels.py`, CLI in `install.py`, `scripts/claude_quota_balancer.py`, `scripts/init_agent.py`, `hooks/context/account_sessions.py`, `hooks/context/quota_policy.py` | The session list and broadcasts through the inbox with channel-based targeting, brain adapter, Claude account load balancing and the quota handoff policy |
 
 ## Architecture
 
@@ -107,8 +107,8 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 |---|---|---|
 | `SessionStart` | `on_session_start` | Register broadcast session, inject context, brain injection, MCP warning |
 | `SessionEnd` | `on_session_end` | Deregister session, clear caches, log summary |
-| `UserPromptSubmit` | `on_user_prompt_submit` | Secrets scan, CI-manifesto refresh, channel-filtered broadcast delivery |
-| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcements not yet told since start or compaction, critical broadcast via additionalContext |
+| `UserPromptSubmit` | `on_user_prompt_submit` | Secrets scan, CI-manifesto refresh |
+| `PreToolUse` | `on_pre_tool_use` | Secrets scan, guardrails pipeline, brain refresh cadence, enforcements not yet told since start or compaction |
 | `PostToolUse` | `on_post_tool_use` | Bash filter, file dedup, tool error recording |
 | `Stop` / `SubagentStop` | `on_stop` | Memory auto-save, cost logging |
 
@@ -128,9 +128,9 @@ Per-target reference: `docs/reference/CODEX-COMPAT.md`,
 
 ### Broadcast system + channels
 
-File-based pub/sub at `~/.agentihooks/broadcast.json`. Sessions auto-register/deregister via hooks. Three severity tiers (info/alert/critical). AI-assisted `emit` spawns sandboxed Haiku (Bash(agentihooks*) only).
+A broadcast is one inbox message to every live session of this host, found in the session list (`active-sessions.json`, beside `BROADCAST_FILE`). Sessions register and close through hooks. `agentihooks broadcast`, `broadcast emit`, `channel publish`, the `channel_publish` tool and fleet timers send through `scripts/inbox/channel_send.py`; no hook injects broadcast text. Severity and TTL are named in the text. AI-assisted `emit` spawns sandboxed Haiku (Bash(agentihooks*) only).
 
-**Channels:** Messages can have an optional `channel` field. Subscriptions are env-driven via `AGENTIHOOKS_BASE_CHANNELS` (comma-separated). Default ships in `profiles/default/.claude/settings.overrides.json` `env` block as `"brain,amygdala"`. Layering: profile env → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container ENV at launch (highest). Empty / unset → session only receives global broadcasts (messages with no `channel` field).
+**Channels:** A message can name a channel; the session list records the channels of each session. Subscriptions are env-driven via `AGENTIHOOKS_BASE_CHANNELS` (comma-separated). Default ships in `profiles/default/.claude/settings.overrides.json` `env` block as `"brain,amygdala"`. Layering: profile env → repo `.claude/settings.json` → repo `.claude/settings.local.json` → container ENV at launch (highest). Empty / unset → session only receives messages with no channel.
 
 ### Brain adapter
 

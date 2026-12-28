@@ -296,7 +296,7 @@ Start a Claude Code or Codex session and verify by asking:
 What MCP tools do you have available?
 ```
 
-The agent should list tools from agentihooks (e.g., `channel_list`, `brain_status`, `enforcement_list`).
+The agent should list tools from agentihooks (e.g., `channel_publish`, `brain_status`, `enforcement_list`).
 
 ---
 

@@ -40,12 +40,12 @@ kind, even when everything fits:
 | Order | Kind | Content |
 |-------|------|---------|
 | 1 | Inbox | Claimed inbox messages |
-| 2 | Alert | Critical and nuclear broadcasts, operator lines, quota and recycle directives |
+| 2 | Alert | Operator lines, quota and recycle directives |
 | 3 | Enforcement | Runtime doctrine and enforcement reminders |
 | 4 | Condition | Context added by conditions |
 | 5 | Refocus | Swarm task and phase context |
 | 6 | Notice | Other hook notices |
-| 7 | Brain | Brain feed and other broadcasts |
+| 7 | Brain | Task recall |
 | Last | Unknown | Blocks with an unrecognized kind |
 
 This order gives enforcements priority over conditions, refocus and the brain feed;
@@ -60,11 +60,11 @@ and drops fragments too small to be useful. A single long line can be cut
 within the line. The notice names the affected categories, for example:
 
 ```text
-[context budget: left out brain feed and broadcasts; shortened notices to stay under 9000 characters]
+[context budget: left out task recall; shortened notices to stay under 9000 characters]
 ```
 
 The notice describes this event's output. It does not delete the source
-broadcast, condition or enforcement, and it does not promise a later
+condition or enforcement, and it does not promise a later
 retry of omitted content.
 
 Inbox blocks are always retained whole because rendering them marks the
@@ -139,7 +139,7 @@ size may be one unit above the fitted text.
 
 | Symptom | Check and action |
 |---------|------------------|
-| A context budget notice names missing brain feed or broadcasts | Lower priority text exceeded the remaining room. Read the source through its normal tool when needed; reduce repeated or oversized content. |
+| A context budget notice names missing task recall | Lower priority text exceeded the remaining room. Read the source through its normal tool when needed; reduce repeated or oversized content. |
 | An enforcement is shortened or missing | Inspect the notice and the inbox, alerts and enforcement volume ahead of it. Shorten the source instructions; priority cannot make unbounded doctrine fit. |
 | Claude shows a saved file and only a preview | Measure the final text, confirm a positive budget below 10,000 and inspect oversized inbox messages. A separate hook command's stdout is outside AgentiHooks' producer buffer. |
 | Compression is off but a notice still appears | Fitting is independent of compression. The default budget remains active. |

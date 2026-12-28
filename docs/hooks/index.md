@@ -60,11 +60,10 @@ Hook arrays are **replaced, not merged**, across scopes. All hooks must live in 
 | Page | What it covers |
 |------|---------------|
 | [Events](events.md) | All 10 hook events with payload schemas and handler behavior |
-| [Worker Mode](worker-mode.md) | `AGENTIHOOKS_WORKER_RUN=1` for headless profile runs: inbox, broadcasts, refocus, wait nudge, claim watch and the plan mode ledger directive turn off; every guardrail stays |
+| [Worker Mode](worker-mode.md) | `AGENTIHOOKS_WORKER_RUN=1` for headless profile runs: inbox, refocus, wait nudge, claim watch and the plan mode ledger directive turn off; every guardrail stays |
 | [Hook Injection Budget](injection-budget.md) | Claude event limits, context priority, and shortening notices |
 | [Context Preprocessor](context-preprocessor.md) | Token compression for injected banners and tool output (scope=all) |
 | [MCP Transport](mcp-transport.md) | The one `agentihooks` MCP server per machine that every session reaches over HTTP: how it knows who calls, the daemon `agentihooks init` starts, `agentihooks mcp status` for diagnosing config-vs-reality drift, and the systemd and pidfile supervisors. |
-| [**Broadcast System**](broadcast.md) | **Real-time fleet messaging** — send messages to Claude Code and Codex sessions sharing the broadcast store. Deploy freezes, incident response, credential rotation, team coordination. Optional channel filtering via `AGENTIHOOKS_BASE_CHANNELS` env var for targeted delivery. |
+| [**Broadcast System**](broadcast.md) | One inbox message to every live session on this host, or to the sessions that listen to a channel through `AGENTIHOOKS_BASE_CHANNELS`. |
 
 {: .highlight }
-**Broadcast System** is one of AgentiHooks' most powerful features. One command reaches every active session — no servers, no daemons, no pub/sub infrastructure required. [Learn more →](broadcast.md)

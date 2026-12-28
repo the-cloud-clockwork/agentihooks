@@ -1,0 +1,21 @@
+rules:
+  - id: session-list-hands-text
+    languages: [python]
+    severity: ERROR
+    message: >-
+      hooks.context.broadcast keeps the session list that inbox addressing and account counts read. Until 28 December
+      2026 it also stored broadcast messages that hooks injected into every session. A text for a session has one
+      entry point, the inbox: the session list module hands a session no text, so it neither injects context nor
+      buffers it. Send through scripts.inbox.channel_send.
+    paths:
+      include:
+        - /hooks/context/broadcast.py
+        - session-list-hands-text.py
+    pattern-either:
+      - pattern: inject_context(...)
+      - pattern: $MODULE.inject_context(...)
+      - pattern: from hooks.common import inject_context
+      - pattern: from hooks.common import inject_context as $ALIAS
+      - pattern: buffer_context(...)
+      - pattern: $MODULE.buffer_context(...)
+      - pattern: from hooks.targets.emitter import buffer_context

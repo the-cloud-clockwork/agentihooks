@@ -1,0 +1,23 @@
+rules:
+  - id: broadcast-text-delivery-imported
+    languages: [python]
+    severity: ERROR
+    message: >-
+      hooks.context.broadcast_text was the module through which hooks gave every session a broadcast text at its start,
+      at a prompt and around a tool call. It went on 28 December 2026 with its message store: a broadcast is one inbox
+      message to each live session, sent by scripts.inbox.channel_send. Code that imports the module brings the
+      injected text back. Send through channel_send.send instead.
+    paths:
+      include:
+        - /hooks/
+        - /scripts/
+        - broadcast-text-delivery-imported.py
+    pattern-either:
+      - pattern: import hooks.context.broadcast_text
+      - pattern: import hooks.context.broadcast_text as $ALIAS
+      - pattern: from hooks.context.broadcast_text import $NAME
+      - pattern: from hooks.context.broadcast_text import $NAME as $ALIAS
+      - pattern: from hooks.context import broadcast_text
+      - pattern: from hooks.context import broadcast_text as $ALIAS
+      - pattern: importlib.import_module("hooks.context.broadcast_text")
+      - pattern: find_spec("hooks.context.broadcast_text")

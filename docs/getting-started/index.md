@@ -13,7 +13,7 @@ AgentiHooks is a lifecycle hook system and MCP tool server for **Claude Code and
 - Profiles, shared instructions and skills for Claude Code and Codex, with native settings for each harness.
 - Lifecycle hooks for guardrails, context delivery and tool error memory.
 - MCP tools for channels, enforcement, conditions and scheduling.
-- Optional broadcasts and targeted channels for sessions sharing the broadcast store.
+- Broadcasts and targeted channels: one inbox message to every live session on the host.
 - Optional swarm services for task coordination, durable inbox messages, quota routing and handoffs.
 
 Harness capabilities differ. See the [Codex reference](../reference/CODEX-COMPAT.md) for hook delivery, permissions and configuration limits.

@@ -642,7 +642,7 @@ behaviour above is what fires.
 Claude carries `AGENTIHOOKS_BASE_CHANNELS` in its settings `env` block. Copilot's
 settings catalogue has no `env` key (only `envValueMode`, which is unrelated), so
 that mechanism does not port. Left alone, a Copilot session reads an unset
-variable, subscribes to nothing, and every channel-targeted broadcast passes it
+variable, listens to nothing, and every message published to a channel passes it
 by — visible as an empty `channels:` on the statusline:
 
 ```

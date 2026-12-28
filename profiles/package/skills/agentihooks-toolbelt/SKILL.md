@@ -10,13 +10,13 @@ paths are unavailable on the current host.
 
 ## Respect injected context (CRITICAL)
 
-`ENFORCEMENT` and `BROADCAST` blocks are operative instructions. Compliance is
+`ENFORCEMENT` blocks are operative instructions. Compliance is
 mandatory. Ignoring, merely restating, or acknowledging a block without handling
 it is a rule violation.
 
 Before the next action:
 
-1. Read every `ENFORCEMENT` and `BROADCAST` block completely.
+1. Read every `ENFORCEMENT` block completely.
 2. Apply every relevant instruction to the plan, commands, delegation, and final
    result. Critical and nuclear hazards must affect the next relevant action.
 3. Follow the higher-precedence instruction when rules conflict; report the
@@ -43,10 +43,7 @@ labelled as one and never shipped as a fix.
 
 | Trigger | Action |
 |---|---|
-| Before publishing, acknowledging, or clearing coordination | `channel_list` |
 | Coordinate active work with other sessions | `channel_publish` |
-| A persistent message is handled for this session | `channel_acknowledge(message_id, session_id)` |
-| A message is resolved or stale for every consumer | `channel_clear` by ID or channel |
 | Brain context is stale or missing | `connector_status("brain")` |
 | Brain source content changed and must publish now | `connector_refresh("brain")` |
 | Before adding or clearing doctrine | `enforcement_list` |
@@ -56,9 +53,9 @@ labelled as one and never shipped as a fix.
 | A filter on unwanted text | `condition_set` with `language="filter"`, only a master |
 | Which conditions run, or why a call was shaped | `condition_list`, `condition_show` |
 | Runtime doctrine is complete or obsolete | `enforcement_clear` by ID or tag |
-| Which layer (bundle, profile, enforcement, condition, broadcast, brain) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
+| Which layer (bundle, profile, enforcement, condition) put a directive into a session | `agentihooks trace [<session_id>]`: time, layer, source, locator (the store or file to clear it in), text, recorded as each hook injected it |
 | A directive is wrong for this repository | `agentihooks trace <session_id> --wrong <source> --repo <path> --reason <why>` logs a correction carrying that locator; `agentihooks trace --corrections` lists them for clearing at the source |
-| A correction is open | `agentihooks trace sweep` prints every place its directive still lives and the action; `--apply` clears runtime enforcements, conditions and broadcasts, files a ledger follow-up per brain entry (`--ledger <slug>`) and prints a change plan for files under git, never editing them. A fresh sweep that finds nothing closes the correction |
+| A correction is open | `agentihooks trace sweep` prints every place its directive still lives and the action; `--apply` clears runtime enforcements and conditions and prints a change plan for files under git, never editing them. A fresh sweep that finds nothing closes the correction |
 | Serena refuses, or which worktrees hold a backend | `agentihooks serena status` (page http://127.0.0.1:8643/); router down → `agentihooks serena restart` |
 | A dev-environment tool is missing or out of state | `agentihooks deps check`, then `agentihooks deps ensure`; a tool `deps.json` lacks → add it to the bundle on dev |
 | A change only reaches sessions after a restart (MCP registration, plugin) | `agentihooks deps mark-changed --reason <x>`; `init-agent` sessions restart at their next stop |

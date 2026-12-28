@@ -53,7 +53,6 @@ image was built with.
 |---------|-------|
 | Which connectors are on, `every`, `max_bytes` | The profile, through AgentiHooks |
 | Addresses, tokens, paths and everything else the connector needs | The connector's package, under its own names. AgentiHooks never reads them, passes them on or prints them |
-| Which channels a session hears | `AGENTIHOOKS_BASE_CHANNELS`, as for every broadcast |
 
 ## Writing one
 
@@ -99,10 +98,10 @@ class Weather:
 An `Event` carries the session, its folder, its harness and `state`: JSON values the connector keeps for that session
 and may change. They are saved after the call and removed at the end of the session.
 
-A `Block` is text. Without a channel it goes to the session itself, before the brain in the order in which a full hook
-drops text; with the severity `alert` or `critical` it goes with the alerts. With a `channel` it is published to every
-session subscribed to that channel. The blocks one event returns for a channel replace what that channel held, so a
-channel belongs to one connector; an empty text clears it, and an event that returns none for it leaves it alone.
+A `Block` is text for the session itself. It goes before the brain in the order in which a full hook drops text; with
+the severity `alert` or `critical` it goes with the alerts. A block names no channel: a connector that builds one with
+a `channel` fails that call and loses its own text. To reach every session that listens to a channel, send with
+`agentihooks channel publish`.
 
 Each call runs with a deadline of five seconds. A connector that raises, hangs or answers something else loses its own
 text for that event, with the reason in the hooks log. The next event asks it again, except after a hang: then the

@@ -769,8 +769,8 @@ live master on `master@<id>` that is working, or still starting with its own hoo
 - Every pass stamps the swarm's watch beat and drops the beat of every swarm it no longer watches; `swarm status` shows
   a `master watch` finding when the last pass failed or is five minutes old, so a stopped watchdog is visible too.
 
-A master binding the front door seat ends critical mode: the record and finding go away, a resolved broadcast
-replaces the critical one and the open seat alerts close. A swarm that is not running (stopped, stopping, paused or
+A master binding the front door seat ends critical mode: the record and finding go away
+and the open seat alerts close. A swarm that is not running (stopped, stopping, paused or
 drained), or one sleeping with no work, leaves critical mode and is never forced. A swarm whose master retired has its
 ledger tasks read, so new work since the retirement keeps it awake, and a ledger it cannot read leaves it awake.
 

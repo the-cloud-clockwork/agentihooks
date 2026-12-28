@@ -162,7 +162,7 @@ configured baseline, and the override clears when the session ends.
 > sessions via the one-shot `agentihooks refresh-rules` path.
 
 The token-compression preprocessor survives — it still compresses injected
-broadcast banners and verbose tool output. The variables keep their historical
+text and verbose tool output. The variables keep their historical
 `CONTEXT_REFRESH_*` names for config back-compat; they no longer gate any
 periodic re-injection.
 

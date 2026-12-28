@@ -2,8 +2,8 @@
   "id": "emit-through-inbox",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-broadcast-emit-by-inbox",
-  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and leaves no text for a hook to inject.",
-  "seam": "Broadcast and channel commands, session list and the session inbox hook",
+  "behaviour": "A broadcast or a channel message reaches the inbox of every live session that listens, and no hook gives a session a broadcast text: the delivery module, its message store, the worker side of fleet broadcasts and the channel tools of the store are gone, a connector block names no channel, and a text an older install stored reaches no session at its start, at a prompt or around a tool call.",
+  "seam": "Broadcast and channel commands, the channel tool, fleet timers, the session list, the hook dispatch of hooks.hook_manager and the session inbox hook",
   "tests": [
     "tests/inbox/test_channel_send.py::test_a_broadcast_is_read_in_the_inbox_of_every_live_session",
     "tests/inbox/test_channel_send.py::test_a_broadcast_leaves_no_text_for_a_hook_to_inject",
@@ -16,5 +16,9 @@
     "tests/connectors/test_host.py::test_a_connector_that_names_a_channel_loses_its_own_text_and_stores_nothing",
     "tests/test_swarm_v2_broadcast_bridge.py::test_a_worker_claims_no_fleet_broadcast_into_a_text_file",
     "tests/test_mcp_registry.py::TestToolFilters::test_the_channels_keep_the_send_and_no_tool_of_the_message_store"
+  ],
+  "rules": [
+    "broadcast-text-delivery-imported",
+    "session-list-hands-text"
   ]
 }

@@ -134,7 +134,7 @@ def test_tool_call_blocks_rank_by_kind(monkeypatch, capsys, policy, payload_cwd,
     banner = [] if policy else ["BANNER"]
     head = ["MAIL", *middle, "RULES", "=== CONTEXT INJECTION ===\nCOND", "FOCUS", "NUDGE", *banner, "BRAIN"]
     assert context.startswith("\n\n".join(head) + "\narc ")
-    assert context.endswith("\n\n[context budget: shortened task recall and broadcasts to stay under 9000 characters]")
+    assert context.endswith("\n\n[context budget: shortened task recall to stay under 9000 characters]")
     inbox.assert_called_once_with("s", cwd)
 
 
@@ -259,7 +259,7 @@ def test_block_that_exactly_fills_the_room_stays_whole():
 
     lines = "a" * 399 + "\n" + "a" * 400
     out = fit([("alert", lines), ("brain", "b" * 300)], 1000)
-    assert out == lines + "\n[context budget: left out task recall and broadcasts to stay under 1000 characters]"
+    assert out == lines + "\n[context budget: left out task recall to stay under 1000 characters]"
 
 
 def test_units_counts_whole_utf16_code_units():
@@ -300,8 +300,7 @@ def test_notice_lists_dropped_and_every_shortened_kind():
     second = "\n".join("y" * 20 for _ in range(20))
     out = fit([("alert", first), ("other", second), ("brain", "t" * 400)], 1000)
     assert out.endswith(
-        "\n[context budget: left out task recall and broadcasts; shortened alerts, notices"
-        " to stay under 1000 characters]"
+        "\n[context budget: left out task recall; shortened alerts, notices to stay under 1000 characters]"
     )
     assert out.startswith("x" * 500 + "\n" + "y" * 20)
 

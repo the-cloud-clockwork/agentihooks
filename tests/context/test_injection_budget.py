@@ -51,7 +51,7 @@ def test_over_budget_tool_call_keeps_every_enforcement_in_the_preview(claude_pre
         end = context.index(f"Rule {enforcement_id} must reach the model.")
         assert end < PREVIEW, f"{enforcement_id} lands at {end}, past the preview"
     assert "[context budget:" in context
-    assert "shortened task recall and broadcasts" in context.splitlines()[-1]
+    assert "shortened task recall" in context.splitlines()[-1]
 
 
 def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, capsys):
@@ -70,7 +70,7 @@ def test_session_start_stdout_fits_the_budget_with_doctrine_first(monkeypatch, c
     assert not out.lstrip().startswith("{"), "session start stays plain stdout"
     assert units(out) < CLAUDE_CAP
     assert out.index(f"Rule {ENFORCEMENT_IDS[-1]} must reach the model.") < PREVIEW
-    assert "left out task recall and broadcasts" in out
+    assert "left out task recall" in out
 
 
 def test_under_budget_keeps_every_block_in_priority_order():
@@ -123,7 +123,7 @@ def test_shortened_block_is_named_and_total_stays_under_budget():
     out = fit([("enforcement", "rule"), ("brain", "\n".join("line " + "x" * 50 for _ in range(100)))], 2000)
     assert units(out) <= 2000
     assert out.startswith("rule\nline ")
-    assert out.endswith("[context budget: shortened task recall and broadcasts to stay under 2000 characters]")
+    assert out.endswith("[context budget: shortened task recall to stay under 2000 characters]")
 
 
 def test_budget_counts_utf16_units():
@@ -131,7 +131,7 @@ def test_budget_counts_utf16_units():
 
     out = fit([("alert", "\U0001f7e3" * 3000), ("brain", "b" * 600)], 5000)
     assert units(out) <= 5000
-    assert "left out task recall and broadcasts" in out
+    assert "left out task recall" in out
 
 
 def test_budget_applies_only_to_claude(monkeypatch):

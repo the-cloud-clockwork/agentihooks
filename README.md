@@ -21,7 +21,7 @@ Full documentation: [the-cloud-clockwork.github.io/agentihooks](https://the-clou
 - **Gives each agent an identity.** A profile carries the persona, rules,
   skills, settings and MCP servers. Profiles chain, and a bundle repository
   holds your own.
-- **Keeps the agent informed.** Hooks inject enforcements, broadcasts and the
+- **Keeps the agent informed.** Hooks inject enforcements and the
   brain's memory feed into the session as it runs.
 - **Routes work across your quota.** Each launch goes to the Claude or Codex
   account with room left, and a session whose quota runs out is told by fixed
