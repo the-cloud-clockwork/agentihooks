@@ -102,7 +102,7 @@ def test_init_over_an_old_package_names_it_and_ends_with_a_server_that_answers(m
 
     printed = machine.init()
 
-    assert machine.server() == str(machine.python), printed
+    assert machine.server() == str(machine.command.resolve().parent / "python"), printed
     assert f"Updated mcp {old} -> {current}" in printed
 
 
