@@ -345,6 +345,7 @@ _FIRST_PONG_WINDOW = {
 }
 
 
+@pytest.mark.feature("context-tokens-as-counted")
 @pytest.mark.parametrize(
     "window,shown",
     [
@@ -368,6 +369,7 @@ def test_the_status_line_shows_the_tokens_the_harness_counted_not_its_rounded_pe
     assert f"{statusline._BOLD}8%{statusline._RESET}" in output
 
 
+@pytest.mark.feature("context-tokens-as-counted")
 def test_the_context_gauge_gets_the_tokens_the_harness_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     import hooks.config
     import hooks.context.context_usage as context_usage

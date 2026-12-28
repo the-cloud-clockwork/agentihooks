@@ -11,6 +11,16 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.json"
 
 
+def context_tokens(context_window: dict) -> int | None:
+    usage = context_window.get("current_usage")
+    if not isinstance(usage, dict):
+        return None
+    counted = sum(
+        usage.get(part) or 0 for part in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
+    )
+    return int(counted) or None
+
+
 def record_context_usage(session_id: str, context_window: dict, cost_usd: float | None = None) -> None:
     if not session_id or not isinstance(context_window, dict):
         return
@@ -22,7 +32,7 @@ def record_context_usage(session_id: str, context_window: dict, cost_usd: float 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     snapshot = {
-        "used_tokens": int(size * used_pct / 100),
+        "used_tokens": context_tokens(context_window) or int(size * used_pct / 100),
         "context_window_size": int(size),
         "used_pct": float(used_pct),
         "updated_at": time.time(),

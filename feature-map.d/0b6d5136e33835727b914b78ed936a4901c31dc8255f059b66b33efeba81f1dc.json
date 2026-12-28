@@ -1,0 +1,14 @@
+{
+  "id": "context-tokens-as-counted",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-20",
+  "behaviour": "The tokens a session's context holds are the ones the harness counted for it: input, cache write and cache read of the current usage in the status line payload. The status line shows that count, the context usage snapshot keeps it as its used tokens for the context recycle gate, and the context gauge of the token monitor gets it. The harness's used percentage is a whole percent of the auto compact window, so multiplied by the window size it showed 80K for a start of 70,764 tokens; it stays the figure of the bar and of the percent left, and stands in for the count only when the harness counted nothing.",
+  "seam": "hooks.statusline.main with a status line payload on standard input, and hooks.context.context_usage.record_context_usage read back with used_tokens",
+  "semgrep_rule": "feature-context-tokens-as-counted",
+  "tests": [
+    "tests/test_context_usage.py::test_the_snapshot_keeps_the_tokens_the_harness_counted_not_its_rounded_percent",
+    "tests/test_context_usage.py::test_a_window_without_counted_tokens_keeps_the_percent_of_its_size",
+    "tests/test_statusline.py::test_the_status_line_shows_the_tokens_the_harness_counted_not_its_rounded_percent",
+    "tests/test_statusline.py::test_the_context_gauge_gets_the_tokens_the_harness_counted"
+  ]
+}

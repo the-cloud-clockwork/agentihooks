@@ -75,6 +75,7 @@ _FIRST_PONG = {
 }
 
 
+@pytest.mark.feature("context-tokens-as-counted")
 def test_the_snapshot_keeps_the_tokens_the_harness_counted_not_its_rounded_percent(monkeypatch, tmp_path):
     import hooks.context.context_usage as context_usage
 
@@ -85,6 +86,7 @@ def test_the_snapshot_keeps_the_tokens_the_harness_counted_not_its_rounded_perce
     assert context_usage.left_pct("session-1") == 92.0
 
 
+@pytest.mark.feature("context-tokens-as-counted")
 @pytest.mark.parametrize(
     "usage", [None, {}, {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}]
 )
