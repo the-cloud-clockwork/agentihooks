@@ -24,6 +24,7 @@ def _alarms(outcome: str) -> list[int]:
     """The alarms each read sent when every cut run ended with ``outcome``."""
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.swarm import cli, fresh_proof
+    from scripts.swarm.health import step_starvation
     from scripts.swarm.store import RedisStore
     from scripts.tick import engine, registry
 
@@ -44,7 +45,7 @@ def _alarms(outcome: str) -> list[int]:
     def stored(stream: str, at: int, row: dict[str, Any]) -> None:
         store.redis.xadd(store.key(SLUG, stream), {"record": json.dumps({"step": STEP, **row})}, id=f"{at}-0")
 
-    with patch.dict(os.environ, {engine.CADENCE_ENV: "2"}):
+    with patch.dict(os.environ, {engine.CADENCE_ENV: "2"}), patch.object(step_starvation, "InboxStore"):
         sent = [read(BEGAN)]
         for number, (cut_at, ended_at, read_at) in enumerate(PASSES):
             stored("tick:records", cut_at, {"pass_id": f"p{number}", "outcome": engine.CUT, "cut": True})
