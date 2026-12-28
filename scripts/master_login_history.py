@@ -56,10 +56,11 @@ class Kept(TypedDict):
 
 def _merged(*parts: Sequence[Row]) -> list[Row]:
     once = {json.dumps(row, sort_keys=True): row for part in parts for row in part}
-    groups: dict[tuple[Event, str], list[Row]] = {}
+    groups: dict[tuple[Event, str, bool], list[Row]] = {}
     for row in sorted(once.values(), key=lambda row: row["at"]):
         if row["event"] in get_args(Event):
-            key = row["event"], row["machine"] if row["event"] == "recording" else ""
+            recording = row["event"] == "recording"
+            key = row["event"], row["machine"] if recording else "", recording and row["why"] == "hourly"
             groups.setdefault(key, []).append(row)
     return sorted((row for group in groups.values() for row in group[-KEPT:]), key=lambda row: row["at"])
 
@@ -126,9 +127,17 @@ class Recorder:
     def beat(self, folder: Path, now: float | None = None) -> None:
         now = time.time() if now is None else now
         previous = self._last.get(folder)
-        if previous is not None and 0 <= now - previous < 3600:
+        if previous is None:
+            machine = socket.gethostname()
+            held = [row for row in _load(folder)["rows"] if row["event"] == "recording" and row["machine"] == machine]
+            hours = [row["at"] for row in held if row["why"] == "hourly"]
+            previous = max(hours) if hours else min((row["at"] for row in held), default=now)
+            if not record(folder, "recording", "started", at=now):
+                return
+            self._last[folder] = previous
+        if 0 <= now - previous < 3600:
             return
-        if record(folder, "recording", "started" if previous is None else "hourly", at=now):
+        if record(folder, "recording", "hourly", at=now):
             self._last[folder] = now
 
 
