@@ -241,6 +241,14 @@ def test_rule_only_push_checks_feature_rule_ownership(mapped: Path, tmp_path: Pa
     else:
         assert "unmapped rule: ['feature-login']" in result.stderr
 
+    def execute(command: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+        if "--rule-ownership" in command:
+            return subprocess.run(command, cwd=cwd, env=env, capture_output=True, text=True, check=False)
+        return subprocess.CompletedProcess(command, 0)
+
+    assert ci_prepush.run(mapped, "base", execute) == (0 if owned else 1)
+    assert ci_prepush.passed(mapped) is owned
+
 
 @pytest.mark.feature("prepush-rule-ownership")
 @pytest.mark.parametrize("name", ["feature-map.json", "feature-map.d/owner.json", ".semgrep/features/login.yml"])

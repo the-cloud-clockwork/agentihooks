@@ -321,16 +321,18 @@ def _lint_steps(root: Path) -> list[tuple[str, list[str]]]:
 
 
 def _feature_step(root: Path, base: str) -> list[tuple[str, list[str]]]:
-    """Return the feature marker step over the test files added, changed, renamed or deleted since the merge base, or
-    none when no test file changed or the repository holds no feature map and validator to check them against."""
     if not (root / FEATURE_MAP).is_file() or not (root / FEATURE_GRADER).is_file():
         return []
     from scripts.feature_map import is_test_file
 
     touched = _git(root, "diff", "--name-only", "--no-renames", f"{base}...HEAD").splitlines()
-    if not (names := [name for name in touched if is_test_file(name)]):
-        return []
-    return [("feature markers", [sys.executable, "-m", "scripts.feature_map", "--root", str(root), "--files", *names])]
+    command = [sys.executable, "-m", "scripts.feature_map", "--root", str(root)]
+    steps = []
+    if names := [name for name in touched if is_test_file(name)]:
+        steps.append(("feature markers", [*command, "--files", *names]))
+    if any(name == FEATURE_MAP or name.startswith((f"{FEATURE_FRAGMENTS}/", ".semgrep/features/")) for name in touched):
+        steps.append(("feature rule ownership", [*command, "--rule-ownership"]))
+    return steps
 
 
 def _redis() -> Any:

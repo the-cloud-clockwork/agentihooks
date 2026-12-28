@@ -402,6 +402,14 @@ def check_released(map_path: Path, released: Path) -> int:
     return len(ids)
 
 
+def check_rule_ownership(root: Path, map_path: Path) -> int:
+    data = load(map_path)
+    rules = _rules(root)
+    owned = {entry["semgrep_rule"] for entry in data["features"] if "semgrep_rule" in entry}
+    _rule_coverage(rules, owned, data.get("unmapped_rules", []))
+    return len(rules)
+
+
 def check_changed(root: Path, map_path: Path, base: Path) -> int:
     """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
     files those entries name. A feature rule such an entry lists must be the ``semgrep_rule`` of an entry or stand in
@@ -430,9 +438,14 @@ def main() -> None:
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--released", type=Path)
     parser.add_argument("--changed", type=Path)
+    parser.add_argument("--rule-ownership", action="store_true")
     args = parser.parse_args()
     if args.record:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
+        return
+    if args.rule_ownership:
+        count = check_rule_ownership(args.root, args.root / "feature-map.json")
+        print(f"Feature rule ownership: {count} rules covered")
         return
     if args.files:
         count = check_files(args.root, args.root / "feature-map.json", args.files)
