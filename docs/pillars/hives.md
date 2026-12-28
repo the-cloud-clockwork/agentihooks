@@ -2440,7 +2440,7 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, the one write of claim, execution and launch check, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | What is left of the reads that started earlier, the branch read beside `claim`, the seat notes, the copied work folder and recording the agent's hive beside `ledger`, then holding the seat and resolving the continuation |
+| `continuation` | What is left of the reads that started earlier, the branch read beside `turn`, the seat notes, the copied work folder and recording the agent's hive beside `ledger`, then holding the seat and resolving the continuation |
 | `seeds` | The overlaps, the group and the claim seeds |
 | `primed` | Priming the spawn task |
 | `transfer` | The stack base and attaching the handoff transfer, then the one write of the seat, the pending life, the transfer and the kept admission |

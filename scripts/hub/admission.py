@@ -351,6 +351,7 @@ class Admission:
             return found.answer
         lane, row = request["lane"], view.rows[request["task"]]
         accounts = self._aside(partial(self._accounts, found.slugs))
+        heads = self._aside(partial(self._heads, slug, row))
         reserved = kept_slots.result()
         with self._turn(request["hive"], offer) as busy, SwarmTurn(self.store, slug) as swarm:
             timer.mark("turn")
@@ -371,7 +372,6 @@ class Admission:
                     self._record_expert_room(lambda: {request["hive"]: True})
                 return {hive_admission.HELD: full}
             timer.mark("full")
-            heads = self._aside(partial(self._heads, slug, row))
             view.rows[request["task"]] = {**row, **view.lane_line(request["task"])}
             with self._claiming(offer, request["hive"]):
                 admitted = self._claim(slug, request, view.rows, view.doc, timer, swarm, heads)
