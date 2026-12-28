@@ -12,7 +12,7 @@ import yaml
 from scripts.swarm.store import SwarmError
 
 LOADERS = {"import_module", "__import__", "run_module", "run_path", "spec_from_file_location", "exec", "eval"}
-PATH = re.compile(r"[\w./-]+\.(?:py|sh)\b")
+PATH = re.compile(r"[\w./-]+")
 MODULE = re.compile(r"\b[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*\b")
 
 
@@ -48,7 +48,7 @@ class Sources:
         }
 
     def references(self, text: str) -> set[str]:
-        paths = {path.removeprefix("./") for path in PATH.findall(text)}
+        paths = {path.removeprefix("./") for path in PATH.findall(text) if path.endswith((".py", ".sh"))}
         if any(path not in self.blobs for path in paths):
             raise ValueError("unresolved script reference")
         for name in MODULE.findall(text):
