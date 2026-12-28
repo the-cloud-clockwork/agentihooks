@@ -2,16 +2,19 @@ import cProfile
 import io
 import json
 import pstats
+import time
 import warnings
 from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
-from scripts.swarm import metrics, metrics_outbox, metrics_swarm
+from scripts.swarm import metrics, metrics_outbox, metrics_swarm, stage_detector
 from scripts.swarm.host_budget import HostSample
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.tick.deadline import Deadline
 from tests.store_double import StoreDouble
 
 NOW = 1_800_000_000_000
@@ -91,6 +94,15 @@ def test_profile_existing_collection_at_observed_live_cardinalities(
     monkeypatch.setattr(metrics_swarm.host_budget, "controller_host", lambda *args: HostSample(1.0, 8, 32000, 0))
     monkeypatch.setattr(metrics.metrics_fleet, "record", lambda *args, **kwargs: None)
     monkeypatch.setattr(metrics.metrics_service, "record", lambda *args: None)
+    original_report = stage_detector.report
+    reported: list = []
+
+    def baseline(*args: Any) -> dict:
+        found = original_report(*args)
+        reported.append((args, found))
+        return found
+
+    monkeypatch.setattr(stage_detector, "report", baseline)
     doc = document()
     swarm = metrics_swarm.TickInput(store, doc, [], lambda url: None, SimpleNamespace(ack_events=lambda *args: None))
     errors: list[str] = []
@@ -110,5 +122,17 @@ def test_profile_existing_collection_at_observed_live_cardinalities(
     stream.write(f"rows={counts!r} errors={errors!r}\n")
     for order in ("cumulative", "tottime"):
         pstats.Stats(profile, stream=stream).strip_dirs().sort_stats(order).print_stats(30)
+    from scripts.swarm import metrics_process
+
+    ((args, expected),) = reported
+    started = time.thread_time()
+    try:
+        reply = metrics_process.WORKER.run(metrics_process.JOB, args, Deadline.after(600))
+    finally:
+        metrics_process.WORKER.close()
+    parent_cpu_s = time.thread_time() - started
+    stream.write(f"report_parent_cpu_s={parent_cpu_s} report_child_cpu_s={reply.cpu_s} worker_pid={reply.pid}\n")
     warnings.warn(stream.getvalue(), stacklevel=1)
     assert errors == []
+    assert reply.value == expected
+    assert parent_cpu_s < 10
