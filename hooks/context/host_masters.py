@@ -3,7 +3,7 @@
 import json
 import time
 from collections.abc import Iterable, Mapping
-from typing import Any
+from typing import Any, cast
 
 from hooks import state_file
 
@@ -28,8 +28,9 @@ def _answer(kept: Mapping[str, Any]) -> tuple[float, frozenset[str]] | None:
     at, accounts = kept.get("at"), kept.get("accounts")
     if not isinstance(at, (int, float)) or not isinstance(accounts, list):
         return None
-    names = [name for name in accounts if isinstance(name, str)]
-    return (float(at), frozenset(names)) if len(names) == len(accounts) else None
+    listed = cast("list[object]", accounts)
+    names = frozenset(name for name in listed if isinstance(name, str))
+    return (float(at), names) if all(isinstance(name, str) for name in listed) else None
 
 
 def note(harness: str, accounts: Iterable[str], at: float, environ: Mapping[str, str]) -> None:
