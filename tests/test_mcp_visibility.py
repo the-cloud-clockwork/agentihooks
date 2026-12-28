@@ -243,7 +243,8 @@ async def test_the_highest_version_is_served_and_an_older_one_only_when_pinned()
         _tools.tool(server, name="pair", version=version)(pair)
     async with caller(server, None) as client:
         listed = [tool for tool in await client.list_tools() if tool.name == "pair"]
-        said = [(await client.call_tool("pair", version=version)).content[0].text for version in (None, "2", "1")]
+        answers = [await client.call_tool("pair", version=version) for version in (None, "2", "1")]
+    said = [getattr(answer.content[0], "text", None) for answer in answers]
     assert [tool.meta["fastmcp"]["version"] for tool in listed if tool.meta] == ["2"]
     assert said == ["2", "2", "1"]
     assert (await asyncio.to_thread(tool_names, server)).count("pair") == 1
