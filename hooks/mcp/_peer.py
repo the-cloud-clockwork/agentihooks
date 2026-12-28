@@ -7,6 +7,7 @@ other end, so a tool that must not trust a claim asks here.
 import os
 import threading
 from contextlib import suppress
+from ipaddress import IPv6Address, ip_address
 from pathlib import Path
 
 from scripts.port_owner import holds, rows
@@ -14,7 +15,12 @@ from scripts.port_owner import holds, rows
 PROC = Path("/proc")
 _PASS = threading.Lock()
 _FOUND: dict[str, int] = {}
-LOOPBACK = frozenset({"0100007F", "0" * 24 + "01000000", "0" * 16 + "FFFF00000100007F"})
+LOOPBACK = {
+    "0100007F": "127.0.0.1",
+    "0" * 24 + "01000000": "::1",
+    "0" * 16 + "FFFF00000100007F": "127.0.0.1",
+}
+Endpoint = tuple[str, int]
 
 
 def _end(address: str) -> tuple[str, int]:
@@ -22,15 +28,21 @@ def _end(address: str) -> tuple[str, int]:
     return host, int(port, 16)
 
 
-def _sockets(server: int, proc: Path) -> dict[int, str]:
-    """The socket at the client's end of each loopback connection to this port, by the client's port."""
-    found: dict[int, str] = {}
+def _endpoint(endpoint: Endpoint) -> Endpoint:
+    address = ip_address(endpoint[0])
+    if isinstance(address, IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return str(address), endpoint[1]
+
+
+def _sockets(server: int, proc: Path) -> dict[tuple[Endpoint, Endpoint], str]:
+    found: dict[tuple[Endpoint, Endpoint], str] = {}
     for table in ("tcp", "tcp6"):
         for row in rows(proc / "net" / table):
             fields = row.split()
             (local, client), (remote, port) = _end(fields[1]), _end(fields[2])
-            if port == server and {local, remote} <= LOOPBACK and fields[9] != "0":
-                found.setdefault(client, f"socket:[{fields[9]}]")
+            if port == server and local in LOOPBACK and remote in LOOPBACK and fields[9] != "0":
+                found.setdefault(((LOOPBACK[local], client), (LOOPBACK[remote], port)), f"socket:[{fields[9]}]")
     return found
 
 
@@ -52,14 +64,18 @@ def _holders(sockets: frozenset[str], proc: Path) -> dict[str, int]:
     return found
 
 
-def holder(client: int, server: int, proc: Path = PROC) -> int:
-    """The lowest pid that holds the socket from port client to port server on loopback, 0 when none is found.
+def holder(client: Endpoint, server: Endpoint, proc: Path = PROC) -> int:
+    """The lowest pid that holds the socket between the loopback endpoints, 0 when none is found.
 
     One pass finds the callers of every open connection to the server, so many that ask at once wait for one pass. A
     pid found earlier counts only while it still holds the socket.
     """
-    sockets = _sockets(server, proc)
-    target = sockets.get(client)
+    try:
+        connection = (_endpoint(client), _endpoint(server))
+    except ValueError:
+        return 0
+    sockets = _sockets(server[1], proc)
+    target = sockets.get(connection)
     if target is None:
         return 0
     with _PASS:
@@ -81,7 +97,7 @@ def caller_pid() -> int:
     except RuntimeError:
         return 0
     client, server = scope.get("client"), scope.get("server")
-    return holder(client[1], server[1]) if client and server else 0
+    return holder(client, server) if client and server else 0
 
 
 def environment(pid: int, names: tuple[str, ...], proc: Path = PROC) -> dict[str, str]:

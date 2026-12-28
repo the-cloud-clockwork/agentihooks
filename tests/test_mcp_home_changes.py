@@ -168,9 +168,9 @@ def test_one_pass_over_the_processes_names_the_callers_of_ten_connections(
 
     monkeypatch.setattr(os, "readlink", noted)
     with ThreadPoolExecutor(10) as pool:
-        found = list(pool.map(lambda port: _peer.holder(port, SERVER, tmp_path), ports))
+        found = list(pool.map(lambda port: _peer.holder(("127.0.0.1", port), ("127.0.0.1", SERVER), tmp_path), ports))
     assert found == [100 + number for number in range(10)]
     assert len(passes) == 1
     os.replace(tmp_path / "100", tmp_path / "200")
-    assert _peer.holder(FIRST, SERVER, tmp_path) == 200
+    assert _peer.holder(("127.0.0.1", FIRST), ("127.0.0.1", SERVER), tmp_path) == 200
     assert len(passes) == 2
