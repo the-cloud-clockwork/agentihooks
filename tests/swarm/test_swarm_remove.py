@@ -173,3 +173,32 @@ def test_removal_interrupted_after_a_delete_batch_finishes_on_retry(monkeypatch:
     assert list(redis.scan_iter(match=store.key("sw", "*"))) == []
     assert all(redis.get(key) is None for key in own)
     assert redis.get(foreign) == "foreign"
+
+
+@pytest.mark.feature("swarm-remove-reads-own-keys")
+def test_fresh_removal_check_is_registered_and_passes() -> None:
+    from scripts.swarm import fresh_proof
+
+    assert fresh_proof.CHECKS["swarm-remove-own-records"]()
+
+
+@pytest.mark.feature("swarm-remove-reads-own-keys")
+def test_fresh_removal_check_rejects_record_scans(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import swarm_remove_own_records
+    from scripts.inbox.record_store import RecordStore
+
+    monkeypatch.setattr(RecordStore, "key_names", lambda self, pattern: self.scan(pattern))
+    assert not swarm_remove_own_records.held()
+
+
+@pytest.mark.feature("swarm-remove-reads-own-keys")
+def test_fresh_removal_check_rejects_leftover_keys_on_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks import swarm_remove_own_records
+
+    drop = restore_parts._Lease.drop
+
+    def left_behind(lease: Any, *keys: str, unlist: str = "") -> None:
+        drop(lease, unlist=unlist)
+
+    monkeypatch.setattr(restore_parts._Lease, "drop", left_behind)
+    assert not swarm_remove_own_records.held()
