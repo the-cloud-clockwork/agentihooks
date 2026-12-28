@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Any
 
 from hooks.proc import Process, _process, _target, processes
 from hooks.targets import is_codex_memory_thread
@@ -95,7 +96,7 @@ def one_scan() -> Generator[None]:
 
 
 def sessions(
-    proc: Path = Path("/proc"), registry: dict[str, dict] | None = None, namespace: str | None = None
+    proc: Path = Path("/proc"), registry: dict[str, dict[str, Any]] | None = None, namespace: str | None = None
 ) -> list[Session]:
     kept = _SCAN.get()
     if kept is None or (proc, registry, namespace) != (Path("/proc"), None, None):
