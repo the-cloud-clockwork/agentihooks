@@ -2,6 +2,7 @@
 
 import ast
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -14,6 +15,10 @@ MODULES = sorted(
     ".".join(path.relative_to(ROOT).with_suffix("").parts).removesuffix(".__init__") for path in LEDGER.rglob("*.py")
 )
 NEIGHBOURS = {path.stem for path in LEDGER.glob("*.py")} - {"__init__"}
+NAMES = "|".join(sorted(NEIGHBOURS))
+BARE_IMPORT = re.compile(
+    rf"\bfrom[\s\\]+(?:{NAMES})\b|(?:^|[:;])[\s\\]*import\b(?:\\\n|[^\n])*?\b(?:{NAMES})\b", re.MULTILINE
+)
 LOADED_TOGETHER = """
 import collections, importlib, sys
 from pathlib import Path
@@ -37,7 +42,9 @@ def search_path() -> str:
 
 
 def bare_imports(source: str) -> list[str]:
-    """The ledger modules a source names without their package."""
+    """The ledger modules a source names without their package, parsing only a source whose text shows such an import."""
+    if not BARE_IMPORT.search(source):
+        return []
     named: list[str] = []
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Import):
