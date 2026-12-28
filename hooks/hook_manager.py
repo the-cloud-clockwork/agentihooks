@@ -352,6 +352,9 @@ def on_session_start(payload: dict[str, Any]) -> None:
     _swarm_ledger(payload)
     from hooks._async import fork_and_call
 
+    from hooks.context.hive_join import queued
+
+    queued(payload)
     fork_and_call(_session_start_reports, payload, started_ms, task_name="session-start-reports")
     otel.emit_event(
         "agentihooks.session.started",
@@ -1139,8 +1142,13 @@ def _fresh_receipt(payload: dict[str, Any], started_ms: int | None = None) -> No
 
 
 def _session_start_reports(payload: dict[str, Any], started_ms: int) -> None:
-    _hive_join(payload, "start", started_ms)
-    _fresh_receipt(payload, started_ms)
+    from hooks.context.hive_join import finished
+
+    try:
+        _hive_join(payload, "start", started_ms)
+        _fresh_receipt(payload, started_ms)
+    finally:
+        finished(payload)
 
 
 def _fresh_receipt_retry(payload: dict[str, Any]) -> None:

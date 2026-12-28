@@ -1,3 +1,4 @@
+import pickle
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -22,7 +23,7 @@ def reports(
     def fork(func: Callable[..., Any], *args: Any, **kwargs: Any) -> None:
         if kwargs.pop("task_name", "") == "session-start-reports":
             kwargs.pop("timeout_sec", None)
-            jobs.append((func, args, kwargs))
+            jobs.append(pickle.loads(pickle.dumps((func, args, kwargs))))
 
     monkeypatch.setattr("hooks._async.fork_and_call", fork)
     for name in (
@@ -170,3 +171,66 @@ def test_a_delayed_background_join_does_not_replace_a_newer_session(
     hive_join.run({**payload, "session_id": "newer"}, "start")
     finish(reports)
     assert join_report.read(client.redis, agent)["session_id"] == "newer"
+
+
+@pytest.mark.feature("session-start-background-reports")
+def test_a_newer_join_wins_even_between_an_older_read_and_write(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.hive import join_report
+
+    client, agent, _ = _root_session(monkeypatch, tmp_path)
+    original_read = join_report.read
+    interleaved = False
+
+    def read(redis: Any, found: Any) -> dict[str, Any]:
+        nonlocal interleaved
+        previous = original_read(redis, found)
+        if not interleaved:
+            interleaved = True
+            join_report.start(client.redis, "sw", agent, "newer", {}, {}, 2000)
+        return previous
+
+    monkeypatch.setattr(join_report, "read", read)
+    result = join_report.start(client.redis, "sw", agent, "older", {}, {}, 1000)
+    assert result["session_id"] == "newer"
+    assert original_read(client.redis, agent)["session_id"] == "newer"
+
+
+@pytest.mark.feature("session-start-background-reports")
+def test_a_tool_does_not_repeat_pending_background_join_checks(
+    reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.hive import join_checks, join_report
+
+    client, agent, payload = _root_session(monkeypatch, tmp_path)
+    checked = []
+    monkeypatch.setattr(
+        join_checks, "startup", lambda *args: checked.append(True) or dict.fromkeys(join_report.REQUIRED, True)
+    )
+    monkeypatch.setattr(fresh_receipt, "run", lambda *args, **kwargs: [])
+    hook_manager.on_session_start(payload)
+    hive_join.run(payload, "tool")
+    assert checked == []
+    finish(reports)
+    hive_join.run(payload, "tool")
+    assert checked == [True]
+    assert join_report.read(client.redis, agent)["session_id"] == payload["session_id"]
+
+
+@pytest.mark.feature("session-start-background-reports")
+def test_a_dead_background_worker_does_not_hold_tool_recovery_forever(
+    reports: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from scripts.hive import join_checks, join_report
+
+    client, agent, payload = _root_session(monkeypatch, tmp_path)
+    now = [time.time()]
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    monkeypatch.setattr(join_checks, "startup", lambda *args: dict.fromkeys(join_report.REQUIRED, True))
+    hook_manager.on_session_start(payload)
+    hive_join.run(payload, "tool")
+    assert join_report.read(client.redis, agent) == {}
+    now[0] += 61
+    hive_join.run(payload, "tool")
+    assert join_report.read(client.redis, agent)["session_id"] == payload["session_id"]
