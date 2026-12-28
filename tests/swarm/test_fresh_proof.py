@@ -450,6 +450,28 @@ def test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write(
     assert not check()
 
 
+@pytest.mark.feature("metrics-report-process")
+def test_the_metrics_fresh_check_rejects_an_unprojected_oversized_snapshot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.swarm import metrics_process
+
+    check = fresh_proof.CHECKS["metrics-report-process"]
+    assert check()
+
+    def unprojected(rows: Any, tasks: Any, at: int, window: int, ready: Any, **kwargs: Any) -> Any:
+        with metrics_process.timing.step("metrics report worker") as sample:
+            reply = metrics_process.WORKER.run(
+                metrics_process.JOB, (rows, tasks, at, window, ready), kwargs["deadline"]
+            )
+            if sample is not None:
+                sample.update(worker_pid=reply.pid, worker_cpu_s=reply.cpu_s)
+        return reply.value
+
+    monkeypatch.setattr(metrics_process, "report", unprojected)
+    assert not check()
+
+
 @pytest.mark.feature("quota-single-bounded-reading")
 def test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.tick import quota_path
