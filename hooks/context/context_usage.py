@@ -13,7 +13,7 @@ def _snapshot_path(session_id: str) -> Path:
     return AGENTIHOOKS_HOME / "context_usage" / f"{safe_id}.json"
 
 
-def _counted(context_window: Mapping[str, object]) -> int:
+def context_tokens(context_window: Mapping[str, object]) -> int:
     usage = context_window.get("current_usage")
     if not isinstance(usage, dict):
         return 0
@@ -22,15 +22,12 @@ def _counted(context_window: Mapping[str, object]) -> int:
     return int(sum(part for part in parts if isinstance(part, (int, float))))
 
 
-def context_tokens(context_window: Mapping[str, object]) -> int:
-    counted = _counted(context_window)
-    if counted:
-        return counted
+def tokens_in_context(context_window: Mapping[str, object]) -> int:
     size = context_window.get("context_window_size")
     used_pct = context_window.get("used_percentage")
-    if isinstance(size, (int, float)) and isinstance(used_pct, (int, float)):
-        return int(size * used_pct / 100)
-    return 0
+    if not isinstance(size, (int, float)) or not isinstance(used_pct, (int, float)):
+        return context_tokens(context_window)
+    return context_tokens(context_window) or int(size * used_pct / 100)
 
 
 def record_context_usage(session_id: str, context_window: Mapping[str, object], cost_usd: float | None = None) -> None:
@@ -44,7 +41,7 @@ def record_context_usage(session_id: str, context_window: Mapping[str, object], 
     path.parent.mkdir(parents=True, exist_ok=True)
     path.parent.chmod(0o700)
     snapshot = {
-        "used_tokens": context_tokens(context_window),
+        "used_tokens": tokens_in_context(context_window),
         "context_window_size": int(size),
         "used_pct": float(used_pct),
         "updated_at": time.time(),

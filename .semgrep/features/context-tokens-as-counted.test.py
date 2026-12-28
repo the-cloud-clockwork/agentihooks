@@ -1,4 +1,4 @@
-from hooks.context.context_usage import context_tokens
+from hooks.context.context_usage import context_tokens, tokens_in_context
 
 
 def tokens_from_the_percent(context_window: dict[str, float]) -> int:
@@ -35,7 +35,7 @@ def counted_stood_in_by_hand(context_window: dict[str, float], size: int, percen
 
 def tokens_as_counted(context_window: dict[str, float]) -> int:
     # ok: feature-context-tokens-as-counted
-    return context_tokens(context_window)
+    return tokens_in_context(context_window)
 
 
 def bar_cells(width: int, pct: float) -> int:
