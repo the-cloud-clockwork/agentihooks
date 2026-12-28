@@ -41,7 +41,9 @@ REFUSED = "a block reaches the operator only after the blocker protocol"
 @pytest.fixture
 def slave(seated: Any) -> InboxStore:  # noqa: F811
     store = seated[0]
-    store.put_agent(SLUG, AgentRecord("slave@abcdef-0003", "slave", "slave", seat=SLAVE, state="working"))
+    name = "slave@abcdef-0003"
+    store.put_agent(SLUG, AgentRecord(name, "slave", "slave", seat=SLAVE, state="working"))
+    store.seats.occupy(SLAVE, name, at=2)
     return InboxStore(store.redis)
 
 

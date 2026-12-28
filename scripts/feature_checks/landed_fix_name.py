@@ -31,16 +31,18 @@ def waits() -> bool:
     def write(name: str, value: str, ex: int = 0) -> None:
         kept[name] = value
 
+    def read(path: str) -> Any:
+        return {"files": [{"filename": name} for name in FILES]} if f"/commits/{'a' * 40}" in path else []
+
     def turn(shown: bool = False) -> None:
         with patch.object(fresh_proof, "passed", return_value=shown):
             ready.merge_pass(ready.Pass(store, SLUG, ledger, MagicMock(), MagicMock(), 1), {SLUG: dict(row)})
 
     ledger.update_task.side_effect = update_task
     store.key.side_effect, store.redis.get.side_effect, store.redis.set.side_effect = key, kept.get, write
-    read = {"files": [{"filename": path} for path in FILES]}
     with (
         patch.object(fresh_proof, "_unloaded", return_value=False),
-        patch.object(fresh_proof, "_read", side_effect=lambda path: read if f"/commits/{'a' * 40}" in path else []),
+        patch.object(fresh_proof, "_read", side_effect=read),
         patch.object(linked_issues, "settle", return_value=[]),
         patch.object(ledger_events, "Mail", return_value=mail),
         patch.object(name_wait, "InboxStore"),

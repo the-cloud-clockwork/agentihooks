@@ -13,7 +13,6 @@ from scripts.handoff.resolve import Resolver
 from scripts.inbox.outbox import stable_id
 from scripts.inbox.store import DuplicateItem, InboxStore
 from scripts.swarm import after_save, change_class, done_gate, fresh_proof, ledger_events, stack
-from scripts.swarm.ledger_client import LedgerClient
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError
 from scripts.swarm_ledger import ledger_kinds
 
@@ -62,14 +61,13 @@ def _checks(task: dict[str, Any]) -> str:
     return REGISTERED.format(names=", ".join(names)) if names else NONE
 
 
-def landing(
-    store: RedisStore, slug: str, agent: AgentRecord, ledger: LedgerClient, task: dict[str, Any], repo: str
-) -> str:
+def landing(store: RedisStore, slug: str, agent: AgentRecord, ledger: Any, task: dict[str, Any], repo: str) -> str:
     """The link of the commit on dev the task of ``agent`` landed by when the name of its check is all a close by it
     lacks; '' for any other task, also when git or GitHub cannot say."""
-    if task.get(fresh_proof.FIELD) or ledger_kinds.unmet(task):
+    if task.get(fresh_proof.FIELD) or cast(Any, ledger_kinds).unmet(task):
         return ""
-    if any((ledger.task(slug, needed) or {}).get("state") != "done" for needed in task.get("depends_on") or []):
+    needs: list[str] = task.get("depends_on") or []
+    if any((ledger.task(slug, needed) or {}).get("state") != "done" for needed in needs):
         return ""
     try:
         link = stack.landing_link(task, agent, repo)
@@ -85,7 +83,7 @@ def leave(
     store: RedisStore,
     slug: str,
     agent: AgentRecord,
-    ledger: LedgerClient,
+    ledger: Any,
     task: dict[str, Any],
     repo: str,
     keep: Callable[[], object],
@@ -104,11 +102,11 @@ def leave(
     return end(store, slug, agent, link, named=False)
 
 
-def keep_handoff(store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient) -> None:
+def keep_handoff(store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: Any) -> None:
     """Keep the handoff a parking agent wrote with its task, or refuse one that is not complete."""
     if found := handoff_check.problems(text, Resolver(slug, store.redis, ledger.item)):
         raise SwarmError(handoff_check.refusal(found))
-    store.put_handoff(slug, agent.task, text, seat=agent.seat)
+    cast(Any, store).put_handoff(slug, agent.task, text, seat=agent.seat)
 
 
 def end(store: RedisStore, slug: str, agent: AgentRecord, link: str, named: bool) -> dict[str, Any]:
