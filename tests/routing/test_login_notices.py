@@ -183,6 +183,21 @@ def test_one_mail_goes_out_once_no_master_login_works_any_more(fleet: Fleet) -> 
 
 
 @pytest.mark.feature("master-login-stop-told")
+def test_a_working_login_on_a_machine_that_is_off_holds_the_mail_back_until_its_end(fleet: Fleet) -> None:
+    fleet.stored(2, days=2)
+    login_notices.check()
+    fleet.move("other")
+    fleet.stored(3, access="")
+    fleet.later(5)
+    fleet.tried(3, CAPTCHA)
+    login_notices.check()
+    assert (len(fleet.mails()), len(fleet.items())) == (0, 1)
+    fleet.later(48)
+    login_notices.check()
+    assert len(fleet.mails()) == 1
+
+
+@pytest.mark.feature("master-login-stop-told")
 def test_the_mail_never_says_a_login_past_its_date_had_not_run_out(fleet: Fleet) -> None:
     fleet.stored(3, days=1)
     fleet.tried(3, SIGNED_OUT)

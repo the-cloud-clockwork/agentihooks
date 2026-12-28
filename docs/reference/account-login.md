@@ -537,7 +537,7 @@ empty. A running expert whose mission is the logins gets it too. Each hears of o
 signed in again. A renewal that timed out or found no browser tells nobody, since the clock tries it again.
 
 The operator gets no mail while any master login answers, that is, while it was not refused and its end
-date has not passed. Once none answers any more he gets one mail, `No master claude.ai login that answers is
+date has not passed. A login only a computer that is off holds counts by its last report. Once none answers any more he gets one mail, `No master claude.ai login that answers is
 left`, for one login only a person signs in, the first with room. It says what broke, when that login was last
 signed in, that this sign in had not run out while its end date is ahead, and the one command.
 

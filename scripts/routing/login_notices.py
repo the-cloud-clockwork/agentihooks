@@ -195,10 +195,13 @@ def _together(rows: Sequence[Row]) -> Row:
     )
 
 
+def _records(states: AtomicStateStore) -> list[Record]:
+    return [cast(Record, json.loads(entry.value)) for entry in states.matching(f"{MACHINE}*")]
+
+
 def _rows(states: AtomicStateStore, now: float) -> list[Row]:
-    records = [cast(Record, json.loads(entry.value)) for entry in states.matching(f"{MACHINE}*")]
     found: dict[int, list[Row]] = {}
-    for row in (row for record in records if now - record["at"] <= STALE_S for row in record["rows"]):
+    for row in (row for record in _records(states) if now - record["at"] <= STALE_S for row in record["rows"]):
         found.setdefault(row["slot"], []).append(row)
     return [_together(found[slot]) for slot in sorted(found)]
 
@@ -343,13 +346,21 @@ def _tell(states: AtomicStateStore, store: RedisStore, slugs: Sequence[str], not
             _once(states, digest, partial(_leave, inbox, seat, digest, notice.text))
 
 
+def _any_answers(states: AtomicStateStore, rows: Sequence[Row], now: float) -> bool:
+    """Whether a login still answers. A slot no machine reported lately counts by its last report, since a machine
+    that is off ends no login."""
+    seen = {row["slot"] for row in rows}
+    silent = [row for record in _records(states) for row in record["rows"] if row["slot"] not in seen]
+    return any(_works(row, now) for row in (*rows, *silent))
+
+
 def _mail_none_left(states: AtomicStateStore, rows: Sequence[Row], now: float) -> None:
     """Mail the operator once no login answers any more, for one stopped login, the first with room. Nothing is
     claimed while a login still answers, so the mail can go out later."""
     stopped = [row for row in rows if row["stopped"]]
-    if stopped and not any(_works(row, now) for row in rows):
-        row = max(stopped, key=lambda row: row["room"] > 0)
-        _once(states, _digest("none left", row["account"], row["ends"]), partial(_mail, row, now))
+    if stopped and not _any_answers(states, rows, now):
+        named = next((row for row in stopped if row["room"] > 0), stopped[0])
+        _once(states, _digest("none left", named["account"], named["ends"]), partial(_mail, named, now))
 
 
 def check() -> None:
