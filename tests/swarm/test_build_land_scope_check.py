@@ -2,12 +2,13 @@ from collections.abc import Callable
 
 import pytest
 
+from scripts.feature_checks import build_land_scope
 from scripts.gates import build
 from scripts.swarm import fresh_proof, landing
 
 
 def registered() -> Callable[[], bool]:
-    assert "build-land-scope" in fresh_proof.CHECKS
+    assert fresh_proof.CHECKS["build-land-scope"] is build_land_scope.observes
     return fresh_proof.CHECKS["build-land-scope"]
 
 

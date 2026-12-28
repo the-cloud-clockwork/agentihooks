@@ -98,7 +98,7 @@ def repositories(pieces: list[Piece]) -> list[str]:
     return list(dict.fromkeys(piece.repo for piece in pieces))
 
 
-def parse(text, task_id, task_ids=()):
+def parse(text: str, task_id: str, task_ids: tuple[str, ...] | list[str] = ()) -> list[Piece]:
     pieces = [
         _piece(line, n, task_id, task_ids) for n, line in enumerate(text.splitlines(), 1) if line.startswith("- ")
     ]
@@ -109,12 +109,12 @@ def parse(text, task_id, task_ids=()):
     return pieces
 
 
-def plan_hash(pieces: list[Piece], state: dict) -> str:
+def plan_hash(pieces: list[Piece], state: dict[str, Any]) -> str:
     inputs = [state.get("task", ""), state.get("task intent", ""), [piece.key for piece in pieces]]
     return hashlib.sha256(json.dumps(inputs).encode()).hexdigest()
 
 
-def intent(doc, task_id):
+def intent(doc: dict[str, Any], task_id: str) -> dict[str, Any]:
     task = next((t for t in doc.get("tasks", []) if t.get("id") == task_id), {})
     phase = next((p for p in doc.get("phases", []) if p.get("id") == task.get("phase")), {})
     return {
