@@ -406,6 +406,22 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
     )
 
 
+@pytest.mark.feature("semgrep-guarded-scans-concurrent")
+def test_outage_rules_load_an_identical_pair_once_from_the_grader_and_a_changed_pair_twice(tmp_path: Path) -> None:
+    """Run 52349110441 scanned 4498 files with 11 rules in 56 s loaded once and in 110 s and 91 s loaded twice."""
+    changed, *same = _test_rules_step()["env"]["RULES"].split()
+    for rule in same:
+        copy = tmp_path / "grader" / rule
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        copy.write_bytes((_ROOT / rule).read_bytes())
+    (tmp_path / "grader" / changed).write_bytes((_ROOT / changed).read_bytes() + b"\n")
+    configs = " ".join(f"--config {rule}" for rule in (changed, *(f"{tmp_path}/grader/{r}" for r in (changed, *same))))
+    assert _run_test_rules(tmp_path, graded=False) == (
+        0,
+        [f"scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files {configs} tests"],
+    )
+
+
 def test_outage_rules_for_tests_grade_with_the_head_copy_on_a_base_without_the_rule(tmp_path: Path) -> None:
     configs = " ".join(f"--config {rule}" for rule in _test_rules_step()["env"]["RULES"].split())
     assert _run_test_rules(tmp_path, graded=False) == (
