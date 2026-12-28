@@ -128,7 +128,8 @@ def master_google_grant() -> bool:
         bus: Any = open_bus(BusConfig())
         grants = master_grants.MasterGrants(bus, bao, lambda: store)
         minted = patch.object(openbao_kv, "create_token", return_value=("probe-token", "accessor"))
-        with minted, patch.object(agent_hives, "hive_of", return_value=placed):
+        listed = patch.object(agent_hives.auth, "masters", return_value=frozenset({"hive"}))
+        with minted, listed, patch.object(agent_hives, "hive_of", return_value=placed):
             found = json.loads(master_grants.handle(grants, "grants.probe.hive", asked.encode()))
         bus.close()
         return found
