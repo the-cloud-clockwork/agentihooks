@@ -88,7 +88,6 @@ PATHS_PREDATE_RULE = {
             "check_branch_guard",
             "check_branch_guard 2",
             "check_commit_on_main",
-            "protection_refusal",
             "check_venv_guard",
             "check_venv_guard 2",
             "_check_tag_config",
