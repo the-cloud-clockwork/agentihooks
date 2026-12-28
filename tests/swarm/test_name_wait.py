@@ -28,7 +28,19 @@ from tests.swarm.test_cli import env, run
 from tests.swarm.test_done_direct_fix import AGENT, held, judge, seat_state, turn
 from tests.swarm.test_park_landed import clean_up, git, landed_tree, swarm_repo
 from tests.swarm.test_stack import park, parked
-from tests.swarm.test_unmarked_fresh_proof import CHECK, CODE, COMMIT, EARLIER, REPO, SHA, GitHub, github, prove, seated
+from tests.swarm.test_unmarked_fresh_proof import (
+    CHECK,
+    CODE,
+    COMMIT,
+    EARLIER,
+    REPO,
+    SHA,
+    TEXT,
+    GitHub,
+    github,
+    prove,
+    seated,
+)
 
 _fixture = env, github, landed_tree, parked, seated
 SLAVE = f"slave@{SLUG}"
@@ -59,7 +71,7 @@ def test_done_on_a_landing_with_no_check_name_ends_its_agent_and_waits(
     store, rows, _ = seated
     rows.rows["t1"].update(marks)
     judge(store, rows, monkeypatch)
-    github.landed(SHA, CODE)
+    github.landed(SHA, *TEXT, CODE)
     capsys.readouterr()
     assert run("sw", "done", "--commit", COMMIT) == 0, capsys.readouterr().err
     said = json.loads(capsys.readouterr().out.splitlines()[-1])
