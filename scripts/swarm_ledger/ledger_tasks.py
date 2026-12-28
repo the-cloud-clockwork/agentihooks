@@ -701,7 +701,12 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
     if phase is not None and phase not in {p["id"] for p in doc["phases"]}:
         return f"phase {phase} is not on this ledger: name one of its phase ids"
     task = next((t for t in doc["tasks"] if t["id"] == op["item"].split("/")[1]), {})
-    return park_refusal(op, task) or urgent_update_refusal(op, task) or class_refusal(task, op["fields"], op["by"], doc)
+    return (
+        park_refusal(op, task)
+        or urgent_update_refusal(op, task)
+        or ports.swarm().delivery_scope.scope_refusal(task, op["fields"], op["by"])
+        or class_refusal(task, op["fields"], op["by"], doc)
+    )
 
 
 def class_refusal(task: dict[str, Any], fields: dict[str, Any], by: str, doc: dict[str, Any]) -> str:

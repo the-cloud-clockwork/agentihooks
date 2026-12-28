@@ -84,6 +84,23 @@ def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
+def scope_refusal(task: dict[str, Any], fields: dict[str, Any], by: str) -> str:
+    """Why a write on the scope of a task is refused: it clears the description while a pull request is open, or a
+    writer other than the swarm, a master or a slave takes a held piece out."""
+    text, sent = fields.get("description"), fields.get("pending_scope")
+    cleared = text is not None and not text.strip() and text != task.get("description", "")
+    if cleared and task.get("state") == "pr" and sent != []:
+        return f"tasks/{task['id']}: the description cannot be cleared while its pull request is open"
+    if sent is None or by == "swarm" or naming.master_lane(by):
+        return ""
+    left = [*sent]
+    for piece in task.get("pending_scope", []):
+        if piece not in left:
+            return f"{by} cannot take a held piece out of pending_scope: only the swarm, a master or a slave does"
+        left.remove(piece)
+    return ""
+
+
 def piece_text(piece: Piece) -> str:
     return piece if isinstance(piece, str) else piece["text"]
 

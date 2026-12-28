@@ -146,6 +146,60 @@ def test_description_bypasses_return_the_original_fields(task: dict[str, Any], f
     assert scope.held_scope(task, fields) is fields
 
 
+CLEARED = "tasks/t1: the description cannot be cleared while its pull request is open"
+ENGINEER = "engineer@abcdef-0002"
+TAKEN = f"{ENGINEER} cannot take a held piece out of pending_scope: only the swarm, a master or a slave does"
+NAMED = {"by": "operator", "text": "named"}
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", ["swarm", "master@abcdef-0001", ENGINEER])
+@pytest.mark.parametrize(
+    "task,fields,refusal",
+    [
+        ({"state": "pr", "description": "old"}, {"description": ""}, CLEARED),
+        ({"state": "pr", "description": "old"}, {"description": " \n"}, CLEARED),
+        ({"state": "pr"}, {"description": " "}, CLEARED),
+        ({"state": "pr", "description": "old"}, {"description": "", "pending_scope": ["new"]}, CLEARED),
+        ({"state": "pr", "description": "old"}, {"description": "", "pending_scope": []}, ""),
+        ({"state": "pr", "description": "old"}, {"description": "new"}, ""),
+        ({"state": "pr", "description": "old"}, {"awaiting": "checks"}, ""),
+        ({"state": "pr", "description": " "}, {"description": " "}, ""),
+        ({"state": "pr"}, {"description": ""}, ""),
+        ({"state": "open", "description": "old"}, {"description": ""}, ""),
+    ],
+)
+def test_only_an_open_pull_request_keeps_its_description_from_being_cleared(
+    task: dict[str, Any], fields: dict[str, Any], refusal: str, by: str
+) -> None:
+    assert scope.scope_refusal({"id": "t1", **task}, fields, by) == refusal
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize(
+    "held,sent,refusal",
+    [
+        (["plain", NAMED], [], TAKEN),
+        (["plain", NAMED], [NAMED], TAKEN),
+        (["plain", NAMED], ["plain", "named"], TAKEN),
+        (["plain", "plain"], ["plain"], TAKEN),
+        (["plain", NAMED], ["plain", NAMED], ""),
+        (["plain", NAMED], [NAMED, "more", "plain"], ""),
+        ([], ["more"], ""),
+        ([], [], ""),
+    ],
+)
+def test_only_the_swarm_a_master_and_a_slave_take_a_held_piece_out(
+    held: list[object], sent: list[object], refusal: str
+) -> None:
+    task, fields = {"id": "t1", "state": "pr", "pending_scope": held}, {"pending_scope": sent}
+    before = deepcopy((task, fields))
+    assert scope.scope_refusal(task, fields, ENGINEER) == refusal
+    for by in ("swarm", "master@abcdef-0001", "slave@abcdef-0003"):
+        assert scope.scope_refusal(task, fields, by) == ""
+    assert (task, fields) == before
+
+
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
 def test_scope_authorization_passes_the_original_author_and_text(swarm_port: SimpleNamespace) -> None:
     swarm_port.trace_plan._authorizes.return_value = "authorized"
