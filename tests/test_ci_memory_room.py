@@ -39,7 +39,7 @@ def test_another_copy_in_a_legacy_reader_file_is_red(tmp_path: Path) -> None:
 def test_shared_room_reader_preserves_missing_folder_and_free_bytes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from tests import memory_room
+    from scripts import test_memory_room as memory_room
 
     seen = []
 
