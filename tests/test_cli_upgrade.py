@@ -3,6 +3,7 @@ installs nothing when all is current."""
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -124,10 +125,17 @@ def test_init_over_current_packages_installs_nothing_and_needs_no_download(machi
 @pytest.mark.network
 @pytest.mark.timeout(600)
 @pytest.mark.feature("cli-reinstall-ends")
-def test_init_after_a_new_commit_installs_once_though_uv_kept_the_build_of_an_older_one(machine: Machine) -> None:
-    older = {"SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS": "0.dev1+g1111111111"}
-    seed = [find_uv_bin(), "tool", "install", "--editable", "--force", "--refresh-package", "agentihooks", ".[nats]"]
-    done = machine.run(*seed, **older)
+def test_init_after_a_new_commit_installs_once_though_uv_kept_the_build_of_an_older_one(
+    machine: Machine, tmp_path: Path
+) -> None:
+    shipped = re.search(r"astral-sh/uv:([\d.]+)", (REPO / "Dockerfile").read_text())
+    assert shipped
+    tools = tmp_path / "shipped"
+    done = machine.run(find_uv_bin(), "pip", "install", "--target", tools, f"uv=={shipped[1]}")
+    assert done.returncode == 0, done.stderr
+    machine.env |= {"PATH": f"{tools / 'bin'}:{machine.env['PATH']}", "UV_CACHE_DIR": str(tmp_path / "shipped-cache")}
+    seed = [tools / "bin" / "uv", "tool", "install", "--editable", "--force", ".[nats]"]
+    done = machine.run(*seed, SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS="0.dev1+g1111111111")
     assert done.returncode == 0, done.stderr
     assert machine.version("agentihooks") == "0.dev1+g1111111111"
 
