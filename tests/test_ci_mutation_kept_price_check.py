@@ -42,7 +42,7 @@ def no_price(rows: list[kept.Row]) -> float | None:
 
 
 def without_the_floor(rows: list[kept.Row]) -> float | None:
-    return 5.6 + 1.25 * rows[0]["seconds"] if "seconds" in rows[0] else None
+    return 5.6 + 1.25 * rows[0]["seconds"] if rows and "seconds" in rows[0] else None
 
 
 def without_paths(store: dict[str, Any], data: bytes, earlier: dict[str, Any] | None = None) -> None:
