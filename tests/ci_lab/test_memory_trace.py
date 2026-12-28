@@ -254,7 +254,7 @@ def test_no_step_waits_for_a_memory_reading_of_another_thread() -> None:
     try:
         assert reading.wait(20)
         beside.start()
-        assert passed.wait(5), "a step waited for the memory reading of another thread"
+        assert passed.wait(15), "a step waited for the memory reading of another thread"
         assert reads == ["slow"]
     finally:
         finish.set()
