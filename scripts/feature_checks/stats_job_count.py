@@ -2,17 +2,24 @@
 
 import json
 import os
+from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import patch
+from typing import Any
+from unittest.mock import Mock, patch
+
+from scripts.feature_checks import loaded_modules
+from scripts.feature_checks.mutation_traces_reaching import TEST_ONLY
 
 
 def counted() -> bool:
     """Whether thirty test files of 64 seconds, ten jobs by their tests alone, open five once a job's fixed time counts."""
-    from scripts.ci_mutation import plan
-
+    held = find_spec("pytest") and find_spec("mutmut")
+    missing: dict[str, Any] = {} if held else {name: Mock() for name in TEST_ONLY}
     tests = [f"tests/test_{index:02}.py" for index in range(30)]
-    with TemporaryDirectory() as folder, patch.dict(os.environ):
+    with TemporaryDirectory() as folder, patch.dict(os.environ), loaded_modules.lent(missing):
+        from scripts.ci_mutation import plan
+
         os.environ.pop("MUTATION_STATS_CACHE", None)
         root = Path(folder)
         (root / "tests").mkdir()
