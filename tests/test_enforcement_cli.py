@@ -63,7 +63,9 @@ def test_local_command_outside_git_project_fails(tmp_path, monkeypatch, capsys):
 
 
 def test_list_wraps_long_messages(monkeypatch, capsys):
-    monkeypatch.setattr(enforcement_cli.shutil, "get_terminal_size", lambda fallback: os.terminal_size((60, 24)))
+    monkeypatch.setattr(
+        enforcement_cli.shutil, "get_terminal_size", lambda fallback=(80, 24): os.terminal_size((60, 24))
+    )
     enforcement_cli.print_enforcements(
         [
             {
