@@ -1435,6 +1435,27 @@ def test_the_planner_knows_how_many_stats_parts_share_the_plan_job() -> None:
     assert f'(( $(jq length <<< "$PARTS") <= {plan.SHARED_STATS_PARTS} ))' in collect["run"]
 
 
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(
+    ("wall", "fewest", "expected"),
+    [(703, 3, 5), (240, 1, 1), (241, 1, 5), (80, 3, 3), (81, 3, 5)],
+    ids=["run-52254501532", "one-at-the-bound", "one-over-it", "three-at-the-bound", "three-over-it"],
+)
+def test_stats_parts_share_the_plan_job_only_while_its_runner_holds_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, wall: int, fewest: int, expected: int
+) -> None:
+    walls = [wall * 2] * (fewest - 1) + [wall] * (25 - fewest)
+    monkeypatch.setattr(plan, "slowest_bucket", lambda root, tests, parts, seconds: walls[parts - 1])
+    tests = _timed_tests(tmp_path, {"a": 1})
+    assert plan.stats_part_count(tmp_path, tests, 60, 10) == (expected, wall)
+
+
+@pytest.mark.feature("mutation-stats-parts-fit-their-budget")
+@pytest.mark.parametrize(("parts", "load"), [(1, 70), (3, 210), (4, 280), (5, 70), (24, 70)])
+def test_parts_on_the_runner_of_the_plan_job_add_their_buckets(parts: int, load: int) -> None:
+    assert plan.runner_bucket(parts, 70) == load
+
+
 def test_stats_parts_split_a_shared_group_across_parts_but_never_inside_one(tmp_path):
     tests = _timed_tests(tmp_path, {name: 10 for name in "abcdefgh"}, dict.fromkeys("abcdefgh", "port"))
     assert plan.slowest_bucket(tmp_path, tests, 1) == pytest.approx(80, abs=0.1)
@@ -1648,7 +1669,7 @@ def test_main_writes_one_matrix_entry_per_shard(tmp_path, monkeypatch, capsys):
         "Changed line mutants: 40\n"
     )
     assert "Estimated mutation seconds: 1601, slowest stats bucket: 121\n" in text
-    assert "Estimated seconds of a statistics part: 250\n" in text
+    assert "Estimated seconds of a statistics part: 660\n" in text
     assert "Mutation shards: 4\nStats parts: 3\n" in text
     assert re.search(r"^Mutation plan CPU seconds: \d+\.\d$", text, re.MULTILINE)
     assert plan.scope.HELD == {}
