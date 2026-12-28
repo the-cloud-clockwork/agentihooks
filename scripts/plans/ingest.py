@@ -163,6 +163,8 @@ def read_plan(path: str) -> bytes:
 
 def revision_ops(ops: list[dict[str, Any]], phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
     linked = {phase["id"] for phase in phases if phase.get("plan")}
+    if not linked:
+        return ops
     result = list[dict[str, Any]]()
     for op in ops:
         entry = op if op["op"] == "phase_add" else op.get("phases", [{}])[0]

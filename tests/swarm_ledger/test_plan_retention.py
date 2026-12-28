@@ -189,3 +189,32 @@ def test_phase_accepts_a_verified_cut_but_refuses_an_unverified_one(
     assert "second" in retention.phase_refusal(prior, prior["phases"][0], "planner")
     monkeypatch.setattr(ledger_relay, "verified", lambda by, words: words)
     assert retention.phase_refusal(prior, prior["phases"][0], "planner") == ""
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_operator_phase_cut_uses_the_swarms_recorded_words(plan_ledger: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    anchored(plan_ledger, "first", "second")
+    add(plan_ledger, "build", plan_slice="first")
+    text = "# Plan for p1\n<!-- slice: first -->\nStep first\n<!-- slice: second -->\nStep second\n"
+    text += "<!-- cut: second | remove the second requirement -->\n"
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+
+    def recorded(by: str, quote: str) -> str:
+        assert by == f"master@{plan_ledger}"
+        return quote
+
+    monkeypatch.setattr(ledger_relay, "verified", recorded)
+    state, rejected = core.sync(plan_ledger, changes=[{"path": "phases/p1/done", "value": True}])
+    assert rejected == []
+    assert state["phases"][0]["done"] is True
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_retention_preserves_indentation_and_comments_in_code(
+    prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "# Original\n<!-- slice: first -->\n## First\n```python\nif True:\n    save()\n    # Keep this constraint\n```\n"
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+    assert refusal(prior, text.replace("    save()", "save()")) != ""
+    assert refusal(prior, text.replace("    # Keep this constraint\n", "")) != ""
+    assert refusal(prior, text) == ""

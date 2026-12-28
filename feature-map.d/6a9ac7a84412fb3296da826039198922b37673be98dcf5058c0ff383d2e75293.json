@@ -25,6 +25,8 @@
     "tests/swarm_ledger/test_plan_retention.py::test_registered_heading_slices_are_checked_for_revision_and_closure",
     "tests/swarm_ledger/test_plan_retention.py::test_a_task_linked_to_another_plan_cannot_cover_the_phase_slice",
     "tests/swarm_ledger/test_plan_retention.py::test_phase_accepts_a_verified_cut_but_refuses_an_unverified_one",
-    "tests/plans/test_ingest.py::test_ingest_accepts_an_intact_revision_and_preserves_the_original_plan"
+    "tests/plans/test_ingest.py::test_ingest_accepts_an_intact_revision_and_preserves_the_original_plan",
+    "tests/swarm_ledger/test_plan_retention.py::test_operator_phase_cut_uses_the_swarms_recorded_words",
+    "tests/swarm_ledger/test_plan_retention.py::test_retention_preserves_indentation_and_comments_in_code"
   ]
 }

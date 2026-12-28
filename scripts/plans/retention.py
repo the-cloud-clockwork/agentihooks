@@ -1,4 +1,3 @@
-import re
 from typing import Any
 
 from scripts.swarm_ledger import ledger_plans, ledger_relay, plan_ranges
@@ -33,12 +32,14 @@ def directives(text: str) -> tuple[set[str], dict[str, str], dict[str, str]]:
 
 
 def content(text: str) -> str:
-    lines = [
-        line
-        for line in text.splitlines()
-        if directive(line)[0] not in {"slice", "source-plan", "replaces", "revises", "fold", "cut"}
-    ]
-    return " ".join(re.sub(r"(?m)^\s*#{1,6}\s+", "", "\n".join(lines)).split())
+    entries: dict[int, tuple[int, str]] = {n: (level, line) for n, level, line in ranges.sections(text)}
+    result = list[str]()
+    for n, line in enumerate(text.splitlines(), 1):
+        level, heading = entries.get(n, (0, line))
+        if n in entries and directive(line)[0] in {"slice", "source-plan", "replaces", "revises", "fold", "cut"}:
+            continue
+        result.append(heading if level else line.rstrip())
+    return "\n".join(result).strip("\n")
 
 
 def bodies(text: str, lines: str = "", names: list[str] | None = None) -> dict[str, str]:
@@ -116,7 +117,7 @@ def disposition(
         if key in cuts and relay.verified(by, cuts[key]):
             return "cut"
         target = folds.get(key, "")
-        if target in fresh and required and f" {required} " in f" {fresh[target]} ":
+        if target in fresh and required and f"\n{required}\n" in f"\n{fresh[target]}\n":
             return target
     return ""
 
@@ -138,7 +139,7 @@ def revision_refusal(doc: dict[str, Any], text: str, title: str, phases: list[st
             if old == text:
                 continue
             for name, required in bodies(old, plan.get("lines", ""), slice_names(doc, plan)).items():
-                if required and f" {required} " in f" {fresh.get(name, '')} ":
+                if required and f"\n{required}\n" in f"\n{fresh.get(name, '')}\n":
                     continue
                 if not disposition(name, plan["id"], required, fresh, folds, cuts, by):
                     missing.append(f"plans/{plan['id']}#{name}")
@@ -182,6 +183,8 @@ def phase_refusal(doc: dict[str, Any], phase: dict[str, Any], by: str) -> str:
 
 def replacement_refusal(doc: dict[str, Any], before: dict[str, Any], after: dict[str, Any], by: str) -> str:
     if not before or all(before.get(key) == after.get(key) for key in ("plan", "plan_ref", "plan_url")):
+        return ""
+    if before.get("plan_ref") and before.get("plan_ref") == after.get("plan_ref"):
         return ""
     plan = next((row for row in doc.get("plans", []) if f"plans/{row['id']}" == after.get("plan")), dict[str, Any]())
     ref = after.get("plan_ref")

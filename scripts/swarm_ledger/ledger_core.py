@@ -394,7 +394,7 @@ def apply_changes(doc: dict[str, Any], changes: list[dict[str, Any]], ctx: OpCon
         if parts[0] == "phases" and parts[2] == "done" and value and not current:
             from scripts.plans import retention
 
-            if refusal := retention.phase_refusal(doc, item, "operator"):
+            if refusal := retention.phase_refusal(doc, item, f"master@{ctx.slug}" if ctx.slug else "operator"):
                 ctx.refused.append(refusal)
                 rejected.append(change["path"])
                 continue
