@@ -88,7 +88,8 @@ def test_init_over_an_old_package_names_it_and_ends_with_a_server_that_answers(m
     assert done.returncode == 0, done.stderr
     old = machine.version("mcp")
     assert old != current
-    assert machine.run(machine.python, "-c", "import fastmcp").returncode != 0
+    machine.run(machine.command, "mcp", "start")
+    assert machine.serves() == "False"
 
     printed = machine.init()
 

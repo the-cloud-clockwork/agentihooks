@@ -7,6 +7,7 @@ that code newly declares; a pull through `pull` installs them.
 from __future__ import annotations
 
 import importlib.metadata
+import json
 import re
 import subprocess
 import sys
@@ -14,6 +15,9 @@ import tomllib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
+
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 from hooks.context import profile_chain
 from scripts import dependency_environment
@@ -23,6 +27,7 @@ CONNECTORS = "agentihooks.connectors"
 SERVER_PACKAGES = "scripts/packaging/hooks-env-excludes.txt"
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
+_COMMIT = re.compile(r"\+g([0-9a-f]{7,40})")
 
 
 def command_python() -> Path | None:
@@ -34,6 +39,77 @@ def command_python() -> Path | None:
     link = Path.home() / ".local" / "bin" / "agentihooks"
     python = link.resolve().parent / "python"
     return python if link.is_symlink() and python.exists() else None
+
+
+def _command_site() -> Path | None:
+    python = command_python()
+    return next(python.parents[1].glob("lib/python*/site-packages"), None) if python else None
+
+
+def command_packages() -> dict[str, str]:
+    """Name and version of each package beside the installed command, less our own, whose version moves with every
+    commit."""
+    site = _command_site()
+    found = (path.stem.partition("-") for path in site.glob("*.dist-info")) if site else ()
+    return {name: version for name, _, version in found if name != "agentihooks"}
+
+
+def updated(before: dict[str, str]) -> list[str]:
+    """One line for each package beside the command that has another version than *before*."""
+    return [
+        f"  [OK] Updated {name.replace('_', '-')} {before[name]} -> {version}"
+        for name, version in sorted(command_packages().items())
+        if before.get(name, version) != version
+    ]
+
+
+def _holds(found: dict[str, importlib.metadata.Distribution], specs: list[str]) -> bool:
+    """Whether *found* satisfies the requirements and, one after the other, those of each package they name."""
+    waiting = [(Requirement(spec), "") for spec in specs]
+    seen: set[tuple[str, str]] = set()
+    while waiting:
+        need, extra = waiting.pop()
+        if need.marker and not need.marker.evaluate({"extra": extra}):
+            continue
+        name = canonicalize_name(need.name)
+        package = found.get(name)
+        if package is None or not need.specifier.contains(package.version, prereleases=True):
+            return False
+        fresh = {(name, wanted) for wanted in ("", *need.extras)} - seen
+        seen |= fresh
+        waiting += [(Requirement(spec), wanted) for _, wanted in fresh for spec in package.requires or []]
+    return True
+
+
+def _editable(package: importlib.metadata.Distribution) -> str | None:
+    origin = json.loads(package.read_text("direct_url.json") or "{}")
+    return origin.get("url") if origin.get("dir_info", {}).get("editable") else None
+
+
+def command_is_current(checkout: Path, connectors: list[str]) -> bool:
+    """Whether a reinstall of the command from *checkout* with these uv options would change nothing.
+
+    Our own version names the commit it was installed from, and the hub reads that version, so another commit counts
+    as a change; so does a release, whose version names none.
+    """
+    site = _command_site()
+    if site is None:
+        return False
+    packages = importlib.metadata.distributions(path=[str(site)])
+    found = {canonicalize_name(name): package for package in packages if (name := package.name)}
+    folders = [checkout, *map(Path, connectors[1::2])]
+    installed = {url for package in found.values() if (url := _editable(package))}
+    own = found.get(canonicalize_name("agentihooks"))
+    commit = _COMMIT.search(own.version) if own else None
+    if commit is None or installed != {folder.absolute().as_uri() for folder in folders}:
+        return False
+    try:
+        head = call(["git", "-C", str(checkout), "rev-parse", "HEAD"])
+    except (OSError, RuntimeError):
+        return False
+    texts = [(folder / "pyproject.toml").read_text() for folder in folders]
+    nats = tomllib.loads(texts[0]).get("project", {}).get("optional-dependencies", {}).get("nats", [])
+    return head.startswith(commit[1]) and _holds(found, [*nats, *(spec for text in texts for spec in declared(text))])
 
 
 def servers_run_elsewhere() -> bool:
