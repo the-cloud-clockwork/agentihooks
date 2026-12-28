@@ -59,7 +59,10 @@ def test_a_static_job_of_the_type_proof_fails_only_in_the_step_that_holds_a_find
     *graded, hold = job["steps"]
     assert [step.get("continue-on-error") for step in graded] == [True] * len(graded)
     assert graded[-1]["timeout-minutes"] == 3
-    assert hold == {"name": HOLD, "if": f"steps.{graded[-1]['id']}.outputs.held == 'true'", "run": "exit 1"}
+    condition = f"steps.{graded[-1]['id']}.outputs.held == 'true'"
+    if name == "branch-own-rules":
+        condition = f"always() && ({condition} || steps.static.outcome == 'failure')"
+    assert hold == {"name": HOLD, "if": condition, "run": "exit 1"}
     assert hold["name"] == run_wait.HOLD_STEP
     assert name in run_wait.STATIC_JOBS
     assert job["timeout-minutes"] == 5
@@ -282,7 +285,7 @@ def _finding(rule: str) -> dict[str, Any]:
 
 
 @pytest.mark.feature("type-proof-names-static-findings")
-@pytest.mark.parametrize("code", [1, 2])
+@pytest.mark.parametrize("code", [0, 1])
 def test_a_new_finding_of_our_own_rules_is_named_once_and_holds_the_job(tmp_path: Path, code: int) -> None:
     ran, summary = _own_rules(tmp_path, [_finding("planted-rule"), _finding("planted-rule")], code)
     assert ran.returncode == 0, ran.stderr
