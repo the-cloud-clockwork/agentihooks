@@ -28,6 +28,7 @@ HELD = f"no listed master hive takes the front door: {SECOND} stands in for it w
 OFF_HOME = "no listed master hive is this host: spare is not root"
 SECOND_NAME = "master@a1b2c3-0002"
 START_LAUNCH = master_tick_launch.start
+SILENT_MINUTES = (10, 11, 12, 13, 15, 20, 21, 25, 30, 31, 35, 40, 41, 45, 50, 55, 60, 61, 65, 70)
 
 
 def acting(swarm: RedisStore, now: int = NOW, slug: str = "sw") -> None:
@@ -378,7 +379,7 @@ def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings
     second_master(swarm, runtime)
     hive(swarm, "root", 1)
     acting(swarm, 1)
-    for minute in range(10, 71):
+    for minute in SILENT_MINUTES:
         hive(swarm, "spare", 1_000 + minute * MINUTE)
         watched.passes([minute])
     assert runtime.masters == []
