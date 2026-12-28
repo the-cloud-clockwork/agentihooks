@@ -15,7 +15,6 @@ from contextlib import suppress
 from dataclasses import dataclass, fields, replace
 from typing import Any, cast
 
-import nats as nats_client
 from nats.aio.client import Client
 from nats.aio.msg import Msg
 from nats.errors import NoRespondersError, NoServersError
@@ -930,12 +929,12 @@ class NatsStateStore:
             return None
 
 
-async def _first_connect(url: str, config: BusConfig) -> Client:
+async def _first_connect(url: str, config: BusConfig, client: Client) -> Client:
     """Connect within the configured first connect bound; once connected, every client reconnects without end."""
     lifecycle = _Lifecycle()
     shown = re.sub(r"//[^/@]*@", "//", url)
     try:
-        client = await nats_client.connect(
+        await client.connect(
             url,
             disconnected_cb=lifecycle.disconnected,
             reconnected_cb=lifecycle.reconnected,
@@ -969,7 +968,8 @@ class NatsBus:
         self._refusals = Refusals()
         client: Client | None = None
         try:
-            client = self._nc = self._loop.run(_first_connect(url, config))
+            client = Client()
+            self._nc = self._loop.run(_first_connect(url, config, client))
             request_counts.attach(self._nc)
             reported = getattr(self._nc, "_error_cb", None)
             if reported is not None:

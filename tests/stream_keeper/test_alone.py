@@ -241,7 +241,7 @@ class Behind:
                 servers.asked.append(seq)
                 above = sorted(one for one in holds if one >= seq)
                 if not (above and next and subject == ">"):
-                    raise NotFoundError
+                    raise NotFoundError(code=404, err_code=alone.NO_MESSAGE, description="no message found")
                 return SimpleNamespace(seq=above[0])
 
         monkeypatch.setattr(alone, "JetStreamContext", Context)
@@ -310,6 +310,40 @@ def test_a_copy_that_stays_behind_holds_a_short_list_up_no_longer_than_the_limit
 
     assert found == alone.Held(1, 5, records(5), 5)
     assert servers.did == [("counted", 0), ("listed", 3), ("looked", 1), ("listed", 5)]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_read_again_is_said_with_the_record_it_ended_at_and_the_record_the_stream_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    Behind(monkeypatch, [3, 4, 5], last=5, holds={1, 2, 3, 4, 5})
+    said = list[tuple[str, dict[str, Any]]]()
+
+    def told(step: str, what: Any) -> None:
+        said.append((step, dict(what)))
+
+    found = asyncio.run(alone.held(cast(Client, None), STREAM, said=told))
+    rows = asyncio.run(alone.rows(cast(Client, None), STREAM, said=told))
+
+    assert found == alone.Held(1, 5, records(5), 5) and len(rows) == 5
+    assert said == [(alone.AGAIN, {"ends": 3, "holds": 4}), (alone.AGAIN, {"ends": 4, "holds": 5})]
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_stream_that_is_gone_is_not_taken_for_a_stream_with_no_record_above_the_list() -> None:
+    class Answers:
+        def __init__(self, code: int, words: str) -> None:
+            self.code, self.words = code, words
+
+        async def get_msg(self, stream: str, seq: int, subject: str, next: bool) -> SimpleNamespace:
+            raise NotFoundError(code=404, err_code=self.code, description=self.words)
+
+    none_above = cast(JetStreamContext, Answers(alone.NO_MESSAGE, "no message found"))
+    gone = cast(JetStreamContext, Answers(10059, "stream not found"))
+
+    assert asyncio.run(alone.beyond(none_above, STREAM, 3)) == 0
+    with pytest.raises(NotFoundError, match="stream not found"):
+        asyncio.run(alone.beyond(gone, STREAM, 3))
 
 
 @pytest.mark.feature("keeper-lists-a-stream-whole")

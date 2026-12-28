@@ -31,7 +31,7 @@ VARIABLE = "AGENTIHOOKS_LOCAL_SECRET"
 HEADER = "x-local-server-secret"
 ROUTER_PORT = "AGENTIHOOKS_SERENA_ROUTER_PORT"
 FILE = "local-servers.env"
-MASTERS_PORTS = {ROUTER_PORT: "8653", "MCP_PORT": "8652"}
+MASTERS_PORTS = {ROUTER_PORT: "8645", "MCP_PORT": "8644"}
 _ROUTER_URL = re.compile(r"(http://(?:127\.0\.0\.1|localhost):)8643(?=/|$)")
 
 

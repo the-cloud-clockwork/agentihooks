@@ -9,7 +9,7 @@ from typing import cast
 import pytest
 from nats.aio.client import Client
 
-from scripts.stream_keeper import alone, mend, service, watch
+from scripts.stream_keeper import alone, lead, mend, service, watch
 from scripts.stream_keeper.service import Keeper
 from tests.stream_keeper.test_kept_streams import SERVERS, lines, stream, view
 from tests.stream_keeper.test_service import Answers, journal, looks, settings
@@ -48,7 +48,7 @@ class Lone:
         async def to_copy(url: str) -> Client:
             return cast(Client, Reader(url))
 
-        async def held(client: Client, name: str) -> alone.Held:
+        async def held(client: Client, name: str, said: object = None) -> alone.Held:
             return helds[getattr(client, "server", "live")]
 
         monkeypatch.setattr(alone, "opened", opened)
@@ -157,7 +157,7 @@ def test_a_list_of_the_stream_that_stayed_short_is_read_again_by_the_write_back_
     keeper, lists, whole = Keeper(settings(tmp_path)), list[int](), alone.held
     kept, wanted = watch.Stream("KV_kept", "$G", 3, ()), {"$KV.kept.a": (5, "nats-1")}
 
-    async def held(client: Client, name: str) -> alone.Held:
+    async def held(client: Client, name: str, said: object = None) -> alone.Held:
         lists.append(len(lists))
         if len(lists) == 1:
             raise alone.Short("the list of KV_kept ends at record 3 and the stream holds record 4")
@@ -170,6 +170,62 @@ def test_a_list_of_the_stream_that_stayed_short_is_read_again_by_the_write_back_
 
     assert done == mend.Mended() and lists == [0, 1, 2]
     assert journal(tmp_path) == [("KV_kept", "mending again")]
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_lone_server_that_does_not_start_is_started_again_by_the_write_back_as_after_a_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lone = Lone(monkeypatch, {"live": alone.Held(1, 9, {}, 0)})
+    keeper, starts, opened = Keeper(settings(tmp_path)), list[int](), alone.opened
+    kept, wanted = watch.Stream("KV_kept", "$G", 3, ()), {"$KV.kept.a": (5, "nats-1")}
+
+    @contextmanager
+    def late(copy: Path, binary: str, account: str = "$G") -> Iterator[str]:
+        starts.append(len(starts))
+        if len(starts) == 1:
+            raise alone.NotACopy(f"the lone server on {copy} did not listen")
+        with opened(copy, binary, account) as url:
+            yield url
+
+    async def write_back(live: Client, readers: dict[str, Client], stream: str, lack: object) -> mend.Mended:
+        return mend.Mended()
+
+    async def missing(*given: object) -> list[str]:
+        return []
+
+    monkeypatch.setattr(alone, "opened", late)
+    monkeypatch.setattr(mend, "write_back", write_back)
+    monkeypatch.setattr(mend, "missing", missing)
+    monkeypatch.setattr(service, "MEND_PAUSE_S", 0.0)
+
+    done = asyncio.run(keeper.written_back(cast(Client, Answers()), kept, copies(tmp_path), wanted, mend.Floor(9)))
+
+    assert done == mend.Mended() and starts == [0, 1]
+    assert journal(tmp_path) == [("KV_kept", "mending again")]
+    assert (lone.most, lone.opened) == (1, ["nats-1"])
+
+
+@pytest.mark.feature("keeper-lists-a-stream-whole")
+def test_a_list_read_again_during_a_repair_is_a_line_of_the_journal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Lone(monkeypatch, {})
+    keeper = Keeper(settings(tmp_path))
+    kept, wanted = watch.Stream("KV_kept", "$G", 3, ()), {"$KV.kept.a": (5, "nats-1")}
+
+    async def held(client: Client, name: str, said: lead.Told | None = None) -> alone.Held:
+        if said is not None:
+            said(alone.AGAIN, {"ends": 3, "holds": 4})
+        return alone.Held(1, 9, {"$KV.kept.a": 5}, 1)
+
+    monkeypatch.setattr(alone, "held", held)
+
+    asyncio.run(keeper.written_back(cast(Client, Answers()), kept, copies(tmp_path), wanted, mend.Floor(9)))
+    asyncio.run(keeper.read(kept, {"nats-1": tmp_path / "nats-1"}, service.Outcome("KV_kept", "20261228T040000Z")))
+
+    assert journal(tmp_path) == [("KV_kept", alone.AGAIN)] * 3
+    assert [(line["ends"], line["holds"]) for line in lines(tmp_path)] == [(3, 4)] * 3
 
 
 @pytest.mark.feature("keeper-repairs-within-its-memory")
@@ -207,6 +263,67 @@ def test_a_keeper_that_does_not_know_its_memory_says_nothing_of_a_large_stream(
         asyncio.run(keeper.tick(cast(Client, Answers()), now))
 
     assert not (tmp_path / "rescue" / "journal.jsonl").exists()
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_kept_stream_with_no_copy_in_sight_needs_no_memory_and_is_never_told_too_large(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unseen = replace(stream("KV_swarm-records", leader="nats-1"), copies=())
+    keeper = Keeper(replace(settings(tmp_path), look_only=True, memory=service.ROOM_BASE - 1))
+    looks(monkeypatch, view(unseen), view(unseen))
+
+    for now in (0.0, 8.0):
+        asyncio.run(keeper.tick(cast(Client, Answers()), now))
+
+    assert service.needs(unseen) == (0, 0) and not keeper.outgrows(unseen)
+    assert journal(tmp_path) == [("KV_swarm-records", service.UNSEEN)]
+
+
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_stream_with_a_history_too_large_for_the_memory_of_a_keeper_that_mends_it_is_told_by_its_records(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = service.ROOM_BASE + 1000 * service.ROOM_PER_RECORD
+
+    def holding(name: str, records: int) -> watch.Stream:
+        held = tuple(watch.Copy(server, records - number, 1, 5000) for number, server in enumerate(SERVERS))
+        return replace(stream(name, leader="nats-1"), copies=held, history=True)
+
+    long, fits = holding("KV_long", 1001), holding("KV_short", 1000)
+    mending = Keeper(replace(settings(tmp_path), look_only=True, mends_history=True, memory=room))
+    looks(monkeypatch, view(long, fits), view(long, fits))
+
+    for now in (0.0, 8.0):
+        asyncio.run(mending.tick(cast(Client, Answers()), now))
+
+    assert journal(tmp_path) == [("KV_long", service.TOO_LARGE)]
+    told = lines(tmp_path)[0]
+    assert (told["keys"], told["needs"], told["room"]) == (1001, room + service.ROOM_PER_RECORD, room)
+    assert mending.outgrows(long) and not mending.outgrows(fits)
+    assert Keeper(replace(mending.settings, mends_history=False)).too_large(view(long, fits)) == {}
+
+
+@pytest.mark.feature("keeper-starts-no-repair-it-can-not-hold")
+def test_a_stream_with_a_history_too_large_for_the_keepers_memory_is_refused_and_no_repair_of_it_starts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = service.ROOM_BASE + 1000 * service.ROOM_PER_RECORD
+    held = tuple(watch.Copy(server, 1001, 1, 5000) for server in SERVERS)
+    long = replace(stream("KV_long"), copies=held, history=True)
+    keeper, begun = Keeper(replace(settings(tmp_path), mends_history=True, memory=room)), list[str]()
+
+    async def repair(client: Client, one: watch.Stream) -> service.Outcome:
+        begun.append(one.name)
+        return service.Outcome(one.name, "mended")
+
+    monkeypatch.setattr(keeper, "repair", repair)
+
+    for _ in range(2):
+        assert asyncio.run(keeper.tried(cast(Client, Answers()), long)) is None
+
+    assert begun == [] and journal(tmp_path) == [("KV_long", "refused")]
+    assert (lines(tmp_path)[0]["why"], lines(tmp_path)[0]["alert"]) == (service.TOO_LARGE, True)
 
 
 @pytest.mark.feature("keeper-repairs-within-its-memory")
@@ -278,10 +395,10 @@ def test_the_first_list_of_a_stream_with_a_history_that_stayed_short_is_read_aga
 ) -> None:
     keeper, lists = Keeper(settings(tmp_path)), list[int]()
 
-    async def rows(client: Client, name: str) -> list[tuple[int, str]]:
+    async def rows(client: Client, name: str, said: object = None) -> list[tuple[int, str]]:
         return [(4, "$KV.long.a")]
 
-    async def held(client: Client, name: str) -> alone.Held:
+    async def held(client: Client, name: str, said: object = None) -> alone.Held:
         lists.append(len(lists))
         if len(lists) < 3:
             raise alone.Short("the list of KV_long ends at record 3 and the stream holds record 4")
@@ -300,3 +417,68 @@ def test_the_first_list_of_a_stream_with_a_history_that_stayed_short_is_read_aga
 
     assert (done.owed, done.written, lists) == (0, 0, [0, 1, 2])
     assert journal(tmp_path) == [("KV_long", "mending again")] * 2
+
+
+@pytest.mark.feature("keeper-mends-a-stream-that-keeps-a-history")
+def test_only_the_newest_copy_of_a_stream_with_a_history_is_opened_to_write_it_back(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    helds = {
+        "nats-1": alone.Held(1, 9, {K1: 4, K2: 9}, 6),
+        "nats-2": alone.Held(1, 12, {K1: 4, K2: 11, K3: 12}, 9),
+        "nats-3": alone.Held(3, 12, {K1: 7, K3: 12}, 8),
+    }
+    lone = Lone(monkeypatch, helds)
+    keeper, fed = Keeper(replace(settings(tmp_path), mends_history=True)), list[tuple[str, int]]()
+
+    async def led(client: Client, monitors: object, one: watch.Stream, tell: object = None) -> lead.Led:
+        return lead.Led("nats-1", ("nats-2", "nats-3"), True)
+
+    async def hold(client: Client) -> int:
+        return 0
+
+    async def fill(client: Client, name: str, upto: int) -> int:
+        return 0
+
+    async def written_back_history(
+        client: Client, copy: Client, name: str, floor: mend.Floor, kept: bool
+    ) -> mend.HistoryMended:
+        fed.append((cast(Reader, copy).server, len(lone.open)))
+        return mend.HistoryMended(0, 0, set())
+
+    monkeypatch.setattr(lead, "lead", led)
+    monkeypatch.setattr(keeper, "secure", lambda one, folder: copies(tmp_path))
+    monkeypatch.setattr(keeper, "hold", hold)
+    monkeypatch.setattr(keeper, "fill", fill)
+    monkeypatch.setattr(keeper, "written_back_history", written_back_history)
+
+    outcome = asyncio.run(keeper.repair(cast(Client, Answers()), replace(stream("KV_long"), history=True)))
+
+    assert fed == [("nats-2", 1)]
+    assert (lone.most, lone.opened) == (1, ["nats-1", "nats-2", "nats-3", "nats-2"])
+    assert outcome.notes[0] == "newest copy nats-2"
+
+
+def test_a_gate_that_can_not_be_read_from_its_copy_ends_the_repair_before_it_has_begun_and_it_is_tried_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Until the first copy is taken out nothing of the servers has changed, and the gate is read before that."""
+    Lone(monkeypatch, {server: alone.Held(1, 9, {GATE: 2, K1: 9}, 2) for server in SERVERS})
+    keeper, led = Keeper(settings(tmp_path)), list[str]()
+
+    async def at(client: Client, name: str, sequence: int) -> mend.Record:
+        raise mend.Refused("STREAM.MSG.GET.KV_swarm-records: TimeoutError")
+
+    async def taken_out(client: Client, monitors: object, one: watch.Stream, tell: object = None) -> lead.Led:
+        led.append(one.name)
+        return lead.Led("nats-1", (), True)
+
+    monkeypatch.setattr(mend, "at", at)
+    monkeypatch.setattr(lead, "lead", taken_out)
+    monkeypatch.setattr(keeper, "secure", lambda one, folder: copies(tmp_path))
+
+    for _ in range(2):
+        assert asyncio.run(keeper.tried(cast(Client, Answers()), stream(RECORDS.name))) is None
+
+    assert led == [] and not keeper.stopped(RECORDS.name) and not keeper.halted()
+    assert [step for _, step in journal(tmp_path)] == ["seen", "secured", "not begun", "seen", "secured"]

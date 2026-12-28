@@ -1,7 +1,7 @@
 """The swarm lane arithmetic: the lane each task works in, the seats each lane is owed, the order that serves them."""
 
 from collections import Counter, deque
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from scripts.swarm_ledger import ledger_swarm_lane
@@ -9,7 +9,7 @@ from scripts.swarm_ledger import ledger_swarm_lane
 if TYPE_CHECKING:
     from scripts.swarm.store import AgentRecord
 
-__all__ = ["Split", "held_tasks", "interleave", "split", "targets", "work_lanes"]
+__all__ = ["Split", "held_tasks", "interleave", "shares", "split", "targets", "work_lanes"]
 
 URGENT = "urgent"
 
@@ -49,6 +49,23 @@ def targets(weights: Sequence[int], seats: int, wanting: Collection[int]) -> dic
     for lane in [lane for lane in owed if not owed[lane] and seats >= len(owed)]:
         owed[max(owed, key=lambda other: (owed[other], other))] -= 1
         owed[lane] = 1
+    return owed
+
+
+def shares(
+    weights: Sequence[int], seats: int, wanting: Collection[int], room: Callable[[int, int], int]
+) -> dict[int, int]:
+    """The seats of ``targets``, none above what its lane can fill, the rest going to the others by their weights;
+    ``room`` answers the seats a lane fills, counted as far as the given number."""
+    owed: dict[int, int] = {}
+    rest = set(wanting)
+    while rest:
+        share = targets(weights, seats - sum(owed.values()), rest)
+        full = {lane: held for lane, asked in share.items() if (held := room(lane, asked)) < asked}
+        if not full:
+            return owed | share
+        owed |= full
+        rest -= full.keys()
     return owed
 
 

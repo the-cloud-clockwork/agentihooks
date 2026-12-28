@@ -81,6 +81,7 @@ WORKER_KEYS = (
 )
 INDEX = hive_state.LEGACY_INDEX
 MASTERS = both_stores.MASTERS
+PARTS = "parts"
 MASTERS_ENV = "AGENTIHOOKS_HIVE_MASTER_MEMBERS"
 STATE_ADMINS_ENV = "AGENTIHOOKS_HIVE_STATE_ADMIN_MEMBERS"
 MEMBER_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}")
@@ -203,6 +204,25 @@ def recorded_name(client: Any, member_id: str) -> str | None:
 
 def members(client: Any) -> dict[str, dict[str, Any]]:
     return {member_id: found for member_id in hive_state.index(client) if (found := member(client, member_id))}
+
+
+def parts(client: Any) -> dict[str, str]:
+    """The id of the hive each masters member is part of, by the member's id."""
+    return dict(hive_state.read(_store(client), PARTS) or {})
+
+
+def link(redis: Any, changes: Mapping[str, str]) -> None:
+    """Record the hive each given member is part of, in one write; an empty hive takes the member's link away."""
+
+    def write(current: dict[str, str] | None) -> object:
+        held = current or {}
+        linked = {part: hive for part, hive in {**held, **changes}.items() if hive}
+        return hive_state.KEEP if linked == held else linked
+
+    try:
+        hive_state.amend(_store(redis), PARTS, write)
+    except _refusals() as exc:
+        raise _refused(exc, "the link of a masters member") from exc
 
 
 def mint(redis: object, name: str, openbao_accessor: str = "") -> dict[str, str]:

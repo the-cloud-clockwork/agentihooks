@@ -20,16 +20,20 @@ REOPENING = "the record that reopens it"
 AGAIN = "the message server stayed silent, so nothing reopens the task by itself; run this block again"
 NOTE = "its note"
 UNSAID = "the ledger did not take the note, so the task does not say why it is blocked; run this block again"
-RUN_AGAIN = {NOTE: UNSAID, REOPENING: AGAIN}
+HELD = "the note about its patch"
+UNPATCHED = "the ledger did not take the note about the saved patch, so the task does not name it; run this block again"
+RUN_AGAIN = {HELD: UNPATCHED, NOTE: UNSAID, REOPENING: AGAIN}
 Step = tuple[str, Callable[[], object]]
 
 
 @dataclass(frozen=True)
 class AfterBlock:
-    """What the steps after a block take: the answer of ``prerequisite_wait.named``, and a retry other than RETRY_S."""
+    """What the steps after a block take: the answer of ``prerequisite_wait.named``, a retry other than RETRY_S, and the
+    note about the patch of a held push."""
 
     named: dict[str, Any] = field(default_factory=dict[str, Any])
     retry_s: float | None = None
+    held: str = ""
 
 
 PLAIN = AfterBlock()
@@ -64,10 +68,12 @@ def block_agent(
     after: AfterBlock = PLAIN,
 ) -> dict[str, str]:
     """Save the task of ``agent`` as blocked, post ``note`` on it, then end the agent and record what reopens the task.
-    A block on the dev Tests run ``red_run`` gives its claim back uncounted. Returns ``run``'s answer."""
+    The note about a held push goes before ``note``, since the page shows the newest comment as the reason. A block on
+    the dev Tests run ``red_run`` gives its claim back uncounted. Returns ``run``'s answer."""
     dev_red.hold(store.redis, slug, agent.task, red_run)  # pyright: ignore[reportUnknownMemberType]
     ledger.update_task(slug, agent.task, {"state": "blocked"}, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
-    steps: list[Step] = [(NOTE, lambda: _post_once(ledger, slug, agent, note))]
+    steps: list[Step] = [(HELD, lambda: _post_beside(ledger, slug, agent, after.held))] if after.held else []
+    steps.append((NOTE, lambda: _post_once(ledger, slug, agent, note)))
     if after.named or waits.PULL_URL.search(note):
         steps.append((REOPENING, lambda: prerequisite_wait.hold(store, slug, agent, note, after.named)))
     steps += _leaving(store, slug, agent, "a block", "blocked its task and exited", red_run is not None)
@@ -80,6 +86,15 @@ def _post_once(ledger: LedgerClient, slug: str, agent: AgentRecord, note: str) -
     try:
         if ledger.last_comment(slug, agent.task, agent.name) != note:
             ledger.comment(slug, agent.task, note, by=agent.name)  # pyright: ignore[reportUnknownMemberType]
+    except LedgerUnreachable as exc:
+        raise StoreSilent(str(exc)) from exc
+
+
+def _post_beside(ledger: LedgerClient, slug: str, agent: AgentRecord, note: str) -> None:
+    """Post ``note`` on the task of ``agent`` beside its other comments; a ledger that does not answer is a missed
+    step."""
+    try:
+        ledger.comment_beside(slug, agent.task, note, by=agent.name)
     except LedgerUnreachable as exc:
         raise StoreSilent(str(exc)) from exc
 

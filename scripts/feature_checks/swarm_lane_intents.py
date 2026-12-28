@@ -29,7 +29,7 @@ def told() -> bool:
     ledger.focus_verdicts.side_effect = judged
     store.config.return_value = config
     unclaimed = Mock(return_value=Mock(return_value=False))
-    narrow = admission_view.Narrow(lambda: store, ledger, Mock(), claims=unclaimed)
+    narrow = admission_view.Narrow(lambda: store, ledger, claims=unclaimed)
 
     def opening(task: dict[str, Any]) -> str:
         ledger.task.return_value = task

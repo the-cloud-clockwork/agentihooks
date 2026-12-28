@@ -15,10 +15,11 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from nats.aio.client import Client
 from nats.errors import Error as NatsError
@@ -37,6 +38,9 @@ START = (
 LISTENS_S, QUIET_S = 30.0, 5.0
 LIST_TRIES, LIST_AGAIN_S, LEVEL_S = 4, 1.0, 60.0
 MOST_WAITING = 8 << 20
+NO_MESSAGE = 10037
+AGAIN = "list read again"
+Said = Callable[[str, Mapping[str, Any]], None]
 
 
 def half(value: int) -> int:
@@ -195,27 +199,30 @@ def opened(store: Path, binary: str, account: str = "$G") -> Generator[str]:
             process.wait(10)
 
 
-async def held(client: Client, stream: str) -> Held:
+async def held(client: Client, stream: str, said: Said | None = None) -> Held:
     """The record of every subject the stream holds, read without their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
-    last = await whole(js, stream, DeliverPolicy.LAST_PER_SUBJECT, state.last_seq) if state.messages else []
+    last = await whole(js, stream, DeliverPolicy.LAST_PER_SUBJECT, state.last_seq, said) if state.messages else []
     return Held(state.first_seq, state.last_seq, {subject: sequence for sequence, subject in last}, state.messages)
 
 
-async def rows(client: Client, stream: str) -> list[tuple[int, str]]:
+async def rows(client: Client, stream: str, said: Said | None = None) -> list[tuple[int, str]]:
     """Every record the stream holds, its sequence and its subject, in the order of the sequences, read without
     their bodies."""
     js = JetStreamContext(client, timeout=QUIET_S)
     state = (await js.stream_info(stream)).state
-    return await whole(js, stream, DeliverPolicy.ALL, state.last_seq) if state.messages else []
+    return await whole(js, stream, DeliverPolicy.ALL, state.last_seq, said) if state.messages else []
 
 
-async def whole(js: JetStreamContext, stream: str, policy: DeliverPolicy, last: int) -> list[tuple[int, str]]:
+async def whole(
+    js: JetStreamContext, stream: str, policy: DeliverPolicy, last: int, said: Said | None = None
+) -> list[tuple[int, str]]:
     """The list of `listed`, read again while it ends before a record the stream held when it counted `last` as its
     last one. The servers put a reader on any copy of the stream, and a copy that has not taken the last writes ends
     the list early and counts nothing left. A short list is dropped before the next one is read, since one list can
-    take most of the keeper's memory; a list that stays short is an error, never a shorter list."""
+    take most of the keeper's memory; a list that stays short is an error, never a shorter list. `said` hears of
+    every list read again, with the record it ended at and the record the stream holds."""
     reached = above = 0
     for tries_left in range(LIST_TRIES - 1, -1, -1):
         found = await listed(js, stream, policy)
@@ -225,6 +232,8 @@ async def whole(js: JetStreamContext, stream: str, policy: DeliverPolicy, last: 
             return found
         del found
         if tries_left:
+            if said is not None:
+                said(AGAIN, {"ends": reached, "holds": above})
             await level(js, stream)
     raise Short(f"the list of {stream} ends at record {reached} and the stream holds record {above}")
 
@@ -243,10 +252,13 @@ async def level(js: JetStreamContext, stream: str) -> None:
 
 async def beyond(js: JetStreamContext, stream: str, reached: int) -> int:
     """The sequence of the first record the stream itself holds above `reached`, 0 when it holds none: the server
-    that leads the stream answers, whatever copy a reader was put on."""
+    that leads the stream answers, whatever copy a reader was put on. Only its answer that no message was found
+    counts as none; the one for a stream that is gone is passed on."""
     try:
         return (await js.get_msg(stream, seq=reached + 1, subject=">", next=True)).seq or 0
-    except NotFoundError:
+    except NotFoundError as none:
+        if none.err_code != NO_MESSAGE:
+            raise
         return 0
 
 

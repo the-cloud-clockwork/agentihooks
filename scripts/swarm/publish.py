@@ -107,10 +107,18 @@ def through_lab(root: Path, route: LabRoute, fields: dict[str, str], head: str) 
         raise SwarmError(f"the lab grade {url} concluded {verdict}; origin was not pushed")
 
 
-def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -> str:
-    done = git_https.run(argv, cwd=root) if env is None else git_https.run(argv, cwd=root, env=env)
+def execute(
+    argv: list[str],
+    root: Path,
+    env: Mapping[str, str] | None = None,
+    *,
+    runner: git_https.Runner | None = None,
+    refusal: Callable[[str], str] | None = None,
+) -> str:
+    done = git_https.run(argv, runner=runner, cwd=root, env=env)
     if done.returncode:
-        raise SwarmError(f"{shlex.join(argv)} failed: {done.stderr.strip() or done.stdout.strip()}")
+        said = done.stderr.strip() or done.stdout.strip()
+        raise SwarmError(refusal(done.stdout) if refusal else f"{shlex.join(argv)} failed: {said}")
     return done.stdout
 
 
@@ -139,10 +147,8 @@ def failed_gates(output: str) -> str:
 def prepush(argv: list[str], root: Path, red: str = "") -> str:
     """Run the prepush check of a worktree and return its output, or refuse with its failed gates after the words of
     red, the command by default."""
-    done = git_https.run(argv, runner=_streams_as_one, cwd=root)
-    if done.returncode:
-        raise SwarmError(f"{red or f'{shlex.join(argv)} failed: '}{failed_gates(done.stdout)}")
-    return done.stdout
+    named = red or f"{shlex.join(argv)} failed: "
+    return execute(argv, root, runner=_streams_as_one, refusal=lambda output: f"{named}{failed_gates(output)}")
 
 
 def git(root: Path, *args: str) -> str:

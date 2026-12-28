@@ -130,6 +130,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   empty) and its [headroom](#headroom) reading. `agents` is the number the home page and the Hives panel show for the
   hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
   agent the reading does not name yet. `workers` alone counts against max agents.
+  A hive's [masters member](#the-masters-member-of-a-hive) has a line below its hive, and its agents count there.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
@@ -2318,7 +2319,7 @@ offered task right after the claims stopped check:
 | The task | `GET tasks/<task id>` | The task row, or none when the task is gone | `row` |
 | The rows it names | `GET tasks?ids=<ids>` | Every task the row names in `depends_on`, `parked_on` or `group_members`, and its `merged_into` target. Skipped when it names none. | `rows` |
 | The running rows | `GET tasks?states=claimed,pr` | Every task claimed or in a pull request, which the claim reads for the task's overlaps | `rows` |
-| Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task reads the whole document instead; see below. | `parts` |
+| Its parts | `GET phases/<phase>` and `GET metadata` | The task's phase and the ledger overview, which the claim passes to the hive to choose the agent's profile. A `plan` task also reads its steering rows; see below. | `parts` |
 | The claim gate verdict | `GET focus/tasks/<task id>` | The verdict the ledger judges for the task over its whole stored state | inside `withdrawal` |
 
 From these rows the view builds a readiness snapshot with no phases and no focus records, and judges the offer in two
@@ -2341,9 +2342,19 @@ A withdrawn offer is refused with
 `hub: events admission swarm=<slug> task=<task id> hive=<hive> refused: the offer is withdrawn, <reason>`, unless the
 asking hive's own earlier admission of the offer is kept, which it receives again.
 
-A task of kind `plan` still reads the whole ledger document through `readiness.Source.state`, because its claim
-seeds carry the steering evidence of the whole ledger. That read is fetched again only when the revision moved, so a
-plan task admission can still take seconds on a large ledger.
+A task of kind `plan` carries steering evidence in its claim seeds (`plan_evidence.evidence`), and builds the
+document that evidence reads from narrow reads too, inside the `parts` mark:
+
+| Read | Ledger request | What it returns |
+|---|---|---|
+| Each phase it depends on | `GET phases/<phase>` | Every phase the task's phase depends on, walked breadth first in `depends_on` order with each phase read once, the order the evidence walks them. The walk ends at a phase the ledger does not hold, where the evidence also stops. |
+| Their comments | `GET phases/<phase>/comments` | Each dependency phase's whole comment thread, page by page, since an item read carries only `comments_count` and the evidence prints the last five comments |
+| Their tasks | `GET tasks?phases=<phases>&fields=phase`, then `GET tasks?ids=<ids>&fields=phase,pr_url,proof,state,title` for 50 ids at a time | The tasks of those phases in stored order, read in parts because one reply over 262,144 bytes is refused, and laid over the rows the view already holds. Skipped when the phase depends on none. |
+| The artifacts | `GET artifacts` | The artifact rows, read only when the task's phase holds a published plan, which the evidence checks before it reads the plan's lines |
+
+The steering text equals the one built from the whole export. A task of kind `plan` with no phase, or a phase the
+ledger does not hold, reads nothing more and gets only the project intent, as before. Until
+28 December 2026 a plan task read the whole ledger here, and its `parts` step took 5.6 to 7.8 seconds.
 
 #### Slots counted before a take
 
@@ -2398,7 +2409,12 @@ database, so the read reaches no separate server. The same read is open to any l
 | `states` | Task states, comma separated, at most 200 characters | Its `state` is listed |
 | `pinned` | `1`, the only value accepted | It names a `hive` or sets `workstation` |
 | `branches` | Branch names, comma separated, at most 8,000 characters | Its `branch` is listed |
+| `phases` | Phase ids, comma separated, at most 8,000 characters | Its `phase` is listed |
 | `fields` | Field names, comma separated, at most 500 characters | Not a filter: each kept row carries only its `id` and the named fields it has |
+
+A request reaches this host's warm writer first and runs the route code in process only when no
+writer takes it, so a warm writer older than the `phases` filter answers `400 schema_invalid` and a plan task
+admission fails until that writer restarts on the new release.
 
 A row must pass every filter the query names. Without `fields` each row comes back whole with its `revision`,
 except its comments and answers, which come back as `comments_count` and `answers_count`. The reply is one page,
@@ -2410,12 +2426,13 @@ GET /api/v1/ledgers/<slug>/tasks?ids=t2,t3
 GET /api/v1/ledgers/<slug>/tasks?states=claimed,pr
 GET /api/v1/ledgers/<slug>/tasks?states=open&pinned=1
 GET /api/v1/ledgers/<slug>/tasks?branches=engineer-1&fields=branch,branch_repo,pr_url
+GET /api/v1/ledgers/<slug>/tasks?phases=p1,p2&fields=phase,title,state
 ```
 
 The ledger refuses a selection anywhere else with `400 schema_invalid`,
-`Only a plain tasks read takes a selection, and it names ids, states, pinned or branches`: on any path other than
-`tasks`, with `cursor`, `limit`, `offset`, `q`, `state` or `targets` beside it, or with no non empty `ids`,
-`states`, `pinned` or `branches`, so `fields` alone is refused. A `state`, `offset` or `q` on a path that is not a
+`Only a plain tasks read takes a selection, and it names ids, states, pinned, branches or phases`: on any path other
+than `tasks`, with `cursor`, `limit`, `offset`, `q`, `state` or `targets` beside it, or with no non empty `ids`,
+`states`, `pinned`, `branches` or `phases`, so `fields` alone is refused. A `state`, `offset` or `q` on a path that is not a
 ledger collection is refused before that check, with `400 schema_invalid`,
 `State and offset read the done rows of a collection`.
 
@@ -2560,7 +2577,7 @@ kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep 'refused: th
 ```
 
 A `late:` line with a large `row`, `rows` or `parts` points at the ledger database. A large `parts` on a `plan` task
-is its whole document read. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
+is most often the comments of a phase it depends on. A large `turn` on the root hive is the root slot count across every `events` swarm. Each hub
 pod reads that count at its start and every 40 seconds (`Admission.count_waiting`) and a claim uses it while it is younger than 120
 seconds; until 25 December every root claim waited 4 to 7 seconds for a count of its own, 1.2 to 1.5 of them for the
 release tags of GitHub. A `hub: waiting root tasks not counted:` line names why a count is missing.
@@ -2632,12 +2649,19 @@ master's account.
 - Feature `hub-admission-narrow-read` in `feature-map.json`. Its tests in `tests/hub/test_admission_gates.py` run two
   admissions on a ledger whose revision moves and count its export reads at zero, refuse an unfocused or waiting
   task without claiming it, and claim a task once its dependency is done.
-  `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, the plan task's whole document, the
+  `tests/swarm/test_admission_view.py` covers the view's reads, a gone task, a plan task's steering rows, the
   verdict asked only after the local checks, the claimed count, the root slot count and the branch read.
   `tests/swarm_ledger/test_task_list_selecting.py` covers the selection's filters, its field cut, the client query
   and the refusal.
-- Semgrep incident rule `hub-admission-reads-full-export`, scoped to `scripts/hub/admission.py`: any `.snapshot(...)`
-  or `.state(...)` call there is an error. Run it by hand with:
+- Feature `plan-lane-admission-narrow-read`. `tests/swarm/test_admission_view.py` holds the steering built through
+  the view equal to the steering built from the whole export, for a plan task with transitive and cyclic
+  dependencies, comments, a published plan and more dependency tasks than one reply holds, and counts its reads: each
+  dependency phase and thread once, no export. `tests/swarm/test_ledger_client_task.py` and
+  `tests/swarm_ledger/test_task_list_selecting.py` cover the phase selection, a refusal raised without a whole tasks
+  read, and the thread and artifact reads.
+- Semgrep incident rule `hub-admission-reads-full-export`, scoped to `scripts/hub/admission.py` and
+  `scripts/swarm/admission_view.py`: any `.snapshot(...)`, `.state(...)`, `.tasks(...)` or `.export(...)` call there
+  is an error. Run it by hand with:
 
 ```bash
 semgrep scan --config .semgrep-incidents/hub-admission-reads-full-export.yml scripts/hub/
@@ -2663,9 +2687,9 @@ semgrep --test --config .semgrep-incidents/hub-admission-reads-full-export.yml \
 | Symptom | Cause | Fix |
 |---|---|---|
 | `late:` lines still show a `snapshot=` mark | The hub runs a release from before #13245 | Roll the hub to the newest release. |
-| `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the whole document | Expected on a large ledger. |
+| `late:` lines show a large `parts` | The task is a `plan` task, whose admission reads the comments of each phase it depends on page by page | Expected when such a phase holds hundreds of comments. |
 | An offer is refused `the offer is withdrawn, <reason>` while the task looks open | A local check or the ledger's claim gate holds it, such as a dependency or a focus elsewhere; the reason names it | Read the verdicts with `agentihooks api --slug <slug> get focus`, then clear the hold; see [Focus](swarm.md#focus). |
-| A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned` or `branches` on a plain `tasks` read. |
+| A selection read answers `400 schema_invalid` with `Only a plain tasks read takes a selection, ...` | It named a filter on a path other than `tasks`, beside `cursor`, `limit`, `offset`, `q`, `state` or `targets` on a `tasks` read, or with only `fields` | Send `ids`, `states`, `pinned`, `branches` or `phases` on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `State and offset read the done rows of a collection` | It sent `state`, `offset` or `q` on a path that is not a ledger collection | Drop that parameter, and send the selection on a plain `tasks` read. |
 | A selection read answers `400 schema_invalid` with `Request does not match the resource schema` | `pinned` carries a value other than `1`, a list passes its length limit, or the ledger server runs a release before #13245 | Send `pinned=1` and split a long list over several reads; otherwise roll the ledger server, or read through the ledger client from a checkout on the newest release. |
 
@@ -5479,11 +5503,14 @@ services, since [a pod that declares none](#master-services-on-a-worker-hive) st
 token and the master logins. Any other value stops the start with
 `worker-hive: HIVE_RUNS is workers or masters, not '<value>'`.
 
+The fresh session check `hive-image-master-user` fails on a hive whose image lacks the user `master` or its default of
+`workers`, and in a session whose home is not the one of its user. A machine that runs no hive image cannot tell.
+
 ### Servers of a masters container
 
 The containers of one pod share `localhost`. A start with `HIVE_RUNS=masters` therefore writes `local-servers.env`, mode
 0600, into the agentihooks folder of its home. It holds `AGENTIHOOKS_LOCAL_SECRET`, made once and kept on later starts,
-and the two ports `MCP_PORT` and `AGENTIHOOKS_SERENA_ROUTER_PORT`: 8652 and 8653 unless the container names others. The
+and the two ports `MCP_PORT` and `AGENTIHOOKS_SERENA_ROUTER_PORT`: 8644 and 8645 unless the container names others. The
 servers, the command line, an ssh shell and every session of that home read it. `agentihooks hive setup` never copies it.
 
 | Listener of a hive | Kind | What keeps a worker of the same pod out |
@@ -5538,6 +5565,28 @@ A folder or file it cannot clear is named and stops the start. `hive join` and `
 Take the token out of the Secrets as well: the first process of the container and the mounted credential file still show
 what the Secret holds. A hive whose bus login is an `openbao:` reference, or that renews the Codex tokens into OpenBao,
 needs the token: declare `openbao` for it.
+
+### The masters member of a hive
+
+A hive may run its masters under a member of its own, so no worker login reaches what a master holds:
+
+```bash
+agentihooks hive invite hive-ab23 --masters
+```
+
+The hive must exist. The command makes a second member with a code, an OpenBao record and an OpenBao token of its own
+and prints all but the token; the hive's own member and record stay as they are. The same command again replaces the
+masters member and keeps its code. The replaced one stays listed inside the hive as lost until
+`hive remove`. The hub keeps which hive the member is part of beside the hive logins, where no
+member can write it, and the link follows when the hive's own member is replaced. The invite does not allow the member
+to host masters: add its id to `hive.join.masterMembers` for that.
+
+Everywhere it is shown the two are one hive: one row and one number of agents in `agentihooks hive list`, the Hives
+panel and the home page, and the hive's name in messages. `hive list` names the masters member below its hive with
+`live` or `lost`, and the Hives panel shows `masters lost` beside a live hive whose masters member sends no heartbeat.
+A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
+treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
+member first, then the hive; `hive remove` with the member's own code removes only that member.
 
 ### A Google sign in token for each master launch
 
@@ -6316,7 +6365,7 @@ agentihooks hive invite             # makes the code itself and prints it
 ```
 
 Each `hive invite` mints a new member with its own hive id. The record carries an OpenBao address and token only with
-`--masters`, for a hive that hosts masters. Sync each record into its own Kubernetes Secret through
+`--masters`, which makes [the masters member](#the-masters-member-of-a-hive) of a hive. Sync each record into its own Kubernetes Secret through
 ExternalSecrets, then list the extra hives under `workers.hives`:
 
 ```yaml

@@ -23,7 +23,7 @@ def listed() -> dict[str, int]:
 
 def equal() -> bool:
     """Whether every live hive has the same count in all three places, and a live hive names its open sessions."""
-    from scripts.hive import cli, headroom, registry
+    from scripts.hive import cli, fold, headroom, registry
     from scripts.swarm import store as stores
     from scripts.swarm_ledger.api import hives, monitor
 
@@ -51,4 +51,6 @@ def equal() -> bool:
         table = {row["id"]: row["agents"] for row in hives.view(store, now_ms)}
         printed = listed()
     named = any(readings[hive["id"]] and readings[hive["id"]].get("sessions") for hive in live)
-    return named and all(home[hive["id"]] == table[hive["id"]] == printed[hive["id"]] for hive in live)
+    inside = fold.owners(redis, found)
+    hosts = {inside.get(hive, hive) for hive in (str(record["id"]) for record in live)}
+    return named and all(home[hive] == table[hive] == printed[hive] for hive in hosts)

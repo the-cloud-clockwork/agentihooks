@@ -50,7 +50,7 @@ UNSEEN = "copies out of sight"
 SHORT = "short of the newest copy"
 TOO_LARGE = "too large to repair"
 CGROUP = Path("/sys/fs/cgroup/memory.max")
-ROOM_BASE, ROOM_PER_KEY = 256 << 20, 1800
+ROOM_BASE, ROOM_PER_KEY, ROOM_PER_RECORD = 256 << 20, 1800, 1800
 SETTLE_S = 2.0
 AGAIN_S = 1.0
 MOST_FILL = 200_000
@@ -164,9 +164,12 @@ def room(said: Path = CGROUP) -> int:
 
 
 def needs(stream: watch.Stream) -> tuple[int, int]:
-    """The keys the largest copy of a stream of one record a key holds, and the bytes a repair of it needs."""
-    keys = max((one.messages for one in stream.copies), default=0)
-    return keys, ROOM_BASE + keys * ROOM_PER_KEY
+    """The records the largest copy of a stream in sight holds, its keys for a stream of one record a key, and the
+    bytes a repair of it needs; none of either for a stream with no copy in sight."""
+    if not stream.copies:
+        return 0, 0
+    keys = max(one.messages for one in stream.copies)
+    return keys, ROOM_BASE + keys * (ROOM_PER_RECORD if stream.history else ROOM_PER_KEY)
 
 
 class Keeper:
@@ -468,7 +471,7 @@ class Keeper:
         gate, gate_at = None, 0
         for server in sorted(copies):
             async with self.reading(stream, copies[server]) as reader:
-                held = await alone.held(reader, stream.name)
+                held = await alone.held(reader, stream.name, partial(self.note, stream.name))
                 outcome.copies[server] = {
                     "first": held.first,
                     "last": held.last,
@@ -490,14 +493,16 @@ class Keeper:
         floor: mend.Floor,
     ) -> mend.Mended:
         """Write back what the stream lacks and read every subject of the copies back; servers that refuse or do
-        not answer are asked again after a pause, a record that stays missing stops the repair."""
-        name, left = stream.name, frozenset({self.settings.gate_subject})
+        not answer, and a lone server that does not start, are asked again after a pause, a record that stays
+        missing stops the repair."""
+        name, left, said = stream.name, frozenset({self.settings.gate_subject}), partial(self.note, stream.name)
         for tries_left in range(MEND_TRIES - 1, -1, -1):
             try:
-                lack = mend.lacking(wanted, await alone.held(client, name), floor, left)
+                lack = mend.lacking(wanted, await alone.held(client, name, said), floor, left)
                 done = await self.from_copies(client, stream, copies, lack)
-                lost = await mend.missing(client, name, wanted, await alone.held(client, name), floor, done, left)
-            except (mend.Refused, NatsError, OSError) as error:
+                shown = await alone.held(client, name, said)
+                lost = await mend.missing(client, name, wanted, shown, floor, done, left)
+            except (mend.Refused, NatsError, OSError, alone.NotACopy) as error:
                 if not tries_left:
                     raise
                 self.note(name, "mending again", {"why": repr(error)})
@@ -532,7 +537,7 @@ class Keeper:
         without a lifetime, stops the repair. Where the stream then holds fewer records of a subject than the newest
         copy, since the leading copy lost one below a newer one that can not take its place again, an alert line
         says so and the repair goes on."""
-        rows = await alone.rows(copy, name)
+        rows = await alone.rows(copy, name, partial(self.note, name))
         shown = (await self.shown(client, name)).subjects
         left = frozenset({self.settings.gate_subject})
         raced = {subject for subject, sequence in shown.items() if floor.newer(sequence)}
@@ -553,13 +558,14 @@ class Keeper:
     async def shown(self, client: Client, name: str) -> alone.Held:
         """What the stream holds now. Servers that refuse or do not answer, and a list that stayed short, are asked
         again after a pause, MEND_TRIES times in all; the last failure is passed on."""
+        said = partial(self.note, name)
         for _ in range(MEND_TRIES - 1):
             try:
-                return await alone.held(client, name)
+                return await alone.held(client, name, said)
             except (mend.Refused, NatsError, OSError) as error:
                 self.note(name, "mending again", {"why": repr(error)})
                 await asyncio.sleep(MEND_PAUSE_S)
-        return await alone.held(client, name)
+        return await alone.held(client, name, said)
 
     def prune(self, name: str) -> None:
         """Keep the secured copies of the last runs of a stream; older ones go once a later repair ended well."""
@@ -593,8 +599,8 @@ class Keeper:
         return down, sorted(due, key=lambda one: one.name != settings.gate_stream)
 
     def outgrows(self, stream: watch.Stream) -> bool:
-        """Whether a repair of a stream of one record a key needs more memory than the keeper may hold."""
-        return not stream.history and 0 < self.settings.memory < needs(stream)[1]
+        """Whether a repair of a stream needs more memory than the keeper may hold."""
+        return 0 < self.settings.memory < needs(stream)[1]
 
     async def tried(self, client: Client, stream: watch.Stream) -> Outcome | None:
         """One repair. A failure before a copy was taken out is told and tried again after the same wait; one after
@@ -657,13 +663,15 @@ class Keeper:
                 self.note("" if step == "silent" else name, step, found[(step, name)] | {"alert": True})
 
     def too_large(self, view: watch.View) -> dict[tuple[str, str], dict[str, Any]]:
-        """The kept streams of one record a key whose repair needs more memory than the keeper may hold, each with
-        its keys, the bytes it needs and the room there is; none when nothing says how much the keeper may hold."""
-        room, found = self.settings.memory, dict[tuple[str, str], dict[str, Any]]()
-        for one in kept(view) if room else []:
+        """The kept streams whose repair needs more memory than the keeper may hold, each with its keys, the bytes
+        it needs and the room there is; a stream with a history only for a keeper that mends such streams, and none
+        when nothing says how much the keeper may hold."""
+        held, mends = self.settings.memory, self.settings.mends_history
+        found = dict[tuple[str, str], dict[str, Any]]()
+        for one in kept(view) if held else []:
             keys, wants = needs(one)
-            if not one.history and wants > room:
-                found[(TOO_LARGE, one.name)] = {"keys": keys, "needs": wants, "room": room}
+            if wants > held and (mends or not one.history):
+                found[(TOO_LARGE, one.name)] = {"keys": keys, "needs": wants, "room": held}
         return found
 
     async def home(self, client: Client, view: watch.View) -> None:

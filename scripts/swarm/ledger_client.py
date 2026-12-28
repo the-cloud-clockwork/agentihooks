@@ -281,14 +281,28 @@ class LedgerClient:
         pinned: bool = False,
         branches: Iterable[str] = (),
         fields: Iterable[str] = (),
+        phases: Iterable[str] = (),
     ) -> list[dict[str, Any]]:
         """The task rows matching every given filter, read by a narrow query instead of the whole ledger."""
-        query = where_query(ids, states, pinned, branches, fields)
+        query = where_query(ids, states, pinned, branches, fields, phases)
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
     def members(self, slug: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
+        return rows
+
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+        """Every entry of one record's thread, such as a phase's comments, read page by page without the record."""
+        collection, _, item_id = record.partition("/")
+        entries: list[dict[str, Any]] = self._resource(
+            slug, f"{collection}/{quote(item_id, safe='')}/{name}", collection=True
+        )
+        return entries
+
+    def artifacts(self, slug: str) -> list[dict[str, Any]]:
+        """The ledger's artifact rows, read without the rest of the ledger."""
+        rows: list[dict[str, Any]] = self._resource(slug, "artifacts", collection=True)
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
@@ -447,6 +461,13 @@ class LedgerClient:
 
     def comment(self, slug, task_id, text, by):
         self._write(slug, _op("add", by, thread=f"tasks/{task_id}/comments", text=text))
+
+    def comment_beside(self, slug: str, task_id: str, text: str, by: str) -> None:
+        """Post ``text`` as an entry of its own, which replaces no comment of ``by`` and is replaced by none. The same
+        text again on the task adds nothing."""
+        entry = uuid.uuid5(uuid.NAMESPACE_URL, f"{task_id} {by} {text}").hex
+        op = _op("add", by, thread=f"tasks/{task_id}/comments", text=text, notice=True)
+        self._write(slug, {**op, "id": f"add-{entry}"})
 
     def comment_tasks(self, slug: str, texts: dict[str, str], by: str) -> None:
         """Comment each task of ``texts`` in plain words, ``OPS_LIMIT`` a write, going on after a refused write."""
@@ -672,6 +693,7 @@ def where_query(
     pinned: bool = False,
     branches: Iterable[str] = (),
     fields: Iterable[str] = (),
+    phases: Iterable[str] = (),
 ) -> dict[str, str]:
     """The tasks collection query naming only the filters given."""
     query = {
@@ -680,6 +702,7 @@ def where_query(
         "pinned": "1" if pinned else "",
         "branches": ",".join(branches),
         "fields": ",".join(fields),
+        "phases": ",".join(phases),
     }
     return {key: value for key, value in query.items() if value}
 
