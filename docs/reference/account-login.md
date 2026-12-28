@@ -504,6 +504,24 @@ the account, the end date, the command that signs in again, the last renewal try
 its result, and the other stored logins. After a captcha or a signed out browser it
 says that a person is needed.
 
+### Notice when only the operator signs a login in
+
+A renewal that ends in a captcha or a signed out browser is told at once, whatever the login's end
+date is. The operator gets the login mail with the slot, its account, how many other logins have
+room and the command to run on his terminal,
+`agentihooks claude login --master --renew --slot N`. The front door master seat of each open swarm
+gets the same text by inbox, the next live master in its place while that seat is empty. A running
+expert whose mission is the logins gets it too. Each hears of one login once, until it is signed in again. A
+renewal that timed out or found no browser tells nobody, since the clock tries it again.
+
+A second notice starts with `Critical`. It goes out once when the login in use has less than a day
+of room at the rate of its last six hours and no login of any computer has room. No master starts
+on a pool token then, and the front door goes on with the first login that has room.
+
+Each computer keeps what it knows of its logins in the swarm store at the hourly check.
+`agentihooks progress-email logins <repo>` puts them together in the one line the progress mail
+carries.
+
 The check only reads the stored date. It does not call Claude, does not refresh a
 login and takes no slot's lock. A login that is revoked before its end date, or
 stored without one, is not announced here: the launch that finds it refused

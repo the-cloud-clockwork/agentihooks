@@ -9811,7 +9811,8 @@
         "tests/swarm/test_master_critical.py::test_a_pass_drops_the_watch_beat_of_a_swarm_the_fallback_no_longer_watches",
         "tests/swarm/test_master_fallback.py::test_a_forced_master_up_runs_its_own_runner_in_its_own_session",
         "tests/swarm/test_master_fallback.py::test_the_twenty_minute_start_leaves_a_critical_swarm_to_the_forced_start",
-        "tests/swarm/test_master_fallback.py::test_each_watched_swarm_gets_its_own_critical_watch_and_watch_beat"
+        "tests/swarm/test_master_fallback.py::test_each_watched_swarm_gets_its_own_critical_watch_and_watch_beat",
+        "tests/swarm/test_master_critical_reason.py::test_a_failed_forced_start_keeps_the_refusal_its_command_printed_and_never_the_line_of_the_tls_end"
       ]
     },
     {

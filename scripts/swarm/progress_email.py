@@ -247,8 +247,10 @@ def may_send(store: RedisStore) -> bool:
 def main(argv: list[str]) -> int:
     """Run one action on a repository's record or on its copy of the doc; settings, sent and save-doc take their values
     as JSON on standard input. The recipient's address is left out of what read prints unless --address asks for it."""
+    from scripts.routing import login_notices
+
     parser = argparse.ArgumentParser(prog="agentihooks progress-email")
-    actions = ("read", "due", "lock", "renew", "unlock", "settings", "sent", "save-doc", "doc")
+    actions = ("read", "due", "lock", "renew", "unlock", "settings", "sent", "logins", "save-doc", "doc")
     parser.add_argument("action", choices=actions)
     parser.add_argument("repo")
     parser.add_argument("--address", action="store_true", help="let read show the recipient's address")
@@ -273,6 +275,8 @@ def main(argv: list[str]) -> int:
             case "sent":
                 sent(record, given, now, _sender(store, by))
                 return 0, "recorded"
+            case "logins":
+                return 0, login_notices.line(store, sent_at(record), now)
             case _:
                 hidden = () if args.address else ("recipient",)
                 state = {key: value for key, value in record["state"].items() if key not in hidden}

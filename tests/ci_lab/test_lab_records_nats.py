@@ -12,7 +12,7 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.ci_lab import contract, lab_records, scheduler
+from scripts.ci_lab import contract, lab_records, scheduler, stored_kinds
 from scripts.ci_lab.queue import Queue
 from scripts.events import factory, memory, nats
 from scripts.events.bus import Bus
@@ -80,6 +80,19 @@ def test_the_queue_and_a_grade_outlive_a_scheduler_and_a_hub_start(
     records = second.store.records
     assert (records.bucket, records.get(GATE).value) == (LAB_BUCKET, ON_RECORDS.encode())
     assert capsys.readouterr().err == ""
+
+
+@pytest.mark.feature("lab-queue-turn-line")
+def test_the_scheduler_counts_every_message_its_steps_store(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    stored = stored_kinds.Stored()
+    monkeypatch.setattr(stored_kinds, "STORED", stored)
+    _hub_start(url)
+    client = lab_records.opened(_environ(url))
+    Queue(client).enqueue([unit("a")], "head", {})
+    records = client.store.records
+    kinds, _ = stored.take()
+    assert (kinds["queue job"], kinds["other"]) == (1, 1)
+    assert kinds.total() == records._run(records._info())["state"]["last_seq"]
 
 
 @pytest.mark.feature("lab-records-store")

@@ -113,13 +113,14 @@ class Committed:
     """What the spokes of one hive have committed that their readings may not show yet: the offers each spoke the hive
     polls holds between its take and its launch, the clock times of the launches the hive started, and the pod CPU
     samples every spoke's readings left, which give the pod load over the trailing minute; ``count`` is the count of
-    the hive's agents the lanes of a pass share."""
+    the hive's agents the lanes of a pass share, and ``ticks`` the node's CPU ticks at each sample."""
 
     def __init__(self) -> None:
         self.count: Any = None
         self.spokes: list[Spoke] = []
         self.launches: list[int] = []
         self.samples: list[tuple[int, int]] = []
+        self.ticks: dict[int, list[int]] = {}
 
     def held(self, spoke: "Spoke") -> int:
         """The offers the hive's other spokes hold, taken and not yet launched or given back; a spoke whose pending
@@ -145,7 +146,8 @@ class Committed:
         """The reading with its pod load raised to the pod load since the newest of the hive's pod CPU samples at least
         a minute old, or else the oldest one, and the start of that window, which spans more than a minute only when no
         reading fell inside the last minute; a reading with no pod CPU counter, or with no older sample left once a
-        backward clock or a restarted counter has dropped the samples ahead of it, keeps its own pod load."""
+        backward clock or a restarted counter has dropped the samples ahead of it, keeps its own pod load. The node's
+        CPUs used are those of the same window, so a take and the launch after it judge the same minute."""
         if measured is None or "pod_cpu_usec" not in measured:
             return measured
         at, usec = measured["measured_at"], measured["pod_cpu_usec"]
@@ -153,11 +155,22 @@ class Committed:
         aged = [sample for sample in kept if at - sample[0] >= TRAILING_MS]
         self.samples = aged[-1:] + [sample for sample in kept if at - sample[0] < TRAILING_MS] + [(at, usec)]
         since, base = self.samples[0]
+        self.ticks = {seen: ticks for seen, ticks in self.ticks.items() if since <= seen < at}
+        if ticks := measured.get("cpu_ticks"):
+            self.ticks[at] = ticks
         if since == at:
             return measured
         load = (usec - base) / (1000 * (at - since))
         own = measured.get("pod_load", load)
-        return {**measured, "pod_load": max(own, load), "trailing_pod_load": load, "pod_load_since": since}
+        trailing = {"pod_load": max(own, load), "trailing_pod_load": load, "pod_load_since": since}
+        return {**measured, **self._node(measured, since), **trailing}
+
+    def _node(self, measured: dict[str, Any], since: int) -> dict[str, float]:
+        """The CPUs the node used since that sample; empty when the ticks of either end are missing or no later than
+        the first."""
+        prior, ticks = self.ticks.get(since), measured.get("cpu_ticks")
+        used = headroom.used_since(prior, ticks, measured["cpus"]) if prior and ticks else None
+        return {} if used is None else {"used_cpus": used}
 
 
 class Spoke:
@@ -463,7 +476,7 @@ class Spoke:
             self._hand_back(delivery, unsettled)
             return self._unsettled(unsettled, pending_revision)
         except Exception as error:
-            self._give_back(event, key, pending_revision, delivery.attempt, refusal(error))
+            self._give_back(event, key, pending_revision, delivery.attempt, error)
             raise
         if spawned is None:
             self._clear_pending(pending_revision)
@@ -533,7 +546,7 @@ class Spoke:
         except (admission.Unanswered, admission.Held) as unsettled:
             return self._unsettled(unsettled, pending_revision)
         except Exception as error:
-            self._give_back(event, key, pending_revision, attempt, refusal(error))
+            self._give_back(event, key, pending_revision, attempt, error)
             raise
         if spawned is None:
             self._clear_pending(pending_revision)
@@ -553,9 +566,16 @@ class Spoke:
         self._failed()
         return ASKED
 
-    def _give_back(self, event: Envelope, key: str, pending_revision: int, attempt: int, refused: str) -> None:
+    def _give_back(self, event: Envelope, key: str, pending_revision: int, attempt: int, error: Exception) -> None:
         """Asks the hub to reopen an offer whose launch failed and left its claim ready while the offer has deliveries
-        left, carrying the runtime's refusal when there is one; the final delivery is dead lettered instead."""
+        left, carrying the runtime's refusal when there is one; the final delivery is dead lettered instead. One line
+        names the task and why its start ended."""
+        print(
+            f"hive: start swarm={event.swarm} task={event.key} hive={self.config.hive} ended without a launch "
+            f"({type(error).__name__}: {error})",
+            file=sys.stderr,
+        )
+        refused = refusal(error)
         current = json.loads(self.bus.state("spoke-work").get(key).value)
         if current["state"] == "ready" and attempt < self.config.policy.max_deliver:
             self._clear_pending(pending_revision)

@@ -94,11 +94,15 @@ def _usage(proc: Path, cpus: int, previous: dict[str, Any] | None) -> dict[str, 
     usage: dict[str, Any] = {"cpu_ticks": [total - idle, total]}
     if previous is None or "cpu_ticks" not in previous:
         return usage
-    prior: list[int] = previous["cpu_ticks"]
-    busy, elapsed = total - idle - prior[0], total - prior[1]
-    if busy >= 0 and elapsed > 0:
-        usage["used_cpus"] = cpus * busy / elapsed
-    return usage
+    used = used_since(previous["cpu_ticks"], usage["cpu_ticks"], cpus)
+    return usage if used is None else {**usage, "used_cpus": used}
+
+
+def used_since(prior: list[int], ticks: list[int], cpus: int) -> float | None:
+    """The CPUs used between two readings of the node's busy and total ticks; None when the counter went back or stood
+    still."""
+    busy, elapsed = ticks[0] - prior[0], ticks[1] - prior[1]
+    return cpus * busy / elapsed if busy >= 0 and elapsed > 0 else None
 
 
 def _smoothed(usage: dict[str, Any], now_ms: int, previous: dict[str, Any] | None, load: float) -> dict[str, float]:

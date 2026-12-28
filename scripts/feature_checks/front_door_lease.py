@@ -15,7 +15,7 @@ def answers() -> list[bool]:
     after the next beat, and after a beat while another seat stands in; then whether that beat still holds the lease."""
     from scripts.gates import front_lease
     from scripts.gates.base import Call, Who
-    from scripts.swarm import fresh_proof
+    from scripts.swarm import fresh_proof, hook_redis
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
     from scripts.swarm_v2 import lease_file, stand_in
 
@@ -43,6 +43,7 @@ def answers() -> list[bool]:
         TemporaryDirectory() as folder,
         patch.dict(os.environ, {"AGENTIHOOKS_HOME": folder}),
         patch.object(lease_file, "clock", lambda: now[0]),
+        patch.object(hook_redis, "client", return_value=redis),
     ):
         after(0, True)
         after(lasts - 1, False)
