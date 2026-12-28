@@ -10,6 +10,8 @@ from contextlib import contextmanager
 from contextvars import copy_context
 from dataclasses import dataclass
 from datetime import date, datetime
+from functools import partial
+from itertools import islice
 from typing import Any
 
 from scripts.gates import catalog, lift, modes, progress
@@ -483,44 +485,47 @@ def agent_reads(store: RedisStore, slug: str, agents: list[AgentRecord]) -> dict
 
 def lane_rows(state: dict[str, Any], config: SwarmConfig, agents: list[AgentRecord]) -> dict[str, dict[str, Any]]:
     """For each swarm lane its unfinished tasks in scope, the live worker agents whose task works in it, the share of
-    those agents its weight gives it while it has an agent or a task an agent may claim now, and its intent line.
-    While no agent works every share is 0, so no task is judged."""
+    those agents its weight gives it, never more than it can fill, and its intent line."""
     working = swarm_lanes.work_lanes(state)
-    left = [task for task in state.get("tasks", []) if task["id"] in working and not task.get("out_of_scope")]
-    tasks = Counter(working[task["id"]] for task in left)
+    queued: dict[int, list[dict[str, Any]]] = {lane: [] for lane in lane_settings.LANES}
+    for task in state.get("tasks", []):
+        if task["id"] in working and not task.get("out_of_scope"):
+            queued[working[task["id"]]].append(task)
     workers = [agent for agent in agents if agent.lane in LANES and agent.state not in TERMINAL_STATES]
     live = Counter(working[agent.task] for agent in workers if agent.task in working)
-    idle = tasks.keys() - live.keys() if live else set[int]()
-    ready = _claimable_lanes(state, config, agents, [task for task in left if working[task["id"]] in idle], working)
-    share = swarm_lanes.targets(config.lane_weights, live.total(), ready | live.keys())
+    share = _lane_shares(state, config, agents, queued, live)
     return {
         str(lane): {
-            "tasks": tasks[lane],
+            "tasks": len(tasks),
             "agents": live[lane],
             "share": share.get(lane, 0),
             "intent": config.lane_intents.get(lane, ""),
         }
-        for lane in lane_settings.LANES
+        for lane, tasks in queued.items()
     }
 
 
-def _claimable_lanes(
+def _lane_shares(
     state: dict[str, Any],
     config: SwarmConfig,
     agents: list[AgentRecord],
-    tasks: list[dict[str, Any]],
-    working: dict[str, int],
-) -> set[int]:
-    """The swarm lanes of ``tasks`` that hold one the hub would offer now, each lane judged up to its first."""
-    found: set[int] = set()
-    if not tasks:
-        return found
+    queued: dict[int, list[dict[str, Any]]],
+    live: Counter[int],
+) -> dict[int, int]:
+    """The seats each lane is owed, up to its live agents and the tasks the hub would offer now; a lane's tasks are
+    judged only as far as its share asks, and none while no agent works."""
+    if not live:
+        return {}
     view = readiness.view_of(config, state, {agent.task for agent in agents if agent.state not in TERMINAL_STATES})
-    for task in tasks:
-        lane = working[task["id"]]
-        if lane not in found and readiness.offerable(task, view):
-            found.add(lane)
-    return found
+    claimable = {lane: filter(partial(readiness.offerable, view=view), tasks) for lane, tasks in queued.items()}
+    found: Counter[int] = Counter()
+
+    def room(lane: int, seats: int) -> int:
+        found[lane] += len(list(islice(claimable[lane], max(0, seats - live[lane] - found[lane]))))
+        return live[lane] + found[lane]
+
+    wanting = [lane for lane in queued if room(lane, 1)]
+    return swarm_lanes.shares(config.lane_weights, live.total(), wanting, room)
 
 
 def status_report(
