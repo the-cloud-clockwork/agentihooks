@@ -966,7 +966,6 @@ class NatsBus:
         self._queues: dict[str, NatsWorkQueue] = {}
         self._buckets: dict[str, NatsStateStore] = {}
         self._views: dict[str, Future[Bus]] = {}
-        self._opening = ThreadPoolExecutor(OPEN_WORKERS)
         self._scan_lock = threading.Lock()
         self._skipped_views: dict[str, tuple[Exception, float]] = {}
         self._open_causes: dict[str, set[str]] = {}
@@ -1047,13 +1046,20 @@ class NatsBus:
         return self._view(swarm).result(max(0, min(CALLS_UNTIL.get() - time.monotonic(), threading.TIMEOUT_MAX)))
 
     def _view(self, swarm: str) -> Future[Bus]:
-        from .nats_scope import NatsScopedBus
-
         with self._lock:
             view = self._views.get(swarm)
             if view is None or view.done() and (view.cancelled() or view.exception() is not None):
-                view = self._views[swarm] = self._opening.submit(copy_context().run, NatsScopedBus, self, swarm)
+                view = self._views[swarm] = Future[Bus]()
+                threading.Thread(target=copy_context().run, args=(self._open_view, swarm, view), daemon=True).start()
         return view
+
+    def _open_view(self, swarm: str, view: Future[Bus]) -> None:
+        from .nats_scope import NatsScopedBus
+
+        try:
+            view.set_result(NatsScopedBus(self, swarm))
+        except BaseException as error:
+            view.set_exception(error)
 
     def _scan_swarms(self, swarms: list[str]) -> None:
         now = time.monotonic()
@@ -1244,7 +1250,6 @@ class NatsBus:
                 if not self._loop.closed:
                     self._loop.run(self._nc.close())
             finally:
-                self._opening.shutdown(wait=False, cancel_futures=True)
                 self._serving.shutdown(wait=False, cancel_futures=True)
                 self._loop.close()
 

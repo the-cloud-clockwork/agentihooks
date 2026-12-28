@@ -2,7 +2,7 @@ import asyncio
 import io
 import threading
 from collections.abc import Coroutine
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from contextlib import redirect_stderr
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock, patch
@@ -10,6 +10,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 def _opening_isolated(silent: bool) -> bool:
     from scripts.events import memory, nats, nats_scope
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
     from scripts.events.scope import RoutedLog
@@ -19,8 +20,8 @@ def _opening_isolated(silent: bool) -> bool:
     backend = memory.open_bus(config)
     root = cast(Any, object.__new__(nats.NatsBus))
     root._config, root._lock, root._scan_lock = config, threading.Lock(), threading.Lock()
-    root._views, root._skipped_views, root._open_causes = {}, {}, {}
-    root._opening = ThreadPoolExecutor(2)
+    root._views = dict[str, Future[Bus]]()
+    root._skipped_views, root._open_causes = {}, {}
     legacy = memory.open_bus(BusConfig())
     root._js, root._legacy_events = Mock(), legacy.events
 
@@ -84,7 +85,6 @@ def _opening_isolated(silent: bool) -> bool:
         return False
     finally:
         released.set()
-        root._opening.shutdown(wait=True, cancel_futures=True)
         backend.close()
         legacy.close()
     return False

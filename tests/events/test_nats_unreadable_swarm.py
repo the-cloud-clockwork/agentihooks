@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from scripts.events import nats
+from scripts.events import nats, nats_scope
 from scripts.events.bus import calls_within
 from scripts.events.subjects import subject
 from tests.events.test_nats_open_swarms import built_by, started
@@ -59,10 +59,16 @@ def test_a_constructor_that_never_returns_cannot_hold_the_healthy_swarm(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     released = threading.Event()
+    monkeypatch.setattr(nats, "OPEN_WORKERS", 1)
+
+    async def inventory(js: Any) -> list[str]:
+        return ["rig", "other"]
+
+    monkeypatch.setattr(nats_scope, "discover_swarms", inventory)
 
     def blocked(root: nats.NatsBus, swarm: str) -> None:
         if swarm == "rig":
-            released.wait(3)
+            released.wait(30)
 
     built_by(monkeypatch, blocked)
     assert old.events.publish(subject("other", "execution", "started"), event("other"))
