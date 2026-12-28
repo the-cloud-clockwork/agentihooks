@@ -15,20 +15,14 @@ rules:
     pattern-either:
       - patterns:
           - pattern-either:
-              - pattern: mend.Floor(...)
-              - pattern: Floor(...)
-          - pattern-not: mend.Floor($LAST, $VOID, $OWN, $APART)
-          - pattern-not: mend.Floor(..., apart=$APART, ...)
-          - pattern-not: Floor($LAST, $VOID, $OWN, $APART)
-          - pattern-not: Floor(..., apart=$APART, ...)
+              - pattern: mend.Floor($LAST, $VOID, $OWN)
+              - pattern: mend.Floor($LAST, $VOID, own=$OWN)
+              - pattern: Floor($LAST, $VOID, $OWN)
+              - pattern: Floor($LAST, $VOID, own=$OWN)
           - pattern-inside: |
               async def repair(...):
                   ...
-      - patterns:
-          - pattern-either:
-              - pattern: mend.owed(...)
-              - pattern: owed(...)
-          - pattern-not: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT, $APART)
-          - pattern-not: mend.owed(..., apart=$APART, ...)
-          - pattern-not: owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT, $APART)
-          - pattern-not: owed(..., apart=$APART, ...)
+      - pattern: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT)
+      - pattern: mend.owed($ROWS, $SHOWN, $RACED, $KEPT, left=$LEFT)
+      - pattern: owed($ROWS, $SHOWN, $RACED, $KEPT, $LEFT)
+      - pattern: owed($ROWS, $SHOWN, $RACED, $KEPT, left=$LEFT)
