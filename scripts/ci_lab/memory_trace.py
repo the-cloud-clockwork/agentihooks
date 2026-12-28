@@ -15,6 +15,7 @@ from typing import cast
 MIB = 1024**2
 WARNING = 2048 * MIB
 INTERVAL = 0.1
+REST = 10
 
 
 @dataclass(frozen=True)
@@ -122,8 +123,8 @@ class Trace:
         self.lock = threading.RLock()
         self.active: dict[int, Work] = {}
         self.current: ContextVar[Work | None] = ContextVar("lab_memory_work", default=None)
-        self.last = float("-inf")
-        self.held: Reading | None = None
+        self.reading = threading.Lock()
+        self.due = float("-inf")
         self.above = False
 
     def note(self, summary: NoteStats) -> None:
@@ -134,32 +135,43 @@ class Trace:
                 work = work.parent
 
     def sample(self) -> None:
+        """Read the memory for the steps active from the start of the reading to its end. One thread reads at a time and
+        a thread that meets it goes on, and the next reading comes REST times as long after one as it took."""
+        if not self.reading.acquire(blocking=False):
+            return
+        try:
+            began = self.clock()
+            with self.lock:
+                active = dict(self.active)
+            if not active or began < self.due:
+                return
+            held = self.reader()
+            ended = self.clock()
+            self.due = max(began + INTERVAL, ended + REST * (ended - began))
+            if held is not None:
+                self._include(held, active)
+        finally:
+            self.reading.release()
+
+    def _include(self, held: Reading, active: dict[int, Work]) -> None:
         with self.lock:
-            if not self.active:
-                return
-            now = self.clock()
-            if now - self.last < INTERVAL:
-                return
-            self.last = now
-            self.held = self.reader()
-            if self.held is None:
-                return
-            for work in self.active.values():
-                work.include(self.held)
-            above = self.held.tree >= WARNING
-            if above and not self.above:
-                names = ", ".join(sorted({work.name for work in self.active.values()}))
-                notes = (
-                    " | ".join(sorted({work.notes.line() for work in self.active.values() if work.notes is not None}))
-                    or "none"
-                )
-                print(
-                    f"scheduler memory past 2048 MiB: {self.held.line()}; active: {names}; "
-                    f"notes: {notes}; Python stacks: {_stacks()}",
-                    file=sys.stderr,
-                    flush=True,
-                )
-            self.above = above
+            for key, work in active.items():
+                if self.active.get(key) is work:
+                    work.include(held)
+        above = held.tree >= WARNING
+        if above and not self.above:
+            names = ", ".join(sorted({work.name for work in active.values()}))
+            notes = (
+                " | ".join(sorted({noted.line() for work in active.values() if (noted := work.notes) is not None}))
+                or "none"
+            )
+            print(
+                f"scheduler memory past 2048 MiB: {held.line()}; active: {names}; "
+                f"notes: {notes}; Python stacks: {_stacks()}",
+                file=sys.stderr,
+                flush=True,
+            )
+        self.above = above
 
     @contextmanager
     def watching(self, name: str) -> Generator[Work]:
