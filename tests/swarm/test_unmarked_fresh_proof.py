@@ -55,6 +55,8 @@ class GitHub:
         if self.gone:
             raise SwarmError("gh: timed out")
         resource, _, query = path.partition("?")
+        if "/git/trees/" in resource:
+            return {"tree": [], "truncated": False}
         page = int(query.rpartition("page=")[2])
         if resource.endswith("/commits"):
             return self.history[(page - 1) * 100 : page * 100]

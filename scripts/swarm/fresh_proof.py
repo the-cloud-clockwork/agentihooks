@@ -10,6 +10,7 @@ receipt.
 import contextlib
 import copy
 import http.client
+import itertools
 import json
 import math
 import os
@@ -34,6 +35,7 @@ from scripts.swarm.store import ROOT, SwarmError
 
 if TYPE_CHECKING:
     from scripts.inbox.record_store import Commands
+    from scripts.swarm.ci_only_sources import Held
 
 PACKAGE = "the-cloud-clockwork/agentihooks"
 FIELD = "fresh_check"
@@ -57,18 +59,19 @@ UNANSWERED = (
 )
 SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
+type Shown = str | Held | None
 
 
 @dataclass(frozen=True)
 class LandingProof:
-    answer: str | None
+    answer: Shown
     checks: tuple[str, ...]
 
 
-Landings = dict[tuple[str, str, str], str | None | LandingProof]
+Landings = dict[tuple[str, str, str], Shown | LandingProof]
 LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
 GATHERED_S = 300
-GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, str | None | LandingProof]] = {}
+GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, Shown | LandingProof]] = {}
 Runner = Callable[..., Any]
 
 
@@ -1062,22 +1065,32 @@ def _read(path: str) -> Any:
 
 def unmarked(task: dict[str, Any]) -> str:
     """Why a task nobody marked may not close: its landing, the link in pr_url, changed what an agent or the operator
-    sees and no check is named. Empty when it is marked, landed nothing or landed where no session loads it."""
-    from scripts.swarm import done_gate
+    sees and no check is named, or no green job ran the scripts it changed that only workflows start. Empty when it is
+    marked, landed nothing, landed where no session loads it or only such scripts and a green job ran them."""
+    from scripts.swarm import done_gate, tests_only_proof
 
     url = task.get("pr_url") or ""
-    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    commit = COMMIT_RE.match(url)
+    link = commit or PULL_RE.match(url)
     if marked(task) or link is None or not _loaded(link.group(1).lower()):
         return ""
+    repo, ref = link.groups()
+    path, why = "", ""
     try:
-        path = done_gate.visible_change(task, link.group(1), link.group(2), _read)
-    except (SwarmError, KeyError, TypeError) as exc:
+        files = done_gate.visible_files(task, repo, ref, _read)
+        path = next(files, "")
+        if path and commit:
+            shown = tests_only_proof.scripts_shown(task, repo, ref, itertools.chain([path], files), _read)
+            if isinstance(shown, str):
+                return shown
+            path, why = shown.path, f" ({shown.why})"
+    except tests_only_proof.UNREADABLE as exc:
         raise SwarmError(f"could not read what {url} changed on GitHub, try again when it answers: {exc}") from exc
     if not path:
         return ""
     return (
         f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
-        f"sees, so it {NAMELESS}: send the front door master {url} to set "
+        f"sees{why}, so it {NAMELESS}: send the front door master {url} to set "
         f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
     )
 
@@ -1174,7 +1187,7 @@ def _landing_key(task: dict[str, Any]) -> tuple[str, str, str]:
     return task["id"], task.get("pr_url") or "", task.get("issue_url") or ""
 
 
-def _github_landing(task: dict[str, Any]) -> str | None:
+def _github_landing(task: dict[str, Any]) -> Shown:
     from scripts.swarm import tests_only_proof
 
     return tests_only_proof.require(task, _read)
@@ -1205,7 +1218,7 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
     return found
 
 
-def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, str | None | LandingProof] | None:
+def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, Shown | LandingProof] | None:
     """The time and the answer gather_landings kept for this landing, None once it is older than GATHERED_S."""
     kept = GATHERED.get((slug, key))
     return kept if kept and time.monotonic() - kept[0] < GATHERED_S else None
@@ -1232,7 +1245,7 @@ def landings_kept(found: Landings) -> Generator[None]:
         LANDINGS.reset(token)
 
 
-def kept_landing(task: dict[str, Any]) -> str | None:
+def kept_landing(task: dict[str, Any]) -> Shown:
     found = (LANDINGS.get() or {}).get(_landing_key(task))
     return found.answer if isinstance(found, LandingProof) else found
 
@@ -1242,7 +1255,7 @@ def require(
     slug: str,
     task: dict[str, Any],
     kept_s: float = SERVED_TTL_S,
-    landing: Callable[[dict[str, Any]], str | None] = _github_landing,
+    landing: Callable[[dict[str, Any]], Shown] = _github_landing,
 ) -> str:
     """Why a marked task may not close yet, registering it as pending; empty when unmarked, landed where no session
     loads it or its receipt passed. An answer of the hosted ledger service younger than kept_s is reused, and landing
@@ -1254,13 +1267,15 @@ def require(
     names = _known(task, kept_s)
     if _receipted(redis, slug, task, names):
         return ""
-    if (tests_only := landing(task)) is not None:
-        return tests_only
+    shown = landing(task)
+    if isinstance(shown, str):
+        return shown
     if names is None:
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         known = ", ".join(sorted(CHECKS))
-        return f"a fix {NAMELESS}: set {FIELD}= one of {known}"
+        held = f" for {shown.path} ({shown.why})" if shown else ""
+        return f"a fix {NAMELESS}{held}: set {FIELD}= one of {known}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:
