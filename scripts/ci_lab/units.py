@@ -15,9 +15,6 @@ class Priority(IntEnum):
     BACKFILL = 4
 
 
-LZ4 = import_module("lz4.frame")
-
-
 @dataclass(frozen=True, init=False)
 class Unit:
     kind: str
@@ -38,7 +35,7 @@ class Unit:
     ) -> None:
         value = _manifest if manifest is None else manifest
         if isinstance(value, str) and len(value) >= 64 * 1024:
-            packed = cast(bytes, getattr(LZ4, "compress")(value.encode()))
+            packed = cast(bytes, getattr(import_module("lz4.frame"), "compress")(value.encode()))
             value = packed if len(packed) < len(value) else value
         object.__setattr__(self, "kind", kind)
         object.__setattr__(self, "key", key)
@@ -49,7 +46,7 @@ class Unit:
     @property
     def manifest(self) -> str:
         return (
-            cast(bytes, getattr(LZ4, "decompress")(self._manifest)).decode()
+            cast(bytes, getattr(import_module("lz4.frame"), "decompress")(self._manifest)).decode()
             if isinstance(self._manifest, bytes)
             else self._manifest
         )

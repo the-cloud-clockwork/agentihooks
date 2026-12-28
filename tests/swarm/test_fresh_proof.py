@@ -818,7 +818,7 @@ def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
         return 1
 
     if fault == "retention":
-        monkeypatch.setattr(units.LZ4, "compress", uncompressed)
+        monkeypatch.setattr("lz4.frame.compress", uncompressed)
     elif fault == "bytes":
         monkeypatch.setattr(units.Unit, "manifest", property(corrupted))
     else:

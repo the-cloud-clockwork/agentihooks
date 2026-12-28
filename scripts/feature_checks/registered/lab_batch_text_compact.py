@@ -16,15 +16,14 @@ def compact() -> bool:
     with TemporaryDirectory(prefix="lab-batch-check-") as folder:
         root = Path(folder)
         objects = LocalObjects(root)
-        objects.write_once("replay/manifest.json", payload)
+        objects.write_once("manifest.json", payload)
         tracing = tracemalloc.is_tracing()
         if not tracing:
             tracemalloc.start()
         try:
             before = tracemalloc.get_traced_memory()[0]
             found = [
-                units.Unit("test", key, (member,), objects.read("replay/manifest.json").decode(), digest)
-                for _ in range(12)
+                units.Unit("test", key, (member,), objects.read("manifest.json").decode(), digest) for _ in range(12)
             ]
             retained = tracemalloc.get_traced_memory()[0] - before
         finally:
