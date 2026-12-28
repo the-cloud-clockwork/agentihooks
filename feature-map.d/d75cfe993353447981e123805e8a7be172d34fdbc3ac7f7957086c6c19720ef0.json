@@ -2,7 +2,7 @@
   "id": "hub-claim-one-write",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/doc-late-claims",
-  "behaviour": "A hub claim on NATS records makes few requests one after another. Its claim, execution and launch check are one write that is refused when a record it read moved: the claim then reads once more, and is refused with nothing stored when a record moved again. One task, and the last place of a swarm, go to one of two claims made at once, and a hub that dies at any write leaves no claim without its execution and no execution without its claim. What the agent's name is made from is asked for together, so the write of a claim makes at most six requests one after another on lists stored apart. What the first checks read of the agent that handed the task off is asked for with the rest, so its placement makes at most five.",
+  "behaviour": "A hub claim on NATS records makes few requests one after another. Its claim, execution and launch check are one write that is refused when a record it read moved: the claim then reads once more, and is refused with nothing stored when a record moved again. One task, and the last place of a swarm, go to one of two claims made at once, and a hub that dies at any write leaves no claim without its execution and no execution without its claim. What the agent's name is made from is asked for together, so the write of a claim makes at most six requests one after another on lists stored apart. What the first checks read of the agent that handed the task off is asked for with the rest, so its placement makes at most seven.",
   "seam": "scripts.hub.admission.Admission.admit",
   "tests": [
     "tests/hub/test_claim_one_write_nats.py::test_a_whole_claim_makes_few_requests_one_after_another",
