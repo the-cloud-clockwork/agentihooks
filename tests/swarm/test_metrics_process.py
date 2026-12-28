@@ -20,7 +20,7 @@ from scripts.tick.steps import report
 from tests.store_double import StoreDouble
 from tests.swarm.test_stage_detector import NOW, replay
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("metrics-report-process")]
+pytestmark = pytest.mark.unit
 HERE = "tests.swarm.test_metrics_process"
 
 
@@ -52,6 +52,7 @@ def sample_step(sample: dict, *args: Any) -> Iterator[dict]:
     yield sample
 
 
+@pytest.mark.feature("metrics-report-process")
 def test_report_runs_in_its_own_process_with_the_same_input_result_and_time(
     process: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -66,6 +67,7 @@ def test_report_runs_in_its_own_process_with_the_same_input_result_and_time(
     assert sample["worker_cpu_s"] >= 0
 
 
+@pytest.mark.feature("metrics-report-process")
 def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
     process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -91,6 +93,7 @@ def test_record_stores_the_same_rows_at_the_original_time_and_keeps_its_cadence(
         box.close()
 
 
+@pytest.mark.feature("metrics-report-process")
 def test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its_snapshot(
     process: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -115,6 +118,7 @@ def test_the_tick_pass_hands_the_report_child_its_deadline_without_replacing_its
 
 
 @pytest.mark.parametrize("job", ["crash", "pause"])
+@pytest.mark.feature("metrics-report-process")
 def test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry(
     process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, job: str
 ) -> None:
@@ -143,6 +147,7 @@ def test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry(
     )
 
 
+@pytest.mark.feature("metrics-report-process")
 def test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline(
     process: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
