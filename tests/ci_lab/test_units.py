@@ -1,9 +1,36 @@
+import subprocess
+import sys
 import tracemalloc
 from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
 from scripts.ci_lab import units
+
+WITHOUT_LZ4 = """
+import importlib
+import sys
+
+sys.modules["lz4"] = None
+importlib.import_module(sys.argv[1])
+"""
+
+
+@pytest.mark.feature("lab-commands-load-without-lz4")
+@pytest.mark.parametrize(
+    "module",
+    [
+        "scripts.ci_lab.__main__",
+        "scripts.ci_lab.checks",
+        "scripts.ci_lab.metrics",
+        "scripts.ci_lab.shadow",
+        "scripts.ci_lab_verdict",
+    ],
+)
+def test_a_command_whose_environment_has_no_lz4_still_loads(module: str) -> None:
+    command = [sys.executable, "-c", WITHOUT_LZ4, module]
+    found = subprocess.run(command, capture_output=True, text=True, check=False)
+    assert found.returncode == 0, found.stderr
 
 
 def test_unit_and_grade_are_frozen() -> None:
