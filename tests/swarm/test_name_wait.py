@@ -31,7 +31,6 @@ from tests.swarm.test_stack import park, parked
 from tests.swarm.test_unmarked_fresh_proof import CHECK, CODE, COMMIT, EARLIER, REPO, SHA, GitHub, github, prove, seated
 
 _fixture = env, github, landed_tree, parked, seated
-pytestmark = pytest.mark.feature("landed-fix-waits-for-name")
 SLAVE = f"slave@{SLUG}"
 REGISTERED = "scripts/feature_checks/registered"
 WAITING = ("open", "", fresh_proof.FRESH, COMMIT)
@@ -46,6 +45,7 @@ def slave(seated: Any) -> InboxStore:  # noqa: F811
     return InboxStore(store.redis)
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 @pytest.mark.parametrize("marks", [FIX, {}], ids=["marked", "unmarked"])
 def test_done_on_a_landing_with_no_check_name_ends_its_agent_and_waits(
     seated: Any,  # noqa: F811
@@ -70,6 +70,7 @@ def test_done_on_a_landing_with_no_check_name_ends_its_agent_and_waits(
     assert store.redis.hget(fresh_proof.PENDING, f"{SLUG}/t1") is None
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_the_slave_seat_is_told_once_and_the_named_check_closes_the_task(
     seated: Any,  # noqa: F811
     github: GitHub,  # noqa: F811
@@ -114,6 +115,7 @@ def test_the_slave_seat_is_told_once_and_the_named_check_closes_the_task(
     assert held(rows) == ("done", "", "", COMMIT)
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 @pytest.mark.parametrize("gone", [False, True], ids=["none-registered", "github-silent"])
 def test_the_message_says_when_the_landing_names_no_check(
     seated: Any,  # noqa: F811
@@ -130,6 +132,7 @@ def test_the_message_says_when_the_landing_names_no_check(
     assert ("could not be read" if gone else "registered no check") in item.text
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_only_a_planning_seat_names_the_check_of_a_waiting_task() -> None:
     task = {"id": "t1", "state": "open", "awaiting": fresh_proof.FRESH, "pr_url": COMMIT, **FIX}
     named = {fresh_proof.FIELD: CHECK}
@@ -168,6 +171,7 @@ def landing(
     return repo, f"https://github.com/{REPO}/commit/{landed}"
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_a_refused_block_of_a_landing_with_no_check_name_ends_its_agent_and_keeps_its_note(
     parked: tuple[Any, ...],  # noqa: F811
     landing: tuple[Path, str],
@@ -184,6 +188,7 @@ def test_a_refused_block_of_a_landing_with_no_check_name_ends_its_agent_and_keep
     assert seat_state(store) == "finished"
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_a_park_with_no_open_dependency_of_a_landing_with_no_check_name_ends_its_agent_and_keeps_its_handoff(
     parked: tuple[Any, ...],  # noqa: F811
     landing: tuple[Path, str],
@@ -199,6 +204,7 @@ def test_a_park_with_no_open_dependency_of_a_landing_with_no_check_name_ends_its
     assert seat_state(store) == "finished"
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 @pytest.mark.parametrize(
     ("marks", "message"),
     [
@@ -226,6 +232,7 @@ def test_a_refused_block_keeps_its_agent_when_more_than_the_name_is_missing(
     assert seat_state(store) == "working"
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 @pytest.mark.parametrize("left", ["dirty", "commit"])
 def test_a_refused_block_keeps_its_agent_while_its_worktree_holds_work_dev_lacks(
     parked: tuple[Any, ...],  # noqa: F811
@@ -247,6 +254,7 @@ def test_a_refused_block_keeps_its_agent_while_its_worktree_holds_work_dev_lacks
     assert seat_state(store) == "working"
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_the_registered_check_fails_once_the_wait_or_its_message_is_gone() -> None:
     from scripts.feature_checks import landed_fix_name
 
@@ -269,6 +277,7 @@ def test_the_registered_check_fails_once_the_wait_or_its_message_is_gone() -> No
             assert not check()
 
 
+@pytest.mark.feature("landed-fix-waits-for-name")
 def test_a_refused_block_keeps_its_agent_when_dev_cannot_be_fetched(
     parked: tuple[Any, ...],  # noqa: F811
     landing: tuple[Path, str],
