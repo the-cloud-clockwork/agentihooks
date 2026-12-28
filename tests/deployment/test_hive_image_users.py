@@ -112,8 +112,8 @@ def test_the_live_check_passes_only_on_a_hive_image_with_the_master_user_that_ru
     users = {"master": SimpleNamespace(pw_uid=10002, pw_gid=10002, pw_dir="/home/master")}
     own = SimpleNamespace(pw_dir=str(tmp_path))
     monkeypatch.setattr(hive_image_users, "START", tmp_path / "start.sh")
-    monkeypatch.setattr(hive_image_users.pwd, "getpwnam", users.__getitem__)
-    monkeypatch.setattr(hive_image_users.pwd, "getpwuid", lambda _: own)
+    accounts = SimpleNamespace(getpwnam=users.__getitem__, getpwuid=lambda _: own)
+    monkeypatch.setattr(hive_image_users, "pwd", accounts)
     monkeypatch.setenv("HOME", str(tmp_path))
     with pytest.raises(lab_start_check.CannotTell, match="does not run the hive image"):
         check()

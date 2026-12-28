@@ -24,5 +24,5 @@ def ready() -> bool:
     return (
         (master.pw_uid, master.pw_gid, master.pw_dir) == MASTER
         and DEFAULT in START.read_text()
-        and Path.home() == Path(own.pw_dir)
+        and os.environ.get("HOME") == own.pw_dir
     )

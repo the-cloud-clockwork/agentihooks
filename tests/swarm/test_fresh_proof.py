@@ -84,6 +84,7 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         chart_refuses_redis,
         controller_herdr_copy,
         hive_image_claude,
+        hive_image_users,
         ledger_bytecode,
         ledger_light_imports,
         pages_from_home,
@@ -174,6 +175,13 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "claude").write_bytes(hive_image_claude.MODEL)
     for name in ("LOCK", "CLAUDE"):
         monkeypatch.setattr(hive_image_claude, name, tmp_path / "claude")
+    uid, gid, home = hive_image_users.MASTER
+    accounts = Mock()
+    accounts.getpwnam.return_value = Mock(pw_uid=uid, pw_gid=gid, pw_dir=home)
+    accounts.getpwuid.return_value = Mock(pw_dir=os.environ["HOME"])
+    monkeypatch.setattr(hive_image_users, "pwd", accounts)
+    start = Path(__file__).resolve().parents[2] / "deploy/worker/start.sh"
+    monkeypatch.setattr(hive_image_users, "START", start)
     monkeypatch.setattr(
         enforcement,
         "load_all_enforcements",
