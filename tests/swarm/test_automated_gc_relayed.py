@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -92,3 +92,13 @@ def test_relayed_copies_keep_cleanup_requests_bounded_as_the_swarm_grows() -> No
         assert [automated_gc.state(store, SLUG, agent)["answers"] for agent in agents] == [[]] * count
     assert counts[40] == counts[10]
     assert counts[40] < MOST_REQUESTS
+
+
+@pytest.mark.feature("automated-cleanup-skips-relayed-copies")
+def test_fresh_check_fails_if_cleanup_accepts_a_relayed_question_copy() -> None:
+    from scripts.swarm import fresh_proof
+
+    check = fresh_proof.CHECKS["cleanup-relayed-question"]
+    assert check()
+    with patch.object(automated_gc, "RELAYED", "ignored relay marker"):
+        assert not check()
