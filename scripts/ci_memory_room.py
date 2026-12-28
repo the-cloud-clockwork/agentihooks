@@ -27,11 +27,20 @@ def free_reads(tree: ast.AST) -> list[tuple[str, int]]:
         elif isinstance(node, ast.ImportFrom) and node.module == "shutil":
             aliases.update((alias.asname or alias.name, f"shutil.{alias.name}") for alias in node.names)
 
+    directories = {
+        (owner(node), ast.unparse(node.func.value))
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "is_dir"
+    }
+
     def disk_call(node: ast.AST) -> bool:
-        if not isinstance(node, ast.Call):
+        if not isinstance(node, ast.Call) or not node.args:
             return False
         name, *rest = ast.unparse(node.func).split(".")
-        return ".".join([aliases.get(name, name), *rest]) == "shutil.disk_usage"
+        return (
+            ".".join([aliases.get(name, name), *rest]) == "shutil.disk_usage"
+            and (owner(node), ast.unparse(node.args[0])) in directories
+        )
 
     assigned = set()
     for node in ast.walk(tree):
