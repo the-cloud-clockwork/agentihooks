@@ -3,6 +3,7 @@ installs nothing when all is current."""
 
 import json
 import os
+import platform
 import re
 import shutil
 import socket
@@ -162,6 +163,7 @@ def package(tmp_path: Path) -> Package:
     (tool / "bin").mkdir()
     (tool / "bin" / "agentihooks").touch()
     (tool / "bin" / "python").touch()
+    (tool / "pyvenv.cfg").write_text(f"version_info = {platform.python_version()}\n")
     link = Path.home() / ".local" / "bin" / "agentihooks"
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(tool / "bin" / "agentihooks")
@@ -310,6 +312,29 @@ def test_a_command_is_current_only_with_exactly_the_linked_connectors(
     assert tool_deps.command_is_current(checkout) is False
     package("agentibrain", "1.0", checkout=brain, offers=offers)
     monkeypatch.setattr(tool_deps, "connector_packages", list)
+    assert tool_deps.command_is_current(checkout) is False
+
+
+@pytest.mark.feature("cli-reinstall-ends")
+@pytest.mark.parametrize("key", ["version_info", "version"], ids=["made by uv", "made by venv"])
+def test_a_command_on_another_python_is_judged_by_its_own(checkout: Path, tmp_path: Path, key: str) -> None:
+    tool = tmp_path / "tools" / "agentihooks"
+    next((tool / "lib").iterdir()).rename(tool / "lib" / "python3.99")
+    (tool / "pyvenv.cfg").write_text(f"home = /usr/bin\n{key} = 3.99.1\n")
+    project = checkout / "pyproject.toml"
+    declared = project.read_text()
+
+    for marker, needed in {
+        "python_version < '3.99'": False,
+        "python_full_version < '3.99.1'": False,
+        "python_version >= '3.99'": True,
+        "python_full_version >= '3.99.1'": True,
+    }.items():
+        project.write_text(declared.replace("python_version < '3'", marker))
+        assert tool_deps.command_is_current(checkout) is not needed, marker
+
+    project.write_text(declared)
+    (tool / "pyvenv.cfg").unlink()
     assert tool_deps.command_is_current(checkout) is False
 
 
