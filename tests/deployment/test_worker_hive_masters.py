@@ -129,7 +129,7 @@ def test_masters_adds_an_isolated_unprivileged_container_and_keeps_worker_resour
     env = environment(masters)
     assert env["HIVE_READY_FILE"] == "/tmp/hive-ready"
     assert env["HIVE_SSH_PORT"] == "2223"
-    assert set(env["HIVE_MASTER_SERVICES"].split(",")) == {"openbao", "claude-login"}
+    assert set(env["HIVE_MASTER_SERVICES"].split()) == {"openbao", "claude-login"}
     assert any(port["containerPort"] == 2223 for port in masters["ports"])
     for side in ("requests", "limits"):
         memory = masters["resources"][side]["memory"]
@@ -197,6 +197,7 @@ def test_masters_requires_a_positive_measured_idle_memory_base(base: int) -> Non
 def test_node_storage_prepares_private_masters_folders(members: int) -> None:
     config = values(members)
     config["workers"]["node"] = "proof-node"
+    config["hiveStorage"] = {"default": {"homes": "/var/lib/hive/homes", "tmp": "/var/lib/hive/tmp"}}
     docs = documents(config)
     pod = hive(docs, members)["spec"]["template"]["spec"]
     masters = next(container for container in pod["containers"] if container["name"] == "masters")

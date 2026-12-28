@@ -472,6 +472,32 @@ workers:
     name: ""
     key: ""
   envFromSecrets: []
+  shareProcessNamespace: false
+  masters:
+    enabled: false
+    credentialSecret:
+      name: ""
+      key: ""
+    envFromSecrets: []
+    services: []
+    maxAgents: 2
+    baseMemoryMi: 0
+    memoryPerAgentMi:
+      request: 850
+      limit: 850
+    resources:
+      requests:
+        cpu: 100m
+      limits: {}
+    drainSeconds: 3600
+    homeVolume:
+      emptyDir: {}
+    caSecret:
+      name: ""
+      key: ""
+    ssh:
+      enabled: false
+      port: 2223
   brainBinding:
     secretName: ""
     key: binding.json
