@@ -162,7 +162,7 @@ class BusInbox:
                 self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchLimited as error:
-            wait_s = max(error.until - time.time(), LIMIT_WAIT_S * LIMIT_GROWTH ** (delivery.attempt - 1))
+            wait_s = max(error.until - time.time(), LIMIT_WAIT_S * (LIMIT_GROWTH ** (delivery.attempt - 1) - 1))
             until = time.strftime("%H:%M:%S UTC", time.gmtime(time.time() + wait_s))
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits until %s: %s", delivery.event.id, until, error)
             delivery.nak(math.ceil(wait_s * 1000))
