@@ -129,17 +129,10 @@ class Runtime:
         return {"process": 0, "refusal": "stuck"}
 
 
-class _Ledger:
-    def __getattr__(self, name: str) -> Any:
-        from scripts.swarm.store import SwarmError
+def _no_ledger(*_given: Any) -> Any:
+    from scripts.swarm.store import SwarmError
 
-        def refuse(*_given: Any, **_named: Any) -> Any:
-            raise SwarmError("the play has no ledger")
-
-        return refuse
-
-    def task(self, slug: str, task_id: str) -> None:
-        return None
+    raise SwarmError("the play has no ledger")
 
 
 def _patched(now: float, runtime: Runtime, answers: bool) -> ExitStack:
@@ -261,7 +254,7 @@ def tick_pass(store: Any, runtime: Runtime, now: float) -> list[str]:
     from scripts.tick.steps import masters as master_steps
 
     now_ms, config = int(now * 1000), store.config(SLUG)
-    actions = cast(Any, agents)._reap(SLUG, store, _Ledger(), runtime, {}, now_ms)
+    actions = cast(Any, agents)._reap(SLUG, store, SimpleNamespace(state=_no_ledger), runtime, {}, now_ms)
     actions += cast(Any, master_steps)._master(SLUG, config, store, runtime, now_ms)
     held = masters.held(store.redis, SLUG, store.agents(SLUG))
     name = held.get(f"{MASTER}@{SLUG}")
