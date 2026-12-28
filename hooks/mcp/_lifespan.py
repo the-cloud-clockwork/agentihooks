@@ -119,6 +119,12 @@ def _memberships() -> dict[Path, tuple[Path, ...]]:
     return {home: source_layers(home) for home in LIBRARY.roots()}
 
 
+def _watch_paths(members: dict[Path, tuple[Path, ...]]) -> tuple[Path, ...]:
+    layers = (*source_layers(), *(root for roots in members.values() for root in roots))
+    names = ("doctrine.yaml", "manifestos", "templates", ".claude/skills")
+    return tuple(dict.fromkeys(layer / name for layer in layers for name in names if (layer / name).exists()))
+
+
 async def _watch_sources(mcp: FastMCP[Any]) -> None:
     from scripts.mcp_serving.watch import tell_changed
 
@@ -126,7 +132,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
     while True:
         try:
             members = _memberships()
-            roots = tuple(dict.fromkeys((*source_layers(), *(root for layers in members.values() for root in layers))))
+            roots = _watch_paths(members)
             if not roots:
                 await scheduled_wait(0.2)
                 continue
@@ -142,7 +148,7 @@ async def _watch_sources(mcp: FastMCP[Any]) -> None:
                     )
                     invalidate(mcp)
                     await tell_changed(mcp, affected)
-                if _memberships() != members:
+                if _memberships() != members or _watch_paths(members) != roots:
                     break
         except Exception:
             logger.exception("the reload of the source layers failed")
