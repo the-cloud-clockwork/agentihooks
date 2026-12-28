@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ROOT = Path(outages.__file__).resolve().parents[2]
 HUB = Path(outages.__file__).resolve().parent
 NOT_A_BUS = frozenset({("preemption.py", "self._source")})
-Function = ast.FunctionDef | ast.AsyncFunctionDef
+Scope = ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef
 
 
 def _value(module: ModuleType, node: ast.expr) -> object:
@@ -77,8 +77,8 @@ def _hub_opens() -> dict[str, tuple[str, ...]]:
     return found
 
 
-def _calls(node: ast.AST, inside: tuple[Function, ...] = ()) -> Iterator[tuple[ast.Call, tuple[Function, ...]]]:
-    if isinstance(node, Function):
+def _calls(node: ast.AST, inside: tuple[Scope, ...] = ()) -> Iterator[tuple[ast.Call, tuple[Scope, ...]]]:
+    if isinstance(node, Scope):
         inside = (*inside, node)
     if isinstance(node, ast.Call):
         yield node, inside
@@ -86,48 +86,91 @@ def _calls(node: ast.AST, inside: tuple[Function, ...] = ()) -> Iterator[tuple[a
         yield from _calls(child, inside)
 
 
+def _own(scope: ast.AST) -> Iterator[ast.AST]:
+    for child in ast.iter_child_nodes(scope):
+        yield child
+        if not isinstance(child, Scope):
+            yield from _own(child)
+
+
+def _takes(scope: Scope) -> list[str]:
+    if isinstance(scope, ast.ClassDef):
+        return []
+    held = scope.args
+    rest = [one.arg for one in (held.vararg, held.kwarg) if one]
+    return [one.arg for one in (*held.posonlyargs, *held.args, *held.kwonlyargs)] + rest
+
+
 def _handed(call: ast.Call, name: str, position: int) -> ast.expr | None:
-    if len(call.args) > position:
+    if any(isinstance(one, ast.Starred) for one in call.args) or any(one.arg is None for one in call.keywords):
+        return None
+    if 0 <= position < len(call.args):
         return call.args[position]
     return next((one.value for one in call.keywords if one.arg == name), None)
 
 
+def _handed_one(function: Scope, name: str, inside: tuple[Scope, ...], tree: ast.Module, asked: frozenset[str]) -> bool:
+    if not isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) or function.decorator_list:
+        return False
+    called, method = function.name, len(inside) > 1 and isinstance(inside[-2], ast.ClassDef)
+    if called in asked:
+        return False
+    places = [one.arg for one in (*function.args.posonlyargs, *function.args.args)][int(method) :]
+    position = places.index(name) if name in places else -1
+
+    def refers(node: ast.AST) -> bool:
+        if not method:
+            return isinstance(node, ast.Name) and node.id == called and isinstance(node.ctx, ast.Load)
+        if not isinstance(node, ast.Attribute) or node.attr != called:
+            return False
+        return called.startswith("_") or getattr(node.value, "id", "") in ("self", "cls")
+
+    calls = [(call, callers) for call, callers in _calls(tree) if refers(call.func)]
+    if len(calls) != sum(1 for node in ast.walk(tree) if refers(node)):
+        return False
+    hands = [(_handed(call, name, position), function in callers, callers) for call, callers in calls]
+    outside = [(one, callers) for one, within, callers in hands if not (within and getattr(one, "id", "") == name)]
+    return bool(outside) and all(_of_a_swarm(one, callers, tree, asked | {called}) for one, callers in outside)
+
+
 def _of_a_swarm(
-    bus: ast.expr | None, inside: tuple[Function, ...], tree: ast.Module, asked: frozenset[str] = frozenset()
+    bus: ast.expr | None, inside: tuple[Scope, ...], tree: ast.Module, asked: frozenset[str] = frozenset()
 ) -> bool:
     if isinstance(bus, ast.Call):
         return isinstance(bus.func, ast.Attribute) and bus.func.attr == "for_swarm"
-    if not isinstance(bus, ast.Name) or not inside:
+    if not isinstance(bus, ast.Name):
         return False
-    function, name = inside[-1], bus.id
-    given = [
-        one.value
-        for one in ast.walk(function)
-        if isinstance(one, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == name for target in one.targets)
-    ]
-    if given:
-        return all(_of_a_swarm(value, inside, tree, asked) for value in given)
-    takes = [one.arg for one in function.args.args if one.arg != "self"]
-    if name not in takes or function.name in asked:
-        return False
-    handed = [
-        (_handed(call, name, takes.index(name)), callers)
-        for call, callers in _calls(tree)
-        if getattr(call.func, "attr", getattr(call.func, "id", "")) == function.name
-    ]
-    return bool(handed) and all(_of_a_swarm(one, callers, tree, asked | {function.name}) for one, callers in handed)
+    for depth in range(len(inside), 0, -1):
+        scope, name = inside[depth - 1], bus.id
+        if isinstance(scope, ast.ClassDef):
+            continue
+        own = list(_own(scope))
+        stored = [one for one in own if isinstance(one, ast.Name) and one.id == name and isinstance(one.ctx, ast.Store)]
+        given = [
+            one.value
+            for one in own
+            if isinstance(one, ast.Assign) and [getattr(target, "id", "") for target in one.targets] == [name]
+        ]
+        if name in _takes(scope):
+            return not stored and _handed_one(scope, name, inside[:depth], tree, asked)
+        if stored:
+            return len(stored) == len(given) and all(_of_a_swarm(one, inside[:depth], tree, asked) for one in given)
+    return False
+
+
+def _scoped(module: ModuleType, tree: ast.Module) -> dict[str, tuple[tuple[str, ...], bool]]:
+    found, scoped = dict[str, tuple[tuple[str, ...], bool]](), set(SCOPED_STATE_BUCKETS)
+    names = {place: named for place, _, named in _opens(module, tree, {})}
+    for call, inside in _calls(tree):
+        place = f"{call.lineno}:{call.col_offset}"
+        named = names.get(place, ())
+        if isinstance(call.func, ast.Attribute) and call.func.attr == "state" and scoped & set(named):
+            found[place] = named, _of_a_swarm(call.func.value, inside, tree)
+    return found
 
 
 def _hub_scoped() -> dict[str, tuple[tuple[str, ...], bool]]:
-    found, scoped = dict[str, tuple[tuple[str, ...], bool]](), set(SCOPED_STATE_BUCKETS)
-    for file, module, tree in _hub():
-        names = {place: named for place, _, named in _opens(module, tree, {})}
-        for call, inside in _calls(tree):
-            named = names.get(f"{call.lineno}:{call.col_offset}", ())
-            if isinstance(call.func, ast.Attribute) and call.func.attr == "state" and scoped & set(named):
-                found[f"{file}:{call.lineno}:{call.col_offset}"] = named, _of_a_swarm(call.func.value, inside, tree)
-    return found
+    return {f"{file}:{place}": one for file, module, tree in _hub() for place, one in _scoped(module, tree).items()}
 
 
 def _may(claims: dict[str, Any], subject: str) -> bool:
@@ -145,12 +188,97 @@ def test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write():
     assert not {place: names for place, names in opened.items() if not set(names) <= granted}
 
 
-@pytest.mark.feature("hub-grant-names-every-reactor-store")
-def test_every_store_of_a_swarm_s_scope_is_opened_on_that_swarm_s_own_bus():
+def test_every_store_of_a_swarm_s_scope_is_opened_on_that_swarm_s_own_bus() -> None:
     opened = _hub_scoped()
     read = {name for names, _ in opened.values() for name in names}
     assert {presence.BUCKET, reconciler.CLAIMS, execution_events.STARTS} <= read
     assert not sorted(place for place, (_, of_a_swarm) in opened.items() if not of_a_swarm)
+
+
+@pytest.mark.feature("hub-grant-names-every-reactor-store")
+@pytest.mark.parametrize(
+    ("source", "of_a_swarm"),
+    [
+        ("def f(self, s):\n    return self._bus.for_swarm(s).state('hive-presence')\n", True),
+        ("def f(self, s):\n    bus = self._bus.for_swarm(s)\n    return bus.state('spoke-work')\n", True),
+        (
+            "class K:\n    def a(self, s):\n        bus = self._bus.for_swarm(s)\n        return self._b(bus, 1)\n\n"
+            "    def _b(self, bus, n):\n        return bus.state('execution-starts')\n",
+            True,
+        ),
+        (
+            "def a(root, s):\n    return b(1, bus=root.for_swarm(s))\n\n\n"
+            "def b(n, *, bus):\n    return bus.state('inbox')\n",
+            True,
+        ),
+        (
+            "def f(self, s):\n    bus = self._bus.for_swarm(s)\n\n"
+            "    def read(key):\n        return bus.state('hive-presence').get(key)\n\n    return read\n",
+            True,
+        ),
+        (
+            "def a(root, s):\n    return b(root.for_swarm(s), 2)\n\n\n"
+            "def b(bus, n):\n    return bus.state('hive-executions') if n else b(bus, n - 1)\n",
+            True,
+        ),
+        ("def f(self):\n    return self._bus.state('hive-presence')\n", False),
+        (
+            "def a(root, s):\n    return b(root.for_swarm(s), s, 0)\n\n\n"
+            "def b(bus, s, again):\n    if again:\n        bus = bus.for_swarm(s)\n"
+            "    return bus.state('hive-presence')\n",
+            False,
+        ),
+        (
+            "def f(self, s):\n    bus = self._bus.for_swarm(s)\n    bus = self._bus\n"
+            "    return bus.state('spoke-work')\n",
+            False,
+        ),
+        (
+            "def f(self, s):\n    bus = self._bus.for_swarm(s)\n    bus: object = self._bus\n"
+            "    return bus.state('spoke-work')\n",
+            False,
+        ),
+        ("def f(self):\n    for bus in (self._bus,):\n        return bus.state('spoke-work')\n", False),
+        (
+            "def a(root, s):\n    return b(root, s)\n\n\n"
+            "def b(bus, s):\n    def inner():\n        bus = s.for_swarm(s)\n        return bus\n\n"
+            "    return bus.state('hive-presence')\n",
+            False,
+        ),
+        (
+            "def f(self, s):\n    read = lambda bus: bus.state('hive-presence')\n"
+            "    return read(self._bus.for_swarm(s))\n",
+            False,
+        ),
+        (
+            "class K:\n    def a(self, s):\n        return self._b(self._bus.for_swarm(s))\n\n"
+            "    def c(self):\n        return self._b(self._bus)\n\n"
+            "    def _b(self, bus):\n        return bus.state('execution-starts')\n",
+            False,
+        ),
+        (
+            "class K:\n    def c(self):\n        return self._b(bus=self._bus)\n\n"
+            "    def _b(self, bus):\n        return bus.state('execution-starts')\n",
+            False,
+        ),
+        (
+            "class K:\n    def c(self):\n        return self.started(self._bus)\n\n"
+            "    def started(self, bus):\n        return bus.state('execution-starts')\n\n\n"
+            "def other(events, root, s):\n    return events.started(root.for_swarm(s))\n",
+            False,
+        ),
+        (
+            "import functools\n\n\nclass K:\n    def a(self, s):\n        return self._b(self._bus.for_swarm(s))\n\n"
+            "    def c(self):\n        return functools.partial(self._b, self._bus)\n\n"
+            "    def _b(self, bus):\n        return bus.state('execution-starts')\n",
+            False,
+        ),
+        ("def a(root):\n    return b(*[root])\n\n\ndef b(bus):\n    return bus.state('inbox')\n", False),
+    ],
+)
+def test_the_reader_of_the_hub_s_code_tells_a_swarm_s_own_bus_from_any_other(source: str, of_a_swarm: bool) -> None:
+    opened = _scoped(ModuleType("probe"), ast.parse(source))
+    assert [one for _, one in opened.values()] == [of_a_swarm]
 
 
 @pytest.mark.feature("hub-grant-names-every-reactor-store")
