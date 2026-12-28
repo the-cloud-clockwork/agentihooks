@@ -1,0 +1,20 @@
+{
+  "id": "inbox-master-task-comments",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-read-task-comments",
+  "behaviour": "A comment of a live master seat, or of the live slave of one, on a claimed task becomes one inbox item for the live agent that holds the task, sent under the writer's name with the whole text, also when it amends the writer's last comment. No item is sent when the writer holds the task, nobody live holds it, the writer's seat is not live, the comment answers the operator or is a notice, or the release of held scope already sends the text.",
+  "seam": "The relay from the ledger to the inbox, scripts.swarm.operator_mail.relay, reached through the ledger service's relay_to_inbox and the row loading of hook_state",
+  "tests": [
+    "tests/inbox/test_master_comments.py::test_a_live_master_seats_comment_is_one_item_for_the_holder",
+    "tests/inbox/test_master_comments.py::test_the_holders_answer_is_not_tied_to_the_ledger_entry",
+    "tests/inbox/test_master_comments.py::test_a_comment_that_amends_the_writers_last_one_arrives_with_its_whole_text",
+    "tests/inbox/test_master_comments.py::test_the_same_comment_relayed_twice_is_one_item",
+    "tests/inbox/test_master_comments.py::test_no_item_is_sent",
+    "tests/inbox/test_master_comments.py::test_no_item_is_sent_once_the_holder_or_the_seat_is_gone",
+    "tests/swarm_ledger/test_operator_inbox.py::test_a_masters_comments_through_the_server_reach_the_holder_each_with_its_whole_text",
+    "tests/swarm_ledger/test_task_update_narrow_write.py::test_hook_state_reads_the_row_a_masters_comment_names_and_no_other_agents",
+    "tests/test_task_comments_reach_check.py::test_the_registered_check_passes_on_the_installed_code",
+    "tests/test_task_comments_reach_check.py::test_the_check_fails_once_a_masters_comment_is_dropped",
+    "tests/test_task_comments_reach_check.py::test_the_check_fails_once_the_read_prints_the_wrong_end"
+  ]
+}

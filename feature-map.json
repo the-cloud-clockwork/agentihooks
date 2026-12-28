@@ -9313,14 +9313,18 @@
     {
       "id": "ledger-item-reads",
       "origin": "inventory",
-      "behaviour": "agentihooks ledger get prints one task, phase, follow up, priority or focus target read through the ledger API, the tasks of a focus target read in pages to their end, or every task, focus record, focus or order as JSON, and refuses other items, naming the forms it takes; ledger tasks lists open tasks one line each.",
+      "behaviour": "agentihooks ledger get prints one task, phase, follow up, priority or focus target read through the ledger API, the newest comments of a task, newest last, each with its writer and its time in UTC, twenty or as many as the limit names, the tasks of a focus target read in pages to their end, or every task, focus record, focus or order as JSON, and refuses other items, naming the forms it takes; ledger tasks lists open tasks one line each.",
       "seam": "agentihooks ledger get and ledger tasks",
       "tests": [
         "tests/swarm_ledger/test_item_reads.py::test_get_prints_one_item_read_through_the_ledger_api",
         "tests/swarm_ledger/test_item_reads.py::test_get_refuses_an_item_outside_tasks_phases_followups_and_priorities",
         "tests/swarm_ledger/test_item_reads.py::test_tasks_lists_open_tasks_one_line_each_from_the_tasks_collection",
         "tests/swarm_ledger/test_item_reads.py::test_get_tasks_prints_every_task_row_as_json_through_the_collection_read",
-        "tests/swarm_ledger/test_item_reads.py::test_get_freezes_prints_every_freeze_and_focus_record_as_json"
+        "tests/swarm_ledger/test_item_reads.py::test_get_freezes_prints_every_freeze_and_focus_record_as_json",
+        "tests/swarm_ledger/test_item_reads.py::test_get_prints_the_newest_comments_of_a_task_newest_last_with_writer_and_time",
+        "tests/swarm_ledger/test_item_reads.py::test_get_comments_prints_as_many_as_the_limit_names",
+        "tests/swarm_ledger/test_item_reads.py::test_get_comments_under_a_limit_no_comment_passes_prints_them_all_and_no_note",
+        "tests/swarm_ledger/test_item_reads.py::test_get_refuses_a_limit_that_is_no_count_or_names_no_comments"
       ]
     },
     {

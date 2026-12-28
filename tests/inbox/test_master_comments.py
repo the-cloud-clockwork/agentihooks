@@ -9,7 +9,6 @@ from scripts.swarm import operator_mail
 from scripts.swarm.store import MASTER, SLAVE, AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.watch_ledger import line
 
-FEATURE = pytest.mark.feature("inbox-master-task-comments")
 SLUG = "sw"
 HOLDER = AgentRecord("engineer@a1b2c3-0004", "eng", "t1", pane_id="p1", seat=f"eng-1@{SLUG}")
 FRONT = AgentRecord("master@a1b2c3-0001", MASTER, MASTER, pane_id="pm", seat=f"master@{SLUG}")
@@ -65,7 +64,7 @@ def waiting(swarm: Swarm) -> list[Any]:
     return list(swarm[1].pending())
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 @pytest.mark.parametrize("writer", [FRONT, SECOND, HAND], ids=["front", "second", "slave"])
 def test_a_live_master_seats_comment_is_one_item_for_the_holder(swarm: Swarm, writer: AgentRecord) -> None:
     relay(swarm, wrote(writer.name))
@@ -74,14 +73,14 @@ def test_a_live_master_seats_comment_is_one_item_for_the_holder(swarm: Swarm, wr
     assert ORDER in item.text and "tasks/t1" in item.text
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 def test_the_holders_answer_is_not_tied_to_the_ledger_entry(swarm: Swarm) -> None:
     relay(swarm, wrote())
     [item] = waiting(swarm)
     assert swarm[1].entry_of(item.id) == ""
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 def test_a_comment_that_amends_the_writers_last_one_arrives_with_its_whole_text(swarm: Swarm) -> None:
     event = wrote(kind="comment edited", diff=["-Rebase", "+Rebase on dev first, then land"])
     del event["text"]
@@ -90,14 +89,14 @@ def test_a_comment_that_amends_the_writers_last_one_arrives_with_its_whole_text(
     assert ORDER in item.text and "diff" not in item.text
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 def test_the_same_comment_relayed_twice_is_one_item(swarm: Swarm) -> None:
     relay(swarm, wrote())
     relay(swarm, wrote())
     assert len(waiting(swarm)) == 1
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 @pytest.mark.parametrize(
     ("event", "claimed_by", "entry"),
     [
@@ -134,7 +133,7 @@ def test_no_item_is_sent(swarm: Swarm, event: Row, claimed_by: str, entry: Row) 
     assert waiting(swarm) == []
 
 
-@FEATURE
+@pytest.mark.feature("inbox-master-task-comments")
 @pytest.mark.parametrize(("gone", "writer"), [(HOLDER, FRONT), (FRONT, FRONT), (FRONT, HAND), (HAND, HAND)])
 def test_no_item_is_sent_once_the_holder_or_the_seat_is_gone(
     swarm: Swarm, gone: AgentRecord, writer: AgentRecord
