@@ -200,12 +200,18 @@ streams it keeps. Its login holds exactly this and no more:
 | `$JS.API.STREAM.UPDATE.<stream>` | One copy while copies are taken out, then the stream's own count again |
 | `$JS.API.STREAM.LEADER.STEPDOWN.<stream>` | Handing the lead to the server `lead_on` names |
 | `$JS.API.STREAM.PURGE.<stream>` | Starting a stream the servers made anew above every sequence a copy held |
+| `$JS.API.CONSUMER.CREATE.<stream>` | The reader that lists the stream's records without their bodies |
+| `$JS.API.CONSUMER.INFO.<stream>.*` | How far that reader came once the servers send nothing more |
+| `$JS.FC.<stream>.*.*` | The reader's answers to the servers' flow control, asked for after a megabyte of a list |
 | The stream's own subjects | The records written back, the gate, the keeper's record beside it and its filling |
 
-It subscribes to `_INBOX.>` for the answers. `rights.publishes` gives the list for
-a mapping of stream names to their subjects. The play's scene `night-keeper-login`
-repairs the played power cut with a login that holds that list alone, and asks
-with it for a stream's deletion, which the servers refuse.
+It subscribes to its own inbox alone for the answers. `rights.publishes` gives the
+list for a mapping of stream names to their subjects. The play's scene
+`night-keeper-login` repairs the played power cut with a login that holds that list
+alone, on a store large enough for the servers to ask its reader for a flow control
+answer, and asks with it for a stream's deletion, which the servers refuse. The
+tests of the rights read every ask the keeper writes and every call it makes into
+the JetStream library, so a new one that the list does not name is red.
 
 ## What it tells
 
