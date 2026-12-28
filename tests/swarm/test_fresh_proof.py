@@ -301,11 +301,11 @@ def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_w
 def test_a_real_mutation_package_import_is_still_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
     module = ModuleType("scripts.requires_mutmut")
     instrumentation = ModuleType("mutmut.mutation.trampoline")
-    module._mutmut_mutated = instrumentation
-    module.MutantDict = instrumentation
+    monkeypatch.setattr(module, "_mutmut_mutated", instrumentation, raising=False)
+    monkeypatch.setattr(module, "MutantDict", instrumentation, raising=False)
     monkeypatch.setitem(sys.modules, module.__name__, module)
     assert module.__name__ not in holding_test_packages()
-    module.required = instrumentation
+    monkeypatch.setattr(module, "required", instrumentation, raising=False)
     assert module.__name__ in holding_test_packages()
 
 
