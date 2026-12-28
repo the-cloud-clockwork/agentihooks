@@ -1007,3 +1007,23 @@ def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
     else:
         monkeypatch.setattr(manifest_cache, "keep_manifests", duplicated)
     assert not fresh_proof.CHECKS["lab-batch-text-compact"]()
+
+
+@pytest.mark.feature("master-line-follows-occupant")
+def test_master_mail_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["master-line-follows-occupant"]()
+
+
+@pytest.mark.feature("master-line-follows-occupant")
+@pytest.mark.parametrize("fault", ["movement", "origin"])
+def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+    import re
+
+    from scripts.inbox import exits
+
+    if fault == "movement":
+        monkeypatch.setattr(exits, "MOVING_SEAT", re.compile(r"never-a-seat"))
+    else:
+        monkeypatch.setattr(exits, "master_mail_from_occupant", lambda *args: True)
+        monkeypatch.setattr("scripts.inbox.relay.master_mail_from_occupant", lambda *args: True)
+    assert not fresh_proof.CHECKS["master-line-follows-occupant"]()

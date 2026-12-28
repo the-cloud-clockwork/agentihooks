@@ -11,7 +11,7 @@ from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from tests.hive.test_member_scope import as_member
 from tests.store_double import StoreDouble
 
-pytestmark = pytest.mark.unit
+pytestmark = [pytest.mark.unit, pytest.mark.feature("master-line-follows-occupant")]
 
 FRONT = "master@sw"
 WITH_MASTERS = re.compile(rf"master(-\d+)?@.+|{exits.MOVING_SEAT.pattern}")

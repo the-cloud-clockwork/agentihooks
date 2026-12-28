@@ -16,7 +16,9 @@ if TYPE_CHECKING:
 BY = "swarm"
 UNKNOWN_OWNER = "the agent it was sent to is unknown, so no branch was checked"
 LANE_SEAT = re.compile(r"(eng|ci|plan|review)-(\d+)@.+")
-MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|slave(-\d+)?|dispatcher)@.+")
+MOVING_SEAT = re.compile(r"((eng|ci|plan|review|expert)-\d+|(master|slave)(-\d+)?|dispatcher)@.+")
+MASTER_SEAT = re.compile(r"master(-\d+)?@.+")
+FOREIGN_SENDER = "refused: the hive member that sent it does not run its sender"
 SLAVE_SEAT = re.compile(r"slave(-\d+)?@.+")
 COUNT_OPENING = "Health findings on swarm "
 
@@ -447,9 +449,19 @@ def _all_quiet(worlds: "_WorldPass", seats: set[str]) -> bool:
     return all(quiet is None or seats <= quiet for quiet in found)
 
 
+def master_mail_from_occupant(world: "InboxStore", item: "Item") -> bool:
+    from scripts.hive import scope
+
+    held = next(
+        (entry for entry in reversed(world.seats.history(item.address)) if entry["at"] <= item.created_at),
+        None,
+    )
+    if held is None or not held["occupant"]:
+        return False
+    return scope.placement(world.redis, item.address.partition("@")[2], held["occupant"]) == world.world
+
+
 def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> None:
-    """A lane, slave or dispatcher seat's open mail follows its live occupant into the world of the host it runs on; a
-    master seat's mail stays with the master pool of its world."""
     by_world = {world.world: world for world in worlds.up}
     moving = [agent for agent in live if MOVING_SEAT.fullmatch(agent.seat)]
     held = inbox.seats.occupants(agent.seat for agent in moving)
@@ -469,6 +481,14 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
             continue
         where = f"hive {home.world}" if home.world else "the controller"
         for item in world.open_items(agent.seat):
+            if (
+                MASTER_SEAT.fullmatch(item.address)
+                and world.world
+                and world.home(item.sender) != world.world
+                and not master_mail_from_occupant(world, item)
+            ):
+                world.withdraw(item.id, BY, FOREIGN_SENDER)
+                continue
             world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
 
 
