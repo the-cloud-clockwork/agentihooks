@@ -227,7 +227,7 @@ def test_deadline_recovery_times_a_real_report_with_a_full_shard_of_mutants(
     assert reason == "over budget"
     assert len(rows["hooks/sample.py"]) == count
     assert sum(row["status"] == "survived" for row in rows["hooks/sample.py"]) == count - 1
-    assert rows["hooks/sample.py"][-1]["status"] == "not checked"
+    assert next(row for row in rows["hooks/sample.py"] if row["name"].endswith(f"_{count}"))["status"] == "not checked"
     evidence = {
         "mutants": count,
         "survivors": count - 1,
