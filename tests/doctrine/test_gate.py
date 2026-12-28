@@ -184,6 +184,38 @@ def test_the_shared_run_counts_from_240_characters(layers: list[Layer], size: in
 
 
 @pytest.mark.feature("doctrine-drift-gate")
+def test_a_run_inside_a_longer_one_is_found_in_its_own_output(layers: list[Layer]) -> None:
+    compiled = gate.Compiled({"kernel": f"#{LONG[:250]}#", "role": f"#{LONG[5:245]}#"}, {"ci.2.1": LONG})
+
+    found = [row.message.split(" and ")[0] for row in gate.check(load(layers), layers, compiled)]
+
+    assert sorted(found) == ["the kernel output", "the role output"]
+
+
+@pytest.mark.feature("doctrine-drift-gate")
+@pytest.mark.parametrize(
+    ("pattern", "sound"),
+    [
+        ("**/*.py", True),
+        ("src/{a,b}/[!a]*.md", True),
+        ("", False),
+        ("/etc/x", False),
+        ("./src/*.py", False),
+        ("../a", False),
+        ("docs/", False),
+        ("a**b", False),
+        ("{a", False),
+    ],
+)
+def test_a_glob_must_name_paths_inside_a_repository(
+    layers: list[Layer], tmp_path: Path, pattern: str, sound: bool
+) -> None:
+    _swap('paths: ["**/*.py"]', f'paths: ["x", "{pattern}"]' if pattern else 'paths: [" "]')(tmp_path)
+
+    assert _found(layers) == ([] if sound else [("path", "ci.2")])
+
+
+@pytest.mark.feature("doctrine-drift-gate")
 def test_a_digest_may_repeat_its_section(layers: list[Layer], tmp_path: Path) -> None:
     _swap("Fix in code, never on the target.", LONG[:300])(tmp_path)
 
