@@ -149,6 +149,7 @@ def test_every_stream_opened_by_the_spokes_has_a_stream_info_grant(
     root._js = SimpleNamespace(stream_info=AsyncMock(side_effect=stream_info))
     root._lock = threading.Lock()
     root._views = {}
+    root._readers = None
     root.lab_heads = object()
     store = lanes.scoped(_store([SWARM, doctor_slug(SWARM)]), _creds((SWARM,)))
     built = lanes.spokes(store, root, SimpleNamespace(), "hive-one", ("eng", "ci", "plan"), {})
