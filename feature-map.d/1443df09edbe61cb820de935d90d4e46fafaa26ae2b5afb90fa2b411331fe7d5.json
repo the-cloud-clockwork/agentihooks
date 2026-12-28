@@ -30,7 +30,7 @@
     "tests/test_ci_prepush_type_proof.py::test_a_finding_of_the_proof_is_warned_of_while_its_file_stands_as_graded",
     "tests/test_ci_prepush_type_proof.py::test_a_green_type_gate_beside_a_static_job_still_going_reads_unfinished",
     "tests/test_ci_proofs_static_findings.py::test_an_unreadable_scan_holds_even_with_findings",
-    "tests/test_ci_proofs_static_findings.py::test_the_unreadable_scan_fresh_check_is_registered_and_passes",
-    "tests/test_ci_proofs_static_findings.py::test_the_unreadable_scan_fresh_check_rejects_lost_protection"
+    "tests/test_own_rules_unreadable_check.py::test_the_unreadable_scan_fresh_check_is_registered_and_passes",
+    "tests/test_own_rules_unreadable_check.py::test_the_unreadable_scan_fresh_check_rejects_lost_protection"
   ]
 }
