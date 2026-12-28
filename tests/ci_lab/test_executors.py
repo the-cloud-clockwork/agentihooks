@@ -434,6 +434,33 @@ def test_static_runs_only_a_gate_that_rewrites_its_tree_in_a_private_tree_of_the
     assert baseline_trees.calls == [*LEASED, *private, *RELEASED]
 
 
+@pytest.mark.feature("lab-baseline-scan-timing")
+def test_the_baseline_scan_reports_preparation_and_scanner_phases(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, baseline_trees: PrivateWorktrees
+) -> None:
+    grader = baseline_trees.trees["g1"]
+    (grader / ".github/workflows/test.yml").write_text("jobs:\n  semgrep:\n    uses: ./.github/workflows/semgrep.yml\n")
+    (grader / ".github/workflows/semgrep.yml").write_text(
+        "jobs:\n  scan:\n    steps:\n      - name: Fail on findings new against the base\n"
+        "        run: semgrep scan --baseline-commit base\n"
+    )
+    name = "semgrep/scan/fail-on-findings-new-against-the-base"
+    summary = folder(tmp_path, "run", {"summary.md": ""}) / "summary.md"
+    (summary.parent / "scan-profile.1.json").write_text('{"config_time":1.5,"core_time":4.25}')
+    ran = Recorder(run_static.Result(name, 0, tmp_path / "log.txt", summary))
+    monkeypatch.setattr(executors.run_static, "run", ran)
+    pod = pod_of(tmp_path, baseline_trees)
+
+    finished = executors.static(pod, lease("static", "k", (name,)), pod.runs)
+    measured = report(finished, pod)["timing"]
+
+    assert measured["preparation_seconds"] >= 0
+    assert measured["rule_loading_seconds"] == 1.5
+    assert measured["scan_seconds"] == 4.25
+    assert measured["slots"] == 1
+    assert report(finished, pod)["seconds"] == 2.5
+
+
 @pytest.mark.feature("lab-static-baseline-gate-own-tree")
 def test_static_drops_the_private_tree_of_a_gate_that_raises(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, venv: Recorder, baseline_trees: PrivateWorktrees
