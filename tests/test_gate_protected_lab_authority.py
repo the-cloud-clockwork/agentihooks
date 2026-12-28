@@ -369,7 +369,7 @@ def test_a_repository_gate_dropping_its_read_of_the_authority_job_is_red(
     reviewed = job["if"]
     job["if"] = edited_lab_condition(job, lambda condition: weaken(condition, gate))
     assert job["if"] != reviewed and QUICK not in job["if"]
-    assert _refused(gate) in gate_protected.grade(workflows, config, head, config, actors)
+    assert gate_protected.grade(workflows, config, head, config, actors) == [_refused(gate)]
 
 
 @pytest.mark.feature("protected-grader-quick-lab-authority-job")
