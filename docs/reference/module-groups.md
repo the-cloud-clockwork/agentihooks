@@ -404,7 +404,8 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Hive join checks
 
-- `scripts/hive`: `join`, `join_checks`, `join_report`, `workstation`
+- `scripts/hive`: `fresh_receipts`, `join`, `join_checks`, `join_report`, `workstation`
+- `scripts/hub`: `fresh_receipts`
 
 ### Hive command line and credentials
 
