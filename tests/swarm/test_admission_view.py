@@ -57,6 +57,7 @@ RELATED_FIELDS = (
     "parked_on",
     "phase",
     "pr_url",
+    "proof",
     "rank",
     "slice",
     "state",
