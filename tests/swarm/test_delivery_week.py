@@ -2,7 +2,7 @@
 
 import json
 import subprocess
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from threading import Event, Lock, get_ident
@@ -640,7 +640,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
     week = delivery_week.week_start(datetime.now(UTC))
     pushes = [landing(n, at=week.isoformat(), note=n % 2 == 1) for n in range(8)]
     lock = Lock()
-    four_started, excess, release = Event(), Event(), Event()
+    ready, excess, release = Event(), Event(), Event()
     active = peak = 0
     readers: set[int] = set()
 
@@ -658,7 +658,7 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
             active += 1
             peak = max(peak, active)
             if active == 4:
-                four_started.set()
+                ready.set()
             if active > 4:
                 excess.set()
         try:
@@ -668,10 +668,14 @@ def test_landing_counts_keep_at_most_four_compare_reads_in_flight(tmp_path: Path
             with lock:
                 active -= 1
 
+    def wake_when_done(_: Future[dict[str, int]]) -> None:
+        ready.set()
+
     with ThreadPoolExecutor(max_workers=1) as coordinator:
         count = coordinator.submit(delivery_week.count_landings, str(tmp_path), [week], runner)
+        count.add_done_callback(wake_when_done)
         try:
-            assert four_started.wait(10)
+            assert ready.wait(10)
             assert not excess.wait(0.25)
         finally:
             release.set()
