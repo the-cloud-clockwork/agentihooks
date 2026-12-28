@@ -11,7 +11,7 @@ from scripts.swarm.store import SwarmConfig
 from scripts.swarm_ledger import ledger_tasks, task_dependencies
 from tests.swarm.test_four_holds import answers
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("refuted-cause-holds-fix")]
+pytestmark = pytest.mark.unit
 
 Row = dict[str, Any]
 LINK = "https://github.com/o/r/issues/7"
@@ -54,17 +54,20 @@ def rows(proof: Row = REFUTED, **fields: Any) -> dict[str, Row]:
 
 
 @pytest.mark.parametrize("fix", ["code", "tune"])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_doctors_fix_waits_on_its_refuted_cause_and_the_reason_names_it(fix: str) -> None:
     doc = doctor_pair(REFUTED, fix)
     assert fix_answers(doc) == (reason(doc["tasks"][0]["id"]), True, False)
 
 
 @pytest.mark.parametrize("fix", ["code", "tune"])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_doctors_fix_is_claimable_once_its_cause_is_proven(fix: str) -> None:
     assert fix_answers(doctor_pair(PROVEN, fix)) == ("", False, True)
 
 
 @pytest.mark.parametrize("kind", ["code", "ci", "ops", "tune", None])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_task_that_lands_a_change_waits(kind: str | None) -> None:
     found = rows(**({"kind": kind} if kind else {}))
     assert task_dependencies.ready(found["work"], found) is False
@@ -72,35 +75,41 @@ def test_a_task_that_lands_a_change_waits(kind: str | None) -> None:
 
 
 @pytest.mark.parametrize("kind", ["plan", "research", "review", "troubleshoot"])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_task_that_may_need_the_refutation_starts(kind: str) -> None:
     found = rows(kind=kind)
     assert task_dependencies.ready(found["work"], found) is True
     assert claim_hold.waits(found["work"], found) == ""
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_dropping_the_dependency_frees_the_task() -> None:
     doc = doctor_pair(REFUTED)
     doc["tasks"][1]["depends_on"] = []
     assert fix_answers(doc) == ("", False, True)
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_dropping_the_dependency_frees_a_task_parked_on_the_cause() -> None:
     found = rows(parked_on=["cause"], depends_on=[])
     assert claim_hold.waits(found["work"], found) == ""
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_reopened_cause_is_an_open_dependency_again() -> None:
     found = rows()
     found["cause"] |= {"state": "open", "proof": {"evidence": LINK}}
     assert claim_hold.waits(found["work"], found) == "it waits on task cause"
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_refutation_the_ledger_did_not_close_is_an_open_dependency() -> None:
     found = rows()
     found["cause"]["state"] = "blocked"
     assert claim_hold.waits(found["work"], found) == "it waits on task cause"
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_reason_names_every_refuted_cause_before_the_open_dependencies() -> None:
     found = rows(depends_on=["open", "cause", "second"])
     found |= {"open": {"id": "open", "state": "open"}, "second": {**found["cause"], "id": "second"}}
@@ -108,12 +117,14 @@ def test_the_reason_names_every_refuted_cause_before_the_open_dependencies() -> 
 
 
 @pytest.mark.parametrize(("proof", "state"), [(REFUTED, "open"), (PROVEN, "claimed")])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_ledger_takes_the_claim_only_on_a_proven_cause(proof: Row, state: str) -> None:
     doc = doctor_pair(proof)
     claim(doc)
     assert doc["tasks"][1]["state"] == state
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_claimed_fix_keeps_its_agent_when_its_cause_is_refuted() -> None:
     doc = doctor_pair(REFUTED)
     doc["tasks"][1] |= {"state": "claimed", "claimed_by": ENGINEER}
@@ -132,6 +143,7 @@ def claim(doc: dict[str, Any], state: str = "claimed") -> None:
 
 
 @pytest.mark.parametrize(("proof", "kept"), [(REFUTED, {"refuted": REFUTED["refuted"]}), (PROVEN, None)])
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_ranking_worker_gets_the_refuted_mark_and_no_other_proof(proof: Row, kept: Row | None) -> None:
     doc = doctor_pair(proof)
     config = SwarmConfig("sw", "/repo", 1, 0)
@@ -140,5 +152,6 @@ def test_the_ranking_worker_gets_the_refuted_mark_and_no_other_proof(proof: Row,
     assert fix_answers({**doc, "tasks": sent["tasks"]}) == fix_answers(doc)
 
 
+@pytest.mark.feature("refuted-cause-holds-fix")
 def test_the_hub_reads_the_proof_of_the_tasks_a_task_names() -> None:
     assert "proof" in admission_view.RELATED_FIELDS
