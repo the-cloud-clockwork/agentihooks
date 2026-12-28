@@ -84,7 +84,6 @@ def keys(task_id: str, fields: Doc) -> Parts:
         ["alerts"],
         ["size"],
         *(["_meta", key] for key in META),
-        ["_meta", "outcomes", task_id],
         *stamps,
     )
 

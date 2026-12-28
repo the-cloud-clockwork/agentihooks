@@ -707,12 +707,6 @@ def update_refusal(doc: dict, op: dict, meta: dict | None = None) -> str:
         return refused
     if refused := outage_refusal(op, meta):
         return refused
-    if (
-        meta is not None
-        and op["item"].split("/")[1] in meta.get("outcomes", {})
-        and any(key in op["fields"] for key in ("state", "proof", "pr_url", "claimed_by"))
-    ):
-        return "committed outcomes require controller reconciliation"
     for field in ("rank", "difficulty", "phase", "lane", "swarm_lane"):
         if field in op["fields"] and (refusal := rank_refusal(op["by"], field)):
             return refusal

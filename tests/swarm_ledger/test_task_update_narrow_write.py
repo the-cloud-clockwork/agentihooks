@@ -140,25 +140,6 @@ def test_a_hub_claim_relays_doctors_and_delivers_alerts_at_its_revision(live: di
         assert isinstance(state["alerts"], list)
 
 
-@pytest.mark.feature("ledger-task-update-narrow-write")
-def test_a_refused_hub_claim_raises_its_alert_for_delivery(live: dict, monkeypatch) -> None:
-    from scripts.swarm_ledger import ledger_server as server
-
-    add_task(live, "t1")
-    document = server.repository.export_document(SLUG)
-    document["_meta"]["outcomes"] = {"t1": {"state": "done"}}
-    server.repository.import_document(SLUG, document, token=server.repository.token(SLUG), replace=True)
-    delivered = []
-    monkeypatch.setattr(api_service, "deliver_alerts", lambda slug, state: delivered.append(state))
-    status, reply = hub_claim(live, "t1")
-    assert status == 200, reply
-    assert reply["rejected"] and reply["applied"] == []
-    raised = [a for a in delivered[0]["alerts"] if a["rev"] == reply["_meta"]["rev"] and a["state"] == "open"]
-    assert [alert["item"] for alert in raised] == ["tasks/t1"]
-    assert "committed outcomes require controller reconciliation" in raised[0]["text"]
-    assert row(live, "t1")["state"] == "open"
-
-
 def test_a_hub_claim_the_narrow_write_declines_is_written_by_the_whole_write(
     live: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:
