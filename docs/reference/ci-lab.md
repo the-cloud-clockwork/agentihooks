@@ -3601,7 +3601,7 @@ check run, since GitHub does not hold that head; `unexpanded.keep` stores a clos
 instead, which [`GET /grades/<sha>`](#grades-of-a-commit) returns with the error and its type. A
 manifest fetch that raises `FetchPending` or `FetchUnanswered` holds the head again instead, as
 `holding <head>: <error>`, until the tenth `FetchUnanswered` in a row drops the head with this
-check run; [Test units](#test-units) describes both. The scheduler service prints
+check run, a rate limit not counted; [Test units](#test-units) describes both. The scheduler service prints
 each action on its own line:
 
 ```bash
@@ -3956,9 +3956,12 @@ of another branch and a manifest recorded for another commit are passed over. Wi
 or does not answer, the nearest stored manifest is used. With none stored, a refused
 or unanswered request or an archive without a readable `packed.json` raises `manifests.FetchRefused`.
 A request GitHub never answered or answered with a server error, including token mint requests,
-raises its subclass `manifests.FetchUnanswered`, one refused for a rate limit `manifests.FetchLimited`, a kind of it
-that sends no further request before the limit is over, and the scheduler puts the head back in its
-lane with the quiet window restarted, so the first pass after that window fetches again. The
+raises its subclass `manifests.FetchUnanswered`, and the scheduler puts the head back in its
+lane with the quiet window restarted, so the first pass after that window fetches again. A request refused for a rate
+limit raises `manifests.FetchLimited`, a kind of it, and no further request is sent before the limit is over. The head
+then waits until the time GitHub names, at least 30 seconds (`waiting_heads.LIMIT_WAIT_MS`), printed once as
+`holding <head>: <error>, asked again at <time> UTC`. Until then no pass starts it or asks ahead for it, and such an
+answer adds nothing to the count below. The
 head's waiting entry counts these fetches in a row, and the `UNANSWERED_FETCHES`th (10) drops the
 head as `cannot expand <head>: 10 fetches in a row got no answer or a server error, the
 last: <error>` and posts its failed `lab-shadow/required` check run naming them, so a head GitHub

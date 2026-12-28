@@ -107,7 +107,6 @@ from scripts.ci_lab.manifests import (
     Background,
     Fetcher,
     FetchPending,
-    FetchRefused,
     FetchUnanswered,
     Nearest,
     Search,
@@ -137,7 +136,7 @@ from scripts.ci_lab.sources import kept_in
 from scripts.ci_lab.static_gates import REGISTRY, WORKFLOW, discover, gate_commit_ids, within
 from scripts.ci_lab.store import PREFIX, Store, Verdict
 from scripts.ci_lab.units import Priority, Unit
-from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, unhold_notice
+from scripts.ci_lab.waiting_heads import WAITING, YIELDING_TIERS, let_go, limit_of, unanswered, unhold_notice, until
 from scripts.ci_lab.webhooks import CLOSED, DEV_REF, HeadEvent
 from scripts.ci_lab.worker_image import IMAGE, keyed, shared
 from scripts.ci_lab.worktrees import START_FETCH_TIMEOUT_S, Lab, Mirror, answered, lab
@@ -1341,10 +1340,10 @@ class Scheduler:
     def _waiting(
         self, now_ms: int
     ) -> tuple[list[GradeRequest], list[tuple[str, str, dict[str, Any], GradeRequest]], list[GradeRequest]]:
-        """Return unpaused waiting heads by urgency and age: quiet requests, due entries and all waiting requests
-        for manifest read-ahead. Hotfix heads and full gate heads with a resolved base have no quiet window. A push to dev is in neither while the lab grades an earlier one, whose
-        pending mutation units, and all pending units once it is old, `merged_retirement.overtake` ends. The third
-        list holds every head that waits, that push too, for the manifest read ahead."""
+        """Return the waiting heads no pause and no rate limit holds by urgency and age: quiet requests, due entries and
+        all requests for manifest read-ahead. Hotfix heads and gate heads with a resolved base have no quiet window. A
+        push to dev is only in the third list while the lab grades an earlier one, whose pending mutation units, and all
+        pending units once it is old, `merged_retirement.overtake` ends."""
         pauses = control.paused(self.client)
         windowed: list[GradeRequest] = []
         ahead: list[GradeRequest] = []
@@ -1354,7 +1353,7 @@ class Scheduler:
             request = _request(held["request"])
             lane, tier = held["lane"], request.tier
             waits = lane == DEV and tier == Priority.PROMOTION and self._grades_another(request, lane)
-            if control.holds(pauses, CLASSES[tier], request.head, lane):
+            if control.holds(pauses, CLASSES[tier], request.head, lane) or now_ms < held.get("limited_ms", 0):
                 continue
             ready_gate = request.gate and bool(request.base)
             quiet = 0 if ready_gate or request.tier == Priority.HOTFIX else self.settings.quiet_ms
@@ -1382,12 +1381,12 @@ class Scheduler:
         read at the end of its window finds the answer waiting.
         A head whose manifest fetch still runs off the pass keeps its place and its window for the next pass; one
         whose fetch GitHub never answered or answered with a server error waits out the window again, its count of
-        such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one. A pull request or
-        hotfix head whose merge resolution still runs off the pass is held the same way; one GitHub answered with no
-        merge yet, or never answered or answered with a server error, waits out the window again, its count of such
-        tries kept in its waiting entry; at the `UNMERGED_TRIES`th the lab gives up on a merge of the head and keeps
-        its waiting entry's window unrestarted, so the next pass starts it bare with the fallback at once, with no
-        further call of the merges port.
+        such fetches in a row kept in its waiting entry, until the `UNANSWERED_FETCHES`th one; one GitHub refused for a
+        rate limit waits until that is over, uncounted. A pull request or hotfix head whose merge resolution still runs
+        off the pass is held as a running fetch is; one GitHub answered with no merge yet, or never answered or
+        answered with a server error, waits out the window again, its count of such tries kept in its waiting entry; at
+        the `UNMERGED_TRIES`th the lab gives up on a merge of the head and keeps its window unrestarted, so the next
+        pass starts it bare with the fallback at once, with no further call of the merges port.
         Neither takes one of the `STARTS_PER_PASS` places, only one of the `LOOKED_AT_PER_PASS` looked at, so the
         pass moves on to the next waiting head instead of stalling on it. A head keeps its waiting entry while it is
         checked and expanded, with the count of starts begun and not finished in it, so a pass stopped inside a
@@ -1422,17 +1421,17 @@ class Scheduler:
                     if isinstance(error, verdict_bus.VerdictsUnreachable):
                         break
                 except HOLD_ERRORS as error:
-                    fetches = held.get("unanswered", 0) + 1
+                    limit = limit_of(error, now_ms)
+                    fetches = held.get("unanswered", 0) + (not limit)
                     if fetches < UNANSWERED_FETCHES:
-                        self.client.hset(WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches}))
-                        actions.append(f"holding {request.head}: {error}")
+                        self.client.hset(
+                            WAITING, name, json.dumps({**held, "since": now_ms, "unanswered": fetches, **limit})
+                        )
+                        actions.append(f"holding {request.head}: {error}{until(limit)}")
                     else:
                         started += 1
                         self.client.hdel(WAITING, name)
-                        refusal = FetchRefused(
-                            f"{fetches} fetches in a row got no answer or a server error, the last: {error}"
-                        )
-                        actions.extend(self._refuse(request, held["lane"], ref, refusal, now_ms))
+                        actions.extend(self._refuse(request, held["lane"], ref, unanswered(fetches, error), now_ms))
                 except (Unmerged, merges.MergeRefused) as error:
                     actions.append(self._hold_unmerged(name, held, now_ms, unmerged, request.head, error))
                 except (
