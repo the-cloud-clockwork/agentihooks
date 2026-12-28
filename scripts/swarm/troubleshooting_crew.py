@@ -55,7 +55,8 @@ ENTRY = '"${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/skills/launch-troubleshooting-cre
 SCOUT_TEXT = (
     "Problem: {problem}\nHypothesis to prove or refute: {hypothesis}\nScouting mode: read live data and the code, "
     "write no code and commit nothing. Mark every claim confirmed, refuted or unproven with its evidence. Close with "
-    "done and the root cause, the evidence and the filed follow up."
+    "done and the root cause, the evidence and the filed follow up. A refuted hypothesis closes with done --refuted and "
+    "--evidence, one link to what refutes it, once a master or slave agreed; an unproven one is not refuted."
 )
 SCOUT_CONTRACT = (
     "--must",
