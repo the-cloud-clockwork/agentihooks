@@ -13,7 +13,7 @@ from scripts.events.subjects import subject
 from scripts.hub import lease
 from scripts.hub.inbox_wake_store import WakeRecords
 from scripts.hub.registry import Reactor
-from scripts.inbox import wake
+from scripts.inbox import relay, wake
 from scripts.inbox.bus import Message, SeatInbox, SentElsewhere
 from scripts.inbox.seats import is_seat
 from scripts.inbox.store import (
@@ -67,6 +67,9 @@ class InboxWake:
     def handle(self, event: Envelope) -> None:
         if event.type == "inbox.wake" and event.entity == "inbox-wake":
             self.store = self.store or connect()
+            inbox, item = self._mail(event.key)
+            if item is not None:
+                relay.relay_item(inbox, item)
             if not self._open(event.key):
                 self._end_wake(event.swarm, event.key)
                 cancelled = deadlines.cancel(event, "inbox")
@@ -101,8 +104,10 @@ class InboxWake:
                     inbox.redis.srem(key, item_id)
                     continue
                 swarm = _swarm_of(inbox, item.address)
-                if swarm:
-                    try:
+                try:
+                    if inbox.world and inbox.home(item.address) != inbox.world:
+                        relay.relay_item(inbox, item)
+                    elif swarm:
                         message = Message(item.id, item.sender, item.text, item.ref, item.fyi, item.task)
                         mail = SeatInbox(self.bus, swarm)
                         if is_seat(item.address):
@@ -111,14 +116,14 @@ class InboxWake:
                             mail.send(item.address, message)
                         except SentElsewhere:
                             self._wake(swarm, item)
-                    except Exception as exc:
-                        print(
-                            f"hub: inbox wake swarm={swarm} item={item.id} skipped: {type(exc).__name__}: {exc}",
-                            file=sys.stderr,
-                        )
-                        continue
-                    if item.state in CLOSED:
-                        inbox.note_closed(inbox.redis, item.id, item.address)
+                except Exception as exc:
+                    print(
+                        f"hub: inbox wake swarm={swarm} item={item.id} skipped: {type(exc).__name__}: {exc}",
+                        file=sys.stderr,
+                    )
+                    continue
+                if item.state in CLOSED:
+                    inbox.note_closed(inbox.redis, item.id, item.address)
                 inbox.redis.srem(key, item_id)
             if not self._end_names(inbox, now, guard):
                 return

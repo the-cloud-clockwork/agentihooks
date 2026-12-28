@@ -217,12 +217,13 @@ def test_a_redirect_into_another_world_wakes_its_new_receiver_once(
     assert [world.redis.scard(world.key("wake-outbox")) for world in rig.inbox.worlds()] == [0, 0]
 
 
-def test_hive_mail_is_resolved_from_its_own_world(rig, monkeypatch):
+def test_hive_mail_is_resolved_from_its_own_world(rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.hive import scope
     from scripts.inbox.store import InboxStore
 
     monkeypatch.setattr(scope, "member", lambda: True)
     member = InboxStore(rig.inbox.redis, world="hive")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "hive")
     item = member.send("sender", "worker", "hive request")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
