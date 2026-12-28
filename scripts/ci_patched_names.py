@@ -192,7 +192,11 @@ def main(argv: list[str] | None = None) -> int:
     modules = sorted({_module(name) for name in args.names})
     taken = {module: gone for module in modules if (gone := _taken(args.base, module))}
     names = {name for gone in taken.values() for name in gone}
-    imports: Imports = cache(lambda module: _imported(_now(module), {}))
+
+    @cache
+    def imports(module: str) -> dict[str, str]:
+        return _imported(_now(module), {})
+
     errors: list[str] = []
     for test, tree in _holding(taken):
         for owner, name, line, inside in _patches(tree, {}):
