@@ -58,7 +58,9 @@ def measure_groups(redis: Any, monkeypatch: pytest.MonkeyPatch) -> GroupCommands
 
 @pytest.mark.feature("review-group-supersede")
 @pytest.mark.parametrize("close_only", [False, True])
-def test_review_groups_batch_only_the_live_supersession_window(close_only: bool, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_review_groups_batch_only_the_live_supersession_window(
+    close_only: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bus, found, ledger = open_bus(BusConfig()), store(), ClosingLedger()
     history = [group(found, f"history-{i}", 7, state="done") for i in range(120)]
     older, other, missing = group(found, "older"), group(found, "other", 8), group(found, "missing", None)
