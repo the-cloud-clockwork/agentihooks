@@ -4,7 +4,7 @@ GitHub before that; any other refusal still ends the check."""
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock
 
 import pytest
@@ -13,6 +13,7 @@ import requests
 from scripts import github_app
 from scripts.ci_lab import scheduler, webhooks
 from scripts.ci_lab.manifests import Actions, FetchRefused, FetchUnanswered
+from scripts.events.bus import Consumer
 from scripts.events.config import BusConfig
 from scripts.events.memory import MemoryBus
 from tests.ci_lab.test_gate_head import PICKED, REPO, RUN_LINK, recorded
@@ -99,7 +100,7 @@ class Lab:
     def __init__(self, github: GitHub) -> None:
         self.bus = MemoryBus(BusConfig(backend="memory"), lambda: int(github.at * 1000))
         self.recorded: list[str] = []
-        consumer = self.bus.lab_heads.consumer("lab", f"{webhooks.HEAD_SUBJECT}.>")
+        consumer = cast(Consumer, self.bus.lab_heads.consumer("lab", f"{webhooks.HEAD_SUBJECT}.>"))
         self.inbox = scheduler.BusInbox(consumer, timeout_ms=1, observe=self._observe)
 
     def _observe(self, check: Mapping[str, Any]) -> None:
