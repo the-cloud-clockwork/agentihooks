@@ -367,17 +367,18 @@ Pass `--home` explicitly or use the session's `CLAUDE_CONFIG_DIR`, `CODEX_HOME` 
 
 ```bash
 agentihooks doctrine index [--home <home>]
-agentihooks doctrine read <id> [--home <home>]
+agentihooks doctrine read <id> [--depth <n>] [--home <home>]
 agentihooks doctrine lookup <words> [--limit <n>] [--home <home>]
-agentihooks doctrine check [--home <home>]
+agentihooks doctrine check [--home <home> | --bundle [<path>] | --profile <name>] [--json]
 agentihooks profile measure --static <name> [--agent claude|codex|copilot]
 agentihooks profile injections <transcript>... [--max-repeated <n>]
 agentihooks profile certify <name> [--agent claude|codex|copilot] [--home <home>]
 ```
 
 `lookup` ranks the home's documents for the words and exits 1 when none matches. `check` prints each context
-size beside its budget and exits 1 when a document names something that does not exist. A size over budget does
-not change the exit code.
+size beside its budget and exits 1 when a size is over it or when the doctrine and its sources
+[no longer agree](progressive-disclosure.md#checking-a-home). `read --depth 1` prints a numbered section with its direct
+children; without `--depth` it prints the section alone.
 
 `measure --static` reports the rendered start load of a Claude, Codex or Copilot home in bytes, characters and lines without starting a harness.
 
