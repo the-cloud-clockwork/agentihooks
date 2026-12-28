@@ -36,7 +36,7 @@ from scripts.swarm_ledger import ledger_ca, ledger_files, ledger_hook, ledger_se
 from scripts.swarm_v2 import resource_profiles
 from scripts.targets import _common
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("staging-files-own-name")]
+pytestmark = pytest.mark.unit
 
 TEXTS = ("short", "long " * 5_000)
 Save = Callable[[str], object]
@@ -266,6 +266,7 @@ def folder(tmp_path: Path) -> Path:
     return found
 
 
+@pytest.mark.feature("staging-files-own-name")
 @pytest.mark.parametrize("writer", SAVED_AT_ONCE)
 def test_two_threads_that_save_one_file_at_once_each_move_their_own_text(
     monkeypatch: pytest.MonkeyPatch, folder: Path, writer: Writer
@@ -276,6 +277,7 @@ def test_two_threads_that_save_one_file_at_once_each_move_their_own_text(
     assert [_held(path) in moved for path in _left(folder)] == [True]
 
 
+@pytest.mark.feature("staging-files-own-name")
 @pytest.mark.parametrize("writer", SAVED_AS_NUMBERS)
 def test_two_status_lines_that_save_one_reading_at_once_each_move_their_own(
     monkeypatch: pytest.MonkeyPatch, folder: Path, writer: Writer
@@ -288,6 +290,7 @@ def test_two_status_lines_that_save_one_reading_at_once_each_move_their_own(
     assert stat.S_IMODE(left[0].stat().st_mode) == 0o600
 
 
+@pytest.mark.feature("staging-files-own-name")
 @pytest.mark.parametrize("writer", [*SAVED_AT_ONCE, *SAVED_IN_TURN, *SAVED_AS_NUMBERS])
 def test_a_save_that_cannot_move_its_file_leaves_no_staging_copy(
     monkeypatch: pytest.MonkeyPatch, folder: Path, writer: Writer
@@ -306,6 +309,7 @@ def test_a_save_that_cannot_move_its_file_leaves_no_staging_copy(
     assert _left(folder) == []
 
 
+@pytest.mark.feature("staging-files-own-name")
 def test_two_threads_that_promote_a_profile_home_each_move_their_own_link(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
@@ -318,6 +322,7 @@ def test_two_threads_that_promote_a_profile_home_each_move_their_own_link(
     assert list(pointer.parent.iterdir()) == [pointer]
 
 
+@pytest.mark.feature("staging-files-own-name")
 def test_a_promotion_that_cannot_move_its_link_leaves_none(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     def replace(source: str | Path, destination: str | Path) -> None:
         raise OSError(f"no move onto {destination}")
@@ -330,6 +335,7 @@ def test_a_promotion_that_cannot_move_its_link_leaves_none(monkeypatch: pytest.M
     assert list(folder.iterdir()) == []
 
 
+@pytest.mark.feature("staging-files-own-name")
 def test_two_threads_that_bind_the_writer_socket_each_move_their_own(monkeypatch: pytest.MonkeyPatch) -> None:
     servers: list[warm_writer.WriterServer | None] = []
     monkeypatch.setattr(os, "umask", lambda mask: 0)
@@ -345,6 +351,7 @@ def test_two_threads_that_bind_the_writer_socket_each_move_their_own(monkeypatch
         assert list(where.parent.iterdir()) == [where]
 
 
+@pytest.mark.feature("staging-files-own-name")
 def test_a_writer_socket_that_cannot_be_moved_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
     def replace(source: str | Path, destination: str | Path) -> None:
         raise OSError(f"no move onto {destination}")
@@ -356,6 +363,7 @@ def test_a_writer_socket_that_cannot_be_moved_is_removed(monkeypatch: pytest.Mon
         assert list(Path(home).iterdir()) == []
 
 
+@pytest.mark.feature("staging-files-own-name")
 @pytest.mark.parametrize("writer", [_authority, _installed])
 def test_files_other_programs_read_keep_their_open_mode(
     monkeypatch: pytest.MonkeyPatch, folder: Path, writer: Writer
@@ -381,6 +389,7 @@ def _left_behind(path: Path, data: bytes, mode: int) -> None:
     os.replace(staged, path)
 
 
+@pytest.mark.feature("staging-files-own-name")
 @pytest.mark.parametrize("broken", [_shared, _left_behind])
 @pytest.mark.parametrize("module", [verdicts, trace_plan])
 def test_the_registered_check_fails_once_a_staging_file_is_shared_or_left(
