@@ -210,14 +210,18 @@ class _Verifying:
 
 
 def _verify(slug: str, store: Any, ledger: Any, runtime: Any, rows: dict[str, Any], now_ms: int) -> list[str]:
-    """Judge every listed agent's binding inside one agent reads pass and store every judged report in one write,
-    the reports already judged included when a later agent fails."""
     judging = _Verifying(slug, store, ledger, runtime, rows, now_ms)
     try:
         with agent_reads.one_pass(store, slug):
-            return _verify_pass(judging)
-    finally:
-        live_binding.write(store, slug, judging.pending)
+            actions = _verify_pass(judging)
+    except Exception as failure:
+        try:
+            live_binding.write(store, slug, judging.pending)
+        except Exception as write_failure:
+            failure.add_note(f"Live binding reports could not be stored: {type(write_failure).__name__}")
+        raise
+    live_binding.write(store, slug, judging.pending)
+    return actions
 
 
 def _verify_pass(judging: _Verifying) -> list[str]:
@@ -233,7 +237,7 @@ def _verify_pass(judging: _Verifying) -> list[str]:
     facts, live_names = runtime.bindings(bound), runtime.live_names()
     legacy_names = {a.name for a in legacy}
     agents = [a for a in agents if a.name in legacy_names or a.name in facts]
-    holders = held_elsewhere.holders(store)
+    holders = held_elsewhere.holders(store) if any(agent.lane == MASTER for agent in agents) else {}
     for agent in agents:
         if agent.state == "awaiting-decision" or (agent.lane == MASTER and agent.state == "starting"):
             continue
@@ -267,11 +271,17 @@ def _verify_pass(judging: _Verifying) -> list[str]:
 
 
 def _held(judging: _Verifying, agent: Any, holders: dict[str, set[str]], fact: dict[str, Any]) -> bool:
-    """Whether another hive runs the agent live, so this tick leaves it unjudged."""
     slug, store, now_ms = judging.slug, judging.store, judging.now_ms
-    return held_elsewhere.keep(slug, store, agent, holders, now_ms) or held_elsewhere.unseen(
-        slug, store, agent, fact, now_ms
-    )
+    unchanged = replace(agent, state="working") if agent.state == "retiring" else agent
+    if not (
+        held_elsewhere.keep(slug, store, unchanged, holders, now_ms)
+        or held_elsewhere.unseen(slug, store, unchanged, fact, now_ms)
+    ):
+        return False
+    with agent_reads.live():
+        return held_elsewhere.keep(slug, store, agent, holders, now_ms) or held_elsewhere.unseen(
+            slug, store, agent, fact, now_ms
+        )
 
 
 def _mismatched(judging: _Verifying, agent: Any, differences: dict[str, Any], live: bool) -> str:
