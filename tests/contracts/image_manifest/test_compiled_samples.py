@@ -12,7 +12,6 @@ FOLDED = 'value = "ghp_" + "A" * 36\nstrict = "xoxb-" + "1234567890-abcdef"\n'
 
 
 def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    """Compile the packages of a folder, put them in an image and scan it with the scan of the worker image."""
     packages, image, out = folder / PACKAGES, f"compiled-samples:{uuid4().hex[:12]}", folder / "out"
     subprocess.run([sys.executable, "-m", "compileall", "-q", "-j", "2", str(packages)], check=True, timeout=120)
     (folder / "Dockerfile").write_text("FROM scratch\nCOPY opt/ /opt/\n")
@@ -22,7 +21,7 @@ def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
         scan = ["bash", str(ROOT / "docker/swarm-node/scan.sh"), image, str(out)]
         done = subprocess.run(scan, capture_output=True, text=True, timeout=180)
     finally:
-        subprocess.run(["docker", "rmi", "--force", image], check=True, capture_output=True, timeout=60)
+        subprocess.run(["docker", "rmi", "--force", image], capture_output=True, timeout=60)
     assert done.returncode in (0, 1), done.stderr
     return done, (out / "findings.txt").read_text().splitlines()
 
