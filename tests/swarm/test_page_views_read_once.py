@@ -15,7 +15,6 @@ pytestmark = pytest.mark.unit
 
 SLUG = "sw"
 NOW = 1_000_000
-POD = {"pod_namespace": "w", "pod_name": "p", "pod_uid": "u"}
 
 
 def opened() -> RedisStore:
@@ -37,7 +36,8 @@ def requests(store: RedisStore, read: Callable[[], object]) -> int:
 def waiting(store: RedisStore, number: int) -> AgentRecord:
     """A pod agent on its own seat whose attempt waits on a recovery decision."""
     named = AgentRecord(store.next_name(SLUG, "eng"), "eng", f"t{number}", seat=f"eng-{number}@{SLUG}")
-    agent = store.start_execution(SLUG, replace(named, runtime_backend="kubernetes", runtime_target=POD))
+    target = {"pod_namespace": "w", "pod_name": f"p{number}", "pod_uid": f"u{number}"}
+    agent = store.start_execution(SLUG, replace(named, runtime_backend="kubernetes", runtime_target=target))
     material = {
         "execution_id": agent.execution_id,
         "generation": 1,
@@ -86,7 +86,9 @@ def test_a_recovery_card_of_an_attempt_that_left_its_seat_is_not_shown() -> None
 def controlled(store: RedisStore, count: int) -> list[AgentRecord]:
     """Agents of one swarm, the first with a control queued just now."""
     agents = [
-        store.start_execution(SLUG, AgentRecord(store.next_name(SLUG, "eng"), "eng", f"t{number}"))
+        store.start_execution(
+            SLUG, AgentRecord(store.next_name(SLUG, "eng"), "eng", f"t{number}", seat=f"eng-{number + 1}@{SLUG}")
+        )
         for number in range(count)
     ]
     queued = {"state": "queued", "at": lease.now_ms(store)}
