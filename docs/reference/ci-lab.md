@@ -707,10 +707,10 @@ pool document, the queue wait gauge and the swarm reading the claim hold reads.
 
 ## Alerts and dashboard
 
-Nine Prometheus alerts and a row of lab panels in Grafana watch the lab. They read the lab
+Eleven Prometheus alerts and a row of lab panels in Grafana watch the lab. They read the lab
 [metrics](#metrics) from the scheduler's metrics port, `9108`, and the kube-state-metrics and
 cAdvisor series of the `ci-lab` namespace. Both live in the deployment repository, where they
-landed in its pull request 1825 on 18 November 2026. Every alert is a `warning` and reaches the
+first landed in its pull request 1825 on 18 November 2026. Every alert is a `warning` and reaches the
 ntfy warning topic through the cluster's existing Alertmanager.
 
 The alert `CILabVerdictMismatch` shares its name with the [reuse audit](#reuse-audit)'s exception.
@@ -724,7 +724,7 @@ counts. The exception is raised in Python by `scripts.ci_lab.audit` and never re
 | `k8s/manifests/ops/ci-lab-prometheusrule.yaml` | The PrometheusRule `ci-lab`: one group, `ci-lab`, evaluated every 60 seconds, labelled `release: kube-prometheus-stack` | The `ops-config` Argo CD Application syncs `k8s/manifests/ops` recursively from `dev`, with automated prune and self heal. The `kube-prometheus-stack` Prometheus sets no rule selector, so the chart default loads every PrometheusRule labelled with its release name, as it does the `ci-delivery` rule file beside this one |
 | `stacks/observability/provisioning/dashboards/CI/ci-delivery.json` | The CI Performance dashboard, uid `ci-delivery`, whose `CI lab` row holds the [lab panels](#lab-panels) | A push to `dev` under `stacks/` runs the `build-and-deploy.yml` workflow, which deploys the observability compose stack. Grafana mounts `provisioning/` read only. Its file provider sets `foldersFromFilesStructure: true`, so the dashboard lands in the `CI` folder |
 | `tests/prometheus/ci-lab.test.yml` | promtool cases: each alert fires on one input and stays silent on at least one other | The `Prometheus rule tests (promtool)` job of the CI Validate workflow |
-| `tests/unit/ci_lab/test_observability.py` | Pins the nine alert names, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, and the lab row of the CI Performance dashboard | The `Python tests (pytest)` job of the CI Validate workflow |
+| `tests/unit/ci_lab/test_observability.py` | Pins the eleven alert names, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, and the lab row of the CI Performance dashboard | The `Python tests (pytest)` job of the CI Validate workflow |
 
 Both reach their targets on merge into `dev`, with no promotion step. Self heal reverts a hand
 edit of the live PrometheusRule, so change the file by pull request.
@@ -766,23 +766,28 @@ inhibit_rules:
 
 ### The alerts
 
+The adjacent [alert inventory](ci-lab-alerts.json) lists the deployed names. The documentation
+check requires both this table and the expression declarations below to match that list.
+
 | Alert | Fires when | Holds for | One alert per | First check |
 |---|---|---|---|---|
-| `CILabQueueWaitHigh` | The predicted wait of the hotfix, pull request or queue class is over 1200 seconds, the 20 minute default past which the Doctor's [lab behind](swarm-thresholds.md#lab-behind) verdict fires. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the Doctor reads that wait as 0. Promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
+| `CILabQueueWaitHigh` | The predicted wait of the hotfix or queue class is over 1200 seconds, the 20 minute default past which the Doctor's [lab behind](swarm-thresholds.md#lab-behind) verdict fires. A [wait the lab cannot predict](#a-wait-the-lab-cannot-predict) reads `+Inf` and fires it too, while the Doctor reads that wait as 0. Pull requests, promotion and backfill never fire it | 10 minutes | class | Slots busy against slots total, and whether the worker pool sits at its maximum |
 | `CILabWorkersPending` | At least one `ci-lab-worker-*` pod in `ci-lab` is Pending | 15 minutes | the pool | The worker's `FailedScheduling` notes, and whether a node of the home lab CI pool has room for its requests. A pending worker never preempts another pod, see [Worker scheduling priority](#worker-scheduling-priority) |
 | `CILabPullRequestBlockedByCap` | Pull request units are queued, every slot is busy, and any HorizontalPodAutoscaler in `ci-lab`, in the deployed chart the one KEDA builds from the [worker ScaledObject](#packing), wants at least its maximum replicas. An autoscaler at its maximum in another namespace does not count | 10 minutes | the pool; its value is the queued pull request units | The worker maximum, `elasticity.ceilingWorkers`; raising it is the operator's elasticity budget |
 | `CILabSchedulerBlind` | Prometheus holds no `ci_lab_slots_wanted` series while the `ci-lab-scheduler` Deployment asks for at least one replica. A scheduler scaled to zero, or no Deployment, keeps it silent | 10 minutes | the scheduler | The scheduler's scrape target and port `9108`; the worker ScaledObject sizes the worker pool from this gauge and holds the current workers, never fewer than `elasticity.floorWorkers`, while it is missing |
 | `CILabCacheMissRatioHigh` | The git or uv node cache missed more than half its lookups over 30 minutes, with at least 10 misses. A cache with misses and no hit series counts its hits as 0. The verdict cache never fires it | 15 minutes | cache | The node cache DaemonSet on the CI nodes and the age of its git mirror |
 | `CILabScaleFlapping` | Over the last hour, sampled every 5 minutes, the worker Deployment's replicas rose against 5 minutes earlier in at least 4 samples and fell in at least 4. One ramp up and down again does not fire it | no hold | the pool; its value is the rising samples | Lengthen the scale down stabilisation window of the worker ScaledObject, `elasticity.scaleDownWindowSeconds`. The alert's own text names the cloud autoscaler, which manages none of the workers' nodes |
-| `CILabUnitsOverdue` | At least one leased unit has run past the [limit of its kind](#limit-per-kind) | 15 minutes | kind, with its measured seconds and its limit; its value is the overdue units of the kind | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
+| `CILabUnitsOverdue` | The oldest leased unit of a kind is over 600 seconds old and at least one unit of that kind has run past the [limit of its kind](#limit-per-kind) | no hold | kind, with its measured seconds and its limit; its value is the oldest unit's age in seconds | The worker holding the lease; an expired lease requeues the unit once and loses it on the second expiry, see [Retry policy](#retry-policy) |
 | `CILabUnitsLost` | `ci_lab_units_lost_total` rose in the last hour, or its series first appeared in that hour above 0 | no hold | the lab | The `reaped <job> lost` lines of the scheduler log, then the workers that held those jobs for evictions, memory kills and node loss; see [Retry policy](#retry-policy). It clears an hour after the last lost unit |
 | `CILabVerdictMismatch` | A gate's shadow mismatch counter rose in the last hour, or its series first appeared in that hour above 0 | no hold | gate | The mismatch rows of the [shadow report](#report), before the lab grades that gate for merges. It clears an hour after the gate's last new mismatch |
+| `CILabWorkerRestartLoop` | A worker container's restart count exceeds its minimum over the last 30 minutes by more than 3 | 5 minutes | worker container | Compare its image ID with the scheduler's `CI_LAB_IMAGE`, then read the previous container log for startup failures or memory kills |
+| `CILabWorkerStaleImage` | A worker image ID is absent from every node cache warm container | 45 minutes | image ID; its value is the worker containers using that image | Check the scheduler's access to the Kubernetes API, its Role's permission to get pods and the answer to worker lease calls; a stale worker receives 426 only when the scheduler can read its pod |
 
 The rule expressions, without labels and annotations:
 
 ```yaml
 - alert: CILabQueueWaitHigh
-  expr: max by (class) (ci_lab_queue_wait_seconds{class=~"hotfix|pull_request|queue"}) > 1200
+  expr: max by (class) (ci_lab_queue_wait_seconds{class=~"hotfix|queue"}) > 1200
   for: 10m
 - alert: CILabWorkersPending
   expr: sum(kube_pod_status_phase{namespace="ci-lab", pod=~"ci-lab-worker-.+", phase="Pending"}) > 0
@@ -819,8 +824,9 @@ The rule expressions, without labels and annotations:
     count_over_time((max(kube_deployment_spec_replicas{namespace="ci-lab", deployment="ci-lab-worker"})
     - max(kube_deployment_spec_replicas{namespace="ci-lab", deployment="ci-lab-worker"} offset 5m) < 0)[1h:5m]) >= 4
 - alert: CILabUnitsOverdue
-  expr: max by (kind, middle, slow, limit) (ci_lab_units_overdue) > 0
-  for: 15m
+  expr: >-
+    max by (kind, middle, slow, limit) (ci_lab_oldest_unit_age_seconds) > 600
+    and max by (kind, middle, slow, limit) (ci_lab_units_overdue) > 0
 - alert: CILabUnitsLost
   expr: >-
     sum(increase(ci_lab_units_lost_total[1h])) > 0
@@ -829,6 +835,17 @@ The rule expressions, without labels and annotations:
   expr: >-
     sum by (gate) (increase(ci_lab_verdict_mismatch_total[1h])) > 0
     or sum by (gate) (ci_lab_verdict_mismatch_total unless ci_lab_verdict_mismatch_total offset 1h) > 0
+- alert: CILabWorkerRestartLoop
+  expr: >-
+    kube_pod_container_status_restarts_total{namespace="ci-lab", container="worker"}
+    - min_over_time(kube_pod_container_status_restarts_total{namespace="ci-lab", container="worker"}[30m]) > 3
+  for: 5m
+- alert: CILabWorkerStaleImage
+  expr: >-
+    count by (image_id) (kube_pod_container_info{namespace="ci-lab", container="worker"})
+    unless on (image_id)
+    count by (image_id) (kube_pod_container_info{namespace="ci-lab", container="warm"})
+  for: 45m
 ```
 
 Each rule also carries a `summary` and a `description` annotation, and the promtool cases compare
@@ -873,7 +890,7 @@ lines of a metric with no sample, so Prometheus stores no series for it until th
 |---|---|---|
 | `ci_lab_slots_wanted` | `CILabSchedulerBlind`, Lab slots asked for, Lab capacity now, the worker ScaledObject | `metrics.observe_load`, from `scripts.ci_lab.capacity.slots_wanted` of the served load snapshot on every scrape after the scheduler's first build finishes, so it lags the queue by that snapshot's age and `CILabSchedulerBlind` fires only while Prometheus scrapes no running scheduler; a stale series never fires it, and `ci_lab_load_age_seconds` shows a refresh that stopped |
 | `ci_lab_units_overdue` | `CILabUnitsOverdue` | `metrics.observe_load`, on every scrape |
-| `ci_lab_oldest_unit_age_seconds` | No alert or panel | `metrics.observe_load`, on every scrape |
+| `ci_lab_oldest_unit_age_seconds` | `CILabUnitsOverdue` | `metrics.observe_load`, on every scrape |
 | `ci_lab_workers_ready` | Lab capacity now, as `Workers ready (heartbeat)` | `metrics.observe_load`, on every scrape |
 | `ci_lab_core_seconds_total` | Lab totals | `metrics.observe_unit`, which `Scheduler._finished` calls once for each finished attempt whose worker uploaded a report |
 | `ci_lab_heads_graded_total` | Commits graded by the lab per day, Lab totals | `Scheduler._advance`, once for each grade it closes |
