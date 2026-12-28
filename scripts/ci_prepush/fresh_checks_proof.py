@@ -268,6 +268,7 @@ def _left_out(root: Path, repository: str, branch: str, runs: list[dict[str, Any
 
 
 def refusals(root: Path, base: str, repository: str, branch: str, tests: Sequence[str] = (TEST,)) -> dict[str, str]:
+    """Return why no run proves the landing by each of these tests that has none, reading each run once."""
     query = f"branch={quote(branch, safe='')}&event=workflow_dispatch&per_page={RUNS}"
     route = f"repos/{repository}/actions/workflows/proofs.yml/runs?"
     runs = json.loads(_read(f"{route}{query}"))["workflow_runs"]
