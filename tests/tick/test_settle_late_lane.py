@@ -1,0 +1,89 @@
+from threading import Event
+
+import pytest
+
+from scripts.tick import engine, pool, registry
+from scripts.tick.deadline import Deadline
+from scripts.tick.step import Context, Domain, Lane, Result
+
+
+class View:
+    def read(self, domain: Domain, key: str) -> object | None:
+        return None
+
+
+@pytest.mark.feature("tick-settle-after-finished-prerequisites")
+@pytest.mark.parametrize("handed", [False, True], ids=["same graph", "handed lane"])
+@pytest.mark.parametrize("dropped", [False, True], ids=["finished needs", "dropped need"])
+def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
+    monkeypatch: pytest.MonkeyPatch, handed: bool, dropped: bool
+) -> None:
+    named = {step.name: step for step in registry.steps()}
+    settle = named["settle"]
+    dispatch = named["dispatch seat"]
+    needs = [named[name] for name in sorted(settle.needs - {dispatch.name})]
+    called: list[str] = []
+    later: list[tuple[engine.StepRecord, ...]] = []
+    for step in needs:
+        monkeypatch.setattr(step, "needs", frozenset())
+        monkeypatch.setitem(step.__dict__, "run", lambda ctx: Result())
+    monkeypatch.setattr(dispatch, "needs", frozenset(step.name for step in needs))
+    monkeypatch.setitem(settle.__dict__, "run", lambda ctx: called.append("settle") or Result())
+    if handed:
+        monkeypatch.setattr(named["orphans"], "lane", Lane("slow"))
+
+    with pool.running(critical_s=60.0, reserves={}) as current:
+
+        def finish(ctx: Context) -> Result:
+            current.critical = Deadline.after(-1.0)
+            return Result()
+
+        monkeypatch.setitem(dispatch.__dict__, "run", finish)
+        if dropped:
+            current.critical = Deadline.after(-1.0)
+        first = engine.run_graph(
+            (*needs, dispatch, settle), Context(View(), Deadline.after(10.0)), finished=later.append
+        )
+    records = {row.name: row for rows in (first, *later) for row in rows}
+    assert records[dispatch.name].outcome == engine.OK
+    assert called == ([] if dropped else ["settle"])
+    assert records[settle.name].skipped is dropped
+    if dropped:
+        assert records["reap"].skipped
+
+
+@pytest.mark.feature("tick-settle-after-finished-prerequisites")
+def test_settle_stays_off_when_a_required_step_is_cut(monkeypatch: pytest.MonkeyPatch) -> None:
+    named = {step.name: step for step in registry.steps()}
+    settle, reap, dispatch = (named[name] for name in ("settle", "reap", "dispatch seat"))
+    running, release = Event(), Event()
+    called: list[str] = []
+    monkeypatch.setattr(reap, "needs", frozenset())
+    monkeypatch.setattr(dispatch, "needs", frozenset())
+    monkeypatch.setattr(settle, "needs", frozenset({reap.name, dispatch.name}))
+    monkeypatch.setitem(settle.__dict__, "run", lambda ctx: called.append("settle") or Result())
+
+    def holds(ctx: Context) -> Result:
+        running.set()
+        assert release.wait(10.0)
+        return Result()
+
+    monkeypatch.setitem(reap.__dict__, "run", holds)
+    try:
+        with pool.running(critical_s=60.0, reserves={}) as current:
+
+            def finish(ctx: Context) -> Result:
+                assert running.wait(10.0)
+                current.critical = Deadline.after(-1.0)
+                return Result()
+
+            monkeypatch.setitem(dispatch.__dict__, "run", finish)
+            records = {
+                row.name: row
+                for row in engine.run_graph((reap, dispatch, settle), Context(View(), Deadline.after(10.0)))
+            }
+    finally:
+        release.set()
+    assert records["reap"].cut
+    assert records["settle"].skipped
+    assert called == []
