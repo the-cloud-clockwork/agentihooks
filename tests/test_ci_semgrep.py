@@ -433,7 +433,8 @@ def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
         (rule,) = yaml.safe_load(path.read_text())["rules"]
         fixture = path.with_suffix(".py")
         assert rule["id"] == path.stem
-        assert rule["paths"]["include"] in (["/tests/", fixture.name], ["*.py"])
+        everywhere = rule["id"] == "module-constant-assigned-twice"
+        assert rule["paths"]["include"] == (["*.py"] if everywhere else ["/tests/", fixture.name])
         text = fixture.read_text()
         assert f"# ruleid: {rule['id']}" in text
         assert f"# ok: {rule['id']}" in text
