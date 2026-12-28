@@ -17,12 +17,13 @@ from scripts.scheduler import service
 pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
-SUPERVISOR = """
+SUPERVISOR = r"""
 import sys
 from pathlib import Path
 from scripts.scheduler import service
 service.real_home = lambda: Path(sys.argv[1])
-service._command = lambda mode: [sys.executable, "-c", "import time; time.sleep(60)"]
+RUNNER = "import os, time; parent = os.getppid()\nwhile os.getppid() == parent: time.sleep(0.05)"
+service._command = lambda mode: [sys.executable, "-c", RUNNER]
 sys.exit(service.main(["supervise"]))
 """
 STORE = {
