@@ -205,7 +205,7 @@ def test_a_write_that_closes_nothing_sends_one_request(
         return ask(sock, slug, path, payload)
 
     monkeypatch.setattr(writer_client, "ask", noted)
-    host.update(**fields)
+    host.update(10.0, **fields)
     assert sent == ["tasks/t1", "operations"]
 
 

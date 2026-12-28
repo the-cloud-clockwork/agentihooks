@@ -139,12 +139,17 @@ def in_process(slug: str, path: str, payload: dict[str, Any] | None = None) -> d
     return database_ledger.request(slug, path, payload)
 
 
+def closes(op: dict[str, Any]) -> bool:
+    """Whether a write closes a task it names."""
+    fields: dict[str, Any] = op.get("fields") or {}
+    return op.get("op") == "task_update" and str(op.get("item")).startswith("tasks/") and fields.get("state") == "done"
+
+
 def closing(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The writes of one operations request that close a task; a write that names no task is left to the route code,
-    which refuses it."""
+    """The writes of one operations request that close a task; one that names no task is left to the route code, which
+    refuses it."""
     ops: list[dict[str, Any]] = (payload or {}).get("ops") or []
-    updates = [op for op in ops if op.get("op") == "task_update" and str(op.get("item")).startswith("tasks/")]
-    return [op for op in updates if (op.get("fields") or {}).get("state") == "done"]
+    return [op for op in ops if closes(op)]
 
 
 def gathered(slug: str, ops: list[dict[str, Any]]) -> None:
@@ -168,8 +173,8 @@ def routed(timeout: float, slug: str, path: str, payload: dict[str, Any] | None 
     timeout. A write that closes a task goes out once the writer gathered what its close needs from GitHub."""
     if timing.PASS.get() is not None:
         return in_process(slug, path, payload)
-    if path == "operations" and (closes := closing(payload)):
-        gathered(slug, closes)
+    if path == "operations" and (closed := closing(payload)):
+        gathered(slug, closed)
     try:
         sock = connected(timeout)
     except OSError:
