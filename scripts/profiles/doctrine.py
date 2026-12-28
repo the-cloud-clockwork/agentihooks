@@ -17,6 +17,7 @@ from typing import Any, cast
 
 from hooks import config
 from hooks.context import profile_chain
+from hooks.doctrine import slicer
 from scripts.profiles import sidecar
 from scripts.profiles.sidecar import DoctrineError
 
@@ -27,7 +28,7 @@ INDEX = "index.json"
 HOMES = ("CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME")
 LABELS = {"bundle": "shared", "shared bundle": "shared-bundle", "user bundle": "user-bundle"}
 HEADING = re.compile(r"## (.+)")
-NUMBERED = re.compile(r"## (\d+(?:\.\d+)*)\.?\s")
+NUMBERED = slicer.NUMBERED
 FENCE = re.compile(r"(```|~~~)")
 FRONT = re.compile(r"---[ \t]*\r?\n(.*?)^---[ \t]*(?:\r?\n|$)", re.S | re.M)
 SECTION_NUMBER = re.compile(r"\d+(?:\.\d+)*")
@@ -199,7 +200,7 @@ def _headed(text: str) -> list[tuple[str, str, str]]:
 
 def _numbered(text: str) -> list[tuple[str, str, str]]:
     return [
-        (mark.group(1), piece.split("\n", 1)[0].removeprefix("## ").strip(), piece)
+        (mark.group(1), piece.split("\n", 1)[0].lstrip("#").strip(), piece)
         if mark
         else ("preamble", describe(piece), piece)
         for mark, piece in _sections(text, NUMBERED)
@@ -267,7 +268,7 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
     aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
-        _, body = _front(path.read_bytes().decode())
+        body = config.manifesto_body(path)
         layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
         docs += [
             replace(doc, description=layer + doc.description) for doc in _documents(path.stem, "#", _numbered(body))
