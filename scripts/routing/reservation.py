@@ -77,11 +77,12 @@ def primary_login_ceiling(account: str, environ: Mapping[str, str]) -> float | N
 @dataclass(frozen=True)
 class SlotGate:
     """The master accounts closed to workers at the worker line; ``answered`` is false when they are the wide hold of a
-    failed look up of the live masters."""
+    failed look up of the live masters, and ``failure`` then says why it failed."""
 
     harness: str
     accounts: frozenset[str]
     answered: bool = field(default=True, compare=False)
+    failure: str = field(default="", compare=False)
 
     @property
     def reason(self) -> str:
@@ -99,17 +100,17 @@ def slot_gate(harness: str, environ: Mapping[str, str]) -> SlotGate:
     from scripts.storage.errors import StoreError
     from scripts.swarm.store import Unreachable
 
-    answered = True
+    answered, failure = True, ""
     try:
         try:
             accounts = master_account.load_live(environ)
-        except (Unreachable, StoreError, *state.unavailable(environ)):
-            answered = False
+        except (Unreachable, StoreError, *state.unavailable(environ)) as error:
+            answered, failure = False, str(error) or type(error).__name__
             accounts = master_account.load_logins(environ)
         held = frozenset(account_key(each.slug) for each in accounts if each.harness == harness)
-        return SlotGate(harness, held, answered)
-    except (OSError, StoreError):
-        return SlotGate(harness, frozenset(), answered=False)
+        return SlotGate(harness, held, answered, failure)
+    except (OSError, StoreError) as error:
+        return SlotGate(harness, frozenset(), answered=False, failure=failure or str(error))
 
 
 def _session(harness: str, pid: int, proc: Path) -> bool:

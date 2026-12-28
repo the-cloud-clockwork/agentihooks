@@ -400,10 +400,14 @@ handoff target then hold every declared master login at once: each harness's
 first slot (`master-account-claude`, `master-account-codex`) and the Claude login
 slots two to five (`master-account-claude-2` to `master-account-claude-5`). The
 same wide hold stands while no swarm has a live master. A running worker
-is not ordered away by the failure alone: its session keeps the accounts of its
-last answered look up and asks again at the next tool call. Once no look up has
-answered for two minutes since the first failure, every declared master login
-holds for it too, together with the accounts of that last answer. The swarm tick
+is not ordered away by the failure alone: the newest answer any session of its
+host got in the last two minutes says which accounts hold. Without one, its
+session keeps the accounts of its own last answered look up and asks again at the
+next tool call. Once two minutes have passed since its first failure, every
+declared master login holds for it too, together with the accounts of that last
+answer. An answer is shared only between sessions of the same harness and message
+server that may read the same swarms. Each failed look up of a session writes the
+line `live masters look up failed` with its reason to the hook log. The swarm tick
 waits the same two minutes before it warns a worker whose account only a failed
 look up holds.
 

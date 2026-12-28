@@ -9,6 +9,17 @@
     "tests/routing/test_live_master_reservation.py::test_two_failed_look_ups_order_a_worker_away_when_nobody_on_its_host_had_an_answer",
     "tests/routing/test_live_master_reservation.py::test_a_neighbours_answer_that_names_the_workers_account_orders_it_away_at_once",
     "tests/routing/test_live_master_reservation.py::test_a_neighbours_answer_counts_for_two_minutes",
-    "tests/routing/test_live_master_reservation.py::test_each_failed_look_up_of_a_session_leaves_one_log_line"
+    "tests/routing/test_live_master_reservation.py::test_each_failed_look_up_of_a_session_leaves_one_log_line",
+    "tests/context/test_host_masters.py::test_an_answer_counts_under_two_minutes_and_never_from_the_future",
+    "tests/context/test_host_masters.py::test_the_newest_answer_counts_also_when_an_older_one_is_written_after_it",
+    "tests/context/test_host_masters.py::test_an_answer_far_in_the_future_gives_way_to_the_next_one",
+    "tests/context/test_host_masters.py::test_an_answer_counts_only_for_its_harness_store_and_swarms",
+    "tests/context/test_host_masters.py::test_a_record_that_cannot_be_read_counts_as_no_answer",
+    "tests/context/test_host_masters.py::test_a_process_without_a_swarm_store_shares_nothing",
+    "tests/context/test_host_masters.py::test_an_answer_without_a_masters_account_is_an_answer",
+    "tests/routing/test_host_answer_check.py::test_the_registered_check_passes_on_the_installed_rule",
+    "tests/routing/test_host_answer_check.py::test_the_check_fails_once_the_answer_of_a_neighbour_is_not_used",
+    "tests/routing/test_host_answer_check.py::test_the_check_fails_once_an_answer_counts_shorter_or_longer",
+    "tests/routing/test_host_answer_check.py::test_the_check_fails_once_the_worker_line_moves"
   ]
 }
