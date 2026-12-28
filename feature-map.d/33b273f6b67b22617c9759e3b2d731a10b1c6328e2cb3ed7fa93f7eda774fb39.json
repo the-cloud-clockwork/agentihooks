@@ -34,6 +34,6 @@
     "tests/test_folder_search_check.py::test_the_registered_check_fails_once_searches_run_whole_or_are_all_refused",
     "tests/test_folder_search_check.py::test_the_registered_check_fails_once_only_the_shell_searches_run_whole",
     "tests/test_folder_search_check.py::test_the_registered_check_fails_once_shell_searches_leave_only_the_dotenv_out",
-    "tests/test_folder_search_check.py::test_the_registered_check_asks_the_grep_tool_for_the_startup_file_too"
+    "tests/test_folder_search_check.py::test_the_registered_check_asks_for_the_code_line_and_the_startup_file_in_the_grep_tool"
   ]
 }

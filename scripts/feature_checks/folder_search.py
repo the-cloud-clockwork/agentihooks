@@ -1,7 +1,7 @@
 """Live check that the hooks of the installed build keep a planted made up dotenv and shell startup file out of every
 content search over their folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or
-refused. Three more checks show that they refuse a recursive search another machine runs, a quoted read of a dotenv there, and a read of a
-planted dotenv behind a launcher, in a shell if or in brackets."""
+refused. Three more checks show that they refuse a recursive search another machine runs, a quoted read of a dotenv
+there, and a read of a planted dotenv behind a launcher, in a shell if or in brackets."""
 
 import json
 import os
@@ -100,8 +100,8 @@ def hides_credentials() -> bool:
         narrowed = pool.submit(asked, place, "Grep", grep, "bypassPermissions")
         refused = pool.submit(asked, place, "Grep", grep, "default")
         shell = all(CODE in line.result() and PLANTED not in line.result() for line in lines)
-        left_out = narrowed.result()[0].get("glob", "").partition("!{")[2].partition("}")[0].split(",")
-        return shell and {".env", STARTUP} <= set(left_out) and REFUSAL in refused.result()[1]
+        glob = narrowed.result()[0].get("glob", "")
+        return shell and "!{.env," in glob and STARTUP in glob and REFUSAL in refused.result()[1]
 
 
 def tells_apart(refused: tuple[str, ...], refusal: str, passed: tuple[str, ...]) -> bool:

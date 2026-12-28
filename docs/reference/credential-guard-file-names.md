@@ -67,7 +67,8 @@ names or counts run unchanged, and so does the Glob tool.
 
 Two cases stay open. Where the call can not be changed, a search of a file held
 in a shell variable, such as `grep X "$f"` in a loop, runs unchecked. A narrowed
-shell search does not leave out `.aws/credentials`.
+shell search does not leave out `.aws/credentials`, because `grep` excludes by file
+name alone and ordinary files are named `credentials` too.
 
 ### Searches on another machine
 
