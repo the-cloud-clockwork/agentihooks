@@ -309,7 +309,7 @@ def test_a_partial_probe_keeps_its_kills_and_leaves_other_mutants_unfinished(
 
 
 @pytest.mark.feature("mutation-gate-keeps-results")
-def test_a_failed_probe_uploads_its_results_and_does_not_skip_replanning() -> None:
+def test_a_failed_probe_uploads_its_results_and_starts_no_replanning() -> None:
     import yaml
 
     jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/proofs.yml").read_text())["jobs"]
@@ -318,6 +318,6 @@ def test_a_failed_probe_uploads_its_results_and_does_not_skip_replanning() -> No
     )
     assert upload["if"] == "always()"
     condition = jobs["mutation-replan"]["if"].removeprefix("${{").removesuffix("}}")
-    for result, expected in (("success", True), ("failure", True), ("skipped", False)):
+    for result, expected in (("success", True), ("failure", False), ("skipped", False)):
         expression = condition.replace("!cancelled()", "True").replace("needs.mutation-probe.result", repr(result))
         assert bool(eval(expression.replace("&&", " and ").strip(), {"__builtins__": {}})) is expected
