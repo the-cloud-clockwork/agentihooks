@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Lock
 from types import SimpleNamespace
 from typing import Any
 
@@ -79,11 +79,17 @@ def test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     sending = InboxStore.send
-    together = Barrier(2)
+    together, lock = Barrier(2), Lock()
+    attempts = 0
 
     def send(self: InboxStore, *args: Any, **kwargs: Any) -> Item:
+        nonlocal attempts
         if self.world == "" and args[-1] == mail.item.id:
-            together.wait(timeout=5)
+            with lock:
+                attempts += 1
+                first = attempts <= 2
+            if first:
+                together.wait(timeout=5)
         return sending(self, *args, **kwargs)
 
     monkeypatch.setattr(InboxStore, "send", send)
