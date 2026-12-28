@@ -1,0 +1,10 @@
+{
+  "id": "mcp-result-size-hint",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "The tools that answer with whole texts tell the client how large an answer may be, up to the limit at which the server cuts it.",
+  "seam": "the tool listing of hooks.mcp.build_server",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_the_tools_that_answer_whole_texts_say_how_large_an_answer_may_be"
+  ]
+}

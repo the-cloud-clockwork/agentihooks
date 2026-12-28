@@ -1,0 +1,11 @@
+{
+  "id": "mcp-profile-header-role",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t3-5",
+  "behaviour": "A request whose home names no role holds the role its profile header names, such as master in master+brain; the role of the home wins.",
+  "seam": "an MCP client over HTTP to scripts.mcp_serving.visibility.CallerVisibility",
+  "tests": [
+    "tests/test_mcp_visibility.py::test_the_profile_header_names_the_role_where_the_home_names_none",
+    "tests/test_mcp_visibility.py::test_the_role_of_the_home_wins_over_the_profile_header"
+  ]
+}

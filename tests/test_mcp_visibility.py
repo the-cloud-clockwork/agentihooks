@@ -1,5 +1,6 @@
-"""One visibility rule over list, read, call and prompt, and the marks of the guarded tools."""
+"""The tags of the served components, one visibility rule over them, and the hints and versions of the tools."""
 
+import asyncio
 from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,9 @@ from tests.mcp_homes import caller, reply, write_home
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
 
 ASK = "anthropic/requiresUserInteraction"
+SIZE = "anthropic/maxResultSizeChars"
+SWARM = "x-agentihooks-swarm"
+PROFILE = "x-agentihooks-profile"
 
 
 @pytest.fixture(autouse=True)
@@ -56,8 +60,8 @@ async def _works(request: Awaitable[object]) -> bool:
     return True
 
 
-async def _seen(server: Any, home: Path | None) -> dict[str, bool]:
-    async with caller(server, home) as client:
+async def _seen(server: Any, home: Path | None, sent: dict[str, str] | None = None) -> dict[str, bool]:
+    async with caller(server, home, sent=sent) as client:
         return {
             "tools": "tagged_tool" in {found.name for found in await client.list_tools()},
             "resources": "tagged_one" in {found.name for found in await client.list_resources()},
@@ -107,26 +111,190 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
 
 
 @pytest.mark.feature("mcp-guarded-tool-marks")
-async def test_the_guarded_tools_are_marked_destructive_and_ask_the_user_only_when_set(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("setting", "sent", "asks"),
+    [
+        ("", {}, True),
+        ("", {SWARM: "demo"}, False),
+        ("", {"x-agentihooks-agent-name": "engineer@323133-1"}, False),
+        ("", {"x-agentihooks-worker-run": "1"}, False),
+        ("true", {SWARM: "demo"}, True),
+        ("false", {}, False),
+    ],
+)
+async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
+    monkeypatch: pytest.MonkeyPatch, setting: str, sent: dict[str, str], asks: bool
 ) -> None:
     from hooks.mcp import build_server
     from scripts.mcp_serving.visibility import GUARDED
 
-    async def marks() -> dict[str, tuple[bool, bool]]:
-        async with caller(build_server(["conditions"]), None) as client:
-            return {
-                tool.name: (
-                    bool(tool.annotations and tool.annotations.destructive_hint),
-                    (tool.meta or {}).get(ASK) is True,
-                )
-                for tool in await client.list_tools()
-            }
+    monkeypatch.setenv("AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION", setting)
+    async with caller(build_server(["conditions", "enforcement"]), None, sent=sent) as client:
+        marks = {
+            tool.name: (
+                bool(tool.annotations and tool.annotations.destructive_hint),
+                (tool.meta or {}).get(ASK) is True,
+            )
+            for tool in await client.list_tools()
+        }
+    assert GUARDED == {"condition_set", "condition_clear", "enforcement_clear"}
+    assert {marks[name] for name in GUARDED} == {(True, asks)}
+    assert {mark for name, mark in marks.items() if name not in GUARDED} == {(False, False)}
 
-    quiet = await marks()
-    monkeypatch.setenv("AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION", "true")
-    asking = await marks()
-    assert GUARDED == {"condition_set", "condition_clear"}
-    assert {quiet[name] for name in GUARDED} == {(True, False)}
-    assert {asking[name] for name in GUARDED} == {(True, True)}
-    assert quiet["condition_list"] == asking["condition_list"] == (False, False)
+
+@pytest.mark.feature("mcp-swarm-visibility")
+@pytest.mark.parametrize(
+    ("swarm", "shown"), [(None, False), ("", False), ("${AGENTIHOOKS_SWARM:-}", False), ("demo", True)]
+)
+async def test_a_swarm_component_is_listed_and_answered_only_for_a_request_that_names_its_swarm(
+    swarm: str | None, shown: bool
+) -> None:
+    seen = await _seen(_tagged({"swarm"}), None, {} if swarm is None else {SWARM: swarm})
+    assert seen == dict.fromkeys(seen, shown)
+
+
+@pytest.mark.feature("mcp-swarm-visibility")
+async def test_the_culture_of_a_swarm_is_offered_inside_a_swarm_only() -> None:
+    from hooks.mcp import build_server
+
+    async def offered(sent: dict[str, str]) -> tuple[set[str], set[str]]:
+        async with caller(build_server(["culture"]), None, sent=sent) as client:
+            templates = {found.name for found in await client.list_resource_templates()}
+            return templates, {found.name for found in await client.list_prompts()}
+
+    assert await offered({}) == (set(), set())
+    assert await offered({SWARM: "demo"}) == ({"swarm_culture", "swarm_seat"}, {"swarm_culture"})
+
+
+@pytest.mark.feature("mcp-profile-header-role")
+@pytest.mark.parametrize(
+    ("profile", "shown"),
+    [("master+brain", True), ("brain,master", True), ("engineer+brain", False), ("mastery", False), ("", False)],
+)
+async def test_the_profile_header_names_the_role_where_the_home_names_none(profile: str, shown: bool) -> None:
+    seen = await _seen(_tagged({"role:master"}), None, {PROFILE: profile})
+    assert seen == dict.fromkeys(seen, shown)
+
+
+@pytest.mark.feature("mcp-profile-header-role")
+async def test_the_role_of_the_home_wins_over_the_profile_header(tmp_path: Path) -> None:
+    home = write_home(tmp_path / "engineer", {"rule/one": "e"}, role="engineer")
+    seen = await _seen(_tagged({"role:master"}), home, {PROFILE: "master+brain"})
+    assert seen == dict.fromkeys(seen, False)
+
+
+def _tags_of(component: Any) -> set[str]:
+    return set(((component.meta or {}).get("fastmcp") or {}).get("tags") or ())
+
+
+@pytest.mark.feature("mcp-component-tags")
+async def test_every_component_carries_the_tags_of_its_category() -> None:
+    from hooks.mcp import build_server
+    from hooks.mcp._registry import ALL_CATEGORIES
+
+    found: dict[str, set[str]] = {}
+    for category in ALL_CATEGORIES:
+        async with caller(build_server([category]), None, sent={SWARM: "demo"}) as client:
+            found.update({tool.name: _tags_of(tool) for tool in await client.list_tools()})
+            if category == "culture":
+                components = [*await client.list_resource_templates(), *await client.list_prompts()]
+                assert [_tags_of(one) for one in components] == [{"swarm"}] * 3
+    operator = {name for name in found if name.startswith(("enforcement_", "condition_"))}
+    old = {"brain_refresh", "brain_status"}
+    assert len(operator) == 7 and {"channel_publish", "timer_add", "cron_add", "stopwatch_start"} <= set(found)
+    assert {name: tags for name, tags in found.items() if tags} == {
+        **dict.fromkeys(operator, {"operator"}),
+        **dict.fromkeys(old, {"deprecated"}),
+    }
+
+
+@pytest.mark.feature("mcp-result-size-hint")
+async def test_the_tools_that_answer_whole_texts_say_how_large_an_answer_may_be() -> None:
+    from hooks.mcp import build_server
+    from scripts.mcp_serving.limits import RESPONSE_LIMIT
+
+    async with caller(build_server(), None) as client:
+        sizes = {tool.name: (tool.meta or {}).get(SIZE) for tool in await client.list_tools()}
+    whole = {"condition_show", "doctrine_index", "prompt_get", "recall_get", "recall_timeline", "resource_read"}
+    assert {name: size for name, size in sizes.items() if size} == {
+        **dict.fromkeys(whole, RESPONSE_LIMIT),
+        "doctrine_read": 8_000,
+    }
+
+
+@pytest.mark.feature("mcp-version-policy")
+async def test_the_highest_version_is_served_and_an_older_one_only_when_pinned() -> None:
+    from hooks.mcp import _tools, build_server, tool_names
+
+    server = build_server(["disclosure"])
+    for version in ("1", "2"):
+
+        def pair(answer: str = version) -> str:
+            """Say which version answers."""
+            return answer
+
+        _tools.tool(server, name="pair", version=version)(pair)
+    async with caller(server, None) as client:
+        listed = [tool for tool in await client.list_tools() if tool.name == "pair"]
+        said = [(await client.call_tool("pair", version=version)).content[0].text for version in (None, "2", "1")]
+    assert [tool.meta["fastmcp"]["version"] for tool in listed if tool.meta] == ["2"]
+    assert said == ["2", "2", "1"]
+    assert (await asyncio.to_thread(tool_names, server)).count("pair") == 1
+
+
+@pytest.mark.feature("mcp-deprecated-alias")
+async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
+    from hooks.mcp import _tags, _tools, build_server
+    from scripts import mcp_client
+
+    server = build_server(["disclosure"])
+
+    def fresh(word: str) -> str:
+        """Say a word twice."""
+        return word * 2
+
+    _tools.tool(server, reads=True, tags={"swarm"})(fresh)
+    _tags.deprecated_alias(server, "stale", "fresh")
+    async with caller(server, None, sent={SWARM: "demo"}) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+        said = mcp_client.texts(await client.call_tool_mcp("stale", {"word": "ab"}))[0]
+    old, new = tools["stale"], tools["fresh"]
+    assert said == "abab"
+    assert old.input_schema == new.input_schema and old.annotations == new.annotations
+    assert old.description == "Deprecated: use fresh. Say a word twice."
+    assert _tags_of(old) == {"swarm", "deprecated"} and _tags_of(new) == {"swarm"}
+    assert (old.meta or {})[_tags.REPLACED_BY] == "fresh" and _tags.REPLACED_BY not in (new.meta or {})
+    async with caller(server, None) as client:
+        assert not {"stale", "fresh"} & {tool.name for tool in await client.list_tools()}
+        assert not await _works(client.call_tool("stale", {"word": "ab"}))
+
+
+@pytest.mark.feature("mcp-deprecated-alias")
+async def test_the_old_name_of_a_guarded_tool_stays_guarded() -> None:
+    from hooks.mcp import _tags, build_server
+
+    server = build_server(["enforcement"])
+    _tags.deprecated_alias(server, "enforcement_drop", "enforcement_clear")
+    async with caller(server, None) as client:
+        tool = next(tool for tool in await client.list_tools() if tool.name == "enforcement_drop")
+    assert tool.annotations and tool.annotations.destructive_hint and (tool.meta or {})[ASK] is True
+
+
+@pytest.mark.feature("mcp-session-tags-command")
+def test_the_command_prints_the_tags_of_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from scripts import install
+
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
+    monkeypatch.setattr("sys.argv", ["agentihooks", "mcp", "tags"])
+
+    def printed() -> list[str]:
+        install.main()
+        return capsys.readouterr().out.splitlines()
+
+    assert printed() == ["this session holds no tag: it is shown the components that ask for none"]
+    home = write_home(tmp_path / "home", {"rule/one": "e"}, role="engineer", connectors=("brain",))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(home))
+    monkeypatch.setenv("AGENTIHOOKS_SWARM", "demo")
+    assert printed() == ["connector:brain", "role:engineer", "swarm"]
