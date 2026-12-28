@@ -829,7 +829,7 @@ def test_hash_pages_read_the_first_bounded_table_batch_among_foreign_records(bus
     records.provision()
     put(records, **{GATE: ON_RECORDS.encode()})
     client = StoreClient(lambda: records)
-    for begin in range(0, 2000, 500):
+    for begin in range(0, 12000, 500):
         with client.pipeline() as pipe:
             for number in range(begin, begin + 500):
                 pipe.set(f"foreign-{number}", "x")
