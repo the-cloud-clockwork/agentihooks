@@ -1,10 +1,12 @@
 """Land a task worktree on dev in one command: fetch, rebase, prepush check and push, and again while dev moves."""
 
+import ast
 import io
 import json
 import os
 import shlex
 import subprocess
+import symtable
 import sys
 import time
 from collections.abc import Callable, Generator
@@ -190,7 +192,8 @@ def _ungraded(root: Path) -> None:
 
 def _touching(root: Path, older: str, base: str) -> list[str]:
     """Name each Python file dev gained from older to base beside each landed one it touches: the same file, a module
-    the landed one imports, or a file that imports the landed one."""
+    the landed one imports, or a file that imports the landed one, save an import that only passes through a package
+    initializer."""
 
     def imports(since: str, until: str) -> dict[str, set[str]]:
         names = publish.git(root, "diff", "--name-only", "--no-renames", since, until, "--", "*.py").splitlines()
@@ -202,7 +205,9 @@ def _touching(root: Path, older: str, base: str) -> list[str]:
         f"{new} touches {own}"
         for new, read in imports(older, base).items()
         for own, drawn in landed.items()
-        if new == own or type_gate.module_name(new) in drawn or type_gate.module_name(own) in read
+        if new == own
+        or (type_gate.module_name(new) in drawn and not _passes(root, own, new, older))
+        or (type_gate.module_name(own) in read and not _passes(root, new, own, older))
     ]
 
 
@@ -211,6 +216,42 @@ def _imported(root: Path, name: str) -> set[str]:
         return type_gate.imported(name, (root / name).read_bytes())
     except (OSError, SyntaxError, ValueError):
         return set()
+
+
+def _passes(root: Path, reader: str, changed: str, older: str) -> bool:
+    """Whether a file only passes through a changed package initializer: it imports modules below the package, and the
+    initializer binds none of their names, now or at the older commit."""
+    if Path(changed).name != "__init__.py":
+        return False
+    try:
+        bound = _bound((root / changed).read_text()) | _bound(publish.git(root, "show", f"{older}:{changed}"))
+        nodes = list(ast.walk(ast.parse((root / reader).read_bytes())))
+    except (OSError, SyntaxError, ValueError, SwarmError):
+        return False
+    package, folder = type_gate.module_name(changed), (root / changed).parent
+    return not any(_takes(node, reader, package, folder, bound) for node in nodes)
+
+
+def _bound(source: str) -> set[str]:
+    symbols = symtable.symtable(source, "__init__.py", "exec").get_symbols()
+    return {symbol.get_name() for symbol in symbols if symbol.is_assigned() or symbol.is_imported()}
+
+
+def _takes(node: ast.AST, reader: str, package: str, folder: Path, bound: set[str]) -> bool:
+    """Whether an import statement of a file can take a name of the package's own initializer."""
+
+    def within(name: str) -> bool:
+        return f"{name}.".startswith(f"{package}.")
+
+    if isinstance(node, ast.Import):
+        return any(within(alias.name) and (alias.asname is None or alias.name == package) for alias in node.names)
+    if not isinstance(node, ast.ImportFrom):
+        return False
+    if not (drawn := {name for name in type_gate.imported(reader, ast.unparse(node).encode()) if within(name)}):
+        return False
+    below = {name.removeprefix(f"{package}.").split(".")[0] for name in drawn - {package}}
+    modules = {name for name in below if (folder / f"{name}.py").is_file() or (folder / name).is_dir()}
+    return not below or below != modules or bool(below & bound)
 
 
 def _landed(root: Path, head: str, began: float, steps: list[dict[str, float]]) -> dict[str, Any]:

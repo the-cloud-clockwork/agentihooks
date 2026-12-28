@@ -288,8 +288,11 @@ when a change in another file repaired it. A landing goes when GitHub does not a
 
 `land` also refuses the push when the Python `dev` gained since the landed code was last proven touches that code and no
 type proof of the rebased tree is green. A gained file touches a landed one when it is the same file, a module the landed
-one imports, or a file that imports the landed one, which is what the type proof grades. The refusal names each pair and
-the commands of the proof. The rebased head goes to a branch of its own, since no guard lets an agent force its old one:
+one imports, or a file that imports the landed one. A package initializer that a file only passes through, as in
+`from pkg import module` or `from pkg.module import name`, touches nothing. It does when the file can take a name from it:
+`from pkg import NAME`, `from pkg import *`, `import pkg`, `import pkg.module` without `as`, or a module whose name the
+initializer binds itself. The refusal names each pair and the commands of the proof. The rebased head goes to a branch of
+its own, since no guard lets an agent force its old one:
 
 ```text
 helper.py touches caller.py
