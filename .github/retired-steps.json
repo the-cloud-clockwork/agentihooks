@@ -10,5 +10,17 @@
     "step": "cancel-remaining-pull-request-jobs-after-format-check",
     "task": "t-equivalence-workflow-out",
     "reason": "The step cancelled a pull request run after a red check, and the Tests workflow starts on no pull request."
+  },
+  {
+    "job": "semgrep/gates",
+    "step": "shared-thread-patches-keep-an-exact-shrinking-baseline",
+    "task": "t-guarded-scans-concurrent",
+    "reason": "The unchanged protected scan now runs as an independent worker in Shared Thread and outage scans run concurrently; both statuses propagate after both workers finish, and the identity report upload remains unconditional."
+  },
+  {
+    "job": "semgrep/gates",
+    "step": "outage-rules-for-tests-hold-on-every-test-file",
+    "task": "t-guarded-scans-concurrent",
+    "reason": "The unchanged protected scan now runs as an independent worker in Shared Thread and outage scans run concurrently; both statuses propagate after both workers finish, and the identity report upload remains unconditional."
   }
 ]

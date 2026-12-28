@@ -348,7 +348,6 @@ def test_the_outage_step_passes_and_counts_when_every_rule_test_passes(tmp_path:
     assert calls == ["test --json --strict rules"]
 
 
-TEST_RULES = "Outage rules for tests hold on every test file"
 SCAN_STUB = '#!/usr/bin/env bash\necho "$*" >> "$STUBS/calls"\nexit "$SCAN_EXIT"\n'
 
 

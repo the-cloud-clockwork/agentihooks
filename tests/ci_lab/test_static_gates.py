@@ -616,7 +616,7 @@ jobs:
 def test_guarded_coordinator_keeps_each_protected_gate_identity_and_inputs() -> None:
     workflow = """
 jobs:
-  gates:
+  semgrep:
     steps:
       - name: Shared Thread and outage scans run concurrently
         env:
@@ -627,7 +627,7 @@ jobs:
     gates = static_gates.discover(workflow)
     assert [(gate.name, gate.step, gate.run, gate.env, gate.tools, gate.rewrites_tree) for gate in gates] == [
         (
-            "gates/shared-thread-patches-keep-an-exact-shrinking-baseline",
+            "semgrep/shared-thread-patches-keep-an-exact-shrinking-baseline",
             "Shared Thread patches keep an exact shrinking baseline",
             'bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-guarded.sh" thread',
             (("BASE", "caller-base"),),
@@ -635,7 +635,7 @@ jobs:
             False,
         ),
         (
-            "gates/outage-rules-for-tests-hold-on-every-test-file",
+            "semgrep/outage-rules-for-tests-hold-on-every-test-file",
             "Outage rules for tests hold on every test file",
             'bash "$RUNNER_TEMP/grader/.github/scripts/semgrep-guarded.sh" outage',
             (("RULES", "one.yml two.yml"),),

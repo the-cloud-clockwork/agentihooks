@@ -10,7 +10,6 @@ pytestmark = pytest.mark.unit
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / ".github/scripts/semgrep-guarded.sh"
-FEATURE = "semgrep-guarded-scans-concurrent"
 STUB = r"""#!/usr/bin/env python3
 import json
 import os
