@@ -142,7 +142,7 @@ def test_a_session_ended_during_background_checks_stays_ended(
     client, agent, payload = _root_session(monkeypatch, tmp_path)
     checks = dict.fromkeys((*join_report.REQUIRED, *join_report.OPTIONAL), True)
 
-    def startup(*args: Any) -> dict[str, bool]:
+    def startup(*args: Any) -> dict[Any, bool]:
         hive_join.run({**payload, "reason": "logout", "exit_status": 0}, "end")
         return dict(checks)
 

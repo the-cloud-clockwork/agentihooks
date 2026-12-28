@@ -146,7 +146,7 @@ def start(
     slug: str,
     agent: "AgentRecord",
     session: str,
-    checks: dict[str, Any],
+    checks: dict[Any, Any],
     context: dict[str, Any],
     at: int,
 ) -> dict[str, Any]:
