@@ -8,8 +8,8 @@ import pytest
 from scripts.events.envelope import Envelope
 from scripts.hive import scope
 from scripts.inbox import relay
-from scripts.inbox.store import Gone, InboxStore, Item
-from scripts.swarm.store_faults import Changed
+from scripts.inbox.store import Contended, Gone, InboxError, InboxStore, Item
+from scripts.swarm.store_faults import Changed, StoreGone
 from tests.hub.test_inbox_wake import rig as rig
 
 pytestmark = pytest.mark.unit
@@ -196,3 +196,88 @@ def test_fresh_check_rejects_a_hub_that_does_not_forward_mail(monkeypatch: pytes
     assert immediate()
     monkeypatch.setattr(InboxWake, "handle", lambda self, event: None)
     assert not immediate()
+
+
+def hive_sends(mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, sender: str, address: str) -> Item:
+    with monkeypatch.context() as member:
+        member.setattr(scope, "member", lambda environ=None: "hive")
+        return mail.source.send(sender, address, "result")
+
+
+def lose_before_withdraw(mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, item: Item, how: str) -> None:
+    withdrawing = InboxStore.withdraw
+
+    def withdraw(self: InboxStore, item_id: str, by: str, reason: str) -> Item | None:
+        if item_id == item.id and how == "moved":
+            self.move_world(item_id, mail.rig.inbox, "proof", "moved while the relay read it")
+        elif item_id == item.id:
+            self.redis.delete(self.key("item", item_id), self.key("history", item_id))
+        return withdrawing(self, item_id, by, reason)
+
+    monkeypatch.setattr(InboxStore, "withdraw", withdraw)
+
+
+@pytest.mark.parametrize("how", ["moved", "ended"])
+@pytest.mark.feature("relay-survives-closed-message")
+def test_a_message_gone_before_its_withdraw_leaves_the_others_of_the_pass_to_arrive(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    gone, last = (hive_sends(mail, monkeypatch, "sender", "eng-2@sw") for _ in range(2))
+    lose_before_withdraw(mail, monkeypatch, gone, how)
+    ids = [mail.item.id, gone.id, last.id]
+    assert relay.relay(mail.source.redis) == ids
+    assert sorted(item.id for item in mail.rig.inbox.open_items("eng-2@sw")) == sorted(ids)
+    with pytest.raises(Gone):
+        mail.source.get(gone.id)
+    assert [mail.source.get(item_id).reason for item_id in (mail.item.id, last.id)] == [relay.RELAYED] * 2
+    assert relay.relay(mail.source.redis) == []
+    assert len(mail.rig.inbox.open_items("eng-2@sw")) == 3
+
+
+@pytest.mark.feature("relay-survives-closed-message")
+def test_a_forged_message_gone_before_its_refusal_leaves_the_next_one_to_arrive(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forged = hive_sends(mail, monkeypatch, "stranger", "master@sw")
+    after = hive_sends(mail, monkeypatch, "sender", "master@sw")
+    lose_before_withdraw(mail, monkeypatch, forged, "ended")
+    assert relay.relay(mail.source.redis) == [mail.item.id, after.id]
+    with pytest.raises(Gone):
+        mail.rig.inbox.get(forged.id)
+
+
+@pytest.mark.parametrize("sender", ["sender", "stranger"])
+@pytest.mark.parametrize("error", [InboxError, Contended, StoreGone])
+@pytest.mark.feature("relay-survives-closed-message")
+def test_any_other_store_error_at_the_withdraw_still_leaves_the_relay(
+    mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, error: type[Exception], sender: str
+) -> None:
+    item = hive_sends(mail, monkeypatch, sender, "master@sw")
+    withdrawing = InboxStore.withdraw
+
+    def withdraw(self: InboxStore, item_id: str, by: str, reason: str) -> Item | None:
+        if item_id == item.id:
+            raise error("the store did not take it")
+        return withdrawing(self, item_id, by, reason)
+
+    monkeypatch.setattr(InboxStore, "withdraw", withdraw)
+    with pytest.raises(error, match="the store did not take it"):
+        relay.relay(mail.source.redis)
+
+
+@pytest.mark.feature("relay-survives-closed-message")
+def test_the_closed_message_check_rejects_a_relay_that_ends_at_a_gone_message(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.feature_checks.relay_closed_message import goes_on
+
+    assert goes_on()
+    relaying = relay.relay_item
+
+    def ends(world: InboxStore, item: Item) -> str:
+        if item.id == "b":
+            raise Gone(item.id)
+        return relaying(world, item)
+
+    monkeypatch.setattr(relay, "relay_item", ends)
+    assert not goes_on()
