@@ -42,11 +42,8 @@ class Rig:
 
     def ask(self, **changes: Any) -> dict[str, Any]:
         request = {"op": "fresh_receipt", "hive": "m1", "agent": self.agent.name, "receipt": self.receipt, **changes}
-        return json.loads(
-            slots.handle(
-                self.bus, "slots.rig.m1", json.dumps(request).encode(), lambda: 3000, SimpleNamespace(store=self.store)
-            )
-        )
+        admitter: Any = SimpleNamespace(store=self.store)
+        return json.loads(slots.handle(self.bus, "slots.rig.m1", json.dumps(request).encode(), lambda: 3000, admitter))
 
 
 @pytest.fixture
@@ -72,8 +69,15 @@ def test_a_live_hive_session_stores_one_answer_and_the_task_closes(rig: Rig, mon
     assert json.loads(rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")) == rig.receipt
     assert not rig.store.redis.hget(fresh_proof.PENDING, "rig/t1")
     ledger = Ledger()
-    run = SimpleNamespace(store=rig.store, slug="rig", ledger=ledger)
-    task = {"id": "t1", "change": "fix", "fresh_check": rig.entry["check"], "pr_url": "landing", "awaiting": "fresh"}
+    run: Any = SimpleNamespace(store=rig.store, slug="rig", ledger=ledger)
+    task = {
+        "id": "t1",
+        "state": "open",
+        "change": "fix",
+        "fresh_check": rig.entry["check"],
+        "pr_url": "landing",
+        "awaiting": "fresh",
+    }
     assert ready._close_fresh(run, {"t1": task}, task, set())
     assert ledger.writes[0][1]["state"] == "done"
 

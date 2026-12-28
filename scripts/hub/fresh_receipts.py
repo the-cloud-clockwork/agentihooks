@@ -52,8 +52,8 @@ def accept(store: RedisStore, swarm: str, hive: str, request: dict[str, Any], no
     key = fresh_proof.field_key(entry["slug"], entry["task"])
 
     def write(commands: "Commands") -> bool:
-        kept = fresh_proof._load(commands.hget(fresh_proof.RECEIPTS, key))
-        pending = fresh_proof._load(commands.hget(fresh_proof.PENDING, key))
+        kept = json.loads(commands.hget(fresh_proof.RECEIPTS, key) or "{}")
+        pending = json.loads(commands.hget(fresh_proof.PENDING, key) or "{}")
         if pending and pending != entry:
             raise ValueError("the receipt does not answer the pending landing and check")
         if kept == receipt:

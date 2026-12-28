@@ -67,7 +67,8 @@ def test_a_hive_login_sends_locally_observed_answers_through_the_hub(
     try:
         rig.entry["pr_url"] = "https://github.com/O/r/pull/12"
         rig.store.redis.hset(fresh_proof.PENDING, "rig/t1", json.dumps(rig.entry))
-        slots.serve(rig.bus, admitter=SimpleNamespace(store=rig.store))
+        admitter: Any = SimpleNamespace(store=rig.store)
+        slots.serve(rig.bus, admitter=admitter)
         monkeypatch.setattr(scope, "member", lambda: "m1")
         monkeypatch.setenv("AGENTIHOOKS_SWARM", "rig")
         monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", rig.agent.name)
@@ -113,27 +114,26 @@ def test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry(
 
 
 @pytest.mark.feature("hive-fresh-receipts-through-hub")
-def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any, capfd: pytest.CaptureFixture[str]) -> None:
+def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
     from scripts.events import nats
+    from scripts.events.bus import StateRefused
+    from scripts.events.record_names import BUCKET
     from scripts.hive import buckets
+    from scripts.inbox.record_layout import head_of
     from tests.hive.test_nats_grant import _unscoped, _user_creds
 
     rig = Rig()
-    hub = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
+    hub: Any = nats.open_bus(BusConfig(backend="nats", url=signer.url, credentials=_user_creds(signer.account, "hub")))
     member = nats.open_bus(
         BusConfig(backend="nats", url=signer.url, credentials=_unscoped(signer, "m1"), provision=False)
     )
+    admitter: Any = SimpleNamespace(store=rig.store)
     try:
         buckets.provision(hub)
-        slots.serve(hub, admitter=SimpleNamespace(store=rig.store))
-        from scripts.events.bus import StateRefused
-        from scripts.events.record_names import BUCKET
-        from scripts.inbox.record_layout import head_of
-
+        slots.serve(hub, admitter=admitter)
         hub.state(BUCKET)
-        with pytest.raises((StateRefused, TimeoutError)):
+        with pytest.raises(StateRefused, match="fresh-proof.receipts"):
             member.state(BUCKET).create(head_of(fresh_proof.RECEIPTS), b"forbidden")
-        assert "fresh-proof.receipts" in capfd.readouterr().err
         ask = account_slots.asker(member, "rig", "m1", 1000)
         request = {"op": "fresh_receipt", "hive": "m1", "agent": rig.agent.name, "receipt": rig.receipt}
         assert ask(request) is True

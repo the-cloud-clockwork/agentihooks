@@ -1279,6 +1279,16 @@ def waits(redis: Any, slug: str, tasks: list[dict[str, Any]]) -> dict[str, tuple
     return found
 
 
+def store_receipt(redis: Any, receipt: dict[str, Any]) -> bool:
+    key = field_key(receipt["slug"], receipt["task"])
+    if not receipt["passed"]:
+        return _unless_proven(redis, RECEIPTS, key, receipt, receipt)
+    redis.hset(RECEIPTS, key, json.dumps(receipt))
+    redis.hdel(PENDING, key)
+    redis.hdel(BUILDS, key)
+    return True
+
+
 def record(
     redis: Any,
     session: str,
