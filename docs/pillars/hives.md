@@ -1406,7 +1406,7 @@ A reading holds:
 | Field | Source |
 |---|---|
 | `cpus`, `load5` | CPU count and the five minute load average from `/proc/loadavg`. |
-| `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. |
+| `cpu_ticks`, `used_cpus` | The node's busy and total CPU ticks from `/proc/stat`, and the CPUs used since the previous reading; `used_cpus` needs a previous reading, so the first reading after a start carries only the ticks. A lane spoke of a hive with a pod CPU limit judges the CPUs used over the trailing minute instead, see below. |
 | `available_mb`, `total_mb` | Available and total memory from `/proc/meminfo`. |
 | `pod_total_mb`, `pod_available_mb` | The cgroup v2 `memory.max` limit and that limit minus current use less inactive file pages, only when the limit is set. |
 | `pod_cpus`, `pod_cpu_usec`, `pod_load` | The cgroup v2 `cpu.max` quota and usage; `pod_load` needs a previous reading under 30 seconds old, so the pod CPU limit does not apply to the first reading after a start or a gap. |
@@ -1440,6 +1440,11 @@ the hive's own CPU, its pod load when the reading carries one and else `used_cpu
 swarm share, the line gives room 0. The swarm share is 40 percent of the machine's CPUs and memory; on the
 workstation its CPU limit counts the local agents at the same CPU per agent, see
 [Workstation admission room and the swarm share](#workstation-admission-room-and-the-swarm-share).
+
+A lane spoke measures for itself, once when it takes an offer and again right before the spawn. Both times it judges
+`used_cpus` over the trailing minute, the same window as its pod load, and not since its previous reading. That would
+be a fraction of a second at the take and a few seconds at the launch, so on a busy node an offer taken with room was
+given back seconds later. A hive without a pod CPU limit keeps the reading as it is.
 
 `hive run` publishes headroom on two paths:
 
@@ -2681,7 +2686,10 @@ The spoke reads its claim in `spoke-work` after the failure and acts on it. Whil
 
 The backoff step is the `backoff_ms` entry for the delivery's attempt, the last entry once attempts outrun the list,
 and `ack_wait_ms` when the list is empty, as it is for every lane queue. Each failure also logs one line on the hive:
-`hive spoke for swarm <slug> lane <lane> poll failed (<error type>: <error>)`.
+`hive spoke for swarm <slug> lane <lane> poll failed (<error type>: <error>)`. A start given back also logs a line with
+its task, so the starts that end without a launch can be counted by reason:
+`hive: start swarm=<slug> task=<task id> hive=<hive> ended without a launch (<error type>: <error>)`. An ask the hub
+leaves unanswered or holds is no end of a start and logs no such line.
 
 `failed` goes first because the hub records it only against an admission the asking hive still holds. It stores the
 reason in the swarm's `launch-failures` hash and, when the runtime named a harness, that harness in
@@ -2762,6 +2770,9 @@ kubectl logs deployment/<release>-worker-hive -n <namespace> | grep 'poll failed
 journalctl --user -u agentihooks-hive --since "1 hour ago" | grep 'poll failed'
 # hive spoke for swarm <slug> lane eng poll failed (RuntimeError: spawn refused: <detail>)
 # hive spoke for swarm <slug> lane eng poll failed (Unanswered: <reason>)
+
+# The starts of the last hour that ended without a launch, each with its task and reason
+kubectl logs deployment/<release>-worker-hive -n <namespace> --since=1h | grep 'ended without a launch'
 
 # Harness steering and refused admissions on the hub
 kubectl -n <namespace> logs deployment/agentihooks-swarm-hub | grep -E 'hub: events (steering|admission .* refused)'
