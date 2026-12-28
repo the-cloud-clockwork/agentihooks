@@ -1,13 +1,15 @@
 import json
 import subprocess
 from functools import partial
+from pathlib import Path
+from typing import Any
 
 import pytest
 
 from scripts.handoff import envelope
 from scripts.hub import admission, branch_heads
 from scripts.swarm import continuation, prompt, stack
-from scripts.swarm.store import AgentRecord
+from scripts.swarm.store import AgentRecord, RedisStore
 from tests.helpers.seat import seat_agent
 from tests.swarm.test_tick import FakeLedger
 from tests.swarm.test_tick import store as store
@@ -91,15 +93,48 @@ def _launch(store, monkeypatch, case, *, recorded=True, missing=False, handoff=F
     return launched, rendered
 
 
+def _assert_prepared_branch(task: dict[str, Any], branch: str, foreign: str) -> None:
+    from tests.swarm.test_branch_continuation import _prepare
+    from tests.test_worktree_skill import WtBase
+
+    case = WtBase()
+    case.setUp()
+    try:
+        heads = {}
+        for candidate in (branch, foreign):
+            made = case.run_wt("new", candidate)
+            assert made.returncode == 0, made.stderr
+            root = Path(made.stdout.strip().splitlines()[-1])
+            (root / "work.txt").write_text(f"{candidate}\n")
+            for args in (["add", "work.txt"], ["commit", "-qm", candidate], ["push", "-qu", "origin", "HEAD"]):
+                subprocess.run(["git", "-C", str(root), *args], check=True, env=case.gitenv)
+            heads[candidate] = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
+        scoped = {key: value for key, value in task.items() if key in {"id", "branch", "handoff_envelope", "reclaim"}}
+        root = _prepare(case, "engineer@a1b2c3-0001", scoped)
+        assert subprocess.check_output(["git", "-C", root, "rev-parse", "HEAD"], text=True).strip() == heads[branch]
+        upstream = subprocess.check_output(
+            ["git", "-C", root, "rev-parse", "--abbrev-ref", "@{upstream}"], text=True
+        ).strip()
+        assert upstream == f"origin/{branch}"
+        assert heads[branch] != heads[foreign]
+    finally:
+        case.doCleanups()
+
+
 @pytest.mark.parametrize("case", CASES, ids=["launch1463", "launch1465"])
 @pytest.mark.feature("swarm-reclaim")
-def test_reclaimed_launch_uses_its_recorded_task_branch(store, monkeypatch, case):
+def test_reclaimed_launch_uses_its_recorded_task_branch(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, case: tuple[Any, ...]
+) -> None:
+    origin_key = stack.origin_key
     launched, rendered = _launch(store, monkeypatch, case)
+    monkeypatch.setattr(stack, "origin_key", origin_key)
     branch, foreign = case[1], case[3].replace("@", "-")
     assert launched["reclaim"]["continue_from"] == f"origin/{branch}"
-    assert f"HEAD:{branch}" in rendered
-    assert f"--from origin/{branch}" in rendered
+    assert f"Your predecessor's branch {branch} is on the remote at" in rendered
+    assert "agentihooks swarm sw prepare " in rendered
     assert f"HEAD:{foreign}" not in rendered
+    _assert_prepared_branch(launched, branch, foreign)
 
 
 @pytest.mark.parametrize("recorded,missing", [(False, False), (True, True)])
@@ -115,10 +150,14 @@ def test_missing_task_branch_never_uses_a_foreign_pull_request(store, monkeypatc
     assert "HEAD:engineer-323133-1452" not in rendered
 
 
-def test_stale_handoff_never_offers_a_foreign_push_target(store, monkeypatch):
-    _, rendered = _launch(store, monkeypatch, CASES[1], handoff=True)
-    assert "HEAD:engineer-323133-1424" in rendered
+def test_stale_handoff_never_offers_a_foreign_push_target(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    origin_key = stack.origin_key
+    launched, rendered = _launch(store, monkeypatch, CASES[1], handoff=True)
+    monkeypatch.setattr(stack, "origin_key", origin_key)
+    assert "Your predecessor's branch engineer-323133-1424 is on the remote at" in rendered
+    assert "agentihooks swarm sw prepare " in rendered
     assert "HEAD:engineer-323133-1443" not in rendered
+    _assert_prepared_branch(launched, "engineer-323133-1424", "engineer-323133-1443")
 
 
 @pytest.mark.parametrize(
