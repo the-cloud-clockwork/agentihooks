@@ -4,7 +4,7 @@ import pytest
 
 from hooks.context import credential_guard as guard
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("credential-guard-shell-forms")]
+pytestmark = pytest.mark.unit
 
 READ_FORMS = [
     "case word in word) {};; esac",
@@ -69,6 +69,7 @@ def _decision(command: str, cwd: str = "/srv") -> str | None:
 
 @pytest.mark.parametrize("form", READ_FORMS)
 @pytest.mark.parametrize("read", ["cat .env", "source .env", "cat < .env", "git show HEAD:.env"])
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_shell_form_keeps_the_credential_read_refusal(form: str, read: str) -> None:
     refusal = _decision(read)
     assert refusal and refusal.startswith("BLOCKED: reading ")
@@ -77,6 +78,7 @@ def test_a_shell_form_keeps_the_credential_read_refusal(form: str, read: str) ->
 
 @pytest.mark.parametrize("form", ENV_FORMS)
 @pytest.mark.parametrize("dump", ["env", "printenv", "export -p", "declare -x", "set"])
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_shell_form_refuses_a_bare_environment_dump(form: str, dump: str) -> None:
     refusal = _decision(dump)
     assert refusal and "dumping the whole environment" in refusal
@@ -85,11 +87,13 @@ def test_a_shell_form_refuses_a_bare_environment_dump(form: str, dump: str) -> N
 
 @pytest.mark.parametrize("form", READ_FORMS)
 @pytest.mark.parametrize("command", SAFE_READS)
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_shell_form_keeps_allowed_reads_and_file_names(form: str, command: str) -> None:
     assert _decision(form.format(command)) is None
 
 
 @pytest.mark.parametrize("launcher", ["timeout 5", "nice", "nohup", "stdbuf -oL", "setsid", "time -p", "doas"])
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_an_ordinary_awk_loop_keeps_its_existing_allowance(launcher: str) -> None:
     command = "for name in $(compgen -v); do " + launcher + " awk -v n=$name 'NR == n' main.py; done"
     assert _decision(command) is None
@@ -97,20 +101,24 @@ def test_an_ordinary_awk_loop_keeps_its_existing_allowance(launcher: str) -> Non
 
 @pytest.mark.parametrize("form", ["{}", "timeout 5 {}", "({})", "if true; then {}; fi", "{{ {}; }}"])
 @pytest.mark.parametrize("command", ["env | wc -l", "printenv | cut -d= -f1 | sort | wc -l", "compgen -v"])
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_shell_form_keeps_complete_count_pipelines(form: str, command: str) -> None:
     assert _decision(form.format(command)) is None
 
 
 @pytest.mark.parametrize("command", ["cat '.env", 'cat ".env', "echo $(cat .env"])
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_parse_error_near_a_credential_read_stays_refused(command: str) -> None:
     assert _decision(command)
 
 
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_shell_syntax_inside_quoted_data_stays_data() -> None:
     assert _decision("printf '%s' 'case word in word) cat .env;; esac'") is None
     assert _decision("cat <<'EOF'\ncase word in word) cat .env;; esac\nEOF") is None
 
 
+@pytest.mark.feature("credential-guard-shell-forms")
 def test_a_search_rewrite_keeps_the_shell_form_and_background_separator(tmp_path: Path) -> None:
     (tmp_path / ".env").write_text("PLANTED_ONLY=yes\n")
     command = "case word in word) rg needle .;; esac & wait"
