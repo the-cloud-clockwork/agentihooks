@@ -1,9 +1,10 @@
 """The swarm's own starters in the play of the power cut.
 
-A hub, a hive endpoint, a controller and a worker's join run as the real commands on the played servers. They end
-with the servers at the cut and start again with them under a supervisor that waits after each exit as a kubelet
-does, ten seconds doubling up to five minutes. A starter that gives up before the records are back is so seen by its
-exit, and felt in the seconds until it is at work again.
+A hub, a hive endpoint, a controller and a worker's join run as the real commands on the played servers, and beside
+them a hive that runs agents on real tasks. They end with the servers at the cut, each with every process it
+started, and start again with them under a supervisor that waits after each exit as a kubelet does, ten seconds
+doubling up to five minutes. A starter that gives up before the records are back is so seen by its exit, and felt in
+the seconds until it is at work again. The hive is at work once every task has an agent launched since its start.
 
 The hub of the play keeps a local ledger. Such a hub needs no record to start and serves while the gate is still
 held, so its early seconds are no hole of the wait. The hosted hub, which waits for the records at its credential
@@ -16,6 +17,7 @@ home of its environment names, and writes the worker's invite for the hive endpo
 import asyncio
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -54,7 +56,9 @@ class Starter:
     def start(self) -> None:
         self.since = self.log.stat().st_size if self.log.exists() else 0
         with self.log.open("ab") as out:
-            self.process = subprocess.Popen(self.argv, env=self.env, stdout=out, stderr=subprocess.STDOUT)
+            self.process = subprocess.Popen(
+                self.argv, env=self.env, stdout=out, stderr=subprocess.STDOUT, start_new_session=True
+            )
 
     def code(self) -> int | None:
         return None if self.process is None else self.process.poll()
@@ -68,10 +72,12 @@ class Starter:
             return log.read().decode(errors="replace")
 
     def end(self) -> None:
-        """End the starter as a power cut does, without a word to it."""
-        if self.process is not None and self.process.poll() is None:
-            self.process.kill()
-            self.process.wait(30)
+        """End the starter and every process it started as a power cut does, without a word to any of them."""
+        if self.process is None:
+            return
+        with suppress(ProcessLookupError):
+            os.killpg(self.process.pid, signal.SIGKILL)
+        self.process.wait(30)
 
 
 def listens(port: int) -> bool:
@@ -93,6 +99,14 @@ class Starters:
         self.tasks_journal = folder / "tasks.jsonl"
         self.task_ids: list[str] = []
         self._tasks_since_ms = 0
+        self.tasks = self.one(
+            "tasks",
+            ["run", "--url", url, "--swarm", self.tasks_swarm, "--hive", self.tasks_hive],
+            lambda _: self._tasks_at_work(),
+            {"LEDGER_DIR": str(self.ledger_dir)},
+            command=[sys.executable, "-m", "tests.chaos.tasks"],
+        )
+        self.tasks.argv += ["--journal", str(self.tasks_journal)]
         self.all = [
             self.one("hub", ["hub", "run"], lambda _: self.serving.exists(), self.hub()),
             self.one(
@@ -102,23 +116,7 @@ class Starters:
                 {"SWARM_HIVE_ID": self.tasks_hive},
             ),
             self.one("controller", ["controller", "run"], lambda one: PASSED in one.said(), {"SWARM_HIVE_ID": "play"}),
-            self.one(
-                "tasks",
-                [
-                    "run",
-                    "--url",
-                    url,
-                    "--swarm",
-                    self.tasks_swarm,
-                    "--hive",
-                    self.tasks_hive,
-                    "--journal",
-                    str(self.tasks_journal),
-                ],
-                lambda _: self._tasks_connected(),
-                {"LEDGER_DIR": str(self.ledger_dir)},
-                command=[sys.executable, "-m", "tests.chaos.tasks"],
-            ),
+            self.tasks,
         ]
         self.worker = Starter(
             "worker",
@@ -163,18 +161,14 @@ class Starters:
         }
         return Starter(name, [*(command or COMMAND), *argv], env, self.folder / f"{name}.log", works)
 
-    def _tasks_connected(self) -> bool:
-        """Whether the tasks starter has connected since it was last started: a journal line newer than that."""
-        if not self.tasks_journal.exists():
-            return False
-        for line in self.tasks_journal.read_text().splitlines():
-            try:
-                said = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            if said.get("kind") == "connected" and said.get("t", 0) >= self._tasks_since_ms:
-                return True
-        return False
+    def _tasks_at_work(self) -> bool:
+        """Whether every task has an agent the hive launched since it was last started and that still runs."""
+        from tests.chaos import tasks
+
+        found = tasks.history(self.tasks_journal, self.task_ids, self._tasks_since_ms)
+        return bool(found) and all(
+            one["successors_after_the_cut"] and one["working_at_the_end"] for one in found.values()
+        )
 
     def provision_tasks(self) -> list[str]:
         """Creates the chaos swarm and its local ledger with ready tasks for the tasks starter to take; their ids,
@@ -206,6 +200,7 @@ class Starters:
         if made.returncode:
             raise RuntimeError(f"the chaos tasks were not provisioned: {made.stderr[-TAIL:]}")
         self.task_ids = json.loads(made.stdout)
+        self.tasks.argv += ["--fresh", self.task_ids[0]]
         return self.task_ids
 
     async def work(self) -> None:

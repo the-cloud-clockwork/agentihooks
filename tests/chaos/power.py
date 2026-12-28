@@ -805,7 +805,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             for one in streams.values()
         )
         if starting is not None:
-            report["starters"] = await starting.back(within_s)
+            report["starters"] = await starting.back(within_s + tasks.AGENTS_S)
             stages["starters back"] = since(began)
             report["tasks"] = tasks.history(starting.tasks_journal, starting.task_ids, cut_at_ms)
         report["leaderless"] = await asyncio.to_thread(leaderless, cluster)
@@ -928,9 +928,9 @@ def told(report: dict[str, Any]) -> str:
         lines.append(
             "  tasks: "
             + "; ".join(
-                f"{task} had {one['successors_after_the_cut']} successor(s) after the cut, "
-                f"one owner at every moment: {one['one_owner_at_every_moment']}, "
-                f"working at the end: {one['working_at_the_end']}"
+                f"{task} held at the cut: {one['interrupted']}, {one['successors_after_the_cut']} successor(s) "
+                f"after it, resumed: {one['resumed']}, one owner at every moment: "
+                f"{one['one_owner_at_every_moment']}, working at the end: {one['working_at_the_end']}"
                 for task, one in tasks_found.items()
             )
         )

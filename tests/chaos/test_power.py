@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from tests.chaos import gate, power
+from tests.chaos import gate, power, tasks
 from tests.events.nats_server import binary
 
 WAY_AT_ONE_COPY = ("begun", "lowered", "raised", "led")
@@ -107,6 +107,7 @@ def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_
     assert all(store.startswith("http://") for store in settings["stores"].values()) and not settings["befores"]
 
 
+@pytest.mark.feature("power-cut-plays-interrupted-tasks")
 @pytest.mark.timeout(700)
 def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_gate(tmp_path: Path) -> None:
     report = gate.played(tmp_path, power.SCENES["night-whole"], gate.WITHIN_S, binary())
@@ -118,7 +119,14 @@ def test_the_swarms_starters_wait_out_that_cut_and_are_at_work_behind_the_open_g
     assert sorted(starters["at_work_after_s"]) == ["controller", "endpoint", "hub", "tasks", "worker"]
     on_records = [after for name, after in starters["at_work_after_s"].items() if name != "hub"]
     assert min(on_records) > power.KEEPER_HELD_S
-    assert len(report["tasks"]) == 3, told
+    held = report["tasks"]
+    assert len(held) == 3, told
+    assert all(one["interrupted"] and one["successors_after_the_cut"] == 1 for one in held.values()), told
+    ways = sorted(tasks.way(one) for one in held.values())
+    assert ways == ["resumed by its own agent", "resumed by its own agent", "taken by a fresh agent"], told
+    for one in held.values():
+        before, after = one["owners"][0]["name"], one["owners"][-1]["name"]
+        assert (before == after) == one["resumed"], told
 
 
 def test_a_play_that_ends_early_still_writes_its_report_and_keeps_it_as_evidence(
