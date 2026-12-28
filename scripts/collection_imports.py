@@ -31,10 +31,10 @@ def _entries(folder: Path) -> frozenset[str]:
 def _module_file(root: Path, name: str) -> Path | None:
     base = root.joinpath(*name.split("."))
     beside = _entries(base.parent)
-    if f"{base.name}.py" in beside:
-        return base.with_suffix(".py")
-    if base.name in beside and "__init__.py" in _entries(base):
-        return base / "__init__.py"
+    if f"{base.name}.py" in beside and (path := base.with_suffix(".py")).is_file():
+        return path
+    if base.name in beside and "__init__.py" in _entries(base) and (path := base / "__init__.py").is_file():
+        return path
     return None
 
 
