@@ -42,7 +42,7 @@ from scripts.swarm import (
 )
 from scripts.swarm.ledger_events import Mail
 from scripts.swarm.store import SwarmConfig, SwarmError
-from scripts.swarm_ledger import ledger_rank
+from scripts.swarm_ledger import ledger_kinds, ledger_rank
 from scripts.swarm_ledger.repository import hierarchy
 
 AUTHOR = "dispatcher"
@@ -277,8 +277,14 @@ def rank_gather(
 
 
 def _rank_record(row: dict[str, Any], fields: tuple[str, ...]) -> dict[str, Any]:
-    projected = {key: row[key] for key in fields if key in row}
-    for key, field in (("contract", "after_at"), ("ordered", "at"), ("review", "state")):
+    kept = (*fields, "proof") if ledger_kinds.refuted(row) else fields
+    projected = {key: row[key] for key in kept if key in row}
+    for key, field in (
+        ("contract", "after_at"),
+        ("ordered", "at"),
+        ("review", "state"),
+        ("proof", ledger_kinds.REFUTED),
+    ):
         if isinstance(projected.get(key), dict):
             projected[key] = {field: projected[key][field]} if field in projected[key] else {}
     return projected
