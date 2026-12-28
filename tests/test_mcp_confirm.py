@@ -4,6 +4,7 @@ import json
 import subprocess
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
@@ -134,28 +135,44 @@ async def test_the_shared_server_asks_on_the_newest_protocol_and_refuses_the_old
 
 
 @pytest.mark.feature("mcp-clear-all-asks-first")
-@pytest.mark.parametrize("mode", MODES)
-async def test_an_answer_counts_only_for_the_question_it_was_given_to(mode: str) -> None:
+async def test_an_answer_counts_only_for_the_question_it_was_given_to() -> None:
     from fastmcp import Client, Context, FastMCP
 
     from hooks.mcp import _confirm
     from scripts import mcp_client
 
     server: FastMCP[Any] = FastMCP("probe")
+    calls = iter(["Clear the first?", "Clear the second?", "Clear the second?"])
 
     @server.tool(output_schema=None)
     async def ask(ctx: Context) -> Any:
         try:
-            first = await _confirm.confirm(ctx, "First?")
-            return str([first, await _confirm.confirm(ctx, "Second?")])
+            return str(await _confirm.confirm(ctx, next(calls)))
         except _confirm.Unanswered as waiting:
             return waiting.question
 
     user = Asked("accept")
-    async with Client(server, mode=mode, elicitation_handler=user, input_required_max_rounds=3) as client:
-        if mode == "legacy":
-            assert mcp_client.texts(await client.call_tool_mcp("ask", {})) == ["[True, True]"]
-        else:
-            with pytest.raises(Exception, match="round"):
-                await client.call_tool_mcp("ask", {})
-    assert user.questions[:2] == ["First?", "Second?"]
+    async with Client(server, elicitation_handler=user) as client:
+        assert mcp_client.texts(await client.call_tool_mcp("ask", {})) == ["True"]
+    assert user.questions == ["Clear the first?", "Clear the second?"]
+
+
+@pytest.mark.feature("mcp-clear-all-asks-first")
+@pytest.mark.parametrize("newest", [False, True])
+@pytest.mark.parametrize("content", [None, {}, {"value": "maybe"}, {"value": False}])
+async def test_a_yes_without_a_proper_value_is_no_yes(newest: bool, content: dict[str, Any] | None) -> None:
+    from fastmcp.server.elicitation import handle_elicit_accept, parse_elicit_response_type
+    from mcp.types import ElicitResult
+
+    from hooks.mcp import _confirm
+
+    async def elicit(_message: str, response_type: type[bool]) -> Any:
+        return handle_elicit_accept(parse_elicit_response_type(response_type), content)
+
+    context: Any = SimpleNamespace(
+        request_context=SimpleNamespace(protocol_version=NEWEST if newest else "2025-11-25"),
+        input_responses={_confirm.ANSWER: ElicitResult(action="accept", content=content)},
+        request_state="Clear?",
+        elicit=elicit,
+    )
+    assert await _confirm.confirm(context, "Clear?") is False

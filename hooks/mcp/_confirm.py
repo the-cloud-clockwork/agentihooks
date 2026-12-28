@@ -38,24 +38,28 @@ async def confirm(ctx: Context, message: str) -> bool:
     from mcp_types.version import MODERN_PROTOCOL_VERSIONS
 
     request = ctx.request_context
-    if request is not None and request.protocol_version in MODERN_PROTOCOL_VERSIONS:
-        return _answered(ctx, message)
     try:
+        if request is not None and request.protocol_version in MODERN_PROTOCOL_VERSIONS:
+            return _answered(ctx, message)
         answer = await ctx.elicit(message, response_type=bool)
     except MCPError as error:
         raise ToolError(REFUSED) from error
+    except ValueError:
+        return False
     return isinstance(answer, AcceptedElicitation) and answer.data is True
 
 
 def _answered(ctx: Context, message: str) -> bool:
+    """The answer the second call carries to this very question; ValueError when a yes comes without one."""
     from fastmcp.exceptions import ToolError
+    from fastmcp.server.elicitation import handle_elicit_accept, parse_elicit_response_type
     from mcp.types import ClientCapabilities, ElicitationCapability, ElicitResult
 
     given = (ctx.input_responses or {}).get(ANSWER)
     if given is not None and ctx.request_state == message:
         if not isinstance(given, ElicitResult) or given.action != "accept":
             return False
-        return (given.content or {}).get("value") is True
+        return handle_elicit_accept(parse_elicit_response_type(bool), given.content).data is True
     if not ctx.session.check_client_capability(ClientCapabilities(elicitation=ElicitationCapability())):
         raise ToolError(REFUSED)
     raise Unanswered(_question(message))

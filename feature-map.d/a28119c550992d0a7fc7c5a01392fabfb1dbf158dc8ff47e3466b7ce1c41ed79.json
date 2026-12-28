@@ -11,6 +11,7 @@
     "tests/test_mcp_confirm.py::test_clearing_by_id_or_tag_asks_nothing",
     "tests/test_mcp_confirm.py::test_the_shared_server_asks_on_the_newest_protocol_and_refuses_the_older_one",
     "tests/test_mcp_confirm.py::test_an_answer_counts_only_for_the_question_it_was_given_to",
-    "tests/test_mcp_confirm.py::test_the_question_names_the_repository_it_clears"
+    "tests/test_mcp_confirm.py::test_the_question_names_the_repository_it_clears",
+    "tests/test_mcp_confirm.py::test_a_yes_without_a_proper_value_is_no_yes"
   ]
 }
