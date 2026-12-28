@@ -1,7 +1,7 @@
 """A block whose push panic holds keeps its reason beside the note about the saved patch, and names a note the ledger
 missed while it ends well. The comments go through the ledger's own rules, which amend an agent's last comment."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -38,10 +38,19 @@ class Book(LedgerClient):
     def task(self, slug: str, task_id: str) -> Any:
         return self.rows.task(slug, task_id)
 
-    def update_task(self, slug: str, task_id: str, fields: dict[str, Any], by: str = "swarm", **_: Any) -> Any:
+    def update_task(
+        self,
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: Iterable[str] = (),
+        if_match: Mapping[str, object] | None = None,
+    ) -> dict[str, Any]:
         if not self.saves:
             raise LedgerUnreachable("no answer")
-        return self.rows.update_task(slug, task_id, fields, by=by)
+        row: dict[str, Any] = self.rows.update_task(slug, task_id, fields, by, if_state, if_match)
+        return row
 
     def _resource(self, slug: str, path: str, collection: bool = False) -> Any:
         assert (path, collection) == ("tasks/t1/comments", True)

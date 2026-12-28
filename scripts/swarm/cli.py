@@ -2392,8 +2392,8 @@ def cmd_block(store: RedisStore, args: argparse.Namespace) -> None:
     if pushed:
         ledger.update_task(args.slug, agent.task, pushed, by=agent.name)
     named = {} if args.dev_red else prerequisite_wait.named(args.slug, args.note, ledger, row)
-    saved = HELD_NOTE.format(count=sum(p["commits"] for p in held)) if held else ""
-    after = after_save.AfterBlock(named, held=saved)
+    held_note = HELD_NOTE.format(count=sum(p["commits"] for p in held)) if held else ""
+    after = after_save.AfterBlock(named, held=held_note)
     left = block_agent(store, args.slug, agent, args.note, ledger, red_run, after)
     cause: dict[str, Any] = {**({"dev_red_run": red_run} if red_run is not None else {}), **left}
     if held:
