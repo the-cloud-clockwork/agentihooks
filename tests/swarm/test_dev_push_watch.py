@@ -638,6 +638,30 @@ def test_two_causes_behind_one_text_that_says_no_reason_are_both_told(swarm: Swa
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_one_text_in_two_files_is_shown_once_to_the_lander_of_both(swarm: Swarm) -> None:
+    seat = swarm.lander("a", "t-one")
+    logs = {n: _failed(f"test_{n}.py::test_it", "AssertionError: assert 0 == 1") for n in (7, 8)}
+    swarm.github.round(900, logs)
+    swarm.refresh()
+    (text,) = swarm.mail(seat)
+    assert text.count("assert 0 == 1") == 1 and "2 failed tests" in text
+    assert "tests/test_7.py::test_it" in text and "tests/test_8.py::test_it" in text
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
+def test_errors_whose_own_file_landed_leave_the_reads_to_the_error_that_needs_them(swarm: Swarm) -> None:
+    swarm.lander("a", "t-one")
+    needs, unrelated = swarm.lander("b", "t-two"), swarm.lander("c", "t-three")
+    swarm.github.touching = {"tests/test_1.py": ["a"], "scripts/two.py": ["b"], "scripts/three.py": ["c"]}
+    named = [f"scripts/m{n}.py" for n in range(watch.PATHS_A_PASS)]
+    swarm.github.touching |= dict.fromkeys(named, ["a"])
+    many = _failed("test_1.py::test_a", "KeyError: 'one'", " ".join(named))
+    swarm.github.round(900, {7: many, 8: _failed("test_2.py::test_b", "KeyError: 'two'", "scripts/two.py:3: in find")})
+    swarm.refresh()
+    assert len(swarm.mail(needs)) == 1 and swarm.mail(unrelated) == []
+
+
+@pytest.mark.feature("dev-push-red-round-tells-its-landers")
 def test_the_landers_of_the_test_and_of_the_module_its_report_names_both_hear(swarm: Swarm) -> None:
     seats = [swarm.lander("a", "t-one"), swarm.lander("b", "t-two")]
     unrelated = swarm.lander("c", "t-three")
@@ -648,7 +672,7 @@ def test_the_landers_of_the_test_and_of_the_module_its_report_names_both_hear(sw
 
 
 @pytest.mark.feature("dev-push-red-round-tells-its-landers")
-@pytest.mark.parametrize("task", ["t-one-more", "t3265", "sl-focus-scope"])
+@pytest.mark.parametrize("task", ["t-one-more", "t3265", "sl-focus-scope", "sl-words", "doc-01186efd562dfcd0"])
 def test_the_lander_hears_when_its_message_names_the_task_without_the_word(swarm: Swarm, task: str) -> None:
     seat = swarm.lander("a", task)
     swarm.github.commits = [{"sha": "a", "message": f"Keep it for {task}; refs #1, see docs/t-other-page/x"}]

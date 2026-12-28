@@ -48,7 +48,7 @@ SELECTED = re.compile(r"\bfiles_\d+=(.*)")
 SHA_JQ = ".[] | {sha} | @json"
 TYPE_ERRORS = re.compile(r"##\[error\](\S+\.py) has \d+ type errors")
 TASK = re.compile(r"\btask ([a-z][\w-]*\d[\w-]*|(?:t|doc)-[\w-]+)")
-BARE_TASK = re.compile(r"(?<![\w/.-])(?:(?:t|doc|sl)(?:-[a-z0-9]+){2,}|t\d{3,})(?![\w/-])")
+BARE_TASK = re.compile(r"(?<![\w/.-])(?:(?:t|doc|sl)(?:-[a-z0-9]+)+|t\d{3,})(?![\w/-])")
 FILE = re.compile(r"(?<!\S)\S+?\.py\b")
 REST = re.compile(r".*")
 RAISED = re.compile(r"^E\s+(\w[\w.]*(?:Error|Exception|Exit|Interrupt): .*\S)", re.MULTILINE)
@@ -232,7 +232,7 @@ def _pointed(
     repo: str, head: str, errors: dict[str, list[str]], landings: dict[str, set[str]], run: Callable[..., Any]
 ) -> dict[str, set[str]]:
     """The tasks each error, given with the files its text names, points at: those that changed its own file or such a
-    file."""
+    file. The errors whose own file no landing changed are looked up first, before the reads of a pass are used up."""
     changed: dict[str, set[str]] = {}
 
     def landed(paths: list[str]) -> set[str]:
@@ -246,7 +246,7 @@ def _pointed(
         return {task for path in paths for task in changed[path]}
 
     own = {error: landed(FILE.findall(error.removeprefix("type errors in "))[:1]) for error in errors}
-    return {error: own[error] | landed(files) for error, files in errors.items()}
+    return {error: own[error] | landed(errors[error]) for error in sorted(errors, key=lambda error: bool(own[error]))}
 
 
 def _shared(found: dict[str, str], named: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -339,15 +339,14 @@ def _list(names: list[str]) -> str:
 
 
 def _causes(errors: Iterable[str], reports: dict[str, str]) -> str:
-    """The errors by cause, the cause with the most failed tests first, each error text shown once."""
-    causes: dict[str, list[str]] = {}
+    """The errors by error text, the text with the most failed tests first, each text shown once."""
+    texts: dict[str, list[str]] = {}
     for error in sorted(errors):
-        causes.setdefault(_cause(error, reports.get(error, "")), []).append(error)
-    lines: list[str] = []
-    for names in sorted(causes.values(), key=len, reverse=True):
-        said = _error_text(reports.get(names[0], ""))
+        texts.setdefault(_error_text(reports.get(error, "")), []).append(error)
+    lines = texts.pop("", [])
+    for said, names in sorted(texts.items(), key=lambda row: len(row[1])):
         count = f"{len(names)} failed tests" if len(names) > 1 else "a failed test"
-        lines.append(f'{count} with the error text "{said}": {_list(names)}' if said else _list(names))
+        lines.insert(0, f'{count} with the error text "{said}": {_list(names)}')
     return _list(lines)
 
 

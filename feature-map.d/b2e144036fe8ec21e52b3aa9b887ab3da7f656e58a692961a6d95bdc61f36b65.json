@@ -41,6 +41,8 @@
     "tests/swarm/test_dev_push_watch.py::test_the_landers_of_the_test_and_of_the_module_its_report_names_both_hear",
     "tests/swarm/test_dev_push_watch.py::test_the_lander_hears_when_its_message_names_the_task_without_the_word",
     "tests/swarm/test_red_round_one_notice_check.py::test_the_registered_check_sees_one_notice_for_a_round_of_equal_errors",
-    "tests/swarm/test_red_round_one_notice_check.py::test_the_registered_check_fails_once_each_failed_test_is_its_own_cause"
+    "tests/swarm/test_red_round_one_notice_check.py::test_the_registered_check_fails_once_each_failed_test_is_its_own_cause",
+    "tests/swarm/test_dev_push_watch.py::test_one_text_in_two_files_is_shown_once_to_the_lander_of_both",
+    "tests/swarm/test_dev_push_watch.py::test_errors_whose_own_file_landed_leave_the_reads_to_the_error_that_needs_them"
   ]
 }
