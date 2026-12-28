@@ -148,7 +148,7 @@ def test_the_record_holds_the_newest_lines_only_and_each_in_few_words(tmp_path: 
 
     assert len(lines) == service.MOST_RECORDED
     assert [line["details"].split()[1] for line in lines[:2]] == ["30", "31"]
-    assert all(len(line["details"]) == service.MOST_WORDS for line in lines)
+    assert all(len(line["details"]) == service.MOST_CHARS for line in lines)
 
 
 @pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")

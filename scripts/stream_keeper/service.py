@@ -66,7 +66,7 @@ MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
 RECORD_OWED = "record.owed"
 RECORDED = (*REPAIR_STEPS, "own log", "opened")
 UNSAID = ("at", "stream", "step", "alert", "folder", "copies")
-MOST_RECORDED, MOST_WORDS, RECORD_S = 100, 300, 5.0
+MOST_RECORDED, MOST_CHARS, RECORD_S = 100, 300, 5.0
 
 
 @dataclass(frozen=True)
@@ -246,7 +246,7 @@ class Keeper:
             if not said.get("stream") or not (said.get("step") in RECORDED or said.get("alert")):
                 continue
             rest = [(key.replace("_", " "), in_words(value)) for key, value in said.items() if key not in UNSAID]
-            details = ", ".join(f"{key} {words}" for key, words in rest if words)[:MOST_WORDS]
+            details = ", ".join(f"{key} {words}" for key, words in rest if words)[:MOST_CHARS]
             told = {"at": str(said.get("at", "")), "stream": str(said["stream"]), "step": str(said["step"])}
             found.append(told | {"details": details})
         return found[-MOST_RECORDED:]
