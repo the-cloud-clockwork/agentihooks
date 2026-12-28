@@ -2921,7 +2921,7 @@ themselves. A step whose answer is lost fails all its writes, because it may be 
    one page, and then `queue.BATCH` (500) at a time. All polls and the pass share the jobs they read, and
    one reads at a time, so a job is read once for each place it takes in the order. A poll's wait counts from the call,
    its offer included, and its walks end one offer's time early, so a poll that finds nothing ends
-   inside its wait; behind a slow offer they still get half of it. A poll that granted nothing offers once.
+   inside its wait, and none begins that would outlast it; behind a slow offer they still get half of it. A poll that granted nothing offers once.
 6. Once a started scheduler's first 120 seconds are over, expired leases requeue while `lab.retry.lost` of the repository's dev `delivery.yaml` allows (once by
    default); the next loss is `lost`. A requeued job leases next in its class: it takes a fresh
    sequence number less `queue.FRONT`, a quarter class band, so it goes ahead of every job of its class

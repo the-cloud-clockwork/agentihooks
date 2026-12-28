@@ -142,15 +142,19 @@ class Leases:
     ) -> list[Grant]:
         deadline = self.clock() + wait_ms
         wanted = self.image()
+        began = self.clock()
         while not (
             grants := self._take(
                 worker, free_slots, capabilities, free_memory_bytes, memory_bytes, deadline if wait_ms > 0 else None
             )
         ):
-            left = deadline - self.clock()
-            if left <= 0:
+            now = self.clock()
+            left = deadline - now
+            pause = min(self.poll_ms, left)
+            if left <= 0 or left - pause < now - began:
                 return []
-            self.sleep(min(self.poll_ms, left))
+            self.sleep(pause)
+            began = self.clock()
             if self.image() != wanted:
                 lease_times.current().ended = "another image"
                 return []

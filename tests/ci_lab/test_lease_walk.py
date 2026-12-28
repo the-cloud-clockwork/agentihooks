@@ -97,6 +97,24 @@ def test_an_empty_call_offers_the_slots_of_its_worker_once(clock: Clock) -> None
     assert offers == [(3, 1_000), (3, 2_000), (2, 2_000)]
 
 
+@pytest.mark.feature("lab-empty-lease-inside-its-wait")
+def test_a_call_begins_no_further_walk_that_would_outlast_its_wait(
+    clock: Clock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    jobs = queue.Queue(StoreDouble())
+    walks = list[int]()
+
+    def walking() -> Iterator[Any]:
+        walks.append(clock())
+        clock.now += 900
+        return iter(())
+
+    monkeypatch.setattr(jobs, "waiting", walking)
+    assert _lab(jobs, clock).lease("w1", 1, frozenset(), WAIT_MS) == []
+    assert walks == [1_000, 2_400, 3_800]
+    assert clock() <= 1_000 + WAIT_MS
+
+
 @pytest.mark.feature("lab-walks-share-reads")
 def test_a_walk_reads_nothing_a_walk_beside_it_read_meanwhile(clock: Clock) -> None:
     jobs = Slow(clock)
