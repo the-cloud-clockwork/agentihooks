@@ -35,7 +35,8 @@ class TestPackageContent:
         index = NUMBERS.index(number)
         heading = headings[index]
         end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
-        sliced = text[heading.start() : end]
+        sliced = importlib.import_module("hooks.doctrine.slicer").slice(text, str(number))
+        assert sliced == text[heading.start() : end]
         entry = sidecar["sections"][f"fastmcp.{number}"]
         assert entry["document"] == "fastmcp"
         assert entry["title"] == heading[2]
