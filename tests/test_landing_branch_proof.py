@@ -46,6 +46,7 @@ def _runs(monkeypatch: pytest.MonkeyPatch, branch: str, own: list[Row], exact: l
     return reads
 
 
+@pytest.mark.feature("landing-current-branch-proof")
 def test_a_generated_ref_proof_of_the_current_head_outranks_the_old_branch_red(
     push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -57,6 +58,7 @@ def test_a_generated_ref_proof_of_the_current_head_outranks_the_old_branch_red(
     assert any(f"head_sha={_head(push)}" in query for query in reads)
 
 
+@pytest.mark.feature("landing-current-branch-proof")
 def test_a_renamed_branch_reads_its_own_proof_and_keeps_changelog_upstream_naming(
     push: Path, land: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -70,6 +72,7 @@ def test_a_renamed_branch_reads_its_own_proof_and_keeps_changelog_upstream_namin
 
 
 @pytest.mark.parametrize("conclusion,reason", [("failure", "red run"), (None, "has not ended")])
+@pytest.mark.feature("landing-current-branch-proof")
 def test_a_generated_ref_with_no_green_proof_still_refuses(
     push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch, conclusion: str | None, reason: str
 ) -> None:
@@ -78,6 +81,7 @@ def test_a_generated_ref_with_no_green_proof_still_refuses(
     assert reason in refuse(push)
 
 
+@pytest.mark.feature("landing-current-branch-proof")
 def test_a_missing_or_older_tree_on_another_ref_never_proves_the_current_head(
     push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -88,6 +92,7 @@ def test_a_missing_or_older_tree_on_another_ref_never_proves_the_current_head(
     assert "no green run" in refuse(push)
 
 
+@pytest.mark.feature("landing-current-branch-proof")
 def test_a_newer_branch_red_outranks_an_older_generated_ref_green(
     push: Path, refuse: Land, monkeypatch: pytest.MonkeyPatch
 ) -> None:
