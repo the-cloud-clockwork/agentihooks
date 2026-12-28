@@ -11,7 +11,7 @@ import subprocess
 import sys
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from unittest.mock import patch
 
 from scripts import tool_deps
@@ -30,7 +30,7 @@ def _declined(folder: Path, seat: dict[str, str]) -> bool:
     names = ("AGENTIHOOKS_SWARM", "AGENTIHOOKS_SWARM_TASK", "AGENTIHOOKS_AGENT_NAME")
     values = {**dict.fromkeys(names, ""), "LEDGER_DIR": str(folder), **seat}
     with patch.dict(os.environ, values), contextlib.redirect_stdout(out):
-        hook_manager.EVENT_HANDLERS[EVENT]({"hook_event_name": EVENT, "session_id": SESSION})
+        cast(Any, hook_manager).EVENT_HANDLERS[EVENT]({"hook_event_name": EVENT, "session_id": SESSION})
     said = out.getvalue().strip()
     return bool(said) and json.loads(said)["hookSpecificOutput"] == {"hookEventName": EVENT, "action": "decline"}
 
