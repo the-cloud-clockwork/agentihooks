@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
@@ -144,23 +143,22 @@ def _headings(doctrine: Doctrine, held: Catalogue) -> tuple[dict[str, Source], l
     return sources, findings
 
 
-def compile_glob(pattern: str) -> re.Pattern[str]:
-    """The pattern of a path trigger; ValueError when it could never match a path inside a repository."""
+def check_glob(pattern: str) -> None:
+    """ValueError when a path trigger is no glob of a path inside a repository."""
     parts = pattern.split("/")
-    if not pattern.strip() or "" in parts[:-1] or ".." in parts:
+    if not pattern.strip() or "" in parts or {".", ".."} & set(parts):
         raise ValueError("not a path inside a repository")
     if any("**" in part and part != "**" for part in parts):
         raise ValueError("** stands beside other text")
     bare = re.sub(r"\[!?\]?[^\]/]*\]", "", pattern)
     if "[" in bare or "]" in bare or re.search(r"[{}]", re.sub(r"\{[^{}]*\}", "", bare)):
         raise ValueError("a bracket stands alone")
-    return re.compile(fnmatch.translate(pattern))
 
 
 def _triggers(doctrine: Doctrine, held: Catalogue) -> Iterator[Finding]:
     from scripts.profiles.doctrine import rule_paths
 
-    checks = {"trigger": tool_matcher.parse, "path": compile_glob, "content": re.compile}
+    checks = {"trigger": tool_matcher.parse, "path": check_glob, "content": re.compile}
     entries = _entries(doctrine).items()
     named = [(key, "trigger", token) for key, section in entries for token in section.triggers]
     named += [(key, "path", token) for key, section in entries for token in section.paths]
@@ -214,19 +212,18 @@ def _plain(text: str) -> str:
 def _longest(text: str, index: Mapping[str, list[tuple[str, int]]], outputs: Mapping[str, str]) -> dict[str, str]:
     """The longest run of at least RUN characters *text* shares with each output."""
     best: dict[str, str] = {}
-    place = 0
-    while place <= len(text) - BLOCK:
-        end = place + 1
-        for name, start in index.get(text[place : place + BLOCK], ()):
+    covered: dict[str, int] = {}
+    for place in range(len(text) - BLOCK + 1):
+        found = index.get(text[place : place + BLOCK], ())
+        for name, start in [(name, start) for name, start in found if covered.get(name, 0) < place + BLOCK]:
             output, before, after = outputs[name], 0, BLOCK
             while before < min(start, place) and output[start - before - 1] == text[place - before - 1]:
                 before += 1
             while output[start + after : start + after + 1] == text[place + after : place + after + 1] != "":
                 after += 1
             if before + after >= RUN:
-                end = max(end, place + after)
+                covered[name] = max(covered.get(name, 0), place + after)
                 best[name] = max(best.get(name, ""), text[place - before : place + after], key=len)
-        place = end
     return best
 
 
