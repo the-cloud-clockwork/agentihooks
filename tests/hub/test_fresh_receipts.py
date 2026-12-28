@@ -96,6 +96,7 @@ def test_a_bad_session_or_build_writes_nothing(rig: Rig, part: str, value: Any) 
 @pytest.mark.parametrize("change", ["ended", "generation", "placement", "replaced", "hive", "unknown"])
 @pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_only_the_current_live_session_of_the_sending_hive_is_admitted(rig: Rig, change: str) -> None:
+    changes: dict[str, Any] = {}
     if change == "ended":
         join_report.end(rig.store.redis, "m1", rig.agent.execution_id, "session", "done", "ended", 2010)
     elif change == "generation":
@@ -107,12 +108,10 @@ def test_only_the_current_live_session_of_the_sending_hive_is_admitted(rig: Rig,
     elif change == "replaced":
         rig.store.execution_registry.update("rig", replace(rig.agent, state="done"))
     elif change == "hive":
-        assert not rig.ask(hive="m2")["ok"]
-        return
+        changes["hive"] = "m2"
     else:
-        assert not rig.ask(agent="unknown")["ok"]
-        return
-    assert not rig.ask()["ok"]
+        changes["agent"] = "unknown"
+    assert not rig.ask(**changes)["ok"]
     assert not rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")
 
 
