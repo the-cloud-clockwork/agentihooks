@@ -23,7 +23,7 @@ def scanner() -> None:
 def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     packages, image = folder / PACKAGES, f"compiled-samples:{uuid4().hex[:12]}"
     subprocess.run([sys.executable, "-m", "compileall", "-q", "-j", "2", str(packages)], check=True, timeout=120)
-    (folder / "Dockerfile").write_text("FROM scratch\\nCOPY opt/ /opt/\\n")
+    (folder / "Dockerfile").write_text("FROM scratch\nCOPY opt/ /opt/\n")
     build = ["docker", "build", "--quiet", "--tag", image, str(folder)]
     subprocess.run(build, check=True, capture_output=True, timeout=120)
     with TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as out:
