@@ -20,12 +20,12 @@ pytestmark = pytest.mark.unit
 
 REPO = Path(__file__).resolve().parents[2]
 SUPERVISOR = r"""
-import sys
+import os, sys
 from pathlib import Path
 from scripts.scheduler import service
 service.real_home = lambda: Path(sys.argv[1])
-RUNNER = "import os, time; parent = os.getppid()\nwhile os.getppid() == parent: time.sleep(0.05)"
-service._command = lambda mode: [sys.executable, "-c", RUNNER]
+RUNNER = "import os, sys, time\nwhile os.getppid() == int(sys.argv[1]): time.sleep(0.05)"
+service._command = lambda mode: [sys.executable, "-c", RUNNER, str(os.getpid())]
 sys.exit(service.main(["supervise"]))
 """
 STORE = {
