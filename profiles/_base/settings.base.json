@@ -127,7 +127,7 @@
     ],
     "InstructionsLoaded": [
       {
-        "matcher": "nested_traversal|path_glob_match|include|compact",
+        "matcher": "session_start|nested_traversal|path_glob_match|include|compact",
         "hooks": [
           {
             "type": "command",
