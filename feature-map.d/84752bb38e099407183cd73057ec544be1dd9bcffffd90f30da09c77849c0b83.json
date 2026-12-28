@@ -12,6 +12,7 @@
     "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_the_change_note_again_once_the_branch_has_another_name",
     "tests/test_ci_prepush_landing.py::test_a_check_on_no_branch_leaves_a_landing_nothing_to_reuse",
     "tests/test_ci_prepush_landing.py::test_a_check_whose_base_held_no_change_notes_leaves_a_landing_nothing_to_reuse",
+    "tests/test_prepush_clean_rebase_check.py::test_the_registered_check_fails_once_a_landing_reuses_nothing_one_stage_less_or_everything",
     "tests/test_ci_prepush_landing.py::test_the_second_landing_check_starts_from_the_first",
     "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_every_comment_once_a_grader_or_its_list_moved",
     "tests/test_ci_prepush_landing.py::test_a_landing_check_grades_comments_when_dev_moved_a_file_the_branch_holds_or_removed_one",
