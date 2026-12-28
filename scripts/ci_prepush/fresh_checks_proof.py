@@ -26,7 +26,7 @@ from urllib.parse import quote
 from scripts import locked_tests
 from scripts.ci_budget import rate_limit
 from scripts.ci_proof_legs import BROKE, RAN, covers, normalized
-from scripts.ci_proof_outcome import RECORD
+from scripts.ci_proof_outcome import ANSI, RECORD, broke, counts
 
 CHECKS = (
     "scripts/swarm/fresh_proof.py",
@@ -155,6 +155,32 @@ def _read(path: str) -> bytes:
     return gh_api([path], timeout=READ_S).stdout
 
 
+def _legacy(repository: str, run: int, reports: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    for attempt in {
+        report.get("attempt", 1)
+        for report in reports
+        if "broke" not in report and any(report.get("counts", {}).get(name) for name in BROKE)
+    }:
+        packed = _read(f"repos/{repository}/actions/runs/{run}/attempts/{attempt}/logs")
+        with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+            for name in archive.namelist():
+                leg = re.fullmatch(r"(?:\d+_)?tests leg (\d+)(?: _ execute_job)?\.txt", name)
+                if not leg:
+                    continue
+                log = ANSI.sub("", archive.read(name).decode(errors="replace"))
+                log = re.sub(r"^\S+Z ", "", log, flags=re.M)
+                for report in reports:
+                    if (
+                        report.get("leg") == int(leg[1])
+                        and report.get("attempt", 1) == attempt
+                        and "broke" not in report
+                    ):
+                        if counts(log) != report.get("counts"):
+                            raise ValueError("GitHub's legacy proof log does not match its leg report")
+                        report["broke"] = broke(log)
+    return reports
+
+
 def _ran(repository: str, run: int) -> list[dict[str, Any]]:
     """Return the record of the newest attempt of each leg a finished run reported."""
     listed = json.loads(_read(f"repos/{repository}/actions/runs/{run}/artifacts?name={REPORT}"))["artifacts"]
@@ -165,7 +191,7 @@ def _ran(repository: str, run: int) -> list[dict[str, Any]]:
         records = [name for name in archive.namelist() if Path(name).match(RECORD.format("*"))]
         reports: list[dict[str, Any]] = [json.loads(archive.read(name)) for name in records]
     reports.sort(key=lambda report: report.get("attempt", 0))
-    return list({report.get("leg"): report for report in reports}.values())
+    return _legacy(repository, run, list({report.get("leg"): report for report in reports}.values()))
 
 
 def _passed(record: dict[str, Any], test: str) -> bool:
