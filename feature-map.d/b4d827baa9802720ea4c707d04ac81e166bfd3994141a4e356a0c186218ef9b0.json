@@ -1,0 +1,13 @@
+{
+  "id": "hive-spoke-node-trailing-minute",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-three-starts-that-do-not-launch",
+  "behaviour": "A lane spoke that shares its hive's count judges the node CPU line, before a take and right before every spawn, on the processors the node used over the same trailing window as its pod load, not on those used since its own previous reading, which spans a fraction of a second at the take and a few seconds at the launch. So an offer taken with room is not given back seconds later for a short burst, and a quiet moment on a full node takes no offer. A window whose ticks are missing, went back or stood still keeps the spoke's own figure.",
+  "seam": "Committed.trailing on the hive, reached from Spoke._room",
+  "tests": [
+    "tests/hive/test_spoke.py::test_a_burst_between_the_take_and_the_launch_leaves_an_offer_its_room_when_the_minute_has_it",
+    "tests/hive/test_spoke.py::test_a_quiet_moment_takes_no_offer_when_the_node_was_full_over_the_minute",
+    "tests/hive/test_spoke.py::test_the_processors_used_cover_the_window_of_the_pod_load",
+    "tests/hive/test_spoke.py::test_a_window_whose_ticks_cannot_be_compared_keeps_the_processors_the_spoke_read"
+  ]
+}
