@@ -124,9 +124,20 @@ def test_a_memory_limited_fork_leaves_both_sibling_results(tmp_path: Path) -> No
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
-def test_a_memory_error_captured_by_pytest_is_never_killed(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        "raise",
+        "raise RuntimeError('wrapped') from error",
+        "raise RuntimeError('wrapped') from None",
+        "raise ExceptionGroup('wrapped', [error])",
+    ],
+)
+def test_a_memory_error_captured_by_pytest_is_never_killed(tmp_path: Path, wrapper: str) -> None:
     (tmp_path / "test_allocate.py").write_text(
-        "def test_allocate():\n    chunks = []\n    while True:\n        chunks.append(bytearray(8 * 1024 * 1024))\n"
+        "def test_allocate():\n    chunks = []\n    try:\n        while True:\n"
+        "            chunks.append(bytearray(8 * 1024 * 1024))\n"
+        f"    except MemoryError as error:\n        {wrapper}\n"
     )
     status = memory_program(
         tmp_path,
@@ -143,6 +154,31 @@ def test_a_memory_error_captured_by_pytest_is_never_killed(tmp_path: Path) -> No
         """,
     )
     assert status == 38
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+@pytest.mark.parametrize(
+    "wrapper",
+    [
+        "raise",
+        "raise RuntimeError('wrapped') from error",
+        "raise RuntimeError('wrapped') from None",
+        "raise ExceptionGroup('wrapped', [error])",
+    ],
+)
+def test_an_uncaught_wrapped_allocation_failure_is_never_killed(tmp_path: Path, wrapper: str) -> None:
+    body = """
+        children = selection.forked_children(memory_limit=limit)
+        if children.fork() == 0:
+            try:
+                chunks = []
+                while True:
+                    chunks.append(bytearray(8 * 1024 * 1024))
+            except MemoryError as error:
+                WRAPPER
+        print(json.dumps(os.waitstatus_to_exitcode(children.wait()[1])))
+    """
+    assert memory_program(tmp_path, body.replace("WRAPPER", wrapper)) == 38
 
 
 @pytest.mark.feature("mutation-process-memory-limit")

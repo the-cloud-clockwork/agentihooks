@@ -10,6 +10,10 @@ The mutation run is the `mutation-gate` choice of the Proofs workflow and goes b
 
 Each executed mutant that returns from its tests records `memory.virtual_bytes` and `memory.resident_bytes` beside its verdict in the report. These are Linux `VmPeak` and `VmHWM` in bytes for that process, not the combined memory of its children. The largest measurement of repeated executions is kept. Clean statistics write the same measurements to `mutation-memory.jsonl` in their work folder. The report reads that file independently of captured test output and progress rendering. Reused verdicts and processes ended before returning may have no measurement. These figures let an ordinary complete gate establish the memory allowance without starting another gate for measurement.
 
+The optional process memory boundary uses Linux `RLIMIT_AS`. An allocation failure in the bounded mutant exits with code 38 and the report names its verdict `memory limit`. That verdict stays incomplete, takes precedence over another slice's killed result, and cannot enter the kept results. The production allowance remains unset until an ordinary complete gate supplies its healthy memory maximum.
+
+This boundary does not guarantee memory isolation or memory verdicts for descendants. Fork and exec children inherit an individual address space limit, but their combined memory has no shared bound. A descendant's allocation failure can become an ordinary failed subprocess in the mutant, so its result cannot reliably be distinguished from a test killing that mutant. The guarantee covers allocation failures visible in the direct mutant process; it is not protection for a whole process tree.
+
 Work into `dev` opens no pull request: push the branch and dispatch its focused mutation proof with `gh workflow run proofs.yml --ref BRANCH -f proof=mutation`. A push or a pull request alone runs no mutation. Tests and mutation runs execute in CI only.
 
 To refresh a stored clearance outside the lines a branch changes, name the code in the `tests` input as files, directories or dotted modules, separated by spaces:
