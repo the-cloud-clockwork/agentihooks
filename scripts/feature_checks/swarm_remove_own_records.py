@@ -18,8 +18,8 @@ def _play(interrupt: bool) -> bool:
         "AGENTIHOOKS_AGENT_NAME": naming.build("engineer", "abcdef", 1),
         "AGENTIHOOKS_SWARM_TASK": "remove",
     }
-    target = naming.proof_slug(environ)
-    other = naming.proof_slug(environ, [target])
+    target = cast(Any, naming).proof_slug(environ)
+    other = cast(Any, naming).proof_slug(environ, [target])
     for slug in (target, other):
         store.create(SwarmConfig(slug, "/proof", 1, 0))
     own = {store.key(target, "proof", str(number)): "own" for number in range(5)}
@@ -30,7 +30,8 @@ def _play(interrupt: bool) -> bool:
     foreign_heads = {head_of(key) for key in foreign}
     foreign_reads: list[str] = []
     scanned, interrupted = False, False
-    many, drop = records.many, restore_parts._Lease.drop
+    leases = cast(Any, restore_parts)._Lease
+    many, drop = records.many, leases.drop
 
     def read(keys: list[str]) -> dict[str, Any]:
         foreign_reads.extend(foreign_heads.intersection(keys))
@@ -57,7 +58,7 @@ def _play(interrupt: bool) -> bool:
         patch.object(records, "notes", notes, create=True),
         patch.object(records, "many", read),
         patch.object(restore_parts, "KEYS_AT_ONCE", 2),
-        patch.object(restore_parts._Lease, "drop", dropped),
+        patch.object(leases, "drop", dropped),
     ):
         if interrupt:
             stopped = False
