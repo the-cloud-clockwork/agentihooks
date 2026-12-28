@@ -187,10 +187,10 @@ async def test_the_callers_model_is_borrowed_only_where_the_client_lends_it(
         without = await reply(client, "doctrine_brief", words="landing")
     async with Client(server, sampling_handler=lend) as client:
         modern = await reply(client, "doctrine_brief", words="landing")
-    assert lent["brief"] == "from the caller"
     assert modern["brief"] == "from the caller"
-    assert len(asked) == 2 and all("at most 400 characters" in system for system in asked)
-    assert without["success"] is False and "lends no model" in without["error"]
+    assert len(asked) == 1 and "at most 400 characters" in asked[0]
+    for refused in (lent, without):
+        assert refused["success"] is False and "lends no model" in refused["error"]
 
 
 @pytest.mark.feature("mcp-doctrine-brief")
@@ -198,6 +198,7 @@ async def test_modern_sampling_returns_a_request_and_consumes_only_its_answer(
     home: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from fastmcp import Client
+    from mcp.shared.exceptions import MCPError
     from mcp.types import CallToolResult, CreateMessageRequest, CreateMessageResult, InputRequiredResult, TextContent
 
     monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", True)
@@ -214,7 +215,7 @@ async def test_modern_sampling_returns_a_request_and_consumes_only_its_answer(
         key, request = next(iter(first.input_requests.items()))
         assert isinstance(request, CreateMessageRequest)
         assert request.params.max_tokens == 200 and request.params.system_prompt
-        assert request.params.messages[0].content.type == "text"
+        assert isinstance(request.params.messages[0].content, TextContent)
         answer = CreateMessageResult(
             role="assistant", model="caller", content=TextContent(type="text", text="borrowed")
         )
@@ -226,16 +227,17 @@ async def test_modern_sampling_returns_a_request_and_consumes_only_its_answer(
             allow_input_required=True,
         )
         assert isinstance(resumed, CallToolResult)
-        assert json.loads(resumed.content[0].text)["brief"] == "borrowed"
-        changed = await client.session.call_tool(
-            "doctrine_brief",
-            {"words": "worktree"},
-            input_responses={key: answer},
-            request_state=first.request_state,
-            allow_input_required=True,
-        )
-        assert isinstance(changed, CallToolResult)
-        assert json.loads(changed.content[0].text)["success"] is False
+        content = resumed.content[0]
+        assert isinstance(content, TextContent)
+        assert json.loads(content.text)["brief"] == "borrowed"
+        with pytest.raises(MCPError, match="Invalid or expired requestState"):
+            await client.session.call_tool(
+                "doctrine_brief",
+                {"words": "worktree"},
+                input_responses={key: answer},
+                request_state=first.request_state,
+                allow_input_required=True,
+            )
     async with Client(server) as client:
         refused = await reply(client, "doctrine_brief", words="landing")
         assert refused["success"] is False
@@ -256,7 +258,9 @@ async def test_complete_sampler_query_and_sampling_tag(home: Path, monkeypatch: 
     server = _server(monkeypatch, {})
     async with caller(server, home) as client:
         tools = {tool.name: tool for tool in await client.list_tools()}
-        assert "sampling" in tools["doctrine_brief"].meta["fastmcp"]["tags"]
+        meta = tools["doctrine_brief"].meta
+        assert meta is not None
+        assert "sampling" in meta["fastmcp"]["tags"]
         answer = await reply(client, "doctrine_brief", query="landing")
     assert answer["brief"] == "a fake brief"
     assert len(calls) == 1 and calls[0][2] == 200 and calls[0][1].count("<section") == 3
