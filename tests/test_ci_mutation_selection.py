@@ -1405,6 +1405,7 @@ def test_shard_stats_run_in_stats_mode_with_their_own_basetemp_and_record_everyt
                 "1",
                 "-m",
                 "not wall_clock",
+                "--maxfail=0",
                 "--basetemp=/scratch/base",
                 "-p",
                 "xdist",
