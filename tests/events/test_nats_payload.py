@@ -119,6 +119,7 @@ def test_a_reconnecting_bus_serves_a_hub_after_the_server_closes_the_connection(
             reconnected_cb=lifecycle.reconnected,
             allow_reconnect=True,
             max_reconnect_attempts=5,
+            name=nats.connection_name(),
         )
         assert opened._nc.options["max_reconnect_attempts"] == -1
         handler = mock.Mock()

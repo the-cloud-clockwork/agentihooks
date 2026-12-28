@@ -591,6 +591,7 @@ def test_a_bounded_first_connect_reconnects_without_end_once_connected(
         reconnect_time_wait=0,
         connect_timeout=nats.FIRST_CONNECT_S,
         error_cb=nats._unreported,
+        name=nats.connection_name(),
     )
     assert (options["allow_reconnect"], options["max_reconnect_attempts"], options["reconnect_time_wait"]) == (
         True,
@@ -603,6 +604,7 @@ def test_a_reconnecting_client_bounds_its_first_connect_and_a_first_connect_trie
     assert nats.connect_options(BusConfig(backend="nats", reconnect=True)) == {
         "allow_reconnect": True,
         "max_reconnect_attempts": 5,
+        "name": nats.connection_name(),
     }
     assert nats.connect_options(BusConfig(backend="nats")) == {
         "allow_reconnect": False,
@@ -610,6 +612,7 @@ def test_a_reconnecting_client_bounds_its_first_connect_and_a_first_connect_trie
         "reconnect_time_wait": 0,
         "connect_timeout": 2,
         "error_cb": nats._unreported,
+        "name": nats.connection_name(),
     }
     assert nats.FIRST_CONNECT_S == 2
 
