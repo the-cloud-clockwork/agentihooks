@@ -20,6 +20,7 @@ from scripts.inbox.seats import SeatRegistry, seat_address  # pyright: ignore[re
 from scripts.swarm import (
     default_models,
     effort_range,
+    lane_settings,
     launch_lines,
     lease,
     master_start,
@@ -291,6 +292,12 @@ def sets_lanes(name: str, connect: Callable[[], Any]) -> bool:
     on the front door's own seat, which holds its master's authority for the routine work of the swarm."""
     lane = naming.lane_of(name)
     return lane == MASTER or (lane == SLAVE and bool(home_seat(connect(), name)))
+
+
+def check_lane_setter(store: RedisStore, by: str) -> None:
+    """Refuse a write of the lane settings by a master or slave of the swarm that sets no lanes."""
+    if by != naming.OPERATOR and not sets_lanes(by, lambda: store.redis):
+        raise SwarmError(lane_settings.REFUSED)
 
 
 def mail_seat(redis: Any, seat: str) -> str:
