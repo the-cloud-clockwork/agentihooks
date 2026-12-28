@@ -562,6 +562,8 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
 
 
 def _launching() -> bool:
+    from scripts.hive import starts
+
     return dispatch.busy() or starts.busy()
 
 
