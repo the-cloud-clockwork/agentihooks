@@ -79,6 +79,7 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
     """
     from fastmcp import FastMCP
 
+    from hooks.mcp.middleware.observability import middleware
     from scripts.mcp_serving import limits, visibility, watch
 
     requested = _resolve_categories() if categories is None else categories
@@ -86,8 +87,10 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         name,
         instructions=watch.package_instructions() if "doctrine" in requested else None,
         lifespan=watch.content_lifespan,
-        middleware=[*limits.limits(), watch.CallerInstructions()],
+        middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
         list_page_size=limits.PAGE,
+        cache_ttl=30,
+        cache_scope="private",
         on_duplicate="error",
         mask_error_details=True,
     )
