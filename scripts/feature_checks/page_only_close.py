@@ -25,7 +25,7 @@ def reads() -> bool:
 
 
 def _refusal(paths: list[str], log: str = tests_only_close.RAN) -> str:
-    github = tests_only_close._github
+    github = tests_only_close.github
 
     def read(endpoint: str, changed: str, runtime: str) -> Any:
         response = github(endpoint, changed, runtime)
@@ -35,5 +35,5 @@ def _refusal(paths: list[str], log: str = tests_only_close.RAN) -> str:
             raise AssertionError("A page only fix must not ask for a test run")
         return response
 
-    with patch.object(tests_only_close, "_github", read):
-        return tests_only_close._refusal(paths[0], log=log)
+    with patch.object(tests_only_close, "github", read):
+        return tests_only_close.refusal(paths[0], log=log)

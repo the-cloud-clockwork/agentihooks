@@ -36,21 +36,21 @@ def reads() -> bool:
     a runtime file, or that source once a runtime module computes an import, asks for a registered check."""
     from scripts.swarm import fresh_proof
 
-    closed = [_refusal(TEST), _refusal(CI_ONLY)]
-    unproven = _refusal(TEST, log="")
-    held = [_refusal(RUNTIME), _refusal(CI_ONLY, COMPUTED)]
+    closed = [refusal(TEST), refusal(CI_ONLY)]
+    unproven = refusal(TEST, log="")
+    held = [refusal(RUNTIME), refusal(CI_ONLY, COMPUTED)]
     unnamed = all(fresh_proof.NAMELESS in refusal for refusal in held)
     return closed == ["", ""] and unnamed and bool(unproven) and fresh_proof.NAMELESS not in unproven
 
 
-def _refusal(changed: str, runtime: str = "", log: str = RAN) -> str:
+def refusal(changed: str, runtime: str = "", log: str = RAN) -> str:
     """Why the close of a fix that landed the changed file is refused, empty when it closes."""
     from scripts import ci_test_plan
     from scripts.swarm import fresh_proof, github_reads, merge_queue, store
     from scripts.swarm_ledger import ledger_tasks
 
     def read(path: str) -> Any:
-        return _github(path, changed, runtime)
+        return github(path, changed, runtime)
 
     task = {"id": TASK, "change": "fix", "issue_url": "https://github.com/o/r/issues/42"}
     fields = {"state": "done", "pr_url": f"https://github.com/o/r/commit/{LANDED}"}
@@ -74,7 +74,7 @@ def _report() -> bytes:
     return packed.getvalue()
 
 
-def _github(path: str, changed: str, runtime: str) -> Any:
+def github(path: str, changed: str, runtime: str) -> Any:
     """The made up answer of GitHub to one read; a read this check does not know fails it."""
     sources = {
         "pyproject.toml": '[project.scripts]\nprobe = "runtime:load"\n',
