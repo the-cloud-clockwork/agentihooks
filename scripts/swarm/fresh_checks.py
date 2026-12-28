@@ -268,9 +268,8 @@ def master_fence_before_fallback() -> bool:
         "redis": redis,
         "agents.return_value": [],
         "config.return_value": SwarmConfig("probe", "/repo", 1, 1),
-        "execution_occupants.return_value": {},
     }
-    store: Any = Mock(**reads)
+    store: Any = Mock(**reads, execution_occupants=Mock(return_value={}))
     runtime: Any = SimpleNamespace(live_names=nobody)
 
     def starts(beat: int) -> bool:
