@@ -12,6 +12,7 @@ from scripts.collection_imports import (
     loads_heavy,
     loads_sdk_when_run,
 )
+from scripts.ci_mutation import plan
 from tests.shards import discover_test_files
 
 pytestmark = pytest.mark.unit
@@ -185,3 +186,48 @@ def test_test_modules_that_load_the_mcp_sdk_when_run_share_one_worker() -> None:
         elif SDK_GROUP not in source:
             offenders.append(f)
     assert offenders == []
+
+
+GROUPED = '@pytest.mark.xdist_group("mcp-sdk")\n'
+PARTLY_MARKED = f"import pytest\nfrom scripts.lazy import load\n\n{GROUPED}def test_marked():\n    load()\n\n"
+
+
+@pytest.mark.parametrize(
+    "unmarked",
+    [
+        "def test_unmarked():\n    load()\n",
+        "def test_unmarked():\n    from mcp.types import Tool\n",
+        "def helper():\n    load()\n\ndef test_unmarked():\n    helper()\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_unmarked(loaded):\n    pass\n",
+        '@pytest.fixture\ndef loaded():\n    load()\n\n@pytest.mark.usefixtures("loaded")\ndef test_unmarked():\n    pass\n',
+        "@pytest.fixture(autouse=True)\ndef loaded():\n    load()\n\ndef test_unmarked():\n    pass\n",
+        "class TestIt:\n    def helper(self):\n        load()\n\n    def test_unmarked(self):\n        self.helper()\n",
+    ],
+    ids=["call", "import", "helper", "fixture", "usefixtures", "autouse", "method"],
+)
+def test_a_test_that_loads_the_sdk_beside_marked_ones_is_refused_by_name(tmp_path: Path, unmarked: str) -> None:
+    _sdk_project(tmp_path, PARTLY_MARKED + unmarked)
+    with pytest.raises(SystemExit, match="without the mcp-sdk worker group: .*test_unmarked"):
+        plan.validate_tests(tmp_path, ["tests/test_sample.py"])
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        "def test_plain():\n    assert True\n",
+        "@pytest.fixture\ndef loaded():\n    load()\n\ndef test_plain():\n    pass\n",
+        f"{GROUPED}class TestIt:\n    def test_in_the_class(self):\n        load()\n",
+        'pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]\n\ndef test_in_the_module():\n    load()\n',
+    ],
+    ids=["loads nothing", "fixture of nobody", "class", "module"],
+)
+def test_a_partly_marked_module_passes_when_each_test_that_loads_the_sdk_is_marked(tmp_path: Path, rest: str) -> None:
+    _sdk_project(tmp_path, PARTLY_MARKED + rest)
+    plan.validate_tests(tmp_path, ["tests/test_sample.py"])
+
+
+def _sdk_project(root: Path, source: str) -> None:
+    (root / "scripts").mkdir()
+    (root / "tests").mkdir()
+    (root / "scripts/lazy.py").write_text("def load():\n    import mcp\n")
+    (root / "tests/test_sample.py").write_text(source)
