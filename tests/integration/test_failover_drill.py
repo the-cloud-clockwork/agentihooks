@@ -812,6 +812,70 @@ def test_cleanup_ends_the_server_and_reads_its_log_out_first(
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("halted", [False, True])
+def test_cleanup_redacts_the_final_server_log_and_keeps_errors(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, halted: bool
+) -> None:
+    from hooks.secrets import scan
+
+    monkeypatch.setenv("SECRETS_MODE", "off")
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "A" * 36
+    fake_strict = "xoxb-" + "1234567890-abcdef"
+    fake_generic = "supersecretpassword"
+    lines = (
+        "2026-12-28T07:00:00Z server error: connection refused\n"
+        "recovery took 2.5 seconds\n"
+        f"{fake_token}\n{fake_strict}\n"
+        f"password: {fake_generic}\n"
+        "REDIS_PASSWORD=x\n"
+    )
+
+    def ended(timeout: float) -> int:
+        kept.write_text(lines)
+        return 0
+
+    monkeypatch.setattr(docker.follower, "wait", ended)
+    if halted:
+        drill.HALTED.set()
+    drill.cleanup_resources("net")
+    text = kept.read_text()
+    assert text.startswith("2026-12-28T07:00:00Z server error: connection refused\nrecovery took 2.5 seconds\n")
+    assert not scan(text, mode="strict")
+    assert not scan(text, mode="memory")
+    assert fake_token not in text
+    assert fake_strict not in text
+    assert fake_generic not in text
+    assert "REDIS_PASSWORD=x" not in text
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("failure", ["read", "redact", "write"])
+def test_failed_log_redaction_drops_raw_evidence_and_finishes_cleanup(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], failure: str
+) -> None:
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "B" * 36
+    kept.write_text(fake_token)
+
+    def fail(*args: object, **kwargs: object) -> str:
+        raise RuntimeError(fake_token)
+
+    if failure == "redact":
+        monkeypatch.setattr("hooks.secrets.redact", fail)
+    else:
+        monkeypatch.setattr(Path, f"{failure}_text", fail)
+    drill.cleanup_resources("net")
+    assert not kept.exists()
+    output = capsys.readouterr()
+    assert "message server log removed" in output.err
+    assert fake_token not in output.out + output.err
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_message_server_that_never_starts_leaves_an_empty_log(docker: Docker, tmp_path: Path) -> None:
     def refused(args: tuple[str, ...]) -> str:
         raise subprocess.CalledProcessError(125, "docker")
