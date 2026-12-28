@@ -160,6 +160,7 @@ def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_reco
     assert per_record <= service.ROOM_PER_RECORD, said
     assert base <= service.ROOM_BASE, said
     assert per_record >= service.ROOM_PER_RECORD / 2, said
+    assert base >= service.ROOM_BASE / 16, said
 
 
 class Heavier(Keeper):
