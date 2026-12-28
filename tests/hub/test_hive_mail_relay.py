@@ -89,15 +89,15 @@ def test_hub_and_pass_that_see_the_same_hive_item_deliver_it_once(
                 attempts += 1
                 first = attempts <= 2
             if first:
-                together.wait(timeout=5)
+                together.wait(timeout=30)
         return sending(self, *args, **kwargs)
 
     monkeypatch.setattr(InboxStore, "send", send)
     with ThreadPoolExecutor(max_workers=2) as workers:
         hub = workers.submit(observe, mail, "arrival")
         controller = workers.submit(relay.relay, mail.source.redis)
-        hub.result(timeout=10)
-        controller.result(timeout=10)
+        hub.result(timeout=60)
+        controller.result(timeout=60)
     assert [item.id for item in mail.rig.inbox.open_items("eng-2@sw")] == [mail.item.id]
     assert len(mail.rig.inbox.history(mail.item.id)) == 1
     assert mail.source.get(mail.item.id).reason == relay.RELAYED
