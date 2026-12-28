@@ -127,7 +127,7 @@ def test_the_stream_keeper_knows_the_older_copys_own_log_when_it_stands_and_lead
     assert {one["way"] for one in report["streams"].values()} == {"by the keeper, its records kept"}, power.told(report)
     beside = power.stream(power.BESIDE)
     own = [line for line in report["keeper"] if (line["stream"], line["step"]) == (beside, "own log")]
-    assert own and all(line["records"] >= scene.early_stuck for line in own), power.told(report)
+    assert own and all(min(line["records"], line["apart"]) >= scene.early_stuck for line in own), power.told(report)
     assert all(line["newest"].split("@")[0] != report["streams"][beside]["leader"] for line in own), own
 
 
