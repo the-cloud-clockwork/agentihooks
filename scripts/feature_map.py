@@ -435,8 +435,9 @@ def main() -> None:
         print(entry_path(Path("feature-map.json"), args.record).as_posix())
         return
     if args.files:
-        count = check_files(args.root, args.root / "feature-map.json", args.files)
-        print(f"Feature markers: {count} tests in {len(args.files)} test files match the feature map")
+        names = sorted({Path(os.path.relpath(args.root / name, args.root)).as_posix() for name in args.files})
+        count = check_files(args.root, args.root / "feature-map.json", names)
+        print(f"Feature markers: {count} tests in {len(names)} test files match the feature map")
         return
     if args.released:
         count = check_released(args.root / "feature-map.json", args.released / "feature-map.json")
