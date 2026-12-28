@@ -17,6 +17,9 @@
     "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_keeps_the_ports_and_the_secret_of_its_servers_in_its_home",
     "tests/deployment/test_hive_image_users.py::test_the_next_start_as_the_master_user_keeps_the_secret",
     "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_asks_for_no_secret",
-    "tests/deployment/test_worker_hive_image.py::test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it"
+    "tests/deployment/test_worker_hive_image.py::test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_a_worker_beside_it",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_passes_once_the_server_refuses_a_caller_without_the_secret",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_fails_on_a_server_that_asks_for_none",
+    "tests/test_local_server_secret_check.py::test_the_registered_check_fails_once_the_server_does_not_start"
   ]
 }
