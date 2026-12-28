@@ -1333,7 +1333,8 @@ def test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling(
     assert store.handoff(SLUG, "t1")
     assert store.claimant(SLUG, "t2") == "engineer@2"
     assert ledger.rows["t2"]["state"] == "claimed"
-    assert registry.show(store.redis, hive)["draining"] == "no"
+    record = registry.show(store.redis, hive)
+    assert record is not None and record["draining"] == "no"
 
 
 @pytest.mark.feature("hive-roll-loses-no-work")
