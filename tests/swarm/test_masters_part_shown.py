@@ -6,12 +6,13 @@ from typing import Any, cast
 
 import pytest
 
-from scripts.doctor import detect
+from scripts.doctor import detect, hive_pools
 from scripts.hive import auth, headroom, launch, pod_identity, registry
-from scripts.swarm import cli, metrics_service, status
+from scripts.swarm import cli, metrics_service, metrics_swarm, probe, status
 from scripts.swarm.health import hive_writes, missing_pods, quiet_hives, slow_links, urgent_hold
 from scripts.swarm.health.findings import MINUTE_MS, Finding
-from scripts.swarm.store import RedisStore, SwarmConfig
+from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
+from scripts.swarm_v2 import deployed
 
 pytestmark = pytest.mark.unit
 
@@ -209,3 +210,72 @@ def test_without_a_link_each_member_reads_as_the_hive_it_is(store: RedisStore, n
         (PART, f"Hive {CODE} has sent no heartbeat for 61 minutes"),
     ]
     assert [row["hive"] for row in metrics_service.hive_rows(store, SLUG, now)] == [HIVE, PART]
+
+
+@pytest.mark.feature("hive-masters-part")
+def test_the_room_of_a_deployed_swarm_names_the_hive_once(store: RedisStore, monkeypatch: pytest.MonkeyPatch) -> None:
+    taking = [{**(registry.show(store.redis, hive_id) or {}), "room": 3} for hive_id in (HIVE, PART)]
+    monkeypatch.setattr(deployed, "readable_hives", lambda _store: (taking, {}))
+
+    read = deployed._hive_pool_room(store, SLUG)
+
+    assert read is not None
+    assert (read.room, read.reason) == (6, f"hive admission room across {HIVE}")
+
+
+@pytest.mark.feature("hive-masters-part")
+def test_a_masters_member_forms_no_worker_pool_of_its_own(store: RedisStore, now: int) -> None:
+    later = now + hive_pools.DOWN_MS
+    measure(store, HIVE, now)
+    measure(store, PART, now, cpus=4)
+    registry.update(store.redis, PART, ["draining=yes"])
+    assert hive_pools.read(store, SLUG, now) == []
+
+    beat(store, HIVE, heartbeat_at=later)
+    measure(store, HIVE, later)
+
+    assert hive_pools.read(store, SLUG, later) == []
+
+
+@pytest.mark.feature("hive-masters-part")
+def test_an_agent_on_the_masters_member_of_the_workstation_hive_counts_on_the_workstation(store: RedisStore) -> None:
+    registry.update(store.redis, HIVE, ["ui=yes"])
+    agents = [{"runtime_target": {"host_id": hive_id}} for hive_id in (HIVE, PART, "other")]
+
+    assert metrics_swarm.placement_counts(store.redis, agents) == {"workstation_agents": 2, "hive_agents": 1}
+
+
+@pytest.fixture
+def offline(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The probe reads no repository, so it asks GitHub nothing."""
+
+    def refused(*_args: Any) -> None:
+        raise OSError("no repository")
+
+    monkeypatch.setattr("scripts.swarm.publish.local_repository", refused)
+
+
+@pytest.mark.feature("hive-masters-part")
+@pytest.mark.usefixtures("offline")
+def test_the_probe_counts_one_hive_and_fails_while_its_masters_member_is_lost(store: RedisStore, now: int) -> None:
+    def line() -> str:
+        return probe.run(store, SLUG, cast(Any, None), now)[0].line()
+
+    assert line() == "pass\tevery hive live\t1 of 1 live"
+    beat(store, PART, heartbeat_at=now - registry.LIVE_MS - 1)
+    assert line() == f"fail\tevery hive live\t1 of 1 live, lost masters member {CODE} of hive {HIVE}"
+
+
+@pytest.mark.feature("hive-masters-part")
+@pytest.mark.usefixtures("offline")
+def test_the_probe_counts_the_launches_of_a_masters_member_on_its_hive(store: RedisStore, now: int) -> None:
+    for lane, hive_id in (("eng", HIVE), ("master", PART)):
+        store.start_execution(SLUG, AgentRecord(lane, lane, lane, harness="claude", hive=hive_id))
+        started = {"agent": lane, "state": "started", "at": now}
+        store.redis.hset(store.key(SLUG, "launches"), lane, json.dumps(started))
+
+    names = [each.name for each in probe.run(store, SLUG, cast(Any, None), now)]
+
+    assert [name for name in names if name.startswith("launch success")] == [
+        f"launch success hive {HIVE} harness claude"
+    ]

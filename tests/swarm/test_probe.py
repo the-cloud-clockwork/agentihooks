@@ -170,7 +170,7 @@ STORE = Store()
 
 @pytest.fixture
 def live(monkeypatch):
-    from scripts.hive import headroom, join_report, registry
+    from scripts.hive import auth, headroom, join_report, registry
     from scripts.swarm import commands, local_slots, publish
     from scripts.swarm.health import merge_stall
 
@@ -182,6 +182,7 @@ def live(monkeypatch):
     reports = {"h1": report(), "h2": report(ledger_join=False), "new": report(), "here": report()}
     ticks = iter([0.0, 10.0])
     monkeypatch.setattr(registry, "hives", lambda redis: records if redis is STORE.redis else [])
+    monkeypatch.setattr(auth, "parts", lambda redis: {})
     monkeypatch.setattr(
         registry, "show", lambda redis, hive: {"max_agents": 6} if (redis, hive) == (STORE.redis, "root") else None
     )
