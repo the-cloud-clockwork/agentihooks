@@ -1,0 +1,11 @@
+{
+  "id": "front-door-handoff-check",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3273",
+  "behaviour": "The fresh session check front-door-handoff plays a front door handoff with the installed handoff command, tick steps and transfer code over a store in memory. It passes only when a master that hands off while a tick pass holds an older copy of its record stays finished, when no successor starts while the old session runs, when one then starts in the same seat with that handoff, and when only the holder of the seat confirms it and the confirmation stands.",
+  "seam": "scripts.feature_checks.front_door_handoff.brings_up",
+  "tests": [
+    "tests/swarm/test_front_door_handoff_check.py::test_the_fresh_check_of_the_front_door_handoff_passes_on_the_installed_code",
+    "tests/swarm/test_front_door_handoff_check.py::test_the_fresh_check_of_the_front_door_handoff_sees_each_rule_taken_away"
+  ]
+}
