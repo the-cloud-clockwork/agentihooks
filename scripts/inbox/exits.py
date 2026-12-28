@@ -1,6 +1,8 @@
 """Mail left pending for a swarm agent that exits: moved to its seat when the work goes on, else withdrawn and its
 sender told."""
 
+import hashlib
+import json
 import re
 import sys
 from typing import TYPE_CHECKING, Any
@@ -449,11 +451,20 @@ def _all_quiet(worlds: "_WorldPass", seats: set[str]) -> bool:
     return all(quiet is None or seats <= quiet for quiet in found)
 
 
+def _master_mail_stamp(item: "Item", world: str) -> dict[str, str]:
+    content = [item.id, item.sender, item.address, item.text, item.ref, item.fyi, item.task, item.created_at]
+    return {"id": item.id, "world": world, "digest": hashlib.sha256(json.dumps(content).encode()).hexdigest()}
+
+
 def master_mail_from_occupant(world: "InboxStore", item: "Item") -> bool:
     from scripts.hive import scope
 
+    history = world.seats.history(item.address)
+    stamp = _master_mail_stamp(item, world.world)
+    if any(entry.get("event") == "mail-moved" and entry.get("detail") == stamp for entry in history):
+        return True
     held = next(
-        (entry for entry in reversed(world.seats.history(item.address)) if entry["at"] <= item.created_at),
+        (entry for entry in reversed(history) if "event" not in entry and entry["at"] <= item.created_at),
         None,
     )
     if held is None or not held["occupant"]:
@@ -489,6 +500,15 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
             ):
                 world.withdraw(item.id, BY, FOREIGN_SENDER)
                 continue
+            if MASTER_SEAT.fullmatch(item.address):
+                from scripts.inbox.store import now_ms
+
+                stamp = _master_mail_stamp(item, home.world)
+                if not any(
+                    entry.get("event") == "mail-moved" and entry.get("detail") == stamp
+                    for entry in world.seats.history(item.address)
+                ):
+                    world.seats.note(item.address, "mail-moved", stamp, now_ms())
             world.move_world(item.id, home, BY, f"moved to {where}, where {agent.name} runs {agent.seat}")
 
 

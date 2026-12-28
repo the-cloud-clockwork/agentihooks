@@ -4,7 +4,7 @@ from typing import Any, cast
 from unittest.mock import patch
 
 
-def _case(hive: str, taken: bool, relay_first: bool, forged: bool) -> bool:
+def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool = False) -> bool:
     from scripts.hive import auth, scope
     from scripts.inbox import bus, exits, record_bell, relay
     from scripts.inbox.seats import seat_address
@@ -46,15 +46,30 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool) -> bool:
         for step in steps:
             step()
         successor = AgentRecord(store.next_name("probe", MASTER), MASTER, MASTER, seat=seat, hive=hive)
-        store.start_execution("probe", successor, first.execution_id)
+        successor = store.start_execution("probe", successor, first.execution_id)
         store.seats.occupy(seat, successor.name, line.created_at + 1)
         for step in steps:
             step()
         held = [item.id for item in InboxStore(redis, world=hive).pending_mail(successor.name)]
-        return held == ([] if forged else [line.id])
+        if forged or held != [line.id]:
+            return held == [] if forged else False
+        source = InboxStore(redis, world=hive)
+        if altered:
+            redis.hset(source.key("item", line.id), "text", "forged replacement")
+        store.put_agent("probe", replace(successor, state="finished"))
+        destination = "" if hive else "m2"
+        third = AgentRecord(store.next_name("probe", MASTER), MASTER, MASTER, seat=seat, hive=destination)
+        store.start_execution("probe", third, successor.execution_id)
+        store.seats.occupy(seat, third.name, line.created_at + 2)
+        for step in steps:
+            step()
+        held = [item.id for item in InboxStore(redis, world=destination).pending_mail(third.name)]
+        return held == ([] if altered else [line.id])
 
 
 def follows() -> bool:
-    return all(
-        _case(hive, taken, order, False) for hive, taken, order in product(("", "m2"), (False, True), (False, True))
-    ) and all(_case(hive, False, order, True) for hive, order in product(("", "m2"), (False, True)))
+    arrivals = all(
+        _case(hive, taken, order, False, altered)
+        for hive, taken, order, altered in product(("", "m2"), (False, True), (False, True), (False, True))
+    )
+    return arrivals and all(_case(hive, False, order, True) for hive, order in product(("", "m2"), (False, True)))

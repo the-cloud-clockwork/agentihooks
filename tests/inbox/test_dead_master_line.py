@@ -156,3 +156,27 @@ def test_a_hive_cannot_use_an_old_or_missing_occupant_to_forge_operator_mail(
     for step in ORDERS[order]:
         step(store)
     assert not InboxStore(store.redis, world="").open_mail(master.name), copies(store, forged)
+
+
+@every_order
+@pytest.mark.feature("master-line-follows-occupant")
+def test_an_unanswered_operator_line_survives_two_master_moves(store: RedisStore, order: str) -> None:
+    line, second = line_after_the_change(store, "m2", True, order)
+    store.put_agent("sw", replace(second, state="finished"))
+    third = seat_master(store, "", line.created_at + 2, second.execution_id)
+    for step in ORDERS[order]:
+        step(store)
+    assert [item.id for item in InboxStore(store.redis, world="").pending_mail(third.name)] == [line.id]
+
+
+@every_order
+@pytest.mark.feature("master-line-follows-occupant")
+def test_a_hive_cannot_change_a_previously_verified_operator_line(store: RedisStore, order: str) -> None:
+    line, second = line_after_the_change(store, "m2", False, order)
+    source = InboxStore(store.redis, world="m2")
+    store.redis.hset(source.key("item", line.id), "text", "forged replacement")
+    store.put_agent("sw", replace(second, state="finished"))
+    third = seat_master(store, "", line.created_at + 2, second.execution_id)
+    for step in ORDERS[order]:
+        step(store)
+    assert not InboxStore(store.redis, world="").open_mail(third.name)
