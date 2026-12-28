@@ -208,7 +208,11 @@ ABSENT_FROM_THE_IMAGE = {
 def _imported(tree: ast.Module, module: str, package: str) -> set[str]:
     """Return every hooks and scripts module a module names in any import, its own parents included."""
     names = {".".join(module.split(".")[:depth]) for depth in range(1, module.count(".") + 1)}
-    for node in ast.walk(tree):
+    pending: list[ast.AST] = [tree]
+    while pending:
+        node = pending.pop()
+        inner = ast.iter_child_nodes(node)
+        pending += [child for child in inner if isinstance(child, ast.stmt | ast.excepthandler | ast.match_case)]
         if isinstance(node, ast.Import):
             names |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom):
@@ -274,9 +278,11 @@ def _image_files(root: Path, entry_points: list[str]) -> set[str]:
         if module in seen or source is None:
             continue
         seen.add(module)
-        tree = ast.parse(source.read_text())
+        text = source.read_text()
+        tree = ast.parse(text)
         pending |= _imported(tree, module, module if source.name == "__init__.py" else module.rpartition(".")[0])
-        found |= _unpackaged_files(root, tree, source)
+        if "__file__" in text:
+            found |= _unpackaged_files(root, tree, source)
     return found
 
 
