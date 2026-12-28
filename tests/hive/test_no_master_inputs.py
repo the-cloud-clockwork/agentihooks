@@ -12,7 +12,7 @@ from hooks import config as hooks_config
 from scripts import master_claude_login, openbao_kv
 from scripts.hive import auth, cli, config, config_probes, invite, master_services
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-no-master-inputs")]
+pytestmark = pytest.mark.unit
 
 URL = "https://bao.example.test"
 TOKEN = "fixture-bao-token"
@@ -48,6 +48,7 @@ def _holding(state: Path) -> list[str]:
     return sorted(str(path.relative_to(state)) for path in files if any(text in path.read_text() for text in texts))
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_pod_that_declares_no_master_service_keeps_none_of_their_inputs(state: Path) -> None:
     environ = _environ(state, **{POD: "true"}, HIVE_MASTER_SERVICES="openbao claude-login")
     assert master_services.restore((), environ, state.parent) == []
@@ -59,12 +60,14 @@ def test_a_pod_that_declares_no_master_service_keeps_none_of_their_inputs(state:
     assert master_services.restore((), environ, state.parent) == []
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_machine_outside_a_cluster_keeps_its_vault_settings_and_logins(state: Path) -> None:
     assert master_services.restore((), _environ(state), state.parent) == []
     kept = [".env", "hive.env", "master-login-2/former-login-1.json"]
     assert _holding(state) == sorted([*kept, *(f"{name}/claude/.credentials.json" for name in LOGINS)])
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_pod_that_declares_a_master_service_keeps_its_vault_settings_and_logins(state: Path) -> None:
     logins = [name for name in _holding(state) if name.startswith("master-login")]
     environ = _environ(state, **{POD: "true"}, OPENBAO_URL=URL)
@@ -87,6 +90,7 @@ def session(state: Path) -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("session")
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_login_folder_a_live_session_reads_is_kept_and_named(state: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert master_services.restore((), _environ(state, **{POD: "true"}), state.parent) == []
     assert [name for name in LOGINS if (state / name).exists()] == ["master-login-2"]
@@ -95,6 +99,7 @@ def test_a_login_folder_a_live_session_reads_is_kept_and_named(state: Path, caps
     assert "fixture-login" not in printed
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_login_folder_that_cannot_be_deleted_fails_the_start_and_is_named(
     state: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -110,6 +115,7 @@ def test_a_login_folder_that_cannot_be_deleted_fails_the_start_and_is_named(
 
 
 @pytest.mark.parametrize(("pod", "declared", "kept"), [("true", "", False), ("true", "openbao", True), ("", "", True)])
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_join_and_a_refresh_save_the_vault_settings_only_where_masters_are_served(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pod: str, declared: str, kept: bool
 ) -> None:
@@ -134,6 +140,7 @@ def test_a_join_and_a_refresh_save_the_vault_settings_only_where_masters_are_ser
 
 
 @pytest.mark.parametrize("masters", [False, True])
+@pytest.mark.feature("hive-no-master-inputs")
 def test_the_invite_command_asks_for_a_masters_member_only_with_its_flag(
     monkeypatch: pytest.MonkeyPatch, masters: bool
 ) -> None:
@@ -160,6 +167,7 @@ JOINED = {
 }
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_the_required_report_of_such_a_hive_does_not_miss_the_vault_settings() -> None:
     pod = {**JOINED, POD: "true"}
     report = config.required(pod, True)
@@ -171,6 +179,7 @@ def test_the_required_report_of_such_a_hive_does_not_miss_the_vault_settings() -
     assert config.missing(config.required(pod, True), True) == ["AGENTIHOOKS_HIVE_URL"]
 
 
+@pytest.mark.feature("hive-no-master-inputs")
 def test_the_vault_section_of_such_a_hive_says_that_only_masters_need_it() -> None:
     assert config_probes.openbao({POD: "true"}) == ["access=masters only"]
     assert config_probes.openbao({POD: "true", "HIVE_MASTER_SERVICES": "gws"}) == ["address=missing", "token=missing"]
@@ -178,6 +187,7 @@ def test_the_vault_section_of_such_a_hive_says_that_only_masters_need_it() -> No
 
 
 @pytest.mark.parametrize(("base", "word"), [(True, "missing"), (False, "extra")])
+@pytest.mark.feature("hive-no-master-inputs")
 def test_a_compare_does_not_count_the_vault_settings_against_such_a_hive(base: bool, word: str) -> None:
     served = {
         "settings": ["BRAIN_ENABLED", openbao_kv.URL_ENV, openbao_kv.TOKEN_ENV],
