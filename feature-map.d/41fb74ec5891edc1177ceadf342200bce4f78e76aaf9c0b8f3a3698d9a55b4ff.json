@@ -4,7 +4,7 @@
   "operator_words": "Every agent cap holds at handoff and successor launch",
   "ordered_at": "2026-12-06",
   "ledger_item": "ledger:rig-grade-swarm/tasks/rg-cap-handoff",
-  "behaviour": "Handoff launches, and quick successor launches inside a ledger swarm, check each capacity limit before launching or retiring the predecessor. A quick seat outside a ledger swarm replaces one seat with one and checks none. Only a verified predecessor in the same scope provides replacement credit.",
+  "behaviour": "Handoff launches, and quick successor launches inside a ledger swarm, check each capacity limit before launching or retiring the predecessor. A quick seat outside a ledger swarm replaces one seat with one and checks none. Only a verified predecessor in the same scope provides replacement credit. Successors and ordinary remote launches share the hive pending resource reservation, so either launch order holds the final CPU or memory slot. A failed successor restores its pending predecessor without counting it twice.",
   "seam": "init agent handoff dry run, quick relaunch and successor admission limits",
   "semgrep_rule": "successor-launch-skips-admission",
   "live_check": [
@@ -22,6 +22,9 @@
     "successor-launch-skips-admission"
   ],
   "tests": [
+    "tests/hive/test_successor_remote_admission.py::test_failed_successor_restores_its_pending_predecessor_without_double_counting",
+    "tests/hive/test_successor_remote_admission.py::test_successor_dry_run_counts_remote_pending_without_reserving",
+    "tests/hive/test_successor_remote_admission.py::test_a_live_predecessor_can_be_replaced_at_full_resource_capacity",
     "tests/hive/test_successor_remote_admission.py::test_pending_successor_and_remote_launch_share_the_last_resource_slot",
     "tests/hive/test_successor_remote_admission.py::test_failed_successor_releases_the_shared_room_for_a_remote_launch",
     "tests/test_successor_admission.py::test_full_cap_admits_only_a_verified_replacement",

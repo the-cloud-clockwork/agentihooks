@@ -144,7 +144,7 @@ def test_dry_run_discovers_only_its_own_process_and_never_reserves_a_slot(
     monkeypatch.setattr(guard, "sessions", lambda: live)
     monkeypatch.setattr(guard, "hive_id", lambda: "host")
     monkeypatch.setattr(guard, "agent_environ", lambda pid, names: ("", ""))
-    monkeypatch.setattr(guard, "_host_limits", Mock(return_value=([], 2)))
+    monkeypatch.setattr(guard, "_host_limits", Mock(return_value=([guard.Limit("hive room", 0, 2)], 2)))
     monkeypatch.setattr(local_slots, "live", lambda: set())
     claim = Mock(wraps=local_slots.claim_successor)
     monkeypatch.setattr(local_slots, "claim_successor", claim)
@@ -169,7 +169,7 @@ def test_a_last_moment_host_refusal_names_the_local_cap_without_exporting_admiss
     monkeypatch.setattr(guard, "connect", lambda env: setup.store)
     monkeypatch.setattr(guard, "sessions", lambda: [])
     monkeypatch.setattr(guard, "hive_id", lambda: "host")
-    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([], 2))
+    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([guard.Limit("hive room", 0, 2)], 2))
     monkeypatch.setattr(local_slots, "claim_successor", lambda *args, **kwargs: 2)
     env = {guard.SESSION: "absent", guard.SWARM: setup.config.slug, guard.LANE: "eng"}
     with pytest.raises(RuntimeError, match="local slots cap: 2 of 2 agents"):

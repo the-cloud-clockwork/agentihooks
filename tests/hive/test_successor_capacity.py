@@ -332,7 +332,9 @@ def test_a_live_quick_successor_counts_after_pending_claims_are_gone_without_cou
     monkeypatch.setattr(guard, "sessions", lambda: [old])
     monkeypatch.setattr(guard, "agent_environ", lambda *args: (slug, "eng"))
     monkeypatch.setattr(guard, "hive_id", lambda: "workstation")
-    monkeypatch.setattr(guard, "_host_limits", lambda *args: ([guard.Limit("local slots", 1, 10)], 10))
+    monkeypatch.setattr(
+        guard, "_host_limits", lambda *args: ([guard.Limit("local slots", 1, 10), guard.Limit("hive room", 0, 10)], 10)
+    )
     monkeypatch.setattr(local_slots, "live", lambda: {"quick"})
     monkeypatch.setattr(
         setup.store, "config", lambda name: SimpleNamespace(max_eng=2 if registered else 1, max_agents=0)

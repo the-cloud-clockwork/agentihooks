@@ -51,6 +51,15 @@ class Room:
 
 
 @dataclass(frozen=True)
+class Reservation:
+    machine: str
+    member: str
+    expires: int
+    predecessor: str = ""
+    previous: float | None = None
+
+
+@dataclass(frozen=True)
 class AgentCpu:
     centi: int
     source: str
@@ -311,6 +320,45 @@ def reserve(redis: "StoreClient", machine: str, member: str, limit: int, ttl_ms:
 
     admitted, held = step(redis, body, (name,))
     return bool(admitted), int(held)
+
+
+def reserve_successor(
+    redis: "StoreClient", machine: str, member: str, limit: int, predecessor: str = ""
+) -> Reservation | None:
+    name = key(machine)
+
+    def body(commands: "Commands") -> tuple[int, float | None] | None:
+        now = commands.now_ms()
+        commands.zremrangebyscore(name, "-inf", now)
+        previous = commands.zscore(name, predecessor) if predecessor else None
+        if commands.zcard(name) - int(previous is not None) >= limit:
+            return None
+        if previous is not None:
+            commands.zrem(name, predecessor)
+        commands.zadd(name, {member: now + PENDING_MS})
+        commands.pexpire(name, PENDING_MS)
+        return now + PENDING_MS, previous
+
+    taken = step(redis, body, (name,))
+    return Reservation(machine, member, taken[0], predecessor, taken[1]) if taken is not None else None
+
+
+def restore(redis: "StoreClient", reservation: Reservation) -> None:
+    name = key(reservation.machine)
+
+    def body(commands: "Commands") -> None:
+        if commands.zscore(name, reservation.member) != reservation.expires:
+            return
+        commands.zrem(name, reservation.member)
+        if (
+            reservation.previous is not None
+            and reservation.previous > commands.now_ms()
+            and commands.zscore(name, reservation.predecessor) is None
+        ):
+            commands.zadd(name, {reservation.predecessor: reservation.previous})
+            commands.pexpire(name, PENDING_MS)
+
+    step(redis, body, (name,))
 
 
 def record(redis: "StoreClient", machine: str, member: str, totals: str = "") -> None:
