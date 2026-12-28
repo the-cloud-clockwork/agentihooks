@@ -6,12 +6,15 @@ import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Literal, cast
 
 import yaml
 from fastmcp.resources import Resource, ResourceContent, ResourceResult, ResourceTemplate
 from fastmcp.server.providers import Provider
 from mcp import types as mt
+from pydantic import AnyUrl
+
+__all__ = ["TemplatesProvider"]
 
 TEMPLATE = "template://{kind}/{name}{?format}"
 PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
@@ -76,10 +79,10 @@ def _entries(layers: Sequence[Path]) -> dict[str, _Entry]:
         document = yaml.safe_load(_source(root, "doctrine.yaml").read_text(encoding="utf-8"))
         if not isinstance(document, dict):
             raise ValueError("doctrine sidecar must be a mapping")
-        templates = document.get("templates", {})
+        templates = cast(dict[str, object], document).get("templates", {})
         if not isinstance(templates, dict):
             raise ValueError("sidecar templates must map ids to paths")
-        for identifier, relative in templates.items():
+        for identifier, relative in cast(dict[object, object], templates).items():
             if not isinstance(identifier, str) or not isinstance(relative, str):
                 raise ValueError("sidecar templates must map ids to paths")
             kind, name = _parts(identifier)
@@ -124,7 +127,11 @@ class TemplatesProvider(Provider):
             index,
             *(
                 _TemplateResource(
-                    uri=f"template://{key}", name=key, mime_type=_mime(entry.file), tags={"template"}, entry=entry
+                    uri=AnyUrl(f"template://{key}"),
+                    name=key,
+                    mime_type=_mime(entry.file),
+                    tags={"template"},
+                    entry=entry,
                 )
                 for key, entry in sorted(self._entries.items())
             ),
