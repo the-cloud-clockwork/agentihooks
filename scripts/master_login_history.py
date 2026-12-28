@@ -10,7 +10,7 @@ import fcntl
 import json
 import sys
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Literal, TypedDict, cast, get_args
@@ -84,7 +84,7 @@ def _save(folder: Path, kept: Kept) -> None:
 
 
 @contextmanager
-def _locked(folder: Path) -> Iterator[None]:
+def _locked(folder: Path) -> Generator[None]:
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
     with (folder / LOCK).open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -114,10 +114,12 @@ def share(bao: openbao_kv.OpenBao, folder: Path, number: int) -> None:
     sent = _load(folder)["unshared"]
     if not sent:
         return
+
+    def change(current: dict[str, str]) -> dict[str, str]:
+        return {ROWS: json.dumps(_merged(_shared(current), sent))}
+
     try:
-        openbao_kv.update(
-            bao, RECORD.format(number=number), lambda current: {ROWS: json.dumps(_merged(_shared(current), sent))}
-        )
+        openbao_kv.update(bao, RECORD.format(number=number), change)  # pyright: ignore[reportUnknownMemberType]
         with _locked(folder):
             kept = _load(folder)
             unshared = [row for row in kept["unshared"] if row not in sent]

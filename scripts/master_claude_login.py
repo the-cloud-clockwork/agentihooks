@@ -514,7 +514,7 @@ def note(
     ``grant``, by default those of the login ``target`` holds. An account or a date that cannot be read is said and
     stops no launch."""
     try:
-        email = _email(_read(target / CONFIG).get(ACCOUNT))
+        email = _email(cast("dict[str, object]", _read(target / CONFIG)).get(ACCOUNT))
         sign_in_ends, access_ends = order(_grant(target) if grant is None else grant)
         account = aicode_tokens.slug(email) if email else ""
     except ValueError as exc:
