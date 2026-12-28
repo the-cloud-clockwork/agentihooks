@@ -2338,3 +2338,96 @@ jobs:
         run: |
           echo "::error::Not graded: the mutation statistics ended $STATS, refinement $REFINE and the mutation shards $RESULT; the merged report is incomplete."
           exit 1
+
+  outage-patterns:
+    if: inputs.proof == 'semgrep' && inputs.tests == 'outage-patterns'
+    runs-on: ${{ contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.actor) && contains(fromJSON('["nestorcolt","agenticore-app[bot]","tcc-main-ci[bot]"]'), github.triggering_actor) && 'anton-oss' || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    env:
+      EIO_BACKEND: posix
+      BASE: ${{ inputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the pinned Semgrep
+        run: python -m pip install --constraint .github/ci-tools/semgrep.lock semgrep==1.177.0
+      - name: Compare every finding and matching seconds on one runner
+        run: |
+          python - <<'PY'
+          import collections
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import time
+
+          names = ['module-constant-assigned-twice', 'test-clock-read-at-load', 'ledger-client-swapped-for-a-function', 'terminal-size-stub-refuses-fallback']
+          evidence = Path(os.environ['RUNNER_TEMP']) / 'outage-patterns'
+          evidence.mkdir()
+          configs = {}
+          for mode in ('before', 'after'):
+              folder = evidence / mode
+              folder.mkdir()
+              configs[mode] = []
+              for name in names:
+                  source = f'.semgrep-incidents/{name}.yml'
+                  content = subprocess.check_output(['git', 'show', f'{os.environ["BASE"]}:{source}']) if mode == 'before' else Path(source).read_bytes()
+                  target = folder / f'{name}.yml'
+                  target.write_bytes(content)
+                  configs[mode].extend(['--config', str(target)])
+          tracked = subprocess.check_output(['git', 'ls-files', 'tests/**/*.py', 'tests/*.py'], text=True).splitlines()
+          print('SOURCE', subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(), 'BASE', os.environ['BASE'], 'TESTS', len(tracked), 'RUNNER', os.environ['RUNNER_NAME'], flush=True)
+          command = ['semgrep', 'scan', '--strict', '--timeout', '30', '--metrics', 'off', '--x-ignore-semgrepignore-files', '--no-rewrite-rule-ids', '--json', '--time']
+          results = {}
+          for mode in ('before', 'after'):
+              report = evidence / f'{mode}.json'
+              started = time.monotonic()
+              with report.open('w') as output:
+                  subprocess.run(command + configs[mode] + ['tests', '.semgrep-incidents'], stdout=output, check=True)
+              data = json.loads(report.read_text())
+              assert not data['errors'], data['errors']
+              assert set(tracked) <= set(data['paths']['scanned']), set(tracked) - set(data['paths']['scanned'])
+              rows = sorted(json.dumps({'rule': r['check_id'], 'path': r['path'], 'start': r['start'], 'end': r['end'], 'message': r['extra']['message'], 'lines': '\n'.join(Path(r['path']).read_text().splitlines()[r['start']['line'] - 1:r['end']['line']])}, sort_keys=True) for r in data['results'])
+              (evidence / f'{mode}.findings').write_text('\n'.join(rows) + '\n')
+              results[mode] = rows
+              totals = collections.Counter()
+              rules = [r['id'] if isinstance(r, dict) else r for r in data['time']['rules']]
+              for target in data['time']['targets']:
+                  for rule, seconds in zip(rules, target['match_times']):
+                      totals[rule] += seconds
+              print('TIMING', mode, 'wall', round(time.monotonic() - started, 3), 'files', len(data['paths']['scanned']), 'findings', len(rows), 'matching', json.dumps(totals, sort_keys=True), flush=True)
+          assert results['before'] == results['after'], 'findings differ; compare retained findings files'
+          print('EXACT FINDINGS EQUAL', len(results['after']), flush=True)
+          for name in names:
+              subprocess.run(['semgrep', 'test', '--strict', '--config', f'.semgrep-incidents/{name}.yml', f'.semgrep-incidents/{name}.py'], check=True)
+          plants = {
+              names[0]: 'LIMIT = 1\nLIMIT = 2\n',
+              names[1]: 'import time\nNOW = time.time()\n',
+              names[2]: 'def client():\n    return None\n\ndef test_swap(monkeypatch):\n    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client)\n',
+              names[3]: 'import shutil\ndef test_terminal(monkeypatch):\n    monkeypatch.setattr(shutil, "get_terminal_size", lambda: (80, 24))\n',
+          }
+          folder = Path('tests') / 'outage_pattern_plants'
+          folder.mkdir()
+          for name, content in plants.items():
+              plant = folder / f'test_{name.replace("-", "_")}.py'
+              plant.write_text(content)
+              for mode in ('before', 'after'):
+                  output = evidence / f'{mode}-{name}-plant.json'
+                  with output.open('w') as stream:
+                      result = subprocess.run(command + ['--error', '--config', str(evidence / mode / f'{name}.yml'), str(plant)], stdout=stream)
+                  data = json.loads(output.read_text())
+                  assert result.returncode == 1 and not data['errors'] and len(data['results']) == 1 and data['results'][0]['check_id'] == name, (mode, name, result.returncode, data)
+                  print('PLANT RED', mode, name, 'exit', result.returncode, flush=True)
+          PY
+      - name: Retain the complete comparison reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: outage-patterns
+          path: ${{ runner.temp }}/outage-patterns
+          retention-days: 7
