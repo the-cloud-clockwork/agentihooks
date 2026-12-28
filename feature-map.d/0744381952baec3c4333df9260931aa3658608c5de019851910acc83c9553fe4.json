@@ -8,9 +8,6 @@
     "tests/test_session_start_reports.py::test_a_slow_store_does_not_hold_session_start",
     "tests/test_session_start_reports.py::test_a_delayed_report_keeps_the_parent_start_and_join_precedes_receipt",
     "tests/test_session_start_reports.py::test_background_errors_reach_the_hook_log_and_both_reports_are_attempted",
-    "tests/test_session_start_reports.py::test_a_background_join_keeps_the_required_miss_named_and_failed",
-    "tests/context/test_fresh_receipt.py::test_a_store_that_answers_late_gets_the_proof_with_the_original_start",
-    "tests/hive/test_join_report.py::test_missing_required_check_cannot_grade_complete",
-    "tests/test_async_worker.py::test_a_finished_and_a_hung_job_both_exit"
+    "tests/test_session_start_reports.py::test_a_background_join_keeps_the_required_miss_named_and_failed"
   ]
 }
