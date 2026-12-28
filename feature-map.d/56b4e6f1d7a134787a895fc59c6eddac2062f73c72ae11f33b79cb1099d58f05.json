@@ -1,0 +1,10 @@
+{
+  "id": "keeper-needs-no-spare-server",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/expert-18",
+  "behaviour": "The power cut of 26 December 2026 is played on three message servers that hold a copy each, with no fourth server to spare. After the cut the record streams stand without a leader, the stream keeper secures every copy, takes the waiting copies out of the group until a stream leads, writes back what it lacks and opens the gate last, and the only places left for the copies it took out are the two servers they were taken from. The play shows both record streams and the store beside them back whole, with no stream left without a leader.",
+  "seam": "tests.chaos.power.SCENES night-keeper-three, tests.chaos.power.Cluster and tests.chaos.gate.played, over scripts.stream_keeper.service.Keeper and scripts.stream_keeper.lead",
+  "tests": [
+    "tests/chaos/test_power.py::test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_no_spare_one"
+  ]
+}

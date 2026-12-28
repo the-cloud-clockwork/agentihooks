@@ -68,7 +68,7 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 @dataclass(frozen=True)
 class Scene:
-    """Where the four servers stand and how they keep their records. `reached_s` says for each machine how old a
+    """Where the servers stand, one for each machine named, and how they keep their records. `reached_s` says for each machine how old a
     write had to be for its kernel to have written it to the disk when the power went, `sync_on` gives a machine its
     own sync interval, `lead` names the server that leads both record streams, and `keeper` runs the stream keeper
     after the cut. `loss_s` is how long before the cut an acknowledged write of a key that is still being rewritten
@@ -119,6 +119,12 @@ FAST = replace(
 SCENES = {
     "night": NIGHT,
     "night-keeper": replace(NIGHT, name=f"{NIGHT.name}, with the stream keeper", keeper=True),
+    "night-keeper-three": replace(
+        NIGHT,
+        name="three servers that hold a copy each and no spare one, with the stream keeper",
+        machines=NIGHT.machines[:3],
+        keeper=True,
+    ),
     "night-keeper-served": replace(
         NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
     ),
@@ -243,7 +249,7 @@ class Cluster:
     def __init__(self, folder: Path, scene: Scene, binary: str) -> None:
         self.scene = scene
         self.servers = [
-            Server(folder / name, name, machine, binary) for name, machine in zip(SERVERS, scene.machines, strict=True)
+            Server(folder / name, name, machine, binary) for name, machine in zip(SERVERS, scene.machines, strict=False)
         ]
         routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
         for one in self.servers:
