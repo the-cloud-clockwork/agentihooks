@@ -576,13 +576,15 @@ class Records:
             raise APIError.from_error(error)
         return found
 
-    def stored(self, begin: int, *, root: str = "", count: int = PAGE) -> tuple[dict[str, int], int]:
+    def stored(self, begin: int, *, root: str = "", count: int | None = None) -> tuple[dict[str, int], int]:
         """The names of at most count records with their sequences, in the order they were stored from begin on,
         and the sequence the next page begins at, 0 after the last one. A dropped record is left out.
 
         An empty root pages the whole bucket; a table root pages only its direct parts."""
         subject = f"{self._prefix}{root}.*" if root else f"{self._prefix}>"
-        read = nats_batch.page_from(self._bus._js, self._stream, subject, max(begin, 1), count)
+        read = nats_batch.page_from(
+            self._bus._js, self._stream, subject, max(begin, 1), PAGE if count is None else count
+        )
         found, after = self._run(read)
         names = {
             subject.removeprefix(self._prefix): last.seq
