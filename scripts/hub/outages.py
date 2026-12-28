@@ -112,9 +112,11 @@ class Outages:
         boots: dict[str, dict[str, Any]],
         hives: list[str],
         reading: tuple[str, str, int],
-        now: int,
+        seen_ms: tuple[int, int],
     ) -> dict[str, Any]:
-        source, machine, boot_s = reading
+        """The open outage with one more boot in it: `seen_ms` is when the hub saw the boot and when its source beat
+        with it, which is when a hive that reports its own boot counts as back."""
+        (source, machine, boot_s), (now, beat_ms) = reading, seen_ms
         if open_ is not None and boot_s - open_["first_boot_s"] > GROUP_WINDOW_S:
             self._close(store, open_, boots)
             open_ = None
@@ -126,7 +128,7 @@ class Outages:
             if boots.get(hive_id, {}).get("machine") == machine:
                 open_["hives"].setdefault(hive_id, None)
         if source in open_["hives"]:
-            open_["hives"][source] = now
+            open_["hives"][source] = beat_ms
         return open_
 
     def _settled(
@@ -172,7 +174,9 @@ class Outages:
             changed = True
             if known is None or moved:
                 continue
-            open_ = self._joined(store, open_, boots, hives, (source, machine, boot_s), now)
+            beat = (presence_by_hive.get(source) or {}).get("heartbeat_ms")
+            seen = (now, beat if isinstance(beat, int) else now)
+            open_ = self._joined(store, open_, boots, hives, (source, machine, boot_s), seen)
 
         if open_ is not None:
             open_ = self._settled(store, open_, boots, hives, presence_by_hive, now)

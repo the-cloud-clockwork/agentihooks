@@ -80,7 +80,7 @@ def test_a_reboot_of_one_machine_opens_one_outage_and_closes_fyi_once_its_hive_b
     assert items[0].fyi is True
     assert "node-1" in items[0].text and "hive-a" in items[0].text
     assert "booted at" in items[0].text
-    assert "beat again 50 seconds after its machine booted" in items[0].text
+    assert "beat again 150 seconds after its machine booted" in items[0].text
     assert outages_module.NO_REPAIR in items[0].text
 
 
