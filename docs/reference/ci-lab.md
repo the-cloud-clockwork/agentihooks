@@ -707,7 +707,7 @@ pool document, the queue wait gauge and the swarm reading the claim hold reads.
 
 ## Alerts and dashboard
 
-Eleven Prometheus alerts and a row of lab panels in Grafana watch the lab. They read the lab
+11 Prometheus alerts and a row of lab panels in Grafana watch the lab. They read the lab
 [metrics](#metrics) from the scheduler's metrics port, `9108`, and the kube-state-metrics and
 cAdvisor series of the `ci-lab` namespace. Both live in the deployment repository, where they
 first landed in its pull request 1825 on 18 November 2026. Every alert is a `warning` and reaches the
@@ -724,7 +724,7 @@ counts. The exception is raised in Python by `scripts.ci_lab.audit` and never re
 | `k8s/manifests/ops/ci-lab-prometheusrule.yaml` | The PrometheusRule `ci-lab`: one group, `ci-lab`, evaluated every 60 seconds, labelled `release: kube-prometheus-stack` | The `ops-config` Argo CD Application syncs `k8s/manifests/ops` recursively from `dev`, with automated prune and self heal. The `kube-prometheus-stack` Prometheus sets no rule selector, so the chart default loads every PrometheusRule labelled with its release name, as it does the `ci-delivery` rule file beside this one |
 | `stacks/observability/provisioning/dashboards/CI/ci-delivery.json` | The CI Performance dashboard, uid `ci-delivery`, whose `CI lab` row holds the [lab panels](#lab-panels) | A push to `dev` under `stacks/` runs the `build-and-deploy.yml` workflow, which deploys the observability compose stack. Grafana mounts `provisioning/` read only. Its file provider sets `foldersFromFilesStructure: true`, so the dashboard lands in the `CI` folder |
 | `tests/prometheus/ci-lab.test.yml` | promtool cases: each alert fires on one input and stays silent on at least one other | The `Prometheus rule tests (promtool)` job of the CI Validate workflow |
-| `tests/unit/ci_lab/test_observability.py` | Pins the eleven alert names, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, and the lab row of the CI Performance dashboard | The `Python tests (pytest)` job of the CI Validate workflow |
+| `tests/unit/ci_lab/test_observability.py` | Pins every alert name, their two labels, a non-empty summary and description on each, each promtool case's labels and description against its rule, the ntfy route of each, the `absent()` guard, a firing and a silent promtool case per alert, the metric names against a copy of the lab contract, and the lab row of the CI Performance dashboard | The `Python tests (pytest)` job of the CI Validate workflow |
 
 Both reach their targets on merge into `dev`, with no promotion step. Self heal reverts a hand
 edit of the live PrometheusRule, so change the file by pull request.
@@ -988,7 +988,7 @@ curl -fsS "$PROMETHEUS_URL/api/v1/rules?type=alert" \
   | jq -r '.data.groups[] | select(.name == "ci-lab") | .rules[] | "\(.name) \(.health) \(.state)"'
 ```
 
-Nine lines answer, one per alert, each `ok` with its state: `inactive`, `pending` or `firing`.
+One line answers per alert, each `ok` with its state: `inactive`, `pending` or `firing`.
 A missing group means the rule did not load.
 
 The lab alerts Alertmanager holds now:
@@ -1018,7 +1018,7 @@ deployed the observability stack.
 | Symptom | Cause | Action |
 |---|---|---|
 | `kubectl get prometheusrule` lists no `ci-lab` | `ops-config` has not synced the merge, or its sync failed | `kubectl -n argocd get application ops-config -o jsonpath='{.status.sync.status} {.status.sync.revision}{"\n"}'`; the revision must be a `dev` commit holding the rule file |
-| The object exists but the rules API has no `ci-lab` group | The `release: kube-prometheus-stack` label is missing or changed, so the Prometheus rule selector skips the object | Restore the label; `test_the_rule_file_holds_exactly_the_nine_lab_alerts` pins it |
+| The object exists but the rules API has no `ci-lab` group | The `release: kube-prometheus-stack` label is missing or changed, so the Prometheus rule selector skips the object | Restore the label; the deployment repository's observability test pins it |
 | Every lab alert stays inactive and the lab panels read No data | Prometheus holds no lab series: the lab chart's objects and the scheduler's ServiceMonitor are not in the cluster | `count by (__name__) ({__name__=~"ci_lab_.+"})` in Prometheus lists the lab series it holds |
 | `CILabSchedulerBlind` fires 10 minutes after a `ci-lab-scheduler` replica exists | Prometheus scrapes no running scheduler: its target is down, or no ServiceMonitor selects its metrics port. A running scheduler sets `ci_lab_slots_wanted` on every scrape | `up` for the scheduler target; with no target, check the scheduler's ServiceMonitor. `curl -fsS http://<scheduler>:9108/metrics \| grep '^ci_lab_slots_wanted'` prints one sample from a running scheduler |
 | `CILabVerdictMismatch` keeps firing after the gate agrees again | It looks back one hour | Expected; it clears an hour after the last new mismatch of that gate |

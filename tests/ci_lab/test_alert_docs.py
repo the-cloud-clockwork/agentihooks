@@ -16,5 +16,6 @@ def test_the_lab_reference_lists_every_deployed_alert() -> None:
 
     assert expected
     assert len(expected) == len(set(expected))
+    assert f"{len(expected)} Prometheus alerts" in page
     assert table_names == expected, "Alert table differs from ci-lab-alerts.json"
     assert expression_names == expected, "Alert expressions differ from ci-lab-alerts.json"
