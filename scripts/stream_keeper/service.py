@@ -198,7 +198,7 @@ class Keeper:
         self.since, self.unready = dict[str, float](), dict[str, float]()
         self.said = dict[str, str]()
         self.failed, self.changed, self.looked = "", False, False
-        self.first_look, self.look_count = "", 0
+        self.first_look, self.look_count, self.unkept = "", 0, ""
         self.settled_at, self.unanswered = set[str](), dict[str, str]()
         self.amiss, self.named = dict[tuple[str, str], float](), set[tuple[str, str]]()
         self.owed, self.left_out, self.unsent, self.unleft = deque[dict[str, Any]](), 0, "", ""
@@ -370,10 +370,11 @@ class Keeper:
             fresh.write_text(json.dumps({"first": self.first_look, "last": now, "count": self.look_count}))
             fresh.replace(self.settings.rescue / LOOKS)
         except OSError as error:
-            if self.told_once(LOOKS, repr(error)):
-                self.tell({"step": "look not kept", "why": repr(error)})
+            if repr(error) != self.unkept:
+                self.unkept = repr(error)
+                self.tell({"step": "look not kept", "why": self.unkept})
             return
-        self.said.pop(LOOKS, None)
+        self.unkept = ""
 
     def secure(self, stream: watch.Stream, folder: Path) -> dict[str, Path]:
         """Copy the stream's folder of every server that holds a copy; a copy that can not be made stops everything.
