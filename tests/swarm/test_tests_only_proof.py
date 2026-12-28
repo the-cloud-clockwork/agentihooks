@@ -89,6 +89,8 @@ def _read(state: dict[str, Any], path: str) -> Any:
         if state["history_pages"]:
             return state["history_pages"].get(int(path.rsplit("page=", 1)[1]), [])
         return [{"sha": SHA, "commit": {"message": "task t1"}}, *state["earlier"]]
+    if "/git/trees/" in path:
+        return {"tree": [], "truncated": False}
     if path == f"{ROOT}issues/42":
         return {"created_at": "2026-12-24T00:00:00Z"}
     if "/compare/" in path:

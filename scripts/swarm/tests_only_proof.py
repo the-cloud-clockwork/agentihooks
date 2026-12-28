@@ -10,7 +10,7 @@ from typing import Any
 from urllib.parse import quote
 
 from scripts import ci_test_plan
-from scripts.swarm import done_gate, github_reads, merge_queue
+from scripts.swarm import ci_only_sources, done_gate, github_reads, merge_queue
 from scripts.swarm.store import SwarmError
 from scripts.tick.deadline import Deadline
 
@@ -32,12 +32,18 @@ def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[s
     raise SwarmError(f"GitHub did not return the complete {resource}")
 
 
-def _collect(rows: list[dict[str, Any]], changed: set[str]) -> bool:
+def _collect(rows: list[dict[str, Any]], changed: set[str], ci: Callable[[], set[str]] | None = None) -> bool:
+    eligible: set[str] | None = None
     for row in rows:
         for path in (row["filename"], row.get("previous_filename") or ""):
             if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
-                return False
-        if row["filename"].startswith("tests/"):
+                if not path.endswith((".py", ".sh")) or ci is None:
+                    return False
+                if eligible is None:
+                    eligible = ci()
+                if path not in eligible:
+                    return False
+        if row["filename"].startswith("tests/") or row["filename"] in (eligible or set()):
             changed.add(row["filename"])
     return bool(rows)
 
@@ -51,7 +57,7 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
     files = _pages(f"{root}/commits/{sha}", "files", read)
     changed: set[str] = set()
 
-    if not _collect(files, changed):
+    if not _collect(files, changed, lambda: ci_only_sources.eligible(repo, sha, read)):
         return None
     history = f"{root}/commits?sha={sha}"
     issue = re.fullmatch(rf"https://github.com/{re.escape(repo)}/issues/(\d+)", task.get("issue_url") or "")
@@ -65,7 +71,11 @@ def _changed(task: dict[str, Any], repo: str, sha: str, read: Callable[[str], An
         rows = read(f"{history}&per_page=100&page={page}")
         for row in rows:
             if row["sha"] != sha and _owns(task, row["commit"]["message"]):
-                if not _collect(_pages(f"{root}/commits/{row['sha']}", "files", read), changed):
+                if not _collect(
+                    _pages(f"{root}/commits/{row['sha']}", "files", read),
+                    changed,
+                    lambda commit=row["sha"]: ci_only_sources.eligible(repo, commit, read),
+                ):
                     return None
         if len(rows) < 100:
             return changed
