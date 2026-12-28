@@ -53,6 +53,8 @@ class Box:
             "systemctl",
             f'[[ "$1" != is-system-running ]] || {{ echo "$STATE"; exit 1; }}\necho "$*" >> "{folder}/systemctl"\n',
         )
+        # The real sync would save every unsaved file of the machine that runs this test.
+        program(self.bin, "sync", f'echo "sync $*" >> "{folder}/sync"\n')
 
     def write(self, path: str, text: str) -> None:
         (self.root / path).parent.mkdir(parents=True, exist_ok=True)
@@ -127,7 +129,10 @@ def test_the_sweep_removes_only_what_was_set_aside(box: Box) -> None:
 def test_a_clean_shutdown_keeps_the_images_for_one_boot(box: Box) -> None:
     box.run("start")
     box.fill()
+    saved = box.root.parent / "sync"
+    saved.unlink(missing_ok=True)
     box.run("stop", state="stopping")
+    assert saved.read_text().splitlines() == ["sync ", f"sync {box.clean} {box.clean.parent}"]
     assert box.clean.exists()
     assert "clean shutdown, images kept" in box.run("start")
     assert box.present() == THROWAWAY
