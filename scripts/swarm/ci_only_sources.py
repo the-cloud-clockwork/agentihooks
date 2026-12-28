@@ -361,13 +361,7 @@ def _tree(repo: str, sha: str, paths: frozenset[str]) -> Tree:
     return Tree(paths, texts)
 
 
-def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any]) -> str:
-    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
-    if listed["truncated"]:
-        return json.dumps({"held": Held(scripts[0], "its commit holds more files than GitHub lists at once")})
-    paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
-    if absent := [script for script in scripts if script not in paths]:
-        return json.dumps({"held": Held(absent[0], UNSTARTED)})
+def _judged(repo: str, sha: str, scripts: list[str], paths: frozenset[str]) -> str:
     tree = _tree(repo, sha, paths)
     placed: dict[str, list[Step]] = {}
     for script in scripts:
@@ -379,12 +373,18 @@ def _judged(repo: str, sha: str, scripts: list[str], read: Callable[[str], Any])
 
 
 def place(repo: str, sha: str, scripts: set[str], read: Callable[[str], Any]) -> Placed | Held:
-    """The steps that start each script in the tree of the commit, or the first one that keeps its check. The answer
-    for a commit is kept on the host, since its tree never changes."""
+    """The steps that start each script in the tree of the commit, or the first one that keeps its check. What the
+    texts of a commit say is kept on the host, since they never change."""
     asked = sorted(scripts)
+    listed = read(f"repos/{repo}/git/trees/{sha}?recursive=1")
+    if listed["truncated"]:
+        return Held(asked[0], "its commit holds more files than GitHub lists at once")
+    paths = frozenset(row["path"] for row in listed["tree"] if row["type"] == "blob")
+    if absent := [script for script in asked if script not in paths]:
+        return Held(absent[0], UNSTARTED)
     key = sha256("\n".join(asked).encode()).hexdigest()
     answer = json.loads(
-        github_reads.job_log(f"repos/{repo}/started/{sha}/{RULE}/{key}", lambda: _judged(repo, sha, asked, read))
+        github_reads.job_log(f"repos/{repo}/started/{sha}/{RULE}/{key}", lambda: _judged(repo, sha, asked, paths))
     )
     if "held" in answer:
         return Held(*answer["held"])
