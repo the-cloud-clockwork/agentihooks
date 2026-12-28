@@ -41,6 +41,7 @@ CPU share uses the own thread CPU of retained steps, excluding the whole pass. P
 | Line | Meaning |
 |---|---|
 | Recorded passes | How many pass records the window found; fewer than `--passes` when the stream holds fewer. |
+| Pass still running, not counted | Printed only while a pass holds the tick lock and has stored a step: its id and its steps so far. No figure below counts it. |
 | Pass p95 | The 95th percentile of pass wall time over the window. |
 | Gap p95, largest gap | The idle time between the end of one pass and the start of the next. A gap well above the cadence means the scheduler fired late or a pass was refused. |
 | Passes without retained steps | Passes in the window whose step records were already trimmed from `tick:steps`. |
@@ -154,9 +155,11 @@ step ends. Its journal line is still written when the call ends.
 An engine step record also stores its `budget_s` and its count of compare and set `conflicts`. All three streams sit
 under the swarm's own Redis key prefix. A pass record also carries its `critical_end_s`, the active agent count, the
 steps that failed and its outcome (`success`, `stopped` or `error`). A pass ended by a store that did not answer reads
-`error` as well. The report takes the newest passes, then only the
-step records whose `pass_id` belongs to one of them. A step record whose pass is outside the window is counted as an
-orphan and left out of every row.
+`error` as well. The report takes the newest passes, then reads
+the step records from the newest back to the start of the oldest of those passes, less one minute for a store clock that
+runs behind the controller's, and keeps the ones whose `pass_id` belongs to one of them. A record written after its pass
+ended is newer, so it still counts. On 28 December 2026 a report over two passes read 99,045 step records of both streams
+before this bound, for about 2,350 of its own.
 
 ## Failed passes
 
