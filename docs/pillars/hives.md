@@ -5480,6 +5480,9 @@ services, since [a pod that declares none](#master-services-on-a-worker-hive) st
 token and the master logins. Any other value stops the start with
 `worker-hive: HIVE_RUNS is workers or masters, not '<value>'`.
 
+The fresh session check `hive-image-master-user` fails on a hive whose image lacks the user `master` or its default of
+`workers`, and in a session whose home is not the one of its user. A machine that runs no hive image cannot tell.
+
 ### Master services on a worker hive
 
 A hive that takes masters declares what a master needs in its chart; the default is none:

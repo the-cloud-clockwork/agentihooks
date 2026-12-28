@@ -1,9 +1,12 @@
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from scripts.feature_checks import hive_image_users
+from scripts.swarm import fresh_proof, lab_start_check
 from scripts.swarm_v2.runtime.base import HIVE_LANES
 from tests.deployment import test_worker_hive as worker
 
@@ -99,3 +102,31 @@ def test_a_start_that_names_neither_workers_nor_masters_stops_before_it_does_any
     assert f"HIVE_RUNS is workers or masters, not '{runs}'" in result.stderr
     assert lines == []
     assert not list(own.iterdir())
+
+
+@pytest.mark.feature("hive-image-master-user")
+def test_the_live_check_passes_only_on_a_hive_image_with_the_master_user_that_runs_workers_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    check = fresh_proof.CHECKS["hive-image-master-user"]
+    users = {"master": SimpleNamespace(pw_uid=10002, pw_gid=10002, pw_dir="/home/master")}
+    own = SimpleNamespace(pw_dir=str(tmp_path))
+    monkeypatch.setattr(hive_image_users, "START", tmp_path / "start.sh")
+    monkeypatch.setattr(hive_image_users.pwd, "getpwnam", users.__getitem__)
+    monkeypatch.setattr(hive_image_users.pwd, "getpwuid", lambda _: own)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with pytest.raises(lab_start_check.CannotTell, match="does not run the hive image"):
+        check()
+    shipped = (worker.ROOT / "deploy/worker/start.sh").read_text()
+    (tmp_path / "start.sh").write_text(shipped)
+    assert check() is True
+    (tmp_path / "start.sh").write_text(shipped.replace("HIVE_RUNS:=workers", "HIVE_RUNS:=masters"))
+    assert check() is False
+    (tmp_path / "start.sh").write_text(shipped)
+    monkeypatch.setenv("HOME", "/home/worker")
+    assert check() is False
+    monkeypatch.setenv("HOME", str(tmp_path))
+    users["master"].pw_dir = "/home/worker"
+    assert check() is False
+    users.clear()
+    assert check() is False
