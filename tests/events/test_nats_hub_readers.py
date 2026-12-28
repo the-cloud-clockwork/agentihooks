@@ -1,5 +1,6 @@
 import asyncio
 import threading
+import time
 from collections.abc import Callable
 from contextlib import closing
 from typing import Any, cast
@@ -25,6 +26,7 @@ TOPIC = "swarm.*.execution.started"
 POLICY = QueuePolicy(max_deliver=20, ack_wait_ms=60_000)
 RETIRING = "agentihooks-hub-reader-retire"
 HOUR_MS = 3_600_000
+COUNTED_S = 10
 
 
 def retired() -> None:
@@ -66,10 +68,14 @@ def information(bus: nats.NatsBus, swarm: str, durable: str | None = None) -> Co
 
 def counted(bus: nats.NatsBus, swarm: str, sequence: int) -> ConsumerInfo:
     """The hub's reader once the server counted its acknowledgement of SEQUENCE, which is sent and never answered."""
-    info = information(bus, swarm)
-    assert info is not None and info.ack_floor is not None
-    assert info.ack_floor.stream_seq == sequence
-    return info
+    stop = time.monotonic() + COUNTED_S
+    while True:
+        info = information(bus, swarm)
+        assert info is not None and info.ack_floor is not None
+        if info.ack_floor.stream_seq >= sequence or time.monotonic() >= stop:
+            assert info.ack_floor.stream_seq == sequence
+            return info
+        time.sleep(0.05)
 
 
 def publish(bus: nats.NatsBus, swarm: str, identity: str) -> None:
