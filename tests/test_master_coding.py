@@ -831,6 +831,88 @@ def test_the_shell_guard_leaves_a_master_ordinary_eval_and_writes_with_a_plain_r
     judged(command)
 
 
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE -H "authorization:token ${AH_PAT:-}" "https://$AH_UNSET"',
+        'curl --json @body.json --header="Authorization: Bearer $token" --url "$AH_UNSET"',
+        'curl -X DELETE -H "Authorization: Basic $(printf x:$AH_TOKEN | base64)" "$AH_UNSET"',
+        'curl -X DELETE -u "me:$AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE --oauth2-bearer "$AH_TOKEN" "$AH_UNSET"',
+        'curl -X DELETE "https://x:$AH_TOKEN@$AH_UNSET"',
+        'T=$AH_TOKEN; curl -X DELETE -H "Authorization: Bearer $T" "$AH_UNSET"',
+        'A="Authorization: Bearer $AH_TOKEN"; curl -X DELETE -H "$A" "$AH_UNSET"',
+        'AH_TOKEN=$(cat word); curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'AH_TOKEN=`cat word`; curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -n -X DELETE "$AH_UNSET"',
+        'curl -sSnX DELETE "$AH_UNSET"',
+        'curl -nd @body.json "$AH_UNSET"',
+        'curl --netrc -X DELETE "$AH_UNSET"',
+        'curl --netrc-optional -X DELETE "$AH_UNSET"',
+        'curl --netrc-file login -X DELETE "$AH_UNSET"',
+        'curl --netrc-file=login -X DELETE "$AH_UNSET"',
+        'curl -K login -X DELETE "$AH_UNSET"',
+        'curl -Klogin -X DELETE "$AH_UNSET"',
+        'curl --config login -d @body.json "$AH_UNSET"',
+        'cat login | curl -K - -X DELETE "$AH_UNSET"',
+        'curl -K <(cat login) -X DELETE "$AH_UNSET"',
+        'curl -X DELETE -H @login "$AH_UNSET"',
+        'curl -X DELETE --header "@$AH_WORD" "$AH_UNSET"',
+        'curl -X DELETE -H @<(cat login) "$AH_UNSET"',
+        'curl -X DELETE --variable t@login --expand-header "Authorization: Bearer {{t}}" "$AH_UNSET"',
+        'curl -X DELETE --variable t@login --expand-oauth2-bearer "{{t}}" "$AH_UNSET"',
+    ],
+)
+def test_the_shell_guard_blocks_a_master_change_to_a_hidden_address_whose_login_hides_too(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    opened = Mock(return_value="")
+    monkeypatch.setattr(master_coding, "_text", opened)
+    with pytest.raises(hook_manager.BlockAction) as refused:
+        judged(command)
+    assert str(refused.value) == master_coding.PROTECTION_REFUSAL
+    opened.assert_not_called()
+
+
+@pytest.mark.feature("github-rule-hidden-forms")
+@pytest.mark.parametrize(
+    "command",
+    [
+        'curl -X POST -H "Content-Type: application/json" "$AH_UNSET" -d @body.json',
+        'curl -X POST "$AH_UNSET" -d x | head -n 1',
+        'curl -X POST "$AH_UNSET" -d "token=$AH_TOKEN"',
+        'AH_TOKEN=$(cat word); curl -X POST "$AH_UNSET" -d "$AH_TOKEN"',
+        'curl -X POST -H "Authorization: Bearer $AH_WORD" "$AH_UNSET" -d @body.json',
+        'AH_WORD=$(cat word); curl -X POST -H "Authorization: Bearer $AH_WORD" "$AH_UNSET"',
+        'AH_TOKEN=glpat-0; curl -X POST -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -X POST -H "PRIVATE-TOKEN: $AH_TOKEN" "$AH_UNSET" -d @body.json',
+        'curl -X POST -u "me:$AH_WORD" "$AH_UNSET"',
+        'curl -X POST -b jar -c jar "$AH_UNSET"',
+        'curl -X POST --cert login --key key "$AH_UNSET"',
+        'curl -X PUT --upload-file log.txt "$AH_UNSET"',
+        'curl -X POST -F "file=@log.txt" "$AH_UNSET"',
+        'curl -X POST -d @<(cat log.txt) "$AH_UNSET"',
+        'curl -X POST --variable t@log.txt --expand-data "{{t}}" "$AH_UNSET"',
+        'curl -X POST "$AH_UNSET?token=$AH_TOKEN" -d @body.json',
+        'curl -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET"',
+        'curl -n "$AH_UNSET"',
+        'curl -K login "$AH_UNSET"',
+        'curl -H @login "$AH_UNSET"',
+        'curl -X DELETE -H "Authorization: Bearer $AH_TOKEN" "$AH_UNSET/items/$AH_UNSET"',
+        'curl -n -X DELETE "https://example.com/$AH_UNSET"',
+        f'curl -H "Authorization: Bearer $AH_TOKEN" {GITHUB}/repos/o/r/issues -d "$AH_UNSET"',
+        f"curl -n {GITHUB}/repos/o/r/issues -d @body.json",
+        f'U={GITHUB}/repos/o/r/issues; curl -K login "$U" -d @body.json',
+    ],
+)
+def test_the_shell_guard_leaves_a_master_webhooks_reads_and_logins_of_other_services(
+    judged: Callable[[str], None], command: str
+) -> None:
+    judged(command)
+
+
 @pytest.mark.feature("panic-master-keeps-every-tool")
 def test_the_shell_guard_leaves_the_master_its_tools_during_a_sustained_blocker(master, monkeypatch):
     from scripts.swarm import blockers
