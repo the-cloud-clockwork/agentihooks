@@ -27,7 +27,7 @@ def _opening_isolated(silent: bool) -> bool:
     root = cast(Any, object.__new__(nats.NatsBus))
     root._config, root._lock, root._scan_lock = config, threading.Lock(), threading.Lock()
     root._views = dict[str, Future[Bus]]()
-    root._skipped_views, root._open_causes = {}, {}
+    root._skipped_views, root._open_causes, root._readers = {}, {}, None
     legacy = memory.open_bus(BusConfig())
     root._js, root._legacy_events = Mock(), legacy.events
 
