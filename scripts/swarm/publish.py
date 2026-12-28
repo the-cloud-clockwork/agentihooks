@@ -317,16 +317,21 @@ def prerequisite_task(root: Path, task: dict[str, Any], branch: str) -> dict[str
     return task
 
 
+def current_worktree() -> Path | None:
+    """The linked worktree of the current folder, or None in a primary checkout and outside git."""
+    current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
+    root = Path(current.stdout.strip())
+    return root if current.returncode == 0 and (root / ".git").is_file() else None
+
+
 def publishing_root(
     repo: str, task: dict[str, Any], agent: AgentRecord, earlier: tuple[str, ...] = ()
 ) -> tuple[Path | None, Path, dict[str, Any]]:
     """The worktree to publish, its primary checkout and the task scoped to it. The current worktree passes on the
     task's branch or on one named after the agent or an earlier agent whose work it carries on; a primary checkout
     gives the agent's own worktree or none."""
-    current = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True)
-    root = None
-    if current.returncode == 0 and (Path(current.stdout.strip()) / ".git").is_file():
-        root = Path(current.stdout.strip())
+    root = current_worktree()
+    if root:
         primary = repository_root(root)
     else:
         repositories = task.get("repositories") or named_repositories(task, repo) or [repo]
@@ -352,9 +357,8 @@ def publishing_root(
         raise PublicationRefusal(primary, refusal_branch(primary, task), str(exc)) from exc
 
 
-def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
-    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
-    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
+def task_repositories(repo: str, task: dict[str, Any]) -> list[Path]:
+    """The primary checkouts on this machine of the repositories a task works in."""
     resolved: list[Path] = []
     for value in task.get("repositories") or []:
         try:
@@ -363,8 +367,13 @@ def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Itera
             continue
     default = [repository_root(Path(repo))] if Path(repo).is_dir() else []
     named = [] if task.get("repositories") else named_repositories(task, repo)
-    candidates = resolved or [path for path in default if path not in named] + named
-    for repository in dict.fromkeys(candidates):
+    return list(dict.fromkeys(resolved or [path for path in default if path not in named] + named))
+
+
+def task_worktrees(repo: str, task: dict[str, Any], agent: AgentRecord) -> Iterator[tuple[Path, dict[str, Any], Path]]:
+    """Yield each task repository found here with its scoped task and the worktree that holds the task's work. A task
+    without a repositories list yields the swarm repository's first, so the checkout the task names is recorded last."""
+    for repository in task_repositories(repo, task):
         scoped = repository_task(repository, task)
         root = existing(repository, scoped, agent)
         if root:

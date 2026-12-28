@@ -2547,7 +2547,7 @@ def cmd_park(store, args):
         raise SwarmError(f"{agent.name} already handed off its seat; remove a leftover worktree with wt.sh done")
     text = _read(args.doc, "handoff document")
     ledger = LedgerClient()
-    fields, top = stack.park(store, args.slug, agent, text, ledger)
+    fields, top = stack.park(store, args.slug, agent, text, ledger, _local_repo(store, args.slug))
     store.mark_restart(args.slug, agent.task, "park")
     _hand_off(store, args.slug, agent, text, "exit", ledger)
     removed = stack.remove_worktree(top) if top else ""
