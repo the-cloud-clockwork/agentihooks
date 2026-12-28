@@ -7,6 +7,7 @@ from scripts.swarm import naming
 
 
 def immediate() -> bool:
+    from scripts.events.bus import Bus
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
     from scripts.events.memory import open_bus
@@ -24,9 +25,16 @@ def immediate() -> bool:
         inbox.key.return_value = key
     central.worlds.return_value = [central, hive]
     hive.get.return_value = origin
-    hive.home.side_effect = lambda address: "hive" if address == "sender" else ""
+
+    def home(address: str) -> str:
+        return "hive" if address == "sender" else ""
+
+    def exists(key: str) -> bool:
+        return key == "hive-item" or bool(placed)
+
+    hive.home.side_effect = home
     hive.history.return_value = []
-    redis.exists.side_effect = lambda key: key == "hive-item" or bool(placed)
+    redis.exists.side_effect = exists
 
     def get(item_id: str) -> Item:
         if not placed:
@@ -42,7 +50,7 @@ def immediate() -> bool:
         return placed[0]
 
     central.get.side_effect, central.send.side_effect = get, send
-    bus = open_bus(BusConfig())
+    bus = cast(Bus, open_bus(BusConfig()))
     try:
         reactor = inbox_wake.InboxWake(bus, store=SimpleNamespace(redis=redis), ledger=MagicMock(), herdr=MagicMock())
         event = Envelope("wake-mail-check", "inbox.wake", swarm, "inbox-wake", origin.id, 1, 1, "sender", {})

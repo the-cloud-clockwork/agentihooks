@@ -160,7 +160,9 @@ def test_closed_item_and_unrelated_deadline_never_advance_ladder(rig):
 
 @pytest.mark.parametrize(("source_world", "target_world"), [("", "hive"), ("hive", "")])
 @pytest.mark.parametrize("flushed", [False, True])
-def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, source_world, target_world, flushed):
+def test_world_move_transfers_the_wake_to_its_destination(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, source_world: str, target_world: str, flushed: bool
+) -> None:
     from scripts.hive import scope
     from scripts.inbox.store import InboxStore
 
@@ -168,12 +170,14 @@ def test_world_move_transfers_the_wake_to_its_destination(rig, monkeypatch, sour
     source = InboxStore(rig.inbox.redis, world=source_world)
     target = InboxStore(rig.inbox.redis, world=target_world)
     monkeypatch.setattr(type(source.names), "slug_of", lambda self, name: "sw")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: source_world)
     item = source.send("sender", "worker", "moved request")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
     if flushed:
         rig.reactor.flush()
         pump(rig)
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: target_world)
     source.move_world(item.id, target, "swarm", "worker moved")
     assert source.redis.smembers(source.key("wake-outbox")) == set()
     assert target.redis.smembers(target.key("wake-outbox")) == {item.id}
@@ -574,6 +578,7 @@ def test_an_item_whose_swarm_state_cannot_open_does_not_stop_later_worlds(
     monkeypatch.setattr(rig.bus, "for_swarm", for_swarm)
     monkeypatch.setattr(scope, "member", lambda: True)
     hive = InboxStore(rig.inbox.redis, world="hive")
+    monkeypatch.setattr(InboxStore, "home", lambda self, address: "hive" if address == "eng-1@sw" else "")
     healthy = hive.send("sender", "eng-1@sw", "after the poison")
     monkeypatch.setattr(scope, "member", lambda: False)
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
