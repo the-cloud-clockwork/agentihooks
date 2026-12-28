@@ -74,6 +74,18 @@ def test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_
 
 
 @pytest.mark.timeout(500)
+@pytest.mark.feature("keeper-waits-until-a-copy-is-let-go")
+@pytest.mark.parametrize("scene", ["night-keeper-stands", "night-keeper-three-stands"])
+def test_the_stream_keeper_brings_back_streams_whose_older_copy_stands_beside_two_newer_ones_that_wait(
+    tmp_path: Path, scene: str
+) -> None:
+    report = gate.played(tmp_path / scene, power.SCENES[scene], gate.WITHIN_S, binary())
+
+    assert gate.misses(report) == [], power.told(report)
+    assert {one["way"] for one in report["streams"].values()} == {"by the keeper, its records kept"}, power.told(report)
+
+
+@pytest.mark.timeout(500)
 def test_the_keeper_reads_every_copy_through_the_file_server_beside_its_message_server(tmp_path: Path) -> None:
     report = gate.played(tmp_path, power.SCENES["night-keeper-served"], gate.WITHIN_S, binary())
 

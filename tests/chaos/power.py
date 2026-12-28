@@ -75,7 +75,9 @@ class Scene:
     may be lost, None when no such write has to be held; a key written once long before the cut is always held. In a
     `served` scene the keeper reaches every store only through a file server beside its message server. With
     `starters` the swarm's own hub, hive endpoint, controller and worker run on the servers, end with them and start
-    again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits."""
+    again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits. The
+    server `early` names ends some seconds before the others with all it wrote on its disk: its copy then stands,
+    older than theirs, as one did on 26 December 2026."""
 
     name: str
     machines: tuple[str, ...]
@@ -90,6 +92,7 @@ class Scene:
     served: bool = False
     starters: bool = False
     keeper_after_s: float = 0.0
+    early: int | None = None
 
 
 NIGHT = Scene(
@@ -124,6 +127,19 @@ SCENES = {
         name="three servers that hold a copy each and no spare one, with the stream keeper",
         machines=NIGHT.machines[:3],
         keeper=True,
+    ),
+    "night-keeper-stands": replace(
+        NIGHT,
+        name="an older copy that stands beside two newer ones that wait, with a spare server and the stream keeper",
+        keeper=True,
+        early=1,
+    ),
+    "night-keeper-three-stands": replace(
+        NIGHT,
+        name="an older copy that stands beside two newer ones that wait, on three servers, with the stream keeper",
+        machines=NIGHT.machines[:3],
+        keeper=True,
+        early=1,
     ),
     "night-keeper-served": replace(
         NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
@@ -276,11 +292,18 @@ class Cluster:
             if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
+    def end_early(self) -> None:
+        if self.scene.early is not None:
+            early = self.servers[self.scene.early]
+            disk.settle(early.data, early.journal)
+            early.end()
+
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server at once and take away what each had not synced; the bytes each file of each server
         lost."""
         for pid in [one.pid() for one in self.servers]:
-            os.kill(pid, signal.SIGKILL)
+            with suppress(ProcessLookupError):
+                os.kill(pid, signal.SIGKILL)
         self.end()
         return {one.name: disk.cut(one.data, one.journal) for one in self.servers}
 
@@ -440,7 +463,7 @@ async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
     for bucket in STORES:
         for number in range(WARM):
             await js.publish(f"$KV.{bucket}.warm.{number}", b"2:".ljust(FILL, b"."), timeout=5)
-    holders = [cluster.servers[number] for number in cluster.scene.copies]
+    holders = [cluster.servers[number] for number in cluster.scene.copies if number != cluster.scene.early]
     before, stop = [one.snapshots() for one in holders], time.monotonic() + COMPACTED_S
     while time.monotonic() < stop and not all(one.compacted(old) for one, old in zip(holders, before, strict=True)):
         await asyncio.sleep(0.05)
@@ -452,6 +475,7 @@ async def fill(js: JetStreamContext, cluster: Cluster, written: dict[str, Writte
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
+    cluster.end_early()
     await last_seconds(js, cluster)
 
 

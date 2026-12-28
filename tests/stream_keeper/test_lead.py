@@ -63,6 +63,35 @@ def test_a_server_whose_page_is_silent_has_not_said_that_its_copy_is_gone(monkey
     assert asyncio.run(lead.gone({}, "KV_kept", A, waits(A))) == without and read == [0, 1, 2]
 
 
+@pytest.mark.feature("keeper-waits-until-a-copy-is-let-go")
+def test_a_copy_is_not_gone_while_a_copy_that_stands_with_records_still_counts_its_server_in_the_group(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dropped = watch.Copy(A, 5, 1, 14)
+    counts, let_go = replace(stands(B), peers=(A, C)), replace(stands(B), peers=(C,))
+    views = [watch.View({"KV_kept": stream(dropped, one, waits(C))}, B) for one in (counts, counts, let_go)]
+    read = list[int]()
+
+    def page(monitors: dict[str, str]) -> watch.View:
+        read.append(len(read))
+        return views[len(read) - 1]
+
+    monkeypatch.setattr(watch, "read", page)
+    monkeypatch.setattr(lead, "AGAIN_S", 0.0)
+
+    assert asyncio.run(lead.gone({}, "KV_kept", A, waits(A))) == views[2].streams["KV_kept"] and read == [0, 1, 2]
+
+
+def test_a_copy_that_waits_or_holds_nothing_does_not_hold_the_next_removal_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waiting, empty = replace(waits(C), peers=(A, B)), replace(stands(B, 0), peers=(A, C))
+    view = watch.View({"KV_kept": stream(watch.Copy(A, 5, 1, 14), empty, waiting)}, B)
+    monkeypatch.setattr(watch, "read", lambda monitors: view)
+
+    assert asyncio.run(lead.gone({}, "KV_kept", A, waits(A))) == view.streams["KV_kept"]
+
+
 def test_a_stream_that_does_not_lead_after_its_copies_went_says_which_copies_were_taken_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -43,6 +43,15 @@ def test_a_stream_carries_the_settings_its_servers_show_and_is_the_same_stream_w
     assert view.streams["KV_kept"] == watch.Stream("KV_kept", "$G", 3, (watch.Copy(A, 5, 1, 14),), history=True)
 
 
+def test_a_copy_names_the_servers_its_group_counts_beside_its_own() -> None:
+    counted = {"x1": {"name": C, "known": True}, "x0": {"name": A, "known": True}}
+    group = {"S-R3F-one": {"paused": False, "applied": 9, "committed": 9, "peers": counted}}
+
+    view = watch.joined({B: (C, {("$G", "KV_kept"): held("", 9)}, group)})
+
+    assert view.streams["KV_kept"].copies == (watch.Copy(B, 5, 1, 9, False, 9, 9, (A, C)),)
+
+
 def test_a_server_whose_page_does_not_answer_is_named_silent() -> None:
     view = watch.read({A: "http://127.0.0.1:9"})
 
