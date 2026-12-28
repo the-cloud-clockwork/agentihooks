@@ -536,7 +536,14 @@ def hook_call(tool_use_id: str, tool: str = "Agent", **tool_input: str) -> dict[
 
 
 @pytest.fixture
-def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
+def reader_ledger(monkeypatch: pytest.MonkeyPatch) -> ReviewLedger:
+    ledger = ReviewLedger(slug="demo")
+    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ledger))
+    return ledger
+
+
+@pytest.fixture
+def pre_tool_use(monkeypatch: pytest.MonkeyPatch, reader_ledger: ReviewLedger) -> Callable[..., None]:
     """Run the PreToolUse handler with the subagents gate among its conditions and a quota policy that refuses on request."""
     from hooks import hook_manager
     from hooks.context import conditions, quota_policy
@@ -544,7 +551,6 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
     for name, value in (("", ME.swarm), ("_TASK", ME.task), ("_LANE", ME.lane)):
         monkeypatch.setenv(f"AGENTIHOOKS_SWARM{name}", value)
     monkeypatch.setenv("AGENTIHOOKS_AGENT_NAME", ME.name)
-    monkeypatch.setattr("scripts.swarm.ledger_client.LedgerClient", client_class(ReviewLedger(slug="demo")))
     monkeypatch.setattr("hooks.config.QUOTA_POLICY_ENABLED", True)
     monkeypatch.setattr(conditions, "write_guard", lambda *args: None)
     monkeypatch.setattr(hook_manager, "_operator_question", lambda hook: "")
@@ -563,6 +569,41 @@ def pre_tool_use(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
             hook_manager.EVENT_HANDLERS["PreToolUse"](hook)
 
     return run
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("reader", ["standards-reader", "spec-reader", "code-reviewer", "standards-reader-2"])
+def test_a_later_refusal_takes_back_the_reader_record_it_added(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, reader: str
+) -> None:
+    pre_tool_use(hook_call("toolu_refused_reader", name=reader), refused=True)
+    assert reader_ledger.rows["t1"].get("review_readers", []) == []
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_an_admitted_reader_keeps_its_ledger_record(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    pre_tool_use(hook_call("toolu_ran_reader", name="spec-reader"), refused=False)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_relaunch_keeps_a_reader_recorded_on_another_machine(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    reader_ledger.rows["t1"]["review_readers"] = ["spec-reader"]
+    pre_tool_use(hook_call("toolu_prior_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_reader_keeps_other_readers_on_the_ledger(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
+    pre_tool_use(hook_call("toolu_prior_reader", name="standards-reader"), refused=False)
+    pre_tool_use(hook_call("toolu_refused_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["standards-reader"]
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
@@ -600,11 +641,14 @@ def test_a_refused_call_gives_back_every_counter_it_spent(
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
-def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(pre_tool_use: Callable[..., None]) -> None:
+def test_a_refused_relaunch_of_a_reader_keeps_the_count_of_its_first_launch(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger
+) -> None:
     pre_tool_use(hook_call("toolu_a", name="spec-reader"), refused=False)
     pre_tool_use(hook_call("toolu_b", name="spec-reader"), refused=True)
     budget = Budget("demo", "subagents")
     assert [budget.spent("t1", counter) for counter in ("launches", "reviews", "spec-reader")] == [1, 1, 1]
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")
