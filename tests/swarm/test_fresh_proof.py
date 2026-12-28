@@ -788,3 +788,36 @@ def test_the_ready_pass_closes_a_waiting_fix_only_once_its_receipt_passes(monkey
     assert closed == {"t1", "t2"}
     task_id, fields, guards = ledger.writes[0]
     assert (task_id, fields["state"], guards["if_match"]) == ("t1", "done", {"awaiting": fresh_proof.FRESH})
+
+
+@pytest.mark.feature("lab-batch-text-fresh-check")
+def test_the_compact_batch_text_check_is_registered_and_passes() -> None:
+    assert fresh_proof.CHECKS["lab-batch-text-compact"]()
+
+
+@pytest.mark.feature("lab-batch-text-fresh-check")
+@pytest.mark.parametrize("fault", ["retention", "bytes", "duplicate"])
+def test_the_compact_batch_text_check_rejects_lost_compaction_or_storage(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    from collections.abc import Iterable
+
+    from scripts.ci_lab import manifest_cache, units
+    from scripts.ci_lab.objects import Objects
+
+    def uncompressed(data: bytes) -> bytes:
+        return data
+
+    def corrupted(_unit: units.Unit) -> str:
+        return "corrupt"
+
+    def duplicated(_objects: Objects, _units: Iterable[units.Unit]) -> int:
+        return 1
+
+    if fault == "retention":
+        monkeypatch.setattr(units.LZ4, "compress", uncompressed)
+    elif fault == "bytes":
+        monkeypatch.setattr(units.Unit, "manifest", property(corrupted))
+    else:
+        monkeypatch.setattr(manifest_cache, "keep_manifests", duplicated)
+    assert not fresh_proof.CHECKS["lab-batch-text-compact"]()
