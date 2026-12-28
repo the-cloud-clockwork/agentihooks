@@ -148,8 +148,6 @@ def pytest_testnodedown(node: Any, error: object) -> None:
 
 @pytest.hookimpl(optionalhook=True)
 def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
-    """Name the crash of a worker that ended a test at its limit a timeout; one with no timeout banner died later.
-    A timed out test with no retries leaves the queue, where a scope scheduler puts it back for another worker."""
     if "CI_LEG_EVIDENCE" not in os.environ:
         return
     written = timeout_report(report.node.workerinput)
@@ -158,8 +156,9 @@ def pytest_handlecrashitem(crashitem: str, report: Any, sched: Any) -> None:
     first, _, stacks = written.read_text(errors="replace").partition("\n")
     if first.startswith(timeout_label(crashitem)) and "+ Timeout +" in stacks:
         setattr(report, "longrepr", first)
-        if not sched.config.failures_db.get_test_reruns(crashitem):
-            drop_queued(sched, crashitem)
+        sched.config.failures_db.set_test_reruns(crashitem, 0)
+        report.outcome = "failed"
+        drop_queued(sched, crashitem)
 
 
 @pytest.hookimpl(optionalhook=True)
