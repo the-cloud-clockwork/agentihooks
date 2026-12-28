@@ -49,7 +49,7 @@ def test_the_same_band_stays_silent_after_the_first_banner() -> None:
     assert [_told(left) for left in (75, 70, 61, 60)] == [False] * 4
 
 
-@pytest.mark.parametrize(("above", "below"), [(60, 59), (40, 39), (10, 9), (5, 4)])
+@pytest.mark.parametrize(("above", "below"), [(50, 49), (25, 24), (10, 9), (5, 4)])
 @pytest.mark.feature("quota-banner-by-band")
 def test_each_level_starts_a_band_in_both_directions(above: float, below: float) -> None:
     assert _told(above) and _told(below)
@@ -201,9 +201,14 @@ def test_a_sub_agent_call_does_not_use_up_the_banner_of_its_parent(
 def test_a_policy_directive_goes_out_in_the_same_band(
     capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, "HAND OFF NOW"))
+    monkeypatch.setattr("hooks.context.quota_policy.pretool", lambda *_a, **_k: (None, "QUOTA: HAND OFF NOW"))
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "100")
     _read(75)
-    assert all("HAND OFF NOW" in _tool_call(capsys) for _ in range(2))
+    assert quota_usage.banner_on_change(SID)
+    for _ in range(2):
+        text = _tool_call(capsys)
+        assert "QUOTA: HAND OFF NOW" in text
+        assert "7D REMAINING: 75%" in text
 
 
 @pytest.mark.usefixtures("quiet")
@@ -215,3 +220,17 @@ def test_a_prompt_in_the_same_band_is_silent(monkeypatch: pytest.MonkeyPatch) ->
     hook_manager._prompt_quota_usage(SID)
     hook_manager._prompt_quota_usage(SID)
     assert len(seen) == 1 and "7D REMAINING: 75%" in seen[0]
+
+
+@pytest.mark.usefixtures("quiet")
+@pytest.mark.feature("quota-banner-by-band")
+def test_a_prompt_quota_directive_forces_one_banner(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+    monkeypatch.setattr("hooks.common.inject_context", lambda text, **_options: seen.append(text))
+    monkeypatch.setattr("hooks.context.quota_policy.prompt_context", lambda *_a: "QUOTA: HAND OFF NOW")
+    monkeypatch.setenv("QUOTA_USAGE_TOOL_CALLS", "100")
+    _read(75)
+    assert quota_usage.banner_on_change(SID)
+    hook_manager._prompt_quota_policy({"cwd": ""}, SID, False)
+    assert sum("7D REMAINING: 75%" in text for text in seen) == 1
+    assert any("QUOTA: HAND OFF NOW" in text for text in seen)
