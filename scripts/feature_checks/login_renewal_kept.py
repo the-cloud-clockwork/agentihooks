@@ -17,8 +17,8 @@ def _outlasts(wait: Callable[[], object], ends: Callable[[], object]) -> bool:
     ended = threading.Event()
 
     def end() -> None:
-        ends()
         ended.set()
+        ends()
 
     renewal = threading.Timer(RENEWAL_S, end)
     renewal.start()
