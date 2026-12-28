@@ -105,6 +105,8 @@ TAKEOVER_AHEAD_S = 120
 REQUEST_S = 90
 SEND_WITHIN_S = 30
 RENEWING = "renewal"
+REFRESH_LOCK = ".oauth_refresh.lock"
+RENEWAL_WAIT_S = 30.0
 POD_ENVS = ("KUBERNETES_SERVICE_HOST", "AGENTIHOOKS_HIVE_CLUSTER_POD")
 Change = Callable[[dict[str, str]], dict[str, str]]
 
@@ -743,6 +745,17 @@ def readers(proc: Path = homes.PROC) -> dict[int, int]:
 def in_use(number: int, proc: Path = homes.PROC) -> bool:
     """Whether a live process on this machine reads the login of slot ``number``."""
     return number in readers(proc)
+
+
+def renewed() -> bool:
+    """Wait until Claude Code renews no login of this machine, ``RENEWAL_WAIT_S`` at most, since a process ended
+    between sending the key and saving the answer loses the login; whether that came in time."""
+    ends = time.monotonic() + RENEWAL_WAIT_S
+    while any((home(number) / REFRESH_LOCK).exists() for number in numbers()):
+        if time.monotonic() >= ends:
+            return False
+        time.sleep(0.1)
+    return True
 
 
 def _renew(environ: Mapping[str, str], bao: openbao_kv.OpenBao, number: int, now: float) -> None:

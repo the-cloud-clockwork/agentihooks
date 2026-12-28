@@ -432,6 +432,10 @@ def _execute(args: argparse.Namespace, items: list[Session]) -> int:
     if args.dry_run:
         print("result=validated signal=none")
         return 0
+    if selected.target == "claude":
+        from scripts import master_claude_login
+
+        master_claude_login.renewed()
     marked = _mark_exit(selected.process.pid)
     try:
         escalated = terminate(selected, members, args.term_timeout)
