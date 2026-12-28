@@ -186,4 +186,6 @@ def test_with_the_lead_on_the_synced_drive_the_record_streams_outlast_one_host_l
     assert without < power.LIVE_WAITS_S, said
     anton = set(power.SERVERS[:3])
     split = {name: sorted(anton - {name}) for name in anton} | {power.SERVERS[3]: []}
-    assert report.get("reached_while_apart") == (split if power.SCENES[scene].apart_s else None), said
+    apart = bool(power.SCENES[scene].apart_s)
+    assert report.get("reached_while_apart") == (split if apart else None), said
+    assert report.get("routes_cut", 0) >= 3 * apart, said

@@ -213,14 +213,15 @@ class Server:
         self.client, self.route, self.monitor, self.files = own_port(), own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.before = folder / "before"
-        self.front = 0
+        self.front, self.nowhere = 0, 0
         self.process: subprocess.Popen[bytes] | None = None
 
     def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
         """What the chart gives a live server, without its logins and certificates. A server with a front tells the
-        others that address as its own, so none learns a way to it that passes no front."""
+        others a port where nothing listens as its own address, so none dials a way to it that its settings do not
+        name: every route is one of the settings, direct on its own side and through a front to the other side."""
         kept = {"store_dir": str(self.data), "max_file_store": STORE_ROOM} | ({"sync_interval": sync} if sync else {})
-        told = {"advertise": f"127.0.0.1:{self.front}"} if self.front else {}
+        told = {"advertise": f"127.0.0.1:{self.nowhere}"} if self.front else {}
         return {
             "server_name": self.name,
             "listen": f"127.0.0.1:{self.client}",
@@ -296,10 +297,10 @@ class Cluster:
             for name, machine in zip(SERVERS[: len(scene.machines)], scene.machines, strict=True)
         ]
         self.fronts: Fronts | None = None
-        self.reached_apart = dict[str, list[str]]()
+        self.reached_apart, self.routes_cut = dict[str, list[str]](), 0
         if scene.apart_s:
             for one in self.servers:
-                one.front = own_port()
+                one.front, one.nowhere = own_port(), own_port()
             self.fronts = Fronts({one.front: one.route for one in self.servers})
         for one in self.servers:
             one.sync_takes_s = scene.sync_takes_s.get(one.machine, 0.0)
@@ -320,7 +321,10 @@ class Cluster:
         return found
 
     def kept_apart(self) -> dict[str, Any]:
-        return {"reached_while_apart": self.reached_apart} if self.fronts else {}
+        if self.fronts is None:
+            return {}
+        relays = {"routes_cut": self.routes_cut, "relay_errors": list(self.fronts.errors)}
+        return {"reached_while_apart": self.reached_apart} | relays
 
     @property
     def urls(self) -> list[str]:
@@ -375,7 +379,7 @@ class Cluster:
             raise ValueError(f"the scene takes none of its machines away: {self.scene.lost}")
         if self.fronts is None:
             return self.cut()
-        self.fronts.close()
+        self.routes_cut = self.fronts.close()
         await asyncio.sleep(self.scene.apart_s / 2)
         self.reached_apart = await asyncio.to_thread(self.reached)
         await asyncio.sleep(self.scene.apart_s / 2)
