@@ -1011,6 +1011,7 @@ def test_substitution_fallback_checks_shorthand_file_reads(path: str, blocked: b
 
     assert bool(verdict.block) is blocked
     if blocked:
+        assert verdict.block
         assert ".env" in verdict.block
 
 
