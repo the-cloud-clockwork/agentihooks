@@ -29,6 +29,7 @@ from hooks.mcp._library import Document, Home, caller_home, etag
 from hooks.mcp._tags import DOCTRINE, ROLE
 from hooks.mcp._tags import TEMPLATE as TEMPLATE_FILE
 from hooks.mcp.doctrine import NETWORK
+from hooks.mcp.prompts import prompts as workflow_prompts
 from scripts.mcp_serving import doctrine as disclosure
 from scripts.mcp_serving.limits import RESPONSE_LIMIT
 from scripts.profiles.sidecar import DoctrineError
@@ -338,7 +339,14 @@ class DoctrineProvider(Provider):
         home = await caller_home()
         if home is None:
             return await super()._list_prompts()
-        return [_prompt(composition) for composition in COMPOSITIONS if composition.main in home.documents]
+        workflows = workflow_prompts(home)
+        names = {prompt.name for prompt in workflows}
+        legacy = [
+            _prompt(composition)
+            for composition in COMPOSITIONS
+            if composition.main in home.documents and composition.name not in names
+        ]
+        return [*legacy, *workflows]
 
 
 class HomeSkills(SkillManifestProvider):
