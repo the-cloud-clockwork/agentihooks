@@ -50,9 +50,23 @@ def check_release_writer(by: str, fields: dict[str, Any]) -> None:
         raise ValueError(f"{by} cannot set pending_release: only the swarm, a master or a slave writes it")
 
 
+def _held_piece(value: object) -> bool:
+    """Whether a held scope piece is plain text, the shape before writers were stored, or a writer with a text."""
+    parts = list(value.values()) if _mapping(value) and set(value) == {"by", "text"} else [value]
+    return all(isinstance(part, str) and part.strip() for part in parts)
+
+
+def _held_pieces(value: object) -> bool:
+    return _listed(value) and all(_held_piece(piece) for piece in value)
+
+
+def check_pending_scope(fields: dict[str, Any]) -> None:
+    if not _held_pieces(fields.get("pending_scope", [])):
+        raise ValueError("pending_scope must list held scope pieces")
+
+
 def check_pending_guards(expected: dict[str, Any]) -> None:
-    scope = expected.get("pending_scope", [])
-    if not _listed(scope) or not all(isinstance(name, str) and name.strip() for name in scope):
+    if not _held_pieces(expected.get("pending_scope", [])):
         raise ValueError("if_match pending_scope must list held scope pieces")
     if not _held_comments(expected.get("pending_comments", {})):
         raise ValueError("if_match pending_comments must map comment ids to an object with by and text")
@@ -66,6 +80,25 @@ def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
         return fields
     pending = [*task.get("pending_scope", []), text]
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
+
+
+def piece_text(piece: str | dict[str, str]) -> str:
+    return piece if isinstance(piece, str) else piece["text"]
+
+
+def signed_scope(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    """Sign each scope piece the write adds with its writer; every copy already held stays as it is."""
+    if not fields.get("pending_scope"):
+        return fields
+    held = [*task.get("pending_scope", [])]
+    signed: list[str | dict[str, str]] = []
+    for piece in fields["pending_scope"]:
+        if piece in held:
+            held.remove(piece)
+            signed.append(piece)
+        else:
+            signed.append({"by": by, "text": piece_text(piece)})
+    return {**fields, "pending_scope": signed}
 
 
 def _authorizes_scope(

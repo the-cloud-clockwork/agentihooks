@@ -415,8 +415,9 @@ def check_lists(fields: dict[str, Any]) -> None:
     check_repository_branches(fields)
     check_pull_scopes(fields)
     check_pending_comments(fields)
+    ports.swarm().delivery_scope.check_pending_scope(fields)
     for key in LIST_FIELDS:
-        value = fields.get(key, [])
+        value = fields.get(key, []) if key != "pending_scope" else []
         if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
             raise ValueError(f"{key} must be a list of nonempty strings")
     delivery_relations.validate(fields)
@@ -944,7 +945,9 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if (gated := _gated(doc, op, ctx, task)) is not None:
         return gated
     op = _normalized(op)
-    fields = ports.swarm().delivery_scope.signed_comments(task, _update_fields(task, op["fields"]), op["by"])
+    delivery_scope = ports.swarm().delivery_scope
+    fields = delivery_scope.signed_scope(task, _update_fields(task, op["fields"]), op["by"])
+    fields = delivery_scope.signed_comments(task, fields, op["by"])
     _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}
     check_lane(after)

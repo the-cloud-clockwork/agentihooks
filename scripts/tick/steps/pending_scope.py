@@ -4,6 +4,7 @@ from collections.abc import Callable
 from typing import Any
 from uuid import uuid4
 
+from scripts.swarm import delivery_scope
 from scripts.swarm_ledger import ledger_kinds
 from scripts.tick import registry
 from scripts.tick.deadline import Deadline
@@ -14,20 +15,27 @@ from scripts.tick.steps.host import held, resumed, viewed
 
 NEEDS = frozenset({"tick view"})
 READS = pass_domains("view") | hook_domains("doc")
+type Piece = str | dict[str, str]
 
 
-def _settled_fields(pending: list[str]) -> dict[str, Any]:
+def _settled_fields(pending: list[Piece]) -> dict[str, Any]:
     """The task_update fields that consume an observed pending scope batch, carrying its latest description."""
     fields: dict[str, Any] = {"pending_scope": [], "pending_comments": {}}
     if pending:
-        fields["description"] = pending[-1]
+        fields["description"] = delivery_scope.piece_text(pending[-1])
     return fields
 
 
-def _settled_text(task_id: str, pending: list[str], comments: dict[str, dict[str, str]]) -> str:
+def _piece_line(piece: Piece) -> str:
+    """The line of one held piece: a plain one as held, a named one behind its writer with its further lines indented."""
+    if isinstance(piece, str):
+        return f"- {piece}"
+    return f"- {piece['by']} wrote: " + "\n  ".join(piece["text"].splitlines())
+
+
+def _settled_text(task_id: str, pending: list[Piece], comments: dict[str, dict[str, str]]) -> str:
     """The one message that discloses every piece a release carries, descriptions then comments, in order held."""
-    pieces = [*pending, *(entry["text"] for entry in comments.values())]
-    lines = "\n".join(f"- {piece}" for piece in pieces)
+    lines = "\n".join(_piece_line(piece) for piece in [*pending, *comments.values()])
     return f"Scope held on tasks/{task_id} while its pull request checks ran is released:\n{lines}"
 
 
@@ -45,7 +53,7 @@ def _settled_scope(
     tools: Tools,
     deadline: Deadline,
     task: dict[str, Any],
-    pending: list[str],
+    pending: list[Piece],
     comments: dict[str, dict[str, str]],
 ) -> str:
     release = (
@@ -74,7 +82,7 @@ def _deliver_pending_scope(tick: Any, get: Callable[[str], Any]) -> list[str]:
             if line := _send_release(tools, deadline, task["id"], release):
                 lines.append(line)
             continue
-        pending: list[str] = task.get("pending_scope") or []
+        pending: list[Piece] = task.get("pending_scope") or []
         comments: dict[str, dict[str, str]] = task.get("pending_comments") or {}
         if not pending and not comments:
             continue
