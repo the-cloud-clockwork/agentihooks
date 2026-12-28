@@ -97,7 +97,8 @@ def test_the_share_splits_the_live_workers_over_the_lanes_with_ready_work(
     store: RedisStore, third: dict[str, Any], shares: list[int]
 ) -> None:
     held = [{"id": f"t{at}", "state": "claimed"} for at in range(10)]
-    ready = [{"id": "second", "state": "open", "swarm_lane": 2}, {"id": "third", "swarm_lane": 3, **third}]
+    second = {"id": "second", "state": "open", "lane": "eng", "swarm_lane": 2}
+    ready = [second, {"id": "third", "lane": "eng", "swarm_lane": 3, **third}]
     seat(store, *((f"a{at}", "eng", f"t{at}") for at in range(10)))
     found = lanes(store, {"tasks": [*held, *ready, {"id": "finished", "state": "done"}]})
     assert [row["share"] for row in found.values()] == shares
