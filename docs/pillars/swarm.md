@@ -2460,7 +2460,8 @@ so work left there is not missed:
 
 Publication stages only the named files and commits if needed. Unless the
 [unchanged publication check](#publishing-unchanged-files) skips the gate and
-push, it runs the selected repository's prepush gate, then pushes. A failure reports a `Next:` command;
+push, it runs the selected repository's prepush gate, then pushes. A refusal of that gate names
+each stage that failed and shows what that stage printed. A failure reports a `Next:` command;
 fix the reported cause and repeat that command. An already committed head is
 graded again without an empty commit when the selected remote branch does not
 already match it. Missing worktrees require `prepare`;

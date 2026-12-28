@@ -6,6 +6,7 @@
   "seam": "scripts.swarm.publish.publish on a task worktree whose own prepush check exits red",
   "tests": [
     "tests/swarm/test_publish_failed_gate.py::test_a_refused_publish_names_each_failed_gate_with_its_findings",
-    "tests/swarm/test_publish_failed_gate.py::test_a_check_that_names_no_failed_gate_is_shown_whole"
+    "tests/swarm/test_publish_failed_gate.py::test_a_check_that_names_no_failed_gate_is_shown_whole",
+    "tests/swarm/test_publish_failed_gate.py::test_the_registered_check_fails_once_the_gate_is_unnamed_or_the_error_stream_stands_alone"
   ]
 }

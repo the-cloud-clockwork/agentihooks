@@ -1,8 +1,10 @@
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
-from scripts.swarm import publish
+from scripts.feature_checks import publish_failed_gate
+from scripts.swarm import fresh_proof, publish
 from scripts.swarm.store import SwarmError
 from tests.swarm.test_publish import git, publication, repository
 
@@ -64,3 +66,14 @@ def test_a_check_that_names_no_failed_gate_is_shown_whole(
         CLEAN,
         "the check broke",
     ]
+
+
+@pytest.mark.feature("publish-names-failed-gate")
+def test_the_registered_check_fails_once_the_gate_is_unnamed_or_the_error_stream_stands_alone() -> None:
+    check = fresh_proof.CHECKS["publish-failed-gate"]
+    assert check is publish_failed_gate.named
+    assert check()
+    with patch.object(publish, "failed_gates", str.strip):
+        assert not check()
+    with patch.object(publish, "prepush", publish.execute):
+        assert not check()

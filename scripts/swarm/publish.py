@@ -114,6 +114,36 @@ def execute(argv: list[str], root: Path, env: Mapping[str, str] | None = None) -
     return done.stdout
 
 
+def _streams_as_one(argv: list[str], *, capture_output: bool, **options: Any) -> subprocess.CompletedProcess[str]:
+    """Run argv with its error stream written into its output, so both keep the order they were written in."""
+    done = subprocess.run(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **options)
+    done.stderr = done.stdout
+    return done
+
+
+def failed_gates(output: str) -> str:
+    """The names of the failed gates of a red prepush check, then the part of its output each of them wrote; the whole
+    output when it names no failed gate."""
+    closing = re.search(r"^ci_prepush: (.+) failed; fix them, commit and run again", output, re.MULTILINE)
+    if closing is None:
+        return output.strip()
+    parts = []
+    for name in map(re.escape, closing[1].split(", ")):
+        part = re.search(rf"^ci_prepush: {name}\n.*?(?=ci_prepush: {name} took )", output, re.MULTILINE | re.DOTALL)
+        if part is None:
+            return output.strip()
+        parts.append(part[0].strip())
+    return "\n".join([closing[1], *parts])
+
+
+def prepush(argv: list[str], root: Path) -> str:
+    """Run the prepush check of a worktree and return its output, or refuse with its failed gates."""
+    done = git_https.run(argv, _streams_as_one, cwd=root)
+    if done.returncode:
+        raise SwarmError(f"{shlex.join(argv)} failed: {failed_gates(done.stdout)}")
+    return done.stdout
+
+
 def git(root: Path, *args: str) -> str:
     output = execute(["git", *args], root)
     return output if "-z" in args else output.strip()
@@ -657,7 +687,7 @@ def grade_and_push(
     source = root / "scripts" / "ci_prepush"
     if (source / "__main__.py").is_file() or source.with_suffix(".py").is_file():
         fields["gate"] = str(source if source.is_dir() else source.with_suffix(".py"))
-        ci_prepush.show_warnings(execute(native_gate(python, root, fields["branch"]), root))
+        ci_prepush.show_warnings(prepush(native_gate(python, root, fields["branch"]), root))
     else:
         fields["gate"] = "AgentiHooks touched Python fallback"
         execute([python, "-I", str(Path(__file__).with_name("publish_gate.py"))], root)
