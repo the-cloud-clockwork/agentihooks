@@ -22,7 +22,7 @@ from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import kept, scope
 from scripts.ci_mutation.browser import needs_browser, needs_docker
 from scripts.ci_mutation.scope import discover_changes, graded_green, module_facts, own_bases, select_tests, test_file
-from scripts.ci_mutation.selection import file_seconds, mutation_counts, partition, stats_shards
+from scripts.ci_mutation.selection import estimated_seconds, file_seconds, mutation_counts, partition, stats_shards
 from scripts.ci_test_helpers import helpers
 from scripts.ci_test_plan import find_record
 from scripts.collection_imports import SDK_GROUP, loads_heavy, loads_sdk_when_run
@@ -52,6 +52,9 @@ MAX_STATS_PARTS = 2 * BATCH_RUNNERS
 SHARED_STATS_PARTS = 4
 STATS_JOB_FIXED_SECONDS = 65.0
 STATS_JOB_BUCKET_SECONDS = 160.0
+STATS_PART_FIXED_SECONDS = 45.0
+STATS_PART_FACTOR = 1.7
+UNTIMED_SECONDS = 0.01
 GATE_STATS_FILL = 0.9
 GATE_SHARD_FILL = 0.9
 RECORD_RETRY_SECONDS = 10
@@ -689,8 +692,21 @@ def slowest_bucket(root: Path, tests: list[str], parts: int, seconds: dict[str, 
     return max(sum(seconds[path] for path in bucket) for bucket in buckets)
 
 
+def weighed_seconds(root: Path, tests: list[str]) -> dict[str, float]:
+    """Return the stored seconds of each test case, with an entry no stored time matches at the mean of the others."""
+    seconds: dict[str, float] = file_seconds(root, tests, split=True)
+    untimed = {test for test in tests if seconds.get(test, math.inf) <= UNTIMED_SECONDS}
+    timed = {test: taken for test, taken in seconds.items() if test not in untimed}
+    return {**timed, **estimated_seconds(root, timed, sorted(untimed))}
+
+
+def stats_part_seconds(bucket: float) -> float:
+    """Return the seconds a statistics part takes from its start to its saved times, by its slowest bucket."""
+    return STATS_PART_FIXED_SECONDS + STATS_PART_FACTOR * bucket if bucket else 0.0
+
+
 def stats_part_count(root: Path, tests: list[str], target: float, limit: int) -> tuple[int, float]:
-    seconds = file_seconds(root, tests, split=True)
+    seconds = weighed_seconds(root, tests)
     tests = sorted(seconds)
     walls = [slowest_bucket(root, tests, parts, seconds) for parts in range(1, limit + 1)]
     for parts in range(limit + 1, MAX_STATS_PARTS + 1):
@@ -743,7 +759,7 @@ def lap(phase: str, since: float) -> float:
 
 
 def kept_price(rows: list[kept.Row]) -> float | None:
-    """Return the mean worker seconds of a file's mutants by its kept rows, or None when no row holds a time. The
+    """Return the mean worker seconds of the mutants of these kept rows, or None when no row holds a time. The
     measured plan charges a mutant without its own record more than its tests ran, so a price never falls under what
     the plan of that run charged."""
     found = [
@@ -776,6 +792,7 @@ def plan_rest(
     earlier: dict[str, list[kept.Row]] = {}
     rows = kept.numbered(root, wanted, kept.load(repository, wanted, earlier))
     known = {path: price for path in wanted if (price := kept_price(earlier.get(path, []))) is not None}
+    usual = kept_price([row for found in earlier.values() for row in found])
     clock = lap("kept results", clock)
     chosen = {path: selection[path] for path in wanted if path not in rows}
     seconds = file_seconds(root, sorted({test for tests in chosen.values() for test in tests}))
@@ -783,8 +800,8 @@ def plan_rest(
 
     def price(path: str) -> float:
         counts[path] = graded_mutants(root, path, changes[path])
-        if path in known:
-            return counts[path] * known[path]
+        if (each := known.get(path, usual)) is not None:
+            return counts[path] * each
         spent = sum(seconds[test] for test in chosen[path])
         return counts[path] * (MUTANT_SECONDS + 1.25 * (min(spent, HEAD_SECONDS) if direct[path] else spent))
 
@@ -866,6 +883,7 @@ def planned(args: argparse.Namespace, root: Path) -> None:
     print(
         f"Changed line mutants: {mutants}\nEstimated mutation seconds: {seconds:.0f}, slowest stats bucket: {stats:.0f}"
     )
+    print(f"Estimated seconds of a statistics part: {stats_part_seconds(stats):.0f}")
     print(f"Mutation shards: {count}\nStats parts: {parts}")
     if output := os.environ.get("GITHUB_OUTPUT"):
         with Path(output).open("a") as stream:
