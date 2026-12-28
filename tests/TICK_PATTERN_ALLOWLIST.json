@@ -283,7 +283,6 @@
   "step merge pass: no feature",
   "step merge pass: no writes",
   "step metrics record: no effects",
-  "step metrics record: no feature",
   "step metrics record: no writes",
   "step overrun pass: no effects",
   "step overrun pass: no feature",
