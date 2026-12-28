@@ -70,9 +70,8 @@ def requests_of_a_sweep(live: int, waiting: int) -> int:
     for _ in range(2):
         assert exits.sweep(inbox, "sw", store, dict) == []
     held = [entry for number in range(live) for entry in busy_live_seat(redis, store, number)]
-    for number, seat in enumerate(slaves):
-        home = InboxStore(redis, world=WORLDS[number % len(WORLDS)])
-        held.append((home, home.send("sender", seat, "for the next slave").id))
+    keeper = InboxStore(redis, keep_seat=True)
+    held += [(inbox, keeper.send("sender", seat, "for the next slave").id) for seat in slaves]
     exits.sweep(inbox, "sw", store, dict)
     states = [home.get(item).state for home, item in held]
     assert set(states) == {"pending", "delivered"}
