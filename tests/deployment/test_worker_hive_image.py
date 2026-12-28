@@ -177,6 +177,22 @@ def test_kind_proof_calls_every_port_and_the_holder_of_a_masters_container_from_
     assert "activate_project" in used and "connector_status" in used and "claude mcp list" in used
 
 
+@pytest.mark.feature("own-servers-port-owner")
+def test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_port_first() -> None:
+    proof = PROOF.read_text()
+    [manifest] = [part for part in proof.split("<<EOF\n") if part.count("name: hive-masters-late\n")]
+    pod = yaml.safe_load(manifest.split("\nEOF\n", 1)[0])["spec"]
+    [masters], [worker] = pod["containers"], pod["initContainers"]
+    assert (pod["securityContext"]["runAsUser"], worker["securityContext"]["runAsUser"]) == (10002, 10001)
+    assert (pod["restartPolicy"], worker["restartPolicy"]) == ("Never", "Always")
+    assert worker["startupProbe"]["exec"]["command"] == ["test", "-e", "/tmp/taken"], "the worker comes first"
+    assert masters["env"] == [{"name": "HIVE_RUNS", "value": "masters"}] and "command" not in masters
+    assert "8652" in worker["command"][-1]
+    after = proof.split("name: hive-masters-late\n", 1)[1]
+    assert "worker-hive: port 8652 is held by user 10001 outside this container" in after
+    assert "test ! -s /tmp/heard" in after
+
+
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:
     env = worker_stage("build-env")
     assert env.startswith("FROM mirror.gcr.io/library/python:3.12-slim-bookworm AS build-env\n")
