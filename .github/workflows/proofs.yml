@@ -20,7 +20,7 @@ on:
         required: true
         default: origin/dev
       tests:
-        description: Test paths or mutation modules; memory replay instead accepts two planted note counts, tests and outside paths
+        description: Test paths or mutation modules; memory replay accepts two note counts or retention followed by backfill and promotion counts
         required: false
         default: ''
       plants:
@@ -91,9 +91,15 @@ jobs:
           head=${LAB_HEAD:-$source}
           [[ "$source" =~ ^[a-f0-9]{40}$ && "$head" =~ ^[a-f0-9]{40}$ ]]
           git fetch --no-tags --depth=1 origin "$source" "$head"
-          read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
-          [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
-          "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          if [[ "$LAB_NOTE_PLANT" == retention* ]]; then
+            read -r mode backfill promotion extra <<< "$LAB_NOTE_PLANT"
+            [[ "$mode" == retention && "$backfill" =~ ^[0-9]+$ && "$promotion" =~ ^[0-9]+$ && -z "$extra" ]]
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --retention --backfill "$backfill" --promotion "$promotion" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          else
+            read -r plant_tests plant_paths extra <<< "${LAB_NOTE_PLANT:-0 0}"
+            [[ "$plant_tests" =~ ^[0-9]+$ && "$plant_paths" =~ ^[0-9]+$ && -z "$extra" ]]
+            "$interpreter" -m scripts.ci_lab.memory_replay "$RUNNER_TEMP/lab-manifest.zip" --store "$GITHUB_WORKSPACE" --commit "$head" --join --plant-tests "$plant_tests" --plant-paths "$plant_paths" --limit-mib 3072 | tee "$RUNNER_TEMP/lab-memory-replay.jsonl"
+          fi
       - name: Retain every completed memory stage
         if: always()
         uses: actions/upload-artifact@v4
