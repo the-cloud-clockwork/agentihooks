@@ -360,3 +360,11 @@ def test_execution_row_keeps_current_and_inline_archive_precedence(store: Any) -
     doc["executions"].clear()
     assert fencing.execution_row(store, doc, "run") == {"name": "inline"}
     assert fencing.execution_row(store, doc, "absent") is None
+
+
+@pytest.mark.feature("execution-lookup-keeps-current-and-inline-archive")
+def test_execution_row_does_not_follow_retired_archive_references(store: Any) -> None:
+    from scripts.swarm import fencing
+
+    doc = {"executions": {}, "archive": {}, "archive_ref": "retired-chunk"}
+    assert fencing.execution_row(store, doc, "absent") is None
