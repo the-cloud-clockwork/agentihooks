@@ -3,7 +3,7 @@ import json
 import re
 import subprocess
 import zipfile
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from pathlib import PurePosixPath
 from typing import Any
 from urllib.parse import quote
@@ -149,6 +149,22 @@ def _executed(repo: str, run: dict[str, Any], tests: set[str], read: Callable[[s
     return False
 
 
+def _green_runs(repo: str, sha: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+    """The green dev runs of the landed commit itself, then the newest ones of a later dev."""
+    seen: set[int] = set()
+    for scope in (f"head_sha={sha}&", ""):
+        for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
+            query = f"{scope}branch=dev&event={event}&status=success&per_page=20"
+            for run in read(f"repos/{repo}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]:
+                found = run["head_branch"], run["event"], run["status"], run["conclusion"]
+                if run["id"] in seen or found != ("dev", event, "completed", "success"):
+                    continue
+                seen.add(run["id"])
+                head = run["head_sha"]
+                if head == sha or read(f"repos/{repo}/compare/{sha}...{head}")["status"] in ("ahead", "identical"):
+                    yield run
+
+
 def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
     from scripts.swarm import fresh_proof
 
@@ -160,24 +176,10 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
         tests = _changed(task, repo, sha, read)
         if tests is None:
             return None
-        for workflow, event in (("dev-push.yml", "push"), ("proofs.yml", "workflow_dispatch")):
-            runs = read(
-                f"repos/{repo}/actions/workflows/{workflow}/runs?branch=dev&event={event}&status=success&per_page=20"
-            )
-            for run in runs["workflow_runs"]:
-                if (run["head_branch"], run["event"], run["status"], run["conclusion"]) != (
-                    "dev",
-                    event,
-                    "completed",
-                    "success",
-                ):
-                    continue
-                head = run["head_sha"]
-                if head != sha and read(f"repos/{repo}/compare/{sha}...{head}")["status"] not in ("ahead", "identical"):
-                    continue
-                affected = _affected(repo, tests, run)
-                if affected is not None and (not affected or _executed(repo, run, affected, read)):
-                    return ""
+        for run in _green_runs(repo, sha, read):
+            affected = _affected(repo, tests, run)
+            if affected is not None and (not affected or _executed(repo, run, affected, read)):
+                return ""
     except (SwarmError, OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, zipfile.BadZipFile):
         return None
     return f"tasks/{task['id']} needs a green dev run that executed its changed tests before it closes"

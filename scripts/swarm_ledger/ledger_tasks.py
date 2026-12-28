@@ -892,15 +892,20 @@ def ask_checks(slug: str, doc: dict[str, Any], ops: list[dict[str, Any]]) -> dic
     GitHub about its landing. The write gets the answers, so the ledger never waits for either while it is locked:
     the service's are kept, GitHub's are returned for the block that holds the write, landings_kept."""
     proof = ports.swarm().fresh_proof
+    closed = closed_tasks(doc, ops)
+    if any(check and check not in proof.CHECKS for check in {task.get(proof.FIELD) for task in closed}):
+        proof.served()
+    return proof.ask_landings(slug, closed)
+
+
+def closed_tasks(doc: dict[str, Any], ops: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The tasks of the ledger these writes close, each as its write leaves it."""
     closing = {
         op["item"].split("/")[1]: op["fields"]
         for op in ops
         if op["op"] == "task_update" and op["fields"].get("state") == "done"
     }
-    closed = [{**task, **closing[task["id"]]} for task in doc.get("tasks", []) if task["id"] in closing]
-    if any(check and check not in proof.CHECKS for check in {task.get(proof.FIELD) for task in closed}):
-        proof.served()
-    return proof.ask_landings(slug, closed)
+    return [{**task, **closing[task["id"]]} for task in doc.get("tasks", []) if task["id"] in closing]
 
 
 def _apply_update(

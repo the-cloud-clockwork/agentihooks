@@ -58,6 +58,8 @@ SERVED_S, SERVED_TTL_S, SERVED_LOCKED_S = 3, 30, 120
 SERVED: dict[str, tuple[float, frozenset[str] | None]] = {}
 Landings = dict[tuple[str, str, str], str | None]
 LANDINGS: ContextVar[Landings | None] = ContextVar("fresh_proof_landings", default=None)
+GATHERED_S = 300
+GATHERED: dict[tuple[str, tuple[str, str, str]], tuple[float, str | None]] = {}
 Runner = Callable[..., Any]
 
 
@@ -1137,8 +1139,9 @@ def _github_landing(task: dict[str, Any]) -> str | None:
 
 
 def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
-    """What GitHub says of the landing of each fix a write closes, asked before that write takes the ledger lock; a fix
-    without a landed commit, with a passed receipt or landed where no session loads it is asked about by nobody."""
+    """What GitHub says of the landing of each fix a write closes, asked before that write takes the ledger lock, or
+    as ``gather_landings`` kept it; a fix without a landed commit, with a passed receipt or landed where no session
+    loads it is asked about by nobody."""
     from scripts.swarm import store
 
     found: Landings = {}
@@ -1150,8 +1153,27 @@ def ask_landings(slug: str, tasks: list[dict[str, Any]]) -> Landings:
         for task in landed:
             names = _known(task, SERVED_TTL_S)
             if not _unloaded(redis, task["pr_url"]) and not _receipted(redis, slug, task, names):
-                found[_landing_key(task)] = _github_landing(task)
+                key = _landing_key(task)
+                kept = _gathered(slug, key)
+                found[key] = kept[1] if kept else _github_landing(task)
     return found
+
+
+def _gathered(slug: str, key: tuple[str, str, str]) -> tuple[float, str | None] | None:
+    """The time and the answer gather_landings kept for this landing, None once it is older than GATHERED_S."""
+    kept = GATHERED.get((slug, key))
+    return kept if kept and time.monotonic() - kept[0] < GATHERED_S else None
+
+
+def gather_landings(slug: str, tasks: list[dict[str, Any]]) -> None:
+    """Ask GitHub about these landings and keep the answers for the write that closes the tasks next. Only a proven
+    landing is not asked about again, so a refused close is judged afresh by its next try."""
+    keys = {_landing_key(task) for task in tasks}
+    for (ledger, key), (_, answer) in list(GATHERED.items()):
+        if _gathered(ledger, key) is None or (ledger == slug and key in keys and answer != ""):
+            GATHERED.pop((ledger, key), None)
+    for key, answer in ask_landings(slug, tasks).items():
+        GATHERED[slug, key] = (time.monotonic(), answer)
 
 
 @contextlib.contextmanager
