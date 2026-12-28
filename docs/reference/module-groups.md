@@ -316,7 +316,7 @@ An unknown group stays. The proof named here turns its mark to works.
 
 ### Swarm metrics and traces
 
-- `scripts/swarm`: `langfuse`, `langfuse_config`, `langfuse_read`, `metrics`, `metrics_ci`, `metrics_fleet`, `metrics_ledger`, `metrics_outbox`, `metrics_service`, `metrics_swarm`
+- `scripts/swarm`: `langfuse`, `langfuse_config`, `langfuse_read`, `metrics`, `metrics_ci`, `metrics_fleet`, `metrics_ledger`, `metrics_outbox`, `metrics_process`, `metrics_service`, `metrics_swarm`
 - `scripts/swarm_v2`: `fleet_dashboard`
 
 ### CI lab capacity and control
