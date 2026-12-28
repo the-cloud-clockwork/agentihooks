@@ -11,13 +11,36 @@ thread() {
 }
 
 outage() {
-  local rule args=()
+  local rule variant one=() two=() old=()
   read -ra rules <<< "$RULES"
   for rule in "${rules[@]}"; do
-    args+=(--config "$rule")
-    if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then args+=(--config "$RUNNER_TEMP/grader/$rule"); fi
+    one+=(--config "$rule"); two+=(--config "$rule")
+    if [[ -e "$RUNNER_TEMP/grader/$rule" ]]; then
+      two+=(--config "$RUNNER_TEMP/grader/$rule")
+      if cmp -s "$rule" "$RUNNER_TEMP/grader/$rule"; then echo "same $rule"; else echo "differs $rule"; fi
+    fi
   done
-  semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files "${args[@]}" tests
+  old=("${two[@]:0:16}")
+  for variant in two one old two one old; do
+    local -n configs="$variant"
+    local began="$EPOCHREALTIME" code=0
+    semgrep scan --error --strict --timeout 30 --metrics off --x-ignore-semgrepignore-files --time --json --output "$RUNNER_TEMP/$variant.json" "${configs[@]}" tests > /dev/null 2>&1 || code=$?
+    python -c 'import json,sys,collections
+v,b,e,c,path=sys.argv[1:]
+d=json.load(open(path)); t=d["time"]
+print("PROFILE",v,"wall",round(float(e)-float(b),1),"exit",c,"files",len(d["paths"]["scanned"]),"findings",len(d["results"]),"keys",sorted(t),flush=True)
+print("PROFILE",v,"phases",json.dumps(t.get("profiling_times")))
+names=[r["id"] if isinstance(r,dict) else r for r in t.get("rules",[])]
+s=collections.Counter()
+for x in t.get("targets",[]):
+    for n,m in zip(names,x.get("match_times",[])): s[n]+=m
+print("PROFILE",v,"parse",round(sum(sum(x.get("parse_times",[])) for x in t.get("targets",[])),1),"run",round(sum(x.get("run_time",0) for x in t.get("targets",[])),1))
+for n,m in s.most_common(): print("PROFILE",v,round(m,1),n)
+for k in ("parsing_time","scanning_time","matching_time","tainting_time"):
+    if k in t: print("PROFILE",v,k,json.dumps(t[k])[:700])
+' "$variant" "$began" "$EPOCHREALTIME" "$code" "$RUNNER_TEMP/$variant.json" || true
+    echo "PROFILE load $(cut -d' ' -f1-3 /proc/loadavg) cpus $(nproc)"
+  done
 }
 
 parallel() {
