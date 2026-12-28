@@ -87,6 +87,7 @@ def silence(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(record_bell, "publish", unheard)
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 def test_ten_idle_looks_ask_ten_questions(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,6 +101,7 @@ def test_ten_idle_looks_ask_ten_questions(
     assert looks[20] - looks[10] == 10
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 @pytest.mark.parametrize("address", ["bob", SEAT])
 def test_mail_comes_with_its_ring_and_not_at_the_next_look(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch, address: str
@@ -120,6 +122,7 @@ def test_mail_comes_with_its_ring_and_not_at_the_next_look(
     assert pushed["params"]["meta"]["item_id"] == sent
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 def test_mail_for_another_agent_starts_no_look(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -138,6 +141,7 @@ def test_mail_for_another_agent_starts_no_look(
     assert session(store, other, feed=feed)[2] == 0
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 @pytest.mark.parametrize("address", ["bob", SEAT])
 def test_mail_whose_ring_was_missed_comes_at_the_next_look(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch, address: str
@@ -163,6 +167,7 @@ def test_mail_whose_ring_was_missed_comes_at_the_next_look(
     assert later <= 1
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 def test_a_change_no_question_names_is_found_by_the_timed_look(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -191,6 +196,7 @@ def test_a_change_no_question_names_is_found_by_the_timed_look(
     assert pushed["params"]["meta"]["item_id"] == sent
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 def test_an_unconfirmed_item_waits_again_when_its_window_ends(
     store: InboxStore, feed: SeatFeed, looks: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -206,6 +212,7 @@ def test_an_unconfirmed_item_waits_again_when_its_window_ends(
     session(store, ends, feed=feed)
 
 
+@pytest.mark.feature("inbox-idle-look-asks-once")
 def test_the_receipt_of_a_seat_item_is_settled_once_the_item_is_confirmed(
     store: InboxStore, feed: SeatFeed, feed_bus: Any, looks: list[int], monkeypatch: pytest.MonkeyPatch
 ) -> None:
