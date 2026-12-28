@@ -2447,7 +2447,11 @@ however long it took. Each timing is the milliseconds since the mark before it, 
 | `seat` | Choosing the seat |
 | `execution` | Starting the execution, the one write of claim, execution and launch check, then letting the swarm's admission lock go |
 | `ledger` | Marking the task claimed on the ledger |
-| `continuation` | What is left of the reads that started earlier, the branch read beside `turn`, the seat notes, the copied work folder and recording the agent's hive beside `ledger`, then holding the seat and resolving the continuation |
+| `heads` | What is left of the branch read that started beside `turn` |
+| `copied` | What is left of the read of the copied work folder that started beside `ledger` |
+| `notes` | What is left of the read of the seat notes that started beside `ledger` |
+| `placed` | What is left of recording the agent's hive, started beside `ledger` |
+| `continuation` | Holding the seat and resolving the continuation |
 | `seeds` | The overlaps, the group and the claim seeds |
 | `primed` | Priming the spawn task |
 | `transfer` | The stack base and attaching the handoff transfer, then the one write of the seat, the pending life, the transfer and the kept admission |
@@ -2458,7 +2462,7 @@ points at a busy machine; long marks with both short point at waiting for the st
 hub. A system that does not count the wait prints `cpu` alone.
 
 `row`, `rows` and `parts` replaced the single `snapshot` mark of releases before #13245, so a slow read now names
-itself. `continuation`, `seeds`, `primed` and `transfer` time the work after the ledger write, which the older line
+itself. `heads` to `transfer` time the work after the ledger write, which the older line
 left untimed. A line whose marks sum to far less than `finished after` waited in the hub's serve queue; see
 [How the hub serves requests](../reference/swarm-bus-scope.md#how-the-hub-serves-requests).
 
