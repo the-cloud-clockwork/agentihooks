@@ -482,7 +482,6 @@ def test_a_stream_entry_id_reads_as_its_millisecond_and_sequence() -> None:
 
 
 EXITS = "exits sweep"
-SIZES = "size pass"
 STORED_RUNS = [
     ("db66970fd29b4981827ca0b3dd938928", "ok", 1_798_434_302_215, 1_798_434_297_778, 1_798_434_312_080),
     ("71375e4150ad4026a479e750b9132237", "cut", 1_798_434_437_708, 1_798_434_457_056, 1_798_434_463_980),
@@ -616,11 +615,13 @@ def test_cut_runs_that_never_complete_alarm_the_master_once(
 
 
 @pytest.mark.feature("tick-step-starvation")
+@pytest.mark.parametrize("step", ["size pass", "ledger state"])
 def test_a_cut_step_that_hands_its_writes_to_the_pass_alarms_though_its_runs_end(
-    store: RedisStore, registered: Callable[[int], list[str]]
+    store: RedisStore, registered: Callable[[int], list[str]], step: str
 ) -> None:
-    """The size pass loses its task writes when it is cut, so a run that ends later completed nothing."""
-    lines = cut_passes(store, registered, SIZES, "success")
+    """The size pass loses its task writes when it is cut and the ledger state reads the tasks for its own pass, so a
+    run of either that ends after its lane completed nothing."""
+    lines = cut_passes(store, registered, step, "success")
     assert [len(found) for found in lines] == [0, 0, 0, 0, 1, 0]
     assert len(items(store)) == 1
 
