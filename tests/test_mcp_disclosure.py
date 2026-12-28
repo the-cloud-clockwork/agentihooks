@@ -158,9 +158,10 @@ async def test_a_skill_the_spec_refuses_is_left_out_and_the_others_stay(home: Pa
 async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_path: Path) -> None:
     home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(700)})
     async with caller(_server(), home) as client:
-        listed = await client.list_resources_mcp()
-    assert (len(listed.resources), listed.next_cursor) == (1401, None)
-    assert sum(str(row.uri).startswith("doctrine://docs/") for row in listed.resources) == 700
+        listed = await client.list_resources()
+    assert len(listed) == 1401
+    assert sum(str(row.uri).startswith("doctrine://docs/") for row in listed) == 700
+    assert sum(str(row.uri).startswith("doctrine://rule/") for row in listed) == 700
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -453,7 +454,13 @@ async def test_a_changed_home_is_served_anew_with_a_notice_and_reported_once(
         assert await refresh(server) is False
         after = await reply(client, "doctrine_read", id="rule/one")
     assert "notice" not in before
-    assert listed == ["doctrine://docs/rule/one", "doctrine://docs/rule/two"]
+    assert listed == [
+        "doctrine://index",
+        "doctrine://docs/rule/one",
+        "doctrine://docs/rule/two",
+        "doctrine://rule/one",
+        "doctrine://rule/two",
+    ]
     assert after["text"] == "new text"
     assert "changed on disk at" in after["notice"]
     assert sorted(told) == ["prompts", "resources", "tools"]
