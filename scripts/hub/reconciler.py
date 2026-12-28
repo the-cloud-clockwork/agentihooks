@@ -472,11 +472,10 @@ class Reconciler(Polled):
         """Hand ``lifecycle`` the exit the hive shows for ``agent``, or release the agent's open exit hold while its
         hive report shows its pane live."""
         report = reports.judged(snapshots.get(hive), agent)
-        live = _live(report, event, agent, now)
-        ending = _ending(not live and self._lost(event.swarm, hive, now), report, event, agent, now)
+        ending = _ending(self._lost(event.swarm, hive, now), report, event, agent, now)
         if ending is not None:
             lifecycle.handle(ending)
-        elif live:
+        elif _live(report, event, agent, now):
             exit_holds.note(self._store, event.swarm, agent, "", now)
 
     def _lost(self, slug: str, hive: str, now: int) -> bool:

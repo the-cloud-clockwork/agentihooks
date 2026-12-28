@@ -796,8 +796,12 @@ def test_an_outage_hold_releases_on_a_live_pane_and_the_next_exit_opens_it_again
 @pytest.mark.feature("hub-exit-hold-release-on-live-pane")
 def test_a_pass_that_hands_an_exit_to_the_lifecycle_keeps_the_hold_it_opens(rig: SimpleNamespace) -> None:
     from scripts.hive import presence
+    from scripts.hub import reconciler
 
     _open_outage(rig, "provider")
     presence.beat(rig.bus, HIVE, LAUNCHED)
+    rig.bus.state(reconciler.BUCKET).create(reconciler.COMPLETED, str(NOW).encode())
+    for at in range(NOW, NOW + reconciler.INTERVAL_MS, reconciler.LOOK_MS):
+        _pass_at(rig, at)
     _next_pass(rig, "working", NOW + 2 * MINUTE)
     assert _holds(rig) == [_span("open provider outage", NOW)]

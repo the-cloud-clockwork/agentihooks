@@ -965,16 +965,6 @@ def test_a_pass_that_failed_starts_the_watch_over(rig, monkeypatch):
     assert rig.row["state"] == "claimed"
 
 
-def test_an_execution_its_hive_reports_live_is_kept_though_the_beat_expired(rig):
-    _stop_reporting(rig, 1_000_000)
-    rig.report["executions"]["execution"]["pane"]["state"] = "working"
-    rig.save()
-    rig.react.poll()
-    _watched(rig, rig.react)
-    assert rig.returned == []
-    assert rig.row["state"] == "claimed"
-
-
 def test_an_execution_on_a_hive_quiet_for_less_than_the_lost_wait_is_kept(rig):
     _stop_reporting(rig, rig.clock() + 300_001)
     rig.react.poll()
