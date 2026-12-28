@@ -17,13 +17,14 @@ rules:
           - pattern: $PATH.with_suffix($NAME)
           - pattern: $PATH.with_stem($NAME)
           - pattern: |
-              $STAGED = $FOLDER / $NAME
+              $STAGED = $NAME
               ...
               os.replace($STAGED, ...)
           - pattern: |
-              $STAGED = $FOLDER / $NAME
+              $STAGED = $NAME
               ...
               $STAGED.replace(...)
+          - pattern: os.replace($NAME, ...)
       - metavariable-regex:
           metavariable: $NAME
-          regex: (?s)(?!.*(uuid|token_hex|get_ident)).*getpid\(\)
+          regex: (?s)^(?!.*(uuid|token_hex|get_ident)).*getpid\(\)

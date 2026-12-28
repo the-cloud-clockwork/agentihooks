@@ -140,16 +140,18 @@ def bound(where: Path, taking: bool = False) -> WriterServer | None:
     if not taking and answered(where):
         return None
     staged = where.with_name(f"{where.name}.{secrets.token_hex(4)}")
-    previous = os.umask(0o177)
+    server = None
     try:
-        server = WriterServer(str(staged), Answering)
-    finally:
-        os.umask(previous)
-    try:
+        previous = os.umask(0o177)
+        try:
+            server = WriterServer(str(staged), Answering)
+        finally:
+            os.umask(previous)
         server.inode = staged.stat().st_ino
         staged.replace(where)
     except BaseException:
-        server.server_close()
+        if server is not None:
+            server.server_close()
         staged.unlink(missing_ok=True)
         raise
     return server

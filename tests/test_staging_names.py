@@ -316,7 +316,9 @@ def test_two_threads_that_promote_a_profile_home_each_move_their_own_link(
     monkeypatch.setattr(homes, "collect", lambda *_: None)
     pointer = homes._homes(tmp_path, "engineer") / homes.CURRENT
     pointer.parent.mkdir(parents=True)
-    promotions = [lambda name=name: homes.promote(tmp_path, "engineer", Path(name)) for name in ("one", "two")]
+    promotions: list[Callable[[], object]] = [
+        lambda name=name: homes.promote(tmp_path, "engineer", Path(name)) for name in ("one", "two")
+    ]
     moved = _together(monkeypatch, tmp_path, os.readlink, promotions)
     assert sorted(map(str, moved)) == ["one", "two"]
     assert list(pointer.parent.iterdir()) == [pointer]
@@ -341,7 +343,7 @@ def test_two_threads_that_bind_the_writer_socket_each_move_their_own(monkeypatch
     monkeypatch.setattr(os, "umask", lambda mask: 0)
     with TemporaryDirectory() as home:
         where = Path(home) / "writer.sock"
-        binds = [lambda: servers.append(warm_writer.bound(where, taking=True))] * 2
+        binds: list[Callable[[], object]] = [lambda: servers.append(warm_writer.bound(where, taking=True))] * 2
         moved = _together(monkeypatch, where.parent, lambda path: path.stat().st_ino, binds)
         bound = [server for server in servers if server is not None]
         for server in bound:
@@ -359,6 +361,18 @@ def test_a_writer_socket_that_cannot_be_moved_is_removed(monkeypatch: pytest.Mon
     monkeypatch.setattr(os, "replace", replace)
     with TemporaryDirectory() as home:
         with pytest.raises(OSError, match="no move onto"):
+            warm_writer.bound(Path(home) / "writer.sock", taking=True)
+        assert list(Path(home).iterdir()) == []
+
+
+@pytest.mark.feature("staging-files-own-name")
+def test_a_writer_socket_that_cannot_listen_is_removed(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(server: warm_writer.WriterServer) -> None:
+        raise OSError(f"no listening on {server.server_address}")
+
+    monkeypatch.setattr(warm_writer.WriterServer, "server_activate", refuse)
+    with TemporaryDirectory() as home:
+        with pytest.raises(OSError, match="no listening on"):
             warm_writer.bound(Path(home) / "writer.sock", taking=True)
         assert list(Path(home).iterdir()) == []
 

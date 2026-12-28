@@ -23,6 +23,9 @@ import sys
 import threading
 import time
 import zlib
+from collections.abc import Generator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -1278,6 +1281,22 @@ def target_dir(scope: str, profile: str = "", cwd: str | Path | None = None) -> 
     raise ConditionError(f"scope must be one of {', '.join(_SCOPES)}")
 
 
+_STAGED: ContextVar[list[Path]] = ContextVar("condition_files_staged")
+
+
+@contextmanager
+def _dropping_staged() -> Generator[None]:
+    """Remove a file staged inside that was never moved; a code rule keeps the move itself out of any block."""
+    kept = _STAGED.set([])
+    try:
+        yield
+    finally:
+        for tmp in _STAGED.get():
+            tmp.unlink(missing_ok=True)
+        _STAGED.reset(kept)
+
+
+@_dropping_staged()
 def create_condition(
     *,
     step: str,
@@ -1315,12 +1334,10 @@ def create_condition(
     directory.mkdir(parents=True, exist_ok=True)
     body = script if script.startswith("#!") else shebang + script
     tmp = path.with_name(f".{filename}.{secrets.token_hex(4)}.tmp")
-    try:
-        tmp.write_text(body if body.endswith("\n") else body + "\n")
-        tmp.chmod(mode)
-        os.replace(tmp, path)
-    finally:
-        tmp.unlink(missing_ok=True)
+    _STAGED.get().append(tmp)
+    tmp.write_text(body if body.endswith("\n") else body + "\n")
+    tmp.chmod(mode)
+    os.replace(tmp, path)
     if layer == "runtime":
         from scripts import ttl
 
