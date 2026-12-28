@@ -11,6 +11,6 @@
     "tests/swarm/test_metrics_process.py::test_a_dead_or_timed_out_child_is_reported_reaped_and_replaced_before_retry",
     "tests/swarm/test_metrics_process.py::test_a_second_report_waits_for_the_same_child_and_never_starts_after_its_deadline",
     "tests/swarm/test_fresh_proof.py::test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write",
-    "tests/tick/steps/test_metrics_record.py::test_a_dead_metrics_child_is_kept_as_the_pass_failure"
+    "tests/tick/steps/test_metrics_record.py::test_metrics_record"
   ]
 }
