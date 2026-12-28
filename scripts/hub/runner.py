@@ -14,6 +14,7 @@ from pathlib import Path
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
+from hooks.prompt_budget import process_start
 from scripts.ci_lab import lab_records, verdict_bus
 from scripts.events.bus import Bus, Delivery, OpensSwarms, StateConflict, StateStore
 from scripts.events.config import BusConfig
@@ -458,7 +459,25 @@ def report_ready(bus: Bus, serving: str | None) -> None:
         Path(serving).touch()
 
 
+class _Start:
+    """The seconds each step of a hub's start took, from the moment its process began."""
+
+    def __init__(self) -> None:
+        self._began = self._last = process_start()
+        self._steps: list[str] = []
+        self.did("load")
+
+    def did(self, step: str) -> None:
+        now = monotonic()
+        self._steps.append(f"{step}={now - self._last:.1f}")
+        self._last = now
+
+    def said(self) -> str:
+        return f"hub: ready {self._last - self._began:.1f} seconds after its process began: {' '.join(self._steps)}"
+
+
 def main(argv: list[str]) -> int:
+    start = _Start()
     parser = argparse.ArgumentParser(prog="agentihooks hub")
     parser.add_argument("action", choices=("run",))
     parser.add_argument("--once", action="store_true")
@@ -478,9 +497,12 @@ def main(argv: list[str]) -> int:
     if issued:
         os.environ[CREDENTIAL_ENV] = issued[1]
         _renewal(*issued)
+    start.did("login")
     config = BusConfig.from_environ(os.environ)
     bus = open_bus(replace(config, reconnect=True) if config.backend == "nats" else config)
+    start.did("bus")
     buckets.provision(bus)
+    start.did("buckets")
     source = None if config.backend == "memory" else readiness.Source()
     admission = Admission(source=source)
     admission.seats = functools.partial(bus.state, "account-slots")
@@ -489,6 +511,7 @@ def main(argv: list[str]) -> int:
         admission.copy()
         copier = None if args.once else Interval(admission.copy, every=COPY_S)
         counter = None if args.once else Interval(admission.count_waiting, every=WAITING_S, at_once=True)
+    start.did("copies")
     free = None if args.once or config.backend == "memory" else FreeHub(bus, holder, LEASE_TTL_MS)
     slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
@@ -496,7 +519,10 @@ def main(argv: list[str]) -> int:
     reactors = registry.configured(bus, source=source)
     if isinstance(bus, NatsBus):
         readers.configure(bus, reactors, lambda: admission.store)
+    start.did("answers")
     report_ready(bus, serving)
+    start.did("swarms")
+    print(start.said(), file=sys.stderr)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
