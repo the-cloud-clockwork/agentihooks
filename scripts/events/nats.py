@@ -78,6 +78,7 @@ KV_HISTORY = 64
 WRONG_LAST_SEQUENCE = 10071
 STATE_LIMITS = {
     "hub-timers": {"history": 1, "max_bytes": 1 << 30},
+    "hub-versions": {"history": 1},
     "hive-credentials": {"history": 1, "max_bytes": 1 << 28},
     "ci-lab-verdicts": {"history": 1, "max_bytes": 1 << 29, "ttl": 7 * 24 * 60 * 60},
     "ci-lab-verdicts-kept": {"history": 1, "max_bytes": 1 << 27},
@@ -748,13 +749,14 @@ async def provision_state(js: JetStreamContext, bucket: str, replicas: int = 1, 
             raise
     info = await nats_replicas.sealed(js, await nats_replicas.raised(js, info, replicas))
     await nats_replicas.heard(js, info)
-    held = (info.config.max_msgs_per_subject, info.config.max_bytes)
-    if bucket not in STATE_LIMITS or held == (limits["history"], limits["max_bytes"]):
+    lowered = replace(info.config, max_msgs_per_subject=limits["history"])
+    bounded = replace(lowered, max_bytes=limits.get("max_bytes", info.config.max_bytes))
+    if bounded == info.config:
         return await js.key_value(bucket)
-    await js.update_stream(config=replace(info.config, max_msgs_per_subject=limits["history"]))
-    await nats_payload.reclaim_all(js, stream, f"$KV.{bucket}.")
-    bounded = replace(info.config, max_msgs_per_subject=limits["history"], max_bytes=limits["max_bytes"])
-    await js.update_stream(config=bounded)
+    await js.update_stream(config=lowered)
+    if bounded != lowered:
+        await nats_payload.reclaim_all(js, stream, f"$KV.{bucket}.")
+        await js.update_stream(config=bounded)
     return await js.key_value(bucket)
 
 
