@@ -24,6 +24,7 @@
     "tests/swarm/test_long_wait.py::test_a_dependency_added_since_the_pass_read_the_task_is_kept",
     "tests/swarm/test_long_wait.py::test_a_waiting_task_gone_from_the_ledger_is_forgotten",
     "tests/swarm/test_long_wait.py::test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two",
+    "tests/swarm/test_long_wait.py::test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_one",
     "tests/swarm/test_long_wait.py::test_the_step_judges_the_agents_its_pass_listed_and_never_reads_the_registry",
     "tests/swarm/test_long_wait.py::test_the_step_reads_the_registry_when_its_pass_stored_no_list",
     "tests/swarm/test_long_wait.py::test_a_wait_declared_again_after_its_agent_moved_to_a_hive_counts_as_one_wait",
