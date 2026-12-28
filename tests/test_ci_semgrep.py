@@ -389,6 +389,7 @@ def test_outage_rules_for_tests_scan_every_test_file_with_the_head_and_the_grade
         ".semgrep-incidents/captured-log-lines-name-their-logger.yml",
         ".semgrep-incidents/test-declared-wait-under-a-third-of-a-second.yml",
         ".semgrep-incidents/test-server-close-leaves-request-threads.yml",
+        ".semgrep-incidents/module-constant-assigned-twice.yml",
     ]
     configs = " ".join(f"--config {rule} --config {tmp_path}/grader/{rule}" for rule in rules)
     assert _run_test_rules(tmp_path, graded=True) == (
@@ -431,11 +432,19 @@ def test_each_outage_rule_for_tests_reaches_the_tests_and_its_fixture() -> None:
         (rule,) = yaml.safe_load(path.read_text())["rules"]
         fixture = path.with_suffix(".py")
         assert rule["id"] == path.stem
-        assert rule["paths"]["include"] == ["/tests/", fixture.name]
+        assert rule["paths"]["include"] in (["/tests/", fixture.name], ["*.py"])
         text = fixture.read_text()
         assert f"# ruleid: {rule['id']}" in text
         assert f"# ok: {rule['id']}" in text
     assert "tests/" in (_ROOT / ".semgrepignore").read_text().splitlines()
+
+
+@pytest.mark.feature("module-constant-assigned-twice-refused")
+def test_the_constant_rule_reaches_every_python_file_and_every_test_file() -> None:
+    name = ".semgrep-incidents/module-constant-assigned-twice.yml"
+    assert name in _test_rules_step()["env"]["RULES"].split()
+    (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
+    assert rule["paths"] == {"include": ["*.py"]}
 
 
 @pytest.mark.feature("short-declared-test-wait-refused")
