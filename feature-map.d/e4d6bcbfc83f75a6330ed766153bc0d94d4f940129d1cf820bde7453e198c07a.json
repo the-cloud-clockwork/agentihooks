@@ -7,6 +7,7 @@
   "semgrep_rule": "feature-cpu-worker-expiry-single-flight",
   "tests": [
     "tests/tick/test_cpu_worker_expiry.py::test_a_running_expiry_finishes_before_the_next_job_can_reuse_its_child",
+    "tests/tick/test_cpu_worker_expiry.py::test_the_registered_expiry_check_rejects_the_previous_worker",
     "tests/tick/test_cpu_worker_expiry.py::test_cancelling_an_expiry_before_it_fires_preserves_the_child"
   ]
 }
