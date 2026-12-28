@@ -198,9 +198,10 @@ def chart_references(lists: list[dict[str, Any]], now: datetime) -> set[str]:
         raise RuntimeError("chart image inventory is stale")
     if not {"pods", "charts", "unread_charts"} <= latest.keys() or latest["unread_charts"]:
         raise RuntimeError("rendered chart image inventory is incomplete")
-    if any(not isinstance(latest[key], list) for key in ("pods", "charts")):
+    families = latest.get("families", [])
+    if any(not isinstance(names, list) for names in (latest["pods"], latest["charts"], families)):
         raise RuntimeError("rendered chart references are malformed")
-    images: list[Any] = latest["pods"] + latest["charts"]
+    images: list[Any] = latest["pods"] + latest["charts"] + families
     if not latest["charts"] or any(not isinstance(ref, str) or not ref.strip() for ref in images):
         raise RuntimeError("rendered chart image references are empty or malformed")
     return set(images)
