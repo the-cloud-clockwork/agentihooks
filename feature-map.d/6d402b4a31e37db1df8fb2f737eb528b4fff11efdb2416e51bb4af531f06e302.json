@@ -15,6 +15,7 @@
     "tests/swarm/test_master_model.py::test_a_master_model_the_claude_catalog_does_not_list_is_refused",
     "tests/swarm/test_master_model.py::test_a_stored_codex_master_model_never_reaches_a_claude_master",
     "tests/swarm/test_master_model.py::test_a_resumed_claude_master_relaunches_on_the_master_model",
-    "tests/swarm/test_master_model_status.py::test_status_names_the_effective_master_model"
+    "tests/swarm/test_master_model_status.py::test_status_names_the_effective_master_model",
+    "tests/swarm/test_docs.py::test_the_pages_name_the_master_launch_model_and_efforts_the_launch_code_gives"
   ]
 }
