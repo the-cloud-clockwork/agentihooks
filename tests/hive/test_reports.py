@@ -2075,7 +2075,7 @@ def test_a_claim_whose_agent_left_its_hive_member_list_is_reopened_once(remote: 
     [{"launched_at": LAUNCHED, "target": {}, "harness": "codex"}, {"launched_at": LAUNCHED, "harness": "codex"}],
     indirect=True,
 )
-@pytest.mark.feature("hive-codex-exit-census")
+@pytest.mark.feature("hive-empty-census-vanished")
 def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: SimpleNamespace) -> None:
     from scripts.tick.steps import agents as agent_steps
 
@@ -2109,7 +2109,7 @@ def test_a_fresh_empty_hive_census_releases_its_last_worker_and_claim(remote: Si
     ("names", "observed_after", "absent"),
     [([], 0, True), ([], 1, True), ([], -1, False), ([], -(10**9), False), (None, 0, False)],
 )
-@pytest.mark.feature("hive-codex-exit-census")
+@pytest.mark.feature("hive-empty-census-gone")
 def test_only_a_fresh_observed_empty_census_proves_absence(
     remote: SimpleNamespace, method: str, names: object, observed_after: int, absent: bool
 ) -> None:
