@@ -119,14 +119,26 @@ def test_a_write_without_pieces_signs_nothing(fields: dict[str, Any]) -> None:
 def test_description_hold_preserves_task_and_other_fields() -> None:
     task = {"state": "pr", "description": "old", "pending_scope": ["first"]}
     fields = {"description": "second", "awaiting": "checks"}
-    assert scope.held_scope(task, fields) == {
+    assert scope.held_scope(task, fields, "swarm") == {
         "description": "old",
         "awaiting": "checks",
         "pending_scope": ["first", "second"],
     }
     assert task == {"state": "pr", "description": "old", "pending_scope": ["first"]}
     assert fields == {"description": "second", "awaiting": "checks"}
-    assert scope.held_scope({"state": "pr"}, {"description": "new"}) == {"description": "", "pending_scope": ["new"]}
+    held = {"description": "", "pending_scope": ["new"]}
+    assert scope.held_scope({"state": "pr"}, {"description": "new"}, "swarm") == held
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+@pytest.mark.parametrize("by", ["engineer@abcdef-0002", "master@abcdef-0001", "slave@abcdef-0003"])
+@pytest.mark.parametrize("sent", [[], ["first"], ["first", "more"]])
+def test_only_the_swarm_settles_with_a_description_beside_the_held_list(sent: list[object], by: str) -> None:
+    task = {"state": "pr", "description": "old", "pending_scope": ["first"]}
+    fields = {"description": "second", "pending_scope": sent}
+    held = scope.held_scope(task, fields, by)
+    assert held == {"description": "old", "pending_scope": [*sent, "second"]}
+    assert scope.held_scope(task, fields, "swarm") is fields
 
 
 @pytest.mark.feature("hold-scope-pending-pull-request-checks")
@@ -143,7 +155,7 @@ def test_description_hold_preserves_task_and_other_fields() -> None:
     ],
 )
 def test_description_bypasses_return_the_original_fields(task: dict[str, Any], fields: dict[str, Any]) -> None:
-    assert scope.held_scope(task, fields) is fields
+    assert scope.held_scope(task, fields, "swarm") is fields
 
 
 CLEARED = "tasks/t1: the description cannot be cleared while its pull request is open"

@@ -39,3 +39,15 @@ def test_the_registered_check_passes_on_the_installed_ledger() -> None:
 def test_the_check_fails_once_the_refusal_is_broken(rule: Callable[..., str]) -> None:
     with patch.object(delivery_scope, "scope_refusal", rule):
         assert held_scope_refused.refused() is False
+
+
+def held_without_the_list(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    if "description" not in fields or "pending_scope" in fields:
+        return fields
+    return {"pending_scope": [*task["pending_scope"], fields["description"]]}
+
+
+@pytest.mark.feature("hold-scope-pending-pull-request-checks")
+def test_the_check_fails_once_the_held_list_skips_the_hold() -> None:
+    with patch.object(delivery_scope, "held_scope", held_without_the_list):
+        assert held_scope_refused.refused() is False

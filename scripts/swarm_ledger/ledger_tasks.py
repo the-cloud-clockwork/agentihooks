@@ -803,17 +803,12 @@ def _reopened(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     return {**fields, "pr_url": "", "past_pulls": [*task.get("past_pulls", []), task["pr_url"]]}
 
 
-def _held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
-    return ports.swarm().delivery_scope.held_scope(task, fields)
-
-
 def held_comment_op(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     return ports.swarm().delivery_scope.held_comment_op(doc, op, ctx, ports.swarm().trace_plan._authorizes)
 
 
 def _update_fields(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
     fields = _reopened(task, fields)
-    fields = _held_scope(task, fields)
     if "contract" in fields:
         fields = {**fields, "contract": {**(task.get("contract") or {}), **fields["contract"]}}
     if (
@@ -956,7 +951,8 @@ def _update(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
         return gated
     op = _normalized(op)
     delivery_scope = ports.swarm().delivery_scope
-    fields = delivery_scope.signed_scope(task, _update_fields(task, op["fields"]), op["by"])
+    fields = delivery_scope.held_scope(task, _update_fields(task, op["fields"]), op["by"])
+    fields = delivery_scope.signed_scope(task, fields, op["by"])
     fields = delivery_scope.signed_comments(task, fields, op["by"])
     _flush_pending_comments(task, fields, ctx)
     after = {**task, **fields}

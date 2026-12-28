@@ -13,11 +13,12 @@ ADDED = {"by": ENGINEER, "text": "more"}
 
 def refused() -> bool:
     """Whether a cleared description and an engineer's shortened list leave the held piece alone, while a new
-    description is held and the swarm, a master and a slave take the piece out."""
+    description is held, beside the held list too, and the swarm, a master and a slave take the piece out."""
     kept = [_held(MASTER, {"description": " "}), _held(ENGINEER, {"pending_scope": []})]
     taken = [_held(by, {"pending_scope": []}) for by in ("swarm", MASTER, SLAVE)]
-    added = _held(ENGINEER, {"description": ADDED["text"]})
-    return kept == [[HELD], [HELD]] and taken == [[], [], []] and added == [HELD, ADDED]
+    new: dict[str, Any] = {"description": ADDED["text"]}
+    added = [_held(ENGINEER, new), _held(ENGINEER, {**new, "pending_scope": [HELD]})]
+    return kept == [[HELD], [HELD]] and taken == [[], [], []] and added == [[HELD, ADDED], [HELD, ADDED]]
 
 
 def _held(by: str, fields: dict[str, Any]) -> list[dict[str, str]]:

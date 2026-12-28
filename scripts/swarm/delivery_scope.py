@@ -76,11 +76,14 @@ def check_pending_guards(expected: dict[str, Any]) -> None:
         raise ValueError("if_match pending_release must hold id, address and text")
 
 
-def held_scope(task: dict[str, Any], fields: dict[str, Any]) -> dict[str, Any]:
+def held_scope(task: dict[str, Any], fields: dict[str, Any], by: str) -> dict[str, Any]:
+    """Hold a new description of a task with an open pull request, unless the swarm settles the batch with it."""
     text = fields.get("description")
-    if text is None or task.get("state") != "pr" or "pending_scope" in fields or text == task.get("description", ""):
+    if text is None or task.get("state") != "pr" or text == task.get("description", ""):
         return fields
-    pending = [*task.get("pending_scope", []), text]
+    if by == "swarm" and "pending_scope" in fields:
+        return fields
+    pending = [*fields.get("pending_scope", task.get("pending_scope", [])), text]
     return {**fields, "description": task.get("description", ""), "pending_scope": pending}
 
 
