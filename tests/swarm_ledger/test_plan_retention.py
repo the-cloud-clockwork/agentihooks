@@ -68,7 +68,7 @@ def test_same_anchor_cannot_hide_a_shortened_requirement(prior: dict[str, Any]) 
 
 @pytest.mark.feature("plan-revision-keeps-slices")
 def test_fold_accepts_the_whole_original_text(prior: dict[str, Any]) -> None:
-    text = "# Revision\n<!-- fold: second -> first -->\n" + FIRST + SECOND
+    text = "# Revision\n<!-- fold: second -> first -->\n" + FIRST + SECOND.replace("## Second", "### Second")
     assert refusal(prior, text) == ""
 
 

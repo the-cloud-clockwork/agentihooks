@@ -205,6 +205,12 @@ def _set(doc: dict[str, Any], op: dict[str, Any], ctx: OpContext) -> bool:
     if ledger_tasks._guarded(item, op):
         return False
     target, field = "/".join(op["path"].split("/")[:2]), op["path"].rsplit("/", 1)[1]
+    if target.startswith("phases/") and field == "done" and op["value"] and not item.get("done"):
+        from scripts.plans import retention
+
+        if refusal := retention.phase_refusal(doc, item, op["by"]):
+            ctx.refused.append(refusal)
+            return False
     if item.get(field, False) != op["value"]:
         if field == "needs_operator":
             item[field] = op["value"]

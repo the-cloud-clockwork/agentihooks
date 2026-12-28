@@ -17,6 +17,9 @@
     "tests/swarm_ledger/test_plan_retention.py::test_publish_refuses_before_upload_or_issue_creation",
     "tests/swarm_ledger/test_plan_retention.py::test_phase_stays_open_until_every_slice_has_a_task",
     "tests/swarm_ledger/test_plan_retention.py::test_unreadable_original_refuses_the_revision",
-    "tests/plans/test_ingest.py::test_ingest_refuses_a_revision_that_drops_a_slice_before_publishing"
+    "tests/plans/test_ingest.py::test_ingest_refuses_a_revision_that_drops_a_slice_before_publishing",
+    "tests/feature_checks/test_plan_retention.py::test_registered_check_passes",
+    "tests/feature_checks/test_plan_retention.py::test_registered_check_detects_a_missing_revision_guard",
+    "tests/feature_checks/test_plan_retention.py::test_registered_check_detects_a_missing_closure_guard"
   ]
 }

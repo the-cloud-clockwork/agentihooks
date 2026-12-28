@@ -177,7 +177,7 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     who = identity.Who.from_env(env)
     by = author(who.name, who.swarm, slug, link.remote(env, slug=slug))
     doc: dict[str, list[dict[str, Any]]] = {
-        key: ledger.resource(slug, key, collection=True) for key in ("phases", "tasks", "plans")
+        key: ledger.resource(slug, key, collection=True) for key in ("phases", "tasks", "plans", "slices", "artifacts")
     }
     try:
         plan = normalize(
@@ -188,6 +188,14 @@ def ingest(args: argparse.Namespace, env: Mapping[str, str]) -> dict[str, Any]:
     plan_id = plan_of(plan.markdown)
     if any(row["id"] == plan_id for row in doc["plans"]):
         return {**report(doc, plan_id, swarm_state(slug, swarm.connect)), "ingested": False, "note": "already ingested"}
+    from scripts.swarm_ledger import ledger_publish
+
+    try:
+        ledger_publish.check_revision(
+            doc, plan.markdown, plan.title, [p["id"] for p in plan.content["phases"] if "id" in p], by.name
+        )
+    except ledger_publish.PublishError as exc:
+        raise IngestError(str(exc)) from None
     phases = entries(plan, [p["id"] for p in doc["phases"]])
     placeholder = Links(plan_id, {}, "https://ledger.invalid/plan", "https://ledger.invalid/plan")
     ops = batch(plan, phases, placeholder, by.name)

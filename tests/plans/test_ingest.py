@@ -202,8 +202,8 @@ def test_ingest_refuses_a_revision_that_drops_a_slice_before_publishing(
     monkeypatch.setattr(ledger, "upload_artifact", lambda *args: uploads.append("upload"))
     path = tmp_path / "revision.md"
     path.write_text(text)
-    assert cli.main(["ingest", str(path), "--ledger", "plan-proof"], SEAT) == 1
-    assert "missing" in capsys.readouterr().err.lower()
+    with pytest.raises(SystemExit, match="missing.*a1"):
+        cli.main(["ingest", str(path), "--ledger", "plan-proof"], SEAT)
     assert uploads == []
     assert core.sync(served["slug"])[0] == before
 

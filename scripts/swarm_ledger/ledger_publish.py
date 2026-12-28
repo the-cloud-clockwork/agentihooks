@@ -82,6 +82,13 @@ def gh_issue(argv: list[str], run) -> str:
     return done.stdout
 
 
+def check_revision(doc: dict, text: str, title: str, phases: list[str], by: str) -> None:
+    from scripts.plans import retention
+
+    if message := retention.revision_refusal(doc, text, title, phases, by):
+        raise PublishError(message)
+
+
 def publish(path: str, title: str, repo: str, artifact, run=subprocess.run, *, issue_title: str) -> tuple[str, str]:
     issues = has_issues(repo, run)
     url = artifact(path, title)

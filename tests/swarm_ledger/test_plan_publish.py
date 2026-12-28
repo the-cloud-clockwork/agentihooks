@@ -912,7 +912,7 @@ ROLLOUT = (
     "## Ship\n<!-- slice: launch -->\n### Launch\nGo\n"
 )
 REVISED = (
-    "# Rollout\n## Build\n<!-- slice: first -->\n### First\nOne\nTwo\n<!-- slice: third -->\n### Third\n\n"
+    "# Rollout\n## Build\n<!-- slice: first -->\n### First\nOne\nTwo\n<!-- slice: third -->\n### Third\n<!-- fold: second -> third -->\n#### Second\n\n"
     "## Ship\n<!-- slice: launch -->\n### Launch\nGo\n"
 )
 
@@ -1012,14 +1012,14 @@ def test_republishing_a_revised_plan_moves_its_phases_and_reconciles_slices_and_
     assert [phase["plan"] for phase in state["phases"]] == [f"plans/{new}"] * 2
     assert state["slices"] == [
         {"id": f"{new}.first", "phase": "phases/p1", "anchor": "first", "lines": "3-6"},
-        {"id": f"{new}.third", "phase": "phases/p1", "anchor": "third", "lines": "7-8"},
-        {"id": f"{new}.launch", "phase": "phases/p2", "anchor": "launch", "lines": "11-13"},
+        {"id": f"{new}.third", "phase": "phases/p1", "anchor": "third", "lines": "7-10"},
+        {"id": f"{new}.launch", "phase": "phases/p2", "anchor": "launch", "lines": "13-15"},
     ]
     parents = {t["id"]: [t.get(key) for key in ("slice", "plan_slice", "plan_lines")] for t in state["tasks"]}
     assert parents == {
         "build": [f"slices/{new}.first", "first", "3-6"],
         "polish": [None, None, None],
-        "ship": [f"slices/{new}.launch", "launch", "11-13"],
+        "ship": [f"slices/{new}.launch", "launch", "13-15"],
     }
     assert [(e["by"], e["kind"], e["target"]) for e in state["_meta"]["events"] if e["kind"].startswith("slice ")] == [
         ("planner", "slice changed", "tasks/build"),
