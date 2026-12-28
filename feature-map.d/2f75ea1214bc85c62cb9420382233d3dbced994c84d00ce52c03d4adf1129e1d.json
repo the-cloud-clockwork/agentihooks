@@ -11,6 +11,8 @@
     "tests/swarm/test_dev_push_watch.py::test_the_second_attempt_of_a_lost_round_is_read_and_not_started_again",
     "tests/swarm/test_dev_push_watch.py::test_a_refused_start_is_told_and_the_round_is_done",
     "tests/swarm/test_dev_push_watch.py::test_a_job_whose_step_failed_or_whose_runner_is_not_known_lost_asks_its_landings",
-    "tests/swarm/test_dev_push_watch.py::test_an_error_held_before_a_lost_round_is_not_told_again_after_it"
+    "tests/swarm/test_dev_push_watch.py::test_an_error_held_before_a_lost_round_is_not_told_again_after_it",
+    "tests/swarm/test_lost_runner_round_check.py::test_the_registered_check_sees_the_lost_runner_ask_no_landing",
+    "tests/swarm/test_lost_runner_round_check.py::test_the_registered_check_fails_once_the_note_of_a_lost_runner_is_not_known"
   ]
 }

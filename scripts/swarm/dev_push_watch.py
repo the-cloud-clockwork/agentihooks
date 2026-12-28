@@ -4,7 +4,7 @@ The promotion refresh of the tick calls it. It reads the failed jobs of a round 
 can join the next one. An error the last finished round already held is not told again. An error in a file that landings
 since the last green round changed goes to those landings, else to those that changed a file its failure text names,
 else to every landing since then; the master hears of an error when one of its landings has no live agent or names no
-task.
+task. A job whose runner was lost goes to no landing: the slave seat hears of it and the round starts again once.
 
 In the swarm of this repository it also tells the master of each failed run a schedule started, here or in antoncore.
 """
@@ -33,9 +33,13 @@ CALLER = "swarm.dev_push_watch"
 RUNS = f"repos/{{owner}}/{{repo}}/actions/workflows/{SHORT_RUN}/runs?branch=dev&event=push&per_page=100"
 RUNS_JQ = (
     '.workflow_runs[] | select(.status == "in_progress" or .conclusion == "success" or .conclusion == "failure")'
-    " | {id, status, conclusion, head_sha, html_url} | @json"
+    " | {id, status, conclusion, head_sha, html_url, run_attempt} | @json"
 )
-FAILED_JQ = '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out") | {id, name} | @json'
+NEWER_JQ = ".workflow_runs[] | {id, conclusion} | @json"
+FAILED_JQ = (
+    '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out")'
+    " | {id, name, runner_name, steps: [.steps[]? | {status, conclusion}]} | @json"
+)
 LANDED_JQ = "(.commits[] | {sha, message: .commit.message}), (.files[]? | {filename}) | @json"
 SELECT_JQ = '.jobs[] | select(.name | endswith("/ select / execute_job")) | {id} | @json'
 SELECTED = re.compile(r"\bfiles_\d+=(.*)")
@@ -66,6 +70,15 @@ LANDED = " The landings looked at, cancelled rounds included, likeliest first: {
 YOURS = "Your landing of {tasks} is one of the {count} that can have caused them."
 UNNAMED = "a landing that names no task"
 GONE = "No live agent holds {tasks}, among the landings that can have caused them, so see that someone repairs them."
+LOST_SIGN = "lost communication with the server"
+LOST_TEXT = (
+    "Runner lost: Dev push round {url} ended with jobs whose runner lost its connection to GitHub, {count} in all, so "
+    "no landing is asked to repair them: {jobs}. {outcome}"
+)
+STARTED = "The failed jobs were started again, once, so nothing is needed from you."
+OVERTAKEN = "A newer round tests these commits too, so nothing was started again."
+LOST_AGAIN = "The round was started again before, so see why its machines go away; nothing starts it a third time."
+REFUSED = "GitHub refused to start the failed jobs again, so start them by hand."
 
 REPO, _, SCHEDULED_REPO = panic.REPOS
 SCHEDULED_RUNS = tuple(
@@ -130,7 +143,11 @@ def _job_errors(redis: Any, slug: str, repo: str, job: dict[str, Any], run: Call
             raise
         log = ""
     sections = SECTION.findall(STAMP.sub("", log))
-    return {error: _failure_text(error, sections) for error in errors_of(job["name"].split(" / execute")[0], log)}
+    return {error: _failure_text(error, sections) for error in errors_of(_job_name(job), log)}
+
+
+def _job_name(job: dict[str, Any]) -> str:
+    return job["name"].split(" / execute")[0]
 
 
 def _landings(repo: str, before: str, head: str, run: Callable[..., Any]) -> tuple[dict[str, set[str]], list[str]]:
@@ -241,6 +258,11 @@ def _blame(
     return suspects, [*sorted(likely), *sorted(everyone - likely)]
 
 
+def _list(names: list[str]) -> str:
+    more = f" and {len(names) - NAMED} more" if len(names) > NAMED else ""
+    return ", ".join(names[:NAMED]) + more
+
+
 def _tell(
     mail: Any, doc: dict[str, Any], last: dict[str, Any], suspects: dict[str, set[str]], landed: Iterable[str] = ()
 ) -> list[str]:
@@ -257,15 +279,52 @@ def _tell(
     actions: list[str] = []
     for (address, tasks, count), errors in told.items():
         listed = sorted(errors)
-        more = f" and {len(listed) - NAMED} more" if len(listed) > NAMED else ""
         names = ", ".join(sorted(tasks)) or "a task"
         why = YOURS.format(tasks=names, count=count) if count else GONE.format(tasks=names)
         since = LANDED.format(tasks=", ".join(landed)) if landed else ""
-        named = ", ".join(listed[:NAMED]) + more
-        text = TEXT.format(url=last["html_url"], errors=named, why=why, landed=since)
+        text = TEXT.format(url=last["html_url"], errors=_list(listed), why=why, landed=since)
         digest = sha256("\n".join([*listed, *sorted(tasks)]).encode()).hexdigest()[:16]
         actions += mail.send(f"dev-push-{last['id']}-{address}-{digest}", address, text)
     return actions
+
+
+def _lost(repo: str, job: dict[str, Any], run: Callable[..., Any]) -> bool:
+    """Whether a failed job ended because its runner was lost: no step failed, one never ended and GitHub's note on
+    the job, which its log does not hold, says so."""
+    steps: list[dict[str, Any]] = job.get("steps") or []
+    failed = any(step["conclusion"] in FAILED for step in steps)
+    if failed or all(step["status"] == "completed" for step in steps):
+        return False
+    noted = f"repos/{{owner}}/{{repo}}/check-runs/{job['id']}/annotations"
+    return any(LOST_SIGN in note["message"] for note in _read(repo, noted, promotion_watch.ANNOTATIONS_JQ, run))
+
+
+def _start_again(redis: Any, slug: str, repo: str, last: dict[str, Any], run: Callable[..., Any]) -> str:
+    """Start the failed jobs of a round again, once and only behind no newer round, and say what came of it."""
+    if last["run_attempt"] > 1:
+        return LOST_AGAIN
+    if any(row["id"] > last["id"] and row["conclusion"] != "cancelled" for row in _read(repo, RUNS, NEWER_JQ, run)):
+        return OVERTAKEN
+    started = key(slug, f"started:{last['id']}")
+    if not redis.exists(started):
+        try:
+            _api(repo, run, f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/rerun-failed-jobs", "-X", "POST")
+        except dev_red.READ_ERRORS as exc:
+            error = getattr(exc, "stderr", None) or str(exc)
+            print(f"dev push watch could not start round {last['id']} again: {error}", file=sys.stderr)
+            return REFUSED
+        redis.set(started, 1, ex=KEEP_S)
+    return STARTED
+
+
+def _tell_lost(store: RedisStore, slug: str, last: dict[str, Any], lost: set[str], outcome: str) -> list[str]:
+    """Tell the slave seat of the front door master once of the jobs an attempt of a round lost with their runner."""
+    from scripts.swarm_v2 import slave_seats
+
+    mail = cast(Any, Mail)(InboxStore(store.redis), store, slug)
+    text = LOST_TEXT.format(count=len(lost), url=last["html_url"], jobs=_list(sorted(lost)), outcome=outcome)
+    address = slave_seats.slave_seat_address(slug, mail.master) or mail.master
+    return mail.send(f"dev-push-lost-{last['id']}-{last['run_attempt']}", address, text)
 
 
 def _round(
@@ -275,6 +334,7 @@ def _round(
     finished with every failed job read."""
     redis = store.redis
     read, errors = key(slug, f"read:{last['id']}"), key(slug, f"errors:{last['id']}")
+    gone = key(slug, f"lost:{last['id']}:{last['run_attempt']}")
     listed = f"repos/{{owner}}/{{repo}}/actions/runs/{last['id']}/jobs?per_page=100"
     failed = [job for job in _read(repo, listed, FAILED_JQ, run, ("--paginate",)) if job["name"] != SHORT_SET]
     done: set[str] = redis.smembers(read)
@@ -282,7 +342,11 @@ def _round(
     now = unread[:LOGS_A_PASS]
     found: dict[str, str] = {}
     for job in now:
-        found |= _job_errors(redis, slug, repo, job, run)
+        if _lost(repo, job, run):
+            redis.sadd(gone, f"{_job_name(job)} on {job['runner_name']}")
+            redis.expire(gone, KEEP_S)
+        else:
+            found |= _job_errors(redis, slug, repo, job, run)
     new = sorted(found.keys() - redis.smembers(key(slug, "open")) - redis.smembers(errors))
     actions: list[str] = []
     if new:
@@ -298,10 +362,17 @@ def _round(
     if last["status"] != "completed" or len(unread) > len(now):
         return actions, False
     held: set[str] = redis.smembers(errors)
-    redis.delete(key(slug, "open"))
+    lost: set[str] = redis.smembers(gone)
+    if not lost:
+        redis.delete(key(slug, "open"))
     if held:
         redis.sadd(key(slug, "open"), *held)
         redis.expire(key(slug, "open"), KEEP_S)
+    if lost:
+        outcome = _start_again(redis, slug, repo, last, run)
+        actions += _tell_lost(store, slug, last, lost, outcome)
+        if outcome == STARTED:
+            return actions, False
     redis.set(key(slug, "done"), last["id"])
     return actions, True
 

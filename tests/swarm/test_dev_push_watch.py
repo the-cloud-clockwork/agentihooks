@@ -482,7 +482,7 @@ def test_only_the_failed_test_of_a_mixed_round_asks_its_landings(swarm: Swarm) -
     (text,) = swarm.mail(SLAVE)
     legs = [f"short / tests leg {leg} on anton-oss-rsw6s-runner-" for leg in (7, 12, 14, 15, 17, 18)]
     assert all(name in text for name in [*legs, "short / type-gate-tree on anton-oss-rsw6s-runner-z6vxs"])
-    assert "7 jobs" in text and "leg 16" not in text and "Short set" not in text
+    assert "7 in all" in text and "leg 16" not in text and "Short set" not in text
     assert swarm.github.started == [AGAIN.format(lost["id"])]
 
 
