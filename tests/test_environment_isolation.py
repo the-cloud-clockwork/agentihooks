@@ -21,9 +21,9 @@ def test_1_leaves_settings():
 
 
 def test_2_sees_none_of_them():
-    assert "PUT_BACK_ADDED" not in os.environ
-    assert os.environ["PUT_BACK_CHANGED"] == "kept"
-    assert os.environ["PUT_BACK_REMOVED"] == "kept"
+    assert os.getenv("PUT_BACK_ADDED") is None
+    assert os.getenv("PUT_BACK_CHANGED") == "kept"
+    assert os.getenv("PUT_BACK_REMOVED") == "kept"
 
 
 def test_3_sets_a_name_already_left(monkeypatch):
@@ -32,7 +32,7 @@ def test_3_sets_a_name_already_left(monkeypatch):
 
 
 def test_4_does_not_see_it():
-    assert "PUT_BACK_PATCHED" not in os.environ
+    assert os.getenv("PUT_BACK_PATCHED") is None
 
 
 class TestOnPurpose:
@@ -46,14 +46,14 @@ class TestOnPurpose:
         cls.patch.undo()
 
     def test_5_has_the_class_setting(self):
-        assert os.environ["PUT_BACK_CLASS"] == "class"
+        assert os.getenv("PUT_BACK_CLASS") == "class"
 
     def test_6_still_has_it(self):
-        assert os.environ["PUT_BACK_CLASS"] == "class"
+        assert os.getenv("PUT_BACK_CLASS") == "class"
 
 
 def test_7_is_past_the_class():
-    assert "PUT_BACK_CLASS" not in os.environ
+    assert os.getenv("PUT_BACK_CLASS") is None
 """
 
 
