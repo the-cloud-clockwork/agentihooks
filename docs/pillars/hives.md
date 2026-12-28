@@ -93,7 +93,9 @@ agentihooks hive install          # user service that runs agentihooks hive run
   restarts it once, since the code it loaded is then unknown. The hive keeps every resume order process it starts, so
   a resume in flight finishes on the old code before the restart. A lane spoke counts as launching from the offer it
   took until that launch started, failed or was put back; an idle spoke holds nothing. A launch or resume order process
-  that never ends holds the restart until it ends.
+  that never ends holds the restart until it ends. A running pass of the login keeper holds the restart too, because a
+  renewal key works once and a renewal cut short loses its login; no other pass starts meanwhile, and a pass older than
+  ten minutes holds nothing.
 - `agentihooks hive refresh` fetches a new bus login; `agentihooks hive revoke <id>` ends a member's
   ledger credential and bus login. `agentihooks hive end-logins <id> --until <unixtime>` ends the bus logins a member
   got up to that second and leaves the member as it is.
