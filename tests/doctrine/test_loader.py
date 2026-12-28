@@ -23,12 +23,14 @@ def _write(root: Path, data: dict[str, object]) -> None:
     (root / "doctrine.yaml").write_text(yaml.safe_dump({"version": 1, **data}))
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_schema_records_are_dataclasses() -> None:
     schema = _core("schema")
     for name in ("Doctrine", "Document", "Section", "KernelEntry", "RuleEntry", "TemplateEntry", "FrontDoor"):
         assert is_dataclass(getattr(schema, name))
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     for name in ("first", "last"):
@@ -68,6 +70,7 @@ def test_two_layers_same_id_later_wins_and_front_door_unions(tmp_path: Path) -> 
         {"front_door": {"surprise": []}},
     ],
 )
+@pytest.mark.feature("doctrine-core-loader")
 def test_unknown_disclosure_and_keys_are_rejected(tmp_path: Path, entry: dict[str, object]) -> None:
     with pytest.raises(ValueError, match="unknown"):
         _core("schema").parse({"version": 1, **entry}, tmp_path)
@@ -75,6 +78,7 @@ def test_unknown_disclosure_and_keys_are_rejected(tmp_path: Path, entry: dict[st
 
 @pytest.mark.parametrize("level", ["always", "role", "trigger"])
 @pytest.mark.parametrize("digest", [None, "", " \n "])
+@pytest.mark.feature("doctrine-core-loader")
 def test_eager_sections_require_a_digest(tmp_path: Path, level: str, digest: str | None) -> None:
     section = {"level": level, **({"digest": digest} if digest is not None else {})}
     with pytest.raises(ValueError, match="digest.*required"):
@@ -82,6 +86,7 @@ def test_eager_sections_require_a_digest(tmp_path: Path, level: str, digest: str
 
 
 @pytest.mark.parametrize("level", ["always", "role", "trigger", "request"])
+@pytest.mark.feature("doctrine-core-loader")
 def test_disclosure_levels_and_roles_are_preserved(tmp_path: Path, level: str) -> None:
     parsed = _core("schema").parse(
         {
@@ -100,10 +105,12 @@ def test_disclosure_levels_and_roles_are_preserved(tmp_path: Path, level: str) -
     assert parsed.sections["ci.3.1"].roles == ("engineer",)
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_request_section_may_omit_digest(tmp_path: Path) -> None:
     assert _core("schema").parse({"version": 1, "sections": {"ci.3.1": {}}}, tmp_path).sections["ci.3.1"].digest == ""
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_package_layer_loads_without_bundle(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     selected = layers.roots(None, [("engineer", tmp_path)])
@@ -119,6 +126,7 @@ def test_package_layer_loads_without_bundle(tmp_path: Path) -> None:
     ]
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_manifesto_roles_default_to_sections_and_allow_override(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     source = tmp_path / "ci.md"
@@ -143,6 +151,7 @@ def test_manifesto_roles_default_to_sections_and_allow_override(tmp_path: Path) 
     assert loader.load([layers.Layer("bundle", tmp_path)]).sections["ci.3.1"].roles == ("qa",)
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_mtime_cache_reuses_and_invalidates_sources(tmp_path: Path) -> None:
     layers, loader = _core("layers"), _core("loader")
     _write(tmp_path, {"sections": {"ci.3.1": {"digest": "first"}}})
@@ -158,17 +167,20 @@ def test_mtime_cache_reuses_and_invalidates_sources(tmp_path: Path) -> None:
     assert not loader.load(selected).sections
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_canonical_named_citation_resolves() -> None:
     assert _core("cite").resolve("CI Manifesto §3.1") == "ci.3.1"
 
 
 @pytest.mark.parametrize("number", ["§3.1", " §9 "])
+@pytest.mark.feature("doctrine-core-loader")
 def test_bare_section_is_ambiguous(number: str) -> None:
     cite = _core("cite")
     with pytest.raises(cite.Ambiguous, match="ambiguous"):
         cite.resolve(number)
 
 
+@pytest.mark.feature("doctrine-core-loader")
 def test_core_imports_without_fastmcp() -> None:
     result = subprocess.run(
         [
