@@ -1,0 +1,15 @@
+{
+  "id": "hive-list-shows-draining",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-hive-list-shows-draining",
+  "behaviour": "The hive list names a draining hive: right after live or stale its line reads draining since the time the hive began to drain, and the newest reason, and each member line of it reads draining whatever the member's own flag says. A new reason on a draining hive keeps the first time, tabs and line breaks in a reason become spaces, and a drain with no kept history reads draining alone. The line of a draining masters member carries the same column. A hive that is not draining prints as before. The fresh session check hive-list-shows-draining lists a draining and an open hive from a store in memory.",
+  "seam": "scripts.hive.cli list, _inside",
+  "tests": [
+    "tests/hive/test_list_shows_draining.py::test_a_stored_drain_shows_on_the_hive_line_and_its_member_line_and_changes_nothing_else",
+    "tests/hive/test_list_shows_draining.py::test_a_new_reason_keeps_the_time_the_hive_began_to_drain",
+    "tests/hive/test_list_shows_draining.py::test_a_reason_with_a_tab_and_a_line_break_stays_in_its_one_column",
+    "tests/hive/test_list_shows_draining.py::test_a_drain_with_no_history_is_named_without_reason_or_time",
+    "tests/hive/test_list_shows_draining.py::test_a_draining_masters_member_is_named_on_its_own_line_alone",
+    "tests/hive/test_list_shows_draining.py::test_the_registered_check_passes_on_the_list_and_fails_once_the_setting_is_not_read"
+  ]
+}
