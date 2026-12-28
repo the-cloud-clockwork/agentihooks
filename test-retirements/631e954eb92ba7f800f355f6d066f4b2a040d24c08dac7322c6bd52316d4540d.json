@@ -1,0 +1,6 @@
+{
+  "tests/test_codeowners.py::test_gate_path_has_a_code_owner[scripts/ci_mutation/probe.py]": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

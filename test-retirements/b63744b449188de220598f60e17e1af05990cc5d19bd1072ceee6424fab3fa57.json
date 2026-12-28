@@ -1,0 +1,6 @@
+{
+  "tests/test_count_floor.py::test_a_code_owner_rule_the_floor_cannot_match_admits_no_retirement[escape]": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

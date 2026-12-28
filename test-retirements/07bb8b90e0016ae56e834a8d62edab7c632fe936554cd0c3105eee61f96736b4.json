@@ -1,0 +1,6 @@
+{
+  "tests/test_count_floor_approvals.py::test_the_approvals_mode_fails_a_new_signed_retirement_no_code_owner_approved_on_the_head[approved]": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

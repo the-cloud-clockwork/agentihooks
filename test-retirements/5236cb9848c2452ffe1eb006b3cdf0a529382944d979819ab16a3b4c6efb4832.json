@@ -1,0 +1,6 @@
+{
+  "tests/test_codeowners.py::test_unlisted_path_has_no_owner[tests/registry.py]": {
+    "reader": "standards-reader",
+    "reason": "The operator removed human code owner approval requirements; signed retirement validation and workflow wiring remain protected."
+  }
+}

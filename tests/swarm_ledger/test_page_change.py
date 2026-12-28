@@ -14,7 +14,6 @@ import pytest
 from scripts.swarm_ledger import page_policy
 from tests.swarm_ledger import page_replay
 from tests.swarm_ledger.test_caps_columns import browser as chromium_browser
-from tests.test_codeowners import _owners
 
 browser = chromium_browser
 
@@ -197,10 +196,6 @@ def test_the_page_step_still_fails_a_fault_page_equal_to_the_base(tmp_path: Path
     result, _ = page_step(tmp_path, {"head": json.dumps(VALID)}, fault="same")
     assert result.returncode == 1
     assert "FAIL: planted chat fault escaped the page equivalence check" in result.stdout
-
-
-def test_the_expected_page_change_contract_has_a_code_owner():
-    assert _owners(CONTRACT)
 
 
 FOLDS = (
