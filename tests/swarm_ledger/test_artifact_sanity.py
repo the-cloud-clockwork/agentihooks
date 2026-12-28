@@ -312,13 +312,11 @@ def test_the_harness_shell_fills_every_placeholder_with_the_sanity_values():
     assert sanity.ledger_doc([])["_meta"] == {"rev": 1}
 
 
-def test_the_harness_puts_its_folder_on_the_import_path_once(monkeypatch):
-    folder = str(sanity.SHELL.parent)
-    monkeypatch.setattr(sys, "path", [p for p in sys.path if p != folder])
-    sanity.assets()
-    sanity.assets()
-    assert sys.path[0] == folder
-    assert sys.path.count(folder) == 1
+def test_the_harness_reads_its_assets_without_its_folder_on_the_import_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    path = [entry for entry in sys.path if entry != str(sanity.SHELL.parent)]
+    monkeypatch.setattr(sys, "path", list(path))
+    assert sanity.assets()
+    assert sys.path == path
 
 
 def test_the_harness_routes_the_page_its_assets_and_its_stream_then_closes_the_tab():
