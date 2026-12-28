@@ -7,14 +7,13 @@ from dataclasses import asdict, replace
 from typing import Any
 from unittest.mock import Mock
 
-import fakeredis
 import pytest
 
 from scripts import terminate_agent
 from scripts.codex_session import supervisor
 from scripts.codex_session.binding import CONNECTED, BindingStore, TransportRecord
 from scripts.hive import scope
-from scripts.swarm import agent_reads, fencing, live_binding, runtime
+from scripts.swarm import agent_reads, fencing, idle, live_binding, runtime, tick
 from scripts.swarm.store import APP_SERVER_TRANSPORT, AgentRecord, RedisStore, SwarmConfig
 from scripts.tick.steps import observe
 
@@ -25,8 +24,10 @@ NOW = 1_800_000_000_000
 
 
 def _fresh(records: bool) -> RedisStore:
-    """Return a fakeredis swarm store in the document or the records fencing layout."""
-    result = RedisStore(fakeredis.FakeRedis(server=fakeredis.FakeServer(), decode_responses=True))
+    """Return a swarm store in the document or the records fencing layout."""
+    from tests.store_double import StoreDouble
+
+    result = RedisStore(StoreDouble())
     result.create(SwarmConfig(SLUG, ".", 2, 0, state="running"))
     if records:
         fencing.migrate_records(result, SLUG, writers_upgraded=True)
@@ -35,7 +36,7 @@ def _fresh(records: bool) -> RedisStore:
 
 @pytest.fixture(params=[False, True], ids=["document", "records"])
 def store(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> RedisStore:
-    """Return a fakeredis swarm store in either fencing layout, judged from no hive."""
+    """Return a swarm store in either fencing layout, judged from no hive."""
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
     return _fresh(request.param)
@@ -85,12 +86,7 @@ class _Runtime:
 def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     """Record every command and every pipeline execute issued on ``redis``."""
     issued: list[Any] = []
-    direct = redis.execute_command
     opened = redis.pipeline
-
-    def command(*args: Any, **kwargs: Any) -> Any:
-        issued.append(args[0])
-        return direct(*args, **kwargs)
 
     def pipeline(*args: Any, **kwargs: Any) -> Any:
         pipe = opened(*args, **kwargs)
@@ -103,7 +99,7 @@ def _count(redis: Any, monkeypatch: pytest.MonkeyPatch) -> list[Any]:
         monkeypatch.setattr(pipe, "execute", execute)
         return pipe
 
-    monkeypatch.setattr(redis, "execute_command", command)
+    redis.server.on_alone = lambda *command: issued.append(command[0])
     monkeypatch.setattr(redis, "pipeline", pipeline)
     return issued
 
@@ -171,15 +167,14 @@ def _transport_population(store: RedisStore) -> list[AgentRecord]:
 
 @pytest.mark.feature("swarm-tick-observe-verify")
 def test_batched_transport_reads_answer_what_the_single_reads_answer(store: RedisStore) -> None:
-    batched: Any = live_binding
     population = _transport_population(store)
     for agent in population:
-        assert batched.transports(store, [agent]) == {agent.name: live_binding.transport(store, agent)}
+        assert live_binding.transports(store, [agent]) == {agent.name: live_binding.transport(store, agent)}
     distinct = population[:5]
     single = {agent.name: live_binding.transport(store, agent) for agent in distinct}
-    assert batched.transports(store, distinct) == single
+    assert live_binding.transports(store, distinct) == single
     assert [name for name, record in single.items() if record is not None] == [distinct[0].name, distinct[1].name]
-    assert batched.transports(store, []) == {}
+    assert live_binding.transports(store, []) == {}
 
 
 def _matching(agent: AgentRecord) -> dict[str, Any]:
@@ -193,12 +188,13 @@ def _verified(store: RedisStore) -> tuple[dict[str, AgentRecord], dict[str, dict
         "matching": _agent(store, SLUG, 1),
         "retiring": _agent(store, SLUG, 2, state="retiring"),
         "mismatched": _agent(store, SLUG, 3),
-        "acknowledging": _agent(store, SLUG, 4),
+        "elsewhere": _agent(store, SLUG, 4, hive="m1"),
         "unbound": _agent(store, SLUG, 5),
     }
-    store.redis.hset(store.key(SLUG, "launches"), roles["acknowledging"].name, json.dumps({"state": "launching"}))
+    idle.beat(store.redis, SLUG, roles["elsewhere"].name, idle.WORKING, NOW)
     facts = {role: _matching(agent) for role, agent in roles.items() if role != "unbound"}
     facts["mismatched"]["effort"] = "low"
+    facts["elsewhere"] = {"process": False}
     return roles, {roles[role].name: fact for role, fact in facts.items()}
 
 
@@ -237,10 +233,58 @@ def test_verify_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytes
     actions, _, states, reports, retired = judged[0]
     assert [action.split(",")[0] for action in actions] == ["retired mismatched after mismatched effort"]
     assert reports == {"matching": "matching", "retiring": "matching", "mismatched": "mismatched"}
-    assert {role: states.get(role) for role in ("matching", "retiring", "acknowledging", "unbound")} == dict.fromkeys(
-        ("matching", "retiring", "acknowledging", "unbound"), "working"
-    )
+    kept = ("matching", "retiring", "elsewhere", "unbound")
+    assert {role: states.get(role) for role in kept} == dict.fromkeys(kept, "working")
     assert retired == ["mismatched"]
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
+@pytest.mark.parametrize("late", [True, False])
+def test_a_heartbeat_landed_after_the_snapshot_keeps_an_agent_another_hive_runs(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, late: bool
+) -> None:
+    agent = _agent(store, SLUG, 1, hive="m1")
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name}}
+    retired: list[str] = []
+    monkeypatch.setattr(
+        tick, "_retire_or_stop", lambda slug, runtime, found, why, store: not retired.append(found.name)
+    )
+    monkeypatch.setattr(tick, "_drop", lambda *a, **k: "")
+    monkeypatch.setattr(tick, "_stop_hive", lambda slug, store, found, why, dropped: dropped)
+    read = agent_reads.load
+
+    def load(of: Any, slug: str) -> None:
+        read(of, slug)
+        if late:
+            idle.beat(store.redis, SLUG, agent.name, idle.WORKING, NOW)
+
+    monkeypatch.setattr(agent_reads, "load", load)
+    with scope.one_pass():
+        actions = observe._verify(SLUG, store, _Ledger(), _Runtime({agent.name: {"process": False}}), rows, NOW)
+    assert retired == ([] if late else [agent.name])
+    assert actions == ([] if late else [f"retired {agent.name} after mismatched process"])
+    assert store.redis.hexists(store.key(SLUG, "live-bindings"), agent.name) is not late
+
+
+@pytest.mark.feature("swarm-tick-observe-verify")
+def test_the_reports_judged_before_a_failing_agent_are_stored(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    listed = [_agent(store, SLUG, index) for index in range(2)]
+    rows = {agent.task: {"id": agent.task, "state": "claimed", "claimed_by": agent.name} for agent in listed}
+    single, judged = live_binding.record, list[str]()
+
+    def record(of: Any, slug: str, agent: AgentRecord, *rest: Any) -> dict[str, Any]:
+        if judged:
+            raise RuntimeError(agent.name)
+        judged.append(agent.name)
+        return single(of, slug, agent, *rest)
+
+    monkeypatch.setattr(live_binding, "record", record)
+    bound = _Runtime({agent.name: _matching(agent) for agent in listed})
+    with pytest.raises(RuntimeError), scope.one_pass():
+        observe._verify(SLUG, store, _Ledger(), bound, rows, NOW)
+    assert list(store.redis.hgetall(store.key(SLUG, "live-bindings"))) == judged
 
 
 @pytest.mark.feature("swarm-tick-observe-verify")
