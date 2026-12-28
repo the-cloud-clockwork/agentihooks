@@ -22,6 +22,7 @@
     "successor-launch-skips-admission"
   ],
   "tests": [
+    "tests/hive/test_successor_remote_admission.py::test_a_successful_successor_can_be_replaced_again_before_its_reservation_expires",
     "tests/hive/test_successor_remote_admission.py::test_failed_successor_restores_its_pending_predecessor_without_double_counting",
     "tests/hive/test_successor_remote_admission.py::test_successor_dry_run_counts_remote_pending_without_reserving",
     "tests/hive/test_successor_remote_admission.py::test_a_live_predecessor_can_be_replaced_at_full_resource_capacity",

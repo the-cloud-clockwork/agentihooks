@@ -120,3 +120,26 @@ def test_a_live_predecessor_can_be_replaced_at_full_resource_capacity(
     assert admission.pending(last_slot.store.redis, "remote") == 1
     guard.finish(False)
     assert admission.pending(last_slot.store.redis, "remote") == 0
+
+
+@pytest.mark.feature("successor-launch-holds-agent-caps")
+@pytest.mark.parametrize("last_slot", [admission.CPU, admission.RAM], indirect=True)
+def test_a_successful_successor_can_be_replaced_again_before_its_reservation_expires(
+    last_slot: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive import account_slots
+
+    assert guard.check(last_slot.environ, "next", "claude")
+    execution = last_slot.environ[account_slots.EXECUTION_ENV]
+    guard.finish(True)
+    old = SimpleNamespace(session_id="next-session", name="next", process=SimpleNamespace(pid=7))
+    monkeypatch.setattr(guard, "sessions", lambda: [old])
+    monkeypatch.setattr(guard, "agent_environ", lambda *args: ("remote", execution))
+    monkeypatch.setattr(local_slots, "live", lambda: {"next"})
+    reading = {"cpus": 1, "load5": 1, "total_mb": 100000, "available_mb": 20000}
+    monkeypatch.setattr(headroom, "measure", lambda *args, **kwargs: reading)
+    environ = {guard.SWARM: last_slot.config.slug, guard.LANE: "eng", guard.SESSION: old.session_id}
+    assert guard.check(environ, "next", "claude")
+    assert admission.pending(last_slot.store.redis, "remote") == 1
+    guard.finish(False)
+    assert admission.pending(last_slot.store.redis, "remote") == 1
