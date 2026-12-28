@@ -191,7 +191,7 @@ severity: info
 
 ### Refresh mechanism
 
-The adapter reads the source again at each `SessionStart` and on every `BRAIN_REFRESH_TOOL_CALLS`th tool call (default: 20). Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
+The adapter reads the source again at each `SessionStart` and `SubagentStart`, and on request; no tool call reads it. Feed messages an older version left in the broadcast file are taken out at the same time. An unavailable source leaves the kept feed as it is.
 
 ### Configuration
 
@@ -205,7 +205,6 @@ BRAIN_SOURCE_TYPE=file                   # filesystem fallback, ignored while BR
 BRAIN_SOURCE_PATH=~/.agentihooks/brain-feed # fallback directory to read from
 BRAIN_HOT_ARCS_TOP_N=10                 # hot arcs shown of an arc table in a broadcast
 BRAIN_PAYLOAD_MAX_BYTES=1536            # size limit of the task recall and of a broadcast
-BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 ```
 
 ### MCP tools
@@ -213,7 +212,7 @@ BRAIN_REFRESH_TOOL_CALLS=20             # re-read source every N tool calls
 | Tool | Purpose |
 |------|---------|
 | `brain_refresh()` | Read the source again now. An older name for `connector_refresh("brain")` |
-| `brain_status()` | Return source type, entry count, content hash, refresh cadence, and warnings. An older name for `connector_status("brain")` |
+| `brain_status()` | Return source type, entry count, content hash, and warnings. An older name for `connector_status("brain")` |
 
 ---
 
@@ -261,9 +260,9 @@ The broadcast system already solves delivery: per-turn injection, severity tiers
 
 Messages are written once, read many times. A session's subscriptions can change without touching the message store. No session-specific message copies to manage. The tradeoff is that every session scans every message — but with a 50-message cap and JSON parsing, this is sub-millisecond.
 
-**Why a tool-call counter for brain refresh instead of file watchers?**
+**Why does no tool call read the brain feed?**
 
-Hooks run in a subprocess that exits after each event. Autonomous runs may execute many tools without another user prompt, so the persistent tool-call counter keeps refreshes moving on the active path.
+No session is given the feed, so a tool call would wait for a read it does not need. The fleet panel takes the age of the feed from the last start on the machine and marks it stale after an hour without one.
 
 **Why is the brain adapter disabled by default?**
 

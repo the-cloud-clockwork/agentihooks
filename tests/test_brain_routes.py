@@ -365,7 +365,6 @@ def hook_env(home, monkeypatch):
         "BRAIN_SOURCE_TYPE",
         "BRAIN_SOURCE_PATH",
         "BRAIN_CHANNEL",
-        "BRAIN_REFRESH_TOOL_CALLS",
         "BRAIN_URL",
         "BRAIN_HTTP_TOKEN",
         "BRAIN_HTTP_TIMEOUT",

@@ -12,7 +12,6 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = [sys.executable, "-m", "scripts.entry"]
 SECONDS = 60
-EVERY = "7"
 CONNECTOR = """
 from hooks.connectors.contract import Block
 
@@ -51,7 +50,6 @@ def _asked(root: Path, connectors: dict[str, dict[str, int]]) -> tuple[list[str]
         "BRAIN_ENABLED": "true",
         "BRAIN_SOURCE_TYPE": "file",
         "BRAIN_SOURCE_PATH": str(root / "feed"),
-        "BRAIN_REFRESH_TOOL_CALLS": EVERY,
     }
 
     def run(action: str) -> str:
@@ -74,5 +72,4 @@ def asks_connector() -> bool:
         and "  answers:    connector" in reported
         and by_adapter == []
         and "  entries:    1" in told
-        and f"  refresh:    every {EVERY} tool calls" in told
     )

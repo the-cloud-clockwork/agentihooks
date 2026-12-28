@@ -100,10 +100,8 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     monkeypatch.setattr(config, "QUOTA_POLICY_ENABLED", policy)
     monkeypatch.setattr("hooks.context.quota_policy.pretool", Mock(return_value=(None, "POLICY")))
     monkeypatch.setattr("hooks.context.quota_usage.banner_on_change", Mock(return_value="BANNER"))
-    monkeypatch.setattr("hooks.context.enforcement.increment_and_get_count", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.context_recycle.directive", Mock(return_value="RECYCLE"))
     monkeypatch.setattr("hooks.lifecycle.guard.pretool", Mock(return_value=None))
-    monkeypatch.setattr("hooks.context.brain_adapter.maybe_refresh_on_tool_call", Mock())
     casts = [("alert", "  - [CRITICAL] (id:b1) CAST"), ("brain", BRAIN)]
     monkeypatch.setattr("hooks.context.broadcast.pretool_blocks", Mock(return_value=casts))
     monkeypatch.setattr("hooks.context.enforcement.get_pretool_enforcements", Mock(return_value="RULES"))

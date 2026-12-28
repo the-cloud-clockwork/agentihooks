@@ -75,7 +75,6 @@ AGENTIHOOKS_WORKER_RUN=1 claude -p "List the open TODOs in this repo"
 |---|---|---|
 | Inbox items for the session's address | Shown at the next tool call, then confirmed delivered | Not shown and not confirmed; each item stays pending for its addressee's next interactive session |
 | Local broadcasts at SessionStart, UserPromptSubmit, PreToolUse and PostToolUse | Injected by severity | Not injected |
-| Broadcasts the brain adapter publishes on a feed refresh | Injected into that tool call | Not injected |
 | Fleet broadcast claim from the swarm control API | Claimed into the local store each prompt | Not claimed, so the run consumes no fleet delivery |
 | `SWARM REFOCUS` block for a session bound to a swarm task | Once on the first prompt or tool call and once after each compaction | Never |
 | Swarm ledger hook (operator events, the stop block for unhandled events) | Runs on session start, prompt, tool and stop events | Skipped; a worker run is never held at Stop for ledger events |

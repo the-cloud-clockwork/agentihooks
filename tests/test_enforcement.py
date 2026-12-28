@@ -18,7 +18,6 @@ def _clean_enforcement(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from hooks.context import enforcement
 
     monkeypatch.setattr(enforcement, "_store_path", lambda: tmp_path / "enforcements.json")
-    monkeypatch.setattr(enforcement, "_counter_path", lambda: tmp_path / "enforcement_counters.json")
     monkeypatch.setattr(enforcement, "_delivery_path", lambda: tmp_path / "enforcement_delivery_state.json")
     monkeypatch.setattr(enforcement, "_get_bundle_path", lambda: None)
     monkeypatch.setattr(enforcement, "_get_active_profile", lambda: None)
@@ -106,24 +105,6 @@ class TestCRUD:
         assert list_enforcements() == []
 
 
-class TestCounter:
-    def test_increment_per_session(self):
-        from hooks.context.enforcement import increment_and_get_count
-
-        assert increment_and_get_count("sess-A") == 1
-        assert increment_and_get_count("sess-A") == 2
-        assert increment_and_get_count("sess-B") == 1
-        assert increment_and_get_count("sess-A") == 3
-
-    def test_reset_session(self):
-        from hooks.context.enforcement import increment_and_get_count, reset_session_counter
-
-        increment_and_get_count("sess-X")
-        increment_and_get_count("sess-X")
-        reset_session_counter("sess-X")
-        assert increment_and_get_count("sess-X") == 1
-
-
 class TestPretoolEntry:
     def test_returns_none_when_no_enforcements(self):
         from hooks.context.enforcement import get_pretool_enforcements
@@ -151,35 +132,17 @@ class TestPretoolEntry:
         with patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", False):
             assert get_pretool_enforcements("sess-1") is None
 
-    def test_never_advances_the_tool_call_counter(self) -> None:
-        from hooks.context.enforcement import add_enforcement, get_pretool_enforcements
-
-        add_enforcement("shared counter", 10)
-        with (
-            patch("hooks.context.enforcement.ENFORCEMENT_INJECTION_ENABLED", True),
-            patch("hooks.context.enforcement.increment_and_get_count") as increment,
-        ):
-            context = get_pretool_enforcements("sess-1")
-        increment.assert_not_called()
-        assert "shared counter" in context
-
 
 class TestSessionStartEntry:
-    def test_injects_every_enforcement_without_advancing_counter(self):
-        from hooks.context.enforcement import (
-            add_enforcement,
-            get_session_start_enforcements,
-            increment_and_get_count,
-        )
+    def test_injects_every_enforcement(self) -> None:
+        from hooks.context.enforcement import add_enforcement, get_session_start_enforcements
 
         add_enforcement("first rule", 3)
         add_enforcement("second rule", 7)
-        assert increment_and_get_count("session-start") == 1
         context = get_session_start_enforcements("session-start")
         assert context is not None
         assert "first rule" in context
         assert "second rule" in context
-        assert increment_and_get_count("session-start") == 2
 
     def test_session_start_renders_one_compact_digest(self):
         from hooks.context.enforcement import add_enforcement, get_session_start_enforcements

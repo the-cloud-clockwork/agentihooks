@@ -182,7 +182,7 @@ def test_brain_owned_client_policy_is_loaded_from_agentibrain(brain_env, monkeyp
 
     assert config.BRAIN_SOURCE_TYPE == "file"
     assert config.BRAIN_CHANNEL == "memory"
-    assert config.BRAIN_REFRESH_TOOL_CALLS == 17
+    assert os.environ["BRAIN_REFRESH_TOOL_CALLS"] == "17"
     assert config.BRAIN_HTTP_TIMEOUT == 4
     assert config.BRAIN_HOT_ARCS_TOP_N == 7
     assert config.BRAIN_PAYLOAD_MAX_BYTES == 2048

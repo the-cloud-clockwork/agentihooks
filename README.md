@@ -148,10 +148,10 @@ Docs: [Identity](https://the-cloud-clockwork.github.io/agentihooks/docs/pillars/
 
 The brain is shared memory that outlives a session. It runs as its own service,
 [agentibrain-kernel](https://github.com/The-Cloud-Clockwork/agentibrain-kernel).
-AgentiHooks is its client: at session start and every 20 tool calls it reads
-the brain's feed of hot arcs, recent lessons and active signals and injects it
-into the session, and at Stop it posts the lesson, decision, milestone and
-signal markers the agent wrote. It finds the brain through `BRAIN_URL`, read from
+AgentiHooks is its client: at session start it gives a swarm task what the brain
+recalls for it and reads the brain's feed, whose age the fleet panel shows, and
+at Stop it posts the lesson, decision, milestone and signal markers the agent
+wrote. Agents read the feed with the brain's tools. It finds the brain through `BRAIN_URL`, read from
 `~/.agentibrain/.env` when the brain is installed. Without a brain the hooks
 skip this step.
 

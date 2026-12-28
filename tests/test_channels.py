@@ -197,21 +197,6 @@ class TestBrainAdapter:
         changed = BrainEntry(id="a", title="A", content="hello", priority=5, severity="critical")
         assert _compute_hash([base]) != _compute_hash([changed])
 
-    def test_tool_call_refresh_uses_twenty_call_default(self):
-        from hooks.context import brain_adapter
-
-        with (
-            patch("hooks.context.brain_adapter._refresh") as refresh,
-            patch.dict(
-                "hooks.config.__dict__",
-                {"BRAIN_ENABLED": True, "BRAIN_REFRESH_TOOL_CALLS": 20},
-            ),
-        ):
-            brain_adapter.maybe_refresh_on_tool_call(19)
-            refresh.assert_not_called()
-            brain_adapter.maybe_refresh_on_tool_call(20)
-        refresh.assert_called_once_with()
-
     def test_source_failure_keeps_the_stored_feed(self):
         from hooks.context import brain_adapter
 
@@ -233,7 +218,6 @@ class TestBrainAdapter:
             patch("hooks.context.brain_adapter.BRAIN_SOURCE_TYPE", "file", create=True),
             patch("hooks.context.brain_adapter.BRAIN_SOURCE_PATH", "/tmp/brain", create=True),
             patch("hooks.context.brain_adapter.BRAIN_CHANNEL", "brain", create=True),
-            patch("hooks.context.brain_adapter.BRAIN_REFRESH_TOOL_CALLS", 20, create=True),
         ):
             # Patch the config imports inside get_status
             with patch.dict(
@@ -243,7 +227,6 @@ class TestBrainAdapter:
                     "BRAIN_SOURCE_TYPE": "file",
                     "BRAIN_SOURCE_PATH": "/tmp/brain",
                     "BRAIN_CHANNEL": "brain",
-                    "BRAIN_REFRESH_TOOL_CALLS": 20,
                     "reload_brain_env": lambda force=False: {},
                 },
             ):

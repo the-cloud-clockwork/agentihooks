@@ -212,7 +212,7 @@ async def test_the_status_names_what_is_installed_and_how_often_each_refreshes(
     assert {name: (row["every"], row.get("facets")) for name, row in rows.items()} == {
         "fake": (7, []),
         "offers": (2, ["provider"]),
-        "brain": (20, None),
+        "brain": (0, None),
     }
     assert rows["fake"]["status"] == {"asked": 1}
     assert (rows["brain"]["served_by"], rows["brain"]["status"]) == ("adapter", {"enabled": False})

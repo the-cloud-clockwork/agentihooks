@@ -525,10 +525,9 @@ def on_session_end(payload: dict[str, Any]) -> None:
         pass
 
     try:
-        from hooks.context.enforcement import reset_session_counter, reset_session_delivery
+        from hooks.context.enforcement import reset_session_delivery
 
         reset_session_delivery(session_id, with_agents=True)
-        reset_session_counter(session_id)
     except Exception:
         pass
 
@@ -1833,10 +1832,7 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
         except Exception as e:
             log("retry_breaker pre-tool failed", {"error": str(e)})
 
-    from hooks.config import (
-        BRAIN_ENABLED,
-        QUOTA_USAGE_INJECTION_ENABLED,
-    )
+    from hooks.config import QUOTA_USAGE_INJECTION_ENABLED
     from hooks.targets.capabilities import can_inject_context
 
     _pretool_blocks: list[tuple[str, str]] = []
@@ -1847,14 +1843,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
             _recycle_ctx = _recycle_directive(payload.get("session_id", ""), payload.get("agent_id", ""))
     except Exception as e:
         log("context recycle pre-tool failed", {"error": str(e)})
-    _tool_call_count = 0
-    if BRAIN_ENABLED:
-        try:
-            from hooks.context.enforcement import increment_and_get_count
-
-            _tool_call_count = increment_and_get_count(session_id)
-        except Exception as e:
-            log("tool-call counter failed", {"error": str(e)})
 
     if _recycle_ctx:
         _pretool_blocks.append(("alert", _recycle_ctx))
@@ -1869,14 +1857,6 @@ def on_pre_tool_use(payload: dict[str, Any]) -> None:
                 _pretool_blocks.append(("other", _quota_banner))
         except Exception as e:
             log("quota usage pretool failed", {"error": str(e)})
-
-    if BRAIN_ENABLED and _tool_call_count:
-        try:
-            from hooks.context.brain_adapter import maybe_refresh_on_tool_call
-
-            maybe_refresh_on_tool_call(_tool_call_count)
-        except Exception as e:
-            log("brain_adapter tool-call refresh failed", {"error": str(e)})
 
     from hooks.context.broadcast import pretool_blocks, record_told
 

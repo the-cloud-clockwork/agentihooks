@@ -31,7 +31,6 @@ def stores(tmp_path):
     subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
     with (
         patch("hooks.context.enforcement._store_path", return_value=runtime),
-        patch("hooks.context.enforcement._counter_path", return_value=tmp_path / "counters.json"),
         patch("hooks.context.enforcement._delivery_path", return_value=tmp_path / "delivery.json"),
         patch("hooks.context.enforcement._get_bundle_path", return_value=bundle),
         patch("hooks.context.enforcement._get_active_profile", return_value="anton"),

@@ -253,8 +253,6 @@ That's Context Intelligence.
 CONTEXT_REFRESH_COMPRESSION=standard      # off | light | standard | aggressive
 CONTEXT_COMPRESSION_SCOPE=refresh         # refresh | all
 
-BRAIN_REFRESH_TOOL_CALLS=20               # brain refresh cadence (tool calls)
-
 CONTEXT_AUDIT_ENABLED=true
 CONTEXT_AUDIT_THRESHOLD_PCT=70
 ```

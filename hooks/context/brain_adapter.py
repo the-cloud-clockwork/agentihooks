@@ -7,10 +7,9 @@ Source types:
     file: markdown files of a directory with YAML frontmatter (id, title, priority, ttl and severity)
     http: the feed of the kernel brain-api
 
-Config (env vars via hooks.config): BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_REFRESH_TOOL_CALLS.
+Config (env vars via hooks.config): BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH.
 
 Public API:
-    maybe_refresh_on_tool_call(tool_call_count): called from PreToolUse
     force_refresh(): read the source again
     get_status(): return current brain state dict
     inject_on_session_start(): one-shot injection at session start
@@ -315,22 +314,6 @@ def clear_session_state(session_id: str) -> None:
     return None
 
 
-def maybe_refresh_on_tool_call(tool_call_count: int) -> None:
-    """Read the feed again on every BRAIN_REFRESH_TOOL_CALLS call, so the fleet panel shows its age; says nothing."""
-    try:
-        from hooks.config import BRAIN_ENABLED, BRAIN_REFRESH_TOOL_CALLS
-    except ImportError:
-        return
-    if not BRAIN_ENABLED or tool_call_count <= 0:
-        return
-    if tool_call_count % max(1, BRAIN_REFRESH_TOOL_CALLS) != 0:
-        return
-    from hooks.connectors import brain
-
-    if not brain.served():
-        _refresh()
-
-
 def _refresh() -> bool:
     """Read the brain env and source again and keep the feed on disk; whether the feed changed.
 
@@ -478,7 +461,6 @@ def get_status() -> dict:
         from hooks.config import (
             BRAIN_ENABLED,
             BRAIN_HTTP_TOKEN,
-            BRAIN_REFRESH_TOOL_CALLS,
             BRAIN_SOURCE_PATH,
             BRAIN_SOURCE_TYPE,
             BRAIN_URL,
@@ -518,7 +500,6 @@ def get_status() -> dict:
         "source_type": BRAIN_SOURCE_TYPE,
         "source_path": str(BRAIN_SOURCE_PATH),
         "channel": feed_channel(),
-        "refresh_tool_calls": BRAIN_REFRESH_TOOL_CALLS,
         "entry_count": entry_count,
         "content_hash": _load_persisted_hash(),
         "cache_scope_mismatch_total": cache_scope_mismatch_total(),

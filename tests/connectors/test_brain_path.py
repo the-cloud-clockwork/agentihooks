@@ -14,24 +14,12 @@ pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
-def adapter(monkeypatch: pytest.MonkeyPatch) -> dict[str, Mock]:
-    """The adapter with its source replaced."""
+def adapter(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    """The read of the adapter, replaced."""
     monkeypatch.setattr(config, "BRAIN_ENABLED", True)
-    monkeypatch.setattr(config, "BRAIN_REFRESH_TOOL_CALLS", 2)
-    steps = {
-        "start": Mock(return_value=True),
-        "refresh": Mock(return_value={"created_ids": []}),
-    }
-    monkeypatch.setattr(brain_adapter, "force_refresh", steps["start"])
-    monkeypatch.setattr(brain_adapter, "_refresh", steps["refresh"])
-    return steps
-
-
-def _calls(steps: dict[str, Mock]) -> dict[str, int]:
-    brain_adapter.inject_on_session_start("")
-    for count in range(1, 5):
-        brain_adapter.maybe_refresh_on_tool_call(count)
-    return {name: step.call_count for name, step in steps.items()}
+    read = Mock(return_value=True)
+    monkeypatch.setattr(brain_adapter, "force_refresh", read)
+    return read
 
 
 @pytest.mark.feature("connector-brain-path")
@@ -41,17 +29,17 @@ def _calls(steps: dict[str, Mock]) -> dict[str, int]:
     ids=["none", "another", "missing", "broken"],
 )
 def test_the_adapter_works_where_no_brain_connector_loads(
-    named: dict[str, Any], installed: dict[str, Any], home: Homes, install: Install, adapter: dict[str, Mock]
+    named: dict[str, Any], installed: dict[str, Any], home: Homes, install: Install, adapter: Mock
 ) -> None:
     install(**installed)
     home(named)
-    assert _calls(adapter) == {"start": 1, "refresh": 2}
+    assert brain_adapter.inject_on_session_start("") is True
+    adapter.assert_called_once_with()
 
 
 @pytest.mark.feature("connector-brain-path")
-def test_the_adapter_stands_back_for_a_brain_connector_that_loads(
-    home: Homes, install: Install, adapter: dict[str, Mock]
-) -> None:
+def test_the_adapter_stands_back_for_a_brain_connector_that_loads(home: Homes, install: Install, adapter: Mock) -> None:
     install(brain=Fake())
     home({"brain": {}})
-    assert _calls(adapter) == {"start": 0, "refresh": 0}
+    assert brain_adapter.inject_on_session_start("") is False
+    adapter.assert_not_called()

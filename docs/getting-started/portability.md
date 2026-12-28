@@ -263,7 +263,6 @@ source ~/.bashrc
 | `.env`, `.venv` | Operator secrets + Python env (expensive rebuild) |
 | `enforcements.json` | Operator-defined enforcement rules |
 | `broadcast.json` | Active broadcasts |
-| `enforcement_counters.json` | Per-session counters (reset naturally) |
 | `enforcement_delivery_state.json` | Rules each live session was already told; cleared per session at compaction and session end |
 | `quota-accounts/` | Quota tracking config |
 | `known-mcp-servers.json` | MCP server registry |

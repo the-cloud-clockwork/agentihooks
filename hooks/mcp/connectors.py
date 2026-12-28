@@ -23,9 +23,7 @@ def caller(session_id: str = "", cwd: str = "") -> Caller:
 
 
 def _adapter(asked: Caller) -> dict[str, Any]:
-    from hooks.config import BRAIN_REFRESH_TOOL_CALLS
-
-    return {"served_by": "adapter", "every": BRAIN_REFRESH_TOOL_CALLS, "status": brain.status(asked)}
+    return {"served_by": "adapter", "every": 0, "status": brain.status(asked)}
 
 
 def connector_status(name: str = "", session_id: str = "", cwd: str = "") -> str:

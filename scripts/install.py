@@ -1781,7 +1781,6 @@ def _discover_user_env_defaults() -> dict[str, str]:
             "BROADCAST_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast.json"),
             "BROADCAST_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "broadcast_delivery_state.json"),
             "ENFORCEMENT_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcements.json"),
-            "ENFORCEMENT_COUNTER_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcement_counters.json"),
             "ENFORCEMENT_DELIVERY_STATE_FILE": str(AGENTIHOOKS_STATE_DIR / "enforcement_delivery_state.json"),
         }
     )

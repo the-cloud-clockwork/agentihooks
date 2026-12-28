@@ -1,5 +1,5 @@
-"""Bash output filter on Claude, copilot PreToolUse single envelope, enforcement
-counter locking/bounding/reset, and repo-scoped MCP enforcement tools."""
+"""Bash output filter on Claude, copilot PreToolUse single envelope, the lock of
+the enforcement delivery state, and repo-scoped MCP enforcement tools."""
 
 import json
 import threading
@@ -96,37 +96,24 @@ class TestCopilotPreToolUseEnvelope:
         assert "ENFORCEMENT-CANARY" in out["additionalContext"]
 
 
-class TestCounters:
-    def test_paths_are_isolated_from_the_real_home(self):
+class TestDeliveryState:
+    def test_paths_are_isolated_from_the_real_home(self) -> None:
         real = Path("~").expanduser()
-        for path in (enforcement._counter_path(), enforcement._delivery_path(), enforcement._store_path()):
+        for path in (enforcement._delivery_path(), enforcement._store_path()):
             assert str(path).startswith(str(real)) and "/_home/" in str(path)
 
-    def test_concurrent_increments_are_not_lost(self):
-        def bump():
-            for _ in range(25):
-                enforcement.increment_and_get_count("sid-race")
+    def test_concurrent_claims_are_not_lost(self) -> None:
+        def claim(worker: int) -> None:
+            for number in range(25):
+                told = [{"id": f"{worker}-{number}", "message": "a rule"}]
+                enforcement._claim_unseen_enforcements("sid-race", told)
 
-        threads = [threading.Thread(target=bump) for _ in range(8)]
+        threads = [threading.Thread(target=claim, args=(worker,)) for worker in range(8)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-        assert enforcement._load_counters()["sid-race"] == 200
-
-    def test_file_keeps_the_most_recent_sessions(self, monkeypatch):
-        monkeypatch.setattr(enforcement, "_SESSION_KEEP", 3)
-        for sid in ("a", "b", "c", "d"):
-            enforcement.increment_and_get_count(sid)
-        enforcement.increment_and_get_count("b")
-        enforcement.increment_and_get_count("e")
-        assert list(enforcement._load_counters()) == ["d", "b", "e"]
-
-    def test_session_end_resets_the_counter(self, monkeypatch):
-        monkeypatch.setattr("hooks.config.BROADCAST_ENABLED", False)
-        enforcement.increment_and_get_count("sid-end")
-        hm.on_session_end({"hook_event_name": "SessionEnd", "session_id": "sid-end", "reason": "other"})
-        assert "sid-end" not in enforcement._load_counters()
+        assert len(enforcement._load_delivery_state()["sid-race"]) == 200
 
 
 class _CaptureMCP:

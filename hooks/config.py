@@ -395,7 +395,7 @@ def reload_brain_env(force: bool = False) -> dict:
     stays authoritative. Returns the re-resolved brain values.
     """
     global BRAIN_ENABLED, BRAIN_SOURCE_TYPE, BRAIN_SOURCE_PATH, BRAIN_CHANNEL
-    global BRAIN_REFRESH_TOOL_CALLS, BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
+    global BRAIN_URL, BRAIN_HTTP_TOKEN, BRAIN_HTTP_TIMEOUT
     global BRAIN_WRITER_ENABLED
     global _ENV_FINGERPRINT
 
@@ -420,7 +420,6 @@ def reload_brain_env(force: bool = False) -> dict:
     BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
     BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(_feed_dir))
     BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
-    BRAIN_REFRESH_TOOL_CALLS = int(os.getenv("BRAIN_REFRESH_TOOL_CALLS", "20"))
     BRAIN_URL = os.getenv("BRAIN_URL", "").rstrip("/")
     BRAIN_HTTP_TOKEN = os.getenv("BRAIN_HTTP_TOKEN", "") or os.getenv("KB_ROUTER_TOKEN", "")
     BRAIN_HTTP_TIMEOUT = float(os.getenv("BRAIN_HTTP_TIMEOUT", "3"))
@@ -509,7 +508,6 @@ BRAIN_ENABLED = _env_bool("BRAIN_ENABLED", _brain_default)
 BRAIN_SOURCE_TYPE = os.getenv("BRAIN_SOURCE_TYPE", "file")
 BRAIN_SOURCE_PATH = os.getenv("BRAIN_SOURCE_PATH", str(Path(AGENTIHOOKS_HOME) / "brain-feed"))
 BRAIN_CHANNEL = os.getenv("BRAIN_CHANNEL", "brain")
-BRAIN_REFRESH_TOOL_CALLS = int(os.getenv("BRAIN_REFRESH_TOOL_CALLS", "20"))
 
 
 def _parse_channel_list(raw: str) -> tuple[str, ...]:
@@ -591,10 +589,6 @@ BROADCAST_DELIVERY_STATE_FILE: str = os.getenv(
 
 ENFORCEMENT_INJECTION_ENABLED = _env_bool("ENFORCEMENT_INJECTION_ENABLED", "true")
 ENFORCEMENT_FILE: str = os.getenv("ENFORCEMENT_FILE", str(AGENTIHOOKS_HOME / "enforcements.json"))
-ENFORCEMENT_COUNTER_FILE: str = os.getenv(
-    "ENFORCEMENT_COUNTER_FILE",
-    str(AGENTIHOOKS_HOME / "enforcement_counters.json"),
-)
 ENFORCEMENT_DELIVERY_STATE_FILE: str = os.getenv(
     "ENFORCEMENT_DELIVERY_STATE_FILE",
     str(AGENTIHOOKS_HOME / "enforcement_delivery_state.json"),

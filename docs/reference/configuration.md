@@ -192,7 +192,6 @@ See [Broadcast System](../hooks/broadcast.md) for full architecture and CLI docu
 |----------|---------|-------------|
 | `ENFORCEMENT_INJECTION_ENABLED` | `true` | Enable SessionStart, first-delivery, and after-compaction enforcement injection. |
 | `ENFORCEMENT_FILE` | `~/.agentihooks/enforcements.json` | Mutable global runtime enforcement store. |
-| `ENFORCEMENT_COUNTER_FILE` | `~/.agentihooks/enforcement_counters.json` | Per-session tool-call counters, read by the quota usage banner and the brain refresh; enforcements no longer use them. |
 | `ENFORCEMENT_DELIVERY_STATE_FILE` | `~/.agentihooks/enforcement_delivery_state.json` | Per-session IDs already told, matcher entries included, keyed by session and sub agent; cleared at each compaction and session end; a sub agent's IDs at its SubagentStop and with its parent's session end. A digest of each told text is kept apart, in `~/.agentihooks/hook-state/enforcement-digests/`, for seven days and past the session end, so a resumed Claude Code session is told only new or changed entries. |
 
 ---
@@ -567,7 +566,7 @@ duplicating them into its own environment file.
 | `BRAIN_CHANNEL` | `brain` | Channel under which older versions stored the feed; a refresh takes those messages out. Nothing is published to it. |
 | `BRAIN_HOT_ARCS_TOP_N` | `10` | Maximum rows a session is shown of a hot arcs table in a broadcast. |
 | `BRAIN_PAYLOAD_MAX_BYTES` | `1536` | Size limit of the task recall and of a broadcast as a session is shown it. |
-| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Read the brain feed again every N tool calls, for the feed age on the fleet panel. |
+| `BRAIN_REFRESH_TOOL_CALLS` | `20` | Tool calls between two refreshes of a brain connector of the brain kernel; `every` in the profile wins. AgentiHooks only hands it on from the brain's `.env`: its own adapter reads the feed at a start and on no tool call. |
 
 ---
 

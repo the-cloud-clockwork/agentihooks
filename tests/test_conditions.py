@@ -402,7 +402,7 @@ def _single_json(out: str) -> dict:
 
 @pytest.fixture
 def isolated_hook(layers, monkeypatch, tmp_path):
-    for name in ("_counter_path", "_delivery_path", "_store_path"):
+    for name in ("_delivery_path", "_store_path"):
         monkeypatch.setattr(f"hooks.context.enforcement.{name}", lambda n=name: tmp_path / f"{n}.json")
     for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(f"hooks.config.{flag}", False)
