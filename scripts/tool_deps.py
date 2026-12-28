@@ -25,6 +25,7 @@ SERVER_PACKAGES = "scripts/packaging/hooks-env-excludes.txt"
 TIMEOUT_SECONDS = 600
 _NAME = re.compile(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)")
 _COMMIT = re.compile(r"\+g([0-9a-f]{7,40})")
+_PYTHON = re.compile(r"^version(?:_info)?\s*=\s*((\d+\.\d+)\.\d+)", re.MULTILINE)
 
 
 def command_python() -> Path | None:
@@ -60,8 +61,9 @@ def updated(before: dict[str, str]) -> list[str]:
     ]
 
 
-def _holds(found: dict[str, importlib.metadata.Distribution], specs: list[str]) -> bool:
-    """Whether *found* satisfies the requirements and, one after the other, those of each package they name."""
+def _holds(found: dict[str, importlib.metadata.Distribution], specs: list[str], python: dict[str, str]) -> bool:
+    """Whether *found* satisfies the requirements and, one after the other, those of each package they name, on the
+    Python whose versions *python* holds."""
     from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
 
@@ -69,7 +71,7 @@ def _holds(found: dict[str, importlib.metadata.Distribution], specs: list[str]) 
     seen: set[tuple[str, str]] = set()
     while waiting:
         need, extra = waiting.pop()
-        if need.marker and not need.marker.evaluate({"extra": extra}):
+        if need.marker and not need.marker.evaluate({**python, "extra": extra}):
             continue
         name = canonicalize_name(need.name)
         package = found.get(name)
@@ -114,18 +116,23 @@ def _unchanged(site: Path, checkout: Path) -> bool:
         return False
     specs = [spec for project in projects.values() for spec in project.get("dependencies", [])]
     specs += projects[checkout.absolute().as_uri()].get("optional-dependencies", {}).get("nats", [])
-    return call(["git", "-C", str(checkout), "rev-parse", "HEAD"]).startswith(commit[1]) and _holds(found, specs)
+    runs = _PYTHON.search((site.parents[2] / "pyvenv.cfg").read_text())
+    if runs is None:
+        return False
+    python = {"python_version": runs[2], "python_full_version": runs[1]}
+    head = call(["git", "-C", str(checkout), "rev-parse", "HEAD"])
+    return head.startswith(commit[1]) and _holds(found, specs, python)
 
 
 def command_is_current(checkout: Path) -> bool:
     """Whether a reinstall of the command from *checkout* would change nothing; False when that cannot be read.
 
     Our own version names the commit it was installed from, and the hub reads that version, so another commit counts
-    as a change; so does a release, whose version names none. Markers are judged by the running Python, so a command
-    on another one counts as changed as well.
+    as a change; so does a release, whose version names none. Markers are judged by the command's own Python, since
+    init often runs on another one.
     """
     site = _command_site()
-    if site is None or site.parent.name != f"python{sys.version_info.major}.{sys.version_info.minor}":
+    if site is None:
         return False
     try:
         return _unchanged(site, checkout)
