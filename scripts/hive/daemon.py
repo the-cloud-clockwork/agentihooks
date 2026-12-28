@@ -502,7 +502,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
     start_holding()
     quota_refresh.refresh(os.environ)
     worker, attempted_at = None, time.time()
-    recovery_worker, recovery_at, renewing = None, -master_login_recovery.RETRY_SECONDS, False
+    recovery, renewing = (None, -master_login_recovery.RETRY_SECONDS), False
     renewed = bundled = time.time()
     failures = 0
     while True:
@@ -519,8 +519,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                 _check_deadline(deadline, started, redis, waiter, stop)
                 _keep_helpers(helpers, (redis, waiter, local_id, stop))
                 worker, attempted_at = quota_refresh.start(os.environ, worker, attempted_at)
-                if not renewing:
-                    recovery_worker, recovery_at = master_login_recovery.start(os.environ, recovery_worker, recovery_at)
+                recovery = recovery if renewing else master_login_recovery.start(os.environ, *recovery)
                 renewed = github_app_cli.renew(renewed, time.time())
                 bundled = bundle_refresh.refresh(bundled, time.time(), os.environ)
                 HEARTBEAT_WRITTEN.set(False)
@@ -534,8 +533,7 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
                     Path(marker).touch()
                 if local_id in CONFIG_READS:
                     writes.settle("config", CONFIG_READS.pop(local_id))
-                renewing = master_login_recovery.running(recovery_worker, recovery_at)
-                if not renewing and not dispatch.busy() and not starts.busy() and _moved(loaded):
+                if not (renewing := master_login_recovery.running(*recovery)) and not _launching() and _moved(loaded):
                     return
                 now = time.monotonic()
                 if beaten or HEARTBEAT_WRITTEN.get():
@@ -562,6 +560,10 @@ def run(connect: Callable[[], tuple["StoreClient", "StoreClient"]]) -> None:
             failures += 1
         finally:
             stop.set()
+
+
+def _launching() -> bool:
+    return dispatch.busy() or starts.busy()
 
 
 def _moved(loaded: str) -> bool:
