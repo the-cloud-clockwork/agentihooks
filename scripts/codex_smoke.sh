@@ -122,9 +122,9 @@ grep -q "/.agents/" "$WORK/.git/info/exclude" 2>/dev/null && ok "repo skills roo
   || no "/.agents/ missing from .git/info/exclude"
 
 echo "[fleet] agentihooks MCP actually returned a result"
-cx "Call the agentihooks channel_list tool and report the raw result, then stop."
+cx "Call the agentihooks enforcement_list tool and report the raw result, then stop."
 # The tool call itself is the evidence — a refusal mentioning the name is not.
-grep -q '"type":"item.completed"' "$WORK/out.jsonl" && grep -qi "channel" "$WORK/out.jsonl" \
+grep -q '"type":"item.completed"' "$WORK/out.jsonl" && grep -qi "enforcement" "$WORK/out.jsonl" \
   && ok "MCP tool produced a result" || nb "no MCP result observed this turn (model-dependent)"
 
 [ "$QUICK" = "1" ] && { echo; echo "== $PASS passed, $FAIL failed, $INFO info (quick) =="; [ "$FAIL" = "0" ]; exit $?; }

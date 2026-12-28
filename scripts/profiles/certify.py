@@ -115,7 +115,6 @@ def _environment(home: Path, agent: str, scratch: Path) -> dict[str, str]:
         "AGENTIHOOKS_HOME": str(scratch / "state"),
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "PATH": f"{scratch / 'bin'}{os.pathsep}{os.environ.get('PATH', '')}",
     }
 

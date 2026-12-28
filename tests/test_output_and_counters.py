@@ -36,7 +36,7 @@ def _single_json(out: str) -> dict:
 def forced_claude(monkeypatch):
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setattr(emitter, "_forced", True)
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(f"hooks.config.{flag}", False)
 
 
@@ -73,7 +73,6 @@ class TestBashFilterOnClaude:
 class TestCopilotPreToolUseEnvelope:
     def test_blocks_and_buffered_context_share_one_object(self, monkeypatch, capsys):
         monkeypatch.setenv("AGENTIHOOKS_TARGET", "copilot")
-        monkeypatch.setattr("hooks.config.BROADCAST_ENABLED", False)
         monkeypatch.setattr("hooks.config.BRAIN_ENABLED", False)
         monkeypatch.setattr("hooks.config.QUOTA_USAGE_INJECTION_ENABLED", False)
         monkeypatch.setattr(enforcement, "get_pretool_enforcements", lambda *a, **k: "ENFORCEMENT-CANARY")

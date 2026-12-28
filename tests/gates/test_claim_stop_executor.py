@@ -87,7 +87,6 @@ def _rig(
         "CONDITIONS_ENABLED": "true",
         "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         **child_environ(home, url),
         "LEDGER_DIR": str(ledgers),
         "LEDGER_PORT": str(ledger_port),

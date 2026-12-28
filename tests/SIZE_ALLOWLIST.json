@@ -196,8 +196,8 @@
   "PLR0912": 16
  },
  "scripts/status_checker.py::format_cli": {
-  "C901": 21,
-  "PLR0912": 25
+  "C901": 20,
+  "PLR0912": 23
  },
  "scripts/swarm_ledger/api_service.py::control_argv": {
   "C901": 19,

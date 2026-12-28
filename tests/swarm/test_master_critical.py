@@ -852,19 +852,6 @@ def test_a_forced_start_ending_after_its_critical_state_cleared_writes_nothing(
     assert master_critical.read(store, "sw") == {}
 
 
-def test_the_id_of_a_legacy_critical_broadcast_leaves_the_record(
-    store: RedisStore,  # noqa: F811
-) -> None:
-    at = critical(store, Forced())
-    state = master_critical.read(store, "sw")
-    state["alert"] = "legacy-critical"
-    store.redis.set(store.key("sw", master_critical.KEY), json.dumps(state))
-
-    watch(store, at + MINUTE, Forced())
-
-    assert "alert" not in master_critical.read(store, "sw")
-
-
 @pytest.mark.feature("swarm-master-critical")
 def test_the_critical_finding_names_the_outage_and_the_last_forced_start(
     store: RedisStore,  # noqa: F811

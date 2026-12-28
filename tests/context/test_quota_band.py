@@ -163,7 +163,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", "claude")
     monkeypatch.setattr(emitter, "_forced", True)
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "ENFORCEMENT_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     monkeypatch.setattr(config, "QUOTA_USAGE_INJECTION_ENABLED", True)

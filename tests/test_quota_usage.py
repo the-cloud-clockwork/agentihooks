@@ -104,7 +104,6 @@ def _hook_env(tmp_path):
         "AGENTIHOOKS_HOME": str(tmp_path),
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "ENFORCEMENT_INJECTION_ENABLED": "false",
         "QUOTA_USAGE_INJECTION_ENABLED": "true",
     }

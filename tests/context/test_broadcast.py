@@ -419,10 +419,9 @@ def test_the_old_terminal_never_closes_the_conversation_its_successor_resumed(se
 def test_a_stopped_subagent_closes_its_record_and_leaves_its_session_alive(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from hooks import config, hook_manager
+    from hooks import hook_manager
     from hooks.context import broadcast
 
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", False)
     monkeypatch.setattr(broadcast, "_sessions_path", lambda: tmp_path / "sessions.json")
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", os.getpid)
     broadcast.register_session("parent-lifecycle", os.getpid(), str(tmp_path), "canary")

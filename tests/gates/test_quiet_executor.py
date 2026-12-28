@@ -68,7 +68,6 @@ def hook(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, now: int) -> Any:
         "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
         "CONDITIONS_ENABLED": "true",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "AGENTIHOOKS_SWARM_REDIS_URL": "redis://127.0.0.1:1/0",
         "LEDGER_DIR": str(tmp_path / "ledgers"),

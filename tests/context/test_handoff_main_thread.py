@@ -21,7 +21,6 @@ def handoff_context(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
     for flag in (
         "BRAIN_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
         "QUOTA_POLICY_ENABLED",

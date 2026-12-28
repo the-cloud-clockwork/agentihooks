@@ -3,7 +3,7 @@
  "hooks/_async.py": 1,
  "hooks/classifier/result.py": 1,
  "hooks/common.py": 1,
- "hooks/config.py": 8,
+ "hooks/config.py": 7,
  "hooks/context/branch_guard.py": 3,
  "hooks/context/broadcast.py": 1,
  "hooks/context/context_recycle.py": 2,

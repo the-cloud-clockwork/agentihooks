@@ -655,7 +655,6 @@ def test_pretool_guard_failure_logs_and_flushes_its_warning(monkeypatch):
 
     for flag in (
         "QUOTA_POLICY_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
         "BRAIN_ENABLED",

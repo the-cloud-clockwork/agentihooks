@@ -108,7 +108,6 @@ def _rig(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ledger_port: int, clie
         "CONDITIONS_ENABLED": "true",
         "CONDITIONS_TIMEOUT_SEC": "60",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         **child_environ(home, url),
         "LEDGER_DIR": str(ledgers),
         "CONDITIONS_TRUSTED_OWNERS": "*",

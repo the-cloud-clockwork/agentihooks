@@ -120,7 +120,6 @@ def partial_read(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, A
         "QUOTA_POLICY_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
         "BRAIN_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
         "CONTEXT_AUDIT_ENABLED",

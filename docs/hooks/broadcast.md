@@ -133,6 +133,5 @@ agentihooks status
 
 | Variable | Default | Description |
 |---|---|---|
-| `BROADCAST_ENABLED` | `true` | Off, `agentihooks status` reports no sessions. Sessions register and get inbox messages either way. |
 | `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Its folder holds the session list, `active-sessions.json`. |
 | `AGENTIHOOKS_BASE_CHANNELS` | profile default | The channels a session listens to. |

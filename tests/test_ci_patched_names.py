@@ -34,7 +34,7 @@ SHARED_LOOP = """def _isolate_real_user_paths(monkeypatch, fake_state_dir):
 CONDITIONS_LOOP = """def isolated_hook(layers, monkeypatch, tmp_path):
     for name in ("_counter_path", "_delivery_path"):
         monkeypatch.setattr(f"hooks.context.enforcement.{name}", lambda n=name: tmp_path / f"{n}.json")
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(f"hooks.config.{flag}", False)
     return layers
 """

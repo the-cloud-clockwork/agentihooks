@@ -50,7 +50,6 @@ def test_prompt_submit_tags_policy_secret_warning_and_enforcements(monkeypatch):
         "CI_MANIFESTO_ENABLED",
         "VOICE_ENABLED",
         "CONTROLS_BYPASS_ENABLED",
-        "BROADCAST_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     for name in (
@@ -92,7 +91,6 @@ def _quiet_pretool(monkeypatch, *, policy: bool):
     monkeypatch.setattr(config, "RETRY_BREAKER_ENABLED", False)
     for flag in (
         "BRAIN_ENABLED",
-        "BROADCAST_ENABLED",
         "ENFORCEMENT_INJECTION_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
     ):

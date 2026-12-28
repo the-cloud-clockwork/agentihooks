@@ -175,7 +175,7 @@ def quiet(monkeypatch: pytest.MonkeyPatch) -> Any:
     from hooks import config, hook_manager
 
     monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     for step in (
         "_fresh_receipt",

@@ -25,7 +25,7 @@ def claude_pretool(monkeypatch):
     monkeypatch.setattr(emitter, "_forced", True)
     monkeypatch.setattr(emitter, "_buffer", [])
     monkeypatch.setattr(config, "SECRETS_MODE", "off")
-    for flag in ("QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED", "BROADCAST_ENABLED", "RETRY_BREAKER_ENABLED"):
+    for flag in ("QUOTA_POLICY_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED", "RETRY_BREAKER_ENABLED"):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr(config, "BRAIN_ENABLED", False)
     monkeypatch.setattr(config, "ENFORCEMENT_INJECTION_ENABLED", True)

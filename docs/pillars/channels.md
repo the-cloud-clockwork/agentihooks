@@ -164,10 +164,10 @@ severity: info
 | Field | Required | Default | Purpose |
 |-------|----------|---------|---------|
 | `id` | No | filename stem | Dedup key |
-| `title` | No | filename stem | Display name in injection |
+| `title` | No | filename stem | Name of the entry in the feed kept on disk |
 | `priority` | No | 5 | Sort order (higher = first) |
-| `ttl` | No | 3600 | Seconds until the message expires |
-| `severity` | No | info | Severity tier |
+| `ttl` | No | 3600 | Kept with the entry; no session is sent the feed, so nothing expires by it |
+| `severity` | No | info | Kept with the entry |
 
 ### Refresh mechanism
 

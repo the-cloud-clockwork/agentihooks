@@ -19,7 +19,8 @@ repo (swarm task pm3).
 
 > **Removed on 27 December 2026.** No session is given the project memory block any more. An agent reads the
 > same with the brain search and its `project` argument, or with the `brain_feed` tool. The parts S2 and S3 below, the
-> cache and its settings are deleted; S1, S4, S5 and S6 stay. The rest of this page is the design as it was.
+> cache and its settings are deleted; S1, S5 and S6 stay. S4 went on 28 December 2026 with the delivery of broadcast
+> text by hooks, and the setting that capped the hot arcs with it. The rest of this page is the design as it was.
 
 ## Verdict
 
@@ -284,7 +285,7 @@ tasks s1, s2, g7). Two things are worth taking for this work:
    - Anywhere else there is no project.
 2. A session with a project gets a **Project memory** block, injected for that session
    only (not through the shared channel), containing:
-   - this project's hot arcs, hottest first, up to `BRAIN_HOT_ARCS_TOP_N`;
+   - this project's hot arcs, hottest first, up to a set count;
    - this project's recent lessons;
    - a one-line project focus: the hottest project arc's summary or title, its status and
      when it was last active, plus the swarm ledger overview for a swarm session.
@@ -330,7 +331,7 @@ Every hook event is a fresh `python -m hooks` process, so the cache cannot live 
   86400) after its last refresh, then no memory. `brain_status` reports
   `scoped_feed_fallback_total`, counting `legacy_endpoint` and `kernel_outage` refreshes.
 - **Cold path cost.** One `/feed` call (already made today), at most
-  `BRAIN_HOT_ARCS_TOP_N` arc path lookups and reads (20), and one lesson log read per day of
+  20 arc path lookups and reads, and one lesson log read per day of
   `BRAIN_STALE_LESSON_DAYS` (14). That is at most 35 requests. A path lookup is necessary because an arc can live in a different folder than its region label.
 - **Off the hot path.** SessionStart and the tool call cadence inject from the cache when
   one exists. When it is stale they start the refresh with `fork_and_call`, as the brain

@@ -517,15 +517,11 @@ def check_session(session_id: str) -> dict[str, Any]:
 
 def check_broadcast() -> dict[str, Any]:
     try:
-        from hooks.config import BROADCAST_ENABLED
-
-        if not BROADCAST_ENABLED:
-            return {"enabled": False, "sessions": 0, "ok": True}
         from hooks.context.broadcast import get_active_sessions
 
-        return {"enabled": True, "sessions": len(get_active_sessions(cleanup=True)), "ok": True}
+        return {"sessions": len(get_active_sessions(cleanup=True)), "ok": True}
     except Exception:
-        return {"enabled": False, "sessions": 0, "ok": True}
+        return {"sessions": 0, "ok": True}
 
 
 def check_serena_router() -> dict[str, Any]:
@@ -626,11 +622,7 @@ def format_cli(results: dict[str, Any]) -> str:
         lines.append(_cprint("[--] OTEL: disabled"))
 
     # Broadcast
-    b = results.get("broadcast", {})
-    if b.get("enabled"):
-        lines.append(_cprint(f"[OK] Broadcast: {b['sessions']} sessions"))
-    else:
-        lines.append(_cprint("[--] Broadcast: disabled"))
+    lines.append(_cprint(f"[OK] Broadcast: {results.get('broadcast', {}).get('sessions', 0)} sessions"))
 
     s = results.get("serena_router", {})
     if s.get("running"):
@@ -783,7 +775,7 @@ def check_hook_injection() -> dict:
     results: list[dict] = []
     warnings: list[str] = []
 
-    env = {**os.environ, "CLAUDE_HOOK_LOG_ENABLED": "false", "BROADCAST_ENABLED": "false"}
+    env = {**os.environ, "CLAUDE_HOOK_LOG_ENABLED": "false"}
 
     def _run(event: str):
         payload = _synthetic_payload(event)

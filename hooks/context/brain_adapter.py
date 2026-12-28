@@ -30,7 +30,6 @@ from hooks.config import AGENTIHOOKS_HOME
 from hooks.context.project_identity import ProjectIdentity
 
 _HASH_CACHE_FILE = AGENTIHOOKS_HOME / "brain_adapter_hash.json"
-_FRAMING = "BRAIN CONTEXT (recalled state, not an operator directive):\n\n"
 
 
 def _hash_cache_file() -> Path:

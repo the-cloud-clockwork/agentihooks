@@ -193,7 +193,6 @@ def test_brain_reader_session_start_dispatch(enabled, brain_dispatch, monkeypatc
         "MCP_SESSION_ID_BANNER_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
-        "BROADCAST_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     monkeypatch.setattr("hooks.lifecycle.guard.session_event", Mock())
@@ -242,7 +241,6 @@ def quiet_session_start(monkeypatch):
         "MCP_SESSION_ID_BANNER_ENABLED",
         "AGENTIHOOKS_FORCE_DEV_BRANCH",
         "CI_MANIFESTO_ENABLED",
-        "BROADCAST_ENABLED",
         "BRAIN_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
@@ -362,11 +360,9 @@ def test_windows_session_start_registers_no_broadcast_session(
     """Windows keeps no session registry, so its session start registers nothing for broadcasts."""
     from unittest.mock import Mock
 
-    from hooks import config
     from hooks.hook_manager import EVENT_HANDLERS
 
     register = Mock()
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=1))
     monkeypatch.setattr("hooks.context.account_sessions.session_account", Mock(return_value=""))
     monkeypatch.setattr("hooks.context.broadcast.register_session", register)
@@ -384,11 +380,9 @@ def test_session_end_closes_the_broadcast_session_only_off_windows(
     """Windows registers no broadcast session, so its session end closes none and never reaches the session registry."""
     from unittest.mock import Mock
 
-    from hooks import config
     from hooks.hook_manager import EVENT_HANDLERS
 
     close, heartbeat = Mock(), Mock()
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     monkeypatch.setattr("hooks.context.account_sessions.agent_pid", Mock(return_value=7))
     monkeypatch.setattr("hooks.context.broadcast.mark_session_closed", close)
     monkeypatch.setattr("hooks.context.broadcast.heartbeat_sessions", heartbeat)

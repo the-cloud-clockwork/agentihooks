@@ -404,7 +404,7 @@ def _single_json(out: str) -> dict:
 def isolated_hook(layers, monkeypatch, tmp_path):
     for name in ("_delivery_path", "_store_path"):
         monkeypatch.setattr(f"hooks.context.enforcement.{name}", lambda n=name: tmp_path / f"{n}.json")
-    for flag in ("BRAIN_ENABLED", "BROADCAST_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
+    for flag in ("BRAIN_ENABLED", "QUOTA_USAGE_INJECTION_ENABLED"):
         monkeypatch.setattr(f"hooks.config.{flag}", False)
     return layers
 
@@ -730,7 +730,6 @@ class TestHookProcess:
             "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
             "CONDITIONS_ENABLED": "true",
             "BRAIN_ENABLED": "false",
-            "BROADCAST_ENABLED": "false",
         }
         proc = subprocess.run(
             [sys.executable, "-m", "hooks"],
@@ -765,7 +764,6 @@ class TestHookProcess:
             "AGENTIHOOKS_DISABLE_BYPASS_LOOKUP": "1",
             "CONDITIONS_ENABLED": "true",
             "BRAIN_ENABLED": "false",
-            "BROADCAST_ENABLED": "false",
         }
         proc = subprocess.run(
             [sys.executable, "-m", "hooks"],

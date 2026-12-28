@@ -406,11 +406,9 @@ class _Recorder:
 
 @pytest.mark.parametrize("typed", [False, True])
 def test_the_prompt_steps_run_in_order_under_their_names(monkeypatch: pytest.MonkeyPatch, typed: bool) -> None:
-    from hooks import config
     from hooks import hook_manager as hm
     from hooks.context import swarm_gates
 
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
     payload = {"session_id": "s", "prompt": "p", "cwd": "/w"}
     budget = _Recorder(typed)
     monkeypatch.setattr(hm, "_prompt_secrets", Mock())

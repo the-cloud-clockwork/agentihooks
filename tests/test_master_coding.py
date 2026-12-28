@@ -258,7 +258,6 @@ def test_every_typed_prompt_reaches_the_window(monkeypatch):
         "CI_MANIFESTO_ENABLED",
         "VOICE_ENABLED",
         "CONTROLS_BYPASS_ENABLED",
-        "BROADCAST_ENABLED",
     ):
         monkeypatch.setattr(config, flag, False)
     for name in (

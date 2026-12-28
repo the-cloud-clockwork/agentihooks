@@ -178,7 +178,6 @@ periodic re-injection.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `BROADCAST_ENABLED` | `true` | Off, `agentihooks status` reports no sessions. Sessions register and get inbox messages either way. |
 | `BROADCAST_FILE` | `~/.agentihooks/broadcast.json` | Its folder holds the session list, `active-sessions.json`. No broadcast text is stored. |
 | `AGENTIHOOKS_BASE_CHANNELS` | `""` (empty) | Comma-separated channel subscription floor. Default ships in `profiles/default/.claude/settings.overrides.json` env block as `"brain,amygdala"`. Layered: profile env → repo `.claude/settings.json` env → repo `.claude/settings.local.json` env → container launch ENV (highest). Empty / unset → session only receives global broadcasts (no `channel` field). Wildcard `*` subscribes to everything. Whitespace and duplicates are trimmed/deduped at parse time. Mid-session change requires a session restart. |
 

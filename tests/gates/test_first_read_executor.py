@@ -45,7 +45,6 @@ def run_hook(
         "AGENTIHOOKS_GATE_FIRST_READ": mode,
         "CONDITIONS_ENABLED": "true",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "REDIS_URL": "unix:///nonexistent-first-read-redis.sock",
         "LEDGER_DIR": str(tmp_path / "ledgers"),
         "LEDGER_PORT": "1",

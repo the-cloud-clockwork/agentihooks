@@ -30,7 +30,6 @@ class Reached:
     reason: str = ""
 
     def fault(self, channel: str) -> str:
-        """Why the message did not reach everyone who listens, "" when it did."""
         if self.failed:
             return f"Failed for {_count(self.failed)}: {', '.join(self.failed)} ({self.reason})"
         if self.sent or self.queued:
@@ -120,12 +119,10 @@ def send(notice: Notice, by: str, store: InboxStore | None, *, to_sender: bool =
 
 
 def publish(notice: Notice, by: str) -> Reached:
-    """Send what a person or an agent typed."""
     return send(replace(notice, text=screened(notice.text)), by, cli.connected("send"))
 
 
 def say(notice: Notice) -> str:
-    """Send as the calling session, print whom it reached, and return what went wrong, "" for nothing."""
     try:
         reached = publish(notice, sender())
     except InboxError as exc:

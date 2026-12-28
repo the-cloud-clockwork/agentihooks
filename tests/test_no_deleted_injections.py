@@ -59,7 +59,6 @@ def session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> dict[str, str]:
     monkeypatch.setattr("scripts.swarm.store.shared_client", Mock(return_value=None))
     for flag in (
         "BRAIN_ENABLED",
-        "BROADCAST_ENABLED",
         "QUOTA_POLICY_ENABLED",
         "QUOTA_USAGE_INJECTION_ENABLED",
         "RETRY_BREAKER_ENABLED",
@@ -154,14 +153,11 @@ def test_a_prompt_tells_no_emergency_signal_and_asks_no_brain_for_one(
 def test_a_broadcast_an_older_install_stored_reaches_no_session(
     target: str, session: dict[str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from hooks import config
     from hooks.context import broadcast
     from hooks.hook_manager import EVENT_HANDLERS
     from hooks.targets import emitter
 
     monkeypatch.setenv("AGENTIHOOKS_TARGET", target)
-    monkeypatch.setattr(config, "BROADCAST_ENABLED", True)
-    monkeypatch.setattr(broadcast, "BROADCAST_ENABLED", True, raising=False)
     stored = Path(broadcast.BROADCAST_FILE)
     stored.parent.mkdir(parents=True, exist_ok=True)
     rows = [

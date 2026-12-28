@@ -275,7 +275,6 @@ def test_the_post_tool_hook_records_the_operators_answer(tmp_path):
         "AGENTIHOOKS_HOME": str(home),
         "AGENTIHOOKS_TARGET": "claude",
         "BRAIN_ENABLED": "false",
-        "BROADCAST_ENABLED": "false",
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "AGENTIHOOKS_SWARM_REDIS_URL": "redis://127.0.0.1:1/0",
     }
