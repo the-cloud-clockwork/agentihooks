@@ -99,7 +99,7 @@ def test_the_first_session_and_handoff_successor_keep_the_workstation_mark(store
 def test_only_workstation_room_can_start_a_marked_expert(
     setup: Any, monkeypatch: pytest.MonkeyPatch, live: int
 ) -> None:
-    runtime = hybrid(setup, monkeypatch)
+    runtime = hybrid(setup, monkeypatch, "compose")
     monkeypatch.setattr(commands, "hive_id", lambda: "anton-controller")
     setup.herdr._profile_decision.return_value = ProfileDecision("expert", "task", "expert")
     write_hive(setup, id="root", ui="yes", excluded=[], max_agents=20)
