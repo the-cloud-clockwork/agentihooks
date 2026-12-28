@@ -102,11 +102,9 @@ def _imported(node: ast.AST, outer: dict[str, str]) -> dict[str, str]:
             case ast.Import(names=names):
                 known.update({name.asname: name.name for name in names if name.asname})
                 known.update({root: root for name in names if not name.asname for root in name.name.split(".")[:1]})
-            case (
-                ast.Assign(targets=[ast.Name(id=name)], value=value)
-                | ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as value)
-            ) if module := _dotted(value, {}):
-                known[name] = module
+            case ast.Assign(targets=[target], value=value) | ast.AnnAssign(target=target, value=value):
+                if isinstance(target, ast.Name) and value and (module := _dotted(value, {})):
+                    known[target.id] = module
             case ast.arg(arg=name) | ast.Name(id=name, ctx=ast.Store()):
                 shadowed.add(name)
             case _:
