@@ -47,6 +47,7 @@ class Heard:
                 self.ready.set()
 
 
+@pytest.mark.feature("mcp-layer-lifespan")
 async def test_legacy_clients_receive_each_changed_list_on_their_next_request_once(tmp_path: Path) -> None:
     from scripts.mcp_serving.watch import refresh
 
@@ -76,6 +77,7 @@ async def test_legacy_clients_receive_each_changed_list_on_their_next_request_on
     assert not unrelated.methods
 
 
+@pytest.mark.feature("mcp-layer-lifespan")
 async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_path: Path) -> None:
     from hooks.mcp._current import serve_state
 
@@ -99,6 +101,7 @@ async def test_reload_marks_lists_dirty_even_without_a_rendered_file_change(tmp_
 @pytest.mark.parametrize(
     "member", ["doctrine.yaml", "manifestos/ONE.md", "templates/one.md", ".claude/skills/one/SKILL.md"]
 )
+@pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_invalidates_providers_for_every_layer_input(
     member: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -123,6 +126,7 @@ async def test_source_watcher_invalidates_providers_for_every_layer_input(
         await asyncio.wait_for(changed.wait(), 5)
 
 
+@pytest.mark.feature("mcp-layer-lifespan")
 async def test_source_watcher_is_shared_by_clients_and_stops_with_the_daemon(tmp_path: Path) -> None:
     from hooks.mcp import _lifespan
 
