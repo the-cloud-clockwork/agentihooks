@@ -413,6 +413,7 @@ def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
 
 
 @pytest.mark.feature("one-silent-hook-holds-no-host")
+@pytest.mark.xdist_group("hook-handshake-isolation")
 @pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
 def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
     tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

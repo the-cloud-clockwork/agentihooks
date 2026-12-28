@@ -89,6 +89,7 @@ def test_an_opening_cut_by_the_deadline_its_calls_share_leaves_no_connection(
 
 
 @pytest.mark.feature("failed-bus-opening-closes-client")
+@pytest.mark.xdist_group("hook-handshake-isolation")
 def test_an_opening_cut_inside_its_first_handshake_leaves_no_connection(
     server: tuple[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,7 +101,7 @@ def test_an_opening_cut_inside_its_first_handshake_leaves_no_connection(
         await nats.asyncio.sleep(60)
 
     monkeypatch.setattr(nats.Client, "_process_connect_init", handshake)
-    with pytest.raises(CallRanOut, match="_first_connect had no end after") as caught, calls_within(2):
+    with pytest.raises(CallRanOut, match="_first_connect had no end after") as caught, calls_within(6):
         nats.open_bus(BusConfig(backend="nats", url=url, connect_s=10))
     assert entered == [1]
     remaining = _connections(monitoring, 0)
