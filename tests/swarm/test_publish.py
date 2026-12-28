@@ -2650,10 +2650,10 @@ def test_publish_via_lab_pushes_the_grade_ref_with_push_negotiation(
     real = publish.git_https.run
     pushed: list[list[str]] = []
 
-    def run(argv: list[str], *runner: Any, cwd: Path) -> subprocess.CompletedProcess[str]:
+    def run(argv: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
         if argv[-1].startswith("HEAD:refs/grade/"):
             pushed.append(argv)
-        return real(argv, *runner, cwd=cwd)
+        return real(argv, **options)
 
     monkeypatch.setattr(publish.git_https, "run", run)
     _publish_via_lab(publication, direct=True)

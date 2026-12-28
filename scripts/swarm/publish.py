@@ -136,11 +136,12 @@ def failed_gates(output: str) -> str:
     return "\n".join([closing[1], *parts])
 
 
-def prepush(argv: list[str], root: Path) -> str:
-    """Run the prepush check of a worktree and return its output, or refuse with its failed gates."""
-    done = git_https.run(argv, _streams_as_one, cwd=root)
+def prepush(argv: list[str], root: Path, red: str = "") -> str:
+    """Run the prepush check of a worktree and return its output, or refuse with its failed gates after the words of
+    red, the command by default."""
+    done = git_https.run(argv, runner=_streams_as_one, cwd=root)
     if done.returncode:
-        raise SwarmError(f"{shlex.join(argv)} failed: {failed_gates(done.stdout)}")
+        raise SwarmError(f"{red or f'{shlex.join(argv)} failed: '}{failed_gates(done.stdout)}")
     return done.stdout
 
 
