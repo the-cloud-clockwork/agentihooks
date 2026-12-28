@@ -1,0 +1,14 @@
+{
+  "id": "old-launch-rows-dropped",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-swarm-page-in-seconds",
+  "behaviour": "The engine migration drops every launch row older than thirty days, whatever its state and whether or not the swarm has agents, because nothing has written a launch row since events became the only engine and the status command, the night watch and the metrics read all of them on every call; a row that names no time stays.",
+  "seam": "scripts.swarm.engine_migration.migrate and drop_old_launches",
+  "semgrep_rule": "old-launch-rows-dropped",
+  "tests": [
+    "tests/swarm/test_old_launch_rows.py::test_rows_older_than_thirty_days_leave_a_swarm_with_live_agents_whatever_their_state",
+    "tests/swarm/test_old_launch_rows.py::test_a_row_that_names_no_time_stays",
+    "tests/swarm/test_old_launch_rows.py::test_more_old_rows_than_one_delete_takes_all_leave",
+    "tests/swarm/test_old_launch_rows.py::test_the_stuck_and_the_old_rows_of_an_idle_swarm_are_both_named"
+  ]
+}
