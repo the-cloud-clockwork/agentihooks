@@ -52,5 +52,5 @@ def equal() -> bool:
         printed = listed()
     named = any(readings[hive["id"]] and readings[hive["id"]].get("sessions") for hive in live)
     inside = fold.owners(redis, found)
-    hosts = {inside.get(hive["id"], hive["id"]) for hive in live}
+    hosts = {inside.get(hive, hive) for hive in (str(record["id"]) for record in live)}
     return named and all(home[hive] == table[hive] == printed[hive] for hive in hosts)

@@ -47,7 +47,8 @@ def store(monkeypatch: pytest.MonkeyPatch, now: int) -> RedisStore:
 def agent(store: RedisStore, lane: str, hive_id: str) -> str:
     """Start one agent of the lane on the member and return its name."""
     name = store.next_name(SLUG, lane)
-    record = AgentRecord(name, lane, lane, harness="claude", seat=f"{lane}-{name}@{SLUG}", hive=hive_id)
+    seat = f"master@{SLUG}" if lane == "master" else f"{name}@{SLUG}"
+    record = AgentRecord(name, lane, lane, harness="claude", seat=seat, hive=hive_id)
     return store.start_execution(SLUG, record).name
 
 
