@@ -234,3 +234,44 @@ def test_clean_statistics_fail_at_the_same_individual_limit(tmp_path: Path) -> N
         """,
     )
     assert status == 38
+
+
+@pytest.mark.feature("mutation-process-memory-limit")
+def test_clean_statistics_fail_when_an_exec_child_exceeds_the_inherited_limit(tmp_path: Path) -> None:
+    (tmp_path / "test_child.py").write_text(
+        "import subprocess\nimport sys\n\n"
+        "def test_child():\n"
+        "    subprocess.run([sys.executable, '-c', "
+        "\"import resource; from pathlib import Path; "
+        "limit = resource.getrlimit(resource.RLIMIT_AS)[0]; "
+        "Path('child-limit').write_text(str(limit)); bytearray(limit)\"], check=True)\n"
+    )
+    result = memory_program(
+        tmp_path,
+        """
+        import pytest
+        from collections import defaultdict
+        from types import SimpleNamespace
+
+        def run_stats(*, tests):
+            return int(pytest.main(tests))
+
+        original = selection.run_stats_with_flake_ledger
+        def bounded(runner, tests, output):
+            return original(runner, tests, output, memory_limit=limit)
+        selection.run_stats_with_flake_ledger = bounded
+        engine = SimpleNamespace(mutmut=SimpleNamespace(tests_by_mangled_function_name=defaultdict(set), duration_by_test={}))
+        runner = SimpleNamespace(_pytest_add_cli_args=[], run_stats=run_stats)
+        try:
+            selection.run_stats_buckets(engine, runner, [["test_child.py"]], Path.cwd())
+        except SystemExit as error:
+            status = error.code
+        else:
+            status = 0
+        recorded = json.loads(Path("stats-0.json").read_text())
+        print(json.dumps({"status": status, "stats": recorded["status"], "limit": limit, "child": int(Path("child-limit").read_text())}))
+        """,
+    )
+    assert result["status"] == 1
+    assert result["stats"] == 1
+    assert result["child"] == result["limit"]

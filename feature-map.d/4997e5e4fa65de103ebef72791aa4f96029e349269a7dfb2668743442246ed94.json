@@ -15,6 +15,7 @@
     "tests/test_ci_mutation_memory_limit.py::test_exec_children_inherit_the_individual_address_space_limit",
     "tests/test_ci_mutation_memory_limit.py::test_memory_limit_is_preserved_when_another_slice_has_a_verdict",
     "tests/test_ci_mutation_memory_limit.py::test_memory_limit_stays_incomplete_on_untouched_lines",
-    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_fail_at_the_same_individual_limit"
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_fail_at_the_same_individual_limit",
+    "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_fail_when_an_exec_child_exceeds_the_inherited_limit"
   ]
 }

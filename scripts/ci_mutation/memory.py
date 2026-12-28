@@ -10,6 +10,22 @@ import pytest
 MEMORY_EXIT = 38
 
 
+def is_memory_error(error: BaseException) -> bool:
+    pending = [error]
+    seen: set[int] = set()
+    while pending:
+        current = pending.pop()
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        if isinstance(current, MemoryError):
+            return True
+        pending.extend(part for part in (current.__cause__, current.__context__) if part is not None)
+        if isinstance(current, BaseExceptionGroup):
+            pending.extend(current.exceptions)
+    return False
+
+
 def limit_process(amount: int) -> None:
     if amount <= 0:
         raise ValueError("Memory allowance must be positive")
@@ -18,7 +34,7 @@ def limit_process(amount: int) -> None:
     previous = sys.excepthook
 
     def uncaught(kind: type[BaseException], value: BaseException, traceback: TracebackType | None) -> None:
-        if isinstance(value, MemoryError):
+        if is_memory_error(value):
             os._exit(MEMORY_EXIT)
         previous(kind, value, traceback)
 
@@ -29,7 +45,7 @@ def limit_process(amount: int) -> None:
 class MemoryFailures:
     @staticmethod
     def end(excinfo: Any) -> None:
-        if excinfo is not None and isinstance(excinfo.value, MemoryError):
+        if excinfo is not None and is_memory_error(excinfo.value):
             os._exit(MEMORY_EXIT)
 
     @pytest.hookimpl(tryfirst=True)
