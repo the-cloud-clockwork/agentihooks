@@ -117,14 +117,18 @@ def test_the_stream_keeper_brings_back_streams_whose_older_copy_stands_beside_tw
 @pytest.mark.timeout(500)
 @pytest.mark.feature("keeper-knows-the-end-of-its-leaders-own-log")
 def test_the_stream_keeper_knows_the_older_copys_own_log_when_it_stands_and_leads_again(tmp_path: Path) -> None:
-    """Stranded first with writes nobody but it ever saw, the older copy's own log holds them when it leads again;
-    the keeper tells them apart and still holds every acknowledged record."""
-    report = gate.played(tmp_path, power.SCENES["night-keeper-stands-own"], gate.WITHIN_S, binary())
+    """The older copy counts the writes it was stranded with once it leads again, above its floor. The store beside
+    the records is owed the newer record its other copies hold of each of those keys: a keeper that took the
+    stranded ones for writes after the return would leave them alone."""
+    scene = power.SCENES["night-keeper-stands-own"]
+    report = gate.played(tmp_path, scene, gate.WITHIN_S, binary())
 
     assert gate.misses(report) == [], power.told(report)
     assert {one["way"] for one in report["streams"].values()} == {"by the keeper, its records kept"}, power.told(report)
-    own = [line["records"] for line in report["keeper"] if line["step"] == "own log"]
-    assert own and all(count > 0 for count in own), power.told(report)
+    beside = power.stream(power.BESIDE)
+    own = [line for line in report["keeper"] if (line["stream"], line["step"]) == (beside, "own log")]
+    assert own and all(line["records"] >= scene.early_stuck for line in own), power.told(report)
+    assert all(line["newest"].split("@")[0] != report["streams"][beside]["leader"] for line in own), own
 
 
 @pytest.mark.timeout(500)

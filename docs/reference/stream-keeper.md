@@ -42,8 +42,9 @@ becomes the leader also commits the entries of its own log that it had taken and
 and these stand above the floor too, though no write after the return made them. So before it writes back, the keeper
 reads when the servers stored each record above the floor: one stored no later than the last record of the newest copy
 is the leader's own log, and its key is written back like any other; a later one is a write after the return. The
-journal line `own log` counts both. The scene `night-keeper-stands-own` strands the older copy with writes of its
-own before it ends, so its own log always holds some when it stands and leads again.
+journal line `own log` counts both. The scene `night-keeper-stands-own` of the power cut play shows it in every play:
+it strands the older copy with writes that no other copy takes before it ends, of keys the other copies then write
+again, and is red unless the newer record of each of those keys is written back.
 
 The record of step 7 is one value on the key `_keeper` of the swarm's records, beside the gate: the newest hundred
 lines of the journal that tell a repair of a stream, which are its steps, the leader's own log, the opening and every

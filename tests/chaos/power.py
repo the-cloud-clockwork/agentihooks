@@ -57,7 +57,8 @@ OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 OLDER_PAUSE_S = 0.004
-READ_S = 10.0
+STRANDED, STRANDED_S = "own", 3.0
+READ_S, REFUSED_S = 10.0, 10.0
 LIVE_WAITS_S, HOME_S = 20.0, 90.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -85,8 +86,10 @@ class Scene:
     again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits. The
     server `early` names ends some seconds before the others with all it wrote on its disk: its copy then stands,
     older than theirs, as one did on 26 December 2026. With `early_stuck` it is first made to lead every store, cut
-    off from the rest by a relay of the play, and loaded with that many of its own writes to each store that can
-    never reach a quorum before it ends: its own log then holds them, uncommitted, in every play. `lost` names the
+    off from the rest by a relay of the play, and sent that many writes of its own keys in each store, which no other
+    copy takes before it ends: its own log then holds them in every play, and it counts them once it leads again.
+    When the stores lead without it the play writes those keys again, so the copies that ran on hold a newer
+    acknowledged record of each, which the store beside the records is owed. `lost` names the
     machines the scene takes away, every machine when it names none. With `apart_s` they lose no power: every server
     runs on, and each route between them and the other machines passes a relay of the play that is closed and
     refuses for that long, as two hosts whose one link is down. The keeper of a scene counts a stream as without a
@@ -161,7 +164,7 @@ SCENES = {
         NIGHT,
         name=(
             "an older copy that stands beside two newer ones that wait, with a spare server and the stream keeper, "
-            "stranded first with writes of its own that no copy but its own ever saw"
+            "stranded first with writes that no copy but its own took, of keys the others then wrote again"
         ),
         keeper=True,
         early=1,
@@ -422,8 +425,8 @@ class Cluster:
         return True
 
     async def strand(self, client: Client, early: Server) -> None:
-        """Give the early server the lead of every store, cut it off from the rest by its relay, and load its own
-        log with writes that can never reach a quorum before it ends."""
+        """Give the early server the lead of every store, cut it off from the rest by its relay, and send it writes
+        that no other copy takes before it ends."""
         assert self.fronts is not None
         for bucket in STORES:
             await hand(client, stream(bucket), early.name)
@@ -458,12 +461,14 @@ class Cluster:
 @dataclass
 class Written:
     """What the servers acknowledged: how many writes, and for every key the numbers of its last acknowledged writes
-    with their times."""
+    with their times. `sure` names the keys whose last acknowledged write reached the disk of every copy that ran
+    on to the cut."""
 
     acked: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     writes: int = 0
     refused: int = 0
     pause_s: float = 0.0
+    sure: set[str] = field(default_factory=set)
 
     def note(self, key: str, count: int) -> None:
         self.acked[key] = [*self.acked.get(key, [])[-REMEMBERED:], (time.monotonic(), count)]
@@ -473,11 +478,8 @@ class Written:
         """The write of every key the stream must still hold after a cut at `cut_at`."""
         found = dict[str, int]()
         for key, writes in self.acked.items():
-            safe = [
-                count
-                for at, count in writes
-                if key.startswith("cold.") or (loss_s is not None and at <= cut_at - loss_s)
-            ]
+            held = key.startswith("cold.") or key in self.sure
+            safe = [count for at, count in writes if held or (loss_s is not None and at <= cut_at - loss_s)]
             if safe:
                 found[key] = safe[-1]
         return found
@@ -501,18 +503,23 @@ async def connect(urls: list[str]) -> Client:
 
 
 async def refused(url: str, subject: str) -> bool:
-    said = list[str]()
+    """Whether the servers refuse the login a publish to the subject. They say so on the connection some time
+    after the publish, so their word is waited for, at most `REFUSED_S`."""
+    violation = asyncio.Event()
 
     async def heard(error: Exception) -> None:
-        said.append(str(error).lower())
+        if "permissions violation" in str(error).lower():
+            violation.set()
 
     client = await nats.connect(url, connect_timeout=2, error_cb=heard)
     try:
         await client.publish(subject, b"{}")
         await client.flush(2)
+        with suppress(TimeoutError):
+            await asyncio.wait_for(violation.wait(), REFUSED_S)
     finally:
         await client.close()
-    return any("permissions violation" in one for one in said)
+    return violation.is_set()
 
 
 async def answered(client: Client) -> dict[str, int]:
@@ -601,18 +608,41 @@ async def once_more(client: Client, many: int, written: Written) -> None:
 
 
 async def stuck_writes(cluster: Cluster, early: Server, count: int) -> None:
-    """Send writes straight to the early server, now isolated and leading every store, that can never reach a
-    quorum before it ends: its own log then holds them, uncommitted, as a batch of entries would."""
+    """Send the early server, cut off and still leading every store, `count` writes of its own keys in each store.
+    No other copy takes one before it ends, so none is counted or acknowledged and its own log holds them all; a
+    write that is acknowledged says the server was not cut off."""
     client = await nats.connect(cluster.url(early), connect_timeout=2, error_cb=unheard)
     try:
         js = client.jetstream()
-        for bucket in STORES:
-            attempts = [
-                js.publish(f"$KV.{bucket}.own.{number}", b"own".ljust(FILL, b"."), timeout=3) for number in range(count)
-            ]
-            await asyncio.gather(*attempts, return_exceptions=True)
+        sent = [
+            js.publish(f"$KV.{bucket}.{STRANDED}.{number}", b"1:".ljust(FILL, b"."), timeout=STRANDED_S)
+            for bucket in STORES
+            for number in range(count)
+        ]
+        if not all(isinstance(one, Exception) for one in await asyncio.gather(*sent, return_exceptions=True)):
+            raise RuntimeError(f"{early.name} had a write acknowledged while it was cut off")
     finally:
         await client.close()
+
+
+async def overtake(js: JetStreamContext, count: int, written: dict[str, Written]) -> None:
+    """Write every stranded key once more, acknowledged by the copies that run on: a newer record of the key than
+    the one the early server's own log holds. The store beside the records keeps every record it took, so both
+    of its other copies hold this one at the cut and it is owed there; a record stream may lose it with its last
+    seconds, as it may lose any write of them."""
+    for bucket in STORES:
+        for number in range(count):
+            stop = time.monotonic() + EARLY_S
+            while True:
+                try:
+                    await js.publish(f"$KV.{bucket}.{STRANDED}.{number}", b"2:".ljust(FILL, b"."), timeout=5)
+                    break
+                except (NatsError, OSError):
+                    if time.monotonic() > stop:
+                        raise
+                    await asyncio.sleep(0.25)
+            written[bucket].note(f"{STRANDED}.{number}", 2)
+    written[BESIDE].sure |= {f"{STRANDED}.{number}" for number in range(count)}
 
 
 async def hand(client: Client, name: str, server: str) -> None:
@@ -691,7 +721,8 @@ async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
 
 async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) -> None:
     """Wait until every store holds enough for every copy to have compacted its log, then through the last seconds
-    before the cut. A scene's early server ends before them, and they begin once every stream leads without it."""
+    before the cut. A scene's early server ends before them, and they begin once every stream leads without it and
+    the keys it was stranded with are written again."""
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
@@ -700,6 +731,7 @@ async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) ->
         for bucket in STORES:
             if not await led(client, stream(bucket), EARLY_S):
                 raise RuntimeError(f"{stream(bucket)} has no leader {EARLY_S:g} s after the early server ended")
+        await overtake(client.jetstream(), cluster.scene.early_stuck, written)
     await last_seconds(client.jetstream(), cluster)
 
 
