@@ -22,6 +22,8 @@
     "successor-launch-skips-admission"
   ],
   "tests": [
+    "tests/hive/test_successor_remote_admission.py::test_pending_successor_and_remote_launch_share_the_last_resource_slot",
+    "tests/hive/test_successor_remote_admission.py::test_failed_successor_releases_the_shared_room_for_a_remote_launch",
     "tests/test_successor_admission.py::test_full_cap_admits_only_a_verified_replacement",
     "tests/test_successor_admission.py::test_replacement_does_not_hide_an_already_exceeded_cap",
     "tests/test_successor_admission.py::test_handoff_dry_run_smoke_refuses_a_full_fake_host",
