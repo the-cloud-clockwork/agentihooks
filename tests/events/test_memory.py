@@ -235,10 +235,13 @@ def test_a_zero_backoff_step_delivers_an_event_once_per_fetch(clock):
 
 
 @pytest.fixture(autouse=True)
-def waits(monkeypatch, request):
-    seen = []
+def waits(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> list[float | None]:
+    seen: list[float | None] = []
+    owner, real = threading.get_ident(), threading.Condition.wait
 
-    def wait(self, timeout=None):
+    def wait(self: threading.Condition, timeout: float | None = None) -> bool:
+        if threading.get_ident() != owner:
+            return real(self, timeout)
         seen.append(timeout)
         return False
 
@@ -253,9 +256,16 @@ def blocking():
 
 
 @pytest.fixture
-def wakes(monkeypatch):
-    seen = []
-    monkeypatch.setattr(threading.Condition, "notify_all", lambda self: seen.append(self))
+def wakes(monkeypatch: pytest.MonkeyPatch) -> list[threading.Condition]:
+    seen: list[threading.Condition] = []
+    owner, real = threading.get_ident(), threading.Condition.notify_all
+
+    def notify_all(self: threading.Condition) -> None:
+        if threading.get_ident() != owner:
+            return real(self)
+        seen.append(self)
+
+    monkeypatch.setattr(threading.Condition, "notify_all", notify_all)
     return seen
 
 
@@ -300,7 +310,9 @@ def test_every_change_a_taker_waits_on_wakes_it(bus, wakes):
     assert len(wakes) == 4
 
 
-def test_the_calls_of_another_thread_are_real_and_uncounted(waits: list[float | None], wakes: list[object]) -> None:
+def test_the_calls_of_another_thread_are_real_and_uncounted(
+    waits: list[float | None], wakes: list[threading.Condition]
+) -> None:
     refused: list[str] = []
 
     def neighbour() -> None:
