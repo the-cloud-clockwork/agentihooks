@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import pytest
 from playwright.sync_api import expect
@@ -14,9 +15,9 @@ CATALOG = {
 }
 
 
-def model_page(open_page, catalog=CATALOG):
+def model_page(open_page, catalog=CATALOG, **config):
     payload = layout.status()
-    payload["config"].update(claude_model="opus", codex_model="gpt-6.1-sol")
+    payload["config"].update(claude_model="opus", codex_model="gpt-6.1-sol", **config)
     page = open_page(payload, width=1920)
     page.tab.set_viewport_size({"width": 1920, "height": 1080})
     page.context.route("**/swarm/models", lambda route: route.fulfill(json={"data": catalog}))
@@ -54,6 +55,24 @@ def test_populated_catalog_does_not_add_an_absent_current_model(open_page):
     page.tab.reload()
     expect(page.tab.locator("#cap-claude_model option")).to_have_count(1)
     expect(page.tab.locator("#cap-claude_model option")).to_have_attribute("value", "future-claude")
+
+
+@pytest.mark.feature("ledger-model-controls")
+@pytest.mark.parametrize(
+    ("master_model", "shown"),
+    [("fable", "Claude Fable"), ("opus", "Claude Opus"), ("unlisted", "unlisted"), (None, "—")],
+)
+@pytest.mark.browser
+def test_the_master_model_stands_beside_the_claude_picker_that_moves_workers_only(
+    open_page: Any, master_model: str | None, shown: str
+) -> None:
+    fable = {"model": "fable", "label": "Claude Fable"}
+    page = model_page(open_page, {**CATALOG, "claude": [*CATALOG["claude"], fable]}, master_model=master_model)
+    expect(page.tab.locator("#master-model")).to_have_text(shown)
+    expect(page.tab.locator(".sw-model:has(#cap-claude_model)")).to_contain_text("workers only")
+    expect(page.tab.locator(".sw-model:has(#cap-claude_model) + .sw-cap")).to_have_text(f"master model{shown}")
+    page.tab.locator("#cap-claude_model").select_option("future-claude")
+    expect(page.tab.locator("#master-model")).to_have_text(shown)
 
 
 @pytest.mark.feature("ledger-model-controls")
