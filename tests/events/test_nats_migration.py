@@ -129,7 +129,9 @@ def test_scoped_state_requires_explicit_legacy_key_ownership(buses):
 
 
 @pytest.mark.feature("hub-fan-in-unowned-state")
-def test_hub_fan_in_keeps_other_swarms_while_one_swarm_state_is_unowned(buses, capsys):
+def test_hub_fan_in_keeps_other_swarms_while_one_swarm_state_is_unowned(
+    buses: tuple[nats.NatsBus, nats.NatsBus], capsys: pytest.CaptureFixture[str]
+) -> None:
     legacy, hub = buses
     legacy.state("spoke-work").create("unknown-owner", b"retained")
     hub.migrate_state("rig", "spoke-work", [])
@@ -140,8 +142,8 @@ def test_hub_fan_in_keeps_other_swarms_while_one_swarm_state_is_unowned(buses, c
     assert hub.events.publish("swarm.rig.execution.started", work)
     assert [delivery.event for delivery in consumer.fetch(10, 1000)] == [work]
     assert (
-        "hub: swarm 'stuck' skipped: legacy state requires explicit key ownership: swarm 'stuck' bucket 'spoke-work'"
-        in capsys.readouterr().err
+        "hub: swarm 'stuck' skipped: LegacyStateUnowned: legacy state requires explicit key ownership: "
+        "swarm 'stuck' bucket 'spoke-work'" in capsys.readouterr().err
     )
 
 
