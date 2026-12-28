@@ -17,7 +17,7 @@ from tests.helpers.seat import SLUG, seat_agent
 from tests.swarm.test_cli import env, run
 
 _fixture = env
-pytestmark = [pytest.mark.unit, pytest.mark.feature("refuted-close-command")]
+pytestmark = pytest.mark.unit
 HOLDER, SLAVE, MASTER = "engineer@a1b2c3-0001", "slave@a1b2c3-0002", "master@a1b2c3-0003"
 LINK = "https://github.com/o/r/issues/7#issuecomment-1"
 PULL = "https://github.com/o/r/pull/9"
@@ -67,6 +67,7 @@ def refusal(capsys: pytest.CaptureFixture[str], *flags: str) -> str:
     return capsys.readouterr().err
 
 
+@pytest.mark.feature("refuted-close-command")
 @pytest.mark.parametrize("judge", [SLAVE, MASTER, "operator"])
 def test_a_judged_refuted_cause_closes_with_one_command(
     seated: Any, capsys: pytest.CaptureFixture[str], judge: str
@@ -80,6 +81,7 @@ def test_a_judged_refuted_cause_closes_with_one_command(
     assert row["proof"] == {"refuted": CLAIM, "evidence": LINK, "judged_by": judge}
 
 
+@pytest.mark.feature("refuted-close-command")
 @pytest.mark.parametrize(
     "thread", [[], [said(HOLDER)], [said(SLAVE), said(MASTER, "Cause stands: the log shows it")]], ids=str
 )
@@ -97,11 +99,13 @@ def test_an_unjudged_close_names_the_message_to_the_judge_and_the_wait(
     assert seated.rows["t1"]["state"] == "claimed"
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_the_refusal_carries_the_ledgers_own_reason(seated: Any, capsys: pytest.CaptureFixture[str]) -> None:
     seated.thread = [said(MASTER, "Cause stands: the log shows it")]
     assert f"{MASTER} said Cause stands:" in refusal(capsys, *REFUTED)
 
 
+@pytest.mark.feature("refuted-close-command")
 @pytest.mark.parametrize("flags", [("--pr", PULL), ("--commit", COMMIT)])
 def test_a_refuted_close_refuses_a_landing(
     seated: Any, capsys: pytest.CaptureFixture[str], flags: tuple[str, str]
@@ -111,6 +115,7 @@ def test_a_refuted_close_refuses_a_landing(
     assert seated.rows["t1"]["state"] == "claimed"
 
 
+@pytest.mark.feature("refuted-close-command")
 @pytest.mark.parametrize(("state", "step"), [("OPEN", "close it first"), ("MERGED", "a change landed")])
 def test_a_recorded_pull_request_that_is_open_or_merged_refuses_the_close(
     seated: Any, capsys: pytest.CaptureFixture[str], state: str, step: str
@@ -123,6 +128,7 @@ def test_a_recorded_pull_request_that_is_open_or_merged_refuses_the_close(
     assert seated.rows["t1"]["state"] == "claimed"
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_recorded_pull_request_nobody_can_read_refuses_the_close(
     seated: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -131,12 +137,14 @@ def test_a_recorded_pull_request_nobody_can_read_refuses_the_close(
     assert f"could not read pull request {PULL}" in refusal(capsys, *REFUTED)
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_recorded_commit_refuses_the_close(seated: Any, capsys: pytest.CaptureFixture[str]) -> None:
     seated.thread = [said(SLAVE)]
     seated.rows["t1"]["pr_url"] = COMMIT
     assert "a change landed" in refusal(capsys, *REFUTED)
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_pull_request_closed_unmerged_leaves_the_close_free(seated: Any) -> None:
     seated.thread = [said(SLAVE)]
     seated.rows["t1"]["pr_url"] = PULL
@@ -145,6 +153,7 @@ def test_a_pull_request_closed_unmerged_leaves_the_close_free(seated: Any) -> No
     assert seated.rows["t1"]["state"] == "done"
 
 
+@pytest.mark.feature("refuted-close-command")
 @pytest.mark.parametrize("evidence", [(), ("--evidence", "the log names it")])
 def test_a_refuted_close_needs_one_link_as_evidence(
     seated: Any, capsys: pytest.CaptureFixture[str], evidence: tuple[str, ...]
@@ -153,6 +162,7 @@ def test_a_refuted_close_needs_one_link_as_evidence(
     assert "--evidence as one link" in refusal(capsys, "--refuted", CLAIM, *evidence)
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_fix_an_earlier_close_left_does_not_stand_beside_the_refutation(seated: Any) -> None:
     seated.thread = [said(SLAVE)]
     seated.rows["t1"]["proof"] = {"root_cause": "a stale lock", "evidence": "the log", "fix": COMMIT}
@@ -160,6 +170,7 @@ def test_a_fix_an_earlier_close_left_does_not_stand_beside_the_refutation(seated
     assert "fix" not in seated.rows["t1"]["proof"]
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_refuted_close_beside_a_fix_or_on_another_kind_is_refused(
     seated: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -169,12 +180,14 @@ def test_a_refuted_close_beside_a_fix_or_on_another_kind_is_refused(
     assert ledger_refuted.OTHER_KIND.format(kind="code") in refusal(capsys, *REFUTED)
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_no_flag_names_the_judge(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["sw", "done", *REFUTED, "--judged-by", SLAVE])
     assert "--judged-by" in capsys.readouterr().err
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_fix_close_reads_no_comment(seated: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     seated.rows["t1"].pop("change")
     monkeypatch.delattr(seated, "thread_entries")
@@ -182,6 +195,7 @@ def test_a_fix_close_reads_no_comment(seated: Any, monkeypatch: pytest.MonkeyPat
     assert seated.rows["t1"]["proof"]["fix"] == "release the lock"
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_a_stored_refutation_never_hides_the_open_pull_request_of_a_fix_close(
     seated: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -190,6 +204,7 @@ def test_a_stored_refutation_never_hides_the_open_pull_request_of_a_fix_close(
     assert f"pull request {PULL} is open, not merged" in refusal(capsys, *FIX)
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_the_intent_gate_lets_a_refuted_close_with_no_plan_verdict_pass(tmp_path: Path) -> None:
     command = shlex.join(["agentihooks", "swarm", SLUG, "done", *REFUTED])
     gate = intent.IntentGate()
@@ -197,6 +212,7 @@ def test_the_intent_gate_lets_a_refuted_close_with_no_plan_verdict_pass(tmp_path
     assert gate.decide(bash(command), WHO, verdicts(tmp_path)).allowed
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_the_opening_prompt_of_a_troubleshoot_task_names_the_refuted_close() -> None:
     task = {"id": "t1", "title": "x", "phase": "p1", "kind": "troubleshoot"}
     text = prompt.build("sw", "/repo", "eng", HOLDER, task)
@@ -204,6 +220,7 @@ def test_the_opening_prompt_of_a_troubleshoot_task_names_the_refuted_close() -> 
     assert "Unproven is not refuted" in text
 
 
+@pytest.mark.feature("refuted-close-command")
 def test_the_stop_gate_and_the_scout_text_name_the_refuted_close() -> None:
     task = {"id": "t1", "kind": "troubleshoot"}
     idle = claim_stop.refusal("idle", SLUG, task, None)
