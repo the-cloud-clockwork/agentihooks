@@ -99,6 +99,7 @@ FIRST_CONNECT_RETRIES = 5
 RECONNECT_WAIT_S = 2
 SERVE_WORKERS = 8
 OPEN_WORKERS = 8
+SWARM_SELECT_S = 5.0
 SWARM_OPEN_S = 0.5
 SWARM_RETRY_S = 5.0
 TLS_END_LINE = "returning true from eof_received() has no effect when using ssl"
@@ -1196,8 +1197,10 @@ class NatsBus:
 
         if self._config.provision:
             swarms = self._loop.run(discover_swarms(self._js))
+            with calls_within(SWARM_SELECT_S):
+                swarms = self._selected(swarms)
             with self._scan_lock, calls_within(SWARM_OPEN_S):
-                self._scan_swarms(self._selected(swarms))
+                self._scan_swarms(swarms)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
             return legacy + [
