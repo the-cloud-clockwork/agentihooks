@@ -1,3 +1,3 @@
-from scripts.feature_checks.expert_seat_step_floor import check
+from scripts.feature_checks import expert_seat_step_floor
 
-__all__ = ["check"]
+check = expert_seat_step_floor.check
