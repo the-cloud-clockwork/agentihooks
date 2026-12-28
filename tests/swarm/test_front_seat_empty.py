@@ -1,4 +1,5 @@
 from dataclasses import replace
+from unittest.mock import Mock
 
 import pytest
 
@@ -158,6 +159,70 @@ def test_a_failed_launch_revokes_the_still_valid_cached_front_lease(play: Round)
     assert play.acting() == SECOND
     assert not stand_in.may_act_here("sw").may
     assert lease_file.read("sw") == cached
+
+
+@pytest.mark.parametrize(("hive", "state"), [("root", "working"), ("spare", "starting")])
+@pytest.mark.feature("front-seat-empty-passes-duties")
+def test_no_qualified_stand_in_starts_automation_after_the_grace(play: Round, hive: str, state: str) -> None:
+    leaves(play, play.front)
+    other = replace(
+        play.second,
+        hive=hive,
+        state=state,
+        runtime_target={**play.second.runtime_target, "host_id": hive},
+    )
+    play.store.put_agent("sw", other)
+    for name in play.on:
+        play.on[name] = [agent for agent in play.on[name] if agent.name != other.name]
+    play.on[hive].append(other)
+    play.beat()
+    play.store.update("sw", master_move_grace=17)
+    down: dict[str, int] = {}
+    launch = Mock(return_value=42)
+
+    def check() -> list[str]:
+        return master_fallback.check(
+            play.store, {master_fallback.SWARMS: "sw"}, play.runtime.live_names, play.now.ms, down, launch
+        )
+
+    assert check() == []
+    play.after(16_999)
+    assert check() == []
+    play.after(1)
+    assert len(check()) == 1
+    launch.assert_called_once_with("sw")
+    assert check() == []
+
+
+@pytest.mark.feature("front-seat-empty-passes-duties")
+def test_a_missed_front_hook_does_not_shorten_the_automation_grace(play: Round) -> None:
+    leaves(play, play.front)
+    leaves(play, play.second)
+    launched = succeeds(play, play.front, "starting")
+    play.on["root"].append(launched)
+    down: dict[str, int] = {}
+    launch = Mock(return_value=42)
+    grace_ms = play.store.config("sw").master_move_grace * 1000
+
+    def after(ms: int) -> None:
+        play.after(ms)
+        play.store.redis.delete(idle.key("sw", "heartbeat", launched.name))
+
+    def check() -> list[str]:
+        return master_fallback.check(
+            play.store, {master_fallback.SWARMS: "sw"}, play.runtime.live_names, play.now.ms, down, launch
+        )
+
+    after(0)
+    assert check() == []
+    after(master_start.DEADLINE_MS)
+    assert check() == []
+    after(grace_ms - master_start.DEADLINE_MS - 1)
+    assert check() == []
+    after(1)
+    assert len(check()) == 1
+    launch.assert_called_once_with("sw")
+    assert check() == []
 
 
 @pytest.mark.feature("front-seat-empty-passes-duties")

@@ -18,10 +18,8 @@ from typing import Any, TypeGuard
 
 from scripts.hive import registry
 from scripts.hive.reports import key
-from scripts.inbox.seats import seat_address
 from scripts.storage.errors import StoreError
 from scripts.swarm import master_critical, master_move
-from scripts.swarm.store import MASTER
 
 MINUTES = "AGENTIHOOKS_MASTER_FALLBACK_MINUTES"
 SWARMS = "AGENTIHOOKS_MASTER_FALLBACK_SWARMS"
@@ -231,18 +229,11 @@ def check(
         hive = registry.show(store.redis, home) if home else None
         beating = hive is not None and registry.live(hive, now_ms) and not stand_in.current(store.redis, slug).state
         wait_ms = config.master_move_grace * 1000 if beating else limit_ms
-        empty = beating and stand_in.front_empty(store, config, live, now_ms)
+        empty = stand_in.front_empty(store, config, live, now_ms) if beating else None
         has_master = master_live(store, slug, live)
-        others = any(
-            agent.lane == MASTER
-            and agent.seat not in ("", seat_address(slug, MASTER))
-            and agent.state != "finished"
-            and agent.name in live
-            for agent in store.agents(slug)
-        )
-        if empty and not others:
+        if empty is not None and stand_in.candidate(store, config, now_ms) is None:
             has_master = False
-            down_since.setdefault(slug, now_ms - wait_ms)
+            down_since.setdefault(slug, empty.since)
         if step(slug, has_master, now_ms, down_since, wait_ms):
             code = launch(slug)
             lines.append(json.dumps({"swarm": slug, "master_up": code, "at": now_ms}))
