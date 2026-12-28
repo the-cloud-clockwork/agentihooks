@@ -684,7 +684,7 @@ def _fresh_checks_step(
 def run(
     root: Path,
     base: str,
-    execute: Callable[..., subprocess.CompletedProcess] = subprocess.run,
+    execute: Callable[..., subprocess.CompletedProcess[Any]] = subprocess.run,
     branch: str = "",
     required: bool = False,
     landing: bool = False,
