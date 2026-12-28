@@ -69,7 +69,7 @@ def test_the_doctors_fix_is_claimable_once_its_cause_is_proven(fix: str) -> None
 @pytest.mark.parametrize("kind", ["code", "ci", "ops", "tune", None])
 @pytest.mark.feature("refuted-cause-holds-fix")
 def test_a_task_that_lands_a_change_waits(kind: str | None) -> None:
-    found = rows(**({"kind": kind} if kind else {}))
+    found = rows(REFUTED, **({"kind": kind} if kind else {}))
     assert task_dependencies.ready(found["work"], found) is False
     assert claim_hold.waits(found["work"], found) == reason("cause")
 
