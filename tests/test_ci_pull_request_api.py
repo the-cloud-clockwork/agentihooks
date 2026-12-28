@@ -405,14 +405,7 @@ def test_no_script_a_step_runs_calls_the_api() -> None:
     if (ROOT / "scripts/ci_wall_clock.py").exists():
         expected.append("scripts/ci_wall_clock.py")
     expected.append("scripts/ci_double_patch.py")
-    expected.extend(
-        [
-            "scripts/ci_memory_room.py",
-            "tests/memory_room.py",
-            "tests/gates/test_claim_stop_executor.py",
-            "tests/swarm_ledger/chrome.py",
-        ]
-    )
+    expected.append("scripts/ci_memory_room.py")
     routing_contracts = [
         "tests/test_ci_anton_runners.py",
         "tests/test_ci_runner_classes.py",
