@@ -33,12 +33,11 @@ class Sidecar:
     def running(self) -> Path:
         return self.folder / "running"
 
-    def start(
-        self,
-        *signals: signal.Signals,
-        code: int = 0,
-        boot: str = "first",
-        **env: str,
+    def start(self, *signals: signal.Signals, code: int = 0, boot: str = "first", **env: str) -> list[list[str]]:
+        return self.start_with(env, *signals, code=code, boot=boot)
+
+    def start_with(
+        self, env: dict[str, str], *signals: signal.Signals, code: int = 0, boot: str = "first"
     ) -> list[list[str]]:
         log = self.folder / "log"
         log.write_text("")
@@ -127,7 +126,7 @@ def test_the_image_starts_through_the_script() -> None:
 @pytest.mark.feature("ci-docker-keeps-its-data-on-a-disk-of-its-own")
 @pytest.mark.parametrize("env", [{}, *({"DOCKER_OWN_DISK": v} for v in ("", "0", "true"))])
 def test_without_the_switch_the_daemon_starts_as_the_docker_image_does(sidecar: Sidecar, env: dict[str, str]) -> None:
-    assert sidecar.start(**env) == [_daemon(sidecar)]
+    assert sidecar.start_with(env) == [_daemon(sidecar)]
     assert not sidecar.data.exists()
 
 
@@ -198,7 +197,7 @@ def test_the_volatile_switch_alone_picks_the_other_daemon(
     system never get the switch: they are not formatted anew after a power cut."""
     entrypoint = sidecar.folder / "bin/dockerd-entrypoint.sh"
     entrypoint.write_text('#!/bin/sh\necho "$PATH" > "$LOG.path"\n')
-    sidecar.start(**env)
+    sidecar.start_with(env)
     first = (sidecar.folder / "log.path").read_text().split(":")[0]
     assert (first == "/usr/local/libexec/volatile") is volatile
     assert " /usr/local/libexec/volatile/dockerd\n" in SIDECAR.read_text()

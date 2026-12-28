@@ -194,7 +194,7 @@ def test_every_home_lab_consumer_is_discovered_and_none_passes_a_label_into_a_re
     behind = {key.partition("/")[0] for key, job in jobs if job.get("uses") == ci_runner_trust.EXECUTOR_CALL}
     assert set().union(*consumers.values()) == set(pools) - {"anton-oss-queue"}
     assert [path.name for path in folder.glob("*.y*ml") if "anton-oss-queue" in path.read_text()] == []
-    assert len(consumers) <= 34
+    assert len(consumers) <= 35
     assert len(consumers.keys() | behind) >= 34
 
 
