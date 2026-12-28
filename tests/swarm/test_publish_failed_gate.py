@@ -1,0 +1,66 @@
+from types import SimpleNamespace
+
+import pytest
+
+from scripts.swarm import publish
+from scripts.swarm.store import SwarmError
+from tests.swarm.test_publish import git, publication, repository
+
+pytestmark = pytest.mark.unit
+_fixtures = (publication, repository)
+
+CLEAN = "docs sanity: 0 hit(s), 3 held by the baseline, 0 private keyword(s) loaded"
+SCANNER = f"print('ci_prepush: public page words', flush=True)\nprint({CLEAN!r}, file=sys.stderr, flush=True)\n"
+FAILED_ABOVE_A_CLEAN_LAST_GATE = (
+    "import sys\n"
+    "print('ci_prepush: changelog fragments\\nchangelog.d/probe.md: starts with no heading')\n"
+    "print('ci_prepush: changelog fragments took 0.10s')\n"
+    "print('ci_prepush: ruff check\\nAll checks passed!\\nci_prepush: ruff check took 0.10s')\n"
+    "print('ci_prepush: ruff format\\nWould reformat: probe.py', flush=True)\n"
+    "print('probe.py: read twice', file=sys.stderr, flush=True)\n"
+    "print('ci_prepush: ruff format took 0.10s')\n"
+    f"{SCANNER}"
+    "print('ci_prepush: public page words took 0.10s\\nci_prepush: the gate took 0.40s')\n"
+    "print('ci_prepush: changelog fragments, ruff format failed; fix them, commit and run again before pushing.')\n"
+    "sys.exit(1)\n"
+)
+BROKEN_BEFORE_ITS_CLOSING_LINE = f"import sys\n{SCANNER}sys.exit('the check broke')\n"
+
+
+def refusal(publication: SimpleNamespace, gate: str) -> str:  # noqa: F811
+    root = publication.root
+    (root / "scripts" / "ci_prepush" / "__main__.py").write_text(gate)
+    git(root, "commit", "-qm", "Change the gate", "scripts/ci_prepush/__main__.py")
+    with pytest.raises(SwarmError) as refused:
+        publish.publish(
+            "swarm", publication.agent, str(publication.repo), publication.ledger, "Change chosen", ["chosen.txt"]
+        )
+    assert git(root, "ls-remote", "origin", "refs/heads/engineer-test") == ""
+    said, _, following = str(refused.value).partition("; Next: ")
+    assert following == "agentihooks swarm swarm publish --message 'Change chosen' -- chosen.txt"
+    return said.partition(" failed: ")[2]
+
+
+@pytest.mark.feature("publish-names-failed-gate")
+def test_a_refused_publish_names_each_failed_gate_with_its_findings(
+    publication: SimpleNamespace,  # noqa: F811
+) -> None:
+    assert refusal(publication, FAILED_ABOVE_A_CLEAN_LAST_GATE).splitlines() == [
+        "changelog fragments, ruff format",
+        "ci_prepush: changelog fragments",
+        "changelog.d/probe.md: starts with no heading",
+        "ci_prepush: ruff format",
+        "Would reformat: probe.py",
+        "probe.py: read twice",
+    ]
+
+
+@pytest.mark.feature("publish-names-failed-gate")
+def test_a_check_that_names_no_failed_gate_is_shown_whole(
+    publication: SimpleNamespace,  # noqa: F811
+) -> None:
+    assert refusal(publication, BROKEN_BEFORE_ITS_CLOSING_LINE).splitlines() == [
+        "ci_prepush: public page words",
+        CLEAN,
+        "the check broke",
+    ]
