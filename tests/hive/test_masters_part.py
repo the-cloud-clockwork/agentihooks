@@ -18,7 +18,7 @@ from tests.hive.test_remove import Clock, Run, _host
 if TYPE_CHECKING:
     from scripts.inbox.record_client import StoreClient
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-masters-part")]
+pytestmark = pytest.mark.unit
 
 HIVE = "hive-ab23"
 RECORD = invite.default_path(HIVE)
@@ -66,6 +66,7 @@ def _beat(redis: "StoreClient", hive_id: str, name: str, at: int) -> None:
     registry.beat(redis, hive_id, {"heartbeat_at": at, "version": "2.17.1"})
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_masters_invite_makes_a_second_member_linked_to_its_hive(redis: "StoreClient", bao: TokenBao) -> None:
     assert _invited(HIVE) == 0
     [hive] = auth.members(redis)
@@ -85,6 +86,7 @@ def test_the_masters_invite_makes_a_second_member_linked_to_its_hive(redis: "Sto
     assert list(bao.tokens.values()) == [env[openbao_kv.TOKEN_ENV]]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_second_masters_invite_replaces_the_part_and_keeps_its_name(redis: "StoreClient", bao: TokenBao) -> None:
     _invited(HIVE)
     _invited(HIVE, "--masters")
@@ -100,6 +102,7 @@ def test_a_second_masters_invite_replaces_the_part_and_keeps_its_name(redis: "St
     assert (auth.member(redis, second) or {})["name"] == name
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_follows_its_hive_to_the_member_that_replaces_it(redis: "StoreClient", bao: TokenBao) -> None:
     _invited(HIVE)
     _invited(HIVE, "--masters")
@@ -113,6 +116,7 @@ def test_a_part_follows_its_hive_to_the_member_that_replaces_it(redis: "StoreCli
 
 
 @pytest.mark.parametrize("masters", [False, True])
+@pytest.mark.feature("hive-masters-part")
 def test_an_invite_whose_record_is_not_written_leaves_every_link_as_it_was(
     redis: "StoreClient", bao: TokenBao, masters: bool
 ) -> None:
@@ -127,6 +131,7 @@ def test_an_invite_whose_record_is_not_written_leaves_every_link_as_it_was(
     assert auth.members(redis) == members
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_masters_invite_without_its_hive_is_refused_before_any_member_is_made(
     redis: "StoreClient", bao: TokenBao, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -137,6 +142,7 @@ def test_a_masters_invite_without_its_hive_is_refused_before_any_member_is_made(
     assert bao.created == []
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_is_never_invited_as_a_hive_or_written_over_its_hives_record(
     redis: "StoreClient", bao: TokenBao, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -161,6 +167,7 @@ def _listed(capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch)
 
 
 @pytest.mark.parametrize(("quiet_ms", "state"), [(0, "live"), (registry.LIVE_MS + 60_000, "lost")])
+@pytest.mark.feature("hive-masters-part")
 def test_the_hive_list_shows_a_part_and_its_state_inside_its_hive(
     held: RedisStore,
     bao: TokenBao,
@@ -188,6 +195,7 @@ def test_the_hive_list_shows_a_part_and_its_state_inside_its_hive(
     ]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_whose_hive_is_gone_is_listed_as_a_hive_of_its_own(
     held: RedisStore, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -198,6 +206,7 @@ def test_a_part_whose_hive_is_gone_is_listed_as_a_hive_of_its_own(
     assert [line.split("\t")[0] for line in _listed(capsys, monkeypatch)] == ["part"]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_message_names_a_part_by_its_hive(redis: "StoreClient") -> None:
     _beat(redis, "main", HIVE, 1)
     _beat(redis, "part", "hive-cd45", 1)
@@ -206,6 +215,7 @@ def test_a_message_names_a_part_by_its_hive(redis: "StoreClient") -> None:
     assert hive_names.by_id(redis) == {"main": HIVE, "part": HIVE}
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_login_that_may_not_read_the_links_folds_nothing(
     redis: "StoreClient", monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -218,6 +228,7 @@ def test_a_login_that_may_not_read_the_links_folds_nothing(
     assert fold.owners(redis, [{"id": "main"}]) == {}
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_placement_reads_the_two_members_apart(held: RedisStore) -> None:
     now = int(time.time() * 1000)
     _beat(held.redis, "main", HIVE, now)
@@ -231,6 +242,7 @@ def test_placement_reads_the_two_members_apart(held: RedisStore) -> None:
 
 
 @pytest.mark.parametrize("dry_run", [True, False])
+@pytest.mark.feature("hive-masters-part")
 def test_removing_a_hive_removes_its_part_first(held: RedisStore, bao: TokenBao, tmp_path: Path, dry_run: bool) -> None:
     _invited(HIVE)
     _invited(HIVE, "--masters")
@@ -265,6 +277,7 @@ def test_removing_a_hive_removes_its_part_first(held: RedisStore, bao: TokenBao,
     assert deleted == [invite.default_path(name), RECORD]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_removing_a_part_alone_leaves_its_hive(held: RedisStore, bao: TokenBao, tmp_path: Path) -> None:
     _invited(HIVE)
     _invited(HIVE, "--masters")
