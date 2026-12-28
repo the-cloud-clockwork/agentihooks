@@ -391,12 +391,12 @@ class Queue:
         """The pending jobs with their scores, and the jobs every reader of the queue keeps, each with the score it was
         read at. What a Job holds of a pending record changes only together with its score. A lost connection drops all
         that was kept; what a walk from before it keeps names the old count of cuts, so the next walk drops that too."""
-        cuts = self.client.cuts()
-        since, read = self._read
-        if cuts != since:
-            self.client.forget()
-            read = {}
-            self._read = cuts, read
+        if self.client.cuts() != self._read[0]:
+            with self._reading:
+                if (cuts := self.client.cuts()) != self._read[0]:
+                    self.client.forget()
+                    self._read = cuts, {}
+        read = self._read[1]
         order = self.client.zrange(_key("pending"), 0, -1, withscores=True)
         for gone in set(read).difference(job for job, _ in order):
             read.pop(gone, None)

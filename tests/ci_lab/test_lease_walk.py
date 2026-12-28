@@ -159,6 +159,37 @@ def test_two_walks_that_need_the_same_jobs_at_once_read_them_once(monkeypatch: p
 
 
 @pytest.mark.feature("lab-walks-share-reads")
+def test_two_walks_that_meet_a_lost_connection_at_once_read_the_queue_again_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    jobs = queue.Queue(StoreDouble())
+    names = jobs.enqueue([unit("a"), unit("b")], "head", {}, rank=1)
+    asked, beside, forgotten = list[str](), list[str](), list[bool]()
+    read = jobs.jobs
+    other = Thread(target=lambda: beside.extend(name for name, _ in jobs.waiting()), daemon=True)
+
+    def forgetting() -> None:
+        forgotten.append(True)
+        if len(forgotten) == 1:
+            other.start()
+            time.sleep(0.5)
+
+    def reading(wanted: Sequence[str]) -> Iterator[queue.Job | None]:
+        asked.extend(wanted)
+        return read(wanted)
+
+    monkeypatch.setattr(jobs.client, "cuts", lambda: 1)
+    monkeypatch.setattr(jobs.client, "forget", forgetting)
+    monkeypatch.setattr(jobs, "jobs", reading)
+    assert [name for name, _ in jobs.waiting()] == names
+    other.join(30)
+    assert beside == names
+    assert [name for name, _ in jobs.waiting()] == names
+    assert asked == names
+    assert forgotten == [True]
+
+
+@pytest.mark.feature("lab-walks-share-reads")
 def test_a_job_that_moved_is_read_again_at_its_new_place(clock: Clock) -> None:
     jobs = Slow(clock)
     names = jobs.enqueue([unit("a"), unit("b")], "head", {}, rank=3)
