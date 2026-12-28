@@ -38,6 +38,7 @@ from scripts.events.record_names import BUCKET, LOGIN_BUCKET
 from scripts.stream_keeper import files
 from scripts.stream_keeper import watch as pages
 from tests.chaos import disk, tasks
+from tests.chaos.fronts import Fronts
 from tests.chaos.starters import Starters
 from tests.events.nats_server import wait_listening
 
@@ -82,8 +83,9 @@ class Scene:
     again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits. The
     server `early` names ends some seconds before the others with all it wrote on its disk: its copy then stands,
     older than theirs, as one did on 26 December 2026. `lost` names the machines the scene takes away, every machine
-    when it names none. With `apart_s` they lose no power: their servers stand still for that long and go on, as two
-    hosts that do not reach each other. The keeper of a scene counts a stream as without a leader after
+    when it names none. With `apart_s` they lose no power: every server runs on, and each route between them and the
+    other machines passes a relay of the play that is closed and refuses for that long, as two hosts whose one link is
+    down. The keeper of a scene counts a stream as without a leader after
     `keeper_waits_s`."""
 
     name: str
@@ -211,12 +213,14 @@ class Server:
         self.client, self.route, self.monitor, self.files = own_port(), own_port(), own_port(), own_port()
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.before = folder / "before"
-        self.plain = False
+        self.front = 0
         self.process: subprocess.Popen[bytes] | None = None
 
     def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
-        """What the chart gives a live server, without its logins and certificates."""
+        """What the chart gives a live server, without its logins and certificates. A server with a front tells the
+        others that address as its own, so none learns a way to it that passes no front."""
         kept = {"store_dir": str(self.data), "max_file_store": STORE_ROOM} | ({"sync_interval": sync} if sync else {})
+        told = {"advertise": f"127.0.0.1:{self.front}"} if self.front else {}
         return {
             "server_name": self.name,
             "listen": f"127.0.0.1:{self.client}",
@@ -224,16 +228,15 @@ class Server:
             "server_tags": [self.name],
             "max_control_line": 65536,
             "jetstream": kept,
-            "cluster": {"name": CLUSTER, "listen": f"127.0.0.1:{self.route}", "routes": routes},
+            "cluster": {"name": CLUSTER, "listen": f"127.0.0.1:{self.route}", "routes": routes} | told,
         }
 
     def start(self) -> None:
         """Start the server under the disk watch, after the copy of its record streams that the step before a
-        live server's start takes. A plain server, which never loses power, runs without the watch, so it can be
-        held still."""
+        live server's start takes."""
         with suppress(files.NoCopy):
             files.keep(self.data, self.before, COPIED, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-        watch = [] if self.plain else [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
+        watch = [sys.executable, "-m", "tests.chaos.disk", str(self.journal)]
         with self.log.open("a") as out:
             self.process = subprocess.Popen(
                 [*watch, self.binary, "-c", str(self.folder / "server.conf")],
@@ -244,7 +247,7 @@ class Server:
         wait_listening(self.client, self.process, 30, self.log)
 
     def pid(self) -> int:
-        return self.process.pid if self.plain and self.process else disk.synced(self.journal)[0]
+        return disk.synced(self.journal)[0]
 
     def end(self) -> None:
         """End the server as a power cut does, without a word to it."""
@@ -292,13 +295,32 @@ class Cluster:
             Server(folder / name, name, machine, binary)
             for name, machine in zip(SERVERS[: len(scene.machines)], scene.machines, strict=True)
         ]
-        routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
+        self.fronts: Fronts | None = None
+        self.reached_apart = dict[str, list[str]]()
+        if scene.apart_s:
+            for one in self.servers:
+                one.front = own_port()
+            self.fronts = Fronts({one.front: one.route for one in self.servers})
         for one in self.servers:
             one.sync_takes_s = scene.sync_takes_s.get(one.machine, 0.0)
-            one.plain = bool(scene.apart_s) and one.machine in scene.lost
             one.folder.mkdir(parents=True)
             sync = scene.sync_on.get(one.machine, scene.sync)
-            (one.folder / "server.conf").write_text(json.dumps(one.settings(routes, sync)))
+            (one.folder / "server.conf").write_text(json.dumps(one.settings(self.routes(one), sync)))
+
+    def routes(self, of: Server) -> list[str]:
+        lost = self.scene.lost
+        far = {one.name for one in self.servers if one.front and (one.machine in lost) != (of.machine in lost)}
+        return [f"nats://127.0.0.1:{one.front if one.name in far else one.route}" for one in self.servers]
+
+    def reached(self) -> dict[str, list[str]]:
+        found = dict[str, list[str]]()
+        for one in self.servers:
+            with DIRECT.open(f"http://127.0.0.1:{one.monitor}/routez", timeout=3) as page:
+                found[one.name] = sorted({route["remote_name"] for route in json.load(page)["routes"]})
+        return found
+
+    def kept_apart(self) -> dict[str, Any]:
+        return {"reached_while_apart": self.reached_apart} if self.fronts else {}
 
     @property
     def urls(self) -> list[str]:
@@ -311,6 +333,8 @@ class Cluster:
 
     def start(self) -> None:
         """Start every server that does not run."""
+        if self.fronts is not None and not self.fronts.thread.is_alive():
+            self.fronts.start()
         for one in self.servers:
             if one.process is None or one.process.poll() is not None:
                 one.start()
@@ -318,10 +342,12 @@ class Cluster:
     def end(self) -> None:
         for one in self.servers:
             one.end()
+        if self.fronts is not None:
+            self.fronts.end()
 
     def settle(self, machine: str) -> None:
         for one in self.servers:
-            if one.machine == machine and not one.plain:
+            if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
     def end_early(self) -> bool:
@@ -343,18 +369,17 @@ class Cluster:
         return {one.name: disk.cut(one.data, one.journal) if one in taken else {} for one in self.servers}
 
     async def away(self) -> dict[str, dict[str, int]]:
-        """Take the scene's machines away: cut from power, or with `apart_s` only held still for that long, with
-        nothing of their disks lost; the bytes each file of each server lost."""
+        """Take the scene's machines away: cut from power, or with `apart_s` out of the others' reach for that long
+        while every server runs, with nothing of their disks lost; the bytes each file of each server lost."""
         if (self.scene.lost and not self.taken) or (self.scene.apart_s and not self.scene.lost):
             raise ValueError(f"the scene takes none of its machines away: {self.scene.lost}")
-        if not self.scene.apart_s:
+        if self.fronts is None:
             return self.cut()
-        pids = [one.pid() for one in self.taken]
-        for pid in pids:
-            os.kill(pid, signal.SIGSTOP)
-        await asyncio.sleep(self.scene.apart_s)
-        for pid in pids:
-            os.kill(pid, signal.SIGCONT)
+        self.fronts.close()
+        await asyncio.sleep(self.scene.apart_s / 2)
+        self.reached_apart = await asyncio.to_thread(self.reached)
+        await asyncio.sleep(self.scene.apart_s / 2)
+        self.fronts.open()
         return {one.name: {} for one in self.servers}
 
 
@@ -879,6 +904,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         for writer in writers:
             writer.cancel()
         stages["cut"] = since(began)
+        report |= cluster.kept_apart()
         cluster.start()
         stages["started again"] = since(began)
         if starting is not None:
