@@ -1,8 +1,10 @@
 """The tags of the served components, one visibility rule over them, and the hints and versions of the tools."""
 
 import asyncio
+import sys
 from collections.abc import Awaitable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -283,11 +285,18 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 @pytest.mark.parametrize(
     ("old", "new"), [("enforcement_drop", "enforcement_clear"), ("condition_clear", "enforcement_list")]
 )
-async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(old: str, new: str) -> None:
-    from hooks.mcp import _tags, build_server
+async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(
+    monkeypatch: pytest.MonkeyPatch, old: str, new: str
+) -> None:
+    from hooks.mcp import _registry, _tags, build_server, enforcement
 
-    server = build_server(["enforcement"])
-    _tags.deprecated_alias(server, old, new)
+    def register(mcp: Any) -> None:
+        enforcement.register(mcp)
+        _tags.deprecated_alias(mcp, old, new)
+
+    monkeypatch.setitem(sys.modules, "tests.renamed", SimpleNamespace(register=register))
+    monkeypatch.setitem(_registry.CATEGORY_MODULES, "renamed", "tests.renamed")
+    server = build_server(["renamed"])
     async with caller(server, None, sent=PERSON) as client:
         tool = next(tool for tool in await client.list_tools() if tool.name == old)
     assert tool.annotations and tool.annotations.destructive_hint and (tool.meta or {})[ASK] is True
