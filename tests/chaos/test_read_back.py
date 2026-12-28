@@ -13,10 +13,12 @@ from tests.chaos import power
 
 class Returning:
     """Servers after one host came back: every stream names its leader at once, and a stream whose copies choose
-    their leader anew refuses its first asks."""
+    their leader anew refuses its first asks. `later` names, for a store, which of its reads is refused once, as a
+    lead that is handed over refuses one."""
 
-    def __init__(self, refusals: dict[str, int]) -> None:
+    def __init__(self, refusals: dict[str, int], later: dict[str, int] | None = None) -> None:
         self.left, self.held, self.last = dict(refusals), dict[str, tuple[int, bytes]](), 0
+        self.later, self.reads = dict(later or {}), dict[str, int]()
 
     def jetstream(self, timeout: float | None = None) -> "Returning":
         return self
@@ -35,6 +37,10 @@ class Returning:
 
     async def get_last_msg(self, stream: str, subject: str) -> SimpleNamespace:
         self.refuse(subject)
+        bucket = subject.split(".")[1]
+        self.reads[bucket] = self.reads.get(bucket, 0) + 1
+        if self.later.get(bucket) == self.reads[bucket]:
+            raise ServiceUnavailableError
         if subject == power.GATE:
             return SimpleNamespace(seq=1, data=power.OPEN, headers=None)
         if subject not in self.held:
@@ -58,7 +64,10 @@ def test_a_stream_whose_copies_choose_their_leader_anew_is_read_once_it_takes_a_
 
 
 @pytest.mark.feature("records-outlast-one-host")
-def test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_and_told_as_it_is() -> None:
+def test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_and_told_as_it_is(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(power, "READ_S", 0.5)
     client: Any = Returning({power.BESIDE: 1_000_000})
     owed: dict[str, dict[str, dict[str, int]]] = {bucket: {} for bucket in power.STORES}
 
@@ -66,6 +75,16 @@ def test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_
 
     beside = found[power.stream(power.BESIDE)]
     assert not beside["takes"] and beside["revived"] == ["gone.0: ServiceUnavailableError, the rest was not read"]
+
+
+@pytest.mark.feature("records-outlast-one-host")
+def test_a_read_that_is_refused_once_while_a_lead_is_handed_over_is_asked_again_and_counts_as_no_loss() -> None:
+    client: Any = Returning({}, later={power.BUCKET: 40, power.BESIDE: 7})
+    owed: dict[str, dict[str, dict[str, int]]] = {bucket: {} for bucket in power.STORES}
+
+    found = asyncio.run(power.came_back(client, owed, 30.0, power.SCENES["fast-anton-lost"]))
+
+    assert [(one["takes"], one["revived"]) for name, one in found.items() if name.startswith("KV_")] == [(True, [])] * 3
 
 
 class Counting:

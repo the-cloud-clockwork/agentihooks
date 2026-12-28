@@ -55,6 +55,7 @@ OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
 OLDER_PAUSE_S = 0.004
+READ_S = 10.0
 LIVE_WAITS_S, HOME_S = 20.0, 90.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -504,6 +505,22 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
                 await asyncio.sleep(written.pause_s)
 
 
+async def last_of(js: JetStreamContext, bucket: str, key: str) -> Any:
+    """The last record of the key, asked again for `READ_S` while the stream refuses: a lead that is handed over
+    and copies that choose their leader anew refuse a read for a moment. A key the stream does not hold is told at
+    once."""
+    stop = time.monotonic() + READ_S
+    while True:
+        try:
+            return await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
+        except NotFoundError:
+            raise
+        except (NatsError, OSError):
+            if time.monotonic() > stop:
+                raise
+            await asyncio.sleep(0.25)
+
+
 async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
     """Write down each machine's disk at the age its kernel had reached, the oldest first, write the warm keys once
     more, which no disk holds at the cut, then wait until every copy has compacted its log once more: its snapshot
@@ -541,7 +558,7 @@ async def missing(client: Client, bucket: str, owed: Mapping[str, int]) -> list[
     js, lost = client.jetstream(timeout=5), []
     for key, count in sorted(owed.items()):
         try:
-            held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.{key}")
+            held = await last_of(js, bucket, key)
         except NotFoundError:
             lost.append(f"{key}: NotFoundError")
             continue
@@ -597,7 +614,7 @@ async def revived(client: Client, bucket: str) -> list[str]:
     js, back = client.jetstream(timeout=5), list[str]()
     for number in range(GONE):
         try:
-            held = await js.get_last_msg(stream(bucket), f"$KV.{bucket}.gone.{number}")
+            held = await last_of(js, bucket, f"gone.{number}")
         except NotFoundError:
             continue
         except (NatsError, OSError) as error:

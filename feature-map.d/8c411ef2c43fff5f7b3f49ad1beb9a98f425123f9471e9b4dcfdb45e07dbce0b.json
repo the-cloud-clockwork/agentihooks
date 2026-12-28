@@ -7,6 +7,7 @@
   "tests": [
     "tests/chaos/test_power.py::test_with_the_lead_on_the_synced_drive_the_record_streams_outlast_one_host_lost_or_out_of_reach",
     "tests/chaos/test_read_back.py::test_a_stream_whose_copies_choose_their_leader_anew_is_read_once_it_takes_a_record_again",
-    "tests/chaos/test_read_back.py::test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_and_told_as_it_is"
+    "tests/chaos/test_read_back.py::test_a_stream_that_never_takes_a_record_again_is_read_when_the_time_is_over_and_told_as_it_is",
+    "tests/chaos/test_read_back.py::test_a_read_that_is_refused_once_while_a_lead_is_handed_over_is_asked_again_and_counts_as_no_loss"
   ]
 }
