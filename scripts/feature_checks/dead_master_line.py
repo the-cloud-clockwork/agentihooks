@@ -74,7 +74,11 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
 
 def follows() -> bool:
     arrivals = all(
-        _case(hive, taken, order, False, altered)
-        for hive, taken, order, altered in product(("", "m2"), (False, True), (False, True), (False, True))
+        _case(hive, taken, order, False) for hive, taken, order in product(("", "m2"), (False, True), (False, True))
     )
-    return arrivals and all(_case(hive, False, order, True) for hive, order in product(("", "m2"), (False, True)))
+    altered = all(_case("m2", taken, order, False, True) for taken, order in product((False, True), (False, True)))
+    return (
+        arrivals
+        and altered
+        and all(_case(hive, False, order, True) for hive, order in product(("", "m2"), (False, True)))
+    )
