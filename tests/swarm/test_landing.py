@@ -485,20 +485,54 @@ def landed_by(bench: Bench, store: RedisStore, monkeypatch: pytest.MonkeyPatch, 
     landing.command(store, "sw", agent, lambda: agent, str(bench.root.parent / "first"))
 
 
+SUCCESSOR = AgentRecord(SECOND_EXPERT, "expert", "expert-1", seat="expert-1@sw")
+
+
 @pytest.mark.feature("one-landing-step")
+@pytest.mark.parametrize("branch", ["expert-a1b2c3-0001", "expert-a1b2c3-0001-2"])
 def test_an_expert_lands_the_worktree_an_earlier_expert_of_its_lineage_left(
     bench: Bench,
     store: RedisStore,
     left: list[Path],
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    branch: str,
 ) -> None:
+    git(bench.root, "branch", "-m", branch)
     dev = bench.dev()
 
-    landed_by(bench, store, monkeypatch, AgentRecord(SECOND_EXPERT, "expert", "expert-1", seat="expert-1@sw"))
+    landed_by(bench, store, monkeypatch, SUCCESSOR)
 
     assert json.loads(capsys.readouterr().out)["head"] == bench.dev() != dev
     assert (len(bench.checks()), left) == (1, [bench.root])
+
+
+@pytest.mark.feature("one-landing-step")
+@pytest.mark.parametrize(
+    ("branch", "folder", "refusal"),
+    [
+        ("expert-a1b2c3-00010", "work", "does not belong to this task"),
+        ("my-expert-a1b2c3-0001", "work", "does not belong to this task"),
+        ("expert-a1b2c3-0001", "first", "run land in your own worktree"),
+    ],
+)
+def test_an_expert_lands_an_earlier_worktree_only_by_its_exact_name_and_from_inside_it(
+    bench: Bench,
+    store: RedisStore,
+    left: list[Path],
+    monkeypatch: pytest.MonkeyPatch,
+    branch: str,
+    folder: str,
+    refusal: str,
+) -> None:
+    git(bench.root, "branch", "-m", branch)
+    monkeypatch.chdir(bench.root.parent / folder)
+    dev = bench.dev()
+
+    with pytest.raises(SwarmError, match=refusal):
+        landed_by(bench, store, monkeypatch, SUCCESSOR)
+
+    assert (bench.dev(), bench.checks(), left) == (dev, [], [])
 
 
 @pytest.mark.feature("one-landing-step")
