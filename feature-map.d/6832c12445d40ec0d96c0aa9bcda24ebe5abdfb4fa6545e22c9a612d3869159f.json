@@ -1,0 +1,10 @@
+{
+  "id": "hive-drain-settle-releases-ghosts",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t3012",
+  "behaviour": "A draining member preserves recovery or voluntary handoffs, reopens its own task claims and retires its own agents while a sibling member keeps its agents and claims.",
+  "seam": "remove.settle and member scoped release",
+  "tests": [
+    "tests/hive/test_remove.py::test_a_member_settle_releases_its_claim_after_handoff_and_keeps_its_sibling"
+  ]
+}
