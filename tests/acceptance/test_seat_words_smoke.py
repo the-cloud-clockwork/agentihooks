@@ -329,10 +329,54 @@ def test_a_claim_no_run_frees_ends_after_its_time_limit(
 ) -> None:
     began = time.time()
     answers: list[bool] = []
-    for passed in (0, smoke.CLAIM_S - 60, smoke.CLAIM_S + 60):
+    for passed in (0, 7_199, 7_201):
         monkeypatch.setattr(time, "time", lambda now=began + passed: now)
         answers.append(hive())
     assert answers == [True, False, True]
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+@pytest.mark.parametrize("passed", [True, False])
+def test_a_kept_result_ends_the_image_for_thirty_days_from_persistence(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch, passed: bool
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+    kept = began + 3_600
+    monkeypatch.setattr(time, "time", lambda: kept)
+    smoke.report(store, "sw", _record(passed=passed, runs=[{"kind": "quick", "passed": passed, "stage": "finished"}]))
+    answers: list[bool] = []
+    for elapsed in (7_201, 2_591_999, 2_592_001):
+        monkeypatch.setattr(time, "time", lambda now=kept + elapsed: now)
+        answers.append(hive())
+    assert answers == [False, False, True]
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_result_that_is_not_kept_leaves_the_image_free_after_two_hours(
+    store: Any, hive: Callable[[], bool], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    began = time.time()
+    monkeypatch.setattr(time, "time", lambda: began)
+    assert hive()
+
+    def refused(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("not kept")
+
+    with monkeypatch.context() as failed:
+        failed.setattr(store.redis, "set", refused)
+        with pytest.raises(RuntimeError, match="not kept"):
+            smoke.report(store, "sw", _record())
+    monkeypatch.setattr(time, "time", lambda: began + 7_201)
+    assert hive()
+
+
+@pytest.mark.feature("master-seat-words-smoke")
+def test_a_checkout_result_keeps_no_image_claim(store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(smoke, "image", lambda: "")
+    smoke.report(store, "sw", _record())
+    assert store.redis.get(smoke.claim(store, "")) is None
 
 
 @pytest.mark.feature("master-seat-words-smoke")
