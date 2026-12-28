@@ -12,12 +12,13 @@ from urllib.parse import quote
 import yaml
 
 from scripts import ci_jobs, gate_attempt
+from scripts.ci_gate_dispatch import SHORT_RUN
 from scripts.ci_queue_retry import _api, base_name, dependents, job_names, polling_jobs
 
 WORKFLOWS = Path(".github/workflows")
 GATE = "test.yml"
 MUTATION = "Mutation of "
-WATCHED = {GATE: "", "proofs.yml": MUTATION}
+WATCHED = {GATE: "", "proofs.yml": MUTATION, SHORT_RUN: ""}
 OPEN = ("in_progress", "queued", "pending", "waiting", "requested")
 RED = ("failure", "timed_out")
 HOSTED_GROUP = "GitHub Actions"
@@ -200,6 +201,16 @@ def newer_gate(repo: str, run: dict[str, Any]) -> bool:
     return any(gate["run_number"] > run["run_number"] and gate["status"] != "completed" for gate in gates)
 
 
+def newer_round(repo: str, run: dict[str, Any]) -> bool:
+    """Whether the run is a dev round that a newer one, not cancelled itself, replaces: a rerun would take the waiting
+    place of that round or move an image tag back."""
+    if run.get("path") != f".github/workflows/{SHORT_RUN}":
+        return False
+    url = f"repos/{repo}/actions/workflows/{run['workflow_id']}/runs?event=push&branch=dev&per_page=100"
+    rounds = json.loads(_api(url))["workflow_runs"]
+    return any(found["run_number"] > run["run_number"] and found["conclusion"] != "cancelled" for found in rounds)
+
+
 def jobs_of(repo: str, run_id: int, cached: bool = False) -> list[dict[str, Any]]:
     url = f"repos/{repo}/actions/runs/{run_id}/jobs?filter=latest&per_page=100"
     if cached:
@@ -285,6 +296,8 @@ def watch(
             return recovery | {"action": "cancel", "reason": f"{reason}; the run did not end after force cancel"}
         if action == "rerun" and newer_gate(repo, run):
             return recovery | {"action": "cancel", "reason": f"{reason}; a newer gate run is not finished"}
+        if action == "rerun" and newer_round(repo, run):
+            return recovery | {"action": "cancel", "reason": f"{reason}; a newer dev round replaces it"}
         if action == "rerun":
             _api("-X", "POST", f"repos/{repo}/actions/runs/{run['id']}/rerun-failed-jobs")
         return recovery
