@@ -4,7 +4,7 @@ import itertools
 import json
 import time
 from collections.abc import Callable, Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from threading import Barrier, Event, local
 from traceback import extract_stack
@@ -16,7 +16,8 @@ import pytest
 from scripts.hive import admission as hive_admission
 from scripts.hive import lane_places, registry
 from scripts.hub import admission
-from scripts.inbox import records, store_calls
+from scripts.inbox import record_layout, records, store_calls
+from scripts.inbox.record_store import joined
 from scripts.swarm import admission_view, capacity, launch_check, offer_quota
 from scripts.swarm import store as swarm_store
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
@@ -90,6 +91,40 @@ def test_a_whole_claim_makes_few_requests_one_after_another(url: str, monkeypatc
         with store_calls.into(count):
             assert hub.admit(SLUG, ask()) is not None
         assert count.in_row <= MOST_IN_A_ROW, "\n".join(asked)
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
+def test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead(
+    url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        assert hub.admit(SLUG, ask(task="t2")) is not None
+        rig.store.redis.forget()
+        aside, first_refusal, below = hub._aside, hub._first_refusal, records.Records.below
+        started, whole = list[Future[Any]](), list[str]()
+
+        def beside(read: Callable[[], Any]) -> Future[Any]:
+            started.append(aside(read))
+            return started[-1]
+
+        def once_read(*args: Any) -> Any:
+            assert not wait(started, 10).not_done
+            whole.clear()
+            return first_refusal(*args)
+
+        def counted(self: Any, root: str, beside: str = "", revision: int = 0) -> Any:
+            if joined() is not None:
+                whole.append(root)
+            return below(self, root, beside, revision)
+
+        monkeypatch.setattr(hub, "_aside", beside)
+        monkeypatch.setattr(hub, "_first_refusal", once_read)
+        monkeypatch.setattr(records.Records, "below", counted)
+
+        assert hub.admit(SLUG, ask()) is not None
+        assert [root for root in whole if ".agents." in root or ".executions." in root] == []
 
 
 @pytest.mark.feature("hub-claim-one-write")
