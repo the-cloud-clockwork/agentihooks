@@ -1119,6 +1119,7 @@ def test_a_shard_records_the_keys_the_kept_files_and_the_rows_each_owes(tmp_path
         "keys": {"scripts/a.py": "key", "scripts/b.py": "key"},
         "kept": ["scripts/a.py"],
         "planned": {"scripts/a.py": 2},
+        "expected": {"a1": {"path": "scripts/a.py", "units": 1}, "a2": {"path": "scripts/a.py", "units": 1}},
     }
 
 

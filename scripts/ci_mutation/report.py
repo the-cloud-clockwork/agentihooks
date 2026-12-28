@@ -86,6 +86,8 @@ def undecorated(node: ast.stmt) -> str:
 
 
 def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
+    from typing import Any
+
     import libcst as cst
     from mutmut.__main__ import (
         orig_function_and_class_names_from_key,
@@ -98,8 +100,8 @@ def collect_results(path: Path, shard: tuple[int, int] = (0, 1)) -> list[dict]:
     text = subprocess.check_output([sys.executable, "-m", "mutmut", "results", "--all", "true"], text=True)
     prefix = get_mutant_name(path, "")
     chosen = Path("changed-lines.json")
-    selection = json.loads(chosen.read_text()) if chosen.is_file() else {}
-    finished = {name for change in selection.values() for name in change.get("kept", [])}
+    selection: dict[str, dict[str, Any]] = json.loads(chosen.read_text()) if chosen.is_file() else {}
+    finished: set[str] = {name for change in selection.values() for name in change.get("kept", ())}
     parsed = parse_results(text)
     owned = shard_names([key for key, _ in parsed], shard)
     results = [
