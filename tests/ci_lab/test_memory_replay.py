@@ -229,3 +229,38 @@ def test_retention_replay_labels_planted_notes_and_releases_both_concurrent_merg
     assert result["planted_paths"] == 4
     assert result["merged_records"] == 6
     assert result["merged_outside_mentions"] >= 16
+
+
+@pytest.mark.feature("lab-scheduler-retention-replay")
+def test_retention_replay_measures_the_real_mutant_child_beside_every_parent_record(
+    archive: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = tmp_path / "source"
+    store.mkdir()
+    subprocess.run(["git", "init", "-b", "fixture", str(store)], check=True, capture_output=True)
+    (store / "source.py").write_text("def one():\n    return 1\n")
+    subprocess.run(["git", "-C", str(store), "add", "."], check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(store),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "commit",
+            "-m",
+            "fixture",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.check_output(["git", "-C", str(store), "rev-parse", "HEAD"], text=True).strip()
+    result = memory_replay.retention(archive, backfill=3, promotion=2, plant=(2, 4), child=(store, commit))
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert "child overlap" in [row["stage"] for row in reports]
+    assert result["queued_units"] == result["demand_jobs"] == 5
+    assert result["child_max_rss_bytes"] > 0
+    assert result["tree_peak_bytes"] >= result["peak_parent_bytes"] > 0
+    assert result["child_comparison"] == "same source commit; no changed functions"
