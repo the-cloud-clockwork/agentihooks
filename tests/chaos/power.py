@@ -35,7 +35,7 @@ from nats.js.errors import NotFoundError
 
 from scripts.events.nats import KV_HISTORY
 from scripts.events.record_names import BUCKET, LOGIN_BUCKET
-from scripts.stream_keeper import files
+from scripts.stream_keeper import files, rights
 from scripts.stream_keeper import watch as pages
 from tests.chaos import disk, tasks
 from tests.chaos.fronts import Fronts
@@ -86,7 +86,8 @@ class Scene:
     when it names none. With `apart_s` they lose no power: every server runs on, and each route between them and the
     other machines passes a relay of the play that is closed and refuses for that long, as two hosts whose one link is
     down. The keeper of a scene counts a stream as without a leader after
-    `keeper_waits_s`."""
+    `keeper_waits_s`. With `login` the servers ask for a login: the play's own may do everything, the keeper's may
+    publish only what the keeper's rights name for the scene's stores."""
 
     name: str
     machines: tuple[str, ...]
@@ -105,6 +106,7 @@ class Scene:
     lost: tuple[str, ...] = ()
     apart_s: float = 0.0
     keeper_waits_s: float = KEEPER_WAITS_S
+    login: bool = False
 
 
 NIGHT = Scene(
@@ -156,6 +158,9 @@ SCENES = {
     ),
     "night-keeper-served": replace(
         NIGHT, name=f"{NIGHT.name}, with the stream keeper behind file servers", keeper=True, served=True
+    ),
+    "night-keeper-login": replace(
+        NIGHT, name=f"{NIGHT.name}, with the stream keeper on a login of its rights alone", keeper=True, login=True
     ),
     "night-whole": replace(
         NIGHT,
@@ -214,6 +219,7 @@ class Server:
         self.data, self.journal, self.log = folder / "data", folder / "journal", folder / "server.log"
         self.before = folder / "before"
         self.front, self.nowhere = 0, 0
+        self.users = list[dict[str, Any]]()
         self.process: subprocess.Popen[bytes] | None = None
 
     def settings(self, routes: list[str], sync: str) -> dict[str, Any]:
@@ -230,7 +236,7 @@ class Server:
             "max_control_line": 65536,
             "jetstream": kept,
             "cluster": {"name": CLUSTER, "listen": f"127.0.0.1:{self.route}", "routes": routes} | told,
-        }
+        } | ({"authorization": {"users": self.users}} if self.users else {})
 
     def start(self) -> None:
         """Start the server under the disk watch, after the copy of its record streams that the step before a
@@ -302,7 +308,9 @@ class Cluster:
             for one in self.servers:
                 one.front, one.nowhere = own_port(), own_port()
             self.fronts = Fronts({one.front: one.route for one in self.servers})
+        self.logins = {user: secrets.token_hex(16) for user in ("play", "keeper")} if scene.login else {}
         for one in self.servers:
+            one.users = self.users()
             one.sync_takes_s = scene.sync_takes_s.get(one.machine, 0.0)
             one.folder.mkdir(parents=True)
             sync = scene.sync_on.get(one.machine, scene.sync)
@@ -326,9 +334,27 @@ class Cluster:
         relays = {"routes_cut": self.routes_cut, "relay_errors": list(self.fronts.errors)}
         return {"reached_while_apart": self.reached_apart} | relays
 
+    def users(self) -> list[dict[str, Any]]:
+        if not self.logins:
+            return []
+        stores = {stream(bucket): [f"$KV.{bucket}.>"] for bucket in STORES}
+        may = {"publish": {"allow": rights.publishes(stores)}, "subscribe": {"allow": [rights.HEARS]}}
+        keeper = {"user": "keeper", "password": self.logins["keeper"], "permissions": may}
+        return [{"user": "play", "password": self.logins["play"]}, keeper]
+
+    def url(self, one: Server, user: str = "play") -> str:
+        login = f"{user}:{self.logins[user]}@" if self.logins else ""
+        return f"nats://{login}127.0.0.1:{one.client}"
+
+    async def login_held(self) -> dict[str, bool]:
+        if not self.logins:
+            return {}
+        beyond = f"$JS.API.STREAM.DELETE.{stream(BUCKET)}"
+        return {"keeper_login_refused": await refused(self.url(self.servers[0], "keeper"), beyond)}
+
     @property
     def urls(self) -> list[str]:
-        return [f"nats://127.0.0.1:{one.client}" for one in self.servers]
+        return [self.url(one) for one in self.servers]
 
     @property
     def taken(self) -> list[Server]:
@@ -430,6 +456,22 @@ async def connect(urls: list[str]) -> Client:
             last = error
             await asyncio.sleep(0.2)
     raise RuntimeError(f"no server took a connection: {last!r}")
+
+
+async def refused(url: str, subject: str) -> bool:
+    said = list[str]()
+
+    async def heard(error: Exception) -> None:
+        said.append(str(error).lower())
+
+    client = await nats.connect(url, connect_timeout=2, error_cb=heard)
+    try:
+        await client.publish(subject, b"{}")
+        await client.flush(2)
+        await asyncio.sleep(0.5)
+    finally:
+        await client.close()
+    return any("permissions violation" in one for one in said)
 
 
 async def ask(client: Client, subject: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -735,7 +777,7 @@ def keeper(cluster: Cluster, folder: Path) -> subprocess.Popen[bytes]:
     file server beside it, which is then its only way to the store and to the copies from before a start."""
     served = cluster.scene.served
     settings = {
-        "url": cluster.urls[-1],
+        "url": cluster.url(cluster.servers[-1], "keeper"),
         "monitors": {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers},
         "stores": {one.name: f"http://127.0.0.1:{one.files}" if served else str(one.data) for one in cluster.servers},
         "befores": {} if served else {one.name: str(one.before) for one in cluster.servers},
@@ -888,6 +930,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         client = await connect(cluster.urls)
         written = await provision(client, scene)
         stages["streams made"] = since(began)
+        report |= await cluster.login_held()
         if starting is not None:
             await starting.work()
             stages["starters at work"] = since(began)
