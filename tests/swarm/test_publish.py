@@ -710,7 +710,8 @@ def test_prepare_creates_the_task_worktree_once_through_the_worktree_command(rep
 def test_prepare_stacks_on_the_recorded_branch_and_publish_pushes_its_current_branch(repository, tmp_path, monkeypatch):
     from scripts.swarm import publish, stack
 
-    git(repository, "push", "origin", "HEAD:predecessor")
+    work = git(repository, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
+    git(repository, "push", "origin", f"{work}:refs/heads/predecessor")
     worktree = tmp_path / "worktrees" / "repo" / "engineer-test"
     script = tmp_path / "wt.sh"
     script.write_text(

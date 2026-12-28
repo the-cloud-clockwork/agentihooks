@@ -177,9 +177,20 @@ def test_prepare_does_not_use_another_repositorys_merged_pull_request(repositori
     assert p.updates == []
 
 
+def cut_from_any_base() -> None:
+    """Let the worktree script cut from the branch it is asked to start from, or from dev."""
+    stack.WT_SCRIPT.write_text(
+        "#!/usr/bin/env bash\nset -euo pipefail\n"
+        'base="${5:-origin/dev}"\n'
+        'git -C "$3" fetch origin "${base#origin/}" >&2\n'
+        'git -C "$3" worktree add --no-track -b engineer-test "$3-worktree" "$base" >&2\n'
+        'printf "%s\\n" "$3-worktree"\n'
+    )
+
+
 @pytest.mark.feature("prepare-landed-branch-gone")
 @pytest.mark.parametrize("held", [False, True], ids=["branch-gone", "branch-held"])
-@pytest.mark.parametrize("in_dev", [False, True], ids=["rebased-landing", "same-commit-landing"])
+@pytest.mark.parametrize("in_dev", [False, True], ids=["work-not-on-dev", "same-commit-landing"])
 def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
     repositories: SimpleNamespace,
     github_origin: None,
@@ -189,13 +200,7 @@ def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
 ) -> None:
     p = repositories
     monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
-    stack.WT_SCRIPT.write_text(
-        "#!/usr/bin/env bash\nset -euo pipefail\n"
-        'base="${5:-origin/dev}"\n'
-        'git -C "$3" fetch origin "${base#origin/}" >&2\n'
-        'git -C "$3" worktree add --no-track -b engineer-test "$3-worktree" "$base" >&2\n'
-        'printf "%s\\n" "$3-worktree"\n'
-    )
+    cut_from_any_base()
     work = git(p.swarm, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "Work of the predecessor")
     git(p.swarm, "push", "origin", f"{work}:refs/heads/predecessor")
     if in_dev:
@@ -210,11 +215,79 @@ def test_prepare_of_a_landed_task_looks_for_its_branch_on_the_remote(
 
     assert git(result["worktree"], "rev-parse", "HEAD") == (work if held else git(p.swarm, "rev-parse", "origin/dev"))
     upstream = git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test")
-    assert upstream == ("origin/predecessor" if held else "")
+    assert upstream == ("origin/predecessor" if held and not in_dev else "")
     assert result["branch"] == p.task["branch"] == "engineer-test"
     assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
     assert p.task["pr_url"] == commit
     assert publish.prepare("swarm", p.agent, str(p.swarm), p.ledger) == result
+
+
+def publish_and_land(root: Path, landed: int) -> tuple[str, str]:
+    """Publish two commits as the predecessor's branch, land the first of them on a dev that moved and return the heads
+    of dev and of the branch."""
+    git(root, "switch", "-q", "-c", "predecessor")
+    for name in ("one", "two"):
+        (root / name).write_text(f"{name}\n")
+        git(root, "add", name)
+        git(root, "commit", "-qm", name)
+    tip = git(root, "rev-parse", "HEAD")
+    git(root, "push", "-q", "origin", "predecessor")
+    git(root, "switch", "-q", "dev")
+    (root / "moved").write_text("dev moved\n")
+    git(root, "add", "moved")
+    git(root, "commit", "-qm", "moved")
+    git(root, "cherry-pick", *[f"{tip}~1", tip][:landed])
+    git(root, "push", "-q", "origin", "dev")
+    return git(root, "rev-parse", "HEAD"), tip
+
+
+@pytest.mark.feature("prepare-landed-branch-starts-from-dev")
+@pytest.mark.parametrize("hint", ["", "handoff_envelope", "reclaim"])
+def test_prepare_starts_from_dev_once_dev_holds_the_branch_under_other_hashes(
+    repositories: SimpleNamespace, github_origin: None, monkeypatch: pytest.MonkeyPatch, hint: str
+) -> None:
+    p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
+    cut_from_any_base()
+    dev, tip = publish_and_land(p.swarm, landed=2)
+    commit = f"https://github.com/example/repo/commit/{dev}"
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"}, pr_url=commit)
+    if hint:
+        p.task[hint] = {"continue_from": "origin/predecessor"}
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == dev
+    assert git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == ""
+    assert result["branch"] == p.task["branch"] == "engineer-test"
+    assert p.task["repository_branches"] == {str(p.swarm): "engineer-test"}
+    assert p.task["pr_url"] == commit
+    assert git(p.swarm, "ls-remote", "origin", "refs/heads/predecessor").split()[0] == tip
+
+
+@pytest.mark.feature("prepare-landed-branch-starts-from-dev")
+@pytest.mark.parametrize("landed", [1, 2], ids=["one-commit-is-open", "the-judgement-failed"])
+def test_prepare_takes_up_a_branch_whose_work_is_not_shown_on_dev(
+    repositories: SimpleNamespace, github_origin: None, monkeypatch: pytest.MonkeyPatch, landed: int
+) -> None:
+    from hooks.lifecycle import landed as judgement
+
+    def unread(*asked: object) -> str:
+        raise judgement.Unread("git log failed")
+
+    p = repositories
+    monkeypatch.setattr(merge_queue, "graphql", lambda document, variables: {"resource": {}})
+    cut_from_any_base()
+    _, tip = publish_and_land(p.swarm, landed)
+    if landed == 2:
+        monkeypatch.setattr(judgement, "judge", unread)
+    p.task.update(branch="predecessor", repository_branches={str(p.swarm): "predecessor"})
+
+    result = publish.prepare("swarm", p.agent, str(p.swarm), p.ledger)
+
+    assert git(result["worktree"], "rev-parse", "HEAD") == tip
+    assert git(p.swarm, "for-each-ref", "--format=%(upstream:short)", "refs/heads/engineer-test") == "origin/predecessor"
+    assert result["branch"] == p.task["branch"] == "engineer-test"
 
 
 @pytest.mark.parametrize("command", ["prepare", "publish"])
