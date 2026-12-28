@@ -1,3 +1,4 @@
+import sys
 import threading
 import time
 from collections.abc import Callable, Coroutine, Generator, Mapping
@@ -8,11 +9,13 @@ from nats.js import JetStreamContext
 from nats.js.api import ConsumerInfo
 from nats.js.errors import NotFoundError
 
-from .bus import NoStream, StateConflict, StateStore
+from .bus import BusClosed, NoStream, StateConflict, StateStore
 from .resource_names import legacy_stream_name
 from .subjects import consumer_name, stream_name
 
 MISSING_MS = 3_600_000
+AGAIN_MS = 3_600_000
+RETIRE_THREAD = "agentihooks-hub-reader-retire"
 
 
 def wall_ms() -> int:
@@ -32,40 +35,77 @@ class Readers:
         self._source, self._durables = source, frozenset(durables)
         self._active: set[str] = set()
         self._retired: set[str] = set()
+        self._ended: set[str] = set()
+        self._again: dict[str, int] = {}
+        self._told: set[str] = set()
+        self._retiring: str | None = None
+        self._worker: threading.Thread | None = None
         self._missing: dict[str, int] = {}
         self._known: set[str] = set()
         self._lock = threading.RLock()
 
     def select(self, swarms: list[str]) -> list[str]:
+        """The swarms whose readers are open. An ended swarm's readers are retired beside the round, so a delete the
+        server refuses or holds never reaches the running swarms; one that runs again opens once its delete ended."""
         states = self._source(swarms)
         if swarms and not any(states.values()):
             raise RuntimeError("no swarm record was readable; reader cleanup is withheld")
         with self._lock:
-            active = {swarm for swarm in swarms if states.get(swarm) not in {None, "stopped", "drained"}}
-            self._active = active
-            self._retired.difference_update(active)
-            for swarm in swarms:
-                state = states.get(swarm)
-                if state is not None:
-                    if swarm not in self._known or swarm in self._missing:
-                        key = f"reader-missing.{swarm.encode().hex()}"
-                        saved = self._positions.get(key)
-                        if saved is not None:
-                            self._positions.delete(key, saved.revision)
-                        self._missing.pop(swarm, None)
-                        self._known.add(swarm)
-                    ended = state in {"stopped", "drained"}
-                else:
-                    self._known.discard(swarm)
-                    first = self._missing.get(swarm)
-                    if first is None:
-                        first = self._save(f"reader-missing.{swarm.encode().hex()}", wall_ms(), earliest=True)
-                        self._missing[swarm] = first
-                    ended = wall_ms() - first >= MISSING_MS
-                if ended and swarm not in self._retired:
-                    self._retire(swarm)
+            running = {swarm for swarm in swarms if states.get(swarm) not in {None, "stopped", "drained"}}
+            self._active = running - {self._retiring}
+            self._retired -= running
+            self._ended -= running
+            self._ended = {swarm for swarm in swarms if self._over(swarm, states.get(swarm))}
+            if self._due() is not None and (self._worker is None or not self._worker.is_alive()):
+                self._worker = threading.Thread(target=self._retire_due, name=RETIRE_THREAD, daemon=True)
+                self._worker.start()
+            return [swarm for swarm in swarms if swarm in self._active]
+
+    def _over(self, swarm: str, state: str | None) -> bool:
+        key = f"reader-missing.{swarm.encode().hex()}"
+        if state is not None:
+            if swarm not in self._known or swarm in self._missing:
+                saved = self._positions.get(key)
+                if saved is not None:
+                    self._positions.delete(key, saved.revision)
+                self._missing.pop(swarm, None)
+                self._known.add(swarm)
+            return state in {"stopped", "drained"}
+        self._known.discard(swarm)
+        first = self._missing.get(swarm)
+        if first is None:
+            first = self._missing[swarm] = self._save(key, wall_ms(), earliest=True)
+        return wall_ms() - first >= MISSING_MS
+
+    def _due(self) -> str | None:
+        now = wall_ms()
+        return next(
+            (swarm for swarm in sorted(self._ended - self._retired) if self._again.get(swarm, now) <= now), None
+        )
+
+    def _next(self) -> str | None:
+        with self._lock:
+            self._retiring = self._due()
+            return self._retiring
+
+    def _retire_due(self) -> None:
+        while (swarm := self._next()) is not None:
+            try:
+                clear = self._retire(swarm)
+            except Exception as error:
+                self._put_off(swarm, f"swarm {swarm!r}", error)
+                continue
+            with self._lock:
+                if clear and swarm in self._ended:
                     self._retired.add(swarm)
-            return [swarm for swarm in swarms if swarm in active]
+
+    def _put_off(self, swarm: str, what: str, error: Exception) -> None:
+        with self._lock:
+            self._again[swarm] = wall_ms() + AGAIN_MS
+        if what not in self._told and not isinstance(error, BusClosed):
+            self._told.add(what)
+            reason = f"{type(error).__name__}: {error}"
+            print(f"hub: retiring {what} failed, tried again in an hour: {reason}", file=sys.stderr, flush=True)
 
     @contextmanager
     def binding(self, swarm: str | None) -> Generator[None, None, None]:
@@ -101,24 +141,34 @@ class Readers:
                 continue
         raise StateConflict(f"reader checkpoint {key!r} remained busy")
 
-    def _retire(self, swarm: str) -> None:
+    def _retire(self, swarm: str) -> bool:
+        """Whether every lasting reader of the swarm is gone. A refusal of one leaves the others to be tried, since the
+        right to delete is granted for each; a swarm that runs again keeps the readers it still has."""
         from .nats_names import LEGACY_CONSUMER, existing_stream
 
         stream = self._run(existing_stream(self._js, stream_name(swarm, "EVENTS"), legacy_stream_name(swarm, "EVENTS")))
-        for durable in self._durables:
+        clear = True
+        for durable in sorted(self._durables):
             names = {consumer_name(durable)}
             if LEGACY_CONSUMER.fullmatch(durable):
                 names.add(durable)
-            for name in names:
-                info: ConsumerInfo
+            for name in sorted(names):
+                with self._lock:
+                    if swarm not in self._ended:
+                        return False
                 try:
-                    info = self._run(self._js.consumer_info(stream, name))
+                    self._remove(stream, durable, name)
                 except NotFoundError:
                     continue
-                if info.ack_floor is None:
-                    raise RuntimeError(f"reader {name!r} has no acknowledged floor; cleanup is withheld")
-                self._save(self._key(stream, durable), info.ack_floor.stream_seq)
-                try:
-                    self._run(self._js.delete_consumer(stream, name))
-                except NotFoundError:
-                    continue
+                except Exception as error:
+                    prefix = self._js._prefix  # pyright: ignore[reportPrivateUsage]
+                    self._put_off(swarm, f"swarm {swarm!r} at {prefix}.CONSUMER.DELETE.{stream}.{name}", error)
+                    clear = False
+        return clear
+
+    def _remove(self, stream: str, durable: str, name: str) -> None:
+        info: ConsumerInfo = self._run(self._js.consumer_info(stream, name))
+        if info.ack_floor is None:
+            raise RuntimeError(f"reader {name!r} has no acknowledged floor; cleanup is withheld")
+        self._save(self._key(stream, durable), info.ack_floor.stream_seq)
+        self._run(self._js.delete_consumer(stream, name))

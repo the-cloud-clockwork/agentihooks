@@ -7,6 +7,10 @@
     "tests": [
         "tests/events/test_nats_hub_readers.py::test_a_refused_delete_ends_no_round_and_is_told_once_and_tried_each_hour",
         "tests/events/test_nats_hub_readers.py::test_a_hub_that_may_delete_removes_the_readers_a_refused_hub_left",
-        "tests/events/test_nats_hub_readers.py::test_a_delete_in_flight_holds_no_round_and_a_swarm_reopened_meanwhile_loses_no_event"
+        "tests/events/test_nats_hub_readers.py::test_a_delete_in_flight_holds_no_round_and_a_swarm_reopened_meanwhile_loses_no_event",
+        "tests/events/test_hub_retire_refused_check.py::test_the_registered_check_passes_on_this_build",
+        "tests/events/test_hub_retire_refused_check.py::test_the_check_refuses_a_build_that_meets_the_refusal_in_its_rounds",
+        "tests/events/test_hub_retire_refused_check.py::test_a_swarm_that_runs_again_during_its_retirement_keeps_its_other_readers",
+        "tests/events/test_hub_retire_refused_check.py::test_a_retirement_that_cannot_start_ends_no_round_and_deletes_nothing"
     ]
 }
