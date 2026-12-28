@@ -3,6 +3,7 @@ from typing import Any
 import pytest
 
 from scripts.events import nats
+from scripts.events.bus import calls_within
 from scripts.feature_checks import hub_skips_unreadable_swarm
 from scripts.hub import reconciler
 from scripts.swarm import fresh_proof
@@ -23,6 +24,18 @@ def test_the_check_refuses_one_bad_swarm_stopping_healthy_logs(monkeypatch: pyte
         raise RuntimeError("one swarm stopped every read")
 
     monkeypatch.setattr(nats.NatsBus, "_logs", stopped)
+    assert not hub_skips_unreadable_swarm.serves_the_others()
+
+
+@pytest.mark.feature("hub-skips-unreadable-swarm")
+def test_the_check_refuses_a_listing_held_to_the_limit_of_an_opening(monkeypatch: pytest.MonkeyPatch) -> None:
+    logs = nats.NatsBus._logs
+
+    def hurried(self: Any, kind: str) -> list[Any]:
+        with calls_within(nats.SWARM_OPEN_S):
+            return logs(self, kind)
+
+    monkeypatch.setattr(nats.NatsBus, "_logs", hurried)
     assert not hub_skips_unreadable_swarm.serves_the_others()
 
 

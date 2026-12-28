@@ -1,16 +1,22 @@
 import asyncio
 import io
 import threading
+import time
 from collections.abc import Coroutine
 from concurrent.futures import Future
 from contextlib import redirect_stderr
 from typing import Any, cast
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
+
+
+async def _listed_late(js: Any) -> list[str]:
+    await asyncio.sleep(0.06)
+    return ["blocked", "served"]
 
 
 def _opening_isolated(silent: bool) -> bool:
     from scripts.events import memory, nats, nats_scope
-    from scripts.events.bus import Bus
+    from scripts.events.bus import CALLS_UNTIL, Bus
     from scripts.events.config import BusConfig
     from scripts.events.envelope import Envelope
     from scripts.events.scope import RoutedLog
@@ -26,7 +32,7 @@ def _opening_isolated(silent: bool) -> bool:
     root._js, root._legacy_events = Mock(), legacy.events
 
     def run(coro: Coroutine[Any, Any, Any]) -> Any:
-        return asyncio.run(coro)
+        return asyncio.run(asyncio.wait_for(coro, min(10, CALLS_UNTIL.get() - time.monotonic())))
 
     root._loop = Mock(closed=False, run=run)
     log = RoutedLog(lambda swarm: root.for_swarm(swarm).events, lambda: root._logs("events"), config.queue)
@@ -52,7 +58,7 @@ def _opening_isolated(silent: bool) -> bool:
     said = io.StringIO()
     try:
         with (
-            patch.object(nats_scope, "discover_swarms", AsyncMock(return_value=["blocked", "served"])),
+            patch.object(nats_scope, "discover_swarms", _listed_late),
             patch.object(nats_scope, "NatsScopedBus", build),
             patch.object(nats, "SWARM_OPEN_S", 0.03),
             redirect_stderr(said),
