@@ -11,9 +11,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts.events.bus import Bus, StateConflict
+from scripts.events.bus import Bus, OpensOneStore, StateConflict, StateEntry, StateStore
 from scripts.hive import boot_clock, master_notice, presence, registry
 from scripts.hub import lease
+from scripts.hub.reconciler import event_slugs
 from scripts.hub.registry import Reactor
 from scripts.swarm import store as swarm_store
 
@@ -57,6 +58,21 @@ def _again(known: dict[str, Any], boot_s: int, named: str) -> bool:
     return bool(boot_s > known["booted_s"])
 
 
+def _record(entry: StateEntry | None) -> dict[str, Any] | None:
+    if entry is None:
+        return None
+    try:
+        found: Any = json.loads(entry.value)
+    except ValueError:
+        return None
+    return cast(dict[str, Any], found) if isinstance(found, dict) else None
+
+
+def _beat_ms(data: dict[str, Any] | None) -> int:
+    at = (data or {}).get("heartbeat_ms")
+    return at if isinstance(at, int) else -1
+
+
 class Outages:
     def __init__(self, bus: Bus, clock: lease.Clock = lease.wall_ms, store: "RedisStore | None" = None) -> None:
         self._bus = bus
@@ -83,15 +99,32 @@ class Outages:
         """Every hive the hub still wants: drained, removed and scaled away hives play no part in an outage."""
         return [record["id"] for record in registry.hives(store.redis) if record.get("draining") != "yes"]
 
-    def _presence(self, hive_id: str) -> dict[str, Any] | None:
-        entry = self._bus.state(presence.BUCKET).get(hive_id)
-        if entry is None:
-            return None
-        try:
-            found: Any = json.loads(entry.value)
-        except ValueError:
-            return None
-        return cast(dict[str, Any], found) if isinstance(found, dict) else None
+    def _beats(self, slug: str) -> StateStore:
+        """The store the hives beat into for one swarm, without its view where the bus can: the hub closes the view of
+        a stopped swarm, and opening it again here would undo that at every poll."""
+        if isinstance(self._bus, OpensOneStore):
+            return self._bus.swarm_state(slug, presence.BUCKET)
+        return self._bus.for_swarm(slug).state(presence.BUCKET)
+
+    def _presence(self, store: "RedisStore", hives: list[str]) -> dict[str, dict[str, Any] | None]:
+        """Each hive's newest beat among the swarms the hub serves, since a hive beats into each swarm's own scope. A
+        swarm that does not answer is left out; the poll fails only when none does."""
+        newest: dict[str, dict[str, Any] | None] = dict.fromkeys(hives)
+        slugs, failures = event_slugs(store), list[Exception]()
+        for slug in slugs:
+            try:
+                beats = self._beats(slug)
+                read = {hive_id: _record(beats.get(hive_id)) for hive_id in hives}
+            except Exception as exc:
+                print(f"hub: outages read no beats of swarm {slug}; {type(exc).__name__}: {exc}", file=sys.stderr)
+                failures.append(exc)
+                continue
+            for hive_id, data in read.items():
+                if data is not None and _beat_ms(data) >= _beat_ms(newest[hive_id]):
+                    newest[hive_id] = data
+        if failures and len(failures) == len(slugs):
+            raise failures[0]
+        return newest
 
     def _readings(self, presence_by_hive: dict[str, dict[str, Any] | None]) -> list[tuple[str, str, int, str]]:
         readings: list[tuple[str, str, int, str]] = []
@@ -159,7 +192,7 @@ class Outages:
         boots: dict[str, dict[str, Any]] = dict(state.get("boots") or {})
         open_: dict[str, Any] | None = dict(state["open"]) if state.get("open") else None
         hives = self._hives(store)
-        presence_by_hive = {hive_id: self._presence(hive_id) for hive_id in hives}
+        presence_by_hive = self._presence(store, hives)
 
         changed = False
         for source, machine, boot_s, named in self._readings(presence_by_hive):

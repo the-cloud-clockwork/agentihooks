@@ -3166,7 +3166,9 @@ any execution that a hive reports gone. An execution on a lost hive ends with re
 Every beat also carries this machine's name, the second its kernel booted, read from `/proc/stat`, and the name the
 kernel gave that boot, its `boot_id`; a machine whose boot second cannot be read adds none of them and breaks no beat.
 The machine's name is the node the chart names to the pods of the hub and of a hive in `AGENTIHOOKS_MACHINE`, else the
-kernel host name. The hub's `outages` reactor watches these boots, and its own machine's, for a new one: another boot
+kernel host name. The hub's `outages` reactor reads each hive's newest beat in the scopes of the swarms the hub serves;
+a swarm that does not answer is left out with its reason in the hub's log, and while none answers the watch waits. It
+watches these boots, and its own machine's, for a new one: another boot
 name than the one it last saw, since a step of the clock moves the boot second of one boot, or a later boot second
 where a side names no boot. A hive or a hub that now runs on another machine has moved and opens no outage. A further
 machine that boots within 900 seconds of the first joins the same outage.
