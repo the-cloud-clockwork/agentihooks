@@ -171,7 +171,7 @@ def test_a_choice_of_swarms_that_never_answers_ends_by_its_own_limit(
     old: nats.NatsBus, signer: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     left: list[float] = []
-    monkeypatch.setattr(nats, "SWARM_SELECT_S", 0.2, raising=False)
+    monkeypatch.setattr(nats, "SWARM_SELECT_S", 0.2)
     with closing(started(signer)) as hub:
 
         def silent(swarms: list[str]) -> dict[str, str | None]:
@@ -180,7 +180,7 @@ def test_a_choice_of_swarms_that_never_answers_ends_by_its_own_limit(
             return dict.fromkeys(swarms, "running")
 
         hub.select_swarms(silent, ("hub-isolation",))
-        with pytest.raises(TimeoutError):
+        with pytest.raises(TimeoutError, match=r"had no end after [0-4]\.\d s"):
             hub._logs("events")
     assert len(left) == 1
     assert left[0] <= 0.2
