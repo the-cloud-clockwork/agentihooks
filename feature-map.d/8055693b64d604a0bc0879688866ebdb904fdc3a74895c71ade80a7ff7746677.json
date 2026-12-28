@@ -8,6 +8,6 @@
   "tests": [
     "tests/chaos/test_power.py::test_the_stream_keeper_brings_back_streams_whose_older_copy_stands_beside_two_newer_ones_that_wait",
     "tests/stream_keeper/test_lead.py::test_a_copy_is_not_gone_while_a_copy_that_stands_with_records_still_counts_its_server_in_the_group",
-    "tests/chaos/test_read_back.py::test_a_store_takes_no_more_records_than_it_was_given_once_an_older_copy_stands"
+    "tests/chaos/test_read_back.py::test_a_store_takes_its_records_at_a_set_pace_once_an_older_copy_stands"
   ]
 }

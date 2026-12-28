@@ -54,7 +54,7 @@ RECORD, RECORD_S = f"$KV.{BUCKET}._keeper", 15.0
 OPEN = b"records"
 KEEPER_WAITS_S, KEEPER_LOOKS_S, KEEPER_HELD_S, COPIES_S, EARLY_S = 8.0, 2.0, 20.0, 60.0, 30.0
 MOST_WRITE_S, LEAST_RECORDS, COMPACTED_S = 40.0, 12_000, 20.0
-OLDER_BY = 8_000
+OLDER_PAUSE_S = 0.004
 LIVE_WAITS_S, HOME_S = 20.0, 90.0
 MOST_NAMED = 4
 GONE, DELETED, ENDS = 100, "KV-Operation", "Nats-TTL"
@@ -364,7 +364,7 @@ class Written:
     acked: dict[str, list[tuple[float, int]]] = field(default_factory=dict)
     writes: int = 0
     refused: int = 0
-    most: int = 0
+    pause_s: float = 0.0
 
     def note(self, key: str, count: int) -> None:
         self.acked[key] = [*self.acked.get(key, [])[-REMEMBERED:], (time.monotonic(), count)]
@@ -488,13 +488,9 @@ async def led(client: Client, name: str, within_s: float, whole: bool = False) -
 
 
 async def write(js: JetStreamContext, bucket: str, number: int, written: Written) -> None:
-    """Write the writer's keys over and over; once the store was given a number of writes, `most`, no more than
-    that."""
+    """Write the writer's keys over and over, with the store's pause after each write once it was given one."""
     count = 0
     while True:
-        if written.most and written.writes >= written.most:
-            await asyncio.sleep(0.05)
-            continue
         key = f"{number}.{count % KEYS}"
         count += 1
         try:
@@ -504,6 +500,8 @@ async def write(js: JetStreamContext, bucket: str, number: int, written: Written
             await asyncio.sleep(0.05)
         else:
             written.note(key, count)
+            if written.pause_s:
+                await asyncio.sleep(written.pause_s)
 
 
 async def last_seconds(js: JetStreamContext, cluster: Cluster) -> None:
@@ -530,7 +528,7 @@ async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) ->
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
     if cluster.end_early():
-        written[BESIDE].most = written[BESIDE].writes + OLDER_BY
+        written[BESIDE].pause_s = OLDER_PAUSE_S
         for bucket in STORES:
             if not await led(client, stream(bucket), EARLY_S):
                 raise RuntimeError(f"{stream(bucket)} has no leader {EARLY_S:g} s after the early server ended")
