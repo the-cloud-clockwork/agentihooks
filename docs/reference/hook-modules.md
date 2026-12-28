@@ -75,6 +75,7 @@ dispatch, storage and upkeep: it refuses nothing by itself.
 | `hooks/context/gate_import.py` | Support of `conditions` | Takes the mark of `conditions` | works |
 | `hooks/context/git_folders.py` | Support of `branch_guard`, `prepush_guard` and `venv_guard` | Takes the mark of `branch_guard` | works |
 | `hooks/context/github_endpoint.py` | Support of `master_coding` | Takes the mark of `master_coding` | works |
+| `hooks/context/guards_registry.py` | Names the guards a `doctrine.yaml` may name; read by the doctrine check and the render, refuses nothing itself | Played on 28 December: the check of the engineer home named no guard as missing, and named a planted one | works |
 | `hooks/context/hidden_commands.py` | Support of `local_test_guard`, `master_coding`, `git_folders`, `branch_guard` and `plan_read_guard` | Takes the mark of `local_test_guard` | works |
 | `hooks/context/hive_join.py` | Reports a worker's join steps to the swarm | Seen on 25 December, 21:48 UTC: `agentihooks hive list` read the join report of each of 22 workers on two hives from the swarm record, all complete with no missed step | works |
 | `hooks/context/host_masters.py` | Support of `quota_policy`: keeps the newest answer on the live masters for every session of the host | Takes the mark of `quota_policy`. Two records written on the operator's workstation on 28 December, 20:01 UTC | works |
