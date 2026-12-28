@@ -73,8 +73,9 @@ def probe() -> bool:
             writer = cast(Any, storage.build(path))
             writer.create(SLUG, {"title": "Proof", "phases": [], "chat": []}, size="swarm")
             logger.addHandler(handler)
-            with patch.object(lock_timing, "sample", side_effect=stamps), patch.multiple(
-                logger, disabled=False, level=logging.WARNING, propagate=False
+            with (
+                patch.object(lock_timing, "sample", side_effect=stamps),
+                patch.multiple(logger, disabled=False, level=logging.WARNING, propagate=False),
             ):
                 connection.lock_ledger(SLUG)
                 _, rejected = writer.apply_ops(
@@ -102,9 +103,7 @@ def probe() -> bool:
 def holds() -> bool:
     with TemporaryDirectory() as folder:
         env = {
-            name: value
-            for name, value in os.environ.items()
-            if not name.startswith(("AGENTIHOOKS_LEDGER_", "LEDGER_"))
+            name: value for name, value in os.environ.items() if not name.startswith(("AGENTIHOOKS_LEDGER_", "LEDGER_"))
         }
         env |= {
             "HOME": folder,
