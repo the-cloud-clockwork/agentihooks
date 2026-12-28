@@ -33,6 +33,7 @@ SEAT = "seat"
 STARTED, FAILED = "started", "failed"
 NO_OUTCOME = "the forced master up recorded no outcome within its runner's bound and a minute"
 NO_BIND = "the master it started did not bind the front door seat within five minutes"
+REFUSAL = "swarm: "
 CRITICAL = (
     "CRITICAL: swarm {slug} has had no bound master for {minutes} minutes. The master fallback forces agentihooks "
     "swarm {slug} master up every five minutes until a master binds the front door seat."
@@ -359,7 +360,8 @@ def _last(attempts: list[dict[str, Any]]) -> str:
 
 def _reason(output: str, code: int) -> str:
     lines = [line.strip() for line in output.splitlines() if line.strip()]
-    return lines[-1] if lines else f"master up exited with status {code}"
+    refusals = [line for line in lines if line.startswith(REFUSAL)]
+    return (refusals or lines or [f"master up exited with status {code}"])[-1]
 
 
 def _clock(ms: int) -> str:

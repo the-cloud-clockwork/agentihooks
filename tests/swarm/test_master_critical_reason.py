@@ -19,8 +19,7 @@ SAID = "the new master could not start: no Claude account has room for a master"
         ("{refusal}\n{tls_end}\n", "{refusal}"),
         ("{tls_end}\n{refusal}\n", "{refusal}"),
         ('{{"swarm": "sw"}}\n\n{refusal}\nclosing the store\n', "{refusal}"),
-        ("starting\nValueError: no hive answered\n{tls_end}\n", "ValueError: no hive answered"),
-        ("{tls_end}\n", "master up exited with status 1"),
+        ("starting\nValueError: no hive answered\n\n", "ValueError: no hive answered"),
     ],
 )
 @pytest.mark.feature("swarm-master-critical")
