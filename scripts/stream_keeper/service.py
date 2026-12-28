@@ -180,10 +180,12 @@ def needs(stream: watch.Stream) -> tuple[int, int]:
 
 
 def in_words(value: Any) -> str:
-    """A value of a journal line in few words: yes or no, the items of a list side by side, anything else as it
-    reads."""
+    """A value of a journal line in few words: yes or no, the items of a list side by side, a mapping as its keys
+    and values, anything else as it reads."""
     if isinstance(value, bool):
         return "yes" if value else "no"
+    if isinstance(value, Mapping):
+        return " ".join(f"{key} {in_words(one)}" for key, one in cast(Mapping[Any, Any], value).items())
     if isinstance(value, list | tuple):
         return " ".join(in_words(one) for one in cast(Iterable[Any], value))
     return str(value)
@@ -484,8 +486,12 @@ class Keeper:
         settings, began = self.settings, time.monotonic()
         outcome = Outcome(stream.name, stamp())
         folder = settings.rescue / stream.name / outcome.began
-        waiting = [one.server for one in stream.copies if one.waiting]
-        self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies], "waiting": waiting})
+        seen: dict[str, Any] = {
+            "copies": [asdict(one) for one in stream.copies],
+            "waiting": [one.server for one in stream.copies if one.waiting],
+            "last": {one.server: one.last for one in stream.copies},
+        }
+        self.note(stream.name, "seen", seen)
         try:
             if stream.name != settings.gate_stream:
                 await self.hold(client)

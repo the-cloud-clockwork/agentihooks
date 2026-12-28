@@ -25,8 +25,12 @@ LED = watch.View({}, "nats-0", ())
 async def repair(self: Keeper, client: Answers, stream: watch.Stream) -> Outcome:
     """The lines a repair leaves in the journal, with nothing asked of a server."""
     done = Outcome(stream.name, "20261227T030000Z", "nats-1", ("nats-0", "nats-2"), True, floor=14, written=3)
-    waiting = [one.server for one in stream.copies if one.waiting]
-    self.note(stream.name, "seen", {"copies": [asdict(one) for one in stream.copies], "waiting": waiting})
+    seen: dict[str, object] = {
+        "copies": [asdict(one) for one in stream.copies],
+        "waiting": [one.server for one in stream.copies if one.waiting],
+        "last": {"nats-0": 14, "nats-1": 12},
+    }
+    self.note(stream.name, "seen", seen)
     self.note(stream.name, "secured", {"folder": "/rescue/KV_kept", "servers": ["nats-0", "nats-1", "nats-2"]})
     self.note(stream.name, "mending again", {"why": "a list that stayed short"})
     self.note(stream.name, "led", {"leader": "nats-1", "taken_out": ["nats-0", "nats-2"], "kept": True})
@@ -85,7 +89,7 @@ def test_the_keeper_leaves_the_lines_of_its_repair_beside_the_gate_once_it_opene
     assert [subject for subject, _ in client.written] == [RECORD]
     lines = json.loads(client.written[0][1])
     assert [(line["stream"], line["step"], line["details"]) for line in lines] == [
-        ("KV_kept", "seen", "waiting nats-0 nats-1 nats-2"),
+        ("KV_kept", "seen", "waiting nats-0 nats-1 nats-2, last nats-0 14 nats-1 12"),
         ("KV_kept", "led", "leader nats-1, taken out nats-0 nats-2, kept yes"),
         ("KV_kept", service.SHORT, "records 2, subjects 1, first one"),
         (
@@ -157,7 +161,7 @@ def test_a_line_of_the_journal_with_values_of_any_kind_is_told_as_it_reads(tmp_p
 
     keeper.note("KV_kept", "stopped", {"why": None, "held": {"applied": None, "first": ["a", 2]}, "alert": True})
 
-    assert keeper.record()[-1]["details"] == "why None, held {'applied': None, 'first': ['a', 2]}"
+    assert keeper.record()[-1]["details"] == "why None, held applied None first a 2"
 
 
 @pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
@@ -176,7 +180,8 @@ def test_the_line_seen_of_a_repair_names_the_copies_that_wait_and_the_record_tel
     with pytest.raises(service.CannotFinish):
         asyncio.run(keeper.repair(cast(Client, Answers()), stream))
 
-    assert [(line["step"], line["details"]) for line in keeper.record()] == [("seen", "waiting nats-0 nats-2")]
+    said = "waiting nats-0 nats-2, last nats-0 14 nats-1 12 nats-2 14"
+    assert [(line["step"], line["details"]) for line in keeper.record()] == [("seen", said)]
 
 
 @pytest.mark.feature("keeper-leaves-its-record-beside-the-gate")
