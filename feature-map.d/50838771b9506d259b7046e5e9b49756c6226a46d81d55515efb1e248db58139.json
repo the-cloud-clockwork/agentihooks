@@ -12,7 +12,7 @@
     "tests/routing/test_live_master_reservation.py::test_each_failed_look_up_of_a_session_leaves_one_log_line",
     "tests/context/test_host_masters.py::test_an_answer_counts_under_two_minutes_and_never_from_the_future",
     "tests/context/test_host_masters.py::test_the_newest_answer_counts_also_when_an_older_one_is_written_after_it",
-    "tests/context/test_host_masters.py::test_an_answer_far_in_the_future_gives_way_to_the_next_one",
+    "tests/context/test_host_masters.py::test_an_answer_from_the_future_gives_way_to_the_next_one",
     "tests/context/test_host_masters.py::test_an_answer_counts_only_for_its_harness_store_and_swarms",
     "tests/context/test_host_masters.py::test_a_record_that_cannot_be_read_counts_as_no_answer",
     "tests/context/test_host_masters.py::test_a_process_without_a_swarm_store_shares_nothing",

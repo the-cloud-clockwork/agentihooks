@@ -297,7 +297,7 @@ def _held(gate: "SlotGate", session_id: str) -> "SlotGate":
     hold counts with them."""
     now = time.time()
     if gate.answered:
-        host_masters.note(gate.harness, gate.accounts, now, SILENT_S, os.environ)
+        host_masters.note(gate.harness, gate.accounts, now, os.environ)
     else:
         log("live masters look up failed", {"session_id": session_id, "error": gate.failure})
     if not session_id:

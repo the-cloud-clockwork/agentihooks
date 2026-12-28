@@ -1,6 +1,7 @@
 """The newest answered look up of the live masters on this host, kept for every session here that asks the same store."""
 
 import json
+import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -31,15 +32,15 @@ def _answer(kept: Mapping[str, Any]) -> tuple[float, frozenset[str]] | None:
     return (float(at), frozenset(names)) if len(names) == len(accounts) else None
 
 
-def note(harness: str, accounts: Iterable[str], at: float, within: float, environ: Mapping[str, str]) -> None:
-    """Keep what a look up answered at ``at``, unless one of the ``within`` seconds after it is kept already."""
+def note(harness: str, accounts: Iterable[str], at: float, environ: Mapping[str, str]) -> None:
+    """Keep what a look up answered at ``at``, unless a newer answer that is not from the future is kept already."""
     asked = _asked(harness, environ)
     if not asked:
         return
 
     def keep(kept: dict[str, Any]) -> None:
-        newest = _answer(kept)
-        if newest is None or not 0 < newest[0] - at < within:
+        held = _answer(kept)
+        if held is None or not at < held[0] <= time.time():
             kept.clear()
             kept.update(at=at, accounts=sorted(accounts))
 
