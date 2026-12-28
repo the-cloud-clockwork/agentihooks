@@ -7,19 +7,26 @@ import shutil
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Generator, Mapping
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 from unittest.mock import Mock
 
 import pytest
 
+from scripts.feature_checks import loaded_modules
+from scripts.feature_checks.register import Register
 from scripts.swarm import fresh_proof, lab_start_check, ledger_events
 from scripts.swarm_ledger import ledger_tasks
+from tests.swarm.hold_discovery import tracked
 
 READ_PULL = ledger_events.view
 SEAT_LAUNCH_SPAWN = True
 FEATURE = "swarm-fix-fresh-session-proof"
+TEST_PACKAGES = {"pytest", "mutmut", "libcst", "coverage"}
+ASK_FOR_COVERAGE = {"coverage-loss-named", "coverage-beside-red-shard"}
 PR = "https://github.com/o/r/pull/12"
 
 
@@ -195,6 +202,83 @@ def registering_code(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+def refers(value: Any) -> str:
+    """The module a value of a module's namespace is, or was defined in."""
+    name = value.__name__ if isinstance(value, ModuleType) else getattr(value, "__module__", None)
+    return name if isinstance(name, str) else ""
+
+
+def holding_test_packages() -> set[str]:
+    """The loaded modules of ours that took something from a test package, themselves or through one another."""
+    ours = {name: module for name, module in sys.modules.copy().items() if name.startswith(("scripts.", "hooks."))}
+    taken = {name: {refers(value) for value in list(vars(module).values())} for name, module in ours.items()}
+    held: set[str] = set()
+    while more := {
+        name
+        for name, sources in taken.items()
+        if name not in held and any(source in held or source.partition(".")[0] in TEST_PACKAGES for source in sources)
+    }:
+        held |= more
+    return held
+
+
+@contextmanager
+def without_test_packages() -> Generator[None]:
+    """Hide the packages a hive lacks and set aside each loaded module of ours that already took from them."""
+    aside = {name: name.rpartition(".") for name in holding_test_packages()}
+    spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
+    kept = {parent: dict(space) for parent, space in spaces.items()}
+    packages = {name for name in sys.modules if name.partition(".")[0] in TEST_PACKAGES} | TEST_PACKAGES
+    with loaded_modules.lent(dict.fromkeys(packages)):
+        for name, (parent, _, own) in aside.items():
+            spaces[parent].pop(own, None)
+            del sys.modules[name]
+        try:
+            yield
+        finally:
+            for parent, space in spaces.items():
+                space.update(kept[parent])
+
+
+LOADED = f"""
+import sys
+
+sys.modules.update(dict.fromkeys({sorted(TEST_PACKAGES)}))
+from scripts.feature_checks.register import Register
+
+for name in (checks := Register()):
+    try:
+        checks[name]
+    except Exception as error:
+        print(name, repr(error))
+print(len(checks))
+"""
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_every_registered_check_loads_in_a_process_without_the_test_packages() -> None:
+    root = Path(__file__).resolve().parents[2]
+    plain = tracked(root / "scripts", root).parent
+    done = subprocess.run([sys.executable, "-c", LOADED], cwd=plain, capture_output=True, text=True, timeout=120)
+    assert done.stdout == f"{len(Register())}\n", done.stderr
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_with_it() -> None:
+    from scripts.ci_mutation import killers, runner
+
+    def needs() -> bool:
+        from scripts.ci_mutation import runner as found
+
+        return found is not None
+
+    with without_test_packages():
+        assert "pytest" in failing({"needs": needs})["needs"]
+    assert failing({"needs": needs}) == {}
+    assert sys.modules["scripts.ci_mutation.runner"] is runner
+    assert sys.modules["scripts.ci_mutation.killers"] is killers
+
+
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
 @pytest.mark.usefixtures("registering_code")
 @pytest.mark.parametrize("name", sorted(fresh_proof.CHECKS))
@@ -202,7 +286,8 @@ def test_every_registered_check_passes_on_the_code_that_registers_it(
     name: str, capfd: pytest.CaptureFixture[str]
 ) -> None:
     started = time.monotonic()
-    found = failing({name: fresh_proof.CHECKS[name]})
+    with nullcontext() if name in ASK_FOR_COVERAGE else without_test_packages():
+        found = failing({name: lambda: fresh_proof.CHECKS[name]()})
     with capfd.disabled():
         print(f"fresh check {name} took {time.monotonic() - started:.2f} s", file=sys.stderr)
     assert found == {}
