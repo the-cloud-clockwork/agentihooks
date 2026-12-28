@@ -7,7 +7,7 @@ import subprocess
 import time
 import tracemalloc
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
@@ -156,7 +156,31 @@ def _queue_document(count: int, tier: Priority) -> dict[str, str]:
     return grade_fields(asdict(state))
 
 
-def retention(archive: Path, *, backfill: int = 26984, promotion: int = 655) -> dict[str, Any]:
+def _note_retention(
+    base: manifest_cache.Manifest,
+    plant: tuple[int, int],
+    report: Callable[[str], dict[str, Any]],
+    counts: dict[str, Any],
+) -> None:
+    note = _planted_note(base, plant[0], [f"replay/outside/{number}.py" for number in range(plant[1])])
+    counts.update(planted_tests=len(note["tests"]), planted_paths=len(note["outside"]))
+    held = []
+    for number in range(2):
+        held.append(manifest_cache.merged(base, [note]))
+        report(f"note merge {number + 1}")
+    counts["merged_records"] = sum(len(each["tests"]) for each in held)
+    counts["merged_outside_mentions"] = sum(
+        len(record.get("outside", ())) for each in held for record in each["tests"].values()
+    )
+    del held, note
+    gc.collect()
+    heap.release()
+    report("notes released")
+
+
+def retention(
+    archive: Path, *, backfill: int = 26984, promotion: int = 655, plant: tuple[int, int] = (0, 0)
+) -> dict[str, Any]:
     started = time.monotonic()
     with zipfile.ZipFile(archive) as packed:
         data = packed.read("packed.json")
@@ -194,6 +218,8 @@ def retention(archive: Path, *, backfill: int = 26984, promotion: int = 655) -> 
         len(key.encode()) + len(value.encode()) for row in documents for key, value in row.items()
     )
     report("queue")
+    if plant[0]:
+        _note_retention(first, plant, report, counts)
     del documents, states, demand
     gc.collect()
     heap.release()
@@ -222,14 +248,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if min(args.plant_tests, args.plant_paths, args.limit_mib, args.backfill, args.promotion) < 0:
         parser.error("Plant counts and memory budget must be nonnegative")
-    if args.plant_tests and args.store is None and not args.source_commit:
+    if args.plant_tests and args.store is None and not (args.source_commit or args.retention):
         parser.error("A planted note requires --store")
     if args.source_commit:
         with zipfile.ZipFile(args.archive) as packed:
             print(manifests.load(packed.read("packed.json"))["commit"])
         return 0
     if args.retention:
-        result = retention(args.archive, backfill=args.backfill, promotion=args.promotion)
+        result = retention(
+            args.archive, backfill=args.backfill, promotion=args.promotion, plant=(args.plant_tests, args.plant_paths)
+        )
         return int(bool(args.limit_mib and result["max_rss_bytes"] > args.limit_mib * 1024 * 1024))
     result = replay(
         args.archive, join=args.join, store=args.store, commit=args.commit, plant=(args.plant_tests, args.plant_paths)
