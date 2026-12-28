@@ -1,5 +1,6 @@
 import hashlib
 import json
+import subprocess
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -83,3 +84,66 @@ def test_cli_replays_the_supplied_archive(archive: Path, capsys: pytest.CaptureF
     reports: list[dict[str, Any]] = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     assert reports[-1]["batches"] == 2
     assert reports[-1]["members"] == 3
+
+
+@pytest.mark.feature("lab-scheduler-archive-memory-replay")
+def test_full_replay_uses_the_archives_source_without_losing_test_records(
+    archive: Path, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store = tmp_path / "source"
+    store.mkdir()
+    subprocess.run(["git", "init", "-b", "fixture", str(store)], check=True, capture_output=True)
+    files = {
+        "source.py": "def one():\n    return 1\n\ndef two():\n    return 2\n",
+        "tests/test_a.py": "def test_one():\n    pass\n\ndef test_two():\n    pass\n",
+        "tests/test_b.py": "def test_three():\n    pass\n",
+        "outside.txt": "fixture\n",
+    }
+    for name, content in files.items():
+        path = store / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+    subprocess.run(["git", "-C", str(store), "add", "."], check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-C",
+            str(store),
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.test",
+            "commit",
+            "-m",
+            "fixture",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    commit = subprocess.check_output(["git", "-C", str(store), "rev-parse", "HEAD"], text=True).strip()
+    with zipfile.ZipFile(archive) as packed:
+        document = json.loads(packed.read("packed.json"))
+    document["commit"] = commit
+    with zipfile.ZipFile(archive, "w") as packed:
+        packed.writestr("packed.json", json.dumps(document))
+    result = memory_replay.replay(archive, store=store, commit=commit)
+    reports = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert result["source_commit"] == commit
+    assert result["members"] == result["tests"] == 3
+    assert result["batches"] == 2
+    assert result["payload_bytes"] == sum(
+        len(payload.encode())
+        for payload in memory_replay.batch_payloads(
+            dep_manifest.unpack(document),
+            [("tests/test_a.py::test_one", "tests/test_a.py::test_two"), ("tests/test_b.py::test_three",)],
+        )
+    )
+    assert "test batches" in result["steps"]
+    assert "test digests" in result["steps"]
+    assert all(report["rss_bytes"] > 0 for report in reports)
+
+
+@pytest.mark.feature("lab-scheduler-archive-memory-replay")
+def test_archive_source_metadata_prints_only_its_commit(archive: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert memory_replay.main([str(archive), "--source-commit"]) == 0
+    assert capsys.readouterr().out == f"{'a' * 40}\n"
