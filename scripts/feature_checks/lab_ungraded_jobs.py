@@ -49,6 +49,8 @@ def _decides(left: dict[str, str]) -> bool:
     request = GradeRequest("repo", "head", "base", Priority.PULL_REQUEST, "actor", False)
 
     def git(*command: str) -> str:
+        if command[0] == "ls-tree":
+            return "delivery.yaml\n"
         return delivered if command[0] == "show" else "tree\ntree\n"
 
     with redirect_stdout(io.StringIO()):
