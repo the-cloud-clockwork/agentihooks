@@ -1,11 +1,6 @@
-import sys
 from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
-
-from scripts.swarm_ledger import HERE
-
-sys.path.insert(0, str(HERE))
 
 from .entry import Entry
 

@@ -26,7 +26,6 @@ import secrets
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from scripts.swarm_ledger import (
     ledger_link,
     ledger_size,

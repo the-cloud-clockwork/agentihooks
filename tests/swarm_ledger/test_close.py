@@ -1,24 +1,19 @@
 import json
 import subprocess
-import sys
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-from tests.swarm_ledger.ledger_page import browser_home, page_source
-
-SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
 from scripts.swarm_ledger import (
     api_service,
     ledger_close,
     new_ledger,
 )
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger import ledger_server as server  # noqa: E402
-from tests.swarm_ledger import legacy_page  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_server as server
+from tests.swarm_ledger import legacy_page
+from tests.swarm_ledger.ledger_page import browser_home, page_source
 
 SLUG = "close-2026-01-01"
 OPEN_SLUG = "still-open-2026-01-01"

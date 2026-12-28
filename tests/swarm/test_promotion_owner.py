@@ -3,18 +3,14 @@ import subprocess
 import sys
 import threading
 from copy import deepcopy
-from pathlib import Path
 
 import pytest
 
 from scripts.swarm import lease, promotion_watch
 from scripts.swarm.ledger_client import LedgerClient, LedgerRefused
 from scripts.swarm.store import RedisStore, SwarmConfig
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_core, new_ledger  # noqa: E402
-from scripts.swarm_ledger.api import schemas  # noqa: E402
+from scripts.swarm_ledger import ledger_core, new_ledger
+from scripts.swarm_ledger.api import schemas
 
 pytestmark = pytest.mark.unit
 

@@ -1,21 +1,17 @@
 """Reopening a done task moves its merged pull request to the task's history."""
 
-import sys
 from collections.abc import Callable
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm import done_gate, idle  # noqa: E402
-from scripts.swarm.ledger_events import PullRequest  # noqa: E402
-from scripts.swarm_ledger import ledger_tasks  # noqa: E402
-from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
-from tests.gates.test_claim_stop import ME, MERGED, SLUG, rig  # noqa: E402, F401
-from tests.helpers.seat import seat_agent  # noqa: E402
-from tests.swarm.test_cli import env, run  # noqa: E402, F401
+from scripts.swarm import done_gate, idle
+from scripts.swarm.ledger_events import PullRequest
+from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger.ledger_core import Context
+from tests.gates.test_claim_stop import ME, MERGED, SLUG, rig  # noqa: F401
+from tests.helpers.seat import seat_agent
+from tests.swarm.test_cli import env, run  # noqa: F401
 
 OLD = "https://github.com/o/r/pull/7"
 NEW = "https://github.com/o/r/pull/8"

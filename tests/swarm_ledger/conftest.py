@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-from scripts.swarm_ledger import ledger_core  # noqa: E402
+from scripts.swarm_ledger import ledger_core
 
 MEMORY = Path("/dev/shm")
 MEMORY_ROOM = 16 << 20

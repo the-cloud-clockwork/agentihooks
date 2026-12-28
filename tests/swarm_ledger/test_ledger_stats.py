@@ -1,12 +1,7 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm import freeze  # noqa: E402
-from scripts.swarm_ledger import ledger_core, ledger_stats  # noqa: E402
+from scripts.swarm import freeze
+from scripts.swarm_ledger import ledger_core, ledger_stats
 
 HOUR = 3_600_000
 NOW = 10 * HOUR

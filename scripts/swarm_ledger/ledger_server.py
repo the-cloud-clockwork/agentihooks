@@ -46,16 +46,15 @@ from typing import TYPE_CHECKING, Any, NoReturn, cast
 if TYPE_CHECKING:
     from scripts.swarm_ledger.api.services import Services
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(1, str(Path(__file__).resolve().parents[2]))
-from scripts.swarm_ledger import server_code  # noqa: E402
+from scripts.swarm_ledger import server_code
 
 LOADED_CODE = server_code.LoadedCode()
 if __name__ == "__main__":
     LOADED_CODE.install(sys._getframe().f_code)
 
-from scripts.auth import switch  # noqa: E402
-from scripts.swarm_ledger import (  # noqa: E402
+from scripts.auth import switch
+from scripts.swarm_ledger import (
     composition,
     heap_snapshot,
     ledger_artifacts,
@@ -75,12 +74,12 @@ from scripts.swarm_ledger import (  # noqa: E402
     server_lifetime,
     storage,
 )
-from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger.events import Hub  # noqa: E402
-from scripts.swarm_ledger.events.publishing import Publishing, publishing  # noqa: E402
-from scripts.swarm_ledger.repository import hierarchy, postgres  # noqa: E402
-from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp  # noqa: E402
+from scripts.swarm_ledger import ledger_authority as authority
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger.events import Hub
+from scripts.swarm_ledger.events.publishing import Publishing, publishing
+from scripts.swarm_ledger.repository import hierarchy, postgres
+from scripts.swarm_ledger.server_code import CODE_DIRS, code_digest, code_stamp
 
 HOST, PORT = ledger_link.address()
 BASE = f"{ledger_link.scheme()}://{HOST}:{PORT}"

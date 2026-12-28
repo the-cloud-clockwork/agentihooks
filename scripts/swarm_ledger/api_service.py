@@ -28,8 +28,6 @@ from email.message import Message
 from pathlib import Path
 from typing import Any, cast
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
 from scripts.gates import talk as talk_budget
 from scripts.swarm_ledger import ledger_alerts as alerts_module
 from scripts.swarm_ledger import ledger_blockers as blockers_module

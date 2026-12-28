@@ -12,8 +12,7 @@ from unittest import mock
 import pytest
 
 SCRIPTS = Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"
-sys.path.insert(0, str(SCRIPTS))
-from scripts.swarm_ledger import ledger_server  # noqa: E402
+from scripts.swarm_ledger import ledger_server
 
 server: Any = ledger_server
 

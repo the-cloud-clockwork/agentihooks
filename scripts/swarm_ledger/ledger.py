@@ -115,9 +115,8 @@ LEDGER_AUTOSTART=0 (never start a server on a failed request).
 """
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
 from scripts.gates.base import Who
-from scripts.swarm_ledger import ledger_authority as authority  # noqa: E402
+from scripts.swarm_ledger import ledger_authority as authority
 from scripts.swarm_ledger import (
     ledger_comments,
     ledger_kinds,
@@ -132,8 +131,8 @@ from scripts.swarm_ledger import (
     storage,
     task_branches,
 )
-from scripts.swarm_ledger import ledger_core as core  # noqa: E402
-from scripts.swarm_ledger import ledger_gate as gate  # noqa: E402
+from scripts.swarm_ledger import ledger_core as core
+from scripts.swarm_ledger import ledger_gate as gate
 from scripts.swarm_ledger.adapters import hooks
 from scripts.swarm_ledger.repository import postgres
 

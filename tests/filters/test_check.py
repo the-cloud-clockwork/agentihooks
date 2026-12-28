@@ -1,17 +1,14 @@
 import json
-import sys
 from inspect import unwrap
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from hooks.context import conditions  # noqa: E402
-from hooks.filters import check  # noqa: E402
-from scripts.inbox import cli  # noqa: E402
-from scripts.inbox.store import InboxStore  # noqa: E402
-from scripts.swarm_ledger import ledger_agent_ops, ledger_core  # noqa: E402
+from hooks.context import conditions
+from hooks.filters import check
+from scripts.inbox import cli
+from scripts.inbox.store import InboxStore
+from scripts.swarm_ledger import ledger_agent_ops, ledger_core
 
 FILTER = """mode: finders
 finders:

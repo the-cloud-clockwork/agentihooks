@@ -1,12 +1,7 @@
-import sys
-from pathlib import Path
-
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "swarm_ledger"))
-
-from scripts.swarm_ledger import ledger_tasks  # noqa: E402
-from scripts.swarm_ledger.ledger_core import Context  # noqa: E402
+from scripts.swarm_ledger import ledger_tasks
+from scripts.swarm_ledger.ledger_core import Context
 
 PR = "https://github.com/o/r/pull/2"
 REOPEN = {"state": "open", "claimed_by": ""}
