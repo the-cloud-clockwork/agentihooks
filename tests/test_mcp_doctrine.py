@@ -97,8 +97,9 @@ async def test_lookup_returns_ranked_metadata_and_preserves_words(home: Path) ->
         assert row["uri"].startswith("doctrine://")
         assert isinstance(row["score"], (int, float)) and row["score"] > 0
     for name in ("doctrine_lookup", "doctrine_read"):
-        assert tools[name].annotations is not None
-        assert tools[name].annotations.read_only_hint is True
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.read_only_hint is True
         assert "doctrine" in (tools[name].meta or {})["fastmcp"]["tags"]
 
 
