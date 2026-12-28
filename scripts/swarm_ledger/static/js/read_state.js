@@ -8,7 +8,10 @@ let reading = 0;
 let tables = Promise.resolve();
 
 export function tablesFirst(asked) {
-  tables = Promise.race([Promise.allSettled(asked), new Promise((done) => setTimeout(done, TABLES_FIRST_MS))]);
+  tables = new Promise((done) => {
+    const cap = setTimeout(done, TABLES_FIRST_MS);
+    Promise.allSettled(asked).then(() => { clearTimeout(cap); done(); });
+  });
 }
 
 export function afterTables() {

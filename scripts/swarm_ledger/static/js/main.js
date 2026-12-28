@@ -99,10 +99,8 @@ function start() {
     renderHives();
     tablesFirst([parts, hivesAsked()]);
   }
-  afterTables().then(() => {
-    seed().catch(() => null);
-    loadSwarm(SWARM_PARTS.slice(TABLE_PARTS)).catch(() => null);
-  });
+  seed().catch(() => null);
+  afterTables().then(() => loadSwarm(SWARM_PARTS.slice(TABLE_PARTS)));
   loadTips().then((values) => { if (values) { Object.assign(tips, values); render(); } });
   connectEvents();
   loaded.then(() => {

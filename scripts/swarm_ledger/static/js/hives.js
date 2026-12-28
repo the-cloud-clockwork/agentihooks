@@ -28,7 +28,7 @@ function loadHives() {
 }
 
 export function hivesAsked() {
-  return hivesRead || Promise.resolve();
+  return hivesRead;
 }
 
 function called(hive) {

@@ -1,5 +1,5 @@
 import { readOpen, readSection, readThread } from "./api.js";
-import { clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
+import { afterTables, clearReads, readFailed, readPending, resourceRead, retryReads } from "./read_state.js";
 import { closedRow, doc, meta, receiveLedger, resume } from "./sync.js";
 
 const FIRST = { tasks: 20, phases: 40, followups: 50, alerts: 50, slices: 100, freezes: 100, plans: 50 };
@@ -122,6 +122,7 @@ function loadFirst(name, limit) {
 }
 
 async function seedOnce() {
+  await afterTables();
   generation++;
   const turn = generation;
   clearReads("ledger/", true);
