@@ -8,7 +8,7 @@ from fastmcp.exceptions import PromptError
 from fastmcp.prompts import PromptResult
 
 from hooks.mcp import _session, build_server
-from hooks.mcp._library import LIBRARY
+from hooks.mcp._library import LIBRARY, Home
 from tests.mcp_homes import caller, reply, skill, write_home
 
 pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-operator-workflows")]
@@ -141,11 +141,25 @@ async def test_release_requires_repository_release_instructions(
 
 
 @pytest.mark.feature("mcp-operator-workflows")
-async def test_workflow_builders_return_prompt_results(tmp_path: Path) -> None:
-    from hooks.mcp.prompts import compose
+async def test_workflow_builders_return_prompt_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from hooks.mcp import prompts
+    from hooks.mcp.prompts.audit_ci import audit_ci
+    from hooks.mcp.prompts.handoff import handoff
+    from hooks.mcp.prompts.init_swarm import init_swarm
+    from hooks.mcp.prompts.release_dance import release_dance
+    from hooks.mcp.prompts.take_master import take_master
 
     home = LIBRARY.home(workflow_home(tmp_path / "home"))
-    result = await compose("take_master", home, "current work")
-    assert isinstance(result, PromptResult)
+
+    async def current_home() -> Home:
+        return home
+
+    monkeypatch.setattr(prompts, "caller_home", current_home)
+    monkeypatch.setattr(_session, "caller_folder", lambda: str(tmp_path))
+    (tmp_path / "CLAUDE.md").write_text("## Release dance\npublish this repository\n")
+    for builder in (release_dance, audit_ci, handoff, init_swarm, take_master):
+        result = await builder("current work")
+        assert isinstance(result, PromptResult)
+        assert "Asked for: current work" in prompt_text(result)
     with pytest.raises(PromptError, match="(?i)(missing|not found|unknown)"):
-        await compose("audit_ci", LIBRARY.home(write_home(tmp_path / "empty", {})), "")
+        await prompts.compose("audit_ci", LIBRARY.home(write_home(tmp_path / "empty", {})), "")
