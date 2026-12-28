@@ -7,6 +7,7 @@ from fastmcp import Client
 from fastmcp.server.middleware.logging import LoggingMiddleware
 from fastmcp.server.middleware.timing import TimingMiddleware
 from fastmcp.utilities.tests import asgi_client
+from mcp.types import TextContent, TextResourceContents
 
 from hooks.mcp import build_server
 from scripts.mcp_serving.limits import CUT
@@ -81,13 +82,13 @@ async def test_server_failures_use_the_mcp_log_without_argument_or_exception_val
     server = build_server([])
     planted = "private-example-value"
 
-    @server.resource("broken://one")
-    def broken() -> str:
-        raise RuntimeError(planted)
+    @server.resource("broken://one/{value}")
+    def broken(value: str) -> str:
+        raise RuntimeError(value)
 
     async with Client(server) as client:
         with pytest.raises(Exception):
-            await client.read_resource("broken://one")
+            await client.read_resource(f"broken://one/{planted}")
     log_path = tmp_path / "logs" / "mcp.log"
     assert log_path.exists()
     text = log_path.read_text()
@@ -131,6 +132,7 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
         await client.set_logging_level("debug")
         arguments = {"name": connectors.brain.NAME} if operation == "connector_refresh" else {}
         answer = await client.call_tool(operation, arguments)
+    assert isinstance(answer.content[0], TextContent)
     assert json.loads(answer.content[0].text)["success"] is True
     assert [(done, total) for done, total, _ in progress] == [(0, 1), (1, 1)]
     assert all(message for _, _, message in progress)
@@ -142,9 +144,31 @@ async def test_refresh_tools_report_progress_and_context_diagnostics(
 @pytest.mark.feature("mcp-middleware-observability")
 async def test_http_list_answers_advertise_private_cache_lifetimes() -> None:
     server = build_server([])
+    values = ["one"]
+
+    @server.resource("changing://one")
+    def read() -> str:
+        return values[-1]
+
+    async with Client(server, mode="2026-07-28") as memory:
+        assert (await memory.list_resources_mcp()).ttl_ms == 0
+
     async with asgi_client(server, mode="2026-07-28", cache=True) as client:
-        results = [await client.list_tools_mcp(), await client.list_resources_mcp(), await client.list_prompts_mcp()]
+        results = [
+            await client.list_tools_mcp(),
+            await client.list_resources_mcp(),
+            await client.list_resource_templates_mcp(),
+            await client.list_prompts_mcp(),
+        ]
         for result in results:
             assert result.ttl_ms > 0
             assert result.cache_scope == "private"
         assert await client.list_resources() == await client.list_resources()
+        first = await client.read_resource_mcp("changing://one")
+        assert first.ttl_ms == 0
+        values.append("two")
+        second = await client.read_resource_mcp("changing://one")
+        assert isinstance(first.contents[0], TextResourceContents)
+        assert isinstance(second.contents[0], TextResourceContents)
+        assert first.contents[0].text == "one"
+        assert second.contents[0].text == "two"
