@@ -39,6 +39,18 @@ the copies stay in the rescue folder, the gate stays held, and the journal says
 where it stopped. Nothing is tried again for that stream until `stopped.json` is
 removed from the stream's rescue folder.
 
+The servers make a copy that was taken out anew on another server, and refuse
+to take it out, peer remap failed, when they have none: three servers that hold
+a copy each have no spare. On that refusal the keeper sets the stream to one
+copy, which the servers do not refuse, takes the waiting copies out, and sets
+the stream back to the copies it had once it leads; the servers then make the
+missing copies anew on the servers they were taken from. The journal says
+`lowered` before the stream is set to one copy and `raised` once its leader
+answered with its own count again. A stream whose journal ends on `lowered`
+stands at one copy and waits for a hand. A keeper that acts therefore needs the
+right to update the settings of the streams it keeps. With a server to spare
+nothing of a stream's settings is changed.
+
 The servers put the reader of a list on any copy of a stream, and a copy that
 has not taken the last writes ends the list early and counts nothing left. So
 the keeper takes the last record the stream counts before it lists, and when a

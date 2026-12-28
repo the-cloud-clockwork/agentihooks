@@ -3,7 +3,8 @@
 1. A kept stream has had no leader for `leaderless_s` while every server answers and the metadata has a leader.
 2. Every copy of it is secured: the stream's folder of each server that holds one is copied into the rescue folder.
 3. Each secured copy is read by a lone server; for every subject the record with the highest sequence counts.
-4. The waiting copies are taken out of the group, one at a time, until the stream leads.
+4. The waiting copies are taken out of the group, one at a time, until the stream leads. Servers with no other
+   server to make a copy anew on let them go once the stream is set to one copy; it is set back when it leads.
 5. The gate of the swarm is held, so no process works on records that are still being written back.
 6. What the leading stream lacks is written back from the copies, then every subject of the copies is read back.
 7. Only when nothing is missing the gate is opened again as the copies held it.
@@ -24,6 +25,7 @@ from collections.abc import AsyncGenerator, Callable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -410,7 +412,8 @@ class Keeper:
             self.note(stream.name, "read", {"copies": outcome.copies, "subjects": len(wanted)})
             self.note(stream.name, "begun")
             self.changed = True
-            led = await lead.lead(client, settings.monitors, stream)
+            said = partial(self.note, stream.name)
+            led = await lead.lead(client, settings.monitors, stream, said)
             outcome.leader, outcome.taken_out, outcome.kept = led.leader, led.taken_out, led.kept
             self.note(stream.name, "led", {"leader": led.leader, "taken_out": led.taken_out, "kept": led.kept})
             outcome.floor = floor_of(led, lasts)

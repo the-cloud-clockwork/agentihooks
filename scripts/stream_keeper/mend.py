@@ -31,7 +31,10 @@ AT_ONCE = 64
 
 
 class Refused(Exception):
-    """The servers refused a request or did not answer it."""
+    """The servers refused a request or did not answer it; `code` is the number they gave the refusal, 0 when they
+    gave none or no answer."""
+
+    code = 0
 
 
 class Unanswered(Refused):
@@ -60,7 +63,9 @@ async def ask(
         raise Refused(f"{subject}: {type(error).__name__}") from error
     found = json.loads(answer.data)
     if "error" in found:
-        raise Refused(f"{subject}: {found['error']}")
+        refusal = Refused(f"{subject}: {found['error']}")
+        refusal.code = int(found["error"].get("err_code", 0))
+        raise refusal
     return found
 
 

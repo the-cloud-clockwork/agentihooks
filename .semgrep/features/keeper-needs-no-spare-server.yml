@@ -1,0 +1,33 @@
+rules:
+  - id: keeper-needs-no-spare-server
+    languages: [python]
+    severity: ERROR
+    message: >-
+      Three message servers that hold a copy each refuse to take a waiting copy out of a stream's group, peer remap
+      failed, since no other server can take the copy: the keeper once stopped there and no stream came back. Ask for
+      the removal only in lead.removed, call that only where the refusal sets the stream to one copy through
+      lead.one_copy, and set the stream back to its copies through lead.raised wherever a copy is taken out.
+    paths:
+      include:
+        - /scripts/stream_keeper/**
+        - keeper-needs-no-spare-server.test.py
+    pattern-either:
+      - patterns:
+          - pattern-regex: STREAM\.PEER\.REMOVE
+          - pattern-not-inside: |
+              async def removed(...):
+                  ...
+      - patterns:
+          - pattern: removed(...)
+          - pattern-not-inside: |
+              async def $STEP(...):
+                  ...
+                  await one_copy(...)
+                  ...
+      - patterns:
+          - pattern: taken(...)
+          - pattern-not-inside: |
+              async def $STEP(...):
+                  ...
+                  await raised(...)
+                  ...

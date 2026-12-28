@@ -122,6 +122,7 @@ def servers(
     return stuck, sent, told
 
 
+@pytest.mark.feature("keeper-needs-no-spare-server")
 def test_a_stream_is_set_to_one_copy_when_no_other_server_can_take_a_copy_and_back_to_its_own_once_it_leads(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -151,6 +152,7 @@ def test_a_stream_keeps_its_copies_while_the_servers_have_another_server_for_eac
     assert sent == [(OUT, {"peer": A}), (OUT, {"peer": C})]
 
 
+@pytest.mark.feature("keeper-needs-no-spare-server")
 @pytest.mark.parametrize(
     ("refusals", "one_copy", "asked"),
     [
@@ -170,6 +172,7 @@ def test_a_refusal_the_one_copy_does_not_end_stops_the_way_and_nothing_more_is_a
     assert [subject for subject, _ in sent] == asked
 
 
+@pytest.mark.feature("keeper-needs-no-spare-server")
 def test_a_stream_that_does_not_answer_with_its_own_copies_again_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     stuck, _, told = servers(monkeypatch, [lead.NO_PLACE], answers=1)
 
