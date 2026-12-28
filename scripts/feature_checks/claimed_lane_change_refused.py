@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from copy import deepcopy
 from email.message import Message
 from io import BytesIO
@@ -37,7 +38,11 @@ def _answer(failure: Exception | None) -> tuple[int, dict[str, Any], bool]:
     from scripts.swarm_ledger.api import resources, routes
 
     task = {"id": "probe", "kind": "ops", "lane": "eng", "state": "claimed", "claimed_by": HOLDER}
-    doc = {"tasks": [deepcopy(task)], "phases": [], "_meta": {"rev": 0, "stamps": {}, "members": {}, "warnings": []}}
+    doc: dict[str, Any] = {
+        "tasks": [deepcopy(task)],
+        "phases": [],
+        "_meta": {"rev": 0, "stamps": {}, "members": {}, "warnings": []},
+    }
 
     def apply(slug: str, *, ops: list[dict[str, Any]], gate: Any, **kwargs: Any) -> tuple[dict[str, Any], list[str]]:
         if failure is not None:
@@ -49,6 +54,9 @@ def _answer(failure: Exception | None) -> tuple[int, dict[str, Any], bool]:
         doc.update(working)
         return doc, rejected
 
+    def execute(state: dict[str, Any], op: dict[str, Any], ctx: Any, apply_op: Callable[..., bool]) -> bool:
+        return apply_op(state, op, ctx)
+
     services = MagicMock()
     services.policy.allowed_hosts = {"probe"}
     services.policy.max_body = 10000
@@ -57,7 +65,7 @@ def _answer(failure: Exception | None) -> tuple[int, dict[str, Any], bool]:
     services.ledger.core = ledger_core
     services.ledger.authority.caller.return_value = ""
     services.ledger.authority.refusal.return_value = ""
-    services.ledger.write_gate.return_value.apply.side_effect = lambda state, op, ctx, execute: execute(state, op, ctx)
+    services.ledger.write_gate.return_value.apply.side_effect = execute
     operation = {
         "op": "task_update",
         "id": "lane-update",
