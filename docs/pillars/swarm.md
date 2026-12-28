@@ -9372,6 +9372,7 @@ is given, and the file overlap only orders claims. Three more stay because a lat
 | Reason | Order that keeps it |
 | --- | --- |
 | `it waits on task <id>` | E3, 14 December: an unfinished dependency |
+| `it waits on task <id>, closed as refuted` | The same hold: a code, ci, ops or tune task would repair a cause that was refuted. It ends once a master drops the dependency, cancels the task or reopens the cause; a plan, research, review or troubleshoot task still starts |
 | `a focus elsewhere holds it` | 22 December: his doc is the list of work; only a focus he wrote (`by operator`) or that carries his words (`quote`) holds, and only while it has open work |
 | the receipt a fix waits for | Item 13 of his doc (E5, E7): a fix waits for a session started after its release |
 | the restriction on new features | Item 13 of his doc: new features in swarm, tick, hive, gates and ledger wait for the week's merge count |
