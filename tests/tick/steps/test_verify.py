@@ -219,7 +219,7 @@ def _named(value: Any, roles: dict[str, AgentRecord]) -> Any:
 
 
 @pytest.mark.feature("swarm-tick-observe-verify")
-def test_verify_judges_the_same_with_and_without_the_snapshot(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_verify(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("AGENTIHOOKS_HIVE_ID", raising=False)
     monkeypatch.delenv("AGENTIHOOKS_BUS", raising=False)
     judged: list[Any] = []
