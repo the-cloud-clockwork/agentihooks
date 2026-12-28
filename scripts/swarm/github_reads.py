@@ -72,25 +72,29 @@ def forget(endpoint: str) -> None:
         pass
 
 
-def _log_key(endpoint):
+def _log_key(endpoint: str) -> str | None:
     if source() in TOKENS:
         return _key(endpoint)
     host = os.environ.get("GH_HOST") or "github.com"
     argv = _github.command(["config", "get", "user", "--host", host])
-    account = subprocess.run(
-        argv,  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
-        capture_output=True,
-        text=True,
-        check=True,
-        timeout=5,
-    ).stdout.strip()
-    if not account:
-        raise ValueError("GitHub account identity is unavailable")
-    return _key(f"{host} {account} {endpoint}")
+    try:
+        account = subprocess.run(
+            argv,  # nosemgrep: python.lang.security.audit.dangerous-subprocess-use-tainted-env-args.dangerous-subprocess-use-tainted-env-args
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=5,
+        ).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return _key(f"{host} {account} {endpoint}") if account else None
 
 
 def job_log(endpoint: str, fetch: Callable[[], str]) -> str:
-    entry = home() / f"{_log_key(endpoint)}.log"
+    key = _log_key(endpoint)
+    if key is None:
+        return fetch()
+    entry = home() / f"{key}.log"
     entry.parent.mkdir(parents=True, exist_ok=True)
     with entry.with_suffix(".lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
