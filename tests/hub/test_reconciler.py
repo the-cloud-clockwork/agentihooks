@@ -965,11 +965,19 @@ def _hub_admitted(
 
 
 @pytest.mark.feature("hub-reap-unlisted-agent")
-@pytest.mark.parametrize(("names", "pod_started"), [([], 900_001), (["engineer@other"], 800_000)])
+@pytest.mark.parametrize(
+    ("names", "pod_started", "fields"),
+    [
+        ([], 900_001, {}),
+        ([], 900_000, {}),
+        ([], 850_000, {"started_at": 800_000, "launched_at": 0}),
+        (["engineer@other"], 800_000, {}),
+    ],
+)
 def test_a_hub_admitted_agent_its_beating_hive_no_longer_lists_is_settled_once(
-    rig: SimpleNamespace, names: list[str], pod_started: int
+    rig: SimpleNamespace, names: list[str], pod_started: int, fields: dict[str, int]
 ) -> None:
-    _hub_admitted(rig, names, pod_started, 0)
+    _hub_admitted(rig, names, pod_started, 0, **fields)
     rig.react.poll()
     assert len(rig.returned) == 1
     rig.clock.return_value += 300_000
@@ -987,11 +995,9 @@ def test_a_hub_admitted_agent_its_beating_hive_no_longer_lists_is_settled_once(
     ("names", "pod_started", "age", "lag", "fields"),
     [
         (["engineer"], 900_001, 0, 0, {}),
-        ([], 900_000, 0, 0, {}),
         (None, 900_001, 0, 0, {}),
         ([], 900_001, -1, 0, {}),
         ([], 900_001, -1, 2, {}),
-        ([], 850_000, 0, 0, {"started_at": 800_000, "launched_at": 0}),
         ([], 920_000, 0, 0, {"launched_at": 950_000}),
         ([], 920_000, 0, 0, {"started_at": 950_000, "launched_at": 0}),
         (["engineer@other"], 800_000, -1, 0, {}),
