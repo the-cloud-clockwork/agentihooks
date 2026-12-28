@@ -71,6 +71,10 @@ def check() -> bool:
         command = next(step["run"] for step in action["runs"]["steps"] if step.get("name") == "Run selected tests")
         args = _arguments(source, command)
         actual = [value for flag, value in zip(args, args[1:]) if flag == "-p" and value.startswith("no:")]
-        return actual == expected
+        return (
+            actual == expected
+            and [value for value in args if value.startswith("--timeout")] == ["--timeout=60", "--timeout-method=thread"]
+            and any(flag == "-p" and value == "tests.ci_leg_evidence" for flag, value in zip(args, args[1:]))
+        )
     except (OSError, ValueError, KeyError, TypeError, StopIteration, subprocess.SubprocessError, yaml.YAMLError):
         return False
