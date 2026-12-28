@@ -1,0 +1,6 @@
+{
+  "tests/test_ci_lab_sandbox_pr.py::test_the_lab_sandbox_job_runs_only_on_a_direct_run_of_the_writer_lock": {
+    "reader": "Standards reader",
+    "reason": "The job it asserts no longer exists in the writer lock workflow; that workflow's exact job set, the daily job without a condition and its schedule and dispatch triggers are tested elsewhere."
+  }
+}
