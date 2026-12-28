@@ -522,7 +522,7 @@ per request; any other path answers 404, like any unknown path. Every limit in t
 service; no flag or environment variable changes one.
 
 The answer names the member and carries its bus login, the swarms it may work for and the store settings of the
-deployment. It holds an empty `redis_url`: a host on an older release fails without that field. Nothing reads it any more.
+deployment. A host on release 2.17.1582 or older reads a Redis address in it and fails to join; update that host first.
 
 ### What the answer carries
 
