@@ -251,6 +251,7 @@ def compare(record: dict[str, Any], scenario: str, entry: str) -> None:
 
 
 @pytest.mark.feature("swarm-tick-characterisation")
+@pytest.mark.feature("build-gate-shell-edits-at-landing")
 @pytest.mark.parametrize("entry", ["tick", "run_tick"])
 @pytest.mark.parametrize("scenario", SCENARIOS)
 def test_tick_matches_golden(scenario: str, entry: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
