@@ -403,7 +403,9 @@ class SiteGate:
         if first:
             self._open(group, opening)
         found = pool.active()
-        return found is None or opening.wait(min(step.budget_s, found.lane(step.lane).remaining))
+        return found is None or opening.wait(
+            step.budget_s if _completing(step) else min(step.budget_s, found.lane(step.lane).remaining)
+        )
 
     def _open(self, group: str, opening: Event) -> None:
         """Run the hook of site ``group`` and keep its answer, then release the steps waiting on it."""
@@ -570,16 +572,15 @@ def _held_back(ordered: tuple[Step, ...], reserves: Mapping[str, float]) -> dict
     return held
 
 
-def _lane_of(step: Step, found: pool.Pass, held: Mapping[str, float]) -> Deadline:
-    """Return the deadline of the step's lane less the seconds it leaves to the reserved steps that need it."""
-    lane = found.lane(step.lane)
+def _lane_of(step: Step, found: pool.Pass, held: Mapping[str, float], deadline: Deadline | None = None) -> Deadline:
+    """Return the lane deadline, or the pass deadline for completion, less any downstream reserve."""
+    lane = deadline if deadline is not None and _completing(step) else found.lane(step.lane)
     return Deadline(lane.expires_at - held.get(step.name, 0.0), lane.clock)
 
 
 def _drops(step: Step, dropped: set[str], found: pool.Pass) -> bool:
-    """Return whether ``step``, cut before it ended, drops its dependents: a need was dropped or its whole lane ran out,
-    never a reserve it left to a step that needs it."""
-    return bool(registry.failure_needs(step) & dropped) or found.lane(step.lane).expired
+    """Drop lost requirements and expired ordinary lanes; completion uses the pass deadline."""
+    return bool(registry.failure_needs(step) & dropped) or (not _completing(step) and found.lane(step.lane).expired)
 
 
 def _cut_off(
@@ -607,8 +608,8 @@ def _lane_context(lane: Deadline, ctx: Context) -> Context:
 
 def _after(earlier: frozenset[str], step: Step, ctx: Context, found: pool.Pass, start: _Start) -> StepRecord:
     """Run ``step`` once every handed off step of an earlier group in ``earlier`` has ended or was held, dropping it
-    when one of them was dropped or its lane ran out before it started."""
-    lane = found.lane(step.lane)
+    when one of them was dropped or its applicable deadline ran out before it started."""
+    lane = ctx.deadline if _completing(step) else found.lane(step.lane)
     if earlier and not found.ended(earlier, lane.remaining, required=registry.failure_needs(step)):
         return StepRecord(step.name, 0.0, step.budget_s, abandoned=True, skipped=True)
     if lane.expired or not start.begin():
@@ -622,13 +623,20 @@ def _earlier(step: Step, names: set[str], found: pool.Pass, awaited: frozenset[s
     return found.handed_of(step.needs - names) | (step.needs & awaited)
 
 
-def _waiting(step: Step, names: set[str], found: pool.Pass, awaited: frozenset[str] = frozenset()) -> bool:
-    """Return whether ``step`` still waits, inside its lane, on a step outside ``names`` it waits on.
+def _waiting(
+    step: Step,
+    names: set[str],
+    found: pool.Pass,
+    awaited: frozenset[str] = frozenset(),
+    deadline: Deadline | None = None,
+) -> bool:
+    """Return whether ``step`` still waits, inside its applicable deadline, on a step outside ``names``.
 
     Such a step is submitted only once that step ended, so it never holds a pass worker while it waits.
     """
     earlier = _earlier(step, names, found, awaited)
-    return bool(earlier) and not found.lane(step.lane).expired and not found.settled(earlier)
+    lane = deadline if deadline is not None and _completing(step) else found.lane(step.lane)
+    return bool(earlier) and not lane.expired and not found.settled(earlier)
 
 
 def _ended(found: pool.Pass, record: StepRecord) -> StepRecord:
@@ -641,6 +649,10 @@ def _kept(step: Step) -> bool:
     """Return whether ``step`` is kept: it runs under its own budget and the pass deadline even after its lane
     expired or a step it needs was dropped."""
     return bool(getattr(step, "kept", False))
+
+
+def _completing(step: Step) -> bool:
+    return bool(getattr(step, "completing", False))
 
 
 def _placing(step: Step) -> bool:
@@ -734,11 +746,11 @@ def _eager(
             ready = _kept_first(
                 step
                 for step in pending
-                if step.needs & names <= records.keys() and not _waiting(step, names, found, awaited)
+                if step.needs & names <= records.keys() and not _waiting(step, names, found, awaited, ctx.deadline)
             )
             for step in ready:
                 pending.remove(step)
-                lane = _lane_of(step, found, held_back)
+                lane = _lane_of(step, found, held_back, ctx.deadline)
                 offsets[step.name] = _offset()
                 if step.name in rest | _shut(gate, step, records):
                     records[step.name] = _ended(found, _rested(step))
@@ -765,7 +777,7 @@ def _eager(
                     submitted.append(future)
                     running[future] = (step, start, lane)
             ended = [0.0] if any(step.name in records for step in ready) else []
-            held = any(_waiting(step, names, found, awaited) for step in pending)
+            held = any(_waiting(step, names, found, awaited, ctx.deadline) for step in pending)
             if not running:
                 if not ready and not held:
                     raise ValueError(f"steps {sorted(step.name for step in pending)} wait on needs that never end")
