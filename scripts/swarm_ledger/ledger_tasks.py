@@ -868,7 +868,7 @@ def _normalized(op):
     return op
 
 
-def _done_refusal(doc, op, after, slug=""):
+def _done_refusal(doc: dict[str, Any], op: dict[str, Any], after: dict[str, Any], slug: str = "") -> str | None:
     if after.get("state") != "done":
         return None
     if ledger_kinds.unmet(after):
