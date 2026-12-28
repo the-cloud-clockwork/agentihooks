@@ -84,14 +84,16 @@ class Scene:
     `starters` the swarm's own hub, hive endpoint, controller and worker run on the servers, end with them and start
     again with them, and the keeper starts `keeper_after_s` later, longer than a starter that gives up waits. The
     server `early` names ends some seconds before the others with all it wrote on its disk: its copy then stands,
-    older than theirs, as one did on 26 December 2026. `lost` names the machines the scene takes away, every machine
-    when it names none. With `apart_s` they lose no power: every server runs on, and each route between them and the
-    other machines passes a relay of the play that is closed and refuses for that long, as two hosts whose one link is
-    down. The keeper of a scene counts a stream as without a leader after
-    `keeper_waits_s`. With `login` the servers ask for a login: the play's own may do everything, the keeper's may
-    publish only what the keeper's rights name for the scene's stores. With `many` the swarm's records hold that many
-    more keys written once: enough of them make the servers ask a reader of the whole stream to answer their flow
-    control, as they ask every reader of a live store."""
+    older than theirs, as one did on 26 December 2026. With `early_stuck` it is first made to lead every store, cut
+    off from the rest by a relay of the play, and loaded with that many of its own writes to each store that can
+    never reach a quorum before it ends: its own log then holds them, uncommitted, in every play. `lost` names the
+    machines the scene takes away, every machine when it names none. With `apart_s` they lose no power: every server
+    runs on, and each route between them and the other machines passes a relay of the play that is closed and
+    refuses for that long, as two hosts whose one link is down. The keeper of a scene counts a stream as without a
+    leader after `keeper_waits_s`. With `login` the servers ask for a login: the play's own may do everything, the
+    keeper's may publish only what the keeper's rights name for the scene's stores. With `many` the swarm's records
+    hold that many more keys written once: enough of them make the servers ask a reader of the whole stream to
+    answer their flow control, as they ask every reader of a live store."""
 
     name: str
     machines: tuple[str, ...]
@@ -107,6 +109,7 @@ class Scene:
     starters: bool = False
     keeper_after_s: float = 0.0
     early: int | None = None
+    early_stuck: int = 0
     lost: tuple[str, ...] = ()
     apart_s: float = 0.0
     keeper_waits_s: float = KEEPER_WAITS_S
@@ -153,6 +156,16 @@ SCENES = {
         name="an older copy that stands beside two newer ones that wait, with a spare server and the stream keeper",
         keeper=True,
         early=1,
+    ),
+    "night-keeper-stands-own": replace(
+        NIGHT,
+        name=(
+            "an older copy that stands beside two newer ones that wait, with a spare server and the stream keeper, "
+            "stranded first with writes of its own that no copy but its own ever saw"
+        ),
+        keeper=True,
+        early=1,
+        early_stuck=WRITERS,
     ),
     "night-keeper-three-stands": replace(
         NIGHT,
@@ -313,7 +326,7 @@ class Cluster:
         ]
         self.fronts: Fronts | None = None
         self.reached_apart, self.routes_cut = dict[str, list[str]](), 0
-        if scene.apart_s:
+        if scene.apart_s or scene.early_stuck:
             for one in self.servers:
                 one.front, one.nowhere = own_port(), own_port()
             self.fronts = Fronts({one.front: one.route for one in self.servers})
@@ -327,7 +340,12 @@ class Cluster:
 
     def routes(self, of: Server) -> list[str]:
         lost = self.scene.lost
-        far = {one.name for one in self.servers if one.front and (one.machine in lost) != (of.machine in lost)}
+        cut_off = self.servers[self.scene.early] if self.scene.early_stuck and self.scene.early is not None else None
+
+        def apart(one: Server) -> bool:
+            return one.machine in lost or one is cut_off
+
+        far = {one.name for one in self.servers if one.front and apart(one) != apart(of)}
         return [f"nats://127.0.0.1:{one.front if one.name in far else one.route}" for one in self.servers]
 
     def reached(self) -> dict[str, list[str]]:
@@ -390,13 +408,27 @@ class Cluster:
             if one.machine == machine:
                 disk.settle(one.data, one.journal)
 
-    def end_early(self) -> bool:
+    async def end_early(self, client: Client) -> bool:
         if self.scene.early is None:
             return False
         early = self.servers[self.scene.early]
+        if self.scene.early_stuck:
+            await self.strand(client, early)
         disk.settle(early.data, early.journal)
         early.end()
+        if self.scene.early_stuck:
+            assert self.fronts is not None
+            self.fronts.open()
         return True
+
+    async def strand(self, client: Client, early: Server) -> None:
+        """Give the early server the lead of every store, cut it off from the rest by its relay, and load its own
+        log with writes that can never reach a quorum before it ends."""
+        assert self.fronts is not None
+        for bucket in STORES:
+            await hand(client, stream(bucket), early.name)
+        self.fronts.close()
+        await stuck_writes(self, early, self.scene.early_stuck)
 
     def cut(self) -> dict[str, dict[str, int]]:
         """End every server the scene takes away at once and take away what each had not synced; the bytes each
@@ -413,7 +445,7 @@ class Cluster:
         while every server runs, with nothing of their disks lost; the bytes each file of each server lost."""
         if (self.scene.lost and not self.taken) or (self.scene.apart_s and not self.scene.lost):
             raise ValueError(f"the scene takes none of its machines away: {self.scene.lost}")
-        if self.fronts is None:
+        if self.fronts is None or not self.scene.apart_s:
             return self.cut()
         self.routes_cut = self.fronts.close()
         await asyncio.sleep(self.scene.apart_s / 2)
@@ -478,7 +510,6 @@ async def refused(url: str, subject: str) -> bool:
     try:
         await client.publish(subject, b"{}")
         await client.flush(2)
-        await asyncio.sleep(0.5)
     finally:
         await client.close()
     return any("permissions violation" in one for one in said)
@@ -569,6 +600,21 @@ async def once_more(client: Client, many: int, written: Written) -> None:
             written.note(key, 1)
 
 
+async def stuck_writes(cluster: Cluster, early: Server, count: int) -> None:
+    """Send writes straight to the early server, now isolated and leading every store, that can never reach a
+    quorum before it ends: its own log then holds them, uncommitted, as a batch of entries would."""
+    client = await nats.connect(cluster.url(early), connect_timeout=2, error_cb=unheard)
+    try:
+        js = client.jetstream()
+        for bucket in STORES:
+            attempts = [
+                js.publish(f"$KV.{bucket}.own.{number}", b"own".ljust(FILL, b"."), timeout=3) for number in range(count)
+            ]
+            await asyncio.gather(*attempts, return_exceptions=True)
+    finally:
+        await client.close()
+
+
 async def hand(client: Client, name: str, server: str) -> None:
     """Give the lead of the stream to the server, asking again until it holds it."""
     stop = time.monotonic() + 30
@@ -649,7 +695,7 @@ async def fill(client: Client, cluster: Cluster, written: dict[str, Written]) ->
     began = time.monotonic()
     while time.monotonic() - began < MOST_WRITE_S and min(one.writes for one in written.values()) < LEAST_RECORDS:
         await asyncio.sleep(0.5)
-    if cluster.end_early():
+    if await cluster.end_early(client):
         written[BESIDE].pause_s = OLDER_PAUSE_S
         for bucket in STORES:
             if not await led(client, stream(bucket), EARLY_S):
