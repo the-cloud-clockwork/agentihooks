@@ -568,6 +568,34 @@ def test_a_cancelled_job_that_completed_before_it_started_is_not_read() -> None:
 
 
 @pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize("completed", ["2026-12-07T19:26:32Z", "2026-12-07T19:27:43Z"], ids=["same-second", "later"])
+def test_a_stale_group_whose_cancelled_job_never_got_a_runner_lets_the_unchanged_head_queue(completed: str) -> None:
+    jobs, logs = stale_group()
+    ready = next(job for job in jobs if job["name"] == "Promotion ready")
+    ready.update(completed_at=completed, runner_id=0, steps=[])
+    assert queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs)) is None
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
+@pytest.mark.parametrize(
+    "seen",
+    [
+        {"runner_id": 1425775, "steps": []},
+        {"runner_id": 0, "steps": [{"name": "Set up job", "conclusion": "success"}]},
+        {"runner_id": 0},
+        {"steps": []},
+    ],
+    ids=["runner", "steps", "steps-unknown", "runner-unknown"],
+)
+def test_a_stale_group_whose_cancelled_job_may_have_run_without_a_log_still_refuses(seen: dict[str, Any]) -> None:
+    jobs, logs = stale_group()
+    ready = next(job for job in jobs if job["name"] == "Promotion ready")
+    ready.update(completed_at=ready["started_at"], **seen)
+    with pytest.raises(SwarmError, match="push a new commit before queueing again"):
+        queue_exit.require_fresh(URL, "abc", infrastructure_runner("cancelled", jobs, logs))
+
+
+@pytest.mark.feature("merge-queue-stale-group-requeue")
 @pytest.mark.parametrize("completed", ["2026-12-07T19:26:32Z", "2026-12-07T19:26:33Z", None])
 def test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses(completed: str | None) -> None:
     job = {"id": 9, "name": "Promotion ready", "conclusion": "cancelled", "started_at": "2026-12-07T19:26:32Z"}
