@@ -359,6 +359,22 @@ def test_a_dependency_task_the_view_already_holds_keeps_its_fields_under_the_evi
 
 
 @pytest.mark.feature("plan-lane-admission-narrow-read")
+def test_dependency_tasks_over_the_reply_cap_still_give_a_plan_task_the_same_steering(narrow: SimpleNamespace) -> None:
+    from scripts.swarm_ledger import ledger_workspace
+
+    proof = {"evidence": "x" * (resources.MAX_REPLY // 100)}
+    narrow.found["tasks"] += [task(f"b{n}", phase="p1", state="done", proof=proof) for n in range(120)]
+    narrow.found["tasks"].append(task("plan-p2", phase="p2", kind="plan", lane="plan"))
+
+    view = narrow.view.task(SLUG, "plan-p2", marks()[1])
+    row = view.rows["plan-p2"]
+
+    assert [each["id"] for each in view.doc["tasks"] if each["id"].startswith("b")] == [f"b{n}" for n in range(120)]
+    assert ledger_workspace.steering(row, view.doc) == ledger_workspace.steering(row, narrow.found)
+    assert narrow.ledger.exports == 0
+
+
+@pytest.mark.feature("plan-lane-admission-narrow-read")
 def test_a_dependency_phase_the_ledger_no_longer_holds_ends_the_walk_as_the_evidence_does(
     narrow: SimpleNamespace,
 ) -> None:

@@ -8,6 +8,7 @@
     "tests/swarm/test_admission_view.py::test_a_plan_task_steering_from_the_view_equals_the_steering_from_the_whole_export",
     "tests/swarm/test_admission_view.py::test_a_plan_task_reads_each_dependency_phase_and_its_comments_once_and_never_the_export",
     "tests/swarm/test_admission_view.py::test_a_dependency_task_the_view_already_holds_keeps_its_fields_under_the_evidence_fields",
+    "tests/swarm/test_admission_view.py::test_dependency_tasks_over_the_reply_cap_still_give_a_plan_task_the_same_steering",
     "tests/swarm/test_admission_view.py::test_a_dependency_phase_the_ledger_no_longer_holds_ends_the_walk_as_the_evidence_does",
     "tests/swarm/test_admission_view.py::test_a_plan_task_without_a_phase_gets_only_the_project_intent_without_the_export",
     "tests/swarm/test_admission_view.py::test_a_task_of_another_kind_in_a_phase_with_dependencies_reads_only_its_phase",

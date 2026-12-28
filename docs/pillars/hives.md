@@ -2349,7 +2349,7 @@ document that evidence reads from narrow reads too, inside the `parts` mark:
 |---|---|---|
 | Each phase it depends on | `GET phases/<phase>` | Every phase the task's phase depends on, walked breadth first in `depends_on` order with each phase read once, the order the evidence walks them. The walk ends at a phase the ledger does not hold, where the evidence also stops. |
 | Their comments | `GET phases/<phase>/comments` | Each dependency phase's whole comment thread, page by page, since an item read carries only `comments_count` and the evidence prints the last five comments |
-| Their tasks | `GET tasks?phases=<phases>&fields=phase,pr_url,proof,state,title` | The tasks of those phases in stored order, laid over the rows the view already holds so an enhancement target keeps its territory and description. Skipped when the phase depends on none. |
+| Their tasks | `GET tasks?phases=<phases>&fields=phase`, then `GET tasks?ids=<ids>&fields=phase,pr_url,proof,state,title` for 50 ids at a time | The tasks of those phases in stored order, read in parts because one reply over 262,144 bytes is refused, and laid over the rows the view already holds. Skipped when the phase depends on none. |
 | The artifacts | `GET artifacts` | The artifact rows, read only when the task's phase holds a published plan, which the evidence checks before it reads the plan's lines |
 
 The steering text equals the one built from the whole export. A task of kind `plan` with no phase, or a phase the
@@ -2655,7 +2655,7 @@ master's account.
   and the refusal.
 - Feature `plan-lane-admission-narrow-read`. `tests/swarm/test_admission_view.py` holds the steering built through
   the view equal to the steering built from the whole export, for a plan task with transitive and cyclic
-  dependencies, comments, a sent back review, a published plan and an enhancement target, and counts its reads: each
+  dependencies, comments, a published plan and more dependency tasks than one reply holds, and counts its reads: each
   dependency phase and thread once, no export. `tests/swarm/test_ledger_client_task.py` and
   `tests/swarm_ledger/test_task_list_selecting.py` cover the phase selection, a refusal raised without a whole tasks
   read, and the thread and artifact reads.

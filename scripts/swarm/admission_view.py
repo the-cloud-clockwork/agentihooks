@@ -5,6 +5,7 @@ document."""
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from itertools import batched
 from typing import Any
 
 from scripts.swarm import change_class, freeze, lane_lines, readiness
@@ -39,6 +40,7 @@ WAITING_FIELDS = (
 )
 RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description"}))
 EVIDENCE_FIELDS = ("phase", "title", "state", "pr_url", "proof")
+EVIDENCE_ROWS = 50
 GONE = "the task is gone"
 DONE = "it is done"
 NO_TASK = "tasks/none"
@@ -189,19 +191,24 @@ class Narrow:
         phases laid over the rows the view already holds, and the artifact rows when its phase holds a published
         plan."""
         depending = self._dependencies(slug, phase)
-        listed: list[dict[str, Any]] = (
-            self._ledger.tasks_where(slug, phases=[each["id"] for each in depending], fields=EVIDENCE_FIELDS)
-            if depending
-            else []
-        )
+        listed = self._phase_tasks(slug, [each["id"] for each in depending]) if depending else []
         merged = {each["id"]: {**rows.get(each["id"], {}), **each} for each in listed}
         tasks = [*merged.values(), *(each for key, each in rows.items() if key not in merged)]
         doc = {"overview": overview, "tasks": tasks, "phases": [phase, *depending]}
         return doc | ({"artifacts": self._ledger.artifacts(slug)} if phase.get("plan_ref") else {})
 
+    def _phase_tasks(self, slug: str, phases: list[str]) -> list[dict[str, Any]]:
+        """The tasks of the phases in stored order: first their ids, then their rows a few at a time, because one reply
+        over the ledger's size limit is refused."""
+        found: list[dict[str, Any]] = self._ledger.tasks_where(slug, phases=phases, fields=("phase",))
+        rows: list[dict[str, Any]] = []
+        for batch in batched((each["id"] for each in found), EVIDENCE_ROWS):
+            rows += self._ledger.tasks_where(slug, ids=batch, fields=EVIDENCE_FIELDS)
+        return rows
+
     def _dependencies(self, slug: str, phase: dict[str, Any]) -> list[dict[str, Any]]:
         """The phases one phase depends on, walked breadth first as the plan evidence walks them, each with its
-        comment thread; the walk ends at a phase the ledger does not hold, where the evidence also stops."""
+        comment thread; the walk ends at a phase the ledger does not hold, which the evidence then refuses."""
         pending: list[str] = list(phase.get("depends_on", []))
         seen: set[str] = {phase["id"]}
         found: list[dict[str, Any]] = []
