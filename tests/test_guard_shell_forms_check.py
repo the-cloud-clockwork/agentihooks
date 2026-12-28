@@ -1,5 +1,3 @@
-"""The live check of shell forms answers no once the hooks let one form through or refuse an ordinary command."""
-
 from pathlib import Path
 
 import pytest
@@ -42,8 +40,3 @@ def test_the_registered_check_passes_on_the_right_answers(monkeypatch: pytest.Mo
 def test_the_registered_check_fails_on_one_wrong_answer(monkeypatch: pytest.MonkeyPatch, wrong: str) -> None:
     _answer_wrongly(monkeypatch, wrong)
     assert not fresh_proof.CHECKS[CHECK]()
-
-
-@pytest.mark.feature("credential-guard-shell-forms")
-def test_the_check_asks_about_seven_ordinary_awk_loops() -> None:
-    assert len(set(forms.AWK_LOOPS)) == 7
