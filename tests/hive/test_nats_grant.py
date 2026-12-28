@@ -267,7 +267,8 @@ def test_a_state_admin_s_grant_names_info_once_and_opens_nothing_else(signer: na
     admin = nats_grant.member_claims("UMEMBER", swarms, member="m1", state_admin=True)["pub"]["allow"]
     streams = [one for one in plain if ".AGENTIHOOKS" in one]
 
-    assert len(nats_grant.mint(root, "m1", state_admin=True)) < 20_000
+    size = len(nats_grant.mint(root, "m1", state_admin=True))
+    assert size < 20_000
     assert not [one for one in streams if not any(subject_matches(held, one) for held in admin)]
     other = nats_grant.swarm_publish("unlisted") + nats_grant.stop_publish(swarms[0], "m2")
     opened = [one for one in other if any(subject_matches(held, one) for held in admin)]
