@@ -9,6 +9,8 @@
     "tests/inbox/test_channel_send.py::test_a_broadcast_leaves_no_text_for_a_hook_to_inject",
     "tests/inbox/test_channel_send.py::test_a_sub_agent_gets_no_item_since_it_reads_no_inbox",
     "tests/inbox/test_channel_send.py::test_a_channel_message_reaches_only_the_sessions_that_listen",
-    "tests/inbox/test_channel_send.py::test_a_wildcard_session_hears_every_channel"
+    "tests/inbox/test_channel_send.py::test_a_wildcard_session_hears_every_channel",
+    "tests/inbox/test_channel_send.py::test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens",
+    "tests/inbox/test_channel_send.py::test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too"
   ]
 }

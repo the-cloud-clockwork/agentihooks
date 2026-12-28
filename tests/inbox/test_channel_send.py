@@ -1,6 +1,8 @@
 import argparse
+import json
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -9,8 +11,12 @@ import pytest
 from hooks import config
 from hooks.context import broadcast, inbox_delivery
 from scripts import install
-from scripts.inbox import cli
-from scripts.inbox.store import InboxStore
+from scripts.events.redis_state import RedisStateStore
+from scripts.inbox import cli, outbox
+from scripts.inbox.store import InboxStore, Item
+from scripts.scheduler.core import Scheduler
+from scripts.scheduler.slots import BroadcastSlot
+from tests.mcp_doubles import served
 from tests.store_double import StoreDouble
 
 pytestmark = pytest.mark.unit
@@ -148,3 +154,106 @@ def test_a_message_nobody_hears_is_an_error(sessions: InboxStore, capsys: pytest
 
     assert ended.value.code == 1
     assert "no live session" in capsys.readouterr().err
+
+
+@pytest.fixture
+def publish(monkeypatch: pytest.MonkeyPatch, sessions: InboxStore) -> Callable[..., dict[str, Any]]:
+    from hooks.mcp import build_server
+
+    monkeypatch.setenv("MCP_CATEGORIES", "all")
+    tool = served(build_server())["channel_publish"]
+    return lambda *given, **options: json.loads(tool(*given, **options))
+
+
+@pytest.mark.feature("emit-through-inbox")
+def test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens(
+    sessions: InboxStore, publish: Callable[..., dict[str, Any]]
+) -> None:
+    answer = publish("deploy", "roll out paused", severity="alert", ttl_seconds=0)
+
+    assert (answer["success"], answer["sent"]) == (True, [NAME])
+    assert [item.text for item in sessions.mailbox(NAME)] == ["[ALERT] roll out paused"]
+    assert not Path(config.BROADCAST_FILE).exists()
+
+
+def test_the_channel_tool_says_when_nobody_listens(publish: Callable[..., dict[str, Any]]) -> None:
+    answer = publish("nobody-listens", "hello")
+
+    assert answer["success"] is False
+    assert "no live session" in answer["error"]
+
+
+def test_a_worker_run_gets_no_item_since_it_is_shown_none(monkeypatch: pytest.MonkeyPatch, inbox: InboxStore) -> None:
+    monkeypatch.setenv("AGENTIHOOKS_WORKER_RUN", "1")
+    _register(monkeypatch, NAMED, ["*"], os.getppid(), name=NAME)
+    monkeypatch.delenv("AGENTIHOOKS_WORKER_RUN")
+    _register(monkeypatch, PLAIN, ["*"], os.getpid())
+    _broadcast("deploy", "freeze")
+
+    assert inbox.mailbox(NAME) == []
+    assert len(inbox.mailbox(PLAIN)) == 1
+
+
+def test_a_send_that_stops_half_way_names_both_sides(
+    monkeypatch: pytest.MonkeyPatch, sessions: InboxStore, capsys: pytest.CaptureFixture[str]
+) -> None:
+    post = outbox.post
+
+    def full_for_the_named_one(store: InboxStore, message: outbox.Post) -> Item | None:
+        if message.address == NAME:
+            raise outbox.OutboxFull("the local outbox is full")
+        return post(store, message)
+
+    monkeypatch.setattr(outbox, "post", full_for_the_named_one)
+    with pytest.raises(SystemExit) as ended:
+        _broadcast("deploy", "freeze")
+
+    said = capsys.readouterr().out
+    assert ended.value.code == 1
+    assert f"Sent to the inbox of 1 session: {PLAIN}" in said
+    assert f"Failed for 1 session: {NAME} (the local outbox is full)" in said
+
+
+def _fleet_timer(redis: StoreDouble, channel: str | None, owner: str) -> Scheduler:
+    scheduler = Scheduler(RedisStateStore(redis, "scheduler"), machine="proof")
+    timer = scheduler.timer(owner=owner, at=100, payload="fleet notice", now=90)
+    timer.timeout.connect(BroadcastSlot(channel))
+    timer.start(now=100)
+    return scheduler
+
+
+@pytest.mark.feature("emit-through-inbox")
+@pytest.mark.parametrize(("channel", "expected"), [(None, {PLAIN, NAME}), ("deploy", {NAME})])
+def test_a_fleet_timer_reaches_the_inbox_of_who_listens_its_owner_too(
+    sessions: InboxStore, channel: str | None, expected: set[str]
+) -> None:
+    assert _fleet_timer(sessions.redis, channel, NAME).run_due(now=100) == 1
+
+    reached = {name: [item.text for item in sessions.mailbox(name)] for name in (PLAIN, NAME)}
+    assert reached == {name: ["fleet notice"] if name in expected else [] for name in (PLAIN, NAME)}
+    assert not Path(config.BROADCAST_FILE).exists()
+
+
+def test_a_fleet_timer_that_runs_again_after_a_crash_sends_no_second_item(
+    monkeypatch: pytest.MonkeyPatch, sessions: InboxStore
+) -> None:
+    deliver = BroadcastSlot.deliver
+
+    def crash_after_the_send(self: BroadcastSlot, *given: Any) -> None:
+        deliver(self, *given)
+        raise RuntimeError("runner died after the send")
+
+    scheduler = _fleet_timer(sessions.redis, None, "operator-shell")
+    with monkeypatch.context() as fault:
+        fault.setattr(BroadcastSlot, "deliver", crash_after_the_send)
+        scheduler.run_due(now=100)
+    Scheduler(RedisStateStore(sessions.redis, "scheduler"), machine="proof").run_due(now=110)
+
+    assert len(sessions.mailbox(PLAIN)) == 1
+
+
+def test_a_fleet_timer_with_no_live_session_is_done(inbox: InboxStore) -> None:
+    scheduler = _fleet_timer(inbox.redis, None, "operator-shell")
+    scheduler.run_due(now=100)
+
+    assert [entry["state"] for entry in scheduler.records()] == ["fired"]
