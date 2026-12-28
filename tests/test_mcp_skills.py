@@ -50,7 +50,7 @@ def home(tmp_path: Path, bundle: Path) -> Path:
 
 
 def tags(resource: Any) -> set[str]:
-    return set((resource.meta or {}).get("_fastmcp", {}).get("tags", []))
+    return set((resource.meta or {}).get("fastmcp", {}).get("tags", []))
 
 
 @pytest.mark.feature("mcp-skills-contract")
@@ -117,7 +117,13 @@ async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
 
 @pytest.mark.feature("mcp-skills-contract")
 async def test_resource_and_prompt_transforms_expose_the_four_tools(home: Path) -> None:
-    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+    server = build_server(["doctrine", "disclosure"])
+
+    @server.prompt
+    def skills_contract() -> str:
+        return "Read the development cycle skill."
+
+    async with caller(server, home) as client:
         tools = {row.name for row in await client.list_tools()}
         assert {"list_resources", "read_resource", "list_prompts", "get_prompt"} <= tools
         resources = await client.call_tool("list_resources", {})
@@ -125,4 +131,6 @@ async def test_resource_and_prompt_transforms_expose_the_four_tools(home: Path) 
         body = await client.call_tool("read_resource", {"uri": "skill://dev-cycle/SKILL.md"})
         assert "Follow this bundle's development cycle." in str(body.content)
         prompts = await client.call_tool("list_prompts", {})
-        assert not prompts.is_error
+        assert "skills_contract" in str(prompts.content)
+        prompt = await client.call_tool("get_prompt", {"name": "skills_contract"})
+        assert "Read the development cycle skill." in str(prompt.content)
