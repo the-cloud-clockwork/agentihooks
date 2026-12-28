@@ -13,7 +13,7 @@ from importlib import import_module
 from pathlib import Path
 from types import ModuleType
 from typing import Any
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -232,14 +232,19 @@ def holding_test_packages() -> set[str]:
 
 @contextmanager
 def without_test_packages() -> Generator[None]:
-    """Hide the packages a hive lacks and set aside each loaded module of ours that already took from them. The steps of
-    the tick load first: dropped after a check, they would register a second time in the registry that stays."""
+    """Hide test packages with their consumers, lending tick registrations only while their provider modules stay loaded."""
     tick_registry.steps()
     aside = {name: name.rpartition(".") for name in holding_test_packages()}
     spaces = {parent: vars(sys.modules[parent]) for parent, _, _ in aside.values()}
     kept = {parent: dict(space) for parent, space in spaces.items()}
     packages = {name for name in sys.modules if name.partition(".")[0] in TEST_PACKAGES} | TEST_PACKAGES
-    with loaded_modules.lent(dict.fromkeys(packages)):
+    registry = tick_registry.Registry()
+    for module in tick_registry.registry._providers:
+        registry.require(module)
+    for step, origin in zip(tick_registry.registry._steps, tick_registry.registry._origins, strict=True):
+        if origin not in aside:
+            registry.register(step, origin)
+    with patch.object(tick_registry, "registry", registry), loaded_modules.lent(dict.fromkeys(packages)):
         for name, (parent, _, own) in aside.items():
             spaces[parent].pop(own, None)
             del sys.modules[name]
@@ -298,7 +303,7 @@ def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden
     assert "scripts.tick.steps.agents" in holding_test_packages()
     for _ in range(2):
         with without_test_packages():
-            assert tick_registry.steps() == before
+            assert tuple(step.name for step in tick_registry.steps()) == tuple(step.name for step in before)
     assert tick_registry.steps() == before
 
 
