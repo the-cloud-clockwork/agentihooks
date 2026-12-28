@@ -1,4 +1,6 @@
 import os
+from collections.abc import Callable
+from typing import cast
 from unittest.mock import patch
 
 from scripts.swarm.capacity import Account
@@ -13,9 +15,10 @@ def check() -> bool:
             Account("claude", "full", "OPEN", 3, 90, 90, 3),
         ]
     )
+    choose = cast(Callable[[str, str, bool, str], tuple[str, str]], getattr(runtime, "_quota_choice"))
     with patch.dict(os.environ, {"AGENTIHOOKS_HANDOFF_WARN_WEEK_PCT": "90", "AGENTIHOOKS_HANDOFF_WEEK_PCT": "98"}):
         try:
-            runtime._quota_choice("claude", "explicit", True, "eng")
+            choose("claude", "explicit", True, "eng")
         except SpawnError as refusal:
             return refusal.status == "unavailable" and str(refusal) == (
                 "no claude account has placeable quota seats: "
