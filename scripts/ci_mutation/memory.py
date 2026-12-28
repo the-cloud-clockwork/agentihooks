@@ -1,0 +1,51 @@
+import os
+import resource
+import sys
+from collections.abc import Callable
+from types import TracebackType
+from typing import Any
+
+import pytest
+
+MEMORY_EXIT = 38
+
+
+def limit_process(amount: int) -> None:
+    if amount <= 0:
+        raise ValueError("Memory allowance must be positive")
+    existing = resource.getrlimit(resource.RLIMIT_AS)
+    allowed = min(part for part in (amount, *existing) if part != resource.RLIM_INFINITY)
+    previous = sys.excepthook
+
+    def uncaught(kind: type[BaseException], value: BaseException, traceback: TracebackType | None) -> None:
+        if isinstance(value, MemoryError):
+            os._exit(MEMORY_EXIT)
+        previous(kind, value, traceback)
+
+    sys.excepthook = uncaught
+    resource.setrlimit(resource.RLIMIT_AS, (allowed, allowed))
+
+
+class MemoryFailures:
+    @staticmethod
+    def end(excinfo: Any) -> None:
+        if excinfo is not None and isinstance(excinfo.value, MemoryError):
+            os._exit(MEMORY_EXIT)
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_runtest_makereport(self, call: Any) -> None:
+        self.end(call.excinfo)
+
+    def pytest_exception_interact(self, call: Any) -> None:
+        self.end(call.excinfo)
+
+    def pytest_internalerror(self, excinfo: Any) -> None:
+        self.end(excinfo)
+
+
+def watch_memory_errors(execute_pytest: Callable[..., int]) -> Callable[..., int]:
+    def execute(runner: Any, params: list[str], **kwargs: Any) -> int:
+        kwargs["plugins"] = [*kwargs.get("plugins", []), MemoryFailures()]
+        return execute_pytest(runner, params, **kwargs)
+
+    return execute

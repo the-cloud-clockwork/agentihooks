@@ -24,6 +24,7 @@ from scripts.ci_cpu_quota import worker_count as quota_workers
 from scripts.ci_mutation import STARTED as PROCESS_STARTED
 from scripts.ci_mutation.killers import KillMemory
 from scripts.ci_mutation.links import restore_links
+from scripts.ci_mutation.memory import limit_process
 from scripts.ci_mutation.mutant_shards import shard_names, shard_tests
 from scripts.ci_mutation.probe import SHARD_PLAN, read_probe_results, reuse_kills
 from scripts.ci_mutation.report import mutation_lines
@@ -459,7 +460,11 @@ def loaded_files(bases: list[Path], modules: dict[str, ModuleType] = sys.modules
     return sorted(found)
 
 
-def run_stats_with_flake_ledger(test_runner: Any, tests: list[str], output: Path) -> int:
+def run_stats_with_flake_ledger(
+    test_runner: Any, tests: list[str], output: Path, *, memory_limit: int | None = None
+) -> int:
+    if memory_limit is not None:
+        limit_process(memory_limit)
     os.environ["MUTANT_UNDER_TEST"] = "stats"
     flakes = output.with_suffix(".flakes.jsonl")
     flakes.unlink(missing_ok=True)
@@ -780,7 +785,9 @@ def run_unit(
         record_memory(mutant_name, peaks)
 
 
-def forked_children(retry: Callable[[int, int], int | None] | None = None) -> ModuleType:
+def forked_children(
+    retry: Callable[[int, int], int | None] | None = None, *, memory_limit: int | None = None
+) -> ModuleType:
     class ForkedChildren(ModuleType):
         def __init__(self) -> None:
             super().__init__(os.__name__)
@@ -794,6 +801,8 @@ def forked_children(retry: Callable[[int, int], int | None] | None = None) -> Mo
             pid = os.fork()
             if pid:
                 self.pids.add(pid)
+            elif memory_limit is not None:
+                limit_process(memory_limit)
             return pid
 
         def wait(self) -> tuple[int, int]:

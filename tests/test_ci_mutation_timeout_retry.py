@@ -165,6 +165,7 @@ def test_a_hanging_killer_gets_one_retry_and_a_complete_result(engine: Any, stat
         (None, 24 << 8),
         ("outside", 24 << 8),
         ("tests/test_sample.py::killer", 1 << 8),
+        ("tests/test_sample.py::killer", 38 << 8),
         ("tests/test_sample.py::killer", 0),
     ],
 )

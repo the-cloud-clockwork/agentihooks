@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-mutant-memory-limit",
   "behaviour": "Mutant memory measurements survive real process execution. A bounded mutant ends alone with its own incomplete memory limit verdict, including when pytest captures MemoryError. Exec children inherit the individual address space limit. Memory outcomes override other slices, fail grading even on untouched lines and remain ineligible for kept results. The deployment allowance is chosen from ordinary complete gate measurements.",
-  "seam": "scripts.ci_mutation.selection.run_unit, run_stats_with_flake_ledger and scripts.ci_mutation.report.collect_results",
+  "seam": "scripts.ci_mutation.memory.limit_process and MemoryFailures, selection.forked_children and run_stats_with_flake_ledger, report.collect_results and merge.combined_grade",
   "tests": [
     "tests/test_ci_mutation_memory_limit.py::test_each_mutant_records_its_own_peak_address_space_and_resident_memory",
     "tests/test_ci_mutation_memory_limit.py::test_clean_statistics_record_the_same_memory_measurements",
