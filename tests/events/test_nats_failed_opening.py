@@ -127,12 +127,17 @@ async def _never_ends() -> None:
 @pytest.mark.parametrize(
     "close", [AsyncMock(side_effect=OSError("close refused")), _never_ends], ids=["close fails", "close never ends"]
 )
+@pytest.mark.parametrize("stage", ["handshake", "setup"])
 def test_the_first_error_is_raised_in_time_when_the_close_fails_or_hangs(
-    monkeypatch: pytest.MonkeyPatch, close: object
+    monkeypatch: pytest.MonkeyPatch, close: object, stage: str
 ) -> None:
-    client = Mock(close=Mock(side_effect=close), options={})
+    client = Mock(
+        connect=AsyncMock(side_effect=FIRST if stage == "handshake" else None),
+        close=Mock(side_effect=close),
+        options={},
+    )
     client.jetstream.side_effect = FIRST
-    monkeypatch.setattr(nats.nats_client, "connect", AsyncMock(return_value=client))
+    monkeypatch.setattr(nats, "Client", Mock(return_value=client))
     before, began = _bus_threads(), time.monotonic()
     with pytest.raises(ConnectionAbortedError) as caught:
         nats.open_bus(BusConfig(backend="nats", url="nats://localhost:4222"))

@@ -573,8 +573,10 @@ def test_dead_letter_migration_reads_the_selected_legacy_stream(bus, url):
 def test_a_bounded_first_connect_reconnects_without_end_once_connected(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    connect = mock.Mock(wraps=nats.nats_client.connect)
-    monkeypatch.setattr(nats.nats_client, "connect", connect)
+    client = nats.Client()
+    connect = mock.Mock(wraps=client.connect)
+    monkeypatch.setattr(client, "connect", connect)
+    monkeypatch.setattr(nats, "Client", mock.Mock(return_value=client))
     opened = nats.open_bus(BusConfig(backend="nats", url=url))
     options = dict(opened._nc.options)
     opened.close()
