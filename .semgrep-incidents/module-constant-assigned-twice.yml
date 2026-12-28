@@ -9,16 +9,24 @@ rules:
     paths:
       include:
         - "*.py"
+    options:
+      go_deeper_stmt: false
+      constant_propagation: false
     patterns:
-      - pattern-either:
-          - pattern: |
-              $NAME = $FIRST
+      - pattern: |
+          $NAME = $FIRST
+          ...
+          $NAME = $SECOND
+      - pattern-not: |
+          $NAME = $FIRST
+          ...
+          $NAME = <... $NAME ...>
+      - pattern-not-inside: |
+          def $FUNCTION(...):
               ...
-              $NAME = $SECOND
-          - pattern: |
-              $NAME: $KIND = $FIRST
+      - pattern-not-inside: |
+          class $CLASS(...):
               ...
-              $NAME: $OTHER = $SECOND
       - metavariable-regex:
           metavariable: $NAME
           regex: ^_*[A-Z][A-Z0-9_]*$

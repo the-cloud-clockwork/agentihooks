@@ -635,9 +635,6 @@ def test_gate_refuses_a_name_the_grader_workflow_does_not_run(static_trees: Fake
         executors.gate(static_trees.trees["g1"], "lint/missing")
 
 
-ROOT = Path(__file__).resolve().parents[2]
-
-
 @pytest.mark.feature("lab-reusable-workflow-gates")
 def test_gate_returns_a_gate_of_a_reusable_workflow_the_real_tests_workflow_calls() -> None:
     registry = json.loads((ROOT / static_gates.REGISTRY).read_text())
