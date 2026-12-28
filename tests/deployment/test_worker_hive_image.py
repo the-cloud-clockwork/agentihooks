@@ -192,10 +192,10 @@ def test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_por
     assert (pod["restartPolicy"], worker["restartPolicy"]) == ("Never", "Always")
     assert worker["startupProbe"]["exec"]["command"] == ["test", "-e", "/tmp/taken"], "the worker comes first"
     assert masters["env"] == [{"name": "HIVE_RUNS", "value": "masters"}] and "command" not in masters
-    assert "8652" in worker["command"][-1]
+    assert "8644" in worker["command"][-1]
     after = proof.split("name: hive-masters-late\n", 1)[1]
-    assert "worker-hive: port 8652 is held by user 10001 outside this container" in after
-    stops, silent = "\nmasters_stop_at_a_taken_port hive-masters-late\n", "-c worker)\" == 'took port 8652' ]]\n"
+    assert "worker-hive: port 8644 is held by user 10001 outside this container" in after
+    stops, silent = "\nmasters_stop_at_a_taken_port hive-masters-late\n", "-c worker)\" == 'took port 8644' ]]\n"
     assert after.index(stops) < after.index(silent), "what the worker heard is read once the start has ended"
 
 
