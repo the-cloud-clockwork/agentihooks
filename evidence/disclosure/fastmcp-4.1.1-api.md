@@ -108,7 +108,7 @@ called, or that only the name and arguments were checked.
    HTTP when the caller is not authenticated, because such a connection has no session.
 3. 4.2.11 marks `SkillsDirectoryProvider` under `fastmcp.server.providers.skills` and `sync_skills` as deprecated and
    says it removes both in 4.3. The replacements it names are `fastmcp.skills.provider.SkillsDirectoryProvider` and
-   `client.read_skill`. The contract test turns red on the release that drops them.
+   `client.read_skill`, neither of which 4.1.1 has. The contract test turns red on the release that drops them.
 4. `get_http_headers` drops the authorization header by default. Code that needs it passes `include`.
 5. `ctx.list_roots` is gone. A tool uses `ctx.session.list_roots()` on a handshake connection, or returns an
    `InputRequiredResult` with a `ListRootsRequest` on a 2026-07-28 one.
@@ -148,7 +148,47 @@ uv pip install --python .venv/bin/python 'fastmcp==4.1.1'
 .venv/bin/python -c 'import fastmcp; print(next(line for line in open("/proc/self/status") if line.startswith("VmRSS")))'
 ```
 
-The behaviours are the tests of the contract file. CI runs them on the locked release:
+CI ran the contract on three releases, two of them on a proof branch that never landed:
+
+| Release | Outcome | Run |
+|---|---|---|
+| 4.2.11, locked | 66 passed | [52396868226](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52396868226) |
+| 4.1.1 | 66 passed | [52397566522](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52397566522) |
+| 3.4.17 | 58 contract cases skipped, 8 other cases passed | [52397041833](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/52397041833) |
+
+The last column of the answers is what those tests assert or what a scratch script printed on the same day. The limits on 2026-07-28 connections, the memory figures and the comparison
+with 4.2.11 and 3.4.17 come from scratch scripts and no test holds them. This one shows limit 2, `False` on 4.1.1 and
+`True` on 4.2.11:
+
+```python
+import asyncio
+
+from fastmcp import Client, Context, FastMCP
+
+server = FastMCP("visible")
+
+
+@server.tool(tags={"hidden"})
+def two() -> str:
+    return "2"
+
+
+@server.tool
+async def show(ctx: Context) -> None:
+    await ctx.enable_components(names={"two"}, components={"tool"})
+
+
+async def main() -> None:
+    async with Client(server) as client:
+        await client.call_tool("show")
+        print("two" in {tool.name for tool in await client.list_tools()})
+
+
+server.disable(tags={"hidden"})
+asyncio.run(main())
+```
+
+CI runs the contract on the locked release:
 
 ```bash
 gh workflow run proofs.yml --ref BRANCH -f proof=tests -f tests=tests/test_fastmcp_api_contract.py

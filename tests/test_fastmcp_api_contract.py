@@ -4,6 +4,7 @@ import asyncio
 import importlib
 import inspect
 import re
+import sys
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from importlib.metadata import PackageNotFoundError, version
@@ -91,7 +92,6 @@ CONTRACT: dict[str, tuple[str, tuple[str, ...]]] = {
 
 
 def _runs_on(installed: str) -> bool:
-    """Whether the contract applies to this FastMCP version."""
     return int(installed.split(".")[0]) >= 4
 
 
@@ -112,7 +112,6 @@ needs_fastmcp_4 = pytest.mark.usefixtures("fastmcp_4")
 
 
 def _found(dotted: str) -> object:
-    """What a dotted name means in the installed packages; ImportError or AttributeError when nothing does."""
     parts = dotted.split(".")
     for size in range(len(parts), 0, -1):
         name = ".".join(parts[:size])
@@ -129,7 +128,6 @@ def _found(dotted: str) -> object:
 
 
 def _lacks(dotted: str, arguments: Sequence[str]) -> list[str]:
-    """The name when nothing answers to it, else the arguments it does not take."""
     try:
         found: Any = _found(dotted)
     except (ImportError, AttributeError):
@@ -157,6 +155,19 @@ def _relies_on(*apis: str) -> None:
 )
 def test_the_contract_is_skipped_only_below_fastmcp_4(installed: str, runs: bool) -> None:
     assert _runs_on(installed) is runs
+
+
+@pytest.mark.parametrize(("installed", "skipped"), [("3.4.17", True), ("4.1.1", False)])
+def test_the_gate_every_contract_test_uses_skips_an_older_release(
+    installed: str, skipped: bool, request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(sys.modules[__name__], "_installed", lambda: installed)
+    try:
+        request.getfixturevalue("fastmcp_4")
+        reason = ""
+    except pytest.skip.Exception as skip:
+        reason = str(skip)
+    assert reason == ("the contract holds from FastMCP 4, installed is 3.4.17" if skipped else "")
 
 
 @pytest.mark.feature("fastmcp-api-contract")
@@ -277,7 +288,7 @@ async def test_a_tool_asks_a_modern_client_for_an_answer_and_for_its_model() -> 
         return "borrowed words"
 
     async with Client(server, elicitation_handler=elicit, sampling_handler=sample) as client:
-        assert client.initialize_result is None
+        assert (client.protocol_version, client.initialize_result) == ("2026-07-28", None)
         answers = [await client.call_tool_mcp("need", {"kind": kind}) for kind in asks]
     texts = [answer.content[0].text for answer in answers if isinstance(answer.content[0], types.TextContent)]
     assert "'value': True" in texts[0]
@@ -544,6 +555,7 @@ async def test_a_token_verifier_guards_http_and_the_headers_leave_the_token_out(
     from fastmcp.server import auth
     from fastmcp.server.dependencies import get_http_headers
     from fastmcp.utilities.tests import asgi_client
+    from mcp import MCPError
 
     kinds = ("StaticTokenVerifier", "JWTVerifier", "DebugTokenVerifier", "IntrospectionTokenVerifier")
     _relies_on("get_http_headers", "TokenVerifier", *kinds)
@@ -560,6 +572,6 @@ async def test_a_token_verifier_guards_http_and_the_headers_leave_the_token_out(
     assert get_http_headers() == {}
     async with asgi_client(server, headers={"x-seat": "eng"}, auth="known") as client:
         assert (await client.call_tool("headers")).data == [True, False, True]
-    with pytest.raises(Exception, match="error response"):
+    with pytest.raises(MCPError, match="error response"):
         async with asgi_client(server, auth="unknown"):
             pass
