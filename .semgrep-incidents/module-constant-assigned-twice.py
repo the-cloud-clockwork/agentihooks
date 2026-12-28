@@ -53,6 +53,11 @@ else:
     # ok: module-constant-assigned-twice
     SHELL = "bash"
 
+if os.name == "nt":
+    PAUSE = 1
+    # ruleid: module-constant-assigned-twice
+    PAUSE = 2
+
 COLOUR = "auto"
 if "NO_COLOR" in os.environ:
     # ok: module-constant-assigned-twice
@@ -81,6 +86,11 @@ NAMES = [*NAMES, "four"]
 # ok: module-constant-assigned-twice
 NAMES: list[str] = sorted(NAMES)
 
+# ok: module-constant-assigned-twice
+NAMES = [name for name in NAMES if name]
+# ruleid: module-constant-assigned-twice
+NAMES = ["five"]
+
 DECLARED: int
 # ok: module-constant-assigned-twice
 DECLARED = 1
@@ -99,6 +109,13 @@ def local() -> int:
     # ok: module-constant-assigned-twice
     ONCE = 3
     return STEP + ONCE
+
+
+async def later() -> int:
+    STEP = 1
+    # ok: module-constant-assigned-twice
+    STEP = 2
+    return STEP
 
 
 class Held:
