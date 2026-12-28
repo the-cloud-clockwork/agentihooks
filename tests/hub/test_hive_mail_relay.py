@@ -140,7 +140,7 @@ def test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores(
 
 
 @pytest.mark.parametrize("how", ["arrival", "outbox", "pass"])
-@pytest.mark.parametrize("address,sender", [("local", "sender"), ("eng-2@sw", "stranger")])
+@pytest.mark.parametrize("address,sender", [("local", "sender"), ("master@sw", "stranger"), ("eng-2@sw", "stranger")])
 @pytest.mark.feature("hub-relays-hive-mail")
 def test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender(
     mail: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, how: str, address: str, sender: str
@@ -162,8 +162,8 @@ def test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender(
     )
     observe(mail, how)
     source = mail.source.get(mail.item.id)
-    assert source.state == ("pending" if address == "local" else "cancelled")
-    if address != "local":
+    assert source.state == ("cancelled" if address == "master@sw" else "pending")
+    if address == "master@sw":
         assert source.reason == relay.FOREIGN_SENDER
     with pytest.raises(Gone):
         mail.rig.inbox.get(mail.item.id)
@@ -186,3 +186,13 @@ def test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation(
     mail.rig.reactor.flush()
     assert mail.rig.inbox.get(mail.item.id).state == "pending"
     assert mail.source.get(mail.item.id).reason == relay.RELAYED
+
+
+@pytest.mark.feature("hub-relays-hive-mail")
+def test_fresh_check_rejects_a_hub_that_does_not_forward_mail(monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.feature_checks.hive_mail_relay import immediate
+    from scripts.hub.inbox_wake import InboxWake
+
+    assert immediate()
+    monkeypatch.setattr(InboxWake, "handle", lambda self, event: None)
+    assert not immediate()

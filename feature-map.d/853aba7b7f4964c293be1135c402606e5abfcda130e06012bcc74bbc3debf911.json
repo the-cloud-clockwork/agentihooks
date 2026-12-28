@@ -10,6 +10,7 @@
     "tests/hub/test_hive_mail_relay.py::test_a_relay_retries_a_destination_write_conflict_without_losing_source_mail",
     "tests/hub/test_hive_mail_relay.py::test_hub_relay_uses_the_observed_item_instead_of_reading_pending_stores",
     "tests/hub/test_hive_mail_relay.py::test_relay_keeps_local_hive_mail_and_refuses_a_foreign_sender",
-    "tests/hub/test_hive_mail_relay.py::test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation"
+    "tests/hub/test_hive_mail_relay.py::test_failed_hub_forwarding_leaves_the_outbox_for_the_next_observation",
+    "tests/hub/test_hive_mail_relay.py::test_fresh_check_rejects_a_hub_that_does_not_forward_mail"
   ]
 }

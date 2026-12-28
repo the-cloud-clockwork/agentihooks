@@ -7,18 +7,45 @@ from typing import Any
 
 from scripts.hive import scope
 from scripts.inbox.exits import MOVING_SEAT
-from scripts.inbox.store import DuplicateItem, InboxStore
+from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, InboxStore, Item
 
 RELAYER = "inbox"
 RELAYED = "relayed to its address's inbox"
 FOREIGN_SENDER = "refused: the hive member that sent it does not run its sender"
 
 
-def relay(redis: Any) -> list[str]:
-    """The ids of the member items sent onwards."""
+def relay_item(world: InboxStore, item: Item) -> str:
+    from scripts.swarm.store_faults import Changed
     from scripts.swarm_v2 import stand_in
 
-    central = InboxStore(redis, world="")
+    if not world.world or item.state in CLOSED or world.home(item.address) == world.world:
+        return ""
+    if world.home(item.sender) != world.world:
+        if not MOVING_SEAT.fullmatch(item.address):
+            world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
+        return ""
+    central = InboxStore(world.redis, world="")
+    home = stand_in.origin(world.history(item.id), item.address.partition("@")[2])
+    sent = ""
+    for attempt in range(MOVE_ATTEMPTS):
+        try:
+            placed = central.send(item.sender, item.address, item.text, item.ref, item.fyi, item.task, item.id)
+        except DuplicateItem:
+            break
+        except Changed:
+            if attempt + 1 == MOVE_ATTEMPTS:
+                raise
+        else:
+            if home:
+                reason = stand_in.STANDS_IN.format(acting=placed.address, seat=home)
+                central.home_store(placed.address).note(item.id, "relayed", RELAYER, reason, placed.created_at)
+            sent = item.id
+            break
+    world.withdraw(item.id, RELAYER, RELAYED)
+    return sent
+
+
+def relay(redis: Any) -> list[str]:
     sent = []
     for member in scope.members(redis):
         world = InboxStore(redis, world=member)
@@ -26,18 +53,6 @@ def relay(redis: Any) -> list[str]:
             if world.home(address) == member:
                 continue
             for item in world.pending_items(address):
-                if world.home(item.sender) != member:
-                    if not MOVING_SEAT.fullmatch(address):
-                        world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
-                    continue
-                home = stand_in.origin(world.history(item.id), address.partition("@")[2])
-                try:
-                    placed = central.send(item.sender, address, item.text, item.ref, item.fyi, item.task, item.id)
-                    if home:
-                        reason = stand_in.STANDS_IN.format(acting=placed.address, seat=home)
-                        central.home_store(placed.address).note(item.id, "relayed", RELAYER, reason, placed.created_at)
-                    sent.append(item.id)
-                except DuplicateItem:
-                    pass
-                world.withdraw(item.id, RELAYER, RELAYED)
+                if item_id := relay_item(world, item):
+                    sent.append(item_id)
     return sent
