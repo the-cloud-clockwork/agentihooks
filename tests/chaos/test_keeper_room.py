@@ -175,7 +175,11 @@ class Heavier(Keeper):
 
 @pytest.mark.feature("keeper-repairs-within-its-memory")
 def test_the_measure_sees_a_keeper_that_holds_more_for_every_key_than_it_counts(tmp_path: Path) -> None:
-    """The keeper's own part alone, since the lone server needs more a key at small sizes than at large ones."""
-    small, large = (measured(tmp_path, keys, kind=Heavier) for keys in (2_000, 10_000))
+    """Beside a keeper as it is, so what the measure finds more is what the heavier one holds beside its lists. Half
+    of it is asked for, since a process gives new objects some of the room it holds already."""
+    found, keys = dict[str, int](), 10_000
+    for kind in (Keeper, Heavier):
+        (tmp_path / kind.__name__).mkdir()
+        found[kind.__name__] = measured(tmp_path / kind.__name__, keys, kind=kind)["python"]
 
-    assert large["python"] - small["python"] > service.ROOM_PER_KEY * (large["keys"] - small["keys"]), (small, large)
+    assert found["Heavier"] - found["Keeper"] > service.ROOM_PER_KEY * keys / 2, found
