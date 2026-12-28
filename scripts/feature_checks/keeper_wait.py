@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 
@@ -11,14 +12,13 @@ def kept() -> bool:
     looks, closed = list[float](), list[bool]()
     start = Mock(return_value=True)
 
-    class Connection:
-        async def connect(self, url: str, **options: object) -> None:
-            pass
+    async def connect(url: str, **options: object) -> None:
+        pass
 
-        async def close(self) -> None:
-            closed.append(True)
+    async def close() -> None:
+        closed.append(True)
 
-    async def look(self: service.Keeper, client: Connection, now: float) -> list[object]:
+    async def look(self: service.Keeper, client: object, now: float) -> list[object]:
         looks.append(now)
         if len(looks) == 3:
             raise asyncio.CancelledError
@@ -34,7 +34,7 @@ def kept() -> bool:
             tick_s=0.01,
         )
         with (
-            patch.object(service, "Client", Connection),
+            patch.object(service, "Client", return_value=SimpleNamespace(connect=connect, close=close)),
             patch.object(service.Keeper, "tick", look),
             patch.object(scheduler, "ensure_running", start),
         ):
