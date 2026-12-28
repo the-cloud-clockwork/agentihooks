@@ -83,8 +83,8 @@ runs:
             echo "::notice title=History fetch::Try $try of 3 worked."
             exit 0
           fi
+          said=${said:-no output}
           last="exit $code, ${said##*$'\n'}"
-          [[ -n "$said" ]] || last="exit $code, no output"
           [[ $try != 3 ]] || break
           echo "::warning title=History fetch::Try $try of 3 failed: $last"
           sleep 5

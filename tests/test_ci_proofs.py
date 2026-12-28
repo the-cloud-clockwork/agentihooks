@@ -368,8 +368,11 @@ def test_focused_proofs_fetch_full_history_only_for_selected_tests_that_read_it(
     assert ("-f full_history=true" in result.stdout) is (shallow == "true" and not fetched)
 
 
+_FETCH_BOUND = "timeout --kill-after=5s 90s"
+
+
 def _fetch_history(
-    tmp_path: Path, failures: int, said: str, code: int, complete_after: int = 0
+    tmp_path: Path, failures: int, said: str, code: int, history_complete_after_try: int = 0
 ) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     step = next(
         s
@@ -386,7 +389,7 @@ def _fetch_history(
         "git": (
             f'tries=$(grep -c "^git fetch" "{calls}" || true)\n'
             'if [[ "$1" == rev-parse ]]; then\n'
-            f"  if (( {complete_after} && tries >= {complete_after} )); then echo false; else echo true; fi\n"
+            f"  if (( {history_complete_after_try} && tries >= {history_complete_after_try} )); then echo false; else echo true; fi\n"
             "  exit 0\n"
             "fi\n"
             f'echo "git $*" >> "{calls}"\n'
@@ -424,7 +427,7 @@ def test_a_history_fetch_that_fails_once_is_tried_again_and_names_the_try_that_w
     fetches = [call for call in calls if call.startswith("git fetch")]
     assert len(fetches) == 2
     assert fetches[0] == fetches[1]
-    assert calls.count("timeout --kill-after=5s 90s") == 2
+    assert calls.count(_FETCH_BOUND) == 2
     assert calls.count("sleep 5") == 1
     assert "Try 1 of 3 failed: exit 128, fatal: Could not resolve host 1" in result.stdout
     assert "Try 2 of 3 worked." in result.stdout
@@ -444,16 +447,18 @@ def test_a_history_fetch_that_always_fails_ends_red_with_the_last_error_after_th
     result, calls = _fetch_history(tmp_path, failures=9, said=said, code=code)
     assert result.returncode == code, result.stdout + result.stderr
     assert len([call for call in calls if call.startswith("git fetch")]) == 3
-    assert calls.count("timeout --kill-after=5s 90s") == 3
+    assert calls.count(_FETCH_BOUND) == 3
     assert calls.count("sleep 5") == 2
     errors = [line for line in result.stdout.splitlines() if line.startswith("::error")]
     assert errors == [f"::error title=History fetch failed::No try of 3 worked. Last: {last}"]
-    assert "of 3 worked." not in result.stdout.replace(errors[0], "")
+    assert not re.search(r"Try \d of 3 worked", result.stdout)
 
 
 @pytest.mark.feature("focused-tests-history-fetch-retries")
 def test_a_history_fetch_retry_leaves_out_unshallow_once_the_history_is_complete(tmp_path: Path) -> None:
-    result, calls = _fetch_history(tmp_path, failures=1, said="error: cannot lock ref", code=1, complete_after=1)
+    result, calls = _fetch_history(
+        tmp_path, failures=1, said="error: cannot lock ref", code=1, history_complete_after_try=1
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     fetches = [call for call in calls if call.startswith("git fetch")]
     assert ["--unshallow" in fetch for fetch in fetches] == [True, False]
