@@ -8,7 +8,14 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
 PACKAGES = Path("opt/venv/lib/python3.12/site-packages")
+SCAN = ["bash", str(ROOT / "docker/swarm-node/scan.sh")]
 FOLDED = 'value = "ghp_" + "A" * 36\nstrict = "xoxb-" + "1234567890-abcdef"\n'
+pytestmark = [pytest.mark.usefixtures("scanner"), pytest.mark.timeout(func_only=True)]
+
+
+@pytest.fixture(scope="module")
+def scanner() -> None:
+    subprocess.run([*SCAN, "--pull-scanner"], check=True, timeout=180)
 
 
 def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
@@ -18,8 +25,7 @@ def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
     build = ["docker", "build", "--quiet", "--tag", image, str(folder)]
     subprocess.run(build, check=True, capture_output=True, timeout=120)
     try:
-        scan = ["bash", str(ROOT / "docker/swarm-node/scan.sh"), image, str(out)]
-        done = subprocess.run(scan, capture_output=True, text=True, timeout=180)
+        done = subprocess.run([*SCAN, image, str(out)], capture_output=True, text=True, timeout=180)
     finally:
         subprocess.run(["docker", "rmi", "--force", image], capture_output=True, timeout=60)
     assert done.returncode in (0, 1), done.stderr
