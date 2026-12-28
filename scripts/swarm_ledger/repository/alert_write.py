@@ -28,7 +28,7 @@ def expire(repository: Any, connection: Any, slug: str) -> bool:
     state: Doc = assemble(rows)  # pyright: ignore[reportAssignmentType]
     at: int = repository.domain.now_ms()
     alerts: list[Doc] = state.get("alerts") or []
-    if not any(ledger_alerts.expired(alert, at) for alert in alerts):
+    if not any(ledger_alerts.expired(alert, at) for alert in alerts):  # pyright: ignore[reportUnknownMemberType]
         return True
     if not state["_meta"].get("created_at") or len(task_write.stored_at(connection, slug, REQUIRED)) < len(REQUIRED):
         return False

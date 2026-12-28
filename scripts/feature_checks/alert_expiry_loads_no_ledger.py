@@ -6,7 +6,6 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
@@ -30,7 +29,7 @@ def ended() -> bool:
     """Whether one upkeep pass closes an alert past its hour with no copy of the ledger left in this process."""
     from scripts.swarm_ledger import api_service
 
-    server = cast(Any, api_service.server)
+    server = api_service.server
     stored = server.stored
     stored.create(SLUG, CONTENT, size="swarm")
     document = stored.export_document(SLUG)
