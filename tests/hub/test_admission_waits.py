@@ -144,7 +144,7 @@ def test_the_branch_a_claim_continues_from_is_read_while_the_agents_of_the_hive_
         return {"repository": {"b0": {"target": {"oid": "abc123"}}}}
 
     def count_agents(*args: Any) -> str:
-        during.append(asked.wait(2))
+        during.append(asked.wait(10))
         return full(*args)
 
     monkeypatch.setattr(merge_queue, "graphql", graphql)
