@@ -3,7 +3,6 @@ costs neither that write its answer nor another write its second. The close goes
 
 import threading
 import time
-import urllib.error
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -14,7 +13,7 @@ import pytest
 
 from scripts.swarm import fresh_proof
 from scripts.swarm import store as swarm_store
-from scripts.swarm_ledger import warm_writer
+from scripts.swarm_ledger import storage, warm_writer
 from scripts.tick.adapters import database_ledger, writer_client
 from tests.swarm.test_close_reads_github_unlocked import COMMIT, NAMELESS
 from tests.swarm.test_fresh_proof import redis
@@ -84,7 +83,10 @@ def host(
     monkeypatch.setattr(fresh_proof, "_read", noted)
     monkeypatch.setattr(warm_writer, "replied", named)
     found.write({key: value for key, value in TASK.items() if key not in ("id", "by")})
-    found.update(change="fix", repairs="a test that reads the clock on the wall")
+    document = storage.default().export_document(found.slug)
+    document["tasks"][0].update(change="fix", repairs="a test that reads the clock on the wall")
+    storage.default().import_document(found.slug, document, replace=True)
+    assert found.task()["change"] == "fix"
     yield found
     found.release.set()
 
@@ -189,7 +191,9 @@ def test_a_kept_answer_serves_its_own_ledger_and_landing_until_it_is_old(
 
 
 @pytest.mark.feature("close-proof-gathered-first")
-@pytest.mark.parametrize("fields", [{"title": "Another title"}, {"state": "claimed", "claimed_by": "eng@ab-1"}])
+@pytest.mark.parametrize(
+    "fields", [{"issue_url": "https://github.com/o/r/issues/2"}, {"state": "claimed", "claimed_by": "eng@ab-1"}]
+)
 def test_a_write_that_closes_nothing_sends_one_request(
     host: Host, fields: dict[str, str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -201,8 +205,5 @@ def test_a_write_that_closes_nothing_sends_one_request(
         return ask(sock, slug, path, payload)
 
     monkeypatch.setattr(writer_client, "ask", noted)
-    try:
-        host.update(**fields)
-    except urllib.error.HTTPError as exc:
-        pytest.fail(exc.read().decode())
+    host.update(**fields)
     assert sent == ["tasks/t1", "operations"]
