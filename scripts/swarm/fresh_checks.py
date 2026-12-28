@@ -141,8 +141,8 @@ def master_google_grant() -> bool:
 
 def master_google_launch() -> bool:
     """Whether a master's written launcher runs its session under the holder that opens the hub's Google token, a
-    worker's launcher on the same hive has no holder to ask for one, and gws is the wrapper here; CannotTell on a
-    machine that declares no gws."""
+    worker's launcher on the same hive has no holder to ask for one, and gws is the wrapper here; a pod of a hive that
+    serves no masters holds no vault token instead; CannotTell on any other machine that declares no gws."""
     import os
     import shutil
     from tempfile import TemporaryDirectory
@@ -173,9 +173,9 @@ def master_google_launch() -> bool:
         token = cast(Any, master_google)._granted(environ).token
     if not held("master") or held("eng") or token != "probe-token":
         return False
-    if not master_services.asks_hub(os.environ):
+    if not (masterless := master_services.masterless(os.environ)) and not master_services.asks_hub(os.environ):
         raise CannotTell("cannot tell, this machine declares no gws for its masters")
-    return shutil.which("gws") == "/usr/local/bin/gws"
+    return not os.environ.get("OPENBAO_TOKEN") if masterless else shutil.which("gws") == "/usr/local/bin/gws"
 
 
 def master_fallback_slow_start() -> bool:

@@ -44,6 +44,7 @@ class Request:
     swarms: tuple[str, ...] = ()
     sync: str | None = None
     minted: Callable[[str], None] | None = None
+    masters: bool = False
 
 
 def default_path(label: str) -> str:
@@ -91,7 +92,7 @@ def invite(
     }
     entries = {key: value for key, value in entries.items() if value}
     signer = _scoped_signer(bao, request.signer_path)
-    access, accessor = _openbao_access(bao, label, run)
+    access, accessor = _openbao_access(bao, label, run, request.masters)
     grant = _mint(redis, bao, label, accessor)
     if made_as != label:
         auth.rename(redis, grant["id"], label, made_as)
@@ -162,9 +163,10 @@ def _read(bao: openbao_kv.OpenBao, path: str) -> dict[str, str]:
         raise auth.HiveError(str(exc)) from None
 
 
-def _openbao_access(bao: openbao_kv.OpenBao, label: str, run: Run | None) -> tuple[dict[str, str], str]:
-    """Return the shared hive OpenBao address and a token minted for this member with its accessor, or nothing."""
-    if not _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD):
+def _openbao_access(bao: openbao_kv.OpenBao, label: str, run: Run | None, masters: bool) -> tuple[dict[str, str], str]:
+    """Return the shared hive OpenBao address and a token minted for this member with its accessor, or nothing for a
+    member that hosts no masters."""
+    if not masters or not _read(bao, HIVE_TOKEN_PATH).get(HIVE_TOKEN_FIELD):
         return {}, ""
     url = shared_openbao_url(run or subprocess.run)
     body = {"policies": [HIVE_POLICY], "display_name": f"hive-{label}", "meta": {"hive": label}}

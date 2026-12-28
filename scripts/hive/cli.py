@@ -167,6 +167,7 @@ def _invite(args: argparse.Namespace) -> str:
         args.swarm_url,
         ledger_ca.served(),
         bus_url=args.bus_url,
+        masters=args.masters,
     )
     if args.lan:
         request = invite.on_lan(request, os.environ)
@@ -539,6 +540,11 @@ def _parser() -> argparse.ArgumentParser:
     invited.add_argument("--like", help="OpenBao record of another hive to copy addresses and the ledger CA from")
     invited.add_argument("--url", help="this hive's endpoint as the new hive reaches it, for hive refresh")
     invited.add_argument("--swarm-url", help="ledger address the new hive reaches")
+    invited.add_argument(
+        "--masters",
+        action="store_true",
+        help="the new hive hosts masters: write an OpenBao token of its own into the record",
+    )
     invited.add_argument(
         "--lan",
         action="store_true",

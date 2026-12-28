@@ -1079,7 +1079,7 @@ Five more sections carry states, never values:
 |---|---|
 | `herdr` | `installed=no`, or `server=answers` or `server=silent` and `version=<version>` |
 | `gws` | `installed=no`, or `installed=yes` and `login=ok`, `login=signed out` or, where `workers.masterServices` names `gws`, `login=per master` |
-| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup |
+| `openbao` | `address=set` or `missing`, `token=present` or `missing`, and with both `lookup=ok`, `refused` or `unreachable` from the token lookup; `access=masters only` on a cluster pod whose chart declares no master service |
 | `conditions` | the installed condition keys, `<step>-<matcher>-<name>` |
 | `crons` | shared lifecycle, swarm tick and standing seat schedule declarations as `<owner> <expression>`, plus `scheduler=ready` after a successful backend read |
 
@@ -1095,7 +1095,7 @@ agentihooks hive compare --sections herdr,gws,openbao,conditions,crons
 `--sections` grades and summarises only the named sections, so a parity check can leave out accounts and repos that
 differ by design; an unknown section name is refused.
 
-Three intended differences are accepted, each by exact name, so a new name always stays a finding:
+Four intended differences are accepted, each by exact name, so a new name always stays a finding:
 
 - `HOST_ONLY_BY_REASON` in `scripts/hive/setup.py` lists, grouped by reason, the settings nothing on a hive reads and
   those that belong to the workstation alone by design, such as its local test opt in, desktop audio and mail login.
@@ -1104,6 +1104,8 @@ Three intended differences are accepted, each by exact name, so a new name alway
   when a hive has it and the workstation lacks it. It stays a difference when the workstation lists it and the hive
   does not, and between two hives.
 - `login=per master` in the `gws` section counts as `login=ok`. `login=signed out` stays a difference.
+- Where one of the two hives reports `access=masters only`, the `openbao` section and the settings `OPENBAO_URL` and
+  `OPENBAO_TOKEN` do not count: such a hive [keeps no master input](#a-hive-that-declares-no-master-service).
 
 A name an env file sets to nothing is no setting, so no hive has to carry it.
 
@@ -1117,7 +1119,8 @@ The snapshot also carries a `required` section: `OPENBAO_URL`, `OPENBAO_TOKEN` a
 (`AGENTIHOOKS_HIVE_ID`, `AGENTIHOOKS_HIVE_URL`, `AGENTIHOOKS_HIVE_LEDGER_CREDENTIAL`),
 each `set` or `missing` in the hive process environment. The controller hive never joins itself, so only a member
 hive, one with a `hive.env` or a hive id, lists the join keys. An empty value counts as missing, and no value is ever
-published. Plain compare ignores this section.
+published. A cluster pod that declares no master service reports the two OpenBao names as `not needed`, which counts as
+complete. Plain compare ignores this section.
 
 ```bash
 agentihooks hive compare --required
@@ -5465,6 +5468,22 @@ A service that is not restored prints one `<service>: <reason>` line in the pod 
 value. The hive runs meanwhile and tries again every minute. With `workers.rollout.enabled` the pod is not ready until
 every declared service is back, so declare a service only after its Secret and its OpenBao policy are in place.
 
+#### A hive that declares no master service
+
+A cluster pod with an empty `workers.masterServices` keeps none of those inputs, also when its home held them before or
+its Secret still carries them. Before anything else starts, the start script:
+
+- drops `OPENBAO_URL` and `OPENBAO_TOKEN` from its own environment, so no process it starts has them;
+- takes both out of every `*.env` file of the agentihooks home, and again out of a newly mounted member credential
+  before `hive join` reads it;
+- deletes the kept master login folders, `master-login`, `master-login-<slot>` and the older `master-claude`, and
+  `master-services/access.env`. A login folder a live session reads stays and is named in the pod log.
+
+A folder or file it cannot clear is named and stops the start. `hive join` and `hive refresh` save neither name there.
+Take the token out of the Secrets as well: the first process of the container and the mounted credential file still show
+what the Secret holds. A hive whose bus login is an `openbao:` reference, or that renews the Codex tokens into OpenBao,
+needs the token: declare `openbao` for it.
+
 ### A Google sign in token for each master launch
 
 A master launch may ask the hub for an OpenBao token of its own that reads the Google sign in record. The hub mints it
@@ -6241,7 +6260,8 @@ agentihooks hive invite hive-cd45
 agentihooks hive invite             # makes the code itself and prints it
 ```
 
-Each `hive invite` mints a new member with its own hive id. Sync each record into its own Kubernetes Secret through
+Each `hive invite` mints a new member with its own hive id. The record carries an OpenBao address and token only with
+`--masters`, for a hive that hosts masters. Sync each record into its own Kubernetes Secret through
 ExternalSecrets, then list the extra hives under `workers.hives`:
 
 ```yaml
