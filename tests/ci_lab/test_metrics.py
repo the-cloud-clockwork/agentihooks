@@ -36,6 +36,7 @@ CONTRACT_NAMES = (
     "ci_lab_units_redelivered_total",
     "ci_lab_units_lost_total",
     "ci_lab_units_overdue",
+    "ci_lab_oldest_unit_age_seconds",
     "ci_lab_workers_ready",
     "ci_lab_github_rate_remaining",
     "ci_lab_verdict_mismatch_total",
@@ -141,6 +142,7 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
         pending_slots={"pull_request": 3, "backfill": 4, "promotion": 5},
         workers_ready=2,
         overdue={"mutant": 1},
+        oldest={"mutant": 700.0},
     )
     metrics.observe_load(registry, load)
     text = registry.render()
@@ -148,6 +150,8 @@ def test_observe_load_sets_the_slots_wanted_workers_ready_and_overdue_gauges() -
     assert "\nci_lab_workers_ready 2.0\n" in text
     assert '\nci_lab_units_overdue{kind="mutant",middle="169",slow="317",limit="634"} 1.0\n' in text
     assert '\nci_lab_units_overdue{kind="static",middle="2",slow="135",limit="270"} 0.0\n' in text
+    assert '\nci_lab_oldest_unit_age_seconds{kind="mutant",middle="169",slow="317",limit="634"} 700.0\n' in text
+    assert '\nci_lab_oldest_unit_age_seconds{kind="static",middle="2",slow="135",limit="270"} 0.0\n' in text
     idle = metrics.Registry()
     metrics.observe_load(idle, Load({}, {}, slots_total=0, slots_busy=0))
     assert "\nci_lab_slots_wanted 0.0\n" in idle.render()

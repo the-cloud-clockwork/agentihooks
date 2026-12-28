@@ -1085,6 +1085,7 @@ def test_the_load_counts_each_job_once_in_the_most_urgent_class_of_the_live_grad
         running_slots={"queue": 2},
         pending_slots={"promotion": 2, "pull_request": 1},
         workers_ready=1,
+        oldest={"static": 0.0},
     )
 
 
@@ -1109,6 +1110,7 @@ def test_the_load_counts_leased_slots_and_the_free_slots_workers_offered_within_
         cache_misses={},
         frees_in=(scheduler.UNIT_ESTIMATE_S,) * 2,
         workers_ready=2,
+        oldest={"static": scheduler.READY_MS / 1000},
     )
     run.engine.queue.offer("busy", 1, 1000)
     assert run.engine.load(1000 + scheduler.READY_MS).slots_total == 2 + 1 + 4
