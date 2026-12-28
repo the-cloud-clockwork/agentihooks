@@ -122,7 +122,7 @@ def test_a_section_the_role_does_not_receive_is_skipped(doctrine_world: dict[str
         ("version: 1\ntrigger: []\n", "key trigger is unknown; known: version, instructions, sections"),
         ("version: 1\ninstructions: [a]\n", "instructions must be text"),
         ("version: 1\nsections: []\n", "sections must be a mapping"),
-        (_section("owner: me"), "key owner is unknown; known: digest, triggers, enforcements, assets"),
+        (_section("owner: me"), "key owner is unknown; known: digest, triggers, enforcements, assets, level, roles"),
         (_section("digest: [a]"), "digest must be text"),
         (_section("triggers: edit"), "triggers must be a list of names"),
         (_section("triggers: ['bash.']"), "broken trigger: missing CLI name in matcher 'bash.'"),
@@ -205,7 +205,7 @@ def test_profile_sidecar_preserves_level_and_manifesto_role_defaults(doctrine_wo
 
     manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
     manifesto.write_text("---\nroles: [engineer]\n---\n" + manifesto.read_text())
-    home = _render(doctrine_world, _section("level: role\ndigest: Check the branch"))
+    home = _render(doctrine_world, _section("level: role\n    digest: Check the branch"))
     row = doctrine.record(home)["sidecar"]["sections"][SECTION]
     assert row["level"] == "role"
     assert row["roles"] == ["engineer"]
