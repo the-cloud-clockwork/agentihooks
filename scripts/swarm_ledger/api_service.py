@@ -480,13 +480,14 @@ def replay_unrelayed() -> None:
 
 
 def expire_alerts() -> None:
-    """Write each ledger again whose alerts passed their expiry, so the write expires them."""
+    """End the alerts past their expiry in each ledger, with the whole ledger write only where a part is missing."""
     at = core.now_ms()
     for summary in server.ledger_summaries():
         slug = summary["slug"]
         state = server.repository.read(slug, "alerts")
         if any(ledger_alerts.expired(alert, at) for alert in state.get("alerts", [])):
-            server.repository.apply_ops(slug)
+            if not server.repository.expire_alerts(slug):
+                server.repository.apply_ops(slug)
 
 
 def doctor_phrase(slug: str, state: dict[str, Any]) -> None:

@@ -968,6 +968,20 @@ class SQLiteLedgerRepository:
                 with request_metrics.step("apply_locked"):
                     return task_write.update(self, held, slug, op, gate)
 
+    def expire_alerts(self, slug: str) -> bool:
+        """End the alerts past their hour on their own stored rows; False, with nothing written, when the ledger needs
+        the whole write."""
+        from . import alert_write
+
+        self._adopt(slug)
+        lock: Any = self.domain.LOCK.ledger(slug)  # pyright: ignore[reportUnknownMemberType]
+        with request_metrics.locked(lock), self.connect() as connection:
+            held: Any = connection
+            with held:
+                request_metrics.begin_ledger(held, slug, BEGIN_IMMEDIATE)
+                with request_metrics.step("apply_locked"):
+                    return alert_write.expire(self, held, slug)
+
     def event_log(self, connection: Any, slug: str) -> list[dict[str, object]]:
         """The stored event log as the open write transaction sees it."""
         cached, generation = self._cache.get(self._key(slug)), stored_generation(connection, slug)

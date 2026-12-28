@@ -232,7 +232,7 @@ def persist(
     meta: Doc = state["_meta"]
     previous: Doc = before["_meta"]
     meta["task_revision"] = (
-        meta["rev"] if state["tasks"] != before["tasks"] else previous.get("task_revision", previous["rev"])
+        meta["rev"] if state.get("tasks") != before.get("tasks") else previous.get("task_revision", previous["rev"])
     )
     repository.admit(connection, state)
     unlogged: tuple[Doc, Doc] = (without_events(before), without_events(state))  # pyright: ignore[reportUnknownVariableType]
