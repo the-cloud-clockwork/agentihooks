@@ -281,14 +281,28 @@ class LedgerClient:
         pinned: bool = False,
         branches: Iterable[str] = (),
         fields: Iterable[str] = (),
+        phases: Iterable[str] = (),
     ) -> list[dict[str, Any]]:
         """The task rows matching every given filter, read by a narrow query instead of the whole ledger."""
-        query = where_query(ids, states, pinned, branches, fields)
+        query = where_query(ids, states, pinned, branches, fields, phases)
         rows: list[dict[str, Any]] = self._resource(slug, f"tasks?{urlencode(query)}")
         return rows
 
     def members(self, slug: str) -> list[dict[str, Any]]:
         rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
+        return rows
+
+    def thread(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+        """Every entry of one record's thread, such as a phase's comments, read page by page without the record."""
+        collection, _, item_id = record.partition("/")
+        entries: list[dict[str, Any]] = self._resource(
+            slug, f"{collection}/{quote(item_id, safe='')}/{name}", collection=True
+        )
+        return entries
+
+    def artifacts(self, slug: str) -> list[dict[str, Any]]:
+        """The ledger's artifact rows, read without the rest of the ledger."""
+        rows: list[dict[str, Any]] = self._resource(slug, "artifacts", collection=True)
         return rows
 
     def freezes(self, slug: str) -> list[dict[str, Any]]:
@@ -679,6 +693,7 @@ def where_query(
     pinned: bool = False,
     branches: Iterable[str] = (),
     fields: Iterable[str] = (),
+    phases: Iterable[str] = (),
 ) -> dict[str, str]:
     """The tasks collection query naming only the filters given."""
     query = {
@@ -687,6 +702,7 @@ def where_query(
         "pinned": "1" if pinned else "",
         "branches": ",".join(branches),
         "fields": ",".join(fields),
+        "phases": ",".join(phases),
     }
     return {key: value for key, value in query.items() if value}
 

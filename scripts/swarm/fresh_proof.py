@@ -404,7 +404,6 @@ def root_slot_count() -> bool:
     view = admission_view.Narrow(
         lambda: cast(Any, SimpleNamespace(config=config)),
         SimpleNamespace(tasks_where=tasks_where, focus_verdicts=judged),
-        cast(Any, None),
         claims=lambda store, slug: lambda task_id: False,
         admitting=lambda store, slug, config, found: lambda task: True,
     )

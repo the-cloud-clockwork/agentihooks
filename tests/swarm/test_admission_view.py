@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 
-from scripts.swarm import admission_view, change_class, delivery_week, readiness
+from scripts.swarm import admission_view, change_class, delivery_week
 from scripts.swarm.health import focus_check
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import resources
@@ -146,7 +146,7 @@ def narrow() -> Iterator[SimpleNamespace]:
         ]
     )
     ledger: Any = Recording(found)
-    view = admission_view.Narrow(lambda: store, ledger, readiness.Source(store, ledger))
+    view = admission_view.Narrow(lambda: store, ledger)
     yield SimpleNamespace(store=store, ledger=ledger, found=found, view=view)
     store.redis.close()
 
@@ -625,9 +625,7 @@ def test_the_snapshot_holds_the_rows_the_view_read_under_its_swarm_and_fix_phase
         judged.append((slug, sorted(rows)))
         return lambda task: True
 
-    view = admission_view.Narrow(
-        lambda: narrow.store, narrow.ledger, readiness.Source(narrow.store, narrow.ledger), admitting=admitting
-    ).task(SLUG, "t1", marks()[1])
+    view = admission_view.Narrow(lambda: narrow.store, narrow.ledger, admitting=admitting).task(SLUG, "t1", marks()[1])
 
     assert view.snapshot.slug == SLUG
     assert view.snapshot.fix == ""
