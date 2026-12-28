@@ -131,6 +131,8 @@ agentihooks hive install          # user service that runs agentihooks hive run
   hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
   agent the reading does not name yet. `workers` alone counts against max agents.
   A hive's [masters member](#the-masters-member-of-a-hive) has a line below its hive, and its agents count there.
+  While a hive drains, its line reads `draining since <UTC time>: <reason>` right after `live` or `stale`, and each of its
+  `member` lines reads `draining` instead of `taking agents`.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see

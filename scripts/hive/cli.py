@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator, Mapping, MutableMapping
 from importlib import import_module
+from itertools import takewhile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
@@ -725,12 +726,24 @@ def _ceiling_columns(record: Any, reading: Any) -> tuple[str, str]:
     return f"{'unknown' if top is None else top} ({marked})", headroom.summary(reading)
 
 
+def _drain_column(record: dict[str, Any]) -> str:
+    """The hive list's column of a draining hive, when the drain began and its newest reason; empty for any other."""
+    if record.get("draining") != "yes":
+        return ""
+    changes: list[dict[str, Any]] = record.get("drains", [])
+    current = list(takewhile(lambda change: change["draining"] == "yes", reversed(changes)))
+    if not current:
+        return "\tdraining"
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(current[-1]["at"] / 1000))
+    return f"\tdraining since {since}: {' '.join(current[0]['reason'].split())}"
+
+
 def _inside(record: dict[str, Any], reports: list[dict[str, Any]], local: list[str], now: int) -> list[str]:
     """The lines below a hive's own: its pods, the agents that reported to it and the local ones."""
     from scripts.hive import join_report
 
     pods = [
-        f"  member {member}\t{'draining' if entry['draining'] == 'yes' else 'taking agents'}"
+        f"  member {member}\t{'draining' if 'yes' in (record.get('draining'), entry['draining']) else 'taking agents'}"
         f"\theartbeat {now - entry['heartbeat_at']} ms ago"
         for member, entry in sorted(record.get("members", {}).items())
     ]
@@ -761,7 +774,7 @@ def _list() -> None:
         label = f"\tname={record['name']}" if record["name"] != record["id"] else ""
         workers = _workers(reported, local, record)
         print(
-            f"{record['id']}{label}\t{state}\tui={record['ui']}"
+            f"{record['id']}{label}\t{state}{_drain_column(record)}\tui={record['ui']}"
             f"\tworkers={workers} of {top}\tagents={sum(counted[record['id']].values())}"
             f"\texcluded={excluded}\t{room}"
             f"\trelease={record['version'] or 'unknown'}"
@@ -770,7 +783,8 @@ def _list() -> None:
         for part in (hive for hive in hives if inside.get(hive["id"]) == record["id"]):
             beating = "live" if registry.live(part, now) else "lost"
             lines.append(
-                f"  masters member {part['name']}\t{part['id']}\t{beating}\trelease={part['version'] or 'unknown'}"
+                f"  masters member {part['name']}\t{part['id']}\t{beating}{_drain_column(part)}"
+                f"\trelease={part['version'] or 'unknown'}"
             )
             lines += _inside(part, reported[part["id"]], local.pop(part["id"], []), now)
         print("\n".join(lines) + "\n" if lines else "", end="")
