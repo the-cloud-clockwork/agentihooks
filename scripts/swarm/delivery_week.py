@@ -17,6 +17,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from itertools import compress
 from pathlib import Path
 from typing import Any
 
@@ -220,7 +221,7 @@ def read_window(
 def _pushes_in(repo_dir: str, since: datetime, until: datetime, run: Runner) -> list[dict[str, Any]]:
     """Every push to dev in [since, until), merges included, from the repository's activity."""
     age = datetime.now(UTC) - since
-    period = next((name for name, span in PERIODS if age < span), "")
+    period = next((name for name, span in PERIODS if age < span), None)
     if not period:
         raise SwarmError("GitHub keeps no push of dev from more than a year ago")
     path = f"repos/{{owner}}/{{repo}}/activity?ref=refs/heads/dev&time_period={period}&per_page=100"
@@ -242,7 +243,7 @@ def _landings(repo_dir: str, pushes: list[dict[str, Any]], run: Runner) -> list[
     """The pushes that are landings by LANDING_RULE; one whose files cannot be read fails the read."""
     with ThreadPoolExecutor(READERS) as readers:
         noted = list(readers.map(partial(_adds_note, repo_dir, run), pushes))
-    return [push for push, adds in zip(pushes, noted, strict=True) if adds]
+    return list(compress(pushes, noted))
 
 
 def _week_of(push: dict[str, Any]) -> str:
@@ -339,7 +340,7 @@ def read(redis: Any, week: str | None = None) -> dict[str, Any] | None:
 def recovered(redis: Any) -> bool:
     """Whether the latest week is complete and holds more landings on dev than the floor."""
     report = read(redis)
-    return bool(report and report.get("complete") and (report.get("landings") or 0) > FLOOR)
+    return bool(report and report.get("complete") and report.get("landings") and report["landings"] > FLOOR)
 
 
 def _settled(kept: dict[str, Any] | None) -> bool:
