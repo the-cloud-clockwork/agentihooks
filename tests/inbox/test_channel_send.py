@@ -19,7 +19,7 @@ from scripts.scheduler.slots import BroadcastSlot
 from tests.mcp_doubles import served
 from tests.store_double import StoreDouble
 
-pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk")]
+pytestmark = pytest.mark.unit
 
 PLAIN = "plain-session-id"
 NAMED = "named-session-id"
@@ -165,6 +165,7 @@ def publish(monkeypatch: pytest.MonkeyPatch, sessions: InboxStore) -> Callable[.
     return lambda *given, **options: json.loads(tool(*given, **options))
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 @pytest.mark.feature("emit-through-inbox")
 def test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens(
     sessions: InboxStore, publish: Callable[..., dict[str, Any]]
@@ -176,6 +177,7 @@ def test_the_channel_tool_puts_its_message_in_the_inbox_of_who_listens(
     assert not Path(config.BROADCAST_FILE).exists()
 
 
+@pytest.mark.xdist_group("mcp-sdk")
 def test_the_channel_tool_says_when_nobody_listens(publish: Callable[..., dict[str, Any]]) -> None:
     answer = publish("nobody-listens", "hello")
 
