@@ -6,6 +6,7 @@
   "seam": "scripts.hub.runner.HubRunner over scripts.hub.registry.configured, scripts.hive.nats_grant.CONTROLLER_BUCKETS; the source of the modules of scripts.hub, read as syntax trees for each call of state; scripts.events.nats_names.permits on logins signed with controller_claims, member_claims and hive_join_claims; scripts.events.config.SCOPED_STATE_BUCKETS and the bus each call of state is made on, followed through a name and a parameter to for_swarm",
   "semgrep_rule": "hub-store-opened-by-a-readable-name",
   "tests": [
+    "tests/hive/test_nats_grant.py::test_the_controller_opens_and_writes_every_current_bucket",
     "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_names_every_store_the_hub_opens_for_its_reactors",
     "tests/test_ci_hive_nats_grants.py::test_the_controller_grant_covers_every_bucket_and_queue_the_hub_opens",
     "tests/hive/test_hub_stores_granted.py::test_every_store_the_hub_s_own_code_opens_is_one_its_login_may_write",
