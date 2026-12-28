@@ -32,11 +32,23 @@ def _pages(resource: str, field: str, read: Callable[[str], Any]) -> list[dict[s
     raise SwarmError(f"GitHub did not return the complete {resource}")
 
 
+def _page(path: str) -> bool:
+    page = PurePosixPath(path)
+    protected = ("profiles", "rules", "skills", ".github", ".claude", ".codex", ".copilot")
+    if page.name in (*done_gate.INSTRUCTIONS, "SKILL.md") or any(part in protected for part in page.parts[:-1]):
+        return False
+    return path.endswith(done_gate.PROSE) and (
+        path.startswith("docs/") or len(page.parts) == 1 or page.name == done_gate.README
+    )
+
+
 def _collect(rows: list[dict[str, Any]], changed: set[str], ci: Callable[[], set[str]] | None = None) -> bool:
     eligible: set[str] | None = None
     for row in rows:
         for path in (row["filename"], row.get("previous_filename") or ""):
-            if path and not (path.startswith(ALLOWED) or path == "feature-map.json"):
+            if PurePosixPath(path).name in (*done_gate.INSTRUCTIONS, "SKILL.md"):
+                return False
+            if path and not (path.startswith(ALLOWED) or path == "feature-map.json" or _page(path)):
                 if not path.endswith((".py", ".sh")) or ci is None:
                     return False
                 if eligible is None:
@@ -187,6 +199,8 @@ def require(task: dict[str, Any], read: Callable[[str], Any]) -> str | None:
         tests = _changed(task, repo, sha, read)
         if tests is None:
             return None
+        if not tests:
+            return ""
         for run in _green_runs(repo, sha, read):
             affected = _affected(repo, tests, run)
             if affected is not None and (not affected or _executed(repo, run, affected, read)):
