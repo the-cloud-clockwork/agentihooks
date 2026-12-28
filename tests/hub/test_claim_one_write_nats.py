@@ -2,6 +2,7 @@
 
 import itertools
 import json
+import re
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor, wait
@@ -29,6 +30,8 @@ from tests.swarm.test_readiness import doc, snapshot, task
 
 MOST_IN_A_ROW = 25
 MOST_FOR_ACCOUNTS = 14
+MOST_FOR_A_CLAIM = 6
+MOST_FOR_AN_EXECUTION = 4
 _names = itertools.count()
 
 
@@ -125,6 +128,26 @@ def test_the_steps_of_a_claim_read_no_agent_list_whole_that_was_read_ahead(
 
         assert hub.admit(SLUG, ask()) is not None
         assert [root for root in whole if ".agents." in root or ".executions." in root] == []
+
+
+@pytest.mark.feature("hub-claim-one-write")
+def test_the_write_of_a_claim_asks_for_what_a_name_is_made_from_together(
+    url: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(record_layout, "INLINE_ITEMS", 0)
+    with swarm(url) as rig:
+        hub = rig.hub()
+        first = hub.admit(SLUG, ask(task="t2"))
+        capsys.readouterr()
+        second = hub.admit(SLUG, ask())
+
+    in_a_row = {
+        step: int(count) for step, count in re.findall(r" (claim|execution)=\d+/(\d+)/\d+", capsys.readouterr().out)
+    }
+    assert in_a_row["claim"] <= MOST_FOR_A_CLAIM, in_a_row
+    assert in_a_row["execution"] <= MOST_FOR_AN_EXECUTION, in_a_row
+    assert first is not None and second is not None
+    assert len({first["name"], second["name"]}) == 2
 
 
 @pytest.mark.feature("hub-claim-one-write")
