@@ -4,7 +4,7 @@
   "operator_words": "Skills provider and the resources/prompts transforms: skill://dev-cycle/SKILL.md equals the bundle file; _manifest hashes equal sha256; fastmcp.utilities.skills.sync_skills(client, tmp) materializes dev-cycle; list_tools contains list_resources, read_resource, list_prompts, get_prompt.",
   "ordered_at": "2026-10-19",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pdo-t4-2",
-  "behaviour": "The skills provider reads bundle skill bytes before package fallbacks without reloading, tags skill resources, publishes the declared skill front door, exposes SHA256 manifests that the standard skill synchronizer materializes, and provides resource and prompt tools.",
+  "behaviour": "The skills provider reads bundle skill bytes before package fallbacks without reloading, tags skill resources, exposes SHA256 manifests that the standard skill synchronizer materializes, and provides resource and prompt tools.",
   "seam": "hooks.mcp.providers.skills.skills_provider and hooks.mcp.build_server",
   "tests": [
     "tests/test_mcp_skills.py::test_dev_cycle_resource_equals_the_bundle_file",
