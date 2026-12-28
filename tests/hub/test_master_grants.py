@@ -258,6 +258,20 @@ def test_enforced_the_workstation_which_is_no_member_gets_its_masters_token(
     assert rig.opened(master, rig.ask(master, hive="root")) == "token-in-clear-1"
 
 
+@pytest.mark.feature("hive-master-hosts")
+def test_enforced_a_member_whose_record_is_gone_is_never_taken_for_the_workstation(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(HOSTS_SWITCH, "enforce")
+    worker = auth.mint(rig.store.redis, "worker")["id"]
+    master = rig.launch(placed=worker, hive=worker)
+    hive_state.amend(hive_state.credentials(rig.store.redis, auth.PREFIX), f"member.{worker}", lambda _: None)
+    assert auth.member(rig.store.redis, worker) is None
+
+    assert refused(rig.ask(master, hive=worker)).endswith("which is not in masterMembers")
+    assert rig.api.minted == []
+
+
 @pytest.mark.feature("master-google-grant")
 @pytest.mark.parametrize("state", ["working", "finished", "ended"])
 def test_a_master_past_its_launch_is_refused(rig: Rig, state: str) -> None:

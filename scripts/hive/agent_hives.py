@@ -13,7 +13,7 @@ from typing import Any
 from scripts.auth import switch
 from scripts.events import state
 from scripts.events.bus import StateConflict, StateStore
-from scripts.hive import auth, both_stores, hive_state
+from scripts.hive import auth, both_stores, bus_revocations, hive_state
 from scripts.swarm import naming
 from scripts.swarm.store import MASTER, RedisStore
 
@@ -97,12 +97,12 @@ def unlisted(member: str, slug: str, named: str, enforced: bool) -> None:
     )
 
 
-def hosts(redis: Any, member: str, slug: str, named: str) -> bool:
+def may_host_master(redis: Any, member: str, slug: str, named: str) -> bool:
     """Whether the member may run a master or slave, since a placement can follow the hive record it wrote itself.
 
-    The workstation, which has no member record, always may; a member outside masterMembers may, logged, until
-    enforced."""
-    if member in auth.masters(redis) or auth.recorded_name(redis, member) is None:
+    The workstation, whose id is none a member is minted with, always may; a member outside masterMembers may, logged,
+    until enforced."""
+    if not bus_revocations.MEMBER_ID.fullmatch(member) or member in auth.masters(redis):
         return True
     enforced = switch.master_hosts_enforced(os.environ)
     unlisted(member, slug, named, enforced)
@@ -132,7 +132,7 @@ def holds(store: RedisStore, member: str, slug: str, name: str) -> bool:
     if not _runs(store, member, slug, name, named):
         return False
     seats_master = naming.lane_of(name) in naming.MASTER_KINDS or naming.master_lane(name)
-    return not seats_master or hosts(store.redis, member, slug, named)
+    return not seats_master or may_host_master(store.redis, member, slug, named)
 
 
 def settle(redis: Any, member: str, slug: str, name: str) -> None:
