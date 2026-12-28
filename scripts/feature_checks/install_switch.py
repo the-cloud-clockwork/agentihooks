@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from scripts import updater
 
-COMMAND = ["uv", "tool", "install", "agentihooks"]
+COMMAND = ["uv", "tool", "install", "agentihooks[nats]"]
 
 
 def _installs(root: Path, code: int) -> bool:

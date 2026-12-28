@@ -52,7 +52,7 @@ class Machine:
 
     def version(self, package: str) -> str:
         code = "import importlib.metadata, sys; print(importlib.metadata.version(sys.argv[1]))"
-        return self.run(self.python, "-c", code, package).stdout.strip()
+        return self.run(self.python, "-P", "-c", code, package).stdout.strip()
 
     def server(self) -> str:
         """The Python of the server that answers on this machine's port, empty once its process is gone."""
