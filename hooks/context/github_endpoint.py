@@ -10,7 +10,7 @@ FOLDS = 10
 _UNREAD_PART = re.compile(
     r"(?:\$\{[^}]*\}?|\$\([^/]*|\$\w+|\$[@*#?!$-]?|`[^`]*`?|\{(?=[^{}\s]*(?:,|\.\.))[^{}\s]*\}|\0)+"
 )
-_SUBSTITUTION = re.compile(r"\$\(\([^()]*\)\)|\$\([^()]*\)")
+_SUBSTITUTION = re.compile(r"\$\(\([^()]*\)\)|[$<]\([^()]*\)")
 _ADDRESS = re.compile(
     r"(?:--url=)?(?:https?://)?(?:[^/@]*@)?(?P<host>api\.github\.com(?::\d+)?|\0)(?P<path>[/\0][^?#]*).*",
     re.IGNORECASE | re.DOTALL,
@@ -23,6 +23,11 @@ _TOKEN_READ = re.compile(
     r"|\$\{?(?=\w*?(?:(?<![a-z])GH_|GITHUB))\w*(?:TOKEN|PAT)\b\}?",
     re.IGNORECASE,
 )
+_TOKEN_VARIABLE = re.compile(r"\$\{?(?:\w*TOKEN|(?:\w*_)?PAT)\b", re.IGNORECASE)
+_AUTHORIZATION = re.compile(r"\s*authorization\s*:", re.IGNORECASE)
+_USER_PART = re.compile(r"(?:https?://)?[^/?#@]*@", re.IGNORECASE)
+_LOGIN_FILES = frozenset({"-n", "--netrc", "--netrc-optional", "--netrc-file", "-K", "--config"})
+_EXPANDED_LOGINS = frozenset({"--expand-header", "--expand-user", "--expand-oauth2-bearer"})
 _BODY = re.compile(r"-[dFT]|--(?:data(?:-[a-z]+)?|form(?:-string)?|json|upload-file)")
 _CURL_LETTERS = "AbcCdDeEFhHKmoPQrtTuUwxXyYz"
 _CURL_VALUES = frozenset(
@@ -114,11 +119,31 @@ def login_marked(command: str) -> str:
     return _TOKEN_READ.sub(LOGIN_MARK, command)
 
 
+def hides_token(name: str, value: str) -> bool:
+    """Whether a variable is a token by its name and holds a value the command does not spell out."""
+    return bool(_TOKEN_VARIABLE.fullmatch(f"${name}") and _UNREAD_PART.fullmatch(value))
+
+
+def _hides_login(options: list[tuple[str, str]]) -> bool:
+    """Whether curl reads its login from a file, which stays unopened here, or takes it from a token variable
+    whose value the command does not spell out."""
+    names = {name for name, _ in options}
+    headers = [value for name, value in options if name in ("-H", "--header")]
+    stored = names & _EXPANDED_LOGINS and any(name == "--variable" and "@" in value for name, value in options)
+    if stored or names & _LOGIN_FILES or any(header[:1] == "@" for header in headers):
+        return True
+    logins = [value for name, value in options if name in ("-u", "--user", "--oauth2-bearer")]
+    logins += filter(_AUTHORIZATION.match, headers)
+    logins += [found[0] for name, value in options if name in ("", "--url") and (found := _USER_PART.match(value))]
+    return any(map(_TOKEN_VARIABLE.search, logins))
+
+
 def hides_login_target(call: list[str]) -> bool:
-    """Whether the words after curl carry a GitHub login, outside the body they send, and name an address that is
-    held whole in something the command does not spell out."""
+    """Whether the words after curl carry a login that is, or may be, one of GitHub, outside the body they send, and
+    name an address that is held whole in something the command does not spell out."""
     options = _options(["curl", *call], _CURL_LETTERS, _CURL_VALUES)
-    if not any(_LOGIN.search(value) for name, value in options if not _BODY.fullmatch(name)):
+    plain = any(_LOGIN.search(value) for name, value in options if not _BODY.fullmatch(name))
+    if not plain and not _hides_login(options):
         return False
     pairs = zip([("", ""), *options], options, strict=False)
     addresses = [

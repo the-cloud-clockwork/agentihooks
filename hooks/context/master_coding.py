@@ -39,9 +39,9 @@ GITHUB_ADDRESS = re.compile(
 )
 ASSIGNED = re.compile(r"(?:^|[\s;&|(])([A-Za-z_]\w*)=[\"']?([^\s\"';&|]+)")
 VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)\}?")
-METHOD = re.compile(r"(?:--(?:request|method)(?=$|=)|-[sSkLfiIvgGNaj#0-9]*X)=?(.*)")
-BODY = re.compile(r"--(?:data(?:-[a-z]+)?|input|json|form(?:-string)?|upload-file)(?:$|=)|-[sSkLfiIvgNaj#0-9]*[dFT]")
-AS_QUERY = re.compile(r"--get$|-[sSkLfiIvgNaj#0-9]*G")
+METHOD = re.compile(r"(?:--(?:request|method)(?=$|=)|-[nsSkLfiIvgGNaj#0-9]*X)=?(.*)")
+BODY = re.compile(r"--(?:data(?:-[a-z]+)?|input|json|form(?:-string)?|upload-file)(?:$|=)|-[nsSkLfiIvgNaj#0-9]*[dFT]")
+AS_QUERY = re.compile(r"--get$|-[nsSkLfiIvgNaj#0-9]*G")
 GRAPHQL = re.compile(r"(?:^|/)graphql(?:[?#]|$)")
 QUERY_FIELD = re.compile(r"^(?:--(?:raw-)?field=|-[fF])?query=")
 FIELD_OPTION = re.compile(r"--(?:raw-)?field|-[fF]")
@@ -185,7 +185,8 @@ def _files(words: set[str], cwd: str, folders: set[tuple[str, ...]]) -> list[str
 
 
 def _resolved(calls: list[list[str]], command: str) -> list[list[str]]:
-    """The calls with each variable the command assigns, or the environment holds, replaced by its value."""
+    """The calls with each variable the command assigns, or the environment holds, replaced by its value. A token
+    variable filled from something nobody can read keeps its name, which is all that tells it is a login."""
     values = dict(os.environ)
 
     def filled(word: str) -> str:
@@ -193,6 +194,8 @@ def _resolved(calls: list[list[str]], command: str) -> list[list[str]]:
 
     for name, value in ASSIGNED.findall(command):
         values[name] = filled(value)
+        if github_endpoint.hides_token(name, values[name]):
+            del values[name]
     return [[filled(word) for word in words] for words in calls]
 
 
