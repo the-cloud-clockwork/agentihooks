@@ -24,8 +24,11 @@ def reads_current() -> bool:
             raise Gone(item_id)
         return current[item_id]
 
+    def home(address: str) -> str:
+        return "hive" if address == "sender" else ""
+
     hive.get.side_effect = get
-    hive.home.side_effect = lambda address: "hive" if address == "sender" else ""
+    hive.home.side_effect = home
     hive.history.return_value = []
     central.send.return_value = listed[-1]
     with patch.object(relay, "InboxStore", return_value=central):
