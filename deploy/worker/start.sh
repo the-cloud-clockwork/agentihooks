@@ -226,7 +226,7 @@ unset LEDGER_CA_PEM
 agentihooks deps ensure \
   || echo "worker-hive: agentihooks deps ensure failed; each launch retries the bundle dependencies" >&2
 services_retry=()
-if ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
+if [[ -z "$masterless" ]] && ! python3 -m scripts.hive.master_services "${master_services[@]}"; then
   echo "worker-hive: a declared master service is not restored; the hive is not ready until a retry restores it" >&2
   python3 -m scripts.hive.master_services --retry "${master_services[@]}" &
   services_retry=("$!")
