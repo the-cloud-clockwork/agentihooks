@@ -1,0 +1,21 @@
+rules:
+  - id: master-login-holder-pid-and-start
+    languages: [python]
+    severity: ERROR
+    message: A holder of a master login slot is live only when its pid and its stored process start time both match the running process. Read live holders through `_running(...)`, never by a filter on the pid alone, and store `start_time(pid)` with every claim; a reused pid otherwise keeps a dead holder's slot held.
+    pattern-either:
+      - pattern: "{$OWNER: $PID for $OWNER, $PID in $HELD if _alive($PID)}"
+      - pattern: "{$OWNER: $PID for $OWNER, $PID in $HELD if alive($PID)}"
+      - patterns:
+          - pattern: |
+              def _claim(...):
+                  ...
+          - pattern-not: |
+              def _claim(...):
+                  ...
+                  $STARTED = <... start_time(...) ...>
+                  ...
+    paths:
+      include:
+        - /scripts/master_claude_login.py
+        - '*.test.py'

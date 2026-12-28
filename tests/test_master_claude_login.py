@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from hooks.observability.trace_flush import start_time
 from scripts import aicode_tokens, openbao_kv
 from scripts import master_claude_login as login
 from scripts.claude_config import ROUTE_FOLDER
@@ -1694,6 +1695,97 @@ def test_a_master_launch_prunes_dead_holders_from_every_slot(
     )
     login.prepare(_environ(rendered), tmp_path)
     assert json.loads((login.root(3) / login.OWNER).read_text()) == {"epoch": 9, "holders": {}}
+
+
+def _started(pid: int) -> int:
+    began = start_time(pid)
+    assert began is not None
+    return began
+
+
+def _record(number: int = 1) -> dict[str, object]:
+    return json.loads((login.root(number) / login.OWNER).read_text())
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_stores_the_start_time_of_each_live_holder(ah: Path) -> None:
+    login.claim("master@a-1", os.getppid())
+    login.claim("master@a-2", os.getpid())
+    assert _record()["starts"] == {"master@a-1": _started(os.getppid()), "master@a-2": _started(os.getpid())}
+    assert login.holders(login.root()) == {"master@a-1": os.getppid(), "master@a-2": os.getpid()}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_holder_whose_pid_was_reused_reads_dead_and_is_pruned(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    kept, reused = _started(os.getpid()), _started(os.getppid()) - 1
+    login._write(
+        login.root(2) / login.OWNER,
+        {
+            "epoch": 5,
+            "alone": "claude-login",
+            "holders": {"master@a-1": os.getpid(), "claude-login": os.getppid()},
+            "starts": {"master@a-1": kept, "claude-login": reused},
+        },
+    )
+    assert login.holders(login.root(2)) == {"master@a-1": os.getpid()}
+    assert login.prune_all() == {2: ["claude-login"]}
+    assert _record(2) == {"epoch": 5, "holders": {"master@a-1": os.getpid()}, "starts": {"master@a-1": kept}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_prune_leaves_no_start_times_when_every_holder_is_dead(ah: Path) -> None:
+    login.root(2).mkdir(parents=True)
+    login._write(
+        login.root(2) / login.OWNER, {"epoch": 5, "holders": {"master@a-1": GONE_PID}, "starts": {"master@a-1": 7}}
+    )
+    assert login.prune_all() == {2: ["master@a-1"]}
+    assert _record(2) == {"epoch": 5, "holders": {}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_takes_the_name_of_a_holder_whose_pid_was_reused(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    reused = {"master@a-1": os.getppid(), "other": os.getpid()}
+    login._write(
+        login.root() / login.OWNER,
+        {"epoch": 3, "holders": reused, "starts": {name: _started(pid) + 1 for name, pid in reused.items()}},
+    )
+    assert login.claim("master@a-1", os.getpid()) == 4
+    assert _record() == {
+        "epoch": 4,
+        "holders": {"master@a-1": os.getpid()},
+        "starts": {"master@a-1": _started(os.getpid())},
+    }
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_claim_without_a_readable_start_time_keeps_no_former_one(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    login._write(
+        login.root() / login.OWNER, {"epoch": 3, "holders": {"master@a-1": GONE_PID}, "starts": {"master@a-1": 7}}
+    )
+    login.claim("master@a-1", GONE_PID + 1)
+    assert _record() == {"epoch": 4, "holders": {"master@a-1": GONE_PID + 1}}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_a_record_without_a_start_time_counts_its_holder_by_pid(ah: Path) -> None:
+    login.root().mkdir(parents=True)
+    login._write(login.root() / login.OWNER, {"epoch": 3, "holders": {"master@a-1": os.getppid(), "gone": GONE_PID}})
+    assert login.holders(login.root()) == {"master@a-1": os.getppid()}
+
+
+@pytest.mark.feature("master-login-holder-pid-and-start")
+def test_release_drops_only_the_start_time_of_its_own_holder(ah: Path, rendered: Path) -> None:
+    login.claim("other", os.getppid())
+    login.claim("master@a-1", os.getpid())
+    login.release(login.home(), _environ(rendered))
+    assert _record() == {
+        "epoch": 2,
+        "holders": {"other": os.getppid()},
+        "starts": {"other": _started(os.getppid())},
+    }
 
 
 @pytest.mark.feature("login-folder-current")
