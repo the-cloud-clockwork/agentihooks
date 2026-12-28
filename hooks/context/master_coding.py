@@ -30,7 +30,9 @@ PROTECTION_PATH = re.compile(
     r"(?:rulesets|branches/.+/protection)(?:/|$)"
 )
 REPOSITORY_PATH = re.compile(r"/+(?:repos/[^/]+/[^/]+|repositories/[^/]+)/?")
-READS = frozenset({"GET", "HEAD"})
+READS = github_endpoint.READS
+SETTINGS_HINT = re.compile(r"(?<![\w-])-(?:\w*K|-(?:expand-)?conf)")
+SETTINGS_WORD = re.compile(r"-\w*K|--(?:expand-)?config")
 DELETE_OR_UNKNOWN = re.compile(r"DELETE$|\$")
 API_HOST = "api.github.com"
 API_ROOT = f"https://{API_HOST}"
@@ -71,6 +73,12 @@ PROTECTION_REFUSAL = (
     "BLOCKED: the master never changes rulesets or branch protection and never deletes a repository, "
     "inside the hotfix window or out of it. A change on GitHub whose endpoint or number cannot be read in the command "
     "counts as one: write the whole address out in plain text."
+)
+SETTINGS_REFUSAL = (
+    "BLOCKED: this curl call takes settings from a file, and with them it may change a ruleset, a branch protection or "
+    "a repository on GitHub. Write the method and the whole address in the command and keep a login in a file with "
+    "-H @file, or name a settings file that is there before the command runs, that nothing else in the command names "
+    "and that holds a plain read."
 )
 
 
@@ -208,7 +216,7 @@ def read_calls(command: str) -> Located:
         return [(SHELL_BREAKS.split(command), list[str]())]
 
 
-def unread_change(command: str) -> bool:
+def _unread_address(command: str) -> bool:
     """Whether a command sends a change to a GitHub address that cannot be read and may name a rule or a repository. The
     command is read as written too, since a token variable inside an address is a part nobody can read."""
     return any(
@@ -217,6 +225,48 @@ def unread_change(command: str) -> bool:
         for view in github_endpoint.views(text)
         for words in _resolved([found for found, _ in read_calls(view)], view)
     )
+
+
+def _named_beside(calls: list[list[str]]) -> set[str]:
+    """The file names the simple commands of a command mention outside the settings option of curl, which they may
+    write."""
+    return {
+        Path(word.rpartition(">")[2]).name
+        for words in calls
+        for before, word in zip(["", *words], words, strict=False)
+        if not SETTINGS_WORD.fullmatch(before) and not SETTINGS_WORD.match(word) and not ASSIGNED.match(word)
+    }
+
+
+def _hidden_settings(command: str, cwd: str) -> bool:
+    """Whether a curl call of a command takes settings from a file that may turn it into a change on GitHub."""
+    text = QUOTING.sub("", command)
+    if "curl" not in text or not SETTINGS_HINT.search(text):
+        return False
+    return any(_settings_hide(view, cwd) for view in github_endpoint.views(command))
+
+
+def _settings_hide(view: str, cwd: str) -> bool:
+    """Whether one view of a command holds such a call. A call cut short at a substitution is left to the view that
+    folds it."""
+    located = read_calls(view)
+    calls = _resolved([words for words, _ in located], view)
+    folders = _resolved([folder for _, folder in located], view)
+    beside = _named_beside(calls)
+    return any(
+        github_endpoint.hides_in_settings(
+            call, Path(cwd, *map(_expanded, folder)), beside, bool(_methods(call) - READS)
+        )
+        for words, folder in zip(calls, folders, strict=True)
+        if words and words[-1][-1:] not in ("$", "<")
+        for call in _calls(words, "curl")
+    )
+
+
+def unread_change(command: str, cwd: str = "") -> bool:
+    """Whether a command may send a change to GitHub that cannot be read in it, by its address or by a settings file of
+    curl. Without a folder the names of files are read from the working directory."""
+    return _unread_address(command) or _hidden_settings(command, cwd)
 
 
 def _unread_request(words: list[str]) -> bool:
@@ -339,8 +389,9 @@ def _is_graphql(words: list[str]) -> bool:
 
 
 def protection_refusal(payload: dict[str, Any]) -> str:
-    command = str((payload.get("tool_input") or {}).get("command"))
+    command, cwd = str((payload.get("tool_input") or {}).get("command")), str(payload.get("cwd") or "")
     if not is_master(payload.get("session_id")):
         return ""
-    changes = PROTECTION.search(command) or _changes_protection(command, str(payload.get("cwd") or ""))
-    return PROTECTION_REFUSAL if changes or unread_change(command) else ""
+    if PROTECTION.search(command) or _changes_protection(command, cwd) or _unread_address(command):
+        return PROTECTION_REFUSAL
+    return SETTINGS_REFUSAL if _hidden_settings(command, cwd) else ""
