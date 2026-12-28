@@ -5,6 +5,8 @@
   "behaviour": "One hook that gets no answer from the message servers in time, for one because its TLS handshake came late, fails alone and the next hook of its host is answered. Only a second hook without an answer within 15 seconds makes the hooks of the host skip the servers for 15 seconds.",
   "seam": "scripts.swarm.hook_redis.client over a real nats-server that holds its greeting back",
   "tests": [
-    "tests/inbox/test_hook_connections_nats.py::test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered"
+    "tests/inbox/test_hook_connections_nats.py::test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered",
+    "tests/swarm/test_one_silent_hook_check.py::test_the_fresh_check_rejects_broken_hook_failure_isolation",
+    "tests/swarm/test_one_silent_hook_check.py::test_the_fresh_check_restores_the_live_hook_state_and_opening_cache"
   ]
 }
