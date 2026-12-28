@@ -291,9 +291,10 @@ SCRIPT
 masters_home
 echo 'the image started as user 10002 joined with its own credential, runs its herdr and sshd from /home/master and wrote nothing under /home/worker' | tee -a "$out/masters.txt"
 masters_use_their_servers() {
+kubectl exec -i "$1" -c masters -- bash -ec 'mkdir -p /tmp/.github/ci-tools; cat > /tmp/.github/ci-tools/serena.lock' < .github/ci-tools/serena.lock
 kubectl exec -i "$1" -c masters -- bash -euo pipefail -s <<'SCRIPT'
   export PATH="$HOME/.local/bin:$PATH"
-  env -u SSL_CERT_FILE uv tool install --quiet serena-agent==1.7.0
+  env -u SSL_CERT_FILE uv tool install --quiet --constraints /tmp/.github/ci-tools/serena.lock serena-agent==1.7.0
   agentihooks mcp start < /dev/null
   env -u SSL_CERT_FILE agentihooks serena start < /dev/null
   git init --quiet "$HOME/dev/own"

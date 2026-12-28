@@ -255,6 +255,7 @@ leave the map.
    | `build.lock` | `build`, `setuptools`, `setuptools-scm`, `wheel` |
    | `browser-crypto.lock` | `playwright`, `orjson`, `cryptography` |
    | `lint-tools.lock` | `vulture`, `jsonschema`, `orjson`, `ruff` |
+   | `serena.lock` | `serena-agent`, for the cluster proof of the hive image |
 
    Test tools such as `pytest`, `mutmut` and `coverage` are pinned in
    `.github/test-requirements.lock`.
