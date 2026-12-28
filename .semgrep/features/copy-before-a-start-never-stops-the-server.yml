@@ -4,17 +4,14 @@ rules:
     severity: ERROR
     message: >-
       The copy step runs before the message server in the same pod: an error that leaves it ends the start of the
-      server, and the swarm stays without its records for a copy nobody may ever need. Call keep from the command
-      line only inside a try that takes every Exception, says why no copy was made and ends well.
+      server, and the swarm stays without its records for a copy nobody may ever need. Call keep in this module
+      only inside a try that takes every Exception, says why no copy was made and ends well.
     paths:
       include:
         - /scripts/stream_keeper/files.py
         - copy-before-a-start-never-stops-the-server.test.py
     patterns:
       - pattern: keep(...)
-      - pattern-inside: |
-          if __name__ == "__main__":
-              ...
       - pattern-not-inside: |
           try:
               ...

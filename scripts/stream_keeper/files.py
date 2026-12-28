@@ -240,13 +240,19 @@ def fetch(url: str, token: str, account: str, stream: str, into: Path, kept_name
     return target
 
 
+def step(given: Sequence[str]) -> str:
+    """What the step before a server's start says for `keep ROOT INTO [ACCOUNT/STREAM...]`: the folder of its copy, or
+    `no copy` and why. It raises nothing, so the message server of the same pod always starts."""
+    try:
+        streams = [(account, stream) for account, _, stream in (name.partition("/") for name in given[2:])]
+        return str(keep(Path(given[0]), Path(given[1]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
+    except Exception as error:
+        return f"no copy: {type(error).__name__}: {error}"
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "keep":
-        streams = [(account, stream) for account, _, stream in (name.partition("/") for name in sys.argv[4:])]
-        try:
-            print(keep(Path(sys.argv[2]), Path(sys.argv[3]), streams, time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())))
-        except Exception as error:
-            print(f"no copy: {type(error).__name__}: {error}")
+        print(step(sys.argv[2:]))
     else:
         address, _, number = sys.argv[2].rpartition(":")
         before = Path(sys.argv[4]) if len(sys.argv) > 4 else None
