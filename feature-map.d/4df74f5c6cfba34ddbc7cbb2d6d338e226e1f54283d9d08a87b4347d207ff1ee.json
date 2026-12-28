@@ -1,0 +1,10 @@
+{
+  "id": "lab-offers-stored-together",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-lease-walk-once",
+  "behaviour": "The slots that CI lab workers offer at the same time are stored as one write, so no worker waits for the offer of each other one.",
+  "seam": "scripts.ci_lab.queue.Queue.offer",
+  "tests": [
+    "tests/ci_lab/test_lease_walk.py::test_the_offers_that_wait_at_the_same_time_are_stored_as_one_write"
+  ]
+}
