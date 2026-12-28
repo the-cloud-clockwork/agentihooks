@@ -13,7 +13,7 @@ from scripts.swarm import store as stores
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig
 from scripts.swarm_ledger.api import hives, monitor
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("hive-masters-part")]
+pytestmark = pytest.mark.unit
 
 SLUG, HIVE, PART = "sw", "main", "part"
 OWN_LIMITS = {"pod_total_mb": 8_000, "pod_available_mb": 5_000, "pod_cpus": 4.0, "pod_load": 1.0}
@@ -59,6 +59,7 @@ def quiet(store: RedisStore, hive_id: str, at: int) -> None:
     registry.beat(store.redis, hive_id, {"heartbeat_at": at})
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_home_page_shows_and_counts_one_hive_with_all_its_agents(store: RedisStore, now: int) -> None:
     shown = monitor.view(store, now)
 
@@ -66,6 +67,7 @@ def test_the_home_page_shows_and_counts_one_hive_with_all_its_agents(store: Redi
     assert shown["agents"] == {"total": 4, "of": 1, "claude": 4, "codex": 0}
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_hives_table_shows_one_row_with_all_its_agents_and_its_master(store: RedisStore, now: int) -> None:
     [row] = hives.view(store, now)
 
@@ -74,6 +76,7 @@ def test_the_hives_table_shows_one_row_with_all_its_agents_and_its_master(store:
     assert row["parts"] == [{"id": PART, "name": "hive-cd45", "live": True, "heartbeat_at": now}]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_without_a_link_the_same_two_members_stay_two_hives(store: RedisStore, now: int) -> None:
     auth.link(store.redis, {PART: ""})
 
@@ -87,6 +90,7 @@ def test_without_a_link_the_same_two_members_stay_two_hives(store: RedisStore, n
     }
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_login_rows_of_a_part_stay_on_its_hives_row(store: RedisStore, now: int) -> None:
     login = {"slot": 1, "account": "luna", "ends": 5}
     registry.beat(store.redis, PART, {"heartbeat_at": now, "master_logins": [login]})
@@ -96,6 +100,7 @@ def test_the_login_rows_of_a_part_stay_on_its_hives_row(store: RedisStore, now: 
     assert row["master_logins"] == [login]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_that_stopped_beating_shows_as_lost_on_its_live_hive_however_long_ago(
     store: RedisStore, now: int
 ) -> None:
@@ -108,6 +113,7 @@ def test_a_part_that_stopped_beating_shows_as_lost_on_its_live_hive_however_long
     assert monitor.view(store, now)["hives"]["live"] == 1
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_live_part_of_a_quiet_hive_counts_as_that_hive_on_the_home_page(store: RedisStore, now: int) -> None:
     quiet(store, HIVE, now - registry.LIVE_MS - 1)
 
@@ -116,18 +122,21 @@ def test_a_live_part_of_a_quiet_hive_counts_as_that_hive_on_the_home_page(store:
     assert (row["id"], row["live"], row["parts"][0]["live"]) == (HIVE, False, True)
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_whose_hive_left_the_table_has_a_row_of_its_own(store: RedisStore, now: int) -> None:
     quiet(store, HIVE, now - hives.GONE_MS - 1)
 
     assert [row["id"] for row in hives.view(store, now)] == [PART]
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_hive_whose_part_reports_no_load_counts_as_not_measured(store: RedisStore, now: int) -> None:
     store.redis.delete(headroom.key(PART))
 
     assert monitor.view(store, now)["hives"]["measured"] == 0
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_part_adds_only_the_load_its_own_limits_hold(store: RedisStore, now: int) -> None:
     alone = monitor.view(store, now)
     assert (alone["cpu"], alone["memory"]) == ({"used": 2.0, "cores": 16}, {"used_mb": 24_000, "total_mb": 64_000})
@@ -139,10 +148,12 @@ def test_a_part_adds_only_the_load_its_own_limits_hold(store: RedisStore, now: i
     assert (both["cpu"], both["memory"]) == ({"used": 2.0, "cores": 8.0}, {"used_mb": 6_000, "total_mb": 16_000})
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_a_request_for_the_part_answers_with_its_hive(store: RedisStore, now: int) -> None:
     assert hives.one(store, PART, now)["id"] == HIVE
 
 
+@pytest.mark.feature("hive-masters-part")
 def test_the_live_count_check_passes_with_a_part_and_fails_once_a_place_leaves_it_out(
     store: RedisStore, monkeypatch: pytest.MonkeyPatch
 ) -> None:
