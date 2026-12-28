@@ -28,24 +28,36 @@ def _value(module: ModuleType, node: ast.expr) -> object:
     return None
 
 
-def _named(module: ModuleType, node: ast.expr, loops: dict[str, ast.expr]) -> tuple[str, ...]:
+def _named(module: ModuleType, node: ast.expr, loops: dict[str, ast.expr], local: frozenset[str]) -> tuple[str, ...]:
     if isinstance(node, ast.Name) and node.id in loops:
         each = _value(module, loops[node.id])
         return tuple(each) if isinstance(each, tuple) and all(isinstance(name, str) for name in each) else ()
+    if isinstance(node, ast.Name) and node.id in local:
+        return ()
     value = _value(module, node)
     return (value,) if isinstance(value, str) else ()
 
 
-def _opens(module: ModuleType, node: ast.AST, loops: dict[str, ast.expr]) -> Iterator[tuple[str, str, tuple[str, ...]]]:
+def _local(function: ast.AST) -> frozenset[str]:
+    inside = list(ast.walk(function))
+    stored = {one.id for one in inside if isinstance(one, ast.Name) and isinstance(one.ctx, ast.Store)}
+    return frozenset(stored | {one.arg for one in inside if isinstance(one, ast.arg)})
+
+
+def _opens(
+    module: ModuleType, node: ast.AST, loops: dict[str, ast.expr], local: frozenset[str] = frozenset()
+) -> Iterator[tuple[str, str, tuple[str, ...]]]:
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+        local = local | _local(node)
     for loop in (node, *getattr(node, "generators", ())):
         if isinstance(loop, ast.For | ast.comprehension) and isinstance(loop.target, ast.Name):
             loops = {**loops, loop.target.id: loop.iter}
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "state":
         named = [*node.args, *(keyword.value for keyword in node.keywords)]
-        names = _named(module, named[0], loops) if named else ()
+        names = _named(module, named[0], loops, local) if named else ()
         yield f"{node.lineno}:{node.col_offset}", ast.unparse(node.func.value), names
     for child in ast.iter_child_nodes(node):
-        yield from _opens(module, child, loops)
+        yield from _opens(module, child, loops, local)
 
 
 def _hub_opens() -> dict[str, tuple[str, ...]]:
@@ -82,5 +94,6 @@ def test_only_the_hub_s_login_may_write_the_store_of_the_outage_watch():
         nats_grant.member_claims("UPROBE", ("probe",), member="probe", master=True, state_admin=True),
         nats_grant.hive_join_claims("UPROBE"),
     )
-    assert _may(nats_grant.controller_claims(), write)
+    hub = nats_grant.controller_claims()
+    assert hub["pub"]["allow"] and _may(hub, write)
     assert not any(_may(claims, write) for claims in others)
