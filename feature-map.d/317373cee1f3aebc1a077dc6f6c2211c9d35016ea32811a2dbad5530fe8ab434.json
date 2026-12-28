@@ -5,6 +5,8 @@
   "behaviour": "The release gate on dev keeps the raw rows of every completely graded file under a key of the file, its changed lines, its selected tests with their helpers and conftests, the grading modules, the dependency files, the mutmut version and the Python version. The next gate mutates no file whose key still matches, plans the others by fewest selected tests until its shards or statistics parts are full, names the rest as left for the next gate and stays red while one is left. A record that cannot be downloaded is named in the plan output and every other record still counts. Survivors, lost shards and unsettled mutants stay red, only finished runs on dev are read, and every other run behaves as before. The closing report names each planned file a lost or short shard left without all its rows, and the reason.",
   "seam": "scripts.ci_mutation.plan.main, scripts.ci_mutation.runner.run_gate, scripts.ci_mutation.merge.main and scripts.ci_mutation.kept over a faked GitHub API",
   "tests": [
+    "tests/test_ci_mutation_continuation.py::test_a_failed_probe_uploads_its_results_and_does_not_skip_replanning",
+    "tests/test_ci_mutation_continuation.py::test_a_partial_probe_keeps_its_kills_and_leaves_other_mutants_unfinished",
     "tests/test_ci_mutation_continuation.py::test_one_missing_statistics_part_and_shard_resume_only_missing_mutants",
     "tests/test_ci_mutation_continuation.py::test_a_plan_fills_the_shards_and_leaves_every_other_mutant_unfinished",
     "tests/test_ci_mutation_continuation.py::test_deadline_recovery_times_a_real_report_with_a_full_shard_of_mutants",

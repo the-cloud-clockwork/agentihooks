@@ -52,7 +52,7 @@ def retained(
 def bounded(plan: dict[str, Any], budget: float) -> dict[str, Any]:
     from scripts.ci_mutation.plan import shard_capacity
 
-    room = shard_capacity(plan["workers"], budget - REPORT_SECONDS)
+    room = max(0.0, shard_capacity(plan["workers"], budget - REPORT_SECONDS))
     loads = [0.0] * plan["shards"]
     assignments: dict[str, Any] = {}
     chosen: set[str] = set()

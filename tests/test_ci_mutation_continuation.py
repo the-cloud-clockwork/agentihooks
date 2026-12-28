@@ -236,3 +236,53 @@ def test_deadline_recovery_times_a_real_report_with_a_full_shard_of_mutants(
     }
     request.node.user_properties.append(("recovery_report", json.dumps(evidence)))
     print(json.dumps(evidence))
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_partial_probe_keeps_its_kills_and_leaves_other_mutants_unfinished(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.ci_mutation import probe, probed
+    from scripts.ci_mutation.stats import SharedStats
+
+    a, b = "scripts.a.x_f__mutmut_1", "scripts.a.x_f__mutmut_2"
+    plan: dict[str, Any] = {
+        "by_file": True,
+        "workers": 2,
+        "shards": 1,
+        "probe_shards": 1,
+        "assignments": {a: [0, 0], b: [0, 0]},
+        "costs": {a: 2.0, b: 2.0},
+        "splits": {"scripts.a.x_f": {"head": ["early"], "slices": [["left"], ["right"]], "costs": [1.0, 1.0]}},
+    }
+    folder = tmp_path / "stats"
+    folder.mkdir()
+    (folder / "plan.json").write_text(json.dumps(plan))
+    monkeypatch.setattr(runner, "mutate_files", lambda *args: ({"scripts/a.py": [row(a)]}, "over budget"))
+    result = probe.run_probe(tmp_path, {"scripts/a.py": ({2}, ["test"])}, SharedStats(folder, "head"), (0, 1), 1080)
+    assert result["results"] == {a: "killed"}
+    assert result["unfinished"] == [b]
+    assert result["refusal"]
+    merged = probe.merge_probes(plan, [result])
+    assert probe.probe_results(merged)[0] == {a: "killed"}
+    fitted = probed.probed_plan(merged, 1080)
+    assert b in fitted["unit_costs"]
+    assert fitted["costs"][a] == 0
+    assert fitted["costs"][b] > 0
+    empty = probe.merge_probes(plan, [])
+    assert probe.probe_results(empty)[0] == {}
+
+
+@pytest.mark.feature("mutation-gate-keeps-results")
+def test_a_failed_probe_uploads_its_results_and_does_not_skip_replanning() -> None:
+    import yaml
+
+    jobs = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/proofs.yml").read_text())["jobs"]
+    upload = next(
+        step for step in jobs["mutation-probe"]["steps"] if step.get("name") == "Upload the early mutation results"
+    )
+    assert upload["if"] == "always()"
+    condition = jobs["mutation-replan"]["if"].removeprefix("${{").removesuffix("}}")
+    for result, expected in (("success", True), ("failure", True), ("skipped", False)):
+        expression = condition.replace("!cancelled()", "True").replace("needs.mutation-probe.result", repr(result))
+        assert bool(eval(expression.replace("&&", " and ").strip(), {"__builtins__": {}})) is expected
