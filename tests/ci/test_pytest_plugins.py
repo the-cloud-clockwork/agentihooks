@@ -34,7 +34,6 @@ def _read(workflow: Path) -> subprocess.CompletedProcess[str]:
 
 
 @pytest.mark.feature("ci-pytest-plugin-parity")
-@pytest.mark.feature("ci-pytest-timeout-parity")
 @pytest.mark.parametrize("extra", ["", " -p no:parity_sentinel"])
 @pytest.mark.parametrize("timeout, method", [("60", "thread"), ("73", "signal")])
 def test_focused_callers_pass_every_full_check_disable(tmp_path: Path, extra: str, timeout: str, method: str) -> None:
@@ -151,3 +150,22 @@ def test_reader_refuses_missing_or_ambiguous_timeout(tmp_path: Path, change: tup
     result = _read(source)
     assert result.returncode != 0
     assert "timeout" in result.stderr.lower()
+
+
+@pytest.mark.feature("ci-pytest-timeout-parity")
+def test_reader_tracks_timeout_policy_changes(tmp_path: Path) -> None:
+    document = yaml.safe_load(WORKFLOW.read_text())
+    step = next(step for step in document["jobs"]["unit"]["steps"] if step.get("id") == "tests")
+    step["run"] = (
+        step["run"]
+        .replace("--timeout=60", "--timeout=73")
+        .replace("--timeout-method=thread", "--timeout-method=signal")
+    )
+    source = tmp_path / "test.yml"
+    source.write_text(yaml.safe_dump(document))
+    result = _read(source)
+    assert result.returncode == 0, result.stderr
+    assert [arg for arg in result.stdout.split() if arg.startswith("--timeout")] == [
+        "--timeout=73",
+        "--timeout-method=signal",
+    ]
