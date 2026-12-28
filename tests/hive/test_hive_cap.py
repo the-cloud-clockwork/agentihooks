@@ -242,7 +242,7 @@ def test_a_root_hive_with_no_record_gets_none_from_the_count(hives: Any, capsys:
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-at-its-cap")
-def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_began_runs(
+def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=2, hive_b=5)
@@ -260,7 +260,7 @@ def test_a_hive_keeps_its_last_slot_for_a_waiting_expert_while_the_hold_the_hub_
     assert found.run("hive-a") == ["held"]
     assert refusals() == 0
     found.wall += 1
-    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
 
 
 def _expert_waits(found: Hives) -> str:
@@ -283,7 +283,7 @@ def _held_once(found: Hives, capsys: pytest.CaptureFixture[str], cap: str = "48"
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
 @pytest.mark.parametrize("cap", ["48", "auto"])
-def test_a_hive_whose_last_measured_room_is_kept_for_an_expert_leaves_the_offer_to_a_hive_with_room(
+def test_hives_leave_worker_offers_while_an_expert_waits_even_when_another_hive_has_room(
     hives: Any, capsys: pytest.CaptureFixture[str], cap: str
 ) -> None:
     found = hives(hive_a=48, hive_b=5)
@@ -292,11 +292,11 @@ def test_a_hive_whose_last_measured_room_is_kept_for_an_expert_leaves_the_offer_
 
     assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
-    assert found.run("hive-b") == ["started"]
+    assert found.run("hive-b") == ["held"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_a_hive_takes_offers_again_once_the_hub_counts_room_beside_the_waiting_expert(
+def test_a_hive_leaves_offers_while_the_hub_counts_room_beside_the_waiting_expert(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -306,12 +306,12 @@ def test_a_hive_takes_offers_again_once_the_hub_counts_room_beside_the_waiting_e
 
     assert found.run("hive-a") == ["held"]
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
     assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
-def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends(
+def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_past_the_old_hold_limit(
     hives: Any, capsys: pytest.CaptureFixture[str]
 ) -> None:
     found = hives(hive_a=48)
@@ -326,7 +326,7 @@ def test_the_hub_keeps_the_mark_of_the_expert_room_fresh_until_the_hold_ends(
     assert _refusals(capsys) == 0
     found.wall = ends
     found.rig.admitter.count_waiting()
-    assert found.run("hive-a") == ["started"]
+    assert found.run("hive-a") == ["held"]
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
@@ -337,7 +337,8 @@ def test_the_count_of_the_expert_room_starts_no_hold(hives: Any, capsys: pytest.
     found.rig.admitter.count_waiting()
 
     assert not expert_lineage.hold_runs(found.rig.store, SLUG, lineage, "hive-a", found.wall)
-    _held_once(found, capsys)
+    assert found.run("hive-a") == ["held"]
+    assert _refusals(capsys) == 0
 
 
 @pytest.mark.feature("hive-spoke-leaves-offers-in-expert-room")
