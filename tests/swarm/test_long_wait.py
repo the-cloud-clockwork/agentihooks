@@ -28,7 +28,8 @@ NOW = 1_798_000_000_000
 AWAY = "2026-12-23T07:26:40+00:00"
 CHECKS = {"kind": "checks", "target": URL, "head": "first"}
 TIME = {"kind": "time", "target": AWAY}
-MOST_REQUESTS = 10
+MOST_REQUESTS = 8
+MOST_LOGGING = 10
 
 
 class Ledger:
@@ -114,11 +115,13 @@ class Rig:
         return self.step(host.listed(self.store, "sw"), now)
 
     def step(self, agents: list[AgentRecord] | None, now: int = NOW) -> list[str]:
-        """One run of the tick step in a pass that stored ``agents``."""
-        self.store.config = lambda slug: SimpleNamespace(gates=self.gates)
+        """One run of the tick step in a pass that stored ``agents`` and the swarm config."""
+        config = SimpleNamespace(gates=self.gates)
+        self.store.config = lambda slug: config
         tick = SimpleNamespace(now_ms=lambda: now, skip_refused=lambda call, *args: call(*args))
         state = {"store": self.store, "slug": "sw", "ledger": self.ledger, "rows": self.rows, "inbox": self.inbox}
-        return report._long_waits(tick, {**state, "view": self.pulls.get, "agents": agents}.__getitem__)
+        state |= {"view": self.pulls.get, "agents": agents, "config": config}
+        return report._long_waits(tick, state.__getitem__)
 
     def asked(self) -> list[str]:
         return [item.text for item in self.inbox.inbox("eng-1@sw")]
@@ -358,6 +361,19 @@ def test_a_pass_over_fifty_agents_makes_the_requests_of_a_pass_over_two(rig: Cal
         assert len(held.run(NOW + 20 * MINUTE)) == count // 2
         made[count] = held.asks(NOW + 21 * MINUTE)
     assert made[50][0] == made[2][0] <= MOST_REQUESTS, f"{made[50][0]} requests for fifty agents, for two {made[2]}"
+
+
+@pytest.mark.feature("swarm-long-wait-frees-place")
+def test_a_pass_that_logs_many_long_waits_makes_the_requests_of_one_that_logs_one(rig: Callable[..., Rig]) -> None:
+    made: dict[int, tuple[int, dict[str, int]]] = {}
+    for count in (2, 50):
+        held = rig("")
+        held.crew(count)
+        made[count] = held.asks(NOW + 20 * MINUTE)
+        lines = long_wait.quiet.kept_lines(held.store, "sw", long_wait.LOGGED, NOW)
+        assert {line["agent"] for line in lines} == {f"engineer@a1b2c3-1{number:03}" for number in range(1, count, 2)}
+        assert held.run(NOW + 21 * MINUTE) == []
+    assert made[50][0] == made[2][0] <= MOST_LOGGING, f"{made[50]} for twenty five lines, for one {made[2]}"
 
 
 @pytest.mark.feature("swarm-long-wait-frees-place")
