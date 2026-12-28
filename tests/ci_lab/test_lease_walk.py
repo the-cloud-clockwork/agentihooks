@@ -55,6 +55,7 @@ def _heavy(count: int) -> list[Unit]:
 
 
 @pytest.mark.feature("lab-empty-lease-inside-its-wait")
+@pytest.mark.timeout(120)
 def test_an_empty_call_over_a_live_size_queue_ends_inside_its_wait_and_reads_each_job_once(clock: Clock) -> None:
     jobs = Slow(clock)
     names = jobs.enqueue(_heavy(WAITING), "head", {})
