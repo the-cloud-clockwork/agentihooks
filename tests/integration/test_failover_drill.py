@@ -877,6 +877,75 @@ def test_failed_log_redaction_drops_raw_evidence_and_finishes_cleanup(
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize("stage", ["wait", "write"])
+def test_a_signal_during_log_cleanup_keeps_only_redacted_evidence(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stage: str
+) -> None:
+    handlers: dict[int, Callable[[int, Any], None]] = {}
+    monkeypatch.setattr(drill.signal, "signal", handlers.__setitem__)
+    drill.install_cleanup("net")
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "C" * 36
+    error = "2026-12-28T07:00:00Z server error: connection refused\n"
+    kept.write_text(error + fake_token)
+    interrupted = False
+    write_text = Path.write_text
+
+    def interrupt() -> None:
+        nonlocal interrupted
+        if not interrupted:
+            interrupted = True
+            handlers[signal.SIGTERM](signal.SIGTERM, None)
+
+    def ended(timeout: float) -> int:
+        if stage == "wait":
+            interrupt()
+        return 0
+
+    def write(path: Path, text: str, *args: Any, **kwargs: Any) -> int:
+        if stage == "write":
+            interrupt()
+        return write_text(path, text, *args, **kwargs)
+
+    monkeypatch.setattr(docker.follower, "wait", ended)
+    monkeypatch.setattr(Path, "write_text", write)
+    with pytest.raises(SystemExit) as stopped:
+        drill.cleanup_resources("net")
+    assert stopped.value.code == 143
+    assert kept.read_text().startswith(error)
+    assert fake_token not in kept.read_text()
+    assert not drill.FOLLOWED
+    assert ("container", "ls", "-aq", "--filter", "label=agentihooks.failover=net") in docker.calls
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_failed_log_redaction_truncates_if_removal_fails(
+    docker: Docker, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = tmp_path / "message-server.log"
+    drill.follow_log("nats-id", kept)
+    fake_token = "ghp_" + "D" * 36
+    kept.write_text(fake_token)
+
+    def fail_redaction(*args: object, **kwargs: object) -> str:
+        raise RuntimeError(fake_token)
+
+    def fail_removal(*args: object, **kwargs: object) -> None:
+        raise OSError("planted removal failure")
+
+    monkeypatch.setattr("hooks.secrets.redact", fail_redaction)
+    monkeypatch.setattr(Path, "unlink", fail_removal)
+    drill.cleanup_resources("net")
+    assert kept.read_bytes() == b""
+    output = capsys.readouterr()
+    assert "message server log removed" in output.err
+    assert fake_token not in output.out + output.err
+    assert not drill.FOLLOWED
+    assert [call[:2] for call in docker.calls] == [("kill", "nats-id"), ("container", "ls"), ("network", "ls")]
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
 def test_a_message_server_that_never_starts_leaves_an_empty_log(docker: Docker, tmp_path: Path) -> None:
     def refused(args: tuple[str, ...]) -> str:
         raise subprocess.CalledProcessError(125, "docker")
