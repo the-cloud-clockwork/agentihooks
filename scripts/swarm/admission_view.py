@@ -38,7 +38,7 @@ WAITING_FIELDS = (
     "state",
     "workstation",
 )
-RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description"}))
+RELATED_FIELDS = tuple(sorted({*RUNNING_FIELDS, *WAITING_FIELDS, "title", "description", "proof"}))
 EVIDENCE_FIELDS = ("phase", "title", "state", "pr_url", "proof")
 EVIDENCE_ROWS = 50
 GONE = "the task is gone"
