@@ -1,0 +1,12 @@
+{
+  "id": "import-check-child-diagnostics",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-lab-import-check-names-error",
+  "behaviour": "Failed import-check children expose bounded redacted captured output and exit status; successful children preserve stdout.",
+  "seam": "scripts.feature_checks.ledger_light_imports.fresh",
+  "tests": [
+    "tests/test_light_import_diagnostics.py::test_failed_child_reports_its_output",
+    "tests/test_light_import_diagnostics.py::test_failed_child_output_is_redacted_before_it_is_bounded",
+    "tests/test_light_import_diagnostics.py::test_successful_child_keeps_its_stdout"
+  ]
+}
