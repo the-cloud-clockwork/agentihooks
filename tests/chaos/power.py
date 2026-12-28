@@ -613,16 +613,27 @@ async def takes(client: Client, bucket: str) -> bool:
     return held.seq == sent.seq and held.data == AFTER
 
 
+async def answers(client: Client, bucket: str, within_s: float) -> None:
+    """Wait until the stream takes a record again, at most `within_s`. After one host came back the copies of a
+    stream choose their leader anew: the stream still names the leader it had and refuses every ask meanwhile."""
+    stop = time.monotonic() + within_s
+    while not await takes(client, bucket) and time.monotonic() < stop:
+        await asyncio.sleep(0.25)
+
+
 async def came_back(
     client: Client, owed: Mapping[str, Mapping[str, Mapping[str, int]]], within_s: float, scene: Scene
 ) -> dict[str, Any]:
     """Whether each record stream leads again within the time with the gate open, after how many seconds it led and
     the gate was open, which of its owed records it does not hold, by the name of each list of them, which deleted
     keys it holds again and whether it takes a record; for the store that keeps a history, how many messages and
-    subjects the live stream holds once it leads. A scene that takes one host away is read once its
-    leading server leads the record streams again: the handing over of a lead refuses a read for a moment."""
+    subjects the live stream holds once it leads. A scene that takes one host away is read once each stream takes a
+    record again and its leading server leads the record streams again: copies that choose their leader anew and
+    the handing over of a lead refuse a read for a moment."""
     began, found = time.monotonic(), dict[str, Any]()
     for bucket in STORES:
+        if scene.lost:
+            await answers(client, bucket, max(0.0, within_s - (time.monotonic() - began)))
         leader = await led(client, stream(bucket), max(0.0, within_s - (time.monotonic() - began)))
         found[stream(bucket)] = {"leader": leader, "led_after_s": since(began)}
     while (said := await gate(client)).split()[:1] != [OPEN.decode()] and time.monotonic() - began < within_s:
