@@ -34,7 +34,6 @@ class _Records:
         self.kept.pop(key, None)
         self.ends.pop(key, None)
 
-
     def pipeline(self) -> Any:
         pipe = MagicMock()
         pipe.__enter__.return_value = pipe
