@@ -206,9 +206,10 @@ Sonnet step and takes the picked effort; otherwise the Opus or Sol steps use the
 harness default model, which `AGENTIHOOKS_CLAUDE_MODEL` or `AGENTIHOOKS_CODEX_MODEL`
 can name.
 Explicit lane efforts never consult the classifier, planners launch the medium
-default, and a master always launches on the frontier model, at xhigh effort in the
-front door seat and at high in every other master seat, for its harness, whatever its
-lane or the environment names, and records `frontier`.
+default, and a master launches on the `master-model` setting on Claude, Fable while it is
+automatic, and on the swarm's `codex-model` on Codex. Its effort is xhigh in the front
+door seat and high in every other master seat, whatever its lane effort or the environment
+names, and it records `frontier`.
 Each decision it asks for uses purpose `model-pick` in the classifier log.
 
 The `model-pick` definition's `confidence` threshold defaults to 0.6;
