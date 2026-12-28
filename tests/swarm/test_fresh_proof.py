@@ -329,6 +329,29 @@ def test_the_fast_to_dev_check_fails_once_the_rule_or_its_derivation_is_gone(tmp
     assert fresh_proof.fast_to_dev(tmp_path) is False
 
 
+@pytest.mark.feature("metrics-report-process")
+@pytest.mark.parametrize("broken", ["inline", "no_rows", "no_handoff"])
+def test_the_metrics_fresh_check_rejects_a_lost_process_or_parent_write(
+    monkeypatch: pytest.MonkeyPatch, broken: str
+) -> None:
+    from scripts.swarm import metrics_process, stage_detector
+    from scripts.tick.steps import report
+
+    check = fresh_proof.CHECKS["metrics-report-process"]
+    assert check()
+    if broken == "inline":
+        monkeypatch.setattr(
+            metrics_process,
+            "report",
+            lambda rows, tasks, at, window, ready, **kw: stage_detector.report(rows, tasks, at, window, ready),
+        )
+    elif broken == "no_rows":
+        monkeypatch.setattr(stage_detector.stages, "stage_rows", lambda *args: [])
+    else:
+        monkeypatch.setattr(report, "_metrics", lambda *args: [])
+    assert not check()
+
+
 @pytest.mark.feature("quota-single-bounded-reading")
 def test_the_quota_fresh_check_rejects_a_step_that_reads_its_inputs_twice(monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.tick import quota_path
