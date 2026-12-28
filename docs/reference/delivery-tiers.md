@@ -138,9 +138,17 @@ The job fails on any play that falls short and names the slowest play in its
 `power-cut` artifact, which also holds every play's report and logs. No machine
 is switched off: a server is a process and its disk a folder.
 
-`tests/chaos/test_power_cut_gate.py` holds what the gate asks and how the job is
-wired. It is a locked test: `scripts.locked_tests` refuses a change that deletes
-it, skips it or lowers what it asserts without the entry described
+The `power-cut-whole` job runs beside it on the same runner class, and
+`promotion-ready` and `promote` require it too. Its
+`.github/actions/power-cut-whole` action plays the same cut five times with
+`--whole`, with the swarm's own hub, hive endpoint, controller and worker behind
+the servers. The two jobs share no input key, server, port or folder, and each
+keeps its own log and artifact.
+
+`tests/chaos/test_power_cut_gate.py` and `tests/chaos/test_power_cut_whole.py`
+hold what the gate asks and how the two jobs are wired. They are locked tests:
+`scripts.locked_tests` refuses a change that deletes
+one, skips it or lowers what it asserts without the entry described
 in [Retire a locked assertion](#retire-a-locked-assertion).
 
 ## Retire a locked assertion

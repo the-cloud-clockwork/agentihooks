@@ -1,8 +1,23 @@
 name: Power cut gate, whole
-description: Play the power cut of 26 December 2026 five times in a row with the swarm's own hub, hive endpoint, controller and worker behind it, on the tools the power cut action set up in this job, and fail when in one play the keeper does not bring the records back or a starter ends while they are away or is not at work behind the open gate. No machine is touched.
+description: Play the power cut of 26 December 2026 five times in a row with the swarm's own hub, hive endpoint, controller and worker behind it and fail when in one play the keeper does not bring the records back or a starter ends while they are away or is not at work behind the open gate. No machine is touched.
 runs:
   using: composite
   steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: '3.12'
+    - name: Set up uv
+      uses: ./.github/actions/setup-uv
+      with:
+        version: '0.12.23'
+        enable-cache: false
+    - name: Install the pinned nats server
+      uses: ./.github/actions/nats-server
+    - name: Install dependencies
+      shell: bash
+      env:
+        SETUPTOOLS_SCM_PRETEND_VERSION_FOR_AGENTIHOOKS: 0.dev${{ github.run_number }}
+      run: uv pip install --system --constraint .github/test-requirements.lock --excludes .github/test-excludes.txt -e '.[dev,all]'
     - name: Play the cut whole five times in a row and fail when one play falls short of every starter at work
       shell: bash
       env:

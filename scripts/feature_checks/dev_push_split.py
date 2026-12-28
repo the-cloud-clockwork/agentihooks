@@ -11,6 +11,7 @@ AFTER_SHORT = {"short-set", "gate", "swarm-image", "worker-image", "hive-worker-
 PROVEN = {
     "hierarchy-cpu",
     "power-cut",
+    "power-cut-whole",
     "tick-scale",
     "feature-suite",
     "tick-pattern-tree",

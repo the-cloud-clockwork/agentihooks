@@ -1,28 +1,54 @@
 jobs:
-  power-cut:
-    steps:
-      - name: Key the declared inputs
-        id: key
-      # ruleid: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
+  dropped:
+    # ruleid: power-cut-plays-whole-before-main
+    power-cut-whole:
+      needs: admission
+      steps:
+        - name: Key the declared inputs
+          id: key
+        - name: Save the passed input key
+          if: steps.key.outputs.hit == 'false'
+    # ruleid: power-cut-plays-whole-before-main
+    promote:
+      needs: [gate-required, power-cut, power-cut-whole]
+      if: ${{ !cancelled() && needs.power-cut.result == 'success' }}
+      uses: ./.github/workflows/promote.yml
   softened:
-    steps:
-      # ruleid: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - uses: ./.github/actions/power-cut-whole
-        if: false
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
+    # ruleid: power-cut-plays-whole-before-main
+    power-cut-whole:
+      needs: admission
+      steps:
+        - name: Key the declared inputs
+          id: key
+        - uses: ./.github/actions/power-cut-whole
+          if: false
+        - name: Save the passed input key
+          if: steps.key.outputs.hit == 'false'
+  excused:
+    # ruleid: power-cut-plays-whole-before-main
+    power-cut-whole:
+      needs: admission
+      steps:
+        - name: Key the declared inputs
+          id: key
+        - uses: ./.github/actions/power-cut-whole
+          if: steps.key.outputs.hit != 'true'
+          continue-on-error: true
+        - name: Save the passed input key
+          if: steps.key.outputs.hit == 'false'
   kept:
-    steps:
-      # ok: power-cut-plays-whole-before-main
-      - uses: ./.github/actions/power-cut
-        if: steps.key.outputs.hit != 'true'
-      - uses: ./.github/actions/power-cut-whole
-        if: steps.key.outputs.hit != 'true'
-      - name: Save the passed input key
-        if: steps.key.outputs.hit == 'false'
+    # ok: power-cut-plays-whole-before-main
+    power-cut-whole:
+      needs: admission
+      steps:
+        - name: Key the declared inputs
+          id: key
+        - uses: ./.github/actions/power-cut-whole
+          if: steps.key.outputs.hit != 'true'
+        - name: Save the passed input key
+          if: steps.key.outputs.hit == 'false'
+    # ok: power-cut-plays-whole-before-main
+    promote:
+      needs: [gate-required, power-cut, power-cut-whole]
+      if: ${{ !cancelled() && needs.power-cut.result == 'success' && needs.power-cut-whole.result == 'success' }}
+      uses: ./.github/workflows/promote.yml
