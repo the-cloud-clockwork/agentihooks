@@ -9,26 +9,31 @@ from scripts.feature_checks.front_door_handoff import NOW_MS, SLUG
 from scripts.feature_checks.front_door_handoff import Sessions as HandoffSessions
 
 
-class Sessions(HandoffSessions):
+class Sessions:
     def __init__(self, store: Any, old: str) -> None:
-        super().__init__()
+        self.runtime = HandoffSessions()
+        self.live = self.runtime.live
+        self.started = self.runtime.started
         self.store = store
         self.old = old
         self.marked_at_spawn: list[bool] = []
         self.unreadable = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.runtime, name)
 
     def live_names(self) -> set[str]:
         from scripts.swarm.store import SwarmError
 
         if self.unreadable:
             raise SwarmError("the probe live list cannot be read")
-        return super().live_names()
+        return self.runtime.live_names()
 
     def spawn(self, config: Any, lane: str, name: str, task: dict[str, Any]) -> Any:
         from scripts.swarm import master_move
 
         self.marked_at_spawn.append(master_move.superseded(self.store, SLUG, self.old))
-        return super().spawn(config, lane, name, task)
+        return self.runtime.spawn(config, lane, name, task)
 
 
 def _scenario(live: bool = False) -> tuple[Any, Sessions, str]:
