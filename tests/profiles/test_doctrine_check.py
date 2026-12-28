@@ -246,7 +246,8 @@ def test_every_packaged_role_has_no_fault_but_its_size_with_no_bundle(
 
     size = len((home / "CLAUDE.md").read_text())
     named = [line for line in out.splitlines() if line.startswith("FAULT")]
-    assert (code, named) == (1, [f"FAULT: the kernel output holds {size} characters, over 12000"])
+    over = [f"FAULT: the kernel output holds {size} characters, over 12000"] if size > 12_000 else []
+    assert (code, named) == (len(over), over)
 
 
 @pytest.mark.feature("profile-doctrine-check")
