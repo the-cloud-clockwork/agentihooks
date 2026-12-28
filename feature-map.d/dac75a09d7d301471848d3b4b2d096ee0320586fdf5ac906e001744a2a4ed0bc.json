@@ -10,6 +10,10 @@
     "tests/test_landing_branch_proof.py::test_a_generated_ref_with_no_green_proof_still_refuses",
     "tests/test_landing_branch_proof.py::test_a_missing_or_older_tree_on_another_ref_never_proves_the_current_head",
     "tests/test_landing_branch_proof.py::test_a_newer_branch_red_outranks_an_older_generated_ref_green",
-    "tests/swarm/test_landing.py::test_a_refused_landing_preserves_the_tasks_owned_branch"
+    "tests/swarm/test_landing.py::test_a_refused_landing_preserves_the_tasks_owned_branch",
+    "tests/feature_checks/test_landing_branch_proof.py::test_the_registered_check_observes_current_branch_and_generated_head_proofs",
+    "tests/feature_checks/test_landing_branch_proof.py::test_the_check_fails_when_branch_lookup_uses_the_old_upstream",
+    "tests/feature_checks/test_landing_branch_proof.py::test_the_check_fails_when_generated_head_proofs_are_ignored",
+    "tests/test_landing_branch_proof.py::test_a_newer_generated_ref_red_of_the_same_head_outranks_the_branch_green"
   ]
 }
