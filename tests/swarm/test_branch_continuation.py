@@ -44,7 +44,7 @@ def _prepare(case: WtBase, name: str, task: dict[str, Any]) -> str:
             cut = case.run_wt(argv[2], name.replace("@", "-"), *argv[3:])
             case.assertEqual(cut.returncode, 0, cut.stderr)
             return cut.stdout
-        return original(argv, root, env=case.env)
+        return original(argv, root, env={**(env or {}), **case.env})
 
     with patch.object(publish, "execute", side_effect=execute), patch.object(publish, "existing", return_value=None):
         return str(publish.prepare("sw", AgentRecord(name, "eng", task["id"]), str(case.primary), ledger)["worktree"])
