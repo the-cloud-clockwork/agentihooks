@@ -291,7 +291,8 @@ def _tell(
 def _lost(repo: str, job: dict[str, Any], run: Callable[..., Any]) -> bool:
     """Whether a failed job ended because its runner was lost: no step failed and GitHub's note on the job, which its
     log does not hold, says so."""
-    if any(step["conclusion"] in FAILED for step in job.get("steps") or []):
+    steps: list[dict[str, Any]] = job.get("steps") or []
+    if any(step["conclusion"] in FAILED for step in steps):
         return False
     noted = f"repos/{{owner}}/{{repo}}/check-runs/{job['id']}/annotations"
     return any(LOST_SIGN in note["message"] for note in _read(repo, noted, promotion_watch.ANNOTATIONS_JQ, run))
