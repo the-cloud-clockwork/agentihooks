@@ -1,6 +1,6 @@
-"""Live check that the installed tick, start, pause, stop and restore commands work on the ledger folder of their proof
-swarm while the env files and the shell name the live ledger, that a real swarm keeps the live one, and that a proof
-naming no folder is refused. It opens no ledger and runs no pass: it reads the settings in force when a pass would begin,
+"""Live check that the installed tick, start, pause, stop, restore, close, reopen, set and snapshot commands work on the
+ledger folder of their proof swarm while the env files and the shell name the live ledger, that a real swarm keeps the
+live one, and that a proof naming no folder is refused. It opens no ledger and runs no pass: it reads the settings in force when a pass would begin,
 on a throwaway home with made up addresses."""
 
 import os
@@ -41,8 +41,8 @@ def _host(store: Any, slug: str) -> None:
     commands._tick_host(store, 0.0)
 
 
-def _typed(word: str) -> Callable[[Any, str], None]:
-    """The command line that starts, pauses, stops or restores a swarm, up to where its own work begins."""
+def _typed(word: str, *given: str) -> Callable[[Any, str], None]:
+    """The command line of one command on a swarm, up to where its own work begins."""
 
     def command(store: Any, slug: str) -> None:
         from scripts.gates.base import Who
@@ -73,7 +73,7 @@ def _typed(word: str) -> Callable[[Any, str], None]:
             patch.object(cli, "failed", refused),
             patch.object(cli, f"cmd_{word}", handler),
         ):
-            cli.dispatch([slug, word])
+            cli.dispatch([slug, word, *given])
 
     return command
 
@@ -128,8 +128,10 @@ def _kept(command: Callable[[Any, str], None], folder: Path) -> bool:
 
 
 def holds() -> bool:
-    """Whether both tick commands, and the start, pause, stop and restore typed for a proof, keep it on its own ledger
-    and a real swarm on the live one."""
-    commands = {"one": _one, "host": _host, **{word: _typed(word) for word in ("start", "pause", "stop", "restore")}}
+    """Whether both tick commands, and the lifecycle commands, set and snapshot typed for a proof, keep it on its own
+    ledger and a real swarm on the live one."""
+    words = ("start", "pause", "stop", "restore", "close", "reopen", "snapshot")
+    typed = {"set": _typed("set", "active=on"), **{word: _typed(word) for word in words}}
+    commands = {"one": _one, "host": _host, **typed}
     with tempfile.TemporaryDirectory(prefix="proof-tick-ledger-") as folder:
         return all(_kept(command, Path(folder) / name) for name, command in commands.items())

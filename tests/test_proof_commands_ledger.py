@@ -1,9 +1,10 @@
-"""Starting, pausing, stopping or restoring a proof swarm by hand works on the ledger folder of the proof, never on the
-live ledger that the env files or the shell name; every other swarm keeps the live one."""
+"""Every command typed for a proof swarm works on the ledger folder of the proof, never on the live ledger that the env
+files or the shell name; every other swarm keeps the live one."""
 
+import argparse
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -22,14 +23,31 @@ from tests.test_proof_own_ledger import LIVE, LIVE_DATABASE, LIVE_URL, NORMAL, P
 from tests.test_proof_tick_ledger import _look
 
 SERVED_KEY = "served-ledger"
-COMMANDS = [["start"], ["pause"], ["stop"], ["stop", "--now"], ["restore"]]
+COMMANDS = [
+    ["start"],
+    ["pause"],
+    ["stop"],
+    ["stop", "--now"],
+    ["restore"],
+    ["close"],
+    ["close", "--now"],
+    ["reopen"],
+    ["set", "active=on", "lane-weights=60,20,20"],
+    ["snapshot"],
+]
 EACH = pytest.mark.parametrize("command", COMMANDS, ids=[" ".join(words) for words in COMMANDS])
+CLOSES = ["summary", "active", "copy", "tasks", "closed", "notice"]
 READS = {
     "start": ["tasks", "tick", "page"],
     "pause": ["tick"],
     "stop": ["active", "copy", "tick", "notice"],
     "stop --now": ["active", "copy", "tasks", "notice"],
     "restore": ["write back", "tick"],
+    "close": CLOSES,
+    "close --now": CLOSES,
+    "reopen": ["reopened", "tick"],
+    "set active=on lane-weights=60,20,20": ["set active"],
+    "snapshot": ["active", "copy"],
 }
 
 
@@ -74,6 +92,11 @@ class _Ledger:
     def __init__(self, machine: Machine) -> None:
         self.tasks = machine.ledger("tasks", [])
         self.notify = machine.ledger("notice")
+        self.summarize = machine.ledger("summary")
+        self.mark_closed = machine.ledger("closed")
+        self.reopen = machine.ledger("reopened")
+        self.set_active = machine.ledger("set active")
+        self.closed = machine.ledger("whether closed", False)
 
 
 class _Repository:
@@ -95,7 +118,7 @@ def machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Machine:
 
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(cli, "connect", lambda: made.store)
-    monkeypatch.setattr(cli, "LedgerClient", lambda: _Ledger(made))
+    monkeypatch.setattr(cli, "LedgerClient", lambda service=False: _Ledger(made))
     monkeypatch.setattr(cli, "HerdrRuntime", FakeRuntime)
     monkeypatch.setattr(cli, "run_tick", made.ledger("tick", []))
     monkeypatch.setattr(cli.timer, "ensure", made.services("machine services", True))
@@ -186,8 +209,14 @@ def test_the_note_of_a_master_that_stops_a_proof_now_goes_to_the_ledger_of_the_p
 @pytest.mark.feature("proof-commands-own-ledger")
 @pytest.mark.parametrize(
     ("command", "worked"),
-    [(["start"], ["machine services", "seat crons"]), (["stop"], ["seat crons"]), (["stop", "--now"], ["seat crons"])],
-    ids=["start", "stop", "stop --now"],
+    [
+        (["start"], ["machine services", "seat crons"]),
+        (["stop"], ["seat crons"]),
+        (["stop", "--now"], ["seat crons"]),
+        (["close"], ["seat crons"]),
+        (["reopen"], ["machine services"]),
+    ],
+    ids=["start", "stop", "stop --now", "close", "reopen"],
 )
 def test_what_a_command_does_for_the_whole_computer_keeps_the_settings_of_the_shell(
     tmp_path: Path, machine: Machine, command: list[str], worked: list[str]
@@ -275,3 +304,165 @@ def test_a_proof_of_the_controller_is_marked_before_a_step_that_can_fail() -> No
     with pytest.raises(SwarmError):
         proof_swarm.reconcile(environ, store, PROOF, ledger)
     assert store.redis.exists(store.key(PROOF, SERVED_KEY))
+
+
+def _asked(action: Any) -> str:
+    return str(next(iter(action.choices))) if action.choices else "1"
+
+
+def _lines(parser: argparse.ArgumentParser) -> Iterator[list[str]]:
+    """Every command line of a parser with only what it demands, its subcommands spelled out."""
+    said: list[str] = []
+    nested: dict[str, argparse.ArgumentParser] = {}
+    for action in vars(parser)["_actions"]:
+        if isinstance(action.choices, dict):
+            nested = action.choices
+        elif action.option_strings:
+            said += [action.option_strings[0], _asked(action)] if action.required else []
+        elif action.nargs not in ("?", "*"):
+            said.append(_asked(action))
+    if not nested:
+        yield said
+    for name, inner in nested.items():
+        yield from ([*said, name, *rest] for rest in _lines(inner))
+
+
+EVERY = [line[1:] for line in _lines(cli.build_parser())]
+SETTLED = [line for line in EVERY if line[0] not in ("tick", "remove", "proof-control")]
+WALK = pytest.mark.parametrize("command", SETTLED, ids=[" ".join(line) for line in SETTLED])
+
+
+@pytest.fixture
+def begun(machine: Machine, monkeypatch: pytest.MonkeyPatch) -> Machine:
+    """A machine where the work of a command is only a look at the ledger in force as it begins."""
+    parse = cli.build_parser().parse_args
+
+    def parse_args(argv: list[str]) -> argparse.Namespace:
+        args = parse(argv)
+        args.handler = machine.ledger("begins")
+        return args
+
+    monkeypatch.setattr(cli, "build_parser", lambda: argparse.Namespace(parse_args=parse_args))
+    return machine
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@WALK
+def test_every_command_of_the_parser_begins_on_the_ledger_of_the_proof(
+    tmp_path: Path, begun: Machine, command: list[str]
+) -> None:
+    _made(begun)
+    folder = tmp_path / "own-ledger"
+    assert begun.run(PROOF, command, {**LIVE, "LEDGER_DIR": str(folder), "LEDGER_PORT": "9871"}) == 0
+    assert begun.looks[0] == ("begins", _own(folder))
+    assert [look for _, look in begun.looks] == [_own(folder)] * len(begun.looks)
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@WALK
+def test_no_command_of_the_parser_begins_on_a_proof_that_names_no_ledger(
+    begun: Machine, capsys: pytest.CaptureFixture[str], command: list[str]
+) -> None:
+    _made(begun)
+    assert begun.run(PROOF, command, LIVE) == 1
+    assert "LEDGER_DIR" in capsys.readouterr().err
+    assert begun.looks == []
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("command", EVERY, ids=[" ".join(line) for line in EVERY])
+def test_every_command_of_the_parser_begins_on_the_live_ledger_for_a_real_swarm(
+    begun: Machine, command: list[str]
+) -> None:
+    _made(begun, NORMAL, scratch=False)
+    assert begun.run(NORMAL, command, LIVE) == 0
+    assert begun.looks[0][0] == "begins"
+    assert {look["address"] for _, look in begun.looks} == {LIVE_URL}
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("half", [False, True], ids=["whole", "restored part way"])
+def test_a_removal_of_a_proof_opens_no_ledger(machine: Machine, half: bool) -> None:
+    if half:
+        machine.store.redis.set(machine.store.key(PROOF, restore_parts.UNFINISHED), "")
+    else:
+        _made(machine)
+    assert machine.run(PROOF, ["remove"], LIVE) == 0
+    assert (machine.looks, machine.store.slugs()) == ([], [])
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+def test_the_control_of_a_proof_keeps_the_swarm_and_the_ledger_of_the_engineer_who_made_it(begun: Machine) -> None:
+    named = {**LIVE, "AGENTIHOOKS_SWARM": NORMAL, "AGENTIHOOKS_AGENT_NAME": "engineer@323133-1068"}
+    assert begun.run(PROOF, ["proof-control", "--request", "asked.json"], named) == 0
+    assert [look["address"] for _, look in begun.looks] == [LIVE_URL]
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("command", [["reopen"], ["take-master"], ["master", "up"]], ids=" ".join)
+@pytest.mark.parametrize("kind", ["own", "made on the shared ledger", "made by the controller"])
+def test_a_command_that_brings_a_lost_proof_back_reads_its_kind_from_the_snapshot(
+    tmp_path: Path, begun: Machine, command: list[str], kind: str
+) -> None:
+    _made(begun, PROOF, kind != "made on the shared ledger", kind == "made by the controller")
+    begun.store.redis.flushall()
+    named = {**LIVE, **({"LEDGER_DIR": str(tmp_path / "own-ledger"), "LEDGER_PORT": "9871"} if kind == "own" else {})}
+    begun.run(PROOF, command, named)
+    assert begun.looks[0][0] == "begins"
+    assert begun.looks[0][1]["address"] == ("http://127.0.0.1:9871" if kind == "own" else LIVE_URL)
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+def test_a_reopen_of_a_lost_proof_brings_it_back_on_its_own_ledger(tmp_path: Path, machine: Machine) -> None:
+    _made(machine)
+    machine.store.redis.flushall()
+    named = {**LIVE, "LEDGER_DIR": str(tmp_path / "own-ledger"), "LEDGER_PORT": "9871"}
+    assert machine.run(PROOF, ["reopen"], named) == 0
+    assert machine.looks == [(what, _own(tmp_path / "own-ledger")) for what in READS["reopen"]]
+    assert machine.store.config(PROOF).state == "running"
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("folder", ["own-ledger", "machine/development-ledger"], ids=["own", "shared"])
+def test_a_proof_is_created_on_the_ledger_folder_in_force(tmp_path: Path, begun: Machine, folder: str) -> None:
+    named = {**LIVE, "LEDGER_DIR": str(tmp_path / folder), "LEDGER_PORT": "9871"}
+    assert begun.run(PROOF, ["create", "--repo", str(tmp_path)], named) == 0
+    opened = "http://127.0.0.1:9871" if folder == "own-ledger" else LIVE_URL
+    assert [look["address"] for _, look in begun.looks] == [opened]
+
+
+@dataclass
+class _Seated:
+    master: str = "master@323133-9"
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+@pytest.mark.parametrize("command", [["take-master"], ["master", "up", "--new"]], ids=["take-master", "master up"])
+def test_seating_the_master_of_a_stopped_proof_starts_the_services_with_the_settings_of_the_shell(
+    tmp_path: Path, machine: Machine, monkeypatch: pytest.MonkeyPatch, command: list[str]
+) -> None:
+    def ends_here(*_: object) -> None:
+        raise SwarmError("the services were asked for")
+
+    _made(machine)
+    machine.store.update(PROOF, state="stopped")
+    record = AgentRecord("master@323133-9", MASTER, MASTER)
+    monkeypatch.setattr(cli.take_master, "take", machine.ledger("seat", (record, None)))
+    monkeypatch.setattr(cli.master_launch, "up", machine.ledger("seat", _Seated()))
+    monkeypatch.setattr(cli, "primed", ends_here)
+    folder = tmp_path / "own-ledger"
+    machine.run(PROOF, command, {**LIVE, "LEDGER_DIR": str(folder), "LEDGER_PORT": "9871"})
+    assert {look["address"] for _, look in machine.looks} == {"http://127.0.0.1:9871"}
+    assert [what for what, _ in machine.shared] == ["machine services"]
+    assert machine.shared[0][1]["LEDGER_URL"] == LIVE_URL
+    assert SETTING not in machine.shared[0][1]
+
+
+@pytest.mark.feature("proof-commands-own-ledger")
+def test_a_session_of_another_swarm_does_not_become_the_operator_on_a_proof(
+    tmp_path: Path, machine: Machine, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _made(machine)
+    named = {**LIVE, "LEDGER_DIR": str(tmp_path / "own-ledger"), "AGENTIHOOKS_SWARM": NORMAL}
+    assert machine.run(PROOF, ["reindex"], named) == 1
+    assert "master or operator" in capsys.readouterr().err
