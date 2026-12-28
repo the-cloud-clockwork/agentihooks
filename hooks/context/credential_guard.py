@@ -30,6 +30,9 @@ from collections.abc import Callable, Mapping
 from glob import glob as matching_paths
 from typing import NamedTuple
 
+import tree_sitter_bash
+from tree_sitter import Language, Parser
+
 SAFE_SUFFIXES = (".example", ".sample", ".template", ".dist", ".tpl")
 
 SHELL_RC = {
@@ -300,6 +303,42 @@ def split_outside_quotes(delim, text):
     return parts
 
 
+def command_spans(command: str) -> list[tuple[int, int]] | None:
+    source = command.encode()
+    root = Parser(Language(tree_sitter_bash.language())).parse(source).root_node
+    pending = [root]
+    spans: list[tuple[int, int]] = []
+    while pending:
+        node = pending.pop()
+        if node.is_missing and first_sensitive(SENSITIVE_FRAGMENT.findall(command))[1]:
+            return None
+        pending.extend(reversed(node.children))
+    if root.has_error:
+        at = 0
+        for i, part in enumerate(split_outside_quotes(SEGMENT_DELIM, command)):
+            if i % 2 == 0:
+                spans.append((at, at + len(part)))
+            at += len(part)
+        return spans
+    pending = [root]
+    while pending:
+        node = pending.pop()
+        if node.type in {
+            "command",
+            "declaration_command",
+            "unset_command",
+            "test_command",
+            "pipeline",
+            "variable_assignment",
+        }:
+            if node.parent and node.parent.type == "redirected_statement":
+                node = node.parent
+            spans.append((len(source[: node.start_byte].decode()), len(source[: node.end_byte].decode())))
+        else:
+            pending.extend(reversed(node.named_children))
+    return spans
+
+
 def scan_step(stack: list[str], text: str, i: int) -> int:
     """Apply text[i] to the stack of open parentheses and quotes; the number of characters it consumes."""
     ch, top = text[i], stack[-1]
@@ -449,6 +488,7 @@ WRAPPER_VALUE_FLAGS: dict[str, set[str]] = {
     "time": {"-f", "--format", "-o", "--output"},
     "nohup": set(),
     "nice": {"-n", "--adjustment"},
+    "ionice": {"-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"},
     "timeout": {"-k", "--kill-after", "-s", "--signal"},
     "stdbuf": {"-i", "--input", "-o", "--output", "-e", "--error"},
     "setsid": set(),
@@ -505,6 +545,10 @@ def bare_stage(stage_text: str) -> str:
         depth += (part == "(") - (part == ")")
         parts.append(" " if depth < 0 else part)
         depth = max(depth, 0)
+    toks = tokens_of("".join(parts))
+    redirect_end = past_redirects(toks, 0)
+    if redirect_end:
+        return " ".join(shlex.quote(tok) for tok in [*toks[redirect_end:], *toks[:redirect_end]])
     return "".join(parts)
 
 
@@ -714,7 +758,7 @@ def env_dump_verdict(command: str) -> str | None:
     stages = split_stages(command)
     if not stages:
         return None
-    toks = unwrapped(tokens_of(stages[0]))
+    toks = launched(unwrapped(launched([word.text for word in shell_words(bare_stage(stages[0]))])))
     if not toks:
         return None
     verb = verb_of(toks)
@@ -2248,23 +2292,27 @@ def substitutions_verdict(
 
 
 def body_verdict(body: str, ctx: Context, depth: int) -> Verdict:
-    """A substitution body at a nesting depth judged as a command: its own substitutions first, then each segment."""
     inner = Context(ctx.cwd, ctx.recursive)
     v = substitutions_verdict(body, inner, depth=depth)
     if v.block:
         return v
-    for segment in split_outside_quotes(SEGMENT_DELIM, body)[::2]:
+    spans = command_spans(body)
+    if spans is None:
+        return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
+    for start, end in spans:
+        segment = body[start:end]
         reason = checks_verdict(segment, SUBSTITUTION_CHECKS)
         if reason:
             return Verdict(block=reason)
         v = segment_verdict(segment, inner)
         if v.block:
             return v
+        inner.track_cd(segment)
     return ALLOW
 
 
 def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) -> Verdict:
-    command = tool_input.get("command") or ""
+    command = str(tool_input.get("command") or "")
     if not command:
         return ALLOW
     ctx = ctx or Context()
@@ -2277,12 +2325,14 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
         v = remote_search_verdict(str(tool_input["command"]))
     if v.block:
         return v
-    parts = split_outside_quotes(SEGMENT_DELIM, command)
+    spans = command_spans(command)
+    if spans is None:
+        return Verdict(block="BLOCKED: incomplete shell syntax near a credential path.")
+    parts: list[str] = []
+    previous = 0
     changed = False
-    for i in range(0, len(parts), 2):
-        seg = parts[i]
-        if not seg.strip():
-            continue
+    for start, end in spans:
+        seg = command[start:end]
         reason = checks_verdict(seg)
         if reason:
             return Verdict(block=reason)
@@ -2291,13 +2341,13 @@ def decide_bash(tool_input: Mapping[str, object], ctx: Context | None = None) ->
             v = segment_verdict(seg, ctx)
         if v.block:
             return v
-        if v.rewrite:
-            parts[i] = v.rewrite
-            changed = True
+        parts.extend((command[previous:start], str(v.rewrite) if v.rewrite else seg))
+        previous = end
+        changed |= bool(v.rewrite)
         ctx.track_cd(seg)
     if changed:
         return Verdict(
-            rewrite={"command": unmask_heredocs("".join(parts), heredocs)},
+            rewrite={"command": unmask_heredocs("".join(parts) + command[previous:], heredocs)},
             note=EXCLUDED_NOTE,
         )
     return ALLOW
