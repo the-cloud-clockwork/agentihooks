@@ -9,8 +9,6 @@ from tests.test_ci_prepush import _commit, _git, repo
 
 __all__ = ["repo"]
 
-pytestmark = pytest.mark.feature("prepush-patched-names")
-
 STEP = "patched names"
 CHECK = "scripts/ci_patched_names.py"
 INTENT = "scripts/gates/intent.py"
@@ -68,6 +66,7 @@ def _grade(root: Path, files: dict[str, str], monkeypatch: pytest.MonkeyPatch) -
     return import_module(command[2]).main(command[3:])
 
 
+@pytest.mark.feature("prepush-patched-names")
 def test_the_removed_helper_of_the_scope_ruling_check_is_refused_with_its_test(
     held: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -83,6 +82,7 @@ def test_the_removed_helper_of_the_scope_ruling_check_is_refused_with_its_test(
     assert _grade(held, {FRESH: SCOPE.replace("_beyond_ruling", "_findings")}, monkeypatch) == 0
 
 
+@pytest.mark.feature("prepush-patched-names")
 def test_the_renamed_helper_of_the_two_ruling_checks_is_refused_with_both_tests(
     held: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -96,6 +96,7 @@ def test_the_renamed_helper_of_the_two_ruling_checks_is_refused_with_both_tests(
         assert f"::error::{named} patches _rules of scripts.swarm.trace_plan, which this push takes away" in said
 
 
+@pytest.mark.feature("prepush-patched-names")
 def test_the_same_push_with_its_tests_repaired_passes(held: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _commit(held, {FRESH: COVERAGE}, "tests")
     change = {TRACE: RULES.replace("_rules", "rules"), FRESH: COVERAGE.replace("_rules", "rules")}
@@ -103,6 +104,7 @@ def test_the_same_push_with_its_tests_repaired_passes(held: Path, monkeypatch: p
     assert _grade(held, change, monkeypatch) == 0
 
 
+@pytest.mark.feature("prepush-patched-names")
 @pytest.mark.parametrize(
     "text",
     [
@@ -127,6 +129,7 @@ def test_a_name_no_test_patches_in_the_changed_module_passes(
     assert _grade(held, {INTENT: BEYOND.replace("_beyond_ruling", "_findings")}, monkeypatch) == 0
 
 
+@pytest.mark.feature("prepush-patched-names")
 @pytest.mark.parametrize(
     "text",
     [
@@ -151,6 +154,7 @@ def test_each_way_a_test_patches_a_name_by_text_is_seen(
     assert " test_a patches _beyond_ruling of scripts.gates.intent, " in capsys.readouterr().out
 
 
+@pytest.mark.feature("prepush-patched-names")
 @pytest.mark.parametrize(
     ("before", "after", "refused"),
     [
@@ -174,6 +178,7 @@ def test_a_name_counts_as_taken_when_the_module_no_longer_holds_it(
     assert _grade(held, {"scripts/tool.py": after}, monkeypatch) == refused
 
 
+@pytest.mark.feature("prepush-patched-names")
 @pytest.mark.parametrize(("target", "refused"), [("scripts/gates/intent/__init__.py", 0), ("scripts/moved.py", 1)])
 def test_a_moved_module_is_refused_unless_it_became_a_package_of_its_name(
     held: Path, monkeypatch: pytest.MonkeyPatch, target: str, refused: int
@@ -186,6 +191,7 @@ def test_a_moved_module_is_refused_unless_it_became_a_package_of_its_name(
     assert _grade(held, {target: BEYOND}, monkeypatch) == refused
 
 
+@pytest.mark.feature("prepush-patched-names")
 def test_a_package_keeps_the_name_of_a_module_inside_it(held: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     package = "scripts/gates/__init__.py"
     text = 'def test_a(monkeypatch):\n    monkeypatch.setattr("scripts.gates.intent", 1)\n'
@@ -194,6 +200,7 @@ def test_a_package_keeps_the_name_of_a_module_inside_it(held: Path, monkeypatch:
     assert _grade(held, {package: ""}, monkeypatch) == 0
 
 
+@pytest.mark.feature("prepush-patched-names")
 def test_the_stage_is_left_out_of_a_push_of_no_module_and_of_a_repository_without_the_check(
     held: Path, tmp_path: Path
 ) -> None:
@@ -209,6 +216,7 @@ def test_the_stage_is_left_out_of_a_push_of_no_module_and_of_a_repository_withou
     assert STEP not in dict(ci_prepush.plan(held, "base", tmp_path / "without"))
 
 
+@pytest.mark.feature("prepush-patched-names")
 @pytest.mark.parametrize(("status", "planned"), [("watching", True), ("kept", True), ("retired", False)])
 def test_the_stage_is_left_out_once_its_hold_is_retired(
     held: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status: str, planned: bool
