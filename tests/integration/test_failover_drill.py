@@ -714,6 +714,76 @@ def test_the_message_server_log_is_kept_from_its_start(docker: Docker, clock: Cl
     assert kept.is_file()
 
 
+@pytest.mark.feature("workstation-failover-independent-drill")
+def test_a_message_server_that_never_starts_leaves_an_empty_log(docker: Docker, tmp_path: Path) -> None:
+    def refused(args: tuple[str, ...]) -> str:
+        raise subprocess.CalledProcessError(125, "docker")
+
+    docker.answer = refused
+    with pytest.raises(subprocess.CalledProcessError):
+        drill.start_services("net", "image", tmp_path)
+    assert (tmp_path / "message-server.log").read_text() == ""
+
+
+FAKE_DOCKER = """#!/usr/bin/env bash
+cd "$(dirname "$0")" || exit 1
+until_removed() { for _ in {1..400}; do [[ -e removed ]] && return; sleep 0.05; done; }
+case "$*" in
+  "logs --follow"*)
+    echo "first line"
+    for _ in {1..400}; do
+      [[ -e removed ]] && exit
+      if [[ -e killed ]]; then
+        sleep 0.3
+        [[ -e removed ]] || echo "last line"
+        exit
+      fi
+      sleep 0.05
+    done ;;
+  "kill server") touch killed ;;
+  "container ls"*) echo server ;;
+  "container rm"*) touch removed ;;
+  inspect*) echo true ;;
+  *service=nats*) echo server ;;
+  *workstation_failover.services*) echo cluster ;;
+  *workstation_failover.host*)
+    if [[ "$ENDING" == signal ]]; then
+      mkdir signalled 2>/dev/null && kill -TERM "$PPID"
+      until_removed
+    fi
+    exit 1 ;;
+esac
+"""
+
+
+@pytest.mark.feature("workstation-failover-independent-drill")
+@pytest.mark.parametrize(("ending", "code"), [("failure", 1), ("signal", 143)])
+def test_a_run_that_ends_early_keeps_the_server_log_to_its_last_line(tmp_path: Path, ending: str, code: int) -> None:
+    root = Path(__file__).resolve().parents[2]
+    commands, output = tmp_path / "bin", tmp_path / "evidence"
+    commands.mkdir()
+    (commands / "docker").write_text(FAKE_DOCKER)
+    (commands / "docker").chmod(0o755)
+    result = subprocess.run(
+        [drill.sys.executable, "-m", "scripts.packaging.failover_drill", "--output", str(output)],
+        cwd=root.parent if root.name == "mutants" else root,
+        env={
+            "PATH": f"{commands}:{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "SWARM_SMOKE_IMAGE": "image",
+            "ENDING": ending,
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=60,
+    )
+    assert result.returncode == code, result.stderr
+    assert (output / "message-server.log").read_text().splitlines() == ["first line", "last line"]
+    readings = (output / "machine-load.jsonl").read_text().splitlines()
+    assert "loadavg" in json.loads(readings[0])
+
+
 class Seconds:
     def __init__(self, rounds: int) -> None:
         self.left = rounds
