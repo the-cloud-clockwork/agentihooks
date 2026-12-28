@@ -157,6 +157,17 @@ def test_the_branch_a_claim_continues_from_is_read_while_the_agents_of_the_hive_
 
 
 @pytest.mark.feature("claim-waits-side-by-side")
+def test_agent_lists_that_cannot_be_read_ahead_stop_no_claim(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ahead = Mock(side_effect=RuntimeError("broken read"))
+    monkeypatch.setattr(rig.admitter, "_lists_ahead", ahead)
+
+    assert rig.admitter.admit(SLUG, ask()) is not None
+    ahead.assert_called_once_with(SLUG)
+
+
+@pytest.mark.feature("claim-waits-side-by-side")
 def test_one_account_check_of_a_claim_looks_up_the_live_masters_once(
     rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
