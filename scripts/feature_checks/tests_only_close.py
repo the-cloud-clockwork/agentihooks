@@ -1,5 +1,5 @@
-"""Live check that a fix whose landing changed only tests closes on its commit and a green repeat run, and that a landing
-of runtime code waits for a registered check, asked of the installed close with GitHub answered from memory."""
+"""Live check that a fix whose landing changed only tests closes on its commit and a green repeat run, and that a
+landing of runtime code waits for a registered check, asked of the installed close with GitHub answered from memory."""
 
 import base64
 import io
@@ -17,10 +17,18 @@ COMMITS = [
     {"sha": LANDED, "commit": {"message": f"Repair, task {TASK}, refs #42"}},
     {"sha": SHARED, "commit": {"message": "Other work on the same issue, refs #42"}},
 ]
-RUN = {"id": 7, "head_sha": LATER, "head_branch": "dev", "event": "workflow_dispatch", "status": "completed"}
-RUN.update(conclusion="success", run_attempt=1, created_at="2026-12-28T00:00:00Z")
+RUN = {
+    "id": 7,
+    "head_sha": LATER,
+    "head_branch": "dev",
+    "event": "workflow_dispatch",
+    "status": "completed",
+    "conclusion": "success",
+    "run_attempt": 1,
+    "created_at": "2026-12-28T00:00:00Z",
+}
 REPORT = {"leg": 1, "attempt": 1, "paths": [TEST], "items": 1, "counts": {"passed": 1}}
-CONSUMERS = {"units": [], "tests": {f"{TEST}::test_probe": {"units": [], "files": [CI_ONLY]}}}
+CONSUMERS: dict[str, Any] = {"units": [], "tests": {f"{TEST}::test_probe": {"units": [], "files": [CI_ONLY]}}}
 
 
 def reads() -> bool:
@@ -74,7 +82,7 @@ def _github(path: str, changed: str, runtime: str) -> Any:
         CI_ONLY: "",
         RUNTIME: runtime,
     }
-    answers = {
+    answers: dict[str, Any] = {
         f"commits/{LANDED}?": {"files": [{"filename": changed}]},
         f"commits/{SHARED}?": {"files": [{"filename": RUNTIME}]},
         "commits?": COMMITS,
@@ -83,7 +91,9 @@ def _github(path: str, changed: str, runtime: str) -> Any:
         "actions/workflows/dev-push.yml/runs?": {"workflow_runs": []},
         "actions/workflows/proofs.yml/runs?": {"workflow_runs": [RUN]},
         f"compare/{LANDED}...{LATER}": {"status": "ahead"},
-        "actions/runs/7/artifacts?": {"artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-1"}]},
+        "actions/runs/7/artifacts?per_page=100&page=1": {
+            "artifacts": [{"id": 9, "name": "proof-reports-leg-1-attempt-1"}]
+        },
         "actions/runs/7/attempts/1/jobs?": {"jobs": [{"id": 8, "name": "tests leg 1", "conclusion": "success"}]},
     }
     asked = path.removeprefix("repos/o/r/")
