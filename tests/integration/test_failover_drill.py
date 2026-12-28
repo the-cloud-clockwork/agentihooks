@@ -719,12 +719,10 @@ class Seconds:
         self.left = rounds
         self.waits: list[float] = []
 
-    def is_set(self) -> bool:
-        return self.left == 0
-
-    def wait(self, seconds: float) -> None:
+    def wait(self, seconds: float) -> bool:
         self.waits.append(seconds)
         self.left -= 1
+        return self.left == 0
 
 
 @pytest.mark.feature("workstation-failover-independent-drill")

@@ -23,6 +23,7 @@ STORES = (
 )
 HALTED = Event()
 SYSTEM = Path("/proc")
+LONGEST_SECONDS = 660
 
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -318,9 +319,10 @@ def machine_load() -> dict[str, str]:
 
 def watch_load(kept: Path, stopped: Event) -> None:
     with kept.open("w", buffering=1) as readings:
-        while not stopped.is_set():
+        for _ in range(LONGEST_SECONDS):
             readings.write(json.dumps({"at": time.time(), **machine_load()}) + "\n")
-            stopped.wait(1)
+            if stopped.wait(1):
+                return
 
 
 @contextmanager
