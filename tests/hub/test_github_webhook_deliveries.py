@@ -34,6 +34,10 @@ def deliver(bus: Bus, delivery: str, now: float = 100.0) -> list[Any]:
     return request(ingress, body=BODY, headers=headers(delivery), cls=cls)
 
 
+def unavailable(bucket: str, fleet: bool = False) -> Any:
+    raise ConnectionError("store unavailable")
+
+
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_answer_and_time_survive_receiver_restart(url: str) -> None:
     provisioner = nats.open_bus(BusConfig(url=url))
@@ -97,6 +101,38 @@ def test_rejected_answers_retain_only_safe_metadata(answer: int, body: bytes) ->
     bus.close()
 
 
+@pytest.mark.parametrize(
+    ("path", "changed", "length", "answer"),
+    [
+        ("/github", {"X-Hub-Signature-256": ""}, None, 401),
+        ("/github", {"X-Hub-Signature-256": signature(b"another secret", BODY)}, None, 401),
+        ("/other", {}, None, 404),
+        (github_webhooks.NOTICE_PATH, {}, None, 404),
+        ("/github", {}, "", 411),
+        ("/github", {}, str(github_webhooks.MAX_BODY + 1), 413),
+    ],
+    ids=["unsigned", "wrong secret", "wrong path", "no lab", "no length", "too long"],
+)
+@pytest.mark.parametrize("down", [False, True], ids=["store up", "store down"])
+@pytest.mark.feature("github-webhook-delivery-audit")
+def test_a_request_without_a_verified_signature_is_answered_and_stores_nothing(
+    path: str, changed: dict[str, str], length: str | None, answer: int, down: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bus = cast(Bus, memory.open_bus(BusConfig()))
+    assert ("status", 200) in deliver(bus, "authentic")
+    before = bus.state("hub-github").get("delivery-answers")
+    assert before is not None
+    ingress = github_webhooks.Ingress(github_webhooks.LazyPulls(bus), SECRET)
+    cls = github_webhooks.handler(ingress, DeliveryLog(bus, clock=lambda: 100.0))
+    with monkeypatch.context() as patched:
+        if down:
+            patched.setattr(bus, "state", unavailable)
+        sent = request(ingress, path, BODY, length, cls, {**headers("stranger"), **changed})
+    assert sent[0] == ("status", answer)
+    assert bus.state("hub-github").get("delivery-answers") == before
+    bus.close()
+
+
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: pytest.MonkeyPatch) -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
@@ -120,10 +156,6 @@ def test_compare_and_swap_retries_without_losing_another_delivery(monkeypatch: p
 @pytest.mark.feature("github-webhook-delivery-audit")
 def test_a_store_outage_returns_a_retryable_answer(monkeypatch: pytest.MonkeyPatch) -> None:
     bus = cast(Bus, memory.open_bus(BusConfig()))
-
-    def unavailable(bucket: str, fleet: bool = False) -> Any:
-        raise ConnectionError("store unavailable")
-
     monkeypatch.setattr(bus, "state", unavailable)
     assert ("status", 503) in deliver(bus, "retry-me")
     bus.close()
