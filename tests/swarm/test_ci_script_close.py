@@ -140,6 +140,9 @@ def test_a_script_nobody_starts_is_refused_by_name_and_holds_no_other(
             "import importlib\nNAMES = ['check']\nfound = [importlib.import_module('ci.lib.' + n) for n in NAMES]\n",
         ),
         ("runtime.py", "import pkgutil\nfrom ci import lib\nfound = list(pkgutil.iter_modules(lib.__path__))\n"),
+        ("runtime.py", "from .. import absent\nfrom ci.lib import check\n"),
+        ("runtime.py", "FOLDER = ROOT / 'ci' / 'lib'\nfound = [load(path) for path in FOLDER.glob('*.py')]\n"),
+        ("runtime.py", "def main(name):\n    return run(ROOT / 'ci' / 'lib' / f'{name}.py')\n"),
         ("ci/lib/loader.py", "from . import check\n"),
         ("hooks/guard.py", "COMMAND = ['python', 'ci/lib/check.py']\n"),
         ("deploy/run.sh", 'for one in "$ROOT"/ci/lib/*.py; do python "$one"; done\n'),
@@ -216,6 +219,56 @@ def test_a_step_that_may_fail_proves_nothing(
     small[".github/workflows/check.yml"] = WORKFLOW.replace(line, f"{line}{pad}continue-on-error: true\n")
     answered(monkeypatch, probe(small), SCRIPT)
     assert unmarked() != "" and marked() != ""
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "shellcheck ci/proof.sh",
+        "'[[ -f ci/proof.sh ]]'",
+        "cat ci/proof.sh",
+        "cp ci/proof.sh other/proof.sh",
+        "python -m ruff check ci/proof.sh",
+        "bash -n ci/proof.sh",
+        "bash ci/proof.sh || true",
+        "echo ci/proof.sh",
+    ],
+)
+def test_a_step_that_only_reads_a_script_or_passes_over_its_failure_starts_nothing(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    small[".github/workflows/check.yml"] = WORKFLOW.replace("bash ci/proof.sh", command)
+    answered(monkeypatch, probe(small), SCRIPT)
+    for refusal in (unmarked(), marked()):
+        assert NAMED in refusal and SCRIPT in refusal
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+@pytest.mark.parametrize(
+    "command",
+    [
+        "timeout 60 bash ci/proof.sh",
+        "MODE=fast ./ci/proof.sh",
+        'echo "tag=$(bash ci/proof.sh)" >> "$GITHUB_OUTPUT"',
+        "bash ci/each.sh ci/proof.sh",
+    ],
+)
+def test_a_step_that_starts_a_script_in_another_form_counts(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch, command: str
+) -> None:
+    small[".github/workflows/check.yml"] = WORKFLOW.replace("run: bash ci/proof.sh", f"run: |\n          {command}")
+    answered(monkeypatch, probe(small), SCRIPT)
+    assert (unmarked(), marked()) == ("", "")
+
+
+@pytest.mark.feature("ci-script-fix-closes-on-its-job")
+def test_a_script_its_starter_only_reads_is_started_by_nobody(
+    small: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    small[SCRIPT] = 'cat "$(dirname "$0")/lib/check.py"\n'
+    answered(monkeypatch, probe(small), HELPER)
+    assert NAMED in unmarked() and NAMED in marked()
 
 
 @pytest.mark.feature("ci-script-fix-closes-on-its-job")
