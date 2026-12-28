@@ -227,6 +227,16 @@ def test_two_passes_over_one_landed_fix_read_its_sources_once(
         ("/tarball/", tests_only_close.archive({"runtime.py": "x" * 5000})[:60]),
         ("/tarball/", tests_only_close.archive({"runtime.py": ""})),
     ],
+    ids=[
+        "tree-unavailable",
+        "tree-empty",
+        "tree-malformed",
+        "archive-unavailable",
+        "archive-empty",
+        "archive-invalid",
+        "archive-truncated",
+        "archive-empty-source",
+    ],
 )
 def test_a_failed_or_malformed_read_is_asked_again(
     sources: dict[str, str], kept: StoreDouble, monkeypatch: pytest.MonkeyPatch, kind: str, answer: Any

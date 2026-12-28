@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 
 from hooks import config
-from scripts.profiles import doctrine, manifestos, sidecar
+from scripts.profiles import doctrine, doctrine_check, manifestos, sidecar
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import disclosed as disclosed
@@ -435,3 +435,54 @@ def test_lookup_breaks_ties_by_id_and_says_when_nothing_matches(
     assert [found for found, _ in doctrine_check.rank(texts, "same words")] == ["a", "b"]
     assert doctrine.main(["lookup", "zebra", "--home", str(disclosed)]) == 1
     assert "no document matches zebra" in capsys.readouterr().err
+
+
+@pytest.fixture
+def digest_home(doctrine_world: dict[str, Path]) -> Path:
+    manifesto = doctrine_world["bundle"] / "manifestos" / "ANTON-CORE-CI-MANIFESTO.md"
+    manifesto.write_text(
+        manifesto.read_text()
+        + "\n## 3.1 Branch creation\nCreate an isolated branch.\n"
+        + "\n## 3.2 Other branches\nKeep changes separate.\n"
+    )
+    return _render(
+        doctrine_world,
+        SIDECAR
+        + "  CI Manifesto §3.1:\n    digest: worktree off dev\n"
+        + "  CI Manifesto §3.2:\n    digest: worktree\n",
+    )
+
+
+@pytest.mark.feature("profile-doctrine-lookup")
+@pytest.mark.parametrize("query", ["worktree off dev", "WORKTREE / off / DEV"])
+def test_lookup_searches_section_digests_first(
+    digest_home: Path, query: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    results = doctrine_check.search(digest_home, query, 10)
+    assert [key for key, _ in results] == [
+        "ANTON-CORE-CI-MANIFESTO#3.1",
+        "ANTON-CORE-CI-MANIFESTO#3.2",
+        "ANTON-CORE-CI-MANIFESTO#2.1",
+    ]
+    assert doctrine.main(["lookup", query, "--limit", "1", "--home", str(digest_home)]) == 0
+    assert capsys.readouterr().out.startswith("ANTON-CORE-CI-MANIFESTO#3.1 — 3.1 Branch creation")
+
+
+@pytest.mark.feature("profile-doctrine-lookup")
+def test_lookup_empty_query_returns_no_documents(digest_home: Path) -> None:
+    assert doctrine_check.search(digest_home, "", 10) == []
+    assert doctrine_check.search(digest_home, " / ", 10) == []
+
+
+@pytest.mark.feature("profile-doctrine-lookup")
+def test_lookup_digest_order_repeats_identically(digest_home: Path) -> None:
+    first = doctrine_check.search(digest_home, "worktree off dev", 2)
+    assert first[0][0] == "ANTON-CORE-CI-MANIFESTO#3.1"
+    assert len(first) == 2
+    assert all(doctrine_check.search(digest_home, "worktree off dev", 2) == first for _ in range(5))
+
+
+@pytest.mark.feature("profile-doctrine-lookup")
+def test_lookup_without_sidecars_still_searches_title_and_text(disclosed: Path) -> None:
+    assert doctrine_check.search(disclosed, "fast lane", 1)[0][0] == "ANTON-CORE-CI-MANIFESTO#2.1"
+    assert doctrine_check.search(disclosed, "marker", 2)
