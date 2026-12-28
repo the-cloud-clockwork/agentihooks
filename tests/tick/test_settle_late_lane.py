@@ -15,8 +15,9 @@ class View:
 @pytest.mark.feature("tick-settle-after-finished-prerequisites")
 @pytest.mark.parametrize("handed", [False, True], ids=["same graph", "handed lane"])
 @pytest.mark.parametrize("dropped", [False, True], ids=["finished needs", "dropped need"])
+@pytest.mark.parametrize("pass_ended", [False, True], ids=["live pass", "ended pass"])
 def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
-    monkeypatch: pytest.MonkeyPatch, handed: bool, dropped: bool
+    monkeypatch: pytest.MonkeyPatch, handed: bool, dropped: bool, pass_ended: bool
 ) -> None:
     named = {step.name: step for step in registry.steps()}
     settle = named["settle"]
@@ -24,6 +25,7 @@ def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
     needs = [named[name] for name in sorted(settle.needs - {dispatch.name})]
     called: list[str] = []
     later: list[tuple[engine.StepRecord, ...]] = []
+    deadline = Deadline.after(10.0)
     for step in needs:
         monkeypatch.setattr(step, "needs", frozenset())
         monkeypatch.setitem(step.__dict__, "run", lambda ctx: Result())
@@ -36,18 +38,18 @@ def test_settle_runs_after_the_lane_only_when_its_required_steps_finished(
 
         def finish(ctx: Context) -> Result:
             current.critical = Deadline.after(-1.0)
+            if pass_ended:
+                deadline.expires_at = 0.0
             return Result()
 
         monkeypatch.setitem(dispatch.__dict__, "run", finish)
         if dropped:
             current.critical = Deadline.after(-1.0)
-        first = engine.run_graph(
-            (*needs, dispatch, settle), Context(View(), Deadline.after(10.0)), finished=later.append
-        )
+        first = engine.run_graph((*needs, dispatch, settle), Context(View(), deadline), finished=later.append)
     records = {row.name: row for rows in (first, *later) for row in rows}
     assert records[dispatch.name].outcome == engine.OK
-    assert called == ([] if dropped else ["settle"])
-    assert records[settle.name].skipped is dropped
+    assert called == ([] if dropped or pass_ended else ["settle"])
+    assert records[settle.name].skipped is (dropped or pass_ended)
     if dropped:
         assert records["reap"].skipped
 
