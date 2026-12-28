@@ -196,3 +196,45 @@ def test_a_working_pane_or_unknown_slot_never_records_a_refusal() -> None:
     slot()
     login_screens.step([("rig", agent)], Pane("Working normally"), NOW + 1, Mock(return_value=True))
     assert master_login_history.rows(login.root(1), 1) == []
+
+
+@pytest.mark.feature("master-login-coverage")
+def test_restarting_every_five_minutes_does_not_restart_the_hour(tmp_path: Path) -> None:
+    for minute in range(0, 181, 5):
+        master_login_history.Recorder().beat(tmp_path, now=NOW + minute * 60)
+    found = master_login_history.rows(tmp_path, 1)
+    assert [row["at"] for row in found if row["why"] == "hourly"] == [NOW + 3600, NOW + 7200, NOW + 10800]
+    assert len([row for row in found if row["why"] == "started"]) == 37
+
+
+@pytest.mark.feature("master-login-coverage")
+def test_start_bursts_never_remove_the_hourly_proof_of_a_whole_day(tmp_path: Path) -> None:
+    for hour in range(25):
+        master_login_history.add(
+            tmp_path,
+            master_login_history.Row(
+                at=NOW + hour * 3600,
+                machine="workstation",
+                event="recording",
+                why="hourly",
+                account="",
+                sign_in_ends=0,
+                access_ends=0,
+            ),
+        )
+    for restart in range(120):
+        master_login_history.add(
+            tmp_path,
+            master_login_history.Row(
+                at=NOW + 86400 - 1 + restart / 1000,
+                machine="workstation",
+                event="recording",
+                why="started",
+                account="",
+                sign_in_ends=0,
+                access_ends=0,
+            ),
+        )
+    found = master_login_history.rows(tmp_path, 1)
+    assert [row["at"] for row in found if row["why"] == "hourly"] == [NOW + hour * 3600 for hour in range(25)]
+    assert len([row for row in found if row["why"] == "started"]) == master_login_history.KEPT
