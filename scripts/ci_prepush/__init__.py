@@ -664,7 +664,7 @@ def _fresh_checks_step(
     root: Path,
     proof: list[str],
     landing: bool,
-    execute: Callable[..., subprocess.CompletedProcess],
+    execute: Callable[..., subprocess.CompletedProcess[Any]],
     env: dict[str, str],
 ) -> bool:
     from scripts.ci_prepush import fresh_checks_proof

@@ -88,7 +88,7 @@ def refused() -> bool:
         _git(root, "checkout", "-q", "-b", "new")
         head = _commit(root, "A = 2\n")
         argv = ["--base", "base", "--repository", "probe/probe", "--branch", "new", "--refuse"]
-        codes = []
+        codes: list[int] = []
         with patch.object(fresh_checks_proof, "keep"):
             for answer in (partial(_answers, ""), partial(_answers, head), OSError("GitHub unavailable")):
                 with patch.object(fresh_checks_proof, "_read", side_effect=answer):
