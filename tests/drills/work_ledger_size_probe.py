@@ -7,6 +7,9 @@ No shard collects this file. A focused proof names one part of it, each part on 
 
 The message counts were read from the live servers on 28 December 2026. ASSUMED ones were not, nor were the sizes of
 the values; the events that are not of an execution are smaller than the live ones.
+
+A server beside the reader answers at once, the live one does not: 16 requests at a time took 1.69 ms a key there, so
+each request waits ANSWER_S. A snapshot is cut after CUT_S, the five minutes it has to end in.
 """
 
 import json
@@ -55,20 +58,24 @@ PARTS = {
     "whole": {"state", "events", "store", "registry"},
 }
 AT_ONCE = 2_000
-CUT_S = 540
+CUT_S = 300
+ANSWER_S = 0.027
 TEXT = "x" * 400
 RUN = """
-import json, sys
+import asyncio, json, os, sys
 from contextlib import contextmanager
 from pathlib import Path
 from nats.aio.client import Client
 from scripts.drills import work_ledger, work_sources
 
 sent, publish, timed = [0], Client.publish, work_sources.timed
+answer_s = float(os.environ["PROBE_ANSWER_S"])
 
-async def counted(*args, **kwargs):
+async def counted(self, subject, payload=b"", reply="", headers=None):
     sent[0] += 1
-    return await publish(*args, **kwargs)
+    if reply:
+        await asyncio.sleep(answer_s)
+    return await publish(self, subject, payload, reply, headers)
 
 @contextmanager
 def with_requests(step):
@@ -239,6 +246,7 @@ def environment(url: str, home: Path) -> dict[str, str]:
     kept = {name: value for name, value in os.environ.items() if not name.startswith("AGENTIHOOKS_")}
     return kept | {
         KEY_ROOT: ROOT,
+        "PROBE_ANSWER_S": str(ANSWER_S),
         "HOME": str(home),
         "PYTHONUNBUFFERED": "1",
         "AGENTIHOOKS_BUS": "nats",
