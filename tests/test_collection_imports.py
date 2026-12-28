@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -29,6 +30,26 @@ def test_the_check_follows_a_package_init_to_a_heavy_module(monkeypatch: pytest.
 def test_the_mcp_tables_load_without_the_sdk() -> None:
     assert not loads_heavy(_ROOT, "hooks.mcp._session", set())
     assert not loads_heavy(_ROOT, "hooks.mcp._registry", set())
+
+
+def test_names_that_are_no_module_cost_one_listing_of_each_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg/__init__.py").write_text("")
+    (tmp_path / "pkg/leaf.py").write_text("")
+    asked: list[Path] = []
+    stat, listdir = os.stat, os.listdir
+    monkeypatch.setattr(os, "stat", lambda path, **options: asked.append(path) or stat(path, **options))
+    monkeypatch.setattr(os, "listdir", lambda path: asked.append(path) or listdir(path))
+
+    found = [collection_imports._module_file(tmp_path, name) for name in ("pkg", "pkg.leaf", "pkg.missing")]
+    members = {collection_imports._module_file(tmp_path, f"pkg.leaf.member_{index}") for index in range(50)}
+    monkeypatch.undo()
+
+    assert found == [tmp_path / "pkg/__init__.py", tmp_path / "pkg/leaf.py", None]
+    assert members == {None}
+    assert sorted(asked) == [tmp_path, tmp_path / "pkg", tmp_path / "pkg/leaf"]
 
 
 def test_the_check_follows_a_dotted_import_to_its_submodule(tmp_path: Path) -> None:

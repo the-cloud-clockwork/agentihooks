@@ -1,6 +1,7 @@
 """Finds the MCP SDK a test module loads while collecting or when its tests run, from module sources under a root."""
 
 import ast
+import os
 import re
 from functools import cache
 from pathlib import Path
@@ -19,11 +20,21 @@ SDK_GROUP = 'xdist_group("mcp-sdk")'
 
 
 @cache
+def _entries(folder: Path) -> frozenset[str]:
+    try:
+        return frozenset(os.listdir(folder))
+    except OSError:
+        return frozenset()
+
+
+@cache
 def _module_file(root: Path, name: str) -> Path | None:
     base = root.joinpath(*name.split("."))
-    for path in (base.with_suffix(".py"), base / "__init__.py"):
-        if path.is_file():
-            return path
+    beside = _entries(base.parent)
+    if f"{base.name}.py" in beside:
+        return base.with_suffix(".py")
+    if base.name in beside and "__init__.py" in _entries(base):
+        return base / "__init__.py"
     return None
 
 
