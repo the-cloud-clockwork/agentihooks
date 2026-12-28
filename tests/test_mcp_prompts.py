@@ -135,6 +135,7 @@ async def test_release_requires_repository_release_instructions(
 ) -> None:
     monkeypatch.setattr(_session, "caller_folder", lambda: str(tmp_path))
     async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
+        assert "release_dance" in {prompt.name for prompt in await client.list_prompts()}
         with pytest.raises(Exception, match="(?i)(release|CLAUDE)"):
             await client.get_prompt("release_dance")
 
