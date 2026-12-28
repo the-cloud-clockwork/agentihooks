@@ -181,6 +181,21 @@ still runs on every pull request.
 | `<feature>: behaviour test requires matching feature marker` | Mark the listed test with that feature's id. |
 | `<feature>: missing behaviour test <test>` | Update the entry to the test's new name. |
 
+## Feature rule ownership stage
+
+When a push changes `.semgrep/features`, `feature-map.json` or `feature-map.d`, the gate adds a
+`feature rule ownership` stage, including when no test file changes:
+
+```bash
+python -m scripts.feature_map --root <repo root> --rule-ownership
+```
+
+It reuses the full CI validator's ownership check over all feature rules and map entries. Each rule needs an
+entry whose `semgrep_rule` owns it, or a place in the existing `unmapped_rules` list. An unowned rule fails with
+`unmapped rule: [...]`; an exclusion for a mapped or deleted rule also fails. The command reads no test files.
+It requires both the map and its validator and is left out when neither rules nor map metadata changed.
+It runs again on landing, so ownership changes on dev are checked too.
+
 ## Changed feature entries stage
 
 When the push touches `feature-map.json` or `feature-map.d`, the gate adds a `changed feature entries` stage. It gives
@@ -199,7 +214,7 @@ A feature rule a changed entry lists under `rules` also needs an entry that owns
 `unmapped_rules`; otherwise the stage refuses with `unmapped rule: [...]`.
 
 These faults still reach the full gate, because the stage reads no unchanged entry and not the map as a whole: a feature
-rule no entry lists or owns, a duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
+duplicate id, a marked test an entry drops or a skipped test it lists in a test file the push does
 not change, an incident rule file that cannot be read while no changed entry lists `rules`, an unchanged entry whose rule or
 live check the push removes, and, where no release is known, what the comparison below refuses.
 
