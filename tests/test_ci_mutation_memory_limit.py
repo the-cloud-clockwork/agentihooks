@@ -242,7 +242,7 @@ def test_clean_statistics_fail_when_an_exec_child_exceeds_the_inherited_limit(tm
         "import subprocess\nimport sys\n\n"
         "def test_child():\n"
         "    subprocess.run([sys.executable, '-c', "
-        "\"import resource; from pathlib import Path; "
+        '"import resource; from pathlib import Path; '
         "limit = resource.getrlimit(resource.RLIMIT_AS)[0]; "
         "Path('child-limit').write_text(str(limit)); bytearray(limit)\"], check=True)\n"
     )
