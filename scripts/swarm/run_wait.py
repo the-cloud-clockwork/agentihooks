@@ -4,11 +4,13 @@ behind one shared rate limit backoff."""
 import json
 import re
 import subprocess
+import time
 from datetime import datetime, timezone
 from typing import Any
 
 from scripts import ci_jobs
 from scripts.aicode_tokens import atomic_write
+from scripts.platform_compat import file_lock
 from scripts.swarm import github_reads, stack
 from scripts.swarm.lost_runner import home as _backoff_home
 from scripts.tick.deadline import Deadline
@@ -27,6 +29,8 @@ HOLD_STEP = "Hold the landing on a new finding"
 STATIC_GRACE_S = 300
 FINDING_CHARS = 200
 SECONDARY_BACKOFF_S = 60
+PAUSE_LOCK_TRIES = 50
+PAUSE_LOCK_RETRY_S = 0.02
 READ_SECONDS = 20
 
 
@@ -136,14 +140,33 @@ def _quota_reset(now: float, endpoint: str, deadline: Deadline) -> float:
 
 def hold(endpoint: str, deadline: Deadline | None = None) -> float:
     now = _now()
-    until = max(_quota_reset(now, endpoint, deadline or Deadline.after(READ_SECONDS)), _held_until())
+    until = _save_pause(_quota_reset(now, endpoint, deadline or Deadline.after(READ_SECONDS)))
+    _record({"at": now, "endpoint": endpoint, "until": until})
+    return until
+
+
+def _save_pause(until: float) -> float:
+    """Keep the longer of the saved pause and until, compared and saved under the pause lock, and return it. A lock
+    that stays taken for about a second is passed over, so a stopped process never holds up the others."""
+    for _ in range(PAUSE_LOCK_TRIES):
+        try:
+            with file_lock(_backoff_home() / "github-backoff.lock", blocking=False):
+                return _keep_longer(until)
+        except BlockingIOError:
+            time.sleep(PAUSE_LOCK_RETRY_S)
+        except OSError:
+            break
+    return _keep_longer(until)
+
+
+def _keep_longer(until: float) -> float:
+    until = max(until, _held_until())
     home = _backoff_home()
     try:
         home.mkdir(parents=True, exist_ok=True)
         atomic_write(home / "github-backoff.json", json.dumps({"until": until}).encode(), 0o600)
     except OSError:
         pass
-    _record({"at": now, "endpoint": endpoint, "until": until})
     return until
 
 
