@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.swarm import fresh_proof
+from scripts.feature_checks import quota_refusal_words
 from scripts.swarm.runtime import HerdrRuntime
 
 
@@ -19,7 +19,7 @@ from scripts.swarm.runtime import HerdrRuntime
 def test_the_refusal_check_rejects_missing_or_wrong_account_reasons(
     monkeypatch: pytest.MonkeyPatch, refusal: str
 ) -> None:
-    check = fresh_proof.CHECKS["quota-refusal-words"]
+    check = quota_refusal_words.check
     assert check()
     monkeypatch.setattr(HerdrRuntime, "_quota_refusal", lambda *args: refusal)
     assert not check()
