@@ -44,7 +44,8 @@ def _check_bundle_at(path: str, args: argparse.Namespace) -> int:
     named = ["--profile", args.profile] if args.profile else ["--bundle"]
     command = [sys.executable, "-m", "scripts.doctrine.cli", "check", *named, *(["--json"] if args.json else [])]
     with tempfile.TemporaryDirectory() as state:
-        own = {"AGENTIHOOKS_HOME": state, "AGENTIHOOKS_BUNDLE_PATH": str(root), "PYTHONPATH": str(REPO)}
+        imports = os.pathsep.join(filter(None, (str(REPO), os.environ.get("PYTHONPATH"))))
+        own = {"AGENTIHOOKS_HOME": state, "AGENTIHOOKS_BUNDLE_PATH": str(root), "PYTHONPATH": imports}
         return subprocess.run(command, cwd=REPO, env={**os.environ, **own}).returncode
 
 
