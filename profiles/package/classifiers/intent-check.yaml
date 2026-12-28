@@ -12,7 +12,8 @@ questions:
     instructions: >-
       Judge phase fit apart from completeness. Does the work this change takes on serve the phase intent and the
       task, given the project overview? A change whose work the phase calls for fits the phase even when it is
-      unfinished, unproven or not yet reachable.
+      unfinished, unproven or not yet reachable. Work a scope_rulings entry names was put in scope on the task by
+      its master or the operator, and counts as serving the phase.
     "true": the change's work serves the phase
     "false": the change's work serves something other than the phase
   - name: delivers
@@ -45,7 +46,8 @@ questions:
       Does the change add scope the plan chunk does not ask for? Formatter output is never scope: lines whose only
       change is whitespace, wrapping, quoting, trailing commas or import order that the repository's format check
       requires on a changed file, in any part of that file, including such lines the pull request names as formatter
-      output. A new behaviour, file, command or feature is scope whatever the pull request calls it.
+      output. A new behaviour, file, command or feature is scope whatever the pull request calls it, unless a
+      scope_rulings entry names it: the task's master or the operator put that in scope.
     "true": the change adds scope beyond the plan chunk
     "false": the change stays within the plan chunk
   - name: misses_line
