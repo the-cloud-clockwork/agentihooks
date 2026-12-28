@@ -2,6 +2,7 @@
 
 import json
 import time
+from typing import Any
 
 from scripts.aicode_tokens import atomic_write
 from scripts.gates.log import gates_dir, safe_name
@@ -14,7 +15,9 @@ class Verdicts:
     def path(self, subject):
         return gates_dir(self.slug, self.home) / safe_name(self.gate) / safe_name(subject)
 
-    def write(self, subject, verdict, reason, now_ms=None, **fields):
+    def write(
+        self, subject: str, verdict: str, reason: str, now_ms: int | None = None, **fields: Any
+    ) -> dict[str, Any]:
         record = {
             "verdict": verdict,
             "reason": reason,

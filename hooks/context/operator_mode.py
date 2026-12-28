@@ -75,7 +75,7 @@ def _load(session_id):
     return state if isinstance(state, dict) else {}
 
 
-def _save(session_id, state):
+def _save(session_id: str, state: dict[str, Any]) -> None:
     path = _path(session_id)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, json.dumps(state).encode(), 0o600)

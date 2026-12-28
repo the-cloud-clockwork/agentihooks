@@ -45,7 +45,7 @@ def read_json(path):
         return None
 
 
-def write_session(path, data):
+def write_session(path: Path, data: dict[str, Any]) -> None:
     from scripts.swarm_ledger.ledger_files import atomic_write
 
     SESSIONS.mkdir(parents=True, exist_ok=True)

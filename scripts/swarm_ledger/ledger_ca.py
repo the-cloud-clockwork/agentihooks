@@ -52,8 +52,8 @@ def served(environ=os.environ) -> str | None:
     return pem if certificate(pem) else None
 
 
-def place(home: Path, pem: str | None, environ=os.environ) -> Path | None:
-    if not certificate(pem):
+def place(home: Path, pem: str | None, environ: Mapping[str, str] = os.environ) -> Path | None:
+    if pem is None or not certificate(pem):
         return None
     target = ledger_link.ca_file({**environ, "AGENTIHOOKS_HOME": str(home)})
     target.parent.mkdir(parents=True, exist_ok=True)

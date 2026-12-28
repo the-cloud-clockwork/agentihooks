@@ -432,7 +432,7 @@ def load(folder):
     return record if isinstance(record, dict) else {}
 
 
-def save(folder, record):
+def save(folder: Path, record: dict[str, Any]) -> None:
     atomic_write(folder / VERDICT, json.dumps(record).encode(), 0o600)
 
 

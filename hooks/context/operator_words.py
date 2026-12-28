@@ -332,7 +332,7 @@ def recorded(pattern: str) -> list[str]:
     return sorted(name for name in {name for (name,) in names} | shared if fnmatchcase(name, pattern))
 
 
-def _save(name, data):
+def _save(name: str, data: Any) -> None:
     path = _path(name)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write(path, json.dumps(data).encode(), 0o600)

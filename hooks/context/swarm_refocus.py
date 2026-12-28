@@ -1,6 +1,6 @@
 import json
 import os
-from collections.abc import Mapping
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -142,7 +142,7 @@ def _read_json(path):
 
 
 @contextmanager
-def _session_state(session_id):
+def _session_state(session_id: str) -> Generator[dict[str, Any]]:
     STATE_DIR.mkdir(parents=True, exist_ok=True)
     path = STATE_DIR / f"{session_id}.json"
     with path.with_suffix(".lock").open("a+") as lock:
