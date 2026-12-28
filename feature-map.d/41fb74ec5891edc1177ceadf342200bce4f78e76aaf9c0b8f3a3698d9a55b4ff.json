@@ -22,6 +22,8 @@
     "successor-launch-skips-admission"
   ],
   "tests": [
+    "tests/feature_checks/test_successor_remote_slot.py::test_registered_check_plays_both_launch_orders_for_the_last_resource_slot",
+    "tests/feature_checks/test_successor_remote_slot.py::test_registered_check_refutes_the_admission_code_before_the_repair",
     "tests/hive/test_successor_remote_admission.py::test_a_successful_successor_can_be_replaced_again_before_its_reservation_expires",
     "tests/hive/test_successor_remote_admission.py::test_failed_successor_restores_its_pending_predecessor_without_double_counting",
     "tests/hive/test_successor_remote_admission.py::test_successor_dry_run_counts_remote_pending_without_reserving",
