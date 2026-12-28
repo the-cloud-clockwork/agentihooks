@@ -60,6 +60,7 @@ class GitHub:
         self.comparison = "ahead"
         self.truncated = self.gone = False
         self.reads: list[str] = []
+        self.unlisted: list[str] = []
         self.archives = 0
 
     def read(self, path: str) -> Any:
@@ -94,6 +95,8 @@ class GitHub:
         packed = io.BytesIO()
         with tarfile.open(fileobj=packed, mode="w") as archive:
             for name, text in self.sources.items():
+                if name in self.unlisted:
+                    continue
                 entry = tarfile.TarInfo(f"o-r-{SHA[:7]}/{name}")
                 entry.size = len(text.encode())
                 archive.addfile(entry, io.BytesIO(text.encode()))
