@@ -15,7 +15,7 @@ def _read(headers: Mapping[str, str]) -> tuple[Any, int]:
     from scripts.ci_lab import gate_runs, manifests, scheduler, webhooks
     from scripts.feature_checks import lab_graded_commit
 
-    delivery: Any = MagicMock(event=lab_graded_commit.event(webhooks.GATE_JOB))
+    delivery: Any = MagicMock(event=lab_graded_commit.event(webhooks.GATE_JOB), attempt=1)
     consumer: Any = MagicMock()
     consumer.fetch.return_value = [delivery]
     refused = MagicMock(status_code=403, headers=dict(headers), text="")

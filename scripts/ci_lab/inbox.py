@@ -24,6 +24,8 @@ CHECKS = f"{HEAD_SUBJECT}.{CHECK_COMPLETED}"
 BATCH = 50
 FETCH_MS = 100
 INTAKE_SECONDS = 10
+LIMIT_WAIT_S = 60
+LIMIT_GROWTH = 4
 
 
 @dataclass(frozen=True)
@@ -151,7 +153,8 @@ class BusInbox:
     def _observe(self, delivery: Delivery, check: Mapping[str, Any]) -> list[Head]:
         """Hand one completed check, on the commit its run graded, to the observer and return the gate heads it names,
         acknowledging one that names none; one GitHub did not answer for is delivered again, one it refused for a rate
-        limit once that is over, an unreadable one ended."""
+        limit once that is over, each time after a longer wait so its five deliveries outlast GitHub's hourly allowance,
+        an unreadable one ended."""
         try:
             check = self.runs.graded(check)
             asking = gate_heads(check, delivery.event.author)
@@ -159,9 +162,10 @@ class BusInbox:
                 self.observe(check)
             gates = [Head(event, f"{event.event}/{event.head}", "", delivery.event.time) for event in asking]
         except FetchLimited as error:
-            until = time.strftime("%H:%M:%S UTC", time.gmtime(error.until))
+            wait_s = max(error.until - time.time(), LIMIT_WAIT_S * LIMIT_GROWTH ** (delivery.attempt - 1))
+            until = time.strftime("%H:%M:%S UTC", time.gmtime(time.time() + wait_s))
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits until %s: %s", delivery.event.id, until, error)
-            delivery.nak(max(0, math.ceil((error.until - time.time()) * 1000)))
+            delivery.nak(math.ceil(wait_s * 1000))
             return []
         except FetchUnanswered as error:
             logging.getLogger(LOGGER_NAME).warning("lab check %s waits: %s", delivery.event.id, error)

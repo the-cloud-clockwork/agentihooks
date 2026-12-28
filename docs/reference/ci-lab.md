@@ -1878,7 +1878,8 @@ check's sender is the actor the trust list judges. The check's `details_url` nam
 `lab check <id> waits` and reads the event again at its next delivery. When it refuses the read or its token mint for a
 rate limit, a 429 or a 403 that says the allowance is used up, names a time to retry or says rate limit, the scheduler
 prints `lab check <id> waits until <time>: <request> answered <status>`, hands the event back to the bus until that time
-and reads no run before it; a limit that names no time counts for one minute. When it refuses the read for any other
+and reads no run before it; a limit that names no time counts for one minute. Each further delivery
+of the same check waits at least four times longer (1, 4, 16 and 64 minutes), so its five deliveries outlast an hour. When it refuses the read for any other
 reason, the event is terminated and the gate gets no lab grade. An event recorded without a link to
 its run is graded on the check's own head. The receiver keeps that link for every GitHub Actions check of
 a run on `dev`, so the shadow recorder reads each of them on the commit its gate run graded. The scheduler

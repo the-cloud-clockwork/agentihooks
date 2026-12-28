@@ -150,6 +150,20 @@ def test_a_check_refused_for_a_limit_comes_again_after_it_and_nothing_asks_githu
 
 
 @pytest.mark.feature("lab-limited-check-waits")
+def test_a_check_outlasts_an_hour_of_limits_that_name_no_time(github: GitHub) -> None:
+    github.read = LIMITS["secondary-limit"]
+    lab = Lab(github)
+    lab.finished()
+    taken: list[str] = []
+    for second in range(0, 2 * 3600, REDELIVERY_S):
+        github.at = START + second
+        if second == 3600:
+            github.read = None
+        taken += lab.heads()
+    assert (taken, lab.dropped()) == ([PICKED], 0)
+
+
+@pytest.mark.feature("lab-limited-check-waits")
 @pytest.mark.parametrize("refusal", FINAL.values(), ids=FINAL)
 @pytest.mark.parametrize("refused", ["read", "mint"])
 def test_a_check_github_refuses_for_any_other_reason_is_ended(
