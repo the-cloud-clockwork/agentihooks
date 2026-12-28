@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 import pytest
+from scripts.doctrine import cli
 
 from scripts import cli_delegates
-from scripts.doctrine import cli
 from tests.profiles.doctrine_world import disclose
 from tests.profiles.doctrine_world import doctrine_world as doctrine_world
 from tests.profiles.test_disclosure import TWO_ONE
