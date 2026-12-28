@@ -25,6 +25,7 @@ from scripts.swarm import (
     landing_stop,
     linked_issues,
     merge_queue,
+    name_wait,
     outage,
     pull_head,
     queue_exit,
@@ -322,9 +323,14 @@ def merge_pass(run: Pass, rows: Mapping[str, dict[str, Any]]) -> list[str]:
 
 
 def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, Any], closed: set[str]) -> list[str]:
-    """Close a merged fix once a session started after its release has shown its check passing."""
-    if row.get("state") not in ("open", "pr") or fresh_proof.require(run.store.redis, run.slug, row):
+    """Close a merged fix once a session started after its release has shown its check passing. A landing that names no
+    check is judged until the slave seat was asked for the name, then left alone until the name is set."""
+    store = cast(RedisStore, run.store)
+    unnamed = not row.get(fresh_proof.FIELD)
+    if row.get("state") not in ("open", "pr") or (unnamed and name_wait.asked(store, run.slug, row)):
         return []
+    if refused := fresh_proof.require(store.redis, run.slug, row):
+        return name_wait.ask(store, run.slug, row) if unnamed and fresh_proof.NAMELESS in refused else []
     task_id, url = row["id"], row.get("pr_url", "")
     fields = {"state": "done", "pr_url": url, "awaiting": ""}
     live = run.ledger.update_task(
@@ -346,11 +352,12 @@ def _close_fresh(run: Pass, rows: Mapping[str, dict[str, Any]], row: dict[str, A
 def wait_fresh(
     ledger: Any, slug: str, row: dict[str, Any], fields: dict[str, Any], name: str, refused: SwarmError
 ) -> bool:
-    """Leave the marked fix ``row`` that landed to its fresh session check with no agent, as the merge pass leaves a merged
-    one. ``refused`` is the ledger's refusal of the close ``fields``, which registered the check as pending unless a hive
-    sent it, whose check the merge pass registers; any other refusal, a link that shows no landing, or a claim ``name``
-    no longer holds, leaves the task as it is."""
-    waits = fresh_proof.WAITS.format(check=row.get(fresh_proof.FIELD))
+    """Leave the fix ``row`` that landed to its fresh session check with no agent, as the merge pass leaves a merged one.
+    ``refused`` is the refusal of the close ``fields``: the ledger's, which registered the check as pending unless a hive
+    sent it, whose check the merge pass registers, or the one of a landing that names no check. Any other refusal, a link
+    that shows no landing, or a claim ``name`` no longer holds, leaves the task as it is."""
+    check = row.get(fresh_proof.FIELD)
+    waits = fresh_proof.WAITS.format(check=check) if check else fresh_proof.NAMELESS
     url = fields.get("pr_url") or row.get("pr_url") or ""
     if waits not in str(refused) or not _landed(row, url):
         return False

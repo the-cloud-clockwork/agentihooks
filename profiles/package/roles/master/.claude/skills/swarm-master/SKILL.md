@@ -250,10 +250,12 @@ Remote Control under its seat number, a Codex master none.
 - A worker that landed on dev with no pull request closes its own task and its
   group members from its commit link. A task marked as a fix then waits, open and
   with no agent, until a session started after the release passes its registered
-  fresh session check, and the swarm closes it. The worker sends you the link only
-  when no check is registered for its fix. Then set
-  `agentihooks api --slug <slug> --as <name> task set <id> fresh_check=<check>` and
-  reply on its item; the worker closes the task again.
+  fresh session check, and the swarm closes it. A landing that names no check
+  waits the same way, and the swarm asks the slave seat once for the name, with
+  the checks the landing registered. Read the task's comments, then set
+  `agentihooks api --slug <slug> --as <name> task set <id> fresh_check=<check>`; the
+  swarm closes the task on that check. A worker writes you only when the check its
+  task names is not registered: correct the name and reply on its item.
 - The proof each kind closes with: code and ci a commit on dev with green runs; ops a
   command and its output; tune the measuring command before and after;
   troubleshoot the root cause, its evidence and a fix or a filed follow up;

@@ -7,7 +7,7 @@ proof holds its own commit on dev; a done from the master or operator stands.
 """
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from types import MappingProxyType
 from typing import Any
 
@@ -34,6 +34,7 @@ RULES = (".semgrep/", ".semgrep-guards/", ".semgrep-incidents/")
 RECORDS = ("changelog.d/", "feature-map.d/", "test-retirements/", "mutation-clearances/")
 UNSEEN = ("tests/", "docs/", ".github/", *RECORDS, *RULES, CHART_CI)
 FEATURES = "feature-map.json"
+REGISTERED = "scripts/feature_checks/registered"
 PROSE = (".md", ".rst")
 INSTRUCTIONS = ("CLAUDE.md", "AGENTS.md")
 README = "README.md"
@@ -90,20 +91,38 @@ def visible_change(task: dict[str, Any], repo: str, ref: str, read: Callable[[st
     ``ref`` is a pull request number or a commit on dev; a commit is judged with those of the HISTORY commits up to it
     that are the task's own, since a direct landing may take several. ``read`` answers one GitHub REST path.
     """
+    for row in _landing_files(task, repo, ref, read):
+        for path in (row["filename"], row.get("previous_filename") or ""):
+            if path and visible(path):
+                return path
+    return ""
+
+
+def registered_checks(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> list[str]:
+    """The fresh session checks the task's landing registered and did not remove again, by name, read as
+    ``visible_change`` reads it from the newest commit on."""
+    newest: dict[str, bool] = {}
+    for row in _landing_files(task, repo, ref, read):
+        folder, _, name = row["filename"].rpartition("/")
+        if folder == REGISTERED and name.endswith(".py") and not name.startswith("_"):
+            check = name.removesuffix(".py").replace("_", "-")
+            newest.setdefault(check, row.get("status") != "removed")
+    return sorted(check for check, kept in newest.items() if kept)
+
+
+def _landing_files(task: dict[str, Any], repo: str, ref: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
+    """The files a pull request, or a commit and then the task's own commits before it, changed, newest commit first."""
     if ref.isdigit() and len(ref) < SHA_LENGTH:
-        return _first_visible(f"repos/{repo}/pulls/{ref}/files?", read)
-    if path := _first_visible(f"repos/{repo}/commits/{ref}?", read):
-        return path
+        yield from _changed_files(f"repos/{repo}/pulls/{ref}/files?", read)
+        return
+    yield from _changed_files(f"repos/{repo}/commits/{ref}?", read)
     for page in range(1, HISTORY // PER_PAGE + 1):
         history: list[dict[str, Any]] = read(f"repos/{repo}/commits?sha={ref}&per_page={PER_PAGE}&page={page}")
         for row in history:
-            if row["sha"] == ref or not _own_landing(task, row["commit"]["message"]):
-                continue
-            if path := _first_visible(f"repos/{repo}/commits/{row['sha']}?", read):
-                return path
+            if row["sha"] != ref and _own_landing(task, row["commit"]["message"]):
+                yield from _changed_files(f"repos/{repo}/commits/{row['sha']}?", read)
         if len(history) < PER_PAGE:
-            break
-    return ""
+            return
 
 
 def _own_landing(task: dict[str, Any], message: str) -> bool:
@@ -113,17 +132,13 @@ def _own_landing(task: dict[str, Any], message: str) -> bool:
     return names_task({"id": task["id"]}, message) or (names_task(task, message) and not TASK.search(message))
 
 
-def _first_visible(resource: str, read: Callable[[str], Any]) -> str:
+def _changed_files(resource: str, read: Callable[[str], Any]) -> Generator[dict[str, Any]]:
     for page in range(1, PAGES + 1):
         answer = read(f"{resource}per_page={PER_PAGE}&page={page}")
         rows: list[dict[str, Any]] = answer["files"] if "/commits/" in resource else answer
-        for row in rows:
-            for path in (row["filename"], row.get("previous_filename") or ""):
-                if path and visible(path):
-                    return path
+        yield from rows
         if len(rows) < PER_PAGE:
-            break
-    return ""
+            return
 
 
 def off_dev(task: dict[str, Any], commit: str, landed: Callable[[str], str | None]) -> str:

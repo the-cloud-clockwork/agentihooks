@@ -10,7 +10,18 @@ from unittest.mock import patch
 import pytest
 
 from scripts.inbox.store import InboxStore
-from scripts.swarm import change_class, fresh_proof, ledger_events, linked_issues, naming, ready, stack
+from scripts.swarm import (
+    change_class,
+    cli,
+    fresh_proof,
+    ledger_events,
+    linked_issues,
+    name_wait,
+    naming,
+    ready,
+    resolve,
+    stack,
+)
 from scripts.swarm.store import AgentRecord
 from tests.helpers.seat import SLUG
 from tests.swarm.test_cli import env, run
@@ -148,6 +159,10 @@ def landing(
     def message(url: str) -> str:
         return "fix: the parser; task t1" if url.endswith(landed) else ""
 
+    def refusal(store: Any, slug: str, task: dict[str, Any]) -> str:
+        return resolve.block_refusal("delegate", slug, task)
+
+    monkeypatch.setattr(cli, "_block_refusal", refusal)
     monkeypatch.setattr(stack, "origin_key", origin)
     monkeypatch.setattr(ledger_events, "landed", message)
     return repo, f"https://github.com/{REPO}/commit/{landed}"
@@ -244,8 +259,13 @@ def test_the_registered_check_fails_once_the_wait_or_its_message_is_gone() -> No
     def silent(*args: Any) -> list[str]:
         return []
 
-    for name, broken in (("wait_fresh", refuse), ("_close_fresh", silent)):
-        with patch.object(ready, name, broken):
+    for module, name, broken in (
+        (ready, "wait_fresh", refuse),
+        (ready, "_close_fresh", silent),
+        (name_wait, "ask", silent),
+        (name_wait, "asked", refuse),
+    ):
+        with patch.object(module, name, broken):
             assert not check()
 
 

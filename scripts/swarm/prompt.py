@@ -667,7 +667,8 @@ def close_landed(me: str, led: str) -> str:
     return (
         f"leave the crew with {led} leave and close the task: {me} done --commit <full GitHub link of the commit on "
         "dev>, whose message names the task or its issue; a task marked as a fix also needs its registered fresh "
-        "session check: done leaves it waiting for that check and ends your session, and only when done refuses for it "
+        "session check: done leaves it waiting for that check, or for its name when the task names none, and ends your "
+        "session, and only when done refuses for it "
         f"send the front door master that link with the msg send command above and {me} wait --on reply <id>"
     )
 

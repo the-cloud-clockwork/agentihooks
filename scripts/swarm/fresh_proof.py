@@ -50,6 +50,7 @@ REFLOG_RE = re.compile(r"\{(\d+)\}")
 SHA_RE = re.compile(r"[0-9a-f]{40}")
 HISTORY = 5000
 WAITS = "it waits for a session started after its release to show its fix check {check}"
+NAMELESS = "closes only on a registered fresh session check"
 UNANSWERED = (
     "stays open: the hosted ledger service did not say whether it knows the fresh session check {check}, "
     "try again in a minute"
@@ -1068,7 +1069,7 @@ def unmarked(task: dict[str, Any]) -> str:
         return ""
     return (
         f"tasks/{task['id']} is not marked as a fix, but its landing changed {path}, which an agent or the operator "
-        f"sees, so it closes only on a registered fresh session check: send the front door master {url} to set "
+        f"sees, so it {NAMELESS}: send the front door master {url} to set "
         f"{FIELD}= one of {', '.join(sorted(CHECKS))}"
     )
 
@@ -1076,6 +1077,18 @@ def unmarked(task: dict[str, Any]) -> str:
 def unmarked_landing(task: dict[str, Any], *links: str) -> str:
     """As ``unmarked``, for the first of the task's landing links that refuses."""
     return next(filter(None, (unmarked({**task, "pr_url": link}) for link in links if link)), "")
+
+
+def registered_by(task: dict[str, Any]) -> list[str]:
+    """The names of the checks the task's landing, the link in pr_url, registered. Raises when GitHub cannot say."""
+    from scripts.swarm import done_gate
+
+    url = task.get("pr_url") or ""
+    link = COMMIT_RE.match(url) or PULL_RE.match(url)
+    try:
+        return done_gate.registered_checks(task, link[1], link[2], _read) if link else []
+    except (KeyError, TypeError) as exc:
+        raise SwarmError(f"could not read what {url} changed on GitHub: {exc}") from exc
 
 
 def require_landed(redis: Any, slug: str, task: dict[str, Any]) -> str:
@@ -1214,7 +1227,7 @@ def require(
         return f"tasks/{task['id']} {UNANSWERED.format(check=check)}"
     if check not in names:
         known = ", ".join(sorted(CHECKS))
-        return f"a fix closes only on a registered fresh session check: set {FIELD}= one of {known}"
+        return f"a fix {NAMELESS}: set {FIELD}= one of {known}"
     entry = {"slug": slug, "task": task["id"], "check": check, "pr_url": task.get("pr_url", "")}
     waits = f"tasks/{task['id']} {WAITS.format(check=check)}"
     try:

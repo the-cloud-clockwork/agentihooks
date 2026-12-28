@@ -407,6 +407,27 @@ def _landed(row: dict[str, Any], agent: AgentRecord, repo: str) -> tuple[Path, s
     return found
 
 
+def landing_link(row: dict[str, Any], agent: AgentRecord, repo: str) -> str:
+    """The link of the commit on dev the task ``row`` landed by, '' when dev names none in a repository found here.
+    Refuses while a worktree of the task holds work dev lacks or a branch of it holds commits origin lacks."""
+    from scripts.swarm import publish
+
+    links: list[str] = []
+    for root in publish.task_repositories(repo, row):
+        git = ["git", "-C", str(root)]
+        if commit := _landing(git, row):
+            links.append(f"https://{origin_key(str(root))}/commit/{commit}")
+        _refuse_left_branches(git, row, agent)
+    for root, _, top in publish.task_worktrees(repo, row, agent):
+        _fetch_origin(["git", "-C", str(root)], "dev", "cannot fetch dev")
+        git = ["git", "-C", str(top)]
+        ahead = _out([*git, "rev-list", "--count", "origin/dev..HEAD"], "cannot count the worktree commits")
+        if ahead != "0" or _out([*git, "status", "--porcelain"], "cannot inspect the worktree"):
+            raise SwarmError(f"the worktree {top} holds work dev lacks")
+    recorded = str(row.get("pr_url") or "")
+    return recorded if links and ledger_kinds.COMMIT_LINK.fullmatch(recorded) else next(iter(links), "")
+
+
 def park(
     store: RedisStore, slug: str, agent: AgentRecord, text: str, ledger: LedgerClient, repo: str
 ) -> tuple[dict[str, Any], str]:
