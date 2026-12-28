@@ -270,8 +270,9 @@ def catalogue(layers: Layers) -> tuple[list[Doc], dict[str, list[str]]]:
         docs.append(Doc(f"rule/{Path(name).stem}", f"rule/{Path(name).stem}", describe(text), text))
     aliases: dict[str, list[str]] = {}
     for path in layers.manifestos:
-        metadata, _ = _front(path.read_bytes().decode())
-        body = config.manifesto_body(path)
+        source = path.read_bytes().decode()
+        metadata, _ = _front(source)
+        body = config.manifesto_body(text=source)
         roles = doctrine_schema.names(metadata, "roles")
         layer = PACKAGE_LABEL if path.parent == config.PACKAGE_MANIFESTOS else ""
         docs += [
