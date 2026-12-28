@@ -27,7 +27,7 @@ def _home(root: Path, digest: str = DIGEST) -> Path:
 
 @pytest.fixture(autouse=True)
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    for name in ("store", "counter", "delivery"):
+    for name in ("store", "delivery"):
         monkeypatch.setattr(enforcement, f"_{name}_path", lambda name=name: tmp_path / f"{name}.json")
     monkeypatch.setattr(enforcement, "_get_bundle_path", lambda: None)
     monkeypatch.setattr(enforcement, "_get_active_profile", lambda: None)
