@@ -8,6 +8,7 @@ import time
 import tracemalloc
 import zipfile
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import asdict
 from itertools import islice
 from pathlib import Path
@@ -156,11 +157,36 @@ def _queue_document(count: int, tier: Priority) -> dict[str, str]:
     return grade_fields(asdict(state))
 
 
+def _child_retention(data: bytes, note: manifest_cache.Note, child: tuple[Path, str], counts: dict[str, Any]) -> None:
+    store, commit = child
+    files = _files(store, commit)
+    peak = memory_trace.Reading(0, 0, 0)
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(
+            mutation_build.units_apart, store, store, files, (data, [note]), commit, commit, mutation_build.apart
+        )
+        while not future.done():
+            if sample := memory_trace.read():
+                peak = peak.highest(sample)
+            wait((future,), timeout=0.05)
+        built = future.result()
+    counts.update(
+        child_comparison="same source commit; no changed functions",
+        child_units=sum(map(len, built)),
+        child_max_rss_bytes=resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024,
+        tree_peak_bytes=peak.tree,
+        peak_parent_bytes=peak.parent,
+        peak_children_bytes=peak.children,
+    )
+
+
 def _note_retention(
     base: manifest_cache.Manifest,
     plant: tuple[int, int],
     report: Callable[[str], dict[str, Any]],
     counts: dict[str, Any],
+    data: bytes,
+    child: tuple[Path, str] | None,
 ) -> None:
     note = _planted_note(base, plant[0], [f"replay/outside/{number}.py" for number in range(plant[1])])
     counts.update(planted_tests=len(note["tests"]), planted_paths=len(note["outside"]))
@@ -172,6 +198,9 @@ def _note_retention(
     counts["merged_outside_mentions"] = sum(
         len(record.get("outside", ())) for each in held for record in each["tests"].values()
     )
+    if child is not None:
+        _child_retention(data, note, child, counts)
+        report("child overlap")
     del held, note
     gc.collect()
     heap.release()
@@ -179,7 +208,12 @@ def _note_retention(
 
 
 def retention(
-    archive: Path, *, backfill: int = 26984, promotion: int = 655, plant: tuple[int, int] = (0, 0)
+    archive: Path,
+    *,
+    backfill: int = 26984,
+    promotion: int = 655,
+    plant: tuple[int, int] = (0, 0),
+    child: tuple[Path, str] | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     with zipfile.ZipFile(archive) as packed:
@@ -218,8 +252,8 @@ def retention(
         len(key.encode()) + len(value.encode()) for row in documents for key, value in row.items()
     )
     report("queue")
-    if plant[0]:
-        _note_retention(first, plant, report, counts)
+    if plant[0] or child is not None:
+        _note_retention(first, plant, report, counts, data, child)
     del documents, states, demand
     gc.collect()
     heap.release()
@@ -231,12 +265,11 @@ def retention(
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(
-        description="Replay batch payloads or full test unit expansion against exact source"
-    )
+    parser = argparse.ArgumentParser(description="Replay complete lab payloads or scheduler retention")
     parser.add_argument("archive", type=Path)
     parser.add_argument("--join", action="store_true")
     parser.add_argument("--retention", action="store_true")
+    parser.add_argument("--child", action="store_true")
     parser.add_argument("--backfill", type=int, default=26984)
     parser.add_argument("--promotion", type=int, default=655)
     parser.add_argument("--store", type=Path)
@@ -248,6 +281,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if min(args.plant_tests, args.plant_paths, args.limit_mib, args.backfill, args.promotion) < 0:
         parser.error("Plant counts and memory budget must be nonnegative")
+    if args.child and (not args.retention or args.store is None or args.commit is None):
+        parser.error("A child replay requires --retention, --store and --commit")
     if args.plant_tests and args.store is None and not (args.source_commit or args.retention):
         parser.error("A planted note requires --store")
     if args.source_commit:
@@ -256,13 +291,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
     if args.retention:
         result = retention(
-            args.archive, backfill=args.backfill, promotion=args.promotion, plant=(args.plant_tests, args.plant_paths)
+            args.archive,
+            backfill=args.backfill,
+            promotion=args.promotion,
+            plant=(args.plant_tests, args.plant_paths),
+            child=(args.store, args.commit) if args.child else None,
         )
-        return int(bool(args.limit_mib and result["max_rss_bytes"] > args.limit_mib * 1024 * 1024))
-    result = replay(
-        args.archive, join=args.join, store=args.store, commit=args.commit, plant=(args.plant_tests, args.plant_paths)
-    )
-    return int(bool(args.limit_mib and result["max_rss_bytes"] > args.limit_mib * 1024 * 1024))
+    else:
+        result = replay(
+            args.archive,
+            join=args.join,
+            store=args.store,
+            commit=args.commit,
+            plant=(args.plant_tests, args.plant_paths),
+        )
+    peak = max(result["max_rss_bytes"], result.get("tree_peak_bytes", 0))
+    return int(bool(args.limit_mib and peak > args.limit_mib * 1024 * 1024))
 
 
 if __name__ == "__main__":
