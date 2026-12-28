@@ -1,0 +1,25 @@
+rules:
+  - id: swarm-page-views-read-once
+    languages: [python]
+    severity: ERROR
+    message: Read the seat holders and the pending controls once for the whole view and hand them to each row, or the status read behind the swarm page asks the store again for every agent and every recovery row and its tables fill seconds late.
+    pattern-either:
+      - patterns:
+          - pattern: $STORE.execution_occupants(...)
+          - pattern-either:
+              - pattern-inside: |
+                  def $ROW(..., material, ...):
+                      ...
+              - pattern-inside: |
+                  for $EACH in ...:
+                      ...
+      - patterns:
+          - pattern: _pending(...)
+          - pattern-inside: |
+              def view(...):
+                  ...
+    paths:
+      include:
+        - /scripts/swarm/recovery_view.py
+        - /scripts/swarm/lifecycle.py
+        - '*.test.py'
