@@ -12,7 +12,7 @@ from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
 from scripts.hive import execution_events, execution_stop, pod_owner, presence, reports
 from scripts.hub import exit_holds, lease
-from scripts.hub.lifecycle import Lifecycle
+from scripts.hub.lifecycle import UNANSWERED, Lifecycle
 from scripts.hub.master_grants import MasterGrants
 from scripts.hub.registry import Reactor
 from scripts.storage.errors import StoreSilent
@@ -20,6 +20,7 @@ from scripts.swarm import agent_reads, name_state, restore_parts
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmError, connect
 
 INTERVAL_MS = 300_000
+LOOK_MS = presence.BEAT_SECONDS * 1000
 BUCKET = "hub-reconciler"
 CLAIMS = "spoke-work"
 COMPLETED = "completed"
@@ -226,8 +227,18 @@ def _exited(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, 
     if isinstance(panes, list) and bool(agent.pane_id) and agent.pane_id not in panes:
         return True
     launched = max(agent.started_at, agent.launched_at, event.time)
-    hub_admitted = not agent.runtime_target
-    return hub_admitted and observed - launched >= reports.STARTUP_MS and reports.unlisted(report, agent, launched)
+    if agent.runtime_target or not reports.unlisted(report, agent, launched):
+        return False
+    return report.get("started_at", 0) > launched or observed - launched >= reports.STARTUP_MS
+
+
+def _back(snapshots: dict[str, dict[str, Any]], since: int) -> bool:
+    """Whether a hive reports a pod that started after ``since``, so that no agent it ran before can still run."""
+    return any(
+        part.get("started_at", 0) > since
+        for report in snapshots.values()
+        for part in (report, *report.get("pods", {}).values())
+    )
 
 
 def _live(report: dict[str, Any] | None, event: Envelope, agent: AgentRecord, now: int) -> bool:
@@ -300,29 +311,44 @@ class Reconciler:
         self._store = store
         self._lifecycle = lifecycle
         self._clock = clock
+        self._looked = 0
 
     def reactor(self) -> Reactor:
         return Reactor("reconciler", "swarm.*.reconcile.requested", lambda _: None, singleton=True, poll=self.poll)
 
     def poll(self, guard: Callable[[], bool] = lambda: True) -> None:
+        """A pass every INTERVAL_MS, and one at the first look after a hive reported a pod started since the last pass.
+        Every look, LOOK_MS apart, follows the resume orders that hold an exit."""
         if not guard():
             return
         entry = self._state.get(COMPLETED)
         now = self._clock()
-        if entry is not None and now < int(entry.value) + INTERVAL_MS:
+        completed = int(entry.value) if entry is not None else None
+        due = completed is None or now >= completed + INTERVAL_MS
+        if not due and now < self._looked + LOOK_MS:
             return
         if self._store is None:
             if BusConfig.from_environ().backend == "memory":
                 return
             self._store = connect()
-        try:
-            self._pass(self._store, entry, now, guard)
-        finally:
-            self._grants.sweep(self._store, guard)
+        self._looked = now
+        snapshots = reports.Reports(self._store.redis).live()
+        if due or _back(snapshots, completed or 0):
+            try:
+                self._pass(self._store, snapshots, entry, now, guard)
+            finally:
+                self._grants.sweep(self._store, guard)
+        self._follow(self._store, now, guard)
 
-    def _pass(self, store: RedisStore, entry: StateEntry | None, now: int, guard: Callable[[], bool]) -> None:
+    def _pass(
+        self,
+        store: RedisStore,
+        snapshots: dict[str, dict[str, Any]],
+        entry: StateEntry | None,
+        now: int,
+        guard: Callable[[], bool],
+    ) -> None:
         self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
-        snapshots = reports.Reports(store.redis).live()
         skipped: dict[str, str] = {}
         for slug in event_slugs(store):
             if not self._reconcile(store, self._lifecycle, slug, snapshots, skipped, now, guard):
@@ -331,6 +357,22 @@ class Reconciler:
             return
         self._record_skipped(skipped, now)
         self._write(COMPLETED, str(now).encode(), entry)
+
+    def _follow(self, store: RedisStore, now: int, guard: Callable[[], bool]) -> None:
+        """Hand the lifecycle, at ``now``, each exit an unanswered resume order holds, so an order its hive answered
+        failed or left unanswered until its deadline gives its task to a fresh agent within one look."""
+        self._lifecycle = self._lifecycle or Lifecycle(self._bus, store)
+        for slug in event_slugs(store):
+            for record in exit_holds.records(store, slug):
+                if not guard():
+                    return
+                hold = record["holds"][-1]
+                if hold["released_at"] is not None or hold["check"] != UNANSWERED:
+                    continue
+                agent = store.execution_registry.find(slug, record["execution"])
+                event = _start(self._bus, slug, agent) if agent is not None else None
+                if event is not None:
+                    self._lifecycle.follow(event, now)
 
     def _write(self, key: str, value: bytes, entry: StateEntry | None) -> None:
         if entry is None:

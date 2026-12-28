@@ -27,7 +27,7 @@ RECEIPT_SECONDS = 86400
 RESUME_RUN_SECONDS = 120
 RESUME_RENEW_SECONDS = 30
 RESUME_RUNS = 3
-RESUME_DEADLINE_MS = 1_800_000
+RESUME_DEADLINE_MS = 300_000
 
 
 @dataclass(frozen=True)
@@ -523,8 +523,11 @@ class Consumer:
                 "idle_ticks": 0,
                 **pod_identity.own(),
             }
-            relaunched = dead_resume.relaunched(current, placed, launched) if current.lane == MASTER else current
-            store.put_agent(order.slug, replace(relaunched, **moved))
+            if current.lane == MASTER:
+                store.put_agent(order.slug, replace(dead_resume.relaunched(current, placed, launched), **moved))
+            elif not store.execution_registry.set_launch(order.slug, current.execution_id, moved):
+                runtime.terminate(live)
+                return FOREIGN
         except Exception:
             runtime.terminate(live)
             raise
