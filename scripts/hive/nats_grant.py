@@ -101,7 +101,6 @@ CONTROLLER_BUCKETS = (
     "hub-outages",
     "inbox",
     "inbox-wake",
-    "inbox_legacy",
 )
 CONTROLLER_LOGINS = (
     f"{auth.PREFIX}:controller",

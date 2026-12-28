@@ -134,13 +134,10 @@ class ExecutionRegistry:
         fencing.bump(self.store, slug, fencing.IDENTITY_CONFLICTS)
         raise IdentityConflict(message)
 
-    def _fenced(self, slug: str, change: Callable[[dict[str, Any]], Any], *, history: bool = False) -> Any:
+    def _fenced(self, slug: str, change: Callable[[dict[str, Any]], Any]) -> Any:
         from scripts.swarm import lease
 
-        def archived(doc: dict[str, Any]) -> Any:
-            return fencing.change_with_archive(self.store, slug, doc, change)
-
-        return lease.fenced(self.store, slug, lease.EPOCH.get(), archived if history else change)
+        return lease.fenced(self.store, slug, lease.EPOCH.get(), change)
 
     def _project(self, slug: str, names: tuple[str, ...], *args: Any, **kwargs: Any) -> None:
         """Projects a committed placement; a failed projection drops its hosts so readers use the registry."""
@@ -207,9 +204,6 @@ class ExecutionRegistry:
                 for key, intent in doc["intents"].items()
                 if intent.get("execution_id") == key and key not in current
             ]
-            if not old and not stale and "archive_ref" in doc:
-                return 0, False
-            fencing.hydrate_archive(self.store, doc)
             for key in old:
                 doc["archive"][key] = doc["executions"].pop(key)
             for key in stale[:ARCHIVED_AT_ONCE]:
@@ -377,15 +371,13 @@ class ExecutionRegistry:
                 }
             return current, previous
 
-        current, previous = self._fenced(slug, admit, history=True)
+        current, previous = self._fenced(slug, admit)
         removed = previous.name if previous and previous.state != "finished" and previous.name != current.name else ""
         self._project(slug, (current.name, *((previous.name,) if previous else ())), current, removed=removed)
         return current
 
-    def check_uid(self, slug: str, agent: AgentRecord, doc: dict) -> None:
+    def check_uid(self, slug: str, agent: AgentRecord, doc: dict[str, Any]) -> None:
         uid = agent.runtime_target.get("pod_uid")
-        if uid:
-            fencing.hydrate_archive(self.store, doc)
         if uid and any(
             row.execution_id != agent.execution_id and row.runtime_target.get("pod_uid") == uid
             for row in records_of(doc)
@@ -469,7 +461,7 @@ class ExecutionRegistry:
             doc["executions"][execution_id] = updated.row()
             return (updated, current) if execution_id in heads and current.name in listed else None
 
-        shown = self._fenced(slug, change, history=True)
+        shown = self._fenced(slug, change)
         if shown is not None:
             self.store.project_agent(slug, *shown, latest=partial(self._row, slug, shown[0], listed_only=True))
 

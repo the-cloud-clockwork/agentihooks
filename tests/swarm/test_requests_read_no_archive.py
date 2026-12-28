@@ -31,13 +31,13 @@ def test_a_workers_requests_and_the_controllers_figures_read_no_archive(
     if migrated:
         fencing.migrate_records(store, "fixture", writers_upgraded=True)
     whole: list[str] = []
-    hydrate = fencing.hydrate_archive
+    read = fencing.read
 
-    def noted(store: Any, doc: dict[str, Any]) -> None:
+    def noted(store: Any, slug: str) -> dict[str, Any]:
         whole.append("document")
-        hydrate(store, doc)
+        return read(store, slug)
 
-    monkeypatch.setattr(fencing, "hydrate_archive", noted)
+    monkeypatch.setattr(fencing, "read", noted)
     reads = archive_reads(monkeypatch)
 
     claim = authority.admit(token, 100)
