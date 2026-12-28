@@ -171,6 +171,10 @@ class Worker:
 
 
 WORKERS: dict[str, tuple[Worker, ...]] = {
+    ".github/scripts/semgrep-guarded.sh": (
+        Worker("thread", "Shared Thread patches keep an exact shrinking baseline", ("BASE",), ("semgrep",)),
+        Worker("outage", "Outage rules for tests hold on every test file", ("RULES",), ("semgrep",)),
+    ),
     ".github/scripts/semgrep-parallel.sh": (
         Worker("own", "Own rules hold on their fixtures and the code", ("RULES",), ("semgrep",)),
         Worker(
@@ -180,7 +184,7 @@ WORKERS: dict[str, tuple[Worker, ...]] = {
             ("semgrep",),
             rewrites=True,
         ),
-    )
+    ),
 }
 
 

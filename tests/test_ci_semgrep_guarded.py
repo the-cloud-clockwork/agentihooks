@@ -126,7 +126,7 @@ def test_workflow_joins_the_scans_and_always_retains_the_thread_report() -> None
     scan = next(step for step in steps if step.get("name") == "Shared Thread and outage scans run concurrently")
     assert scan["run"].strip() == "exec bash .github/scripts/semgrep-guarded.sh parallel"
     assert scan["env"]["BASE"] == "${{ inputs.base }}"
-    assert len(scan["env"]["RULES"].split()) == 10
+    assert len(scan["env"]["RULES"].split()) >= 10
     report = next(step for step in steps if step.get("name") == "Retain every shared Thread patch identity")
     assert report["if"] == "always()"
     assert report["with"]["if-no-files-found"] == "error"

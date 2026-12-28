@@ -8,6 +8,8 @@
     "tests/test_ci_semgrep_guarded.py::test_both_scans_start_and_finish_before_either_failure_is_propagated",
     "tests/test_ci_semgrep_guarded.py::test_independent_modes_keep_protected_inputs_and_failure_status",
     "tests/test_ci_semgrep_guarded.py::test_workflow_joins_the_scans_and_always_retains_the_thread_report",
-    "tests/test_ci_semgrep_guarded.py::test_failure_regression_rejects_a_mutant_that_discards_wait_status"
-  ]
+    "tests/test_ci_semgrep_guarded.py::test_failure_regression_rejects_a_mutant_that_discards_wait_status",
+    "tests/ci_lab/test_static_gates.py::test_guarded_coordinator_keeps_each_protected_gate_identity_and_inputs"
+  ],
+  "semgrep_rule": ".semgrep/features/semgrep-guarded-waits.yml"
 }
