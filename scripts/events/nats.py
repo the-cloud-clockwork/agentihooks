@@ -12,7 +12,7 @@ import time
 from collections import deque
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor, wait
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from contextvars import copy_context
 from dataclasses import dataclass, fields, replace
 from typing import Any, cast
@@ -61,6 +61,7 @@ from .lab_names import RELAY_CONSUMER as RELAY_CONSUMER
 from .lab_names import RELAY_SUBJECT as RELAY_SUBJECT
 from .nats_legacy import legacy_filters, legacy_target, provision_events
 from .nats_names import existing_consumer, existing_stream, permits, queue_binding, root_stream
+from .nats_readers import Readers
 from .resource_names import legacy_queue_stream, legacy_stream_name
 from .resource_names import queue_stream as resource_queue_stream
 from .scope import RoutedLog, queue_lane, require_owner
@@ -328,6 +329,7 @@ async def _ensure_consumer(
     subject: str,
     policy: QueuePolicy,
     provision: bool,
+    start_sequence: int | None = None,
 ) -> api.ConsumerInfo | None:
     wanted = legacy_filters(subject) if stream in {EVENT_STREAM, "AGENTIHOOKS_EVENTS"} else [subject]
     info: api.ConsumerInfo | None = None
@@ -342,6 +344,15 @@ async def _ensure_consumer(
             raise ValueError(f"durable consumer {durable!r} filters {found[0]!r}, not {subject!r}")
     if provision:
         config = _consumer_config(durable, subject, policy)
+        if info is not None:
+            config = replace(
+                config,
+                deliver_policy=info.config.deliver_policy,
+                opt_start_seq=info.config.opt_start_seq,
+                opt_start_time=info.config.opt_start_time,
+            )
+        elif start_sequence is not None:
+            config = replace(config, deliver_policy=api.DeliverPolicy.BY_START_SEQUENCE, opt_start_seq=start_sequence)
         if len(wanted) > 1:
             config.filter_subject, config.filter_subjects = None, wanted
         if stream.endswith(("-DEAD", "_DEAD")):
@@ -359,9 +370,10 @@ async def _pull(
     policy: QueuePolicy,
     provision: bool,
     legacy: str | None = None,
+    start_sequence: int | None = None,
 ) -> tuple[JetStreamContext.PullSubscription, int | None]:
     durable = await existing_consumer(js, stream, durable, durable if legacy is None else legacy)
-    info = await _ensure_consumer(js, stream, durable, subject, policy, provision)
+    info = await _ensure_consumer(js, stream, durable, subject, policy, provision, start_sequence)
     subscription = await js.pull_subscribe_bind(durable=durable, stream=stream)
     return subscription, None if info is None else int(info.created.timestamp() * 1000)
 
@@ -578,7 +590,9 @@ class NatsEventLog:
         provision: bool,
         swarm: str | None = None,
         credentials: str | None = None,
+        readers: Readers | None = None,
     ) -> None:
+        self._readers = readers
         self._loop, self._js, self._policy = loop, js, policy
         self._credentials = credentials
         self._stream, self._provision, self._swarm = stream, provision, swarm
@@ -600,16 +614,17 @@ class NatsEventLog:
     def consumer(self, durable: str, subject: str, policy: QueuePolicy | None = None) -> NatsConsumer:
         """Return the consumer of ``durable`` on ``subject``, binding its pull subscription on the first call only, so
         a caller that asks again on every pass keeps one subscription on the connection."""
-        with self._lock:
+        with self._lock, self._readers.binding(self._swarm) if self._readers is not None else nullcontext():
             policy = policy or self._policy
             if self._policies.setdefault(durable, policy) != policy:
                 raise ValueError(f"durable consumer {durable!r} already has another policy")
+            start = None if self._readers is None else self._readers.resume(self._stream, durable)
             bound = self._consumers.get((durable, subject))
             if bound is not None:
-                self._loop.run(self._recover(bound, subject, policy))
+                self._loop.run(self._recover(bound, subject, policy, start))
                 return bound
             subscription, created = self._loop.run(
-                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable)
+                _pull(self._js, self._stream, consumer_name(durable), subject, policy, self._provision, durable, start)
             )
             consumer = NatsConsumer(
                 self._loop, subscription, self._js, policy, f"events.{durable}", self._swarm, self._credentials
@@ -618,12 +633,14 @@ class NatsEventLog:
             self._consumers[(durable, subject)] = consumer
             return consumer
 
-    async def _recover(self, consumer: NatsConsumer, subject: str, policy: QueuePolicy) -> None:
+    async def _recover(
+        self, consumer: NatsConsumer, subject: str, policy: QueuePolicy, start: int | None = None
+    ) -> None:
         durable = consumer._subscription._consumer
         try:
             info = await self._js.consumer_info(self._stream, durable)
         except NotFoundError:
-            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision)
+            info = await _ensure_consumer(self._js, self._stream, durable, subject, policy, self._provision, start)
         consumer.created = None if info is None else int(info.created.timestamp() * 1000)
 
 
@@ -978,6 +995,7 @@ class NatsBus:
         self._queues: dict[str, NatsWorkQueue] = {}
         self._buckets: dict[str, NatsStateStore] = {}
         self._views: dict[str, Future[Bus]] = {}
+        self._readers: Readers | None = None
         self._scan_lock = threading.Lock()
         self._skipped_views: dict[str, tuple[Exception, float]] = {}
         self._open_causes: dict[str, set[str]] = {}
@@ -1112,6 +1130,18 @@ class NatsBus:
 
         return ScopedStateStore(self, swarm, bucket) if self._config.scoped else self.state(bucket)
 
+    def select_swarms(self, source: Callable[[list[str]], Mapping[str, str | None]], durables: tuple[str, ...]) -> None:
+        self._readers = Readers(self, source, durables)
+
+    def _selected(self, swarms: list[str]) -> list[str]:
+        if self._readers is None:
+            return swarms
+        active = self._readers.select(swarms)
+        with self._lock:
+            for swarm in set(self._views).difference(active):
+                self._views.pop(swarm)
+        return active
+
     def open_swarms(self, within_s: float) -> dict[str, str]:
         """Open the view of every swarm of the account, OPEN_WORKERS side by side and all within one deadline, so a
         first read finds them open. Returns why each swarm that stayed closed did; the next read tries it again."""
@@ -1130,7 +1160,7 @@ class NatsBus:
                     closed[swarm] = f"{type(error).__name__}: {str(error) or 'no answer in time'}"
 
         with calls_within(within_s):
-            swarms = self._loop.run(discover_swarms(self._js))
+            swarms = self._selected(self._loop.run(discover_swarms(self._js)))
         with ThreadPoolExecutor(OPEN_WORKERS) as pool:
             list(pool.map(opened, swarms))
         return closed
@@ -1145,7 +1175,11 @@ class NatsBus:
         if self._config.provision:
             swarms = self._loop.run(discover_swarms(self._js))
             with self._scan_lock, calls_within(SWARM_OPEN_S):
+<<<<<<< HEAD
                 self._scan_swarms(swarms)
+=======
+                self._scan_swarms(self._selected(self._loop.run(discover_swarms(self._js))))
+>>>>>>> c41cff54ba (Limit hub readers to eligible swarms and preserve reopened cursors; t-hub-readers-running-swarms, closes #17453)
         with self._lock:
             legacy = [getattr(self, f"_legacy_{kind}")] if self._config.provision else []
             return legacy + [

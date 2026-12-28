@@ -2,7 +2,7 @@
   "id": "hub-opens-swarms-before-ready",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-hub-bus-open-before-ready",
-  "behaviour": "A starting hub opens the bus view of every swarm it finds, side by side and within one limit, after its responders subscribe and before it creates its serving file, so its first read waits for no view. A swarm that stays closed is named in the hub log with the reason, the hub becomes ready all the same, and the next read opens that swarm. A swarm started later is found by the next read, and threads that ask for one swarm at once share one view.",
+  "behaviour": "A starting hub opens the bus view of every eligible swarm it finds, side by side and within one limit, after its responders subscribe and before it creates its serving file, so its first read waits for no view. A swarm that stays closed is named in the hub log with the reason, the hub becomes ready all the same, and the next read opens that swarm. An eligible swarm started later is found by the next read, and threads that ask for one swarm at once share one view.",
   "seam": "scripts.hub.runner.main through runner.report_ready, scripts.events.nats.NatsBus.open_swarms and NatsBus.for_swarm",
   "tests": [
     "tests/hub/test_runner.py::test_a_hub_is_not_ready_until_its_slowly_opening_bus_is_open",

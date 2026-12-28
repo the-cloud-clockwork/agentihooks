@@ -19,8 +19,9 @@ from scripts.events.bus import Bus, Delivery, OpensSwarms, StateConflict, StateS
 from scripts.events.config import BusConfig
 from scripts.events.envelope import Envelope
 from scripts.events.factory import open_bus
+from scripts.events.nats import NatsBus
 from scripts.hive import auth, buckets
-from scripts.hub import exits, lease, master_grants, registry, slots
+from scripts.hub import exits, lease, master_grants, readers, registry, slots
 from scripts.hub.admission import Admission
 from scripts.hub.free_hub import FreeHub
 from scripts.hub.registry import Reactor, Registry
@@ -492,12 +493,15 @@ def main(argv: list[str]) -> int:
     slots.serve(bus, admitter=admission, free=free)
     exits.serve(bus)
     master_grants.serve(bus)
+    reactors = registry.configured(bus, source=source)
+    if isinstance(bus, NatsBus):
+        readers.configure(bus, reactors, lambda: admission.store)
     report_ready(bus, serving)
     verdict_bus.provision(bus)
     if config.backend == "nats":
         lab_records.provision(bus, config.replicas)
     known = None if free is None else lambda: free.known
-    hub = HubRunner(bus, registry.configured(bus, source=source), holder, detach=not args.once, free=known)
+    hub = HubRunner(bus, reactors, holder, detach=not args.once, free=known)
     keeper = None if args.once else Interval(functools.partial(_renew_leases, hub), every=LEASE_RENEW_S)
     settler = free and Interval(functools.partial(_settle_claims, hub, free), every=LEASE_RENEW_S)
     for beside in filter(None, (keeper, settler, copier, counter)):
