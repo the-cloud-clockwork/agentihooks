@@ -147,7 +147,7 @@ def test_conditions_list_shows_layers_and_matches(tmp_path, monkeypatch, capsys)
 
 @pytest.fixture
 def ambient_conditions(repo: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    conditions_dir = repo / ".claude" / "conditions"
+    conditions_dir = repo / ".agentihooks" / "conditions"
     conditions_dir.mkdir(parents=True)
     (conditions_dir / "pre-any-ambient.sh").write_text("echo")
     monkeypatch.chdir(repo)
