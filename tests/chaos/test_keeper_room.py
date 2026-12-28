@@ -8,7 +8,7 @@ allocation found the same, 31 MiB against 30 to 35 for 40 thousand keys, and too
 
 The sizes are the smallest that show the slope: measured three times each on 28 December 2026, a larger size of 20
 thousand keys gave 1004 to 2687 bytes a key and one of 40 thousand 1334 to 1601, against the 900 to 1800 the tests
-hold. The time grows with the keys the stream lacks and with the copies, so the stream lacks an eighth and has two
+hold. The time grows with the keys and the copies and little with what the stream lacks, an eighth here with two
 copies, which changes neither the lists the keeper holds nor how many lone servers run at once."""
 
 import asyncio
@@ -173,11 +173,12 @@ class Heavier(Keeper):
         return wanted, gate
 
 
+@pytest.mark.timeout(240)
 @pytest.mark.feature("keeper-repairs-within-its-memory")
 def test_the_measure_sees_a_keeper_that_holds_more_for_every_key_than_it_counts(tmp_path: Path) -> None:
     """Beside a keeper as it is, so what the measure finds more is what the heavier one holds beside its lists. Half
     of it is asked for, since a process gives new objects some of the room it holds already."""
-    found, keys = dict[str, int](), 10_000
+    found, keys = dict[str, int](), SIZES[0]
     for kind in (Keeper, Heavier):
         (tmp_path / kind.__name__).mkdir()
         found[kind.__name__] = measured(tmp_path / kind.__name__, keys, kind=kind)["python"]
