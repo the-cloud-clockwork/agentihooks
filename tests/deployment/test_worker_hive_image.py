@@ -190,7 +190,8 @@ def test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_por
     assert "8652" in worker["command"][-1]
     after = proof.split("name: hive-masters-late\n", 1)[1]
     assert "worker-hive: port 8652 is held by user 10001 outside this container" in after
-    assert "test ! -s /tmp/heard" in after
+    stops, silent = "\nmasters_stop_at_a_taken_port hive-masters-late\n", "-c worker)\" == 'took port 8652' ]]\n"
+    assert after.index(stops) < after.index(silent), "what the worker heard is read once the start has ended"
 
 
 def test_hive_build_tools_install_in_a_layer_cached_apart_from_the_source() -> None:

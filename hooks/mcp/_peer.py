@@ -4,8 +4,9 @@ A header is a claim any local process can make. The kernel's socket table is not
 other end, so a tool that must not trust a claim asks here.
 """
 
-import os
 from pathlib import Path
+
+from scripts.port_owner import holds, rows
 
 PROC = Path("/proc")
 LOOPBACK = frozenset({"0100007F", "0" * 24 + "01000000", "0" * 16 + "FFFF00000100007F"})
@@ -16,16 +17,9 @@ def _end(address: str) -> tuple[str, int]:
     return host, int(port, 16)
 
 
-def _rows(table: Path) -> list[str]:
-    try:
-        return table.read_text().splitlines()[1:]
-    except OSError:
-        return []
-
-
 def _inode(client: int, server: int, proc: Path) -> str:
     for table in ("tcp", "tcp6"):
-        for row in _rows(proc / "net" / table):
+        for row in rows(proc / "net" / table):
             fields = row.split()
             (local, local_port), (remote, remote_port) = _end(fields[1]), _end(fields[2])
             if (local_port, remote_port) == (client, server) and {local, remote} <= LOOPBACK:
@@ -33,19 +27,12 @@ def _inode(client: int, server: int, proc: Path) -> str:
     return ""
 
 
-def _holds(pid: Path, target: str) -> bool:
-    try:
-        return any(os.readlink(entry) == target for entry in (pid / "fd").iterdir())
-    except OSError:
-        return False
-
-
 def holder(client: int, server: int, proc: Path = PROC) -> int:
     """The lowest pid that holds the socket from port client to port server on loopback, 0 when none is found."""
     inode = _inode(client, server, proc)
     if inode in ("", "0"):
         return 0
-    pids = (int(entry.name) for entry in proc.iterdir() if entry.name.isdigit() and _holds(entry, f"socket:[{inode}]"))
+    pids = (int(entry.name) for entry in proc.iterdir() if entry.name.isdigit() and holds(entry, f"socket:[{inode}]"))
     return min(pids, default=0)
 
 

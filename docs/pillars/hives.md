@@ -5496,7 +5496,13 @@ servers, the command line, an ssh shell and every session of that home read it. 
 | herdr server | file socket | the config folder of the home |
 | Codex app server | file socket | the home and the `/tmp` of the container |
 
-A hive that runs workers, a workstation and a plain install ask for no secret.
+While the home keeps the secret, a port of its servers counts as its own only when a process of the same container
+listens on it. A listener outside the container stops the container start, `agentihooks hive run`, `agentihooks mcp start`,
+`agentihooks serena start` and every Claude or Codex launch, and nothing is sent to it. The reason reads
+`port <port> is held by user <id> outside this container`. The container start asks the same for `HIVE_SSH_PORT` before
+sshd comes up.
+
+A hive that runs workers, a workstation and a plain install ask for no secret and never ask who holds a port.
 
 ### Master services on a worker hive
 

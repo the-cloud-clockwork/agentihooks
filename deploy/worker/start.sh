@@ -146,6 +146,7 @@ SetEnv PATH=/opt/venv/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin NPM_CONF
 LogLevel VERBOSE
 EOF
   "$sshd" -t -f "$ssh_state/sshd_config"
+  [[ "$HIVE_RUNS" != masters ]] || python3 -m scripts.local_secret "${HIVE_SSH_PORT:-2222}"
   "$sshd" -D -e -f "$ssh_state/sshd_config" &
   sshd_pid=$!
   sleep 1

@@ -5,7 +5,7 @@ import time
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from scripts import session_bands
+from scripts import local_secret, session_bands
 from scripts.events import subjects
 from scripts.events.bus import Bus, StateConflict
 from scripts.events.config import SWARMS_ENV
@@ -343,6 +343,8 @@ def execute(
     from scripts.events.factory import open_bus
     from scripts.launch_admission import EXPORTS, MARK, check_account
 
+    if held := local_secret.refusal():
+        raise Unavailable(held)
     try:
         check_account(harness, account, environ)
     except RuntimeError as exc:

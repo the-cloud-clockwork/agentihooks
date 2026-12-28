@@ -833,7 +833,7 @@ def _refresh_root_bus() -> None:
 
 
 def _daemon(command: str) -> int:
-    from scripts import mcp_daemon, serena_router_daemon
+    from scripts import local_secret, mcp_daemon, serena_router_daemon
     from scripts.hive import daemon, lanes
     from scripts.hive.process_table import TABLE
 
@@ -842,6 +842,8 @@ def _daemon(command: str) -> int:
         _refresh_root_bus()
         serena_router_daemon.ensure()
         mcp_daemon.ensure()
+        if held := local_secret.refusal():
+            raise SystemExit(f"hive: {held}")
         with TABLE.serve():
             lanes.serve(os.environ)
             return daemon.run(lambda: daemon.clients(redis_client()))
