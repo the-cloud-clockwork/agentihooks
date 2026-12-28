@@ -13,6 +13,7 @@
     "tests/swarm/test_close_proof_gathered_first.py::test_a_writer_that_knows_no_landings_request_closes_as_before",
     "tests/swarm/test_close_proof_gathered_first.py::test_a_kept_answer_serves_its_own_ledger_and_landing_until_it_is_old",
     "tests/swarm/test_close_proof_gathered_first.py::test_a_write_that_closes_nothing_sends_one_request",
+    "tests/swarm/test_close_proof_gathered_first.py::test_a_close_that_names_no_task_is_left_to_the_write",
     "tests/swarm/test_tests_only_proof.py::test_a_run_of_the_landed_commit_is_read_before_the_newest_runs"
   ]
 }

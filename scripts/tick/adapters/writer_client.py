@@ -140,9 +140,11 @@ def in_process(slug: str, path: str, payload: dict[str, Any] | None = None) -> d
 
 
 def closing(payload: dict[str, Any] | None) -> list[dict[str, Any]]:
-    """The writes of one operations request that close a task."""
+    """The writes of one operations request that close a task; a write that names no task is left to the route code,
+    which refuses it."""
     ops: list[dict[str, Any]] = (payload or {}).get("ops") or []
-    return [op for op in ops if op.get("op") == "task_update" and (op.get("fields") or {}).get("state") == "done"]
+    updates = [op for op in ops if op.get("op") == "task_update" and str(op.get("item")).startswith("tasks/")]
+    return [op for op in updates if (op.get("fields") or {}).get("state") == "done"]
 
 
 def gathered(slug: str, ops: list[dict[str, Any]]) -> None:

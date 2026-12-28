@@ -207,3 +207,10 @@ def test_a_write_that_closes_nothing_sends_one_request(
     monkeypatch.setattr(writer_client, "ask", noted)
     host.update(**fields)
     assert sent == ["tasks/t1", "operations"]
+
+
+@pytest.mark.feature("close-proof-gathered-first")
+@pytest.mark.parametrize("item", [None, "t1", "phases/p1"])
+def test_a_close_that_names_no_task_is_left_to_the_write(item: str | None) -> None:
+    named = {"op": "task_update", "item": "tasks/t1", "fields": {"state": "done"}}
+    assert writer_client.closing({"ops": [{**named, "item": item}, {"op": "add"}, named]}) == [named]
