@@ -44,7 +44,7 @@ def writes(
 ) -> list[tuple[Any, ...]]:
     commands = direct + [command for batch in batches for command in batch]
     key = store.key("sw", "transfers")
-    return [command for command in commands if command[0] in ("HSET", "WATCH") and key in command[1:]]
+    return [command for command in commands if command[0] == "HSET" and command[1] == key]
 
 
 @pytest.mark.parametrize("reason", [None, "launch failed"])
