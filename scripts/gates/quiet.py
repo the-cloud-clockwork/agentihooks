@@ -184,8 +184,10 @@ def flags_command(store: Any, args: Any) -> None:
 def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: Path | None = None) -> list[str]:
     """Raise the flag of each agent quiet for ``QUIET_MINUTES`` and clear the others, on the shared marks, then copy
     those of the agents this machine runs. Steady tool calls count here only: the health findings that read
-    ``quiet_minutes`` look for a claim with no outcome, busy or not."""
+    ``quiet_minutes`` look for a claim with no outcome, busy or not. The waits are read again before a flag is raised,
+    so one declared since the pass began holds."""
     from scripts.hive import reports
+    from scripts.swarm import idle
 
     agents: dict[str, Any] = {agent.name: agent for agent in store.agents(slug)}
     marks, actions = Progress(store.redis, slug), list[str]()
@@ -196,7 +198,11 @@ def quiet_pass(store: Any, slug: str, rows: dict[str, Any], now_ms: int, home: P
     }
     standing = {name for name, minutes in quiet.items() if minutes >= QUIET_MINUTES}
     flagged = {name for name, mark in held.items() if mark.quiet}
-    for name in sorted(standing - flagged):
+    raising = sorted(standing - flagged)
+    waits = idle.waits(store.redis, slug, raising)
+    for name in raising:
+        if declared(waits[name], now_ms):
+            continue
         agent, minutes = agents[name], quiet[name]
         reason = refusal(slug, agent.task, minutes)
         marks.flag(name, reason, now_ms)

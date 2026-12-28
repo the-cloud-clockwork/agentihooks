@@ -60,7 +60,8 @@ def _flags() -> list[bool]:
         swarm_heartbeat.worked(call, env, redis, began + minute * MINUTE_MS)
 
     def standing() -> bool:
-        return bool(Progress(redis, SLUG).read(AGENT).quiet) or Verdicts(SLUG, quiet.NAME).path(AGENT).exists()
+        copies: Any = Verdicts(SLUG, quiet.NAME)
+        return bool(Progress(redis, SLUG).read(AGENT).quiet) or copies.path(AGENT).exists()
 
     def passed(minute: int) -> bool:
         quiet.quiet_pass(store, SLUG, rows, began + minute * MINUTE_MS)

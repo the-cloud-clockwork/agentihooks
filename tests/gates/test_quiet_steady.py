@@ -156,3 +156,19 @@ def test_a_wait_that_names_nothing_leaves_the_flag(rig: SimpleNamespace) -> None
     idle.declare_wait(rig.store.redis, SLUG, ME, clock("18:11"), " ", clock("18:06"))
     assert rig.marks.read(ME).quiet
     assert rig.flag.exists()
+
+
+@pytest.mark.feature("quiet-gate-knows-steady-work")
+def test_a_wait_declared_while_the_pass_runs_is_not_flagged(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = gate.quiet_minutes
+
+    def then_waits(*given: Any) -> dict[str, int]:
+        found = real(*given)
+        idle.declare_wait(rig.store.redis, SLUG, ME, clock("18:11"), "a build", clock("18:03"))
+        return found
+
+    monkeypatch.setattr(gate, "quiet_minutes", then_waits)
+    assert rig.tick(clock("18:03")) == []
+    assert not rig.flag.exists()
