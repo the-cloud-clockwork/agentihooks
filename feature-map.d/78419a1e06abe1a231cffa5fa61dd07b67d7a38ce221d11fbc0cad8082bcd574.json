@@ -1,0 +1,12 @@
+{
+  "id": "refuted-on-page",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-refuted-on-page",
+  "behaviour": "A refuted cause uses the existing task proof list, ordinary done tasks retain done, and a task that has not closed retains its actual state.",
+  "seam": "taskRow, taskProof and taskBlockers on the ledger page",
+  "tests": [
+    "tests/swarm_ledger/test_task_proof_page.py::RefutedTasksOnThePage::test_refutation_uses_the_existing_proof_list",
+    "tests/swarm_ledger/test_task_proof_page.py::RefutedTasksOnThePage::test_an_ordinary_done_task_and_blank_refutation_keep_done",
+    "tests/swarm_ledger/test_task_proof_page.py::RefutedTasksOnThePage::test_only_a_closed_refutation_changes_the_state_word"
+  ]
+}

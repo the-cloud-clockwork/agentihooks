@@ -2,6 +2,7 @@ import json
 import re
 import subprocess
 import unittest
+from typing import Any
 
 from tests.swarm_ledger.ledger_page import page_source
 
@@ -247,6 +248,53 @@ class TaskBlockersMirrorTheClaimRule(unittest.TestCase):
         running = {**INBOX, "territory": ["scripts/swarm"]}
         task = {"id": "t2", "title": "Deliver messages", "state": "open", "territory": ["scripts/swarm/tick.py"]}
         self.assertEqual(blockers([running, task]), ["", ""])
+
+
+def refuted_task() -> dict[str, Any]:
+    return {
+        **PLAIN,
+        "state": "done",
+        "done": True,
+        "kind": "troubleshoot",
+        "proof": {
+            "refuted": "The suspected inbox fault does not reproduce",
+            "evidence": "https://example.com/refuted",
+            "judged_by": "master",
+        },
+    }
+
+
+class RefutedTasksOnThePage(unittest.TestCase):
+    def test_refutation_uses_the_existing_proof_list(self) -> None:
+        tree = render(refuted_task())["tree"]
+        shown = texts(tree)
+        self.assertEqual(len(nodes(tree, "task-proof")), 1)
+        for text in (
+            "Contract and proof",
+            "Refuted",
+            "The suspected inbox fault does not reproduce",
+            "Evidence",
+            "https://example.com/refuted",
+            "Judged by",
+            "master",
+        ):
+            self.assertIn(text, shown)
+
+    def test_an_ordinary_done_task_and_blank_refutation_keep_done(self) -> None:
+        for proof in ({}, {"refuted": "   "}, {"evidence": "https://example.com/fix"}):
+            with self.subTest(proof=proof):
+                task = {**PLAIN, "state": "done", "done": True, "proof": proof}
+                meta = nodes(render(task)["tree"], "task-meta")[0]
+                self.assertIn("done", texts(meta))
+                self.assertNotIn("cause refuted", texts(meta))
+
+    def test_only_a_closed_refutation_changes_the_state_word(self) -> None:
+        for state in ("open", "claimed", "blocked", "pr"):
+            with self.subTest(state=state):
+                task = {**refuted_task(), "state": state, "done": False}
+                meta = nodes(render(task)["tree"], "task-meta")[0]
+                self.assertIn(state, texts(meta))
+                self.assertNotIn("cause refuted", texts(meta))
 
 
 if __name__ == "__main__":
