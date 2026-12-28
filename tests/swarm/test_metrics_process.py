@@ -1,5 +1,6 @@
 import importlib
 import os
+import pickle
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -65,6 +66,53 @@ def test_report_runs_in_its_own_process_with_the_same_input_result_and_time(
     assert process.report(rows, tasks, NOW, 3_600_000, ready, deadline=Deadline.after(30)) == expected
     assert sample["worker_pid"] != os.getpid()
     assert sample["worker_cpu_s"] >= 0
+
+
+@pytest.mark.feature("metrics-report-process")
+def test_a_live_sized_snapshot_fits_the_worker_without_losing_report_inputs(
+    process: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rows, tasks = replay()
+    tasks.extend(
+        {
+            "id": f"old-{index}",
+            "state": "open" if index < 2200 else "done",
+            "lane": "eng",
+            "description": f"{index}:" + "t" * 2700,
+        }
+        for index in range(11600)
+    )
+    doc = {"tasks": tasks, "comments": "d" * 32_000_000}
+    ready = stages.claimable(doc, stages.NO_FIX_PHASE, {"eng": 7})
+    event = {"kind": "added", "target": "tasks/old-0", "ts_ms": NOW - 1000, "payload": ""}
+    rows["ledger_events"].append(event)
+
+    def raw() -> tuple[Any, ...]:
+        return rows, tasks, NOW, 3_600_000, ready
+
+    event["payload"] = "r" * (98_100_000 - len(pickle.dumps((process.JOB, raw()))))
+    original_size = len(pickle.dumps((process.JOB, raw())))
+    print(
+        {
+            "rows_bytes": len(pickle.dumps(rows)),
+            "tasks_bytes": len(pickle.dumps(tasks)),
+            "ready_bytes": len(pickle.dumps(ready)),
+            "job_bytes": original_size,
+            "open_tasks": sum(task["state"] == "open" for task in tasks),
+            "done_tasks": sum(task["state"] == "done" for task in tasks),
+        }
+    )
+    assert 97_900_000 <= original_size <= 98_300_000
+    assert original_size > cpu_worker.PAYLOAD_LIMIT
+    expected = stage_detector.report(rows, tasks, NOW, 3_600_000, ready)
+    sample: dict[str, Any] = {}
+    monkeypatch.setattr(process.timing, "step", partial(sample_step, sample))
+    assert process.report(rows, tasks, NOW, 3_600_000, ready, deadline=Deadline.after(120)) == expected
+    assert sample["worker_pid"] != os.getpid()
+    assert sum(sample[key] for key in ("rows_bytes", "tasks_bytes", "ready_bytes")) < 2_000_000
+    assert process.WORKER.payload_limit == cpu_worker.PAYLOAD_LIMIT
+    assert doc["tasks"] is tasks and len(doc["comments"]) == 32_000_000
+    assert len(event["payload"]) > 30_000_000
 
 
 @pytest.mark.feature("metrics-report-process")
