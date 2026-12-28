@@ -39,6 +39,11 @@ def _agents(store: Any, slug: str) -> list[str]:
     return [*(store.key(slug, part) for part in AGENTS), *fenced]
 
 
+def listed(store: Any, slug: str) -> list[str]:
+    """The lists a swarm's agents are read whole from."""
+    return [store.key(slug, "agents"), store.key(slug, "desired-routes"), fence_key(slug, "executions")]
+
+
 def hive(store: Any, asking: str) -> list[str]:
     """What the record of a hive is read from."""
     return [registry.key(asking), *_state(store, f"hive-{asking}")]
