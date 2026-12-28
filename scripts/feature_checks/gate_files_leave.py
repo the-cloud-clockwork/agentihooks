@@ -5,6 +5,7 @@ import os
 import tempfile
 import time
 from pathlib import Path
+from typing import Any
 from unittest.mock import patch
 
 SLUG = "probe"
@@ -17,7 +18,7 @@ def cleaned() -> bool:
     from scripts.gates.budget import Budget
     from scripts.gates.subagents import SubagentBudget
 
-    budget = Budget(SLUG, SubagentBudget.name)
+    budget: Any = Budget(SLUG, SubagentBudget.name)
     with (
         tempfile.TemporaryDirectory() as root,
         patch("scripts.gates.log.swarm_home", return_value=Path(root)),

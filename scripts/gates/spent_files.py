@@ -3,7 +3,7 @@
 import random
 from pathlib import Path
 
-from scripts.gates.log import gates_dir
+from scripts.gates import log
 from scripts.gates.reruns import RerunBudget
 from scripts.gates.subagents import SubagentBudget
 from scripts.swarm.ledger_client import LedgerClient
@@ -23,7 +23,7 @@ def clean(slug: str, now: float) -> None:
     that wrote it. A task's counts leave only on the ledger's answer that it is done, TASK_KEPT_S after its last spend,
     since the done gate reopens a task for a day. safe_name writes "_" for several characters, so a folder holding one
     may stand for another task and stays. GitHub reruns nothing older than HEAD_KEPT_S."""
-    gates: Path = gates_dir(slug)
+    gates: Path = log.gates_dir(slug)  # pyright: ignore[reportUnknownMemberType]
     mark = gates / MARK
     if not gates.is_dir() or (mark.exists() and now - mark.stat().st_mtime < EVERY_S):
         return
