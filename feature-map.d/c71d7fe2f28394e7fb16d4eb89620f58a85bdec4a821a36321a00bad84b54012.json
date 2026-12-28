@@ -2,7 +2,7 @@
   "id": "handoff-observe-occupants",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t3005",
-  "behaviour": "Handoff observation reads each distinct eligible seat once in a fresh nontransactional Redis batch per pass and skips superseded pairs while preserving exact current occupant and generation matching, including reused names, future generations, missing seats, unlaunched successors and retained live bindings.",
+  "behaviour": "Handoff observation reads each distinct eligible seat once in a fresh nontransactional Redis batch per pass and skips superseded pairs while preserving exact current occupant and generation matching, including reused names, future generations, missing seats, unlaunched successors and retained live bindings; a row whose binding would not change is left unwritten, and hive execution reports are read once per host in one batch.",
   "seam": "scripts.handoff.transfers.observe and scripts.inbox.seats.SeatRegistry",
   "tests": [
     "tests/handoff/test_observe_occupancy.py::test_observe_requires_the_current_occupant_and_exact_generation",
@@ -13,7 +13,11 @@
     "tests/handoff/test_observe_occupancy.py::test_observe_refreshes_the_seat_snapshot_on_each_pass",
     "tests/handoff/test_observe_occupancy.py::test_observe_does_not_read_seats_without_eligible_transfers",
     "tests/inbox/test_occupants.py::test_occupants_batches_distinct_addresses_and_preserves_decoding",
-    "tests/inbox/test_occupants.py::test_occupants_does_not_open_a_pipeline_for_an_empty_input"
+    "tests/inbox/test_occupants.py::test_occupants_does_not_open_a_pipeline_for_an_empty_input",
+    "tests/handoff/test_observe_settled.py::test_an_absent_row_whose_binding_would_not_change_is_left_unwritten",
+    "tests/handoff/test_observe_settled.py::test_an_absent_row_whose_successor_turns_live_is_written_live",
+    "tests/handoff/test_observe_settled.py::test_a_pending_row_whose_successor_is_gone_is_written_absent",
+    "tests/handoff/test_observe_settled.py::test_hive_reports_are_read_once_for_every_host_in_one_round_trip"
   ],
   "semgrep_rule": "feature-handoff-observe-occupants"
 }
