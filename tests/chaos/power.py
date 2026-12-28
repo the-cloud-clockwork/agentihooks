@@ -68,7 +68,7 @@ DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 @dataclass(frozen=True)
 class Scene:
-    """Where the servers stand, one for each machine named, and how they keep their records. `reached_s` says for each machine how old a
+    """Where each machine's server stands and how they keep their records. `reached_s` says for each machine how old a
     write had to be for its kernel to have written it to the disk when the power went, `sync_on` gives a machine its
     own sync interval, `lead` names the server that leads both record streams, and `keeper` runs the stream keeper
     after the cut. `loss_s` is how long before the cut an acknowledged write of a key that is still being rewritten
@@ -249,7 +249,8 @@ class Cluster:
     def __init__(self, folder: Path, scene: Scene, binary: str) -> None:
         self.scene = scene
         self.servers = [
-            Server(folder / name, name, machine, binary) for name, machine in zip(SERVERS, scene.machines, strict=False)
+            Server(folder / name, name, machine, binary)
+            for name, machine in zip(SERVERS[: len(scene.machines)], scene.machines, strict=True)
         ]
         routes = [f"nats://127.0.0.1:{one.route}" for one in self.servers]
         for one in self.servers:
@@ -733,6 +734,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
         stages["written"] = since(began)
         before = {stream(bucket): await led(client, stream(bucket), 0.0) for bucket in STORES}
         marks = {one.name: one.log.stat().st_size for one in cluster.servers}
+        copies = await asyncio.to_thread(copies_set, cluster)
         if starting is not None:
             starting.cut()
         cut_at, lost = time.monotonic(), cluster.cut()
@@ -778,7 +780,7 @@ async def play(folder: Path, scene: Scene, within_s: float, binary: str | None =
             report["starters"] = await starting.back(within_s)
             stages["starters back"] = since(began)
         report["leaderless"] = await asyncio.to_thread(leaderless, cluster)
-        report["short_of_copies"] = await asyncio.to_thread(short_of_copies, cluster)
+        report["short_of_copies"] = await asyncio.to_thread(short_of_copies, cluster, copies)
         report["back"] = report["back"] and not report["leaderless"]
     except BaseException as error:
         report |= {"ended_by": repr(error), "keeper": journal(folder)}
@@ -802,18 +804,24 @@ def leaderless(cluster: Cluster) -> list[str]:
     return sorted(one.name for one in view.streams.values() if one.wanted > 1 and not one.leader)
 
 
-def short_of_copies(cluster: Cluster, within_s: float = COPIES_S) -> dict[str, str]:
-    """The streams that lead without the copies the scene made them with, each with what the servers show of it. They
-    are asked again until none is short or the time is over, since the servers make a copy anew in the seconds after
-    its stream leads."""
+def copies_set(cluster: Cluster) -> dict[str, int]:
     monitors = {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers}
-    wanted, stop = len(cluster.scene.copies), time.monotonic() + within_s
+    return {one.name: one.wanted for one in pages.read(monitors).streams.values()}
+
+
+def short_of_copies(cluster: Cluster, before: Mapping[str, int], within_s: float = COPIES_S) -> dict[str, str]:
+    """The streams that lead without the copies they were set to before the cut, or without a current copy for each
+    they are set to, each with what the servers show of it. They are asked again until none is short or the time is
+    over, since the servers make a copy anew in the seconds after its stream leads."""
+    monitors = {one.name: f"http://127.0.0.1:{one.monitor}" for one in cluster.servers}
+    stop = time.monotonic() + within_s
     while True:
-        view = pages.read(monitors)
         short = {
-            one.name: f"set to {one.wanted} copies, held by {list(one.holders)}, late {list(one.late)}"
-            for one in view.streams.values()
-            if one.leader and (one.wanted != wanted or len(one.copies) != wanted or one.late)
+            one.name: f"set to {one.wanted} copies, {before.get(one.name, one.wanted)} before the cut, held by"
+            f" {list(one.holders)}, late {list(one.late)}"
+            for one in pages.read(monitors).streams.values()
+            if one.leader
+            and (one.wanted != before.get(one.name, one.wanted) or len(one.copies) != one.wanted or one.late)
         }
         if not short or time.monotonic() > stop:
             return short

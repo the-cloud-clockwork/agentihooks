@@ -17,12 +17,13 @@ from dataclasses import dataclass
 from typing import Any
 
 from nats.aio.client import Client
+from nats.errors import TimeoutError as Unheard
 
 from scripts.stream_keeper import watch
 from scripts.stream_keeper.mend import Refused, ask
 
 LED_S, AGAIN_S, TRIES = 30.0, 0.5, 60
-NO_PLACE, ONE_S = 10075, 2.0
+NO_PLACE, ONE_S, SHOWN_S = 10075, 2.0, 10.0
 Told = Callable[[str, Mapping[str, Any]], None]
 
 
@@ -69,38 +70,43 @@ async def removed(client: Client, name: str, server: str) -> None:
         raise Refused(f"{server} was not taken out of {name}: {answer}")
 
 
-async def one_copy(client: Client, stream: watch.Stream) -> None:
+async def one_copy(client: Client, monitors: Mapping[str, str], stream: watch.Stream) -> None:
     """Set the stream to one copy, so that the servers let every other copy go with no server to make it anew on. A
-    stream without a leader gives no answer to it; an answer that refuses stops the way."""
+    stream without a leader gives no answer to it: only silence passes, and the pages say when it holds. Pages that
+    do not say so in time decide nothing, the answer to the next removal does."""
     try:
         await ask(client, f"STREAM.UPDATE.{stream.name}", {**stream.settings, "num_replicas": 1}, ONE_S)
     except Refused as refusal:
-        if refusal.code:
+        if not isinstance(refusal.__cause__, Unheard):
             raise
+    stop = time.monotonic() + SHOWN_S
+    while time.monotonic() < stop:
+        found = await seen(monitors, stream.name)
+        if found is not None and found.wanted == 1:
+            return
+        await asyncio.sleep(AGAIN_S)
 
 
-async def taken(client: Client, stream: watch.Stream, server: str, lowered: bool, tell: Told) -> bool:
-    """Take the server's copy out of the group. Servers that refuse it for want of another server to make the copy
-    on, as three servers that hold a copy each do, are asked again once the stream is set to one copy; whether the
-    stream stands at one copy afterwards."""
+async def taken(client: Client, monitors: Mapping[str, str], stream: watch.Stream, server: str, tell: Told) -> bool:
+    """Take the server's copy out of the group; whether the stream was set to one copy for it, which servers ask for
+    that refuse the removal for want of another server to make the copy on, as three that hold a copy each do."""
     try:
         await removed(client, stream.name, server)
-        return lowered
+        return False
     except Refused as refusal:
-        if lowered or refusal.code != NO_PLACE:
+        if refusal.code != NO_PLACE or not stream.settings:
             raise
     tell("lowered", {"copies": 1, "of": stream.wanted})
-    await one_copy(client, stream)
+    await one_copy(client, monitors, stream)
     await removed(client, stream.name, server)
     return True
 
 
 async def raised(client: Client, stream: watch.Stream, lowered: bool, tell: Told) -> None:
-    """Set a stream that was set to one copy back to the copies it had, which its leader answers with."""
     if not lowered:
         return
     answer = await ask(client, f"STREAM.UPDATE.{stream.name}", dict(stream.settings))
-    holds = answer["config"]["num_replicas"]
+    holds = (answer.get("config") or {}).get("num_replicas")
     if holds != stream.wanted:
         raise Refused(f"{stream.name} holds {holds} of its {stream.wanted} copies after it was set back to them")
     tell("raised", {"copies": stream.wanted})
@@ -118,7 +124,7 @@ async def lead(
     lowered = False
     for server in out:
         before = next((one for one in found.copies if one.server == server), None)
-        lowered = await taken(client, stream, server, lowered, tell)
+        lowered = await taken(client, monitors, stream, server, tell) or lowered
         taken_out.append(server)
         found = await gone(monitors, stream.name, server, before) or found
     try:

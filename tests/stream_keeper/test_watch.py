@@ -40,7 +40,7 @@ def test_a_stream_carries_the_settings_its_servers_show_and_is_the_same_stream_w
     view = watch.joined({A: (C, {("$G", "KV_kept"): held("", 14)}, {})})
 
     assert view.streams["KV_kept"].settings == {"num_replicas": 3}
-    assert view.streams["KV_kept"] == watch.Stream("KV_kept", "$G", 3, (watch.Copy(A, 5, 1, 14),))
+    assert view.streams["KV_kept"] == watch.Stream("KV_kept", "$G", 3, (watch.Copy(A, 5, 1, 14),), history=True)
 
 
 def test_a_server_whose_page_does_not_answer_is_named_silent() -> None:

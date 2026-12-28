@@ -10,7 +10,7 @@ from nats.aio.client import Client
 
 from scripts.events import nkey
 from scripts.stream_keeper import alone, lead, mend, service, watch
-from scripts.stream_keeper.service import STOPPED, Keeper, Settings
+from scripts.stream_keeper.service import REPAIR_STEPS, STOPPED, Keeper, Settings
 
 
 def settings(tmp_path: Path) -> Settings:
@@ -215,6 +215,20 @@ def test_a_repair_the_keeper_ended_in_the_middle_of_is_stopped_when_it_starts_ag
     assert again.stopped("KV_kept") and not again.stopped("KV_other")
     assert "after the step begun" in json.loads((tmp_path / "rescue" / "KV_kept" / STOPPED).read_text())["why"]
     assert Keeper(both).unfinished() == {}
+
+
+@pytest.mark.parametrize("last", ["lowered", "raised"])
+def test_a_repair_the_keeper_ended_in_with_its_stream_set_to_one_copy_names_that_step_when_it_starts_again(
+    tmp_path: Path, last: str
+) -> None:
+    first = Keeper(settings(tmp_path))
+    for step in REPAIR_STEPS[: REPAIR_STEPS.index(last) + 1]:
+        first.note("KV_kept", step)
+
+    again = Keeper(settings(tmp_path))
+
+    assert again.stopped("KV_kept")
+    assert f"after the step {last}" in json.loads((tmp_path / "rescue" / "KV_kept" / STOPPED).read_text())["why"]
 
 
 def test_a_gate_held_before_the_keeper_ended_is_opened_as_it_stood_once_every_stream_leads(

@@ -39,13 +39,13 @@ async def stops_at_the_refusal(client: Any, stream: Any, server: str) -> None:
     await removed(client, stream.name, server)
 
 
-async def taken(client: Any, stream: Any, server: str, lowered: bool) -> bool:
+async def taken(client: Any, stream: Any, server: str) -> bool:
     try:
         # ok: keeper-needs-no-spare-server
         await removed(client, stream.name, server)
-        return lowered
+        return False
     except Refused as refusal:
-        if lowered or refusal.code != NO_PLACE:
+        if refusal.code != NO_PLACE:
             raise
     await one_copy(client, stream)
     # ok: keeper-needs-no-spare-server
@@ -57,12 +57,12 @@ async def leaves_the_stream_at_one_copy(client: Any, stream: Any) -> None:
     lowered = False
     for server in stream.holders:
         # ruleid: keeper-needs-no-spare-server
-        lowered = await taken(client, stream, server, lowered)
+        lowered = await taken(client, stream, server) or lowered
 
 
 async def lead(client: Any, stream: Any) -> None:
     lowered = False
     for server in stream.holders:
         # ok: keeper-needs-no-spare-server
-        lowered = await taken(client, stream, server, lowered)
+        lowered = await taken(client, stream, server) or lowered
     await raised(client, stream, lowered)

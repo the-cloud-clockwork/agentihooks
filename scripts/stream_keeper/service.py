@@ -58,8 +58,8 @@ KEPT_RUNS = 2
 FILLER = "_keeper_fill"
 STOPPED = "stopped.json"
 GATE = "gate.json"
-REPAIR_STEPS = ("seen", "begun", "led", "mended", "stopped")
-CHANGING = ("begun", "led")
+REPAIR_STEPS = ("seen", "begun", "lowered", "raised", "led", "mended", "stopped")
+CHANGING = ("begun", "lowered", "raised", "led")
 MEND_TRIES, MEND_PAUSE_S = 5, 3.0
 MACHINE_ENV = "AGENTIHOOKS_KEEPER_MACHINE"
 

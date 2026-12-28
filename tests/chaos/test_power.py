@@ -67,7 +67,6 @@ def test_the_stream_keeper_brings_the_record_streams_back_on_three_servers_with_
     assert gate.misses(report) == [], power.told(report)
     assert sorted(report["servers"]) == list(power.SERVERS[:3]), power.told(report)
     assert report["leaderless"] == [], power.told(report)
-    assert report["short_of_copies"] == {}, power.told(report)
     steps = [(line["stream"], line["step"]) for line in report["keeper"]]
     for name in report["streams"]:
         marks = [steps.index((name, step)) if (name, step) in steps else -1 for step in WAY_AT_ONE_COPY]

@@ -46,8 +46,9 @@ copy, which the servers do not refuse, takes the waiting copies out, and sets
 the stream back to the copies it had once it leads; the servers then make the
 missing copies anew on the servers they were taken from. The journal says
 `lowered` before the stream is set to one copy and `raised` once its leader
-answered with its own count again. A stream whose journal ends on `lowered`
-stands at one copy and waits for a hand. A keeper that acts therefore needs the
+answered with its own count again. A repair that stops between the two says
+so, after the step lowered, and its stream may stand at one copy until a hand
+sets it back. A keeper that acts therefore needs the
 right to update the settings of the streams it keeps. With a server to spare
 nothing of a stream's settings is changed.
 
