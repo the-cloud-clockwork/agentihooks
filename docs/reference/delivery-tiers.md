@@ -66,6 +66,11 @@ release. A push to `dev` never starts it and waits for nothing. Each side runs i
 revision is installed from its own lock, so a package the head dropped is there for it and for nobody else. The released
 revision's own copy of the check grades, and a copy that cannot run turns the job red.
 
+A released copy can be older than the head's own way to load its modules. It then imports the ledger core, the server
+and the ledger maker by their bare names and freezes the clock there, while the head reads them through its package. The
+job puts `tests/swarm_ledger/package_names.py` into the environment of the head alone: those three names lead to the
+modules of the package, and a package from another tree than the replayed one is refused.
+
 ### Declare a wanted ledger change
 
 Add one JSON file of your own to `scripts/swarm_ledger/expected_changes/`, named after the task, in the same landing as
