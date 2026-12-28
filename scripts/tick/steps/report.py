@@ -34,7 +34,7 @@ from scripts.tick.deadline import Deadline
 from scripts.tick.engine import SLOW, cadence_s, interval_s
 from scripts.tick.pool import CLOSING_LANE
 from scripts.tick.step import Lane
-from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, hook_domains, pass_domains
+from scripts.tick.steps import DEADLINE, CallStep, DeclaredBox, actions_of, hook_domains, pass_domains
 from scripts.tick.steps.host import held, listed, viewed
 
 Get = Callable[[str], Any]
@@ -437,12 +437,12 @@ def _step_starvation(cli: Any, get: Get) -> list[str]:
     Every step's window floors to the configured cadence, critical and wide lanes included, not only the slow lane
     `interval_s` stretches: a cadence raised above a step's declared interval must raise its starvation alarm too,
     so three windows at the production cadence always clears the golden pass duration (`engine.GOLDEN_PASS_S`).
-    A call step does its work inside its run, so its cut run completes when it ends; any other step hands writes to the
-    pass and loses them when it is cut.
+    A step that writes only its own actions does its work inside its run, so its cut run completes when it ends; any
+    other step writes for the pass, which goes on without it when it is cut.
     """
-    cadence = cadence_s()
-    windows = {step.name: max(interval_s(step, cadence), cadence) for step in registry.steps()}
-    inside = frozenset(step.name for step in registry.steps() if isinstance(step, CallStep))
+    cadence, steps = cadence_s(), registry.steps()
+    windows = {step.name: max(interval_s(step, cadence), cadence) for step in steps}
+    inside = frozenset(step.name for step in steps if step.writes <= {actions_of(step.name)})
     return step_starvation.step(get("store"), get("slug"), cli.now_ms(), windows, inside)
 
 

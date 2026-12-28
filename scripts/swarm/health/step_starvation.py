@@ -3,7 +3,7 @@ has not completed within three of its windows.
 
 A pass record row counts as a completed run when its outcome is ok, or late without being abandoned. A row resting on
 its interval or a closed gate is not a run. A cut row is written when the lane ends, before its run does: that run
-completes once its own timed row reads success, unless its step hands writes to the pass, which a cut loses. Every
+completes once its own timed row reads success, unless its step writes for the pass, which went on without it. Every
 other row (abandoned, cut with no such end, held, failed or dropped) is a miss: the
 first miss after a completed run starts the starvation clock and each miss counts one pass. A step whose clock passes
 three windows, its interval from budgets.FLOORS at the tick cadence, sends the master seat one urgent inbox item per
