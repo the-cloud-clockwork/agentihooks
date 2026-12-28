@@ -1,7 +1,9 @@
+import os
 import shutil
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import pytest
@@ -19,17 +21,18 @@ def scanner() -> None:
 
 
 def scanned(folder: Path) -> tuple[subprocess.CompletedProcess[str], list[str]]:
-    packages, image, out = folder / PACKAGES, f"compiled-samples:{uuid4().hex[:12]}", folder / "out"
+    packages, image = folder / PACKAGES, f"compiled-samples:{uuid4().hex[:12]}"
     subprocess.run([sys.executable, "-m", "compileall", "-q", "-j", "2", str(packages)], check=True, timeout=120)
-    (folder / "Dockerfile").write_text("FROM scratch\nCOPY opt/ /opt/\n")
+    (folder / "Dockerfile").write_text("FROM scratch\\nCOPY opt/ /opt/\\n")
     build = ["docker", "build", "--quiet", "--tag", image, str(folder)]
     subprocess.run(build, check=True, capture_output=True, timeout=120)
-    try:
-        done = subprocess.run([*SCAN, image, str(out)], capture_output=True, text=True, timeout=180)
-    finally:
-        subprocess.run(["docker", "rmi", "--force", image], capture_output=True, timeout=60)
-    assert done.returncode in (0, 1), done.stderr
-    return done, (out / "findings.txt").read_text().splitlines()
+    with TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP")) as out:
+        try:
+            done = subprocess.run([*SCAN, image, out], capture_output=True, text=True, timeout=180)
+        finally:
+            subprocess.run(["docker", "rmi", "--force", image], capture_output=True, timeout=60)
+        assert done.returncode in (0, 1), done.stderr
+        return done, Path(out, "findings.txt").read_text().splitlines()
 
 
 @pytest.mark.docker
