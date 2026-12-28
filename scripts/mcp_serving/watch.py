@@ -52,17 +52,23 @@ def tell_by_home(mcp: FastMCP[Any]) -> None:
 
 
 async def refresh(mcp: FastMCP[Any]) -> bool:
-    """Reload what changed on disk and tell the listening sessions of each changed home; whether anything changed."""
     changed = await asyncio.to_thread(LIBRARY.refresh)
     if changed:
-        news = CHANGED.set(changed)
-        try:
-            await mcp.notify_resources_changed()
-            await mcp.notify_prompts_changed()
-            await mcp.notify_tools_changed()
-        finally:
-            CHANGED.reset(news)
+        await tell_changed(mcp, changed)
     return bool(changed)
+
+
+async def tell_changed(mcp: FastMCP[Any], changed: frozenset[Path]) -> None:
+    from hooks.mcp._lifespan import changes
+
+    changes(mcp).mark(changed)
+    news = CHANGED.set(changed)
+    try:
+        await mcp.notify_resources_changed()
+        await mcp.notify_prompts_changed()
+        await mcp.notify_tools_changed()
+    finally:
+        CHANGED.reset(news)
 
 
 async def _watch(mcp: FastMCP[Any]) -> None:
@@ -80,14 +86,16 @@ async def _watch(mcp: FastMCP[Any]) -> None:
 
 @asynccontextmanager
 async def content_lifespan(mcp: FastMCP[Any]) -> AsyncGenerator[dict[str, Any]]:
-    """One watcher for as long as the server serves; a server that is only built has none."""
-    watcher = asyncio.create_task(_watch(mcp))
-    try:
-        yield {}
-    finally:
-        watcher.cancel()
-        with suppress(asyncio.CancelledError):
-            await watcher
+    from hooks.mcp._lifespan import source_lifespan
+
+    async with source_lifespan(mcp):
+        watcher = asyncio.create_task(_watch(mcp))
+        try:
+            yield {}
+        finally:
+            watcher.cancel()
+            with suppress(asyncio.CancelledError):
+                await watcher
 
 
 def package_instructions() -> str:
