@@ -84,6 +84,8 @@ def mail(landed: Any, monkeypatch: pytest.MonkeyPatch) -> Any:  # noqa: F811
     """The inbox, an open item a peer sent the agent, and the notice of an ended wait on the agent's task."""
 
     def commit(path: str) -> dict[str, Any]:
+        if path == f"repos/o/r/git/trees/{'a' * 40}?recursive=1":
+            return {"tree": [], "truncated": False}
         assert path == f"repos/o/r/commits/{'a' * 40}?per_page=100&page=1"
         return {"files": [{"filename": "scripts/swarm/cli.py"}]}
 
