@@ -20,6 +20,7 @@ def test_workers_leave_rising_room_for_the_expert_until_the_expert_seat_pass(
     rig.rows["t1"]["lane"] = lane
     if lane == "plan":
         rig.rows["t1"]["kind"] = "plan"
+        rig.admitter.view._full.state = lambda slug: rig.found
     for room in (1, 13, 26, 13, 22, 1):
         _measured(rig, cap, room)
         answer = rig.admitter.admit(SLUG, ask(lane=lane))
