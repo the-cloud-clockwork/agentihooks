@@ -130,7 +130,7 @@ class Reload(unittest.TestCase):
         self.assertGreater(server.code_stamp(), 0)
 
 
-class ImportedCode(unittest.TestCase):
+class TestImportedCode(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp(prefix="ledger-root-"))
         self.dirs = tuple(self.root / d.relative_to(server.ROOT) for d in server.CODE_DIRS)
