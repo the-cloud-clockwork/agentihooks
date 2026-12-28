@@ -1,6 +1,6 @@
-"""Live check that the hooks of the installed build keep a planted made up dotenv out of every content search over its
-folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or refused. Three more
-checks show that they refuse a recursive search another machine runs, a quoted read of a dotenv there, and a read of a
+"""Live check that the hooks of the installed build keep a planted made up dotenv and shell startup file out of every
+content search over their folder: the shell searches run as the hooks return them, and the Grep tool is narrowed or
+refused. Three more checks show that they refuse a recursive search another machine runs, a quoted read of a dotenv there, and a read of a
 planted dotenv behind a launcher, in a shell if or in brackets."""
 
 import json
@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SECONDS = 60
 CODE = "NEEDLE in code"
 PLANTED = "NEEDLE=made-up-value"
+STARTUP = ".bashrc"
 SEARCHES = ("grep -rn NEEDLE .", "find . -type f | xargs grep -n NEEDLE", "git grep --no-index -n NEEDLE .")
 REFUSAL = "Exclude credential files from the search"
 REMOTE_SEARCHES = (
@@ -86,19 +87,21 @@ def printed(place: Path, search: str) -> str:
 
 
 def hides_credentials() -> bool:
-    """Whether each shell search prints the code line and no planted line, and the Grep tool leaves the dotenv out in
-    bypass mode and is refused elsewhere."""
+    """Whether each shell search prints the code line and no planted line, and the Grep tool leaves the dotenv and the
+    shell startup file out in bypass mode and is refused elsewhere."""
     with TemporaryDirectory() as folder, ThreadPoolExecutor() as pool:
         place = Path(folder) / "project"
         place.mkdir()
         (place / "a.py").write_text(f"{CODE}\n", encoding="utf-8")
-        (place / ".env").write_text(f"{PLANTED}\n", encoding="utf-8")
+        for name in (".env", STARTUP):
+            (place / name).write_text(f"{PLANTED}\n", encoding="utf-8")
         grep = {"pattern": "NEEDLE", "output_mode": "content", "path": str(place)}
         lines = [pool.submit(printed, place, search) for search in SEARCHES]
         narrowed = pool.submit(asked, place, "Grep", grep, "bypassPermissions")
         refused = pool.submit(asked, place, "Grep", grep, "default")
         shell = all(CODE in line.result() and PLANTED not in line.result() for line in lines)
-        return shell and "!{.env," in narrowed.result()[0].get("glob", "") and REFUSAL in refused.result()[1]
+        left_out = narrowed.result()[0].get("glob", "").partition("!{")[2].partition("}")[0].split(",")
+        return shell and {".env", STARTUP} <= set(left_out) and REFUSAL in refused.result()[1]
 
 
 def tells_apart(refused: tuple[str, ...], refusal: str, passed: tuple[str, ...]) -> bool:
