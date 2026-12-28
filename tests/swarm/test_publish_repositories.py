@@ -747,7 +747,7 @@ def test_a_ruff_warning_does_not_hide_the_findings_of_the_fallback(
     monkeypatch.chdir(p.swarm)
     with pytest.raises(SwarmError) as refused:
         publish.publish("swarm", p.agent, str(p.swarm), p.ledger, "Bad bundle", ["chosen.py"])
-    assert "are deprecated" in str(refused.value)
+    assert "ruff.toml" in str(refused.value)
     assert "chosen.py:1:8: F401 " in str(refused.value)
 
 

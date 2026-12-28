@@ -131,16 +131,16 @@ def _streams_as_one(argv: list[str], *, capture_output: bool, **options: Any) ->
     return done
 
 
-def _shortened(part: str) -> str:
-    """The first and last SHOWN lines of what a gate wrote, with a line between them that counts the ones left out."""
+def _shortened(part: str, command: str) -> str:
+    """The first and last SHOWN lines of what a gate wrote; a line between them counts the ones left out and names the
+    command that shows them."""
     lines = part.splitlines()
     if (left := len(lines) - 2 * SHOWN) <= 0:
         return part
-    gap = f"... {left} lines left out; python -m scripts.ci_prepush shows them ..."
-    return "\n".join([*lines[:SHOWN], gap, *lines[-SHOWN:]])
+    return "\n".join([*lines[:SHOWN], f"... {left} lines left out, shown by: {command}", *lines[-SHOWN:]])
 
 
-def failed_gates(output: str) -> str:
+def failed_gates(output: str, command: str) -> str:
     """The names of the failed gates of a red prepush check, then the part of its output each of them wrote, shortened;
     the whole output when it names no failed gate."""
     closing = re.search(r"^ci_prepush: (.+) failed; fix them, commit and run again", output, re.MULTILINE)
@@ -151,15 +151,16 @@ def failed_gates(output: str) -> str:
         part = re.search(rf"^ci_prepush: {name}\n.*?(?=ci_prepush: {name} took )", output, re.MULTILINE | re.DOTALL)
         if part is None:
             return output.strip()
-        parts.append(_shortened(part[0].strip()))
+        parts.append(_shortened(part[0].strip(), command))
     return "\n".join([closing[1], *parts])
 
 
 def prepush(argv: list[str], root: Path, red: str = "") -> str:
     """Run the prepush check of a worktree and return its output, or refuse with its failed gates after the words of
     red, the command by default."""
-    named = red or f"{shlex.join(argv)} failed: "
-    return execute(argv, root, runner=_streams_as_one, refusal=lambda output: f"{named}{failed_gates(output)}")
+    command = shlex.join(argv)
+    named = red or f"{command} failed: "
+    return execute(argv, root, runner=_streams_as_one, refusal=lambda output: f"{named}{failed_gates(output, command)}")
 
 
 def git(root: Path, *args: str) -> str:
