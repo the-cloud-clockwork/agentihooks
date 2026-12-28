@@ -12,30 +12,28 @@ from scripts.ci_mutation.selection import run_stats_with_flake_ledger, run_unit
 @pytest.mark.feature("mutation-process-memory-limit")
 @pytest.mark.parametrize("result", [0, 1])
 def test_each_mutant_records_its_own_peak_address_space_and_resident_memory(
-    result: int, capsys: pytest.CaptureFixture[str], tmp_path: Path
+    result: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def run_tests(*args: Any, **kwargs: Any) -> int:
         allocation = bytearray(32 * 1024 * 1024)
         assert allocation[-1] == 0
         return result
 
+    monkeypatch.chdir(tmp_path)
     memory = KillMemory(tmp_path / "killers")
     assert run_unit(run_tests, object(), "sample.__mutmut_1", ["test"], ["test"], memory, object()) == result
-    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("MUTATION_MEMORY "))
-    record = json.loads(line.removeprefix("MUTATION_MEMORY "))
+    record = json.loads((tmp_path / "mutation-memory.jsonl").read_text())
     assert record["name"] == "sample.__mutmut_1"
     assert record["virtual_bytes"] >= record["resident_bytes"] >= 32 * 1024 * 1024
 
 
 @pytest.mark.feature("mutation-process-memory-limit")
-def test_clean_statistics_record_the_same_memory_measurements(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_clean_statistics_record_the_same_memory_measurements(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MUTANT_UNDER_TEST", "parent")
     runner = SimpleNamespace(_pytest_add_cli_args=[], run_stats=lambda **kwargs: 0)
     assert run_stats_with_flake_ledger(runner, ["test"], tmp_path / "stats.json") == 0
-    line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("MUTATION_MEMORY "))
-    record = json.loads(line.removeprefix("MUTATION_MEMORY "))
+    record = json.loads((tmp_path / "mutation-memory.jsonl").read_text())
     assert record["name"] == "stats"
     assert record["virtual_bytes"] >= record["resident_bytes"] > 0
 
@@ -59,13 +57,15 @@ def test_report_retains_each_mutants_measurements_beside_its_verdict(
         json.dumps({"exit_code_by_key": {name: 1}, "durations_by_key": {}, "estimated_durations_by_key": {}})
     )
     measured = {"virtual_bytes": 100_000_000, "resident_bytes": 50_000_000}
-    (tmp_path / "run.log").write_text(
-        "Other output\nMUTATION_MEMORY "
-        + json.dumps({"name": name, "virtual_bytes": 1, "resident_bytes": 1})
-        + "\nMUTATION_MEMORY "
-        + json.dumps({"name": name, **measured})
-        + "\nMUTATION_MEMORY "
-        + json.dumps({"name": name, "virtual_bytes": 2, "resident_bytes": 2})
+    (tmp_path / "mutation-memory.jsonl").write_text(
+        "\n".join(
+            json.dumps(record)
+            for record in (
+                {"name": name, "virtual_bytes": 1, "resident_bytes": 1},
+                {"name": name, **measured},
+                {"name": name, "virtual_bytes": 2, "resident_bytes": 2},
+            )
+        )
         + "\n"
     )
     rows = collect_results(Path("hooks/sample.py"))

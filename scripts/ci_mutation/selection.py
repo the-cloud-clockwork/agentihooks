@@ -466,10 +466,11 @@ def run_stats_with_flake_ledger(test_runner: Any, tests: list[str], output: Path
     test_runner._pytest_add_cli_args.extend(["-p", "xdist", "-p", "tests.flake_ledger"])
     previous = os.environ.get("CI_FLAKES")
     os.environ["CI_FLAKES"] = str(flakes)
+    peaks = Path.cwd() / "mutation-memory.jsonl"
     try:
         return test_runner.run_stats(tests=tests)
     finally:
-        record_memory("stats")
+        record_memory("stats", peaks)
         if previous is None:
             os.environ.pop("CI_FLAKES", None)
         else:
@@ -770,12 +771,13 @@ def run_unit(
 ) -> int:
     if tests and not chosen:
         return 0
+    peaks = memory.folder.parent / "mutation-memory.jsonl"
     try:
         return run_tests(runner, mutant_name=mutant_name, tests=memory.prepare(mutant_name, chosen))
     except engine.BadTestExecutionCommandsException:
         return 1
     finally:
-        record_memory(mutant_name)
+        record_memory(mutant_name, peaks)
 
 
 def forked_children(retry: Callable[[int, int], int | None] | None = None) -> ModuleType:

@@ -22,19 +22,15 @@ RETRY_SECONDS = 130.0
 RUNNING = struct.Struct("dQ")
 
 
-def record_memory(name: str | None) -> None:
+def record_memory(name: str | None, output: Path) -> None:
     fields = dict(line.split(":", 1) for line in Path("/proc/self/status").read_text().splitlines())
-    print(
-        "MUTATION_MEMORY "
-        + json.dumps(
-            {
-                "name": name,
-                "virtual_bytes": int(fields["VmPeak"].split()[0]) * 1024,
-                "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
-            }
-        ),
-        flush=True,
-    )
+    record = {
+        "name": name,
+        "virtual_bytes": int(fields["VmPeak"].split()[0]) * 1024,
+        "resident_bytes": int(fields["VmHWM"].split()[0]) * 1024,
+    }
+    with output.open("a") as stream:
+        stream.write(json.dumps(record) + "\n")
 
 
 def node_number(test: str) -> int:
