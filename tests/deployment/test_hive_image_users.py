@@ -162,6 +162,20 @@ def test_a_start_as_the_master_user_stops_before_a_server_whose_port_is_held_out
 
 
 @pytest.mark.feature("own-servers-port-owner")
+def test_a_start_as_the_master_user_asks_for_its_own_ports_and_not_for_those_of_an_earlier_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    taken = Listener()
+    kept = tmp_path / "users/master/.agentihooks" / SERVERS
+    kept.parent.mkdir(parents=True)
+    kept.write_text(f"{NAMES[0]}={'ab' * 32}\nMCP_PORT={taken.port}\n")
+    settings = {"HIVE_RUNS": "masters", "PYTHONPATH": _beside(tmp_path)}
+    result, _, _ = _start(tmp_path, monkeypatch, user="master", settings=settings)
+    assert taken.received() == b""
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.feature("own-servers-port-owner")
 def test_a_start_as_the_worker_user_asks_nobody_who_holds_a_port(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

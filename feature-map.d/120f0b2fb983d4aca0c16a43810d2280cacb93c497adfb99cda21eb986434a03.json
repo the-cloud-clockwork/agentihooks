@@ -15,6 +15,7 @@
     "tests/test_port_owner.py::test_a_home_without_a_secret_takes_an_open_port_as_its_running_server",
     "tests/test_port_owner.py::test_a_home_with_a_secret_takes_its_own_listener_as_its_running_server",
     "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_stops_before_a_server_whose_port_is_held_outside",
+    "tests/deployment/test_hive_image_users.py::test_a_start_as_the_master_user_asks_for_its_own_ports_and_not_for_those_of_an_earlier_start",
     "tests/deployment/test_hive_image_users.py::test_a_start_as_the_worker_user_asks_nobody_who_holds_a_port",
     "tests/deployment/test_worker_hive_image.py::test_kind_proof_starts_a_masters_container_beside_a_worker_that_took_its_port_first"
   ]

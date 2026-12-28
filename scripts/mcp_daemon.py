@@ -517,7 +517,7 @@ def _answer(method: str, path: str) -> bytes | None:
 
     server = http.client.HTTPConnection(configured_host(), configured_port(), timeout=10)
     try:
-        server.request(method, path, headers=local_secret.carried())
+        server.request(method, path, headers=local_secret.carried(configured_port()))
         answer = server.getresponse()
         return answer.read() if answer.status == 200 else None
     except (OSError, http.client.HTTPException):
@@ -566,6 +566,8 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
     named a corpse while the live daemon went untracked, so `stop` reported
     "nothing running" and the real process could not be killed through the CLI.
     """
+    from scripts import local_secret
+
     if transport not in NETWORK_TRANSPORTS:
         return DaemonState(
             running=False, backend="none", transport=transport, detail=f"unknown transport {transport!r}"
@@ -588,6 +590,8 @@ def ensure_running(transport: str, python: str, cwd: str, *, restart: bool = Tru
                 detail="already running",
             )
 
+        if held := local_secret.refusal(configured_port()):
+            return DaemonState(running=False, backend=resolve_backend(), transport=transport, detail=held)
         if resolve_backend() == "systemd":
             return _start_systemd(transport)
         return _start_pidfile(transport, python, cwd)
@@ -624,6 +628,8 @@ def _start_systemd(transport: str) -> DaemonState:
 
 def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
     """Spawn and record. Caller holds the lock — see ``ensure_running``."""
+    from scripts import local_secret
+
     host, port = configured_host(), configured_port()
     try:
         pid = _spawn_detached(python, transport, cwd)
@@ -655,7 +661,9 @@ def _start_pidfile(transport: str, python: str, cwd: str) -> DaemonState:
                 detail=f"daemon exited immediately — see {logfile()}",
             )
         if port_open(host, port, timeout=0.25):
-            return DaemonState(running=True, backend="pidfile", pid=pid, transport=transport, detail=f"{host}:{port}")
+            held = local_secret.refusal(port)
+            detail = held or f"{host}:{port}"
+            return DaemonState(running=not held, backend="pidfile", pid=pid, transport=transport, detail=detail)
         time.sleep(0.02)
 
     return DaemonState(
@@ -673,8 +681,14 @@ def restart(transport: str, python: str, cwd: str) -> DaemonState:
 
 def ensure() -> bool:
     """Start the server when nothing answers on its port. A launch goes on without it: its tools are missing, the
-    session is not."""
-    if port_open(configured_host(), configured_port()):
+    session is not. A port held outside this container is not taken as the server's."""
+    from scripts import local_secret
+
+    answers = port_open(configured_host(), configured_port())
+    if held := local_secret.refusal(configured_port()):
+        print(f"agentihooks MCP server is down: {held}", file=sys.stderr)
+        return False
+    if answers:
         return True
     try:
         python = str(tool_deps.command_python() or sys.executable)

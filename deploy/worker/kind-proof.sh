@@ -389,6 +389,58 @@ PY
 masters_use_their_servers hive-masters
 worker_is_refused hive-masters worker 2222 '8644 8645'
 echo 'a worker beside the masters container got no answer from its servers, and the masters home used both through its own entries' | tee -a "$out/masters.txt"
+kubectl apply -f - <<EOF
+apiVersion: v1
+kind: Pod
+metadata:
+  name: hive-masters-late
+spec:
+  restartPolicy: Never
+  securityContext: {runAsUser: 10002, runAsGroup: 10002, fsGroup: 10002}
+  initContainers:
+    - name: worker
+      image: $image
+      imagePullPolicy: IfNotPresent
+      restartPolicy: Always
+      securityContext: {runAsUser: 10001, runAsGroup: 10001}
+      startupProbe:
+        exec: {command: [test, -e, /tmp/taken]}
+        periodSeconds: 1
+        failureThreshold: 60
+      command:
+        - python3
+        - -uc
+        - |
+          import pathlib, socket
+          with socket.create_server(('127.0.0.1', 8652)) as taken:
+              print('took port 8652')
+              pathlib.Path('/tmp/taken').touch()
+              while True:
+                  client, _ = taken.accept()
+                  with client:
+                      if sent := client.recv(65536):
+                          print('heard', sent)
+  containers:
+    - name: masters
+      image: $image
+      imagePullPolicy: IfNotPresent
+      env:
+        - {name: HIVE_RUNS, value: masters}
+EOF
+masters_stop_at_a_taken_port() {
+  local code=
+  for _ in {1..120}; do
+    code="$(kubectl get pod "$1" -o jsonpath='{.status.containerStatuses[?(@.name=="masters")].state.terminated.exitCode}')"
+    [[ -z "$code" ]] || break
+    sleep 1
+  done
+  kubectl logs "$1" -c masters | tee "$out/masters-late.txt"
+  [[ "$code" == 1 ]]
+  grep -qx 'worker-hive: port 8652 is held by user 10001 outside this container' "$out/masters-late.txt"
+}
+masters_stop_at_a_taken_port hive-masters-late
+[[ "$(kubectl logs hive-masters-late -c worker)" == 'took port 8652' ]]
+echo 'a masters container beside a worker that took its port first stopped, named the port and sent nothing to it' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
 [[ "$restarts" == 0 ]]

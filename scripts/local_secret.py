@@ -7,6 +7,8 @@ the command line and the probes of that home send it. While it is unset nothing 
     python -m scripts.local_secret
 
 makes the settings file of a masters container: the secret, kept from the last start, and the ports of its two servers.
+It ends with a named reason while a listener outside the container holds one of them; with ports as arguments it writes
+nothing and asks for those.
 """
 
 from __future__ import annotations
@@ -16,10 +18,11 @@ import hmac
 import re
 import secrets
 import shlex
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from scripts import mcp_daemon
+from scripts import mcp_daemon, port_owner
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -43,8 +46,21 @@ def router_port() -> int:
     return int(mcp_daemon.setting(ROUTER_PORT, "8643"))
 
 
-def carried() -> dict[str, str]:
-    """The header a process of this home sends to its own servers."""
+def refusal(*ports: int) -> str:
+    """Names a listener outside this container on one of the ports, by default those of the two servers.
+
+    Only a home that keeps a secret asks; any other gets "".
+    """
+    if not configured():
+        return ""
+    asked = ports or (mcp_daemon.configured_port(), router_port())
+    return next(filter(None, map(port_owner.foreign, asked)), "")
+
+
+def carried(port: int) -> dict[str, str]:
+    """The header a process of this home sends to its own server on the port, refused while another container holds it."""
+    if held := refusal(port):
+        raise port_owner.Taken(held)
     return {HEADER: secret} if (secret := configured()) else {}
 
 
@@ -96,8 +112,9 @@ def guards(held: str) -> list[Middleware]:
     return [Middleware(Guard, held)] if held else []
 
 
-def keep(path: Path, container: Mapping[str, str]) -> None:
-    """Write the settings file: the secret it already holds or a new one, and the ports the container names or its own."""
+def keep(path: Path, container: Mapping[str, str]) -> dict[str, str]:
+    """Write and return the settings: the secret the file already holds or a new one, and the ports the container names
+    or its own."""
     lines = path.read_text().splitlines() if path.is_file() else []
     held = next((line.partition("=")[2] for line in lines if line.startswith(f"{VARIABLE}=")), "")
     settings = {VARIABLE: held or secrets.token_hex(32)}
@@ -107,9 +124,15 @@ def keep(path: Path, container: Mapping[str, str]) -> None:
     following.chmod(0o600)
     following.write_text("".join(f"{name}={shlex.quote(value)}\n" for name, value in settings.items()))
     following.replace(path)
+    return settings
 
 
 if __name__ == "__main__":
     from hooks.config import environ_without_files
 
-    keep(mcp_daemon.state_dir() / FILE, environ_without_files())
+    named = sys.argv[1:]
+    if not named:
+        kept = keep(mcp_daemon.state_dir() / FILE, environ_without_files())
+        named = [kept[name] for name in MASTERS_PORTS]
+    if held := refusal(*map(int, named)):
+        sys.exit(f"worker-hive: {held}")
