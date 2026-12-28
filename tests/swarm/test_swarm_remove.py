@@ -1,14 +1,20 @@
 """Removing a swarm deletes the task copies every hive keeps of it and leaves every other swarm's copies."""
 
 import json
+import time
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.swarm import cli, restore_parts
+from scripts.events.record_names import HEADS
+from scripts.inbox import exits
+from scripts.inbox.records import key_of
+from scripts.swarm import cli, fencing, restore_parts
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.swarm_ledger import ledger_workspace
+from tests.inbox.records_backend import opened
+from tests.swarm.test_restore_parts_nats import url as url
 
 pytestmark = pytest.mark.unit
 
@@ -60,3 +66,109 @@ def test_remove_deletes_the_swarm_task_copies_on_every_hive_by_scanning_pages_an
     assert {(store.key("sw", "*"), page), (ledger_workspace.task_files_key("*", "sw", "*"), page)} <= set(scans)
     assert max(deleted) == page
     assert store.slugs() == ["swx"]
+
+
+@pytest.mark.feature("swarm-remove-reads-own-keys")
+def test_removal_reads_no_foreign_records(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    with opened(url, "remove-own-keys") as redis:
+        store = RedisStore(redis)
+        store.create(SwarmConfig("sw", "/repo", 1, 0))
+        own = {ledger_workspace.task_files_key(hive, "sw", "t1"): "own" for hive in ("h1", "h2")}
+        foreign = {ledger_workspace.task_files_key(f"h{number}", "swx", "t1"): "foreign" for number in range(300)}
+        redis.mset({**own, **foreign})
+        records = redis.opens()
+        foreign_subjects = {".".join((HEADS, *(key_of(part) for part in key.split(":")))) for key in foreign}
+        foreign_reads: list[str] = []
+        requested = 0
+        notes = records.notes
+        by_name = records._by_name
+
+        def observed_notes(root: str) -> dict[str, dict[str, str]]:
+            found = notes(root)
+            foreign_reads.extend(foreign_subjects.intersection(found))
+            return found
+
+        async def observed_requests(names: list[str]) -> Any:
+            nonlocal requested
+            requested += len(names)
+            return await by_name(names)
+
+        def measured(place: Any, name: str, listing: bool = False) -> None:
+            call = getattr(place, name)
+
+            def observed(*args: Any, **kwargs: Any) -> Any:
+                started, before, read_before = time.perf_counter(), requested, len(foreign_reads)
+                try:
+                    result = call(*args, **kwargs)
+                    return list(result) if listing else result
+                finally:
+                    print(
+                        json.dumps(
+                            {
+                                "step": name,
+                                "pattern": args[0] if listing and args else kwargs.get("match", ""),
+                                "seconds": time.perf_counter() - started,
+                                "record_requests": requested - before,
+                                "foreign_records_read": len(foreign_reads) - read_before,
+                            }
+                        )
+                    )
+
+            monkeypatch.setattr(place, name, observed)
+
+        monkeypatch.setattr(records, "notes", observed_notes)
+        monkeypatch.setattr(records, "_by_name", observed_requests)
+        measured(redis, "scan_iter", listing=True)
+        measured(redis, "key_names", listing=True)
+        measured(fencing, "write")
+        measured(restore_parts._Lease, "drop")
+        measured(exits, "forget_swarm")
+        measured(store.names, "release")
+        started = time.perf_counter()
+        store.remove("sw")
+        print(
+            json.dumps(
+                {
+                    "step": "remove",
+                    "seconds": time.perf_counter() - started,
+                    "record_requests": requested,
+                    "foreign_records_read": len(foreign_reads),
+                }
+            )
+        )
+        assert foreign_reads == []
+        assert store.slugs() == []
+        assert all(redis.get(key) == value for key, value in foreign.items())
+        assert all(redis.get(key) is None for key in own)
+
+
+@pytest.mark.feature("swarm-remove-reads-own-keys")
+def test_removal_interrupted_after_a_delete_batch_finishes_on_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    store = RedisStore(redis)
+    store.create(SwarmConfig("sw", "/repo", 1, 0))
+    store.create(SwarmConfig("swx", "/repo", 1, 0))
+    own = {ledger_workspace.task_files_key("h1", "sw", f"t{number}"): "own" for number in range(7)}
+    foreign = ledger_workspace.task_files_key("h1", "swx", "t1")
+    redis.mset({**own, foreign: "foreign"})
+    monkeypatch.setattr(restore_parts, "KEYS_AT_ONCE", 2)
+    drop = restore_parts._Lease.drop
+
+    def interrupted(lease: Any, *keys: str, unlist: str = "") -> None:
+        drop(lease, *keys, unlist=unlist)
+        if keys and not unlist:
+            raise ConnectionError("interrupted removal after a deletion batch")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(restore_parts._Lease, "drop", interrupted)
+        with pytest.raises(ConnectionError, match="after a deletion batch"):
+            store.remove("sw")
+    assert store.config("sw").state == "stopped"
+    assert "sw" in store.slugs()
+    store.remove("sw")
+    assert store.slugs() == ["swx"]
+    assert redis.key_names(store.key("sw", "*")) == []
+    assert all(redis.get(key) is None for key in own)
+    assert redis.get(foreign) == "foreign"
