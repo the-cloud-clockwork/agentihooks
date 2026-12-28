@@ -2541,7 +2541,7 @@ def _hand_off(
     return envelope, transfer
 
 
-def cmd_park(store, args):
+def cmd_park(store: RedisStore, args: argparse.Namespace) -> None:
     agent = _worker(store, args)
     if agent.state == "finished":
         raise SwarmError(f"{agent.name} already handed off its seat; remove a leftover worktree with wt.sh done")
