@@ -13,6 +13,9 @@
     "tests/gates/test_build_landing.py::test_dev_content_is_not_attributed_to_the_shell_edit",
     "tests/gates/test_build_landing.py::test_a_rename_out_of_an_unplanned_area_names_the_source",
     "tests/gates/test_build_landing.py::test_a_deleted_unplanned_file_is_named",
-    "tests/gates/test_build_landing.py::test_an_unreadable_dev_diff_is_visible_in_the_log"
+    "tests/gates/test_build_landing.py::test_an_unreadable_dev_diff_is_visible_in_the_log",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_observes_outside_and_passes_inside_committed_edits",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_fails_if_landing_skips_its_gate",
+    "tests/swarm/test_build_land_scope_check.py::test_the_fresh_check_fails_if_an_inside_edit_is_reported_outside"
   ]
 }
