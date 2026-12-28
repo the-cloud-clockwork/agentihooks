@@ -1049,6 +1049,31 @@ def test_the_refusal_of_a_settings_file_gives_its_reason_and_never_its_content(
     assert "ah-hidden-word" not in str(refused.value) + printed.out + printed.err
 
 
+@pytest.mark.feature("swarm-hold-registered-or-shrinking")
+@pytest.mark.parametrize("retired", [False, True])
+@pytest.mark.parametrize("command", ["curl -K missing", 'curl -K missing "$AH_UNSET/repos/o/r/rulesets/7"'])
+def test_retiring_unread_request_holds_keeps_explicit_protection_refusals(
+    judged: Callable[[str], None], monkeypatch: pytest.MonkeyPatch, command: str, retired: bool
+) -> None:
+    from scripts.swarm import hold_expiry
+    from tests.store_double import StoreDouble
+
+    redis = StoreDouble()
+    monkeypatch.setattr("hooks._redis.get_redis", lambda: redis)
+    spec = hold_expiry.HOLDS["protection_refusal"]
+    redis.set(
+        f"{hold_expiry.KEY}:{spec.name}",
+        json.dumps({"metric": spec.metric, "status": hold_expiry.RETIRED if retired else hold_expiry.KEPT}),
+    )
+    if retired:
+        judged(command)
+    else:
+        with pytest.raises(hook_manager.BlockAction):
+            judged(command)
+    with pytest.raises(hook_manager.BlockAction):
+        judged("gh ruleset list")
+
+
 @pytest.mark.feature("github-rule-hidden-forms")
 def test_every_agent_is_refused_a_hidden_change_through_the_judge_the_bundle_calls(
     judged: Callable[[str], None], master: Path, monkeypatch: pytest.MonkeyPatch
