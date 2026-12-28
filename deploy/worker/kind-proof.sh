@@ -272,13 +272,13 @@ masters_member="$(member_id hive-masters)"
 [[ "$masters_member" != "$member" ]]
 prove_worker "$masters_member" ci,dispatch,eng,expert,plan,review | tee "$out/masters.txt"
 masters_home() {
-kubectl exec -i hive-masters -- bash -euo pipefail -s <<'SCRIPT'
+kubectl exec -i hive-masters -- bash -euxo pipefail -s <<'SCRIPT'
   test "$(id -u):$(id -g):$HOME" = 10002:10002:/home/master
   test "$(stat -c '%U %a' "$HOME/.agentihooks/hive.env")" = 'master 600'
   python3 -c 'import os; from scripts import herdr_host; herdr_host.ensure_server(dict(os.environ))' < /dev/null
   test "$(stat -c %U "$HOME/.config/herdr/herdr.sock")" = master
   test "$(ssh -n -p 2222 -i /run/hive-ssh/key -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-    master@127.0.0.1 'echo "$HOME $NPM_CONFIG_PREFIX $AGENTIHOOKS_HOME"')" = '/home/master /home/master/.local /home/master/.agentihooks'
+    master@127.0.0.1 'echo "$HOME $NPM_CONFIG_PREFIX $AGENTIHOOKS_HOME"' | tail -n 1)" = '/home/master /home/master/.local /home/master/.agentihooks'
   test ! -r /usr/local/libexec/gws
   test -z "$(ls -A /home/worker)"
 SCRIPT
