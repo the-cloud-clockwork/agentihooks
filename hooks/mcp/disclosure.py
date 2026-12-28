@@ -33,15 +33,15 @@ def _served(reply: dict[str, Any]) -> str:
 
 def _matches(words: str, limit: int) -> Callable[[Path], dict[str, Any]]:
     def matches(root: Path) -> dict[str, Any]:
-        from scripts.profiles import doctrine_check
+        from hooks.mcp._library import LIBRARY
+        from scripts.mcp_serving.doctrine import lookup
 
-        found = doctrine_check.search(root, words, limit)
-        return {"matches": [{"id": key, "description": description} for key, description in found]}
+        return {"matches": lookup(LIBRARY.home(root), words, limit)}
 
     return matches
 
 
-async def doctrine_lookup(words: str, limit: int = 5, home: str = "") -> str:
+async def doctrine_lookup(query: str = "", limit: int = 5, home: str = "", words: str = "") -> str:
     """Find the documents of a profile home closest to some words; read one with doctrine_read.
 
     Args:
@@ -53,7 +53,7 @@ async def doctrine_lookup(words: str, limit: int = 5, home: str = "") -> str:
 
     context = get_context()
     await context.report_progress(0, 1, "ranking the documents")
-    reply = await asyncio.to_thread(answer, home, _matches(words, limit))
+    reply = await asyncio.to_thread(answer, home, _matches(query or words, limit))
     await context.report_progress(1, 1, "ranked")
     return json.dumps(reply, ensure_ascii=False)
 
@@ -171,7 +171,7 @@ def register(mcp: Any) -> None:
     mcp.add_provider(content.HomeSkills())
     mcp.resource(content.TEMPLATE, name="doctrine_document", mime_type=content.MARKDOWN)(content.read_document)
     mcp.completion(content.complete)
-    mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD)(doctrine_lookup)
+    mcp.tool(output_schema=None, annotations=reads, meta=ALWAYS_LOAD, tags={"doctrine"})(doctrine_lookup)
     for tool in (resource_list, resource_read, prompt_get):
         mcp.tool(output_schema=None, annotations=reads)(tool)
     if not isinstance(sampler.configured(os.environ), sampler.NoSampler):

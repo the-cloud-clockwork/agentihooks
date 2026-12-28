@@ -159,7 +159,8 @@ async def test_a_home_of_seven_hundred_resources_is_listed_in_one_answer(tmp_pat
     home = write_home(tmp_path / "wide", {f"rule/r{number:03d}": f"text {number}" for number in range(700)})
     async with caller(_server(), home) as client:
         listed = await client.list_resources_mcp()
-    assert (len(listed.resources), listed.next_cursor) == (700, None)
+    assert (len(listed.resources), listed.next_cursor) == (1401, None)
+    assert sum(str(row.uri).startswith("doctrine://docs/") for row in listed.resources) == 700
 
 
 @pytest.mark.feature("mcp-disclosure-resources")
@@ -326,7 +327,9 @@ async def test_the_lookup_ranks_the_callers_documents_and_reports_progress(home:
         answer: Any = await client.call_tool("doctrine_lookup", {"words": "second", "limit": 1}, progress_handler=hear)
         nothing = await reply(client, "doctrine_lookup", words="zebra")
 
-    assert json.loads(answer.content[0].text)["matches"] == [{"id": "MANIFESTO#2", "description": "about MANIFESTO#2"}]
+    matches = json.loads(answer.content[0].text)["matches"]
+    assert [(row["id"], row["description"]) for row in matches] == [("MANIFESTO#2", "about MANIFESTO#2")]
+    assert {"title", "disclosure", "digest", "uri", "score"} <= matches[0].keys()
     assert heard == [(0, 1), (1, 1)]
     assert nothing["success"] is True and nothing["matches"] == []
     assert tools["doctrine_lookup"]["anthropic/alwaysLoad"] is True

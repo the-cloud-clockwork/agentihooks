@@ -40,18 +40,33 @@ def doctrine_index(home: str = "") -> str:
     return json.dumps(answer(home, lambda root: {"index": doctrine.index(root)}))
 
 
-def doctrine_read(id: str, home: str = "") -> str:
-    """Read one doc whole: an index id, a group such as a manifesto, or a citation such as CI Manifesto §2.1.
+def doctrine_read(id: str, home: str = "", format: str = "md", depth: int = 1) -> str:
+    """Read an indexed document in Markdown, JSON or digest form at the requested subsection depth."""
+    from fastmcp.exceptions import ToolError
 
-    Args:
-        id: the doc id from doctrine_index, a group id or a manifesto citation.
-        home: the rendered profile home; empty means the calling session's home.
-    """
-    from scripts.profiles import doctrine
+    from scripts.mcp_serving import doctrine as disclosure
+    from scripts.profiles.sidecar import DoctrineError
 
-    return json.dumps(answer(home, lambda root: {"id": id, "text": doctrine.read(root, id)}))
+    def read(root: Path) -> dict[str, Any]:
+        try:
+            text, _mime, meta = disclosure.render(LIBRARY.home(root), id, format, depth)
+        except DoctrineError as exc:
+            if "unknown doctrine id" in str(exc):
+                raise ToolError("unknown id; call doctrine_lookup") from exc
+            raise
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+        return {"id": id, "text": text, "_meta": meta}
+
+    return json.dumps(answer(home, read), ensure_ascii=False)
 
 
 def register(mcp: Any) -> None:
+    from mcp.types import ToolAnnotations
+
+    from hooks.mcp._tools import off_loop
+
     tool(mcp, reads=True)(doctrine_index)
-    tool(mcp, reads=True, meta=READ_HINT)(doctrine_read)
+    mcp.tool(output_schema=None, annotations=ToolAnnotations(read_only_hint=True), meta=READ_HINT, tags={"doctrine"})(
+        off_loop(doctrine_read)
+    )

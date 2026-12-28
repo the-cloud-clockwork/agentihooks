@@ -65,7 +65,7 @@ def test_the_server_serves_the_doctrine_tools_from_their_category() -> None:
 
     assert CATEGORY_MODULES["doctrine"] == "hooks.mcp.doctrine"
     assert set(tools) == {"doctrine_index", "doctrine_read"}
-    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home"}
+    assert set(tools["doctrine_read"].parameters["properties"]) == {"id", "home", "format", "depth"}
 
 
 @pytest.mark.feature("profile-disclosure-mcp")
