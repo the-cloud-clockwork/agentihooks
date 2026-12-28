@@ -19,7 +19,7 @@ but CI, and settings that keep job files out of the drive.
 | [Runner sets](../reference/ci-runners.md) with a network rule and a refusal of outside jobs | the chart `ci-runners` from this repository, on GitHub's chart | published |
 | [CI box settings](../reference/ci-box-settings.md) | the chart `ci-box-settings` from this repository | published; runs on six machines |
 | Saving in drive writes | the box settings, and Docker layers kept in memory | from 45 TB a day to a rate of 8 TB on six machines, measured over an hour |
-| Docker inside jobs, kept in memory too | a Docker sidecar image | runs on the same six machines, not published yet |
+| [Docker inside jobs](../reference/ci-docker.md), kept in memory too | the image `agentihooks-ci-docker` from this repository | published; the same patch runs on the six machines |
 | [CI lab](../reference/ci-lab.md) | this repository | its chart is not published |
 
 ## What you need
@@ -71,7 +71,9 @@ helm upgrade --install ci-small oci://ghcr.io/the-cloud-clockwork/charts/ci-runn
 ```
 
 Run one test job with `runs-on: ci-small`. Give a set a memory request that matches what its jobs use, because the box
-settings need free memory. Make one set per size of job rather than one large set.
+settings need free memory. Make one set per size of job rather than one large set. For jobs that use Docker, add a
+second set from
+[docker.yaml](https://github.com/the-cloud-clockwork/agentihooks/blob/dev/deploy/helm/agentihooks-ci-runners/examples/docker.yaml).
 
 Never let a pull request from outside your organisation run on these runners. The example ends such a job
 [before its first step](../reference/ci-runners.md#the-refusal-of-outside-jobs). A public repository also needs a rule in

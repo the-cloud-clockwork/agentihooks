@@ -16,7 +16,8 @@ else.
 - Six machines run with these settings. In 24 hours they wrote 45.4 TB before. In a full hour of normal work with
   everything below turned on they wrote 331 GB, which is 8 TB a day. A whole day is not measured yet.
 - Over 46 kinds of job the job times were 101% of those before.
-- Docker inside their jobs already kept its layers in memory too, which this chart does not do. Without that part,
+- Docker inside their jobs already kept its layers in memory too, which this chart does not do and the
+  [Docker sidecar](ci-docker.md) does. Without it,
   removing a container of a job's own Docker, kind or BuildKit still writes all unsaved files of the disk it is on.
 - Five machines came back from an unclean stop by themselves. One was timed: back after 40 seconds, and all its pods
   were ready after four and a half minutes.

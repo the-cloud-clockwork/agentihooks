@@ -1,0 +1,23 @@
+{
+  "id": "ci-docker-keeps-its-data-on-a-disk-of-its-own",
+  "origin": "inventory",
+  "behaviour": "With its switch on, or on a machine of its list, the Docker sidecar of a CI runner starts Docker on a new disk without a journal, keeps it over a restart, drops it unsaved when the pod ends and passes every other signal on; without the switch it starts Docker as the Docker image does, and it ends when the disk cannot be mounted with direct I/O.",
+  "seam": "own-disk.sh of docker/ci-docker/Dockerfile run with stand-ins for mke2fs, losetup, mount, drop-disk and Docker",
+  "tests": [
+    "tests/ci_docker/test_own_disk.py::test_the_image_starts_through_the_script",
+    "tests/ci_docker/test_own_disk.py::test_without_the_switch_the_daemon_starts_as_the_docker_image_does",
+    "tests/ci_docker/test_own_disk.py::test_only_a_box_on_the_list_gets_the_disk",
+    "tests/ci_docker/test_own_disk.py::test_the_switch_mounts_a_new_disk_over_the_data_root",
+    "tests/ci_docker/test_own_disk.py::test_a_disk_without_direct_io_ends_the_sidecar",
+    "tests/ci_docker/test_own_disk.py::test_the_volatile_switch_alone_picks_the_other_daemon",
+    "tests/ci_docker/test_own_disk.py::test_size_and_mount_options_come_from_the_pod",
+    "tests/ci_docker/test_own_disk.py::test_a_restart_keeps_the_disk_and_a_new_boot_makes_a_new_one",
+    "tests/ci_docker/test_own_disk.py::test_a_failed_mount_ends_the_sidecar",
+    "tests/ci_docker/test_own_disk.py::test_the_signal_that_ends_the_pod_drops_the_disk_and_then_ends_docker",
+    "tests/ci_docker/test_own_disk.py::test_a_start_after_a_dropped_disk_makes_a_new_one",
+    "tests/ci_docker/test_own_disk.py::test_a_disk_that_cannot_be_dropped_leaves_the_end_to_docker",
+    "tests/ci_docker/test_own_disk.py::test_with_the_drop_switched_off_docker_hears_the_signal_itself",
+    "tests/ci_docker/test_own_disk.py::test_docker_ending_by_itself_gives_its_code_and_keeps_the_disk",
+    "tests/ci_docker/test_own_disk.py::test_other_signals_reach_docker_and_it_runs_on"
+  ]
+}

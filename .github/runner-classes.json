@@ -6,6 +6,7 @@
   "changelog.yml/changelog": "light",
   "changelog.yml/explain": "light",
   "ci-charts.yml/publish": "light",
+  "ci-docker-image.yml/image": "standard",
   "ci-templates.yml/actionlint": "light",
   "dev-push.yml/gate": "light",
   "dev-push.yml/reserve": "light",

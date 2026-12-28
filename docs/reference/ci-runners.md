@@ -38,6 +38,8 @@ A refused job shows an error titled `Refused by these runners`. The script ends 
 It is the last line of defence: a workflow should send outside pull requests to GitHub's own machines, or the refused
 job never ends green.
 
+`examples/docker.yaml` is a set for jobs that use Docker, with the [Docker sidecar](ci-docker.md).
+
 The runner image needs `bash`, `curl` and `jq`. GitHub's own image has them. The set mounts the ConfigMap and names the
 script, as `examples/small.yaml` does; `refuseOutside.create` alone changes nothing for a job.
 
