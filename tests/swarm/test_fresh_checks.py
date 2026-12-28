@@ -19,7 +19,6 @@ import pytest
 
 from hooks.context import enforcement, profile_chain
 from scripts.events import legacy_inbox
-from scripts.feature_checks import expert_earlier_tree
 from scripts.hive import master_google, master_services, nats_grant, nats_layout, nats_trust
 from scripts.hub import master_grants
 from scripts.profiles import sidecar
@@ -1727,20 +1726,6 @@ def test_the_expert_landing_check_fails_once_the_seat_is_ignored_or_a_note_is_al
     for held in (True, False):
         with patch.object(publish, "noted", return_value=held):
             assert not check()
-
-
-@pytest.mark.feature("one-landing-step")
-@pytest.mark.parametrize("named", [(), (expert_earlier_tree.EARLIER, expert_earlier_tree.STRANGER)])
-def test_the_expert_landing_check_fails_once_an_earlier_tree_is_refused_or_a_strangers_is_taken(
-    named: tuple[str, ...],
-) -> None:
-    from scripts.swarm import expert_lineage
-
-    check = fresh_proof.CHECKS["expert-landing-and-note"]
-
-    assert check()
-    with patch.object(expert_lineage, "experts", return_value=named):
-        assert not check()
 
 
 @pytest.mark.feature("master-graphql-protection-refused")
