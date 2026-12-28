@@ -40,16 +40,19 @@ def _sample(command: Path, env: dict[str, str]) -> dict[str, object]:
     try:
         target = command.resolve(strict=True)
         python = target.parent / "python"
-        command_result = _run([str(command), "--version"], env)
+        command_result = _run([str(command), "--version"], env, Path(env["HOME"]))
         dependency_result = _run(
             [
                 str(python),
                 "-c",
-                "import json, nats; from pathlib import Path; from scripts.entry import main; "
-                "p = Path(nats.__file__); "
-                "print(json.dumps({'dependency': str(p), 'mtime_ns': p.stat().st_mtime_ns}))",
+                "import json, nats, scripts.entry; from pathlib import Path; "
+                "from importlib.metadata import distribution; p = Path(nats.__file__); "
+                "print(json.dumps({'dependency': str(p), 'mtime_ns': p.stat().st_mtime_ns, "
+                "'source': scripts.entry.__file__, "
+                "'editable': json.loads(distribution('agentihooks').read_text('direct_url.json') or '{}')}))",
             ],
             env,
+            Path(env["HOME"]),
         )
         receipt = target.parent.parent / "uv-receipt.toml"
         sample.update(
@@ -104,6 +107,10 @@ def test_command_stays_available_during_real_init(tmp_path: Path) -> None:
     assert returncode == 0, output + report
     assert "CLI installed via:" in output, output + report
     assert len(samples) > 2, report
+    installed = json.loads(str(samples[-1]["dependency"]))
+    assert installed["source"] == str(REPO / "scripts" / "entry.py"), report
+    assert installed["editable"]["dir_info"]["editable"] is True, report
+    print(report)
 
 
 @pytest.mark.parametrize("existing", [False, True])
