@@ -17,11 +17,11 @@ PASSES = (
     (1_798_434_699_537, 1_798_434_705_121, 1_798_434_711_370),
     (1_798_434_820_195, 1_798_434_833_741, 1_798_434_834_440),
 )
-"""When each pass stored the cut row, when the run's own row was stored and when the alarm step read."""
 
 
 def _alarms(outcome: str) -> list[int]:
-    """The alarms each read sent when every cut run ended with ``outcome``."""
+    """The alarms each read sent when every cut run ended with ``outcome``. A pass names when its cut row was stored,
+    when the run's own row was stored and when the alarm step read."""
     from scripts.inbox.record_client import GATE, ON_RECORDS, StoreClient
     from scripts.swarm import cli, fresh_proof
     from scripts.swarm.health import step_starvation
