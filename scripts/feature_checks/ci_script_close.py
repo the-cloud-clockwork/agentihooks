@@ -2,7 +2,6 @@
 and that a script something else names, or nothing starts, is refused by its name alone, asked of the installed rule with
 GitHub answered from memory."""
 
-from collections.abc import Callable
 from typing import Any
 from unittest.mock import patch
 
@@ -47,20 +46,17 @@ def closes() -> bool:
 
 def refusal(*changed: str, step: str = "success") -> str:
     """Why the close of a task nobody marked, whose commit changed these files, is refused; empty when it closes."""
-    from scripts.swarm import fresh_proof, github_reads, merge_queue
+    from scripts.swarm import fresh_proof, merge_queue, store
 
     def read(path: str) -> Any:
         return github(path, changed, step)
-
-    def fetched(endpoint: str, fetch: Callable[[], str]) -> str:
-        return fetch()
 
     def download(reader: Any, path: str, *, deadline: Any) -> bytes:
         return tests_only_close.archive(SOURCES)
 
     with (
         patch.object(fresh_proof, "_read", read),
-        patch.object(github_reads, "job_log", fetched),
+        patch.object(store, "shared_client", return_value=None),
         patch.object(merge_queue.GitHubSourceControl, "download", download),
     ):
         url = f"https://github.com/{fresh_proof.PACKAGE}/commit/{LANDED}"
