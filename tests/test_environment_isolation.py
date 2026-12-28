@@ -1,5 +1,3 @@
-"""A setting that a test leaves in the environment never reaches a later test of the same process."""
-
 import os
 import subprocess
 import sys
@@ -54,6 +52,19 @@ class TestOnPurpose:
 
 def test_7_is_past_the_class():
     assert os.getenv("PUT_BACK_CLASS") is None
+
+
+@pytest.fixture
+def leaving_fixture():
+    os.environ["PUT_BACK_FIXTURE"] = "left"
+
+
+def test_8_asks_for_the_leaving_fixture_first(leaving_fixture, monkeypatch):
+    assert os.getenv("PUT_BACK_FIXTURE") == "left"
+
+
+def test_9_does_not_see_what_the_fixture_left():
+    assert os.getenv("PUT_BACK_FIXTURE") is None
 """
 
 
@@ -65,10 +76,10 @@ def test_a_setting_left_by_one_test_never_reaches_the_next(tmp_path: Path) -> No
     run = subprocess.run(
         [sys.executable, "-m", "pytest", *options, str(planted)],
         cwd=ROOT,
-        env={**os.environ, "PUT_BACK_CHANGED": "kept", "PUT_BACK_REMOVED": "kept"},
+        env={**os.environ, "PYTEST_ADDOPTS": "", "PUT_BACK_CHANGED": "kept", "PUT_BACK_REMOVED": "kept"},
         capture_output=True,
         text=True,
         timeout=50,
     )
     assert run.returncode == 0, run.stdout[-4000:] + run.stderr[-2000:]
-    assert run.stdout.count(" PASSED") == 7, run.stdout[-4000:]
+    assert run.stdout.count(" PASSED") == 9, run.stdout[-4000:]

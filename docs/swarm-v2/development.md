@@ -24,7 +24,7 @@ and `tests/installer_isolation.py`, gives every test:
 | Agent homes | `HOME` and `Path.home()` point at a temporary home; `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `AGENTIHOOKS_HOME` and `HERDR_CONFIG_PATH` are unset, `XDG_CONFIG_HOME` points into the temporary home |
 | Brain and vault | `AGENTIBRAIN_HOME` points into the temporary home; `VAULT_ROOT` is unset |
 | Kubernetes | `KUBECONFIG` points at a path inside the test directory |
-| Environment | the `monkeypatch` override in the same file puts back every variable a test or the code under test added, changed or removed; settings of a class or module fixture stay |
+| Environment | the `monkeypatch` override in `tests/conftest.py` puts back every variable a test or the code under test added, changed or removed; settings of a class or module fixture stay |
 | Swarm session | every inherited `AGENTIHOOKS_*` variable is removed, so a run from an agent's shell matches CI |
 | Redis | connections to port 6379 are refused and the swarm Redis URL is a missing socket; keys built by the `hooks` package (`hooks._redis`, the event relay) carry the run prefix `agentihooks-test-<run id>`. The swarm, inbox and gate stores under `scripts/` keep their production `agentihooks:*` names and are tested against a per-test fakeredis |
 | herdr | `herdr_host.binary()` and `herdr_setup.binary()` report no herdr, as in CI |

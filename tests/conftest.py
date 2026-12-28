@@ -266,6 +266,7 @@ def pytest_ignore_collect(collection_path, config):
 def _environment_put_back() -> Iterator[None]:
     before = dict(os.environ)
     yield
+    # pytest itself rewrites PYTEST_CURRENT_TEST between setup and teardown.
     for name in {name for name, _ in before.items() ^ dict(os.environ).items()} - {"PYTEST_CURRENT_TEST"}:
         if name in before:
             os.environ[name] = before[name]
@@ -275,7 +276,7 @@ def _environment_put_back() -> Iterator[None]:
 
 @pytest.fixture
 def monkeypatch(_environment_put_back: None, monkeypatch: pytest.MonkeyPatch) -> pytest.MonkeyPatch:
-    """pytest's own, set up after the environment is copied: its undo would bring back a setting left before a setenv."""
+    """pytest's own, set up after the copy: its undo writes back what setenv found, so the copy is restored last."""
     return monkeypatch
 
 
