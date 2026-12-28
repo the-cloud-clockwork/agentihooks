@@ -913,7 +913,6 @@
   "scripts/threshold_pins.py": 26,
   "scripts/tool_deps.py": 12,
   "scripts/trace_cli.py": 72,
-  "scripts/updater.py": 2,
   "scripts/workflows/cli.py": 52,
   "scripts/workflows/exit_checks.py": 8,
   "scripts/workflows/loader.py": 8,
