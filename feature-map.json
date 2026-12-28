@@ -18670,6 +18670,8 @@
         "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_completed_before_it_started_is_not_read",
         "tests/swarm/test_queue_exit.py::test_a_stale_group_whose_cancelled_job_never_got_a_runner_lets_the_unchanged_head_queue",
         "tests/swarm/test_queue_exit.py::test_a_stale_group_whose_cancelled_job_may_have_run_without_a_log_still_refuses",
+        "tests/swarm/test_never_run_job_check.py::test_the_registered_never_run_job_check_passes_and_prints_nothing",
+        "tests/swarm/test_never_run_job_check.py::test_the_never_run_job_check_fails_once_the_rule_is_lost",
         "tests/swarm/test_queue_exit.py::test_a_cancelled_job_that_ran_without_a_readable_log_still_refuses"
       ],
       "semgrep_rule": "feature-queue-exit-infrastructure-patterns-in-one-place"
