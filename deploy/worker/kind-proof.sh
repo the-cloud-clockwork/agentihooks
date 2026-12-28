@@ -412,8 +412,8 @@ spec:
         - -uc
         - |
           import pathlib, socket
-          with socket.create_server(('127.0.0.1', 8652)) as taken:
-              print('took port 8652')
+          with socket.create_server(('127.0.0.1', 8644)) as taken:
+              print('took port 8644')
               pathlib.Path('/tmp/taken').touch()
               while True:
                   client, _ = taken.accept()
@@ -436,10 +436,10 @@ masters_stop_at_a_taken_port() {
   done
   kubectl logs "$1" -c masters | tee "$out/masters-late.txt"
   [[ "$code" == 1 ]]
-  grep -qx 'worker-hive: port 8652 is held by user 10001 outside this container' "$out/masters-late.txt"
+  grep -qx 'worker-hive: port 8644 is held by user 10001 outside this container' "$out/masters-late.txt"
 }
 masters_stop_at_a_taken_port hive-masters-late
-[[ "$(kubectl logs hive-masters-late -c worker)" == 'took port 8652' ]]
+[[ "$(kubectl logs hive-masters-late -c worker)" == 'took port 8644' ]]
 echo 'a masters container beside a worker that took its port first stopped, named the port and sent nothing to it' | tee -a "$out/masters.txt"
 kubectl logs "$pod" > "$out/worker.log"
 restarts="$(kubectl get pod "$pod" -o jsonpath='{.status.containerStatuses[0].restartCount}')"
