@@ -1,6 +1,5 @@
 import json
 import os
-import shlex
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -157,7 +156,6 @@ def _own_rules(
     tests_report: str = "",
     tests_code: int = 0,
     reader: str = "",
-    scan_message: str = "",
 ) -> tuple[subprocess.CompletedProcess[str], str]:
     scripts = tmp_path / "grader/.github/scripts"
     scripts.mkdir(parents=True)
@@ -165,7 +163,7 @@ def _own_rules(
     (tmp_path / "grader/scripts/sonar_findings.py").write_text(reader)
     report = "" if results is None else json.dumps({"results": results, "errors": []})
     (scripts / "semgrep-parallel.sh").write_text(
-        f"echo {shlex.quote(scan_message)} >&2\n"
+        "echo 'Syntax error: node was unexpected' >&2\n"
         + (
             f"[[ $1 == baseline && -n $BASE ]] || exit 9\ncat > \"$RUNNER_TEMP/semgrep.json\" <<'R'\n{report}\nR\nexit {code}\n"
             if report
@@ -304,7 +302,7 @@ def test_a_head_with_no_new_finding_names_none(tmp_path: Path) -> None:
 
 @pytest.mark.feature("type-proof-names-static-findings")
 def test_a_scan_that_breaks_says_so_and_holds_nothing(tmp_path: Path) -> None:
-    ran, summary = _own_rules(tmp_path, None, 2, scan_message="Syntax error: node was unexpected")
+    ran, summary = _own_rules(tmp_path, None, 2)
     assert ran.returncode == 0
     assert "did not grade this head" in summary
     assert "Syntax error: node was unexpected" in ran.stderr
@@ -321,7 +319,6 @@ def test_an_unreadable_scan_holds_even_with_findings(
         tmp_path,
         results,
         code,
-        scan_message="Syntax error in broken.py: node was unexpected",
     )
     assert ran.returncode == 0
     assert _held(tmp_path)
