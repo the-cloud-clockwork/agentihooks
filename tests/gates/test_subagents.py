@@ -174,7 +174,9 @@ def test_recon_scouters_before_a_valid_recon_plan_leave_the_review_readers_their
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recorded: list[str] = []
-    monkeypatch.setattr("scripts.gates.subagents.record_on_ledger", lambda who, readers: recorded.extend(readers))
+    monkeypatch.setattr(
+        "scripts.gates.subagents.record_on_ledger", lambda who, readers, *args: recorded.extend(readers)
+    )
     gate = SubagentBudget()
     assert all(gate.decide(launch("scouter"), ME, state(tmp_path)).allowed for _ in range(9))
     assert Budget("demo", "subagents", tmp_path).spent("t1", "launches") == 1
@@ -615,6 +617,46 @@ def test_repeated_denial_cleanup_keeps_a_subsequent_admitted_reader(
     pre_tool_use(hook_call("toolu_ran_reader", name="spec-reader"), refused=False)
     denied.released(refused)
     assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_a_refused_launch_keeps_the_same_reader_a_racing_launch_recorded(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = reader_ledger.update_task
+
+    def update(
+        slug: str,
+        task_id: str,
+        fields: dict[str, Any],
+        by: str = "swarm",
+        if_state: tuple[str, ...] = (),
+        if_match: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        if not reader_ledger.writes:
+            reader_ledger.rows["t1"].update(
+                review_readers=["spec-reader"], review_reader_launches={"spec-reader": ["toolu_racing_reader"]}
+            )
+        return original(slug, task_id, fields, by, if_state, if_match)
+
+    monkeypatch.setattr(reader_ledger, "update_task", update)
+    pre_tool_use(hook_call("toolu_refused_reader", name="spec-reader"), refused=True)
+    assert reader_ledger.rows["t1"]["review_readers"] == ["spec-reader"]
+    assert reader_ledger.rows["t1"]["review_reader_launches"] == {"spec-reader": ["toolu_racing_reader"]}
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("reverse", [False, True])
+def test_two_overlapping_refused_readers_leave_no_record(
+    pre_tool_use: Callable[..., None], reader_ledger: ReviewLedger, reverse: bool
+) -> None:
+    calls = [hook_call(call, name="spec-reader") for call in ("toolu_first_reader", "toolu_second_reader")]
+    for call in calls:
+        assert entry.evaluate(SubagentBudget(), Call.from_payload(call)) == 0
+    for call in reversed(calls) if reverse else calls:
+        denied.released(call)
+    assert reader_ledger.rows["t1"]["review_readers"] == []
+    assert reader_ledger.rows["t1"]["review_reader_launches"] == {}
 
 
 @pytest.mark.feature("subagent-budget-counts-admitted-launches")

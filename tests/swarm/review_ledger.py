@@ -3,7 +3,7 @@
 import copy
 from typing import Any
 
-GUARD_DEFAULTS: dict[str, Any] = {"review_readers": [], "review_rounds": {}}
+GUARD_DEFAULTS: dict[str, Any] = {"review_readers": [], "review_rounds": {}, "review_reader_launches": {}}
 
 
 class ReviewLedger:

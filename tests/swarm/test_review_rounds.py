@@ -193,6 +193,37 @@ def test_recording_a_reader_reports_only_a_new_record() -> None:
     assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME) is False
 
 
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+def test_owned_reader_writes_match_the_ledger_task_protocol() -> None:
+    from scripts.swarm_ledger import ledger_tasks
+
+    ledger = ReviewLedger()
+    assert review_rounds.record_reader("sw", "t1", "spec-reader", ledger, ME, launch="toolu_reader")
+    review_rounds.remove_reader("sw", "t1", "spec-reader", ledger, ME, launch="toolu_reader")
+    for write in ledger.writes:
+        ledger_tasks.check(
+            {
+                "op": "task_update",
+                "by": write["by"],
+                "item": "tasks/t1",
+                "fields": write["fields"],
+                "if_match": write["if_match"],
+            }
+        )
+    assert ledger.rows["t1"]["review_reader_launches"] == {}
+
+
+@pytest.mark.feature("subagent-budget-counts-admitted-launches")
+@pytest.mark.parametrize("claims", [[], {"spec-reader": "launch"}, {"spec-reader": [1]}])
+def test_reader_launch_claims_refuse_malformed_fields_and_guards(claims: object) -> None:
+    from scripts.swarm_ledger import ledger_tasks
+
+    with pytest.raises(ValueError, match="review_reader_launches"):
+        ledger_tasks.check_review_rounds({"review_reader_launches": claims})
+    with pytest.raises(ValueError, match="if_match review_reader_launches"):
+        ledger_tasks.check_review_guards({"review_reader_launches": claims})
+
+
 class Racing(ReviewLedger):
     """A ledger where another writer lands a reader between this writer's read and each of its first writes."""
 
