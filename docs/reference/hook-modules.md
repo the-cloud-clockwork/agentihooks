@@ -151,6 +151,12 @@ with the swarm set to deny. None was deleted.
 The cases and their output are in
 [the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/16704).
 
+On 28 December 2026 each condition was judged on its refusals since 24 December.
+`bias`, `blind`, `relevance`, `identity_pin` and `no_shell_writes` were left to
+end on 31 December, each with its reason in `condition-ends.json`; the others
+were renewed for seven days. The figures are in
+[the issue](https://github.com/the-cloud-clockwork/agentihooks/issues/17461).
+
 | Condition | Effect | Live evidence | Mark |
 |---|---|---|---|
 | `bias` | Sends back a judge case that argues for an outcome, up to its round limit | Played on 25 December: a case that called its own outcome obviously right was sent back | works |
