@@ -90,7 +90,7 @@ def test_the_scheduler_counts_every_message_its_steps_store(url: str, monkeypatc
     client = lab_records.opened(_environ(url))
     Queue(client).enqueue([unit("a")], "head", {})
     records = client.store.records
-    kinds, _ = stored.take()
+    kinds, _, _ = stored.take()
     assert (kinds["queue job"], kinds["other"]) == (1, 1)
     assert kinds.total() == records._run(records._info())["state"]["last_seq"]
 

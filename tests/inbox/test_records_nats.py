@@ -742,6 +742,39 @@ def test_a_batch_waits_for_its_commit_and_is_sent_again_when_the_server_missed_i
 
 
 @pytest.mark.feature("record-batch-waits-once")
+def test_a_step_of_one_record_is_stored_without_a_batch_and_one_of_two_as_a_batch(
+    records: Records, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    nc = records.bus._nc
+    request, batches = nc.request, list[bool]()
+
+    async def noted(subject: str, data: bytes = b"", **kwargs: Any) -> Any:
+        if subject.startswith(records._prefix):
+            batches.append("Nats-Batch-Id" in (kwargs.get("headers") or {}))
+        return await request(subject, data, **kwargs)
+
+    monkeypatch.setattr(nc, "request", noted)
+    put(records, alone=b"1")
+    records.run(lambda step: step.drop("alone"))
+    put(records, one=b"1", two=b"2")
+    assert batches == [False, False, True]
+    assert values(records, "alone", "one", "two") == [None, b"1", b"2"]
+
+
+@pytest.mark.feature("record-batch-waits-once")
+@pytest.mark.parametrize("held", [None, b"before"], ids=["missing", "held"])
+def test_a_step_of_one_record_another_writer_changed_stores_nothing(records: Records, held: bytes | None) -> None:
+    if held is not None:
+        put(records, item=held)
+    step = Step(records)
+    step.put("item", b"late")
+    put(records, item=b"first")
+    with pytest.raises(StateConflict):
+        records.commit(step)
+    assert values(records, "item") == [b"first"]
+
+
+@pytest.mark.feature("record-batch-waits-once")
 def test_a_batch_the_server_keeps_refusing_raises_its_refusal_and_stores_nothing(
     records: Records, monkeypatch: pytest.MonkeyPatch
 ) -> None:
