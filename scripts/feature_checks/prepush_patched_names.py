@@ -17,6 +17,7 @@ HELD = "def _helper():\n    return 1\n"
 PATCHED = (
     'from scripts.gates import tool\n\n\ndef test_probe(monkeypatch):\n    monkeypatch.setattr(tool, "_helper", 1)\n'
 )
+ELSEWHERE = PATCHED.replace("gates", "other") + "\n\ndef test_both():\n    from scripts.gates import tool\n"
 COUNTED = "patched names: {} errors in 1 changed modules\n"
 NAMED = f"::error::{TEST}:5 test_probe patches _helper of scripts.gates.tool, "
 
@@ -51,7 +52,7 @@ def verdict(test: str) -> tuple[int, str] | None:
 
 def refuses() -> bool:
     """Whether the push is refused by test, line and name, and passes when the test patches the other module."""
-    refused, passed = verdict(PATCHED), verdict(PATCHED.replace("gates", "other"))
+    refused, passed = verdict(PATCHED), verdict(ELSEWHERE)
     if refused is None or refused[0] != 1 or not refused[1].startswith(COUNTED.format(1) + NAMED):
         return False
     return passed == (0, COUNTED.format(0))
