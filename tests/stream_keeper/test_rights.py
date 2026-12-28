@@ -129,16 +129,48 @@ def test_what_a_login_lacks_for_a_repair_is_named_by_stream_and_subject() -> Non
     assert len(rights.lacking([], kept)["KV_kept"]) == 10
 
 
-def told(tmp_path: Path, allowed: list[str] | None) -> list[str] | str:
-    may = {"publish": {"allow": allowed}, "subscribe": {"allow": ["_INBOX.>"]}} if allowed is not None else None
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+@pytest.mark.parametrize(
+    ("right", "subject", "met"),
+    [
+        ("$JS.API.STREAM.PURGE.>", "$JS.API.STREAM.PURGE.KV_kept", True),
+        ("$JS.API.STREAM.PURGE.KV_other", "$JS.API.STREAM.PURGE.KV_kept", False),
+        ("$KV.kept._gate", "$KV.kept.>", True),
+        ("$KV.kept", "$KV.kept.>", False),
+        ("$KV.kept.>", "$KV.kept", False),
+        ("$JS.API.CONSUMER.INFO.*.one", "$JS.API.CONSUMER.INFO.KV_kept.*", True),
+        ("$JS.FC.KV_kept.*", "$JS.FC.KV_kept.*.*", False),
+        ("$JS.FC.KV_kept.*.*.*", "$JS.FC.KV_kept.*.*", False),
+        (">", "$KV.kept.>", True),
+        ("$KV.>", "$JS.FC.KV_kept.*.*", False),
+    ],
+)
+def test_a_denied_right_meets_a_subject_when_one_subject_is_named_by_both(right: str, subject: str, met: bool) -> None:
+    assert rights.meets(right, subject) is met
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_a_login_lacks_a_subject_of_a_repair_that_a_denied_right_meets_though_it_is_allowed() -> None:
+    kept = {"KV_kept": ["$KV.kept.>"], "KV_other": ["$KV.other.>"]}
+    whole = rights.publishes(kept)
+
+    assert rights.lacking(whole, kept, ["$JS.API.STREAM.PURGE.>"]) == {
+        "KV_kept": ["$JS.API.STREAM.PURGE.KV_kept"],
+        "KV_other": ["$JS.API.STREAM.PURGE.KV_other"],
+    }
+    assert rights.lacking([">"], kept, ["$KV.kept._gate"]) == {"KV_kept": ["$KV.kept.>"]}
+    assert rights.lacking(whole, kept, ["$JS.API.STREAM.DELETE.>", rights.OWN]) == {}
+
+
+def told(tmp_path: Path, allowed: list[str] | None, denied: list[str] | None = None) -> tuple[list[str], list[str]]:
+    publish = ({"allow": allowed} if allowed is not None else {}) | ({"deny": denied} if denied else {})
+    may = {"publish": publish, "subscribe": {"allow": ["_INBOX.>"]}} if publish else None
     user = {"user": "keeper", "password": "kept"} | ({"permissions": may} if may else {})
 
-    async def asked(url: str) -> list[str] | str:
+    async def asked(url: str) -> tuple[list[str], list[str]]:
         client = await nats.connect(url, user="keeper", password="kept", allow_reconnect=False)
         try:
             return await mend.own(client)
-        except mend.Refused as refused:
-            return str(refused)
         finally:
             await client.close()
 
@@ -154,18 +186,33 @@ def test_a_server_of_the_live_version_tells_a_login_its_own_rights_and_the_keepe
     purge = "$JS.API.STREAM.PURGE.KV_kept"
     short = [one for one in rights.publishes(kept) if one != purge]
 
-    held = told(tmp_path / "short", short)
+    allowed, denied = told(tmp_path / "short", short)
 
-    assert sorted(held) == sorted(short)
-    assert rights.lacking(list(held), kept) == {"KV_kept": [purge]}
-    assert told(tmp_path / "whole", None) == [">"]
+    assert (sorted(allowed), denied) == (sorted(short), [])
+    assert rights.lacking(allowed, kept, denied) == {"KV_kept": [purge]}
+    assert told(tmp_path / "whole", None) == ([">"], [])
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_a_server_of_the_live_version_tells_a_login_the_subjects_it_is_denied_and_the_keeper_counts_them_lacking(
+    tmp_path: Path,
+) -> None:
+    kept = {"KV_kept": ["$KV.kept.>"]}
+    whole = rights.publishes(kept)
+
+    allowed, denied = told(tmp_path / "denied", whole, ["$JS.API.STREAM.PURGE.>"])
+
+    assert (sorted(allowed), denied) == (sorted(whole), ["$JS.API.STREAM.PURGE.>"])
+    assert rights.lacking(allowed, kept, denied) == {"KV_kept": ["$JS.API.STREAM.PURGE.KV_kept"]}
+    assert told(tmp_path / "only", None, ["$KV.kept._gate"]) == ([">"], ["$KV.kept._gate"])
 
 
 @pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
 def test_a_login_that_may_not_ask_for_its_own_rights_is_refused_after_a_short_wait(tmp_path: Path) -> None:
     kept = {"KV_kept": ["$KV.kept.>"]}
 
-    said = told(tmp_path / "mute", [one for one in rights.publishes(kept) if one != rights.OWN])
+    with pytest.raises(mend.Refused) as refused:
+        told(tmp_path / "mute", [one for one in rights.publishes(kept) if one != rights.OWN])
 
-    assert isinstance(said, str) and said.startswith(rights.OWN)
+    assert str(refused.value).startswith(rights.OWN)
     assert mend.OWN_S <= 2

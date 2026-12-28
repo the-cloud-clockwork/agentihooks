@@ -23,9 +23,9 @@ SHORT = [one for one in rights.publishes(SUBJECTS) if one != PURGE]
 class Told(Answers):
     """A connection whose server names the login's rights, or does not answer that ask."""
 
-    def __init__(self, allowed: list[str] | None) -> None:
+    def __init__(self, allowed: list[str] | None, denied: tuple[str, ...] = ()) -> None:
         super().__init__()
-        self.allowed, self.asked = allowed, 0
+        self.allowed, self.denied, self.asked = allowed, denied, 0
 
     async def request(self, subject: str, data: bytes, **options: object) -> SimpleNamespace:
         if subject != rights.OWN:
@@ -33,7 +33,8 @@ class Told(Answers):
         self.asked += 1
         if self.allowed is None:
             raise NoAnswer
-        may = {"publish": {"allow": self.allowed}, "subscribe": {"allow": ["_INBOX.>"]}}
+        publish = {"allow": self.allowed} | ({"deny": list(self.denied)} if self.denied else {})
+        may = {"publish": publish, "subscribe": {"allow": ["_INBOX.>"]}}
         return SimpleNamespace(data=json.dumps({"data": {"user": "keeper", "permissions": may}}).encode())
 
 
@@ -76,6 +77,25 @@ def test_a_keeper_that_acts_refuses_a_stream_its_login_may_not_repair_before_any
     assert (short["lacks"], short["first"], short["alert"]) == (1, PURGE, True)
     assert (refused["why"], refused["lacks"], refused["first"], refused["alert"]) == (service.RIGHTS, 1, PURGE, True)
     assert client.written == [] and client.asked == 1
+
+
+@pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
+def test_a_keeper_that_acts_refuses_a_stream_whose_repair_a_denied_subject_keeps_its_login_from(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keeper, repaired = acting(tmp_path, monkeypatch)
+    client = Told(rights.publishes(SUBJECTS), denied=(PURGE,))
+    cut = view(of(LEASES), of(NAMES))
+    looks(monkeypatch, cut, cut)
+
+    for now in (0.0, 3.0):
+        asyncio.run(keeper.tick(cast(Client, client), now))
+
+    assert repaired == [NAMES]
+    assert journal(tmp_path) == [(LEASES, "rights short"), (LEASES, "refused")]
+    short, refused = lines(tmp_path)
+    assert (short["lacks"], short["first"], refused["first"]) == (1, PURGE, PURGE)
+    assert client.written == []
 
 
 @pytest.mark.feature("keeper-reads-its-own-rights-before-a-repair")
