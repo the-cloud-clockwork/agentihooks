@@ -8,6 +8,7 @@ file outside any git work tree are exempt. An unchecked verdict lets every edit 
 import os
 import re
 import subprocess
+from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
 
@@ -171,6 +172,40 @@ def refusal(who, outside, areas, plan):
     )
 
 
+def scope_decision(
+    call: Call,
+    who: Who,
+    state: "Verdicts",
+    environ: Mapping[str, str],
+    touched: Callable[[Call, Path], list[tuple[str, str]]],
+) -> Decision:
+    if not (who.pinned and who.task) or naming.lane_of(who.name) not in LANES:
+        return Decision()
+    folder = ledger_workspace.folder(who.swarm, who.task)
+    paths = touched(call, folder)
+    if not paths:
+        return Decision()
+    ledger_dir = Path(environ.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
+    from scripts.swarm_ledger.storage import read_ledger
+
+    doc = read_ledger(ledger_dir, who.swarm, f"tasks/{who.task}") or {}
+    status, value = plan_areas(folder, who, task_ids(ledger_dir, who.swarm), trace_plan.intent(doc, who.task))
+    if status == trace_plan.UNCHECKED:
+        reason = f"unchecked plan, edit allowed: {', '.join(path for _, path in paths[:SHOWN])}"
+        log.append(state.slug, log.Row.of(state.gate, "count", who, call.tool, reason), state.home)
+        return Decision()
+    if status != trace_plan.PASS:
+        return Decision.deny(value)
+    outside = [(repo, path) for repo, path in paths if not within(path, [*value, *ALWAYS], repo)]
+    if outside:
+        territory = task_territory(ledger_dir, who.swarm, who.task)
+        value = value + territory
+        outside = [(repo, path) for repo, path in outside if not within(path, territory, repo)]
+    if outside:
+        return Decision.deny(refusal(who, [path for _, path in outside], value, folder / trace_plan.PLAN))
+    return Decision()
+
+
 class BuildGate:
     name = "build"
     default_mode = "observe"
@@ -210,28 +245,4 @@ class BuildGate:
         return found
 
     def decide(self, call: Call, who: Who, state: "Verdicts") -> Decision:
-        if not (who.pinned and who.task) or naming.lane_of(who.name) not in LANES:
-            return Decision()
-        folder = ledger_workspace.folder(who.swarm, who.task)
-        paths = self.touched(call, folder)
-        if not paths:
-            return Decision()
-        ledger_dir = Path(self.environ.get("LEDGER_DIR") or Path.home() / "development-ledger").expanduser()
-        from scripts.swarm_ledger.storage import read_ledger
-
-        doc = read_ledger(ledger_dir, who.swarm, f"tasks/{who.task}") or {}
-        status, value = plan_areas(folder, who, task_ids(ledger_dir, who.swarm), trace_plan.intent(doc, who.task))
-        if status == trace_plan.UNCHECKED:
-            reason = f"unchecked plan, edit allowed: {', '.join(path for _, path in paths[:SHOWN])}"
-            log.append(state.slug, log.Row.of(self.name, "count", who, call.tool, reason), state.home)
-            return Decision()
-        if status != trace_plan.PASS:
-            return Decision.deny(value)
-        outside = [(repo, path) for repo, path in paths if not within(path, [*value, *ALWAYS], repo)]
-        if outside:
-            territory = task_territory(ledger_dir, who.swarm, who.task)
-            value = value + territory
-            outside = [(repo, path) for repo, path in outside if not within(path, territory, repo)]
-        if outside:
-            return Decision.deny(refusal(who, [path for _, path in outside], value, folder / trace_plan.PLAN))
-        return Decision()
+        return scope_decision(call, who, state, self.environ, self.touched)

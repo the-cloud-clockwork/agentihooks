@@ -1,15 +1,20 @@
+import os
+from collections.abc import Mapping
 from pathlib import Path
 
 from hooks._redis import get_redis
 from scripts.gates.base import Call, Decision, Who
-from scripts.gates.build import BuildGate, _git, git_root
+from scripts.gates.build import _git, git_root, scope_decision
 from scripts.gates.verdicts import Verdicts
 from scripts.swarm import hold_expiry, naming
 
 
-class BuildLandingGate(BuildGate):
+class BuildLandingGate:
     name = "build-landing"
     default_mode = "observe"
+
+    def __init__(self, environ: Mapping[str, str] | None = None) -> None:
+        self.environ = os.environ if environ is None else environ
 
     def matches(self, call: Call) -> bool:
         return call.tool == "Bash"
@@ -27,4 +32,4 @@ class BuildLandingGate(BuildGate):
     def decide(self, call: Call, who: Who, state: Verdicts) -> Decision:
         if not hold_expiry.live(get_redis(), "build-landing"):
             return Decision()
-        return super().decide(call, who, state)
+        return scope_decision(call, who, state, self.environ, self.touched)

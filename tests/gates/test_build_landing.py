@@ -56,7 +56,7 @@ class Landing:
 def work(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Landing:
     root = tmp_path / "repo"
     root.mkdir()
-    git(root, "init", "-q")
+    git(root, "init", "-q", "-b", "work")
     git(root, "config", "user.name", "test")
     git(root, "config", "user.email", "test@example.invalid")
     for name in ("light/lamp.txt", "power/generator.txt"):
