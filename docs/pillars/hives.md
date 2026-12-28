@@ -3558,15 +3558,20 @@ the judged launch time and pane, and the prompt the tick's resume also types:
 Your pane ended unexpectedly. Continue your task in this conversation and seat. Read your task progress and proof and handle your inbox before continuing.
 ```
 
-While the order is out the agent keeps its record, seat, task claim and task row, and the exit is held. Each later
-reading of the exit decides from the order's receipt:
+While the order is out the agent keeps its record, seat, task claim and task row, and the exit is held. The hub's
+reconciler reads the order's receipt again at every look, fifteen seconds apart, for each exit its last pass found
+held by an unanswered order, and at each later exit of the agent. Its pass over the executions runs every five
+minutes, and at the first look after a hive reported a pod that started since the last pass, so a hive that is back
+after a power loss has its ended agents judged within fifteen seconds of its first report. Each reading decides from
+the order's receipt:
 
 | What the reactor reads | Action |
 |---|---|
-| No answer, less than 30 minutes (`RESUME_DEADLINE_MS`) after the exit that ordered the resume | Holds the exit. |
+| No answer, less than 5 minutes (`RESUME_DEADLINE_MS`) after the exit that ordered the resume | Holds the exit. |
 | Answer `done` | Holds the exit. The agent runs in its new pane. |
 | Answer `failed` | Posts a swarm notice and drops the agent; its task reopens. |
-| No answer 30 minutes after the exit that ordered the resume | Posts a swarm notice naming `its hive never answered` and drops the agent; its task reopens. |
+| No answer 5 minutes after the exit that ordered the resume, and no process of the hive runs the order | Takes the order's running marker, stores the answer `failed` with `its hive never answered`, posts a swarm notice and drops the agent; its task reopens. A hive that reads the order later finds it answered and reopens nothing. |
+| No answer 5 minutes after that exit while a process of the hive runs the order | Holds the exit, for at most 6 minutes more (`RESUME_HELD_MS`, the time of the hive's own three runs), then closes the order as in the row above. |
 | An exit observed before the resumed pane's launch time | Holds it: the exit belongs to the old pane. |
 | An exit of the resumed pane | Judges it as a new death and orders the next attempt. |
 
@@ -3631,7 +3636,7 @@ hive ends the one that runs the agent's own conversation. It answers `done` only
 The hub and every hive need a release carrying pull request #11246:
 
 - A hub on an older release orders no resume; every dead hub started agent is dropped and its task reopens.
-- A hive on an older release cannot parse a resume order and deletes it unanswered, so the hub waits the full 30
+- A hive on an older release cannot parse a resume order and deletes it unanswered, so the hub waits the full 5
   minutes before it hands the task to a fresh agent. An order leaves out a launch time or pane that is unset, and
   other command orders never set them, so older hives still parse those.
 
