@@ -15,13 +15,14 @@ from unittest.mock import Mock, patch
 from urllib.error import URLError
 
 from scripts.feature_checks import loaded_modules
+from scripts.feature_checks.mutation_traces_reaching import TEST_ONLY
 
 TEST = "tests/test_probe.py"
 NODE = f"{TEST}::test_probe"
 FUNCTION = "scripts.probe.x_probe"
 RECORD: dict[str, Any] = {"status": 0, "tests": {FUNCTION: [NODE]}, "durations": {NODE: 0.1}, "cpu": 0.1}
 CONTEXT: dict[str, Any] = {"schema": 1, "sources": {}, "options": [], "runtime": None, "inventory": [TEST]}
-TEST_ONLY = ("pytest", "scripts.ci_lab.run_mutation")
+LENT = (*TEST_ONLY, "scripts.ci_lab.run_mutation")
 
 
 def _unsigned(path: str, expires_s: int) -> str:
@@ -97,7 +98,8 @@ class _Lab:
 @contextmanager
 def _opened() -> Generator[_Lab]:
     """Open the played lab on the installed worker, with stand ins for what only a test environment holds."""
-    missing: dict[str, Any] = {} if find_spec("pytest") else {name: Mock() for name in TEST_ONLY}
+    held = find_spec("pytest") and find_spec("mutmut")
+    missing: dict[str, Any] = {} if held else {name: Mock() for name in LENT}
     with TemporaryDirectory() as folder, loaded_modules.lent(missing):
         executors = importlib.import_module("scripts.ci_lab.executors")
         shared_stats = importlib.import_module("scripts.ci_lab.shared_stats")
