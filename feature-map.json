@@ -6242,6 +6242,9 @@
         "tests/tick/steps/test_verify.py::test_an_expired_snapshot_heartbeat_does_not_keep_a_mismatched_agent",
         "tests/tick/steps/test_verify.py::test_the_reports_judged_before_a_failing_agent_are_stored",
         "tests/tick/steps/test_verify.py::test_verify_round_trips_stay_fixed_as_agents_grow",
+        "tests/tick/steps/test_verify.py::test_verify_fresh_check_is_registered_and_passes",
+        "tests/tick/steps/test_verify.py::test_verify_fresh_check_rejects_per_agent_report_writes",
+        "tests/tick/steps/test_verify.py::test_verify_fresh_check_rejects_a_skipped_pass",
         "tests/tick/steps/test_verify.py::test_runtime_binding_reads_stay_fixed_as_managed_agents_grow"
       ]
     },
