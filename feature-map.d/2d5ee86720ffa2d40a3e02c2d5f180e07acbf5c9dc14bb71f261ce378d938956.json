@@ -2,7 +2,7 @@
   "id": "mcp-guarded-tool-marks",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t4-1",
-  "behaviour": "The tools that change conditions or clear enforcements are marked destructive. They require the user on every call for a caller that is no named agent, no swarm session and no worker run; AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION set to true or false decides it for everyone.",
+  "behaviour": "The tools that change conditions or clear enforcements are marked destructive. They require the user on every call for a Claude Code session that is no named agent, no swarm session and no worker run; AGENTIHOOKS_MCP_ASK_BEFORE_MUTATION set to true or false decides it for everyone.",
   "seam": "the tool listing of hooks.mcp.build_server",
   "tests": [
     "tests/test_mcp_visibility.py::test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent"

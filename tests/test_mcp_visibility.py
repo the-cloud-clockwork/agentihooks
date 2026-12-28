@@ -16,6 +16,7 @@ ASK = "anthropic/requiresUserInteraction"
 SIZE = "anthropic/maxResultSizeChars"
 SWARM = "x-agentihooks-swarm"
 PROFILE = "x-agentihooks-profile"
+PERSON = {"x-agentihooks-target": "claude"}
 
 
 @pytest.fixture(autouse=True)
@@ -114,12 +115,13 @@ async def test_a_broken_home_shows_no_tagged_component_and_keeps_the_others(tmp_
 @pytest.mark.parametrize(
     ("setting", "sent", "asks"),
     [
-        ("", {}, True),
-        ("", {SWARM: "demo"}, False),
-        ("", {"x-agentihooks-agent-name": "engineer@323133-1"}, False),
-        ("", {"x-agentihooks-worker-run": "1"}, False),
-        ("true", {SWARM: "demo"}, True),
-        ("false", {}, False),
+        ("", PERSON, True),
+        ("", {}, False),
+        ("", {**PERSON, SWARM: "demo"}, False),
+        ("", {**PERSON, "x-agentihooks-agent-name": "engineer@323133-1"}, False),
+        ("", {**PERSON, "x-agentihooks-worker-run": "1"}, False),
+        ("true", {**PERSON, SWARM: "demo"}, True),
+        ("false", PERSON, False),
     ],
 )
 async def test_the_guarded_tools_are_destructive_and_ask_a_person_but_never_an_agent(
@@ -278,13 +280,16 @@ async def test_a_deprecated_name_answers_as_the_new_tool_and_names_it() -> None:
 
 
 @pytest.mark.feature("mcp-deprecated-alias")
-async def test_the_old_name_of_a_guarded_tool_stays_guarded() -> None:
+@pytest.mark.parametrize(
+    ("old", "new"), [("enforcement_drop", "enforcement_clear"), ("condition_clear", "enforcement_list")]
+)
+async def test_a_deprecated_name_stays_guarded_when_it_or_the_new_name_is(old: str, new: str) -> None:
     from hooks.mcp import _tags, build_server
 
     server = build_server(["enforcement"])
-    _tags.deprecated_alias(server, "enforcement_drop", "enforcement_clear")
-    async with caller(server, None) as client:
-        tool = next(tool for tool in await client.list_tools() if tool.name == "enforcement_drop")
+    _tags.deprecated_alias(server, old, new)
+    async with caller(server, None, sent=PERSON) as client:
+        tool = next(tool for tool in await client.list_tools() if tool.name == old)
     assert tool.annotations and tool.annotations.destructive_hint and (tool.meta or {})[ASK] is True
 
 

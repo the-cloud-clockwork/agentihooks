@@ -44,14 +44,15 @@ async def _home() -> Home | None:
         return None
 
 
-async def allowed(component: FastMCPComponent) -> bool:
-    """Whether the current caller may see the component; one that holds no tag sees those that ask for none."""
+def _holds(component: FastMCPComponent, held: frozenset[str]) -> bool:
     roles = {tag for tag in component.tags if tag.startswith(ROLE)}
     needed = {tag for tag in component.tags if tag == SWARM or tag.startswith(CONNECTOR)}
-    if not roles and not needed:
-        return True
-    held = await session_tags()
     return (not roles or not roles.isdisjoint(held)) and needed <= held
+
+
+async def allowed(component: FastMCPComponent) -> bool:
+    """Whether the current caller may see the component; one that holds no tag sees those that ask for none."""
+    return _holds(component, frozenset()) or _holds(component, await session_tags())
 
 
 def _refused_a_brain(home: Path) -> bool:
@@ -70,7 +71,10 @@ async def names_connector(name: str) -> bool:
 
 
 async def _shown(components: Sequence[Shown]) -> list[Shown]:
-    return [component for component in components if await allowed(component)]
+    held = frozenset[str]()
+    if not all(_holds(component, held) for component in components):
+        held = await session_tags()
+    return [component for component in components if _holds(component, held)]
 
 
 class CallerVisibility(Transform):
@@ -191,17 +195,20 @@ class GuardedTools(Transform):
     """Marks the tools that change the operator's rules as destructive and, for a person, as asking before each call.
 
     An agent must never stop at a question on screen, so unless the setting decides it for everyone the question stands
-    only for a caller that is no named agent, no swarm session and no worker run.
+    only for a Claude Code session that says so of itself and is no named agent, no swarm session and no worker run.
     """
 
     def __init__(self, ask: bool | None) -> None:
         self._ask = ask
 
     def _asks(self) -> bool:
-        return self._ask if self._ask is not None else not any(map(_session.caller_value, AGENT_VARIABLES))
+        if self._ask is not None:
+            return self._ask
+        person = _session.caller_value(_session.TARGET) == "claude"
+        return person and not any(map(_session.caller_value, AGENT_VARIABLES))
 
     def _marked(self, tool: Tool) -> Tool:
-        if (tool.meta or {}).get(REPLACED_BY, tool.name) not in GUARDED:
+        if GUARDED.isdisjoint({tool.name, (tool.meta or {}).get(REPLACED_BY)}):
             return tool
         meta = {**(tool.meta or {}), **(ASK if self._asks() else {})}
         return tool.model_copy(update={"annotations": ToolAnnotations(destructive_hint=True), "meta": meta or None})
