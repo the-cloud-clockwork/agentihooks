@@ -217,7 +217,12 @@ def holding_test_packages() -> set[str]:
     code that builds on those packages counts."""
     ours = {name: module for name, module in sys.modules.copy().items() if name.startswith(("scripts.", "hooks."))}
     taken = {
-        name: {refers(value) for key, value in list(vars(module).items()) if refers(value) != f"{name}.{key}"}
+        name: {
+            source
+            for key, value in list(vars(module).items())
+            if (source := refers(value)) != f"{name}.{key}"
+            and not (key in {"_mutmut_mutated", "MutantDict"} and source == "mutmut.mutation.trampoline")
+        }
         for name, module in ours.items()
     }
     held: set[str] = set()
@@ -293,6 +298,18 @@ def test_a_check_that_needs_a_test_package_is_named_though_its_code_was_loaded_w
 
 
 @pytest.mark.feature("swarm-fix-fresh-session-proof")
+def test_a_real_mutation_package_import_is_still_hidden(monkeypatch: pytest.MonkeyPatch) -> None:
+    module = ModuleType("scripts.requires_mutmut")
+    instrumentation = ModuleType("mutmut.mutation.trampoline")
+    module._mutmut_mutated = instrumentation
+    module.MutantDict = instrumentation
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    assert module.__name__ not in holding_test_packages()
+    module.required = instrumentation
+    assert module.__name__ in holding_test_packages()
+
+
+@pytest.mark.feature("swarm-fix-fresh-session-proof")
 def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -300,7 +317,7 @@ def test_tick_step_imports_stay_isolated_when_mutation_instrumentation_is_hidden
 
     monkeypatch.setattr(agents, "_mutmut_mutated", ModuleType("mutmut.mutation.trampoline"), raising=False)
     before = tick_registry.steps()
-    assert "scripts.tick.steps.agents" in holding_test_packages()
+    assert "scripts.tick.steps.agents" not in holding_test_packages()
     for _ in range(2):
         with without_test_packages():
             assert tuple(step.name for step in tick_registry.steps()) == tuple(step.name for step in before)
