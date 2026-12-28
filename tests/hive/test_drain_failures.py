@@ -232,4 +232,6 @@ def test_the_failing_drain_of_a_live_proof_writes_no_record_even_where_the_store
 
     assert held
     assert {key: double.dump(key) for key in double.keys("*")} == held
-    assert _kept(proof_env).splitlines()[-1].endswith("HiveError: hive drain-proof has no record to drain")
+    first, *_, last = _kept(proof_env).splitlines()
+    assert "the drain of hive drain-proof on pod " in first
+    assert last.endswith("HiveError: hive [REDACTED:AGENTIHOOKS_HIVE_ID] has no record to drain")
