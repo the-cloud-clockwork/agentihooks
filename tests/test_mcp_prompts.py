@@ -1,0 +1,145 @@
+import asyncio
+from collections import OrderedDict
+from pathlib import Path
+from typing import Any
+
+import pytest
+from fastmcp.exceptions import PromptError
+from fastmcp.prompts import PromptResult
+
+from hooks.mcp import _session, build_server
+from hooks.mcp._library import LIBRARY
+from tests.mcp_homes import caller, reply, skill, write_home
+
+pytestmark = [pytest.mark.unit, pytest.mark.xdist_group("mcp-sdk"), pytest.mark.feature("mcp-operator-workflows")]
+
+
+@pytest.fixture(autouse=True)
+def network(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_session, "_ENV_FALLBACK_ALLOWED", False)
+    monkeypatch.setattr(LIBRARY, "_homes", OrderedDict())
+    monkeypatch.setattr(LIBRARY, "_changed", set())
+    monkeypatch.setattr(LIBRARY, "_left", {})
+    for name in ("ALLOWED_TOOLS", "MCP_CATEGORIES", "AGENTIHOOKS_DOCTRINE_SAMPLER"):
+        monkeypatch.delenv(name, raising=False)
+
+
+def workflow_home(root: Path, label: str = "caller") -> Path:
+    docs = {
+        "CI-MANIFESTO#4.1": f"## 4.1 Release\n{label} release doctrine.\n",
+        "DELIVERY-MANIFESTO#0": f"## 0 Delivery\n{label} delivery doctrine.\n",
+        "rule/handoffs": f"{label} handoffs rule.",
+        **{
+            f"skill/{name}": skill(name, f"{label} {name} instructions.")
+            for name in ("dev-cycle", "audit-ci", "handoff", "init-swarm", "take-master")
+        },
+    }
+    return write_home(root, docs, assets={key: {} for key in docs})
+
+
+def prompt_text(result: Any) -> str:
+    return "\n".join(message.content.text for message in result.messages)
+
+
+@pytest.mark.parametrize(
+    ("name", "needles"),
+    [
+        (
+            "release_dance",
+            (
+                "caller release doctrine.",
+                "digest of CI-MANIFESTO#4.1",
+                "skill://dev-cycle/SKILL.md",
+                "publish this repository",
+            ),
+        ),
+        (
+            "audit_ci",
+            (
+                "caller delivery doctrine.",
+                "digest of DELIVERY-MANIFESTO#0",
+                "caller audit-ci instructions.",
+                "skill://audit-ci/SKILL.md",
+            ),
+        ),
+        (
+            "handoff",
+            (
+                "caller handoff instructions.",
+                "caller handoffs rule.",
+                "digest of rule/handoffs",
+                "skill://handoff/SKILL.md",
+                "template://handoff/handoff-v2",
+            ),
+        ),
+        (
+            "init_swarm",
+            ("caller init-swarm instructions.", "skill://init-swarm/SKILL.md", "template://ledger/ledger-content"),
+        ),
+        (
+            "take_master",
+            ("caller take-master instructions.", "skill://take-master/SKILL.md", "template://ledger/ledger-content"),
+        ),
+    ],
+)
+async def test_workflows_include_their_required_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, needles: tuple[str, ...]
+) -> None:
+    home = workflow_home(tmp_path / "home")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    (repo / "CLAUDE.md").write_text(
+        "# Repository\nprivate unrelated text\n## Release dance\npublish this repository\n### Verify\ncheck its version\n## Other\nunrelated trailing text\n"
+    )
+    monkeypatch.setattr(_session, "caller_folder", lambda: str(repo))
+    async with caller(build_server(["doctrine", "disclosure"]), home) as client:
+        names = {prompt.name for prompt in await client.list_prompts()}
+        result = await client.get_prompt(name, {"request": "current work"})
+        via_tool = await reply(client, "get_prompt", name=name, arguments={"request": "current work"})
+    text = prompt_text(result)
+    assert {"release_dance", "audit_ci", "handoff", "init_swarm", "take_master"} <= names
+    assert "Asked for: current work" in text
+    assert all(needle in text for needle in needles)
+    assert result.messages and all(message.role == "user" for message in result.messages)
+    assert name in str(via_tool) or any(needle in str(via_tool) for needle in needles)
+    if name == "release_dance":
+        assert "check its version" in text
+        assert "private unrelated text" not in text and "unrelated trailing text" not in text
+
+
+@pytest.mark.parametrize("name", ["release_dance", "audit_ci", "handoff", "init_swarm", "take_master"])
+async def test_workflow_arguments_are_validated(tmp_path: Path, name: str) -> None:
+    async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
+        with pytest.raises(Exception, match="(?i)(argument|extra|unexpected|validation)"):
+            await client.get_prompt(name, {"unknown": "value"})
+        with pytest.raises(Exception, match="(?i)(4000|length|validation)"):
+            await client.get_prompt(name, {"request": "x" * 4001})
+
+
+async def test_workflows_keep_callers_separate(tmp_path: Path) -> None:
+    server = build_server(["doctrine", "disclosure"])
+    first = workflow_home(tmp_path / "first", "first")
+    second = workflow_home(tmp_path / "second", "second")
+    async with caller(server, first) as one, caller(server, second) as two:
+        results = await asyncio.gather(one.get_prompt("audit_ci"), two.get_prompt("audit_ci"))
+    assert "first delivery doctrine." in prompt_text(results[0]) and "second" not in prompt_text(results[0])
+    assert "second delivery doctrine." in prompt_text(results[1]) and "first" not in prompt_text(results[1])
+
+
+async def test_release_requires_repository_release_instructions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(_session, "caller_folder", lambda: str(tmp_path))
+    async with caller(build_server(["doctrine", "disclosure"]), workflow_home(tmp_path / "home")) as client:
+        with pytest.raises(Exception, match="(?i)(release|CLAUDE)"):
+            await client.get_prompt("release_dance")
+
+
+async def test_workflow_builders_return_prompt_results(tmp_path: Path) -> None:
+    from hooks.mcp.prompts import compose
+
+    home = LIBRARY.home(workflow_home(tmp_path / "home"))
+    result = await compose("take_master", home, "current work")
+    assert isinstance(result, PromptResult)
+    with pytest.raises(PromptError, match="(?i)(missing|not found|unknown)"):
+        await compose("audit_ci", LIBRARY.home(write_home(tmp_path / "empty", {})), "")
