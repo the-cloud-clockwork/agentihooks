@@ -2210,7 +2210,7 @@ def _rest_judged_everywhere(inbox: Any, store: Any) -> bool:
         len(late) == 1
         and answers.operator_line(inbox, "probe", SimpleNamespace(ref="held")) == "line"
         and events._open(inbox, "held")
-        and not lifetime.sleeping("probe", store, {})
+        and not cast(Any, lifetime).sleeping("probe", store, {})
         and steps._woken("probe", SimpleNamespace(template="plain"), store, None)
         and len(steps._returned_lines(store, "master@probe")) == 1
     )
