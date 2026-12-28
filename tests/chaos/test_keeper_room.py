@@ -27,12 +27,12 @@ def key(number: int) -> str:
     return f"$KV.kept.tasks.t-{number:09d}.claim-and-state-of-a-task"
 
 
-async def fill(url: str, keys: int) -> None:
+async def fill(url: str, keys: int, config: dict[str, Any] = CONFIG) -> None:
     """Make the stream and write the first `keys` keys, each at the sequence of its number."""
     client = await nats.connect(url)
     try:
         js = client.jetstream()
-        await js.add_stream(config=None, **CONFIG)
+        await js.add_stream(config=None, **config)
         for start in range(0, keys, AT_ONCE):
             await asyncio.gather(
                 *(js.publish(key(number), b"x" * 200) for number in range(start, min(keys, start + AT_ONCE)))
@@ -49,29 +49,34 @@ def most_resident(pid: int) -> int:
     return 0
 
 
-async def repaired(keeper: Keeper, url: str, copies: dict[str, Path], keys: int) -> tuple[int, int]:
+async def repaired(keeper: Keeper, url: str, copies: dict[str, Path], keys: int, kept: watch.Stream) -> tuple[int, int]:
     """Read the copies and write back what the live stream lacks, as a repair does; the most memory the keeper's
-    own objects took and how many records it wrote."""
+    own objects took and how many records it wrote. A stream with a history is written back from its newest copy,
+    with the newest record of every subject still held as in a repair."""
     live = await nats.connect(url)
+    tracemalloc.start()
     try:
-        tracemalloc.start()
-        wanted, _ = await keeper.read(KEPT, copies, service.Outcome(STREAM, "measured"))
-        done = await keeper.written_back(live, KEPT, copies, wanted, mend.Floor(keys // 2))
-        peak = tracemalloc.get_traced_memory()[1]
-        tracemalloc.stop()
-        return peak, len(done.written)
+        wanted, _ = await keeper.read(kept, copies, service.Outcome(kept.name, "measured"))
+        if kept.history:
+            async with keeper.reading(kept, copies["nats-0"]) as reader:
+                mended = await keeper.written_back_history(live, reader, kept.name, mend.Floor(keys // 2), True)
+            written = mended.written if len(wanted) == keys else -1
+        else:
+            written = len((await keeper.written_back(live, kept, copies, wanted, mend.Floor(keys // 2))).written)
+        return tracemalloc.get_traced_memory()[1], written
     finally:
+        tracemalloc.stop()
         await live.close()
 
 
-def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch) -> dict[str, int]:
-    store = tmp_path / f"store-{keys}"
+def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch, kept: watch.Stream = KEPT) -> dict[str, int]:
+    store, config = tmp_path / f"store-{keys}", CONFIG | ({"max_msgs_per_subject": 64} if kept.history else {})
     with running(store, on_disk=True) as url:
-        asyncio.run(fill(url, keys))
+        asyncio.run(fill(url, keys, config))
     copies = {
         f"nats-{number}": alone.secure(store, tmp_path / f"copy-{keys}-{number}", "$G", STREAM) for number in range(3)
     }
-    keeper = Keeper(replace(settings(tmp_path), binary=binary()))
+    keeper = Keeper(replace(settings(tmp_path), binary=binary(), mends_history=kept.history))
     lone, peaks, at_once, start = list[subprocess.Popen[bytes]](), list[int](), [0], subprocess.Popen
 
     def started(*command: Any, **options: Any) -> subprocess.Popen[bytes]:
@@ -88,11 +93,19 @@ def measured(tmp_path: Path, keys: int, monkeypatch: pytest.MonkeyPatch) -> dict
         return process
 
     with running(tmp_path / f"live-{keys}", on_disk=True) as url:
-        asyncio.run(fill(url, keys // 2))
+        asyncio.run(fill(url, keys // 2, config))
         with monkeypatch.context() as patch:
             patch.setattr(subprocess, "Popen", started)
-            python, written = asyncio.run(repaired(keeper, url, copies, keys))
+            python, written = asyncio.run(repaired(keeper, url, copies, keys, kept))
     return {"keys": keys, "python": python, "lone": max(peaks), "at_once": at_once[0], "written": written}
+
+
+def slope(small: dict[str, int], large: dict[str, int]) -> tuple[float, float, str]:
+    """The bytes every further key needs, the bytes a repair needs with no key at all, and both in words."""
+    needs = [one["python"] + one["lone"] for one in (small, large)]
+    per_key = (needs[1] - needs[0]) / (large["keys"] - small["keys"])
+    base = needs[0] - per_key * small["keys"]
+    return per_key, base, f"{per_key:.0f} bytes a key above {base / (1 << 20):.0f} MiB, from {small} and {large}"
 
 
 @pytest.mark.timeout(1500)
@@ -101,13 +114,27 @@ def test_a_repair_needs_no_more_memory_for_every_key_than_the_keeper_counts_and_
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     small, large = (measured(tmp_path, keys, monkeypatch) for keys in SIZES)
-    needs = [one["python"] + one["lone"] for one in (small, large)]
-    per_key = (needs[1] - needs[0]) / (large["keys"] - small["keys"])
-    base = needs[0] - per_key * small["keys"]
-    said = f"{per_key:.0f} bytes a key above {base / (1 << 20):.0f} MiB, from {small} and {large}"
+    per_key, base, said = slope(small, large)
 
     assert (small["at_once"], large["at_once"]) == (1, 1), said
     assert (small["written"], large["written"]) == (small["keys"] // 2, large["keys"] // 2), said
     assert per_key <= service.ROOM_PER_KEY, said
     assert base <= service.ROOM_BASE, said
     assert per_key >= service.ROOM_PER_KEY / 2, said
+    assert base >= service.ROOM_BASE / 2, said
+
+
+@pytest.mark.timeout(1500)
+@pytest.mark.feature("keeper-repairs-within-its-memory")
+def test_a_repair_of_a_stream_with_a_history_needs_no_more_memory_for_every_record_than_the_keeper_counts(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every record is the only one of its key: the most a record of a stream with a history can need."""
+    small, large = (measured(tmp_path, records, monkeypatch, replace(KEPT, history=True)) for records in SIZES)
+    per_record, base, said = slope(small, large)
+
+    assert (small["at_once"], large["at_once"]) == (1, 1), said
+    assert (small["written"], large["written"]) == (small["keys"] // 2, large["keys"] // 2), said
+    assert per_record <= service.ROOM_PER_RECORD, said
+    assert base <= service.ROOM_BASE, said
+    assert per_record >= service.ROOM_PER_RECORD / 2, said
