@@ -25,27 +25,37 @@ class Memory:
 def holds() -> bool:
     """Whether a second look at a landed commit asks GitHub nothing and gives the first answer, while a failed read
     is asked again and another commit is read for itself."""
-    from scripts.swarm import ci_only_sources, store
+    from scripts.swarm import ci_only_sources, merge_queue, store
 
     asked: list[str] = []
+    packed = {LANDED: "", SHARED: COMPUTED}
+    failing = [True]
 
     def read(path: str) -> Any:
         asked.append(path)
         return tests_only_close.github(path, CI_ONLY, "")
 
-    def failed(path: str) -> Any:
-        if "/git/blobs/" in path:
+    def download(reader: Any, path: str, *, deadline: Any) -> bytes:
+        asked.append(path)
+        if failing.pop() if failing else False:
             raise store.SwarmError("GitHub API: timed out")
-        return tests_only_close.github(path, CI_ONLY, "")
+        return tests_only_close.archive(tests_only_close.sources(packed[path.rpartition("/")[2]]))
 
-    def computed(path: str) -> Any:
-        return tests_only_close.github(path, CI_ONLY, COMPUTED)
+    def judged(sha: str) -> set[str]:
+        try:
+            found = ci_only_sources.place(REPO, sha, {CI_ONLY}, read)
+        except store.SwarmError:
+            return set()
+        return set() if isinstance(found, ci_only_sources.Held) else set(found)
 
-    with patch.object(store, "shared_client", return_value=Memory()):
-        unread = ci_only_sources.eligible(REPO, LANDED, failed)
-        first = ci_only_sources.eligible(REPO, LANDED, read)
+    with (
+        patch.object(store, "shared_client", return_value=Memory()),
+        patch.object(merge_queue.GitHubSourceControl, "download", download),
+    ):
+        unread = judged(LANDED)
+        first = judged(LANDED)
         reads = len(asked)
-        again = ci_only_sources.eligible(REPO, LANDED, read)
+        again = judged(LANDED)
         once = len(asked) == reads
-        other = ci_only_sources.eligible(REPO, SHARED, computed)
+        other = judged(SHARED)
     return not unread and first == again == {CI_ONLY} and once and not other
