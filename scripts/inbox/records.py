@@ -234,6 +234,7 @@ class Records:
         self._believed_s = believed_s if self._direct else 0.0
         self._needed, self._asked_at = -1, -math.inf
         self._ready_for_writes = False
+        self.on_stored: Callable[[list[str]], object] | None = None
 
     @property
     def _by_consumer(self) -> bool:
@@ -713,6 +714,8 @@ class Records:
             error = stored.get("error")
         if error:
             raise APIError.from_error(error)
+        if self.on_stored is not None:
+            self.on_stored([subject for subject, _, _ in messages])
         self._wrote(stored)
         return stored.get("seq")
 
