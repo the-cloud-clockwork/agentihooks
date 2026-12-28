@@ -1,0 +1,12 @@
+{
+  "id": "priority-clear-before-comment",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-priority-clear-before-comment",
+  "behaviour": "When a new write resolves a priority, the sweep clears it on the ledger first and posts its one comment, the done mark and the recorded answer only once the ledger cleared it. A clear the ledger refuses leaves no comment, names its reason in the log and is sent again on the next pass without a new question to the classifier; it is forgotten once the priority is gone, was raised again or became a decision of the operator that the write may not settle. A blocked task's priority stays cleared after the comment.",
+  "seam": "scripts.swarm.priority_sweep.priority_pass and LedgerClient.comment_cleared",
+  "tests": [
+    "tests/swarm/test_ledger_client_priorities.py::test_a_blocked_tasks_comment_and_the_clear_of_the_ask_it_becomes_go_in_one_write",
+    "tests/swarm/test_priority_sweep.py::test_a_refused_clear_leaves_no_comment_and_a_later_pass_clears_and_comments_once",
+    "tests/swarm/test_priority_sweep.py::test_a_refused_clear_is_forgotten_once_its_write_no_longer_counts"
+  ]
+}
