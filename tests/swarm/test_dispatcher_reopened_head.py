@@ -9,6 +9,7 @@ from scripts.swarm import dispatcher, metrics
 from scripts.swarm.store import RedisStore, SwarmConfig
 from scripts.tick import cpu_worker
 from scripts.tick.deadline import Deadline
+from scripts.tick.step import Write
 from scripts.tick.steps import common, tasks
 from tests.store_double import StoreDouble
 
@@ -64,6 +65,7 @@ def test_a_reopened_saved_head_does_not_add_a_leave_missing_from_the_worker_snap
     state = {"slug": "sw", "config": store.config("sw"), "store": store, "ledger": ledger, "doc": doc, "now_ms": 1}
     tick = SimpleNamespace(dispatcher=dispatcher)
     (write,) = tasks.rank_writes(tick, state.__getitem__, Deadline.after(60))
+    assert isinstance(write, Write)
     actions = tasks._apply_ranking(store, write)
 
     assert rows["c"]["state"] == "open"
