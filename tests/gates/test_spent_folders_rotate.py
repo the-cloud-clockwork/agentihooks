@@ -7,13 +7,15 @@ import pytest
 from scripts.feature_checks.registered import spent_folders_rotate
 from scripts.gates import spent_files
 
-pytestmark = [pytest.mark.unit, pytest.mark.feature("gate-count-files-leave")]
+pytestmark = pytest.mark.unit
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_registered_check_proves_rotation_and_cursor_before_ledger_reads() -> None:
     assert spent_folders_rotate.check()
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_check_refuses_a_window_that_keeps_asking_the_first_folders(monkeypatch: pytest.MonkeyPatch) -> None:
     clean = spent_files.clean
 
@@ -28,6 +30,7 @@ def test_the_check_refuses_a_window_that_keeps_asking_the_first_folders(monkeypa
     assert not spent_folders_rotate.check()
 
 
+@pytest.mark.feature("gate-count-files-leave")
 def test_the_check_refuses_a_cursor_written_after_the_ledger_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     clean = spent_files.clean
     write = Path.write_text
