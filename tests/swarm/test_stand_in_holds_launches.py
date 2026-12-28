@@ -1,5 +1,6 @@
 """While a stand in acts, a front door starts only on its home hive and only while that hive beats."""
 
+from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,7 +9,15 @@ from unittest.mock import Mock
 import pytest
 
 from scripts.hive import placement
-from scripts.swarm import controller, lease, master_fallback, master_launch, master_move, master_tick_launch
+from scripts.swarm import (
+    controller,
+    lease,
+    master_critical,
+    master_fallback,
+    master_launch,
+    master_move,
+    master_tick_launch,
+)
 from scripts.swarm.health import night_watch
 from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmError
 from scripts.swarm.tick import MASTER_DOWN
@@ -374,6 +383,10 @@ def test_a_restore_reopens_the_front_door_only_on_its_beating_home(
 
 @pytest.mark.feature("stand-in-holds-launches")
 def test_sixty_silent_minutes_bring_no_launch_and_no_alert_and_the_return_brings_one(watched: Watched) -> None:
+    watches = [limit / MINUTE for limit in (night_watch.SEAT_MS, night_watch.SPAWN_MS, night_watch.RESPAWN_WINDOW_MS)]
+    limits = [*watches, master_critical.DEFAULT_MINUTES, master_fallback.DEFAULT_MINUTES]
+    assert {start + limit for limit in limits for start in (0, SILENT_MINUTES[0])} <= set(SILENT_MINUTES)
+    assert max(after - before for before, after in pairwise(SILENT_MINUTES)) * MINUTE <= night_watch.GAP_MS
     swarm, runtime = watched.store, FakeRuntime()
     watched.herdr = runtime
     second_master(swarm, runtime)
