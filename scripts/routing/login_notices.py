@@ -251,12 +251,17 @@ def _critical(states: AtomicStateStore, rows: Sequence[Row], now: float) -> Noti
 
 
 def _once(states: AtomicStateStore, key: str, send: Callable[[], bool]) -> None:
+    """Send what no process has claimed under ``key``; a send that failed or broke off gives the claim back."""
     try:
         revision = states.create(key, b"{}")
     except StateConflict:
         return
-    if not send():
-        states.delete(key, revision)
+    sent = False
+    try:
+        sent = send()
+    finally:
+        if not sent:
+            states.delete(key, revision)
 
 
 def _mail(notice: Notice) -> bool:
@@ -264,7 +269,7 @@ def _mail(notice: Notice) -> bool:
 
     environ = dict(os.environ)
     operator_env.fill(environ)
-    refused = operator_email.send(notice.subject, notice.text, environ, str(ROOT))
+    refused = operator_email.send(notice.subject, notice.text, environ, str(ROOT))  # pyright: ignore[reportUnknownMemberType]
     if refused:
         print(f"[agenti] operator login email refused: {refused}", file=sys.stderr)
     return not refused

@@ -195,6 +195,19 @@ def test_a_mail_that_was_refused_goes_out_at_the_next_check(fleet: Fleet, capsys
 
 
 @pytest.mark.feature("master-login-stop-told")
+def test_a_mail_that_broke_off_goes_out_at_the_next_check(fleet: Fleet) -> None:
+    fleet.mail.side_effect = [RuntimeError("the gateway went away"), "", ""]
+    fleet.stored(3)
+    fleet.tried(3, SIGNED_OUT)
+    with pytest.raises(RuntimeError, match="went away"):
+        login_notices.check()
+    login_notices.check()
+    login_notices.check()
+    assert fleet.mail.call_count == 2
+    assert len(fleet.items()) == 1
+
+
+@pytest.mark.feature("master-login-stop-told")
 def test_an_item_that_was_not_taken_is_sent_at_the_next_check(fleet: Fleet, monkeypatch: pytest.MonkeyPatch) -> None:
     real = InboxStore.send
     monkeypatch.setattr(InboxStore, "send", Mock(side_effect=InboxError("offline")))

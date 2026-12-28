@@ -10,6 +10,7 @@
     "tests/routing/test_login_notices.py::test_a_later_try_hides_no_stop_and_a_new_sign_in_ends_it",
     "tests/routing/test_login_notices.py::test_a_login_another_machine_signed_in_is_stopped_nowhere",
     "tests/routing/test_login_notices.py::test_a_mail_that_was_refused_goes_out_at_the_next_check",
+    "tests/routing/test_login_notices.py::test_a_mail_that_broke_off_goes_out_at_the_next_check",
     "tests/routing/test_login_notices.py::test_an_item_that_was_not_taken_is_sent_at_the_next_check",
     "tests/routing/test_login_notices.py::test_the_front_door_is_told_and_master_two_only_while_that_seat_is_empty",
     "tests/routing/test_login_notices.py::test_a_running_expert_is_told_only_when_its_mission_is_the_logins",
