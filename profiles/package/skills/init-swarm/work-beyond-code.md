@@ -9,7 +9,7 @@ a failure or answers a question, instead of shipping a change to dev.
 |---|---|---|
 | brings a running system to a named state: drain, migrate, restart, scale | `ops` | the command that shows the state, and its output |
 | moves a measured number: latency, cost, hit rate, a limit | `tune` | the same command before and after, with both values |
-| chases a failure whose cause is unknown | `troubleshoot` | the root cause, its evidence, and a fix on dev or a filed task |
+| chases a failure whose cause is unknown | `troubleshoot` | the root cause, its evidence, and a fix on dev or a filed task; or, for a cause the evidence refutes, the claim and one evidence link a judge accepted. Unproven is not refuted |
 | answers a question or makes a recommendation | `research` | a link to the written finding |
 | ships a change to code, config or docs | none: `code` | the commit on dev with green runs |
 | changes a workflow or pipeline, `ci` lane | `ci` | the commit on dev with the runs before and after |
