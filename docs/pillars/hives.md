@@ -130,6 +130,7 @@ agentihooks hive install          # user service that runs agentihooks hive run
   empty) and its [headroom](#headroom) reading. `agents` is the number the home page and the Hives panel show for the
   hive: every open session its reading names, in a swarm or not, masters and slaves included, plus each triggered
   agent the reading does not name yet. `workers` alone counts against max agents.
+  A hive's [masters member](#the-masters-member-of-a-hive) has a line below its hive, and its agents count there.
   `agentihooks hive show <id>` prints the full record as JSON.
 
 A Kubernetes worker pod joins the same way, waiting for `hive add` to deliver its credential; see
@@ -5520,6 +5521,27 @@ Take the token out of the Secrets as well: the first process of the container an
 what the Secret holds. A hive whose bus login is an `openbao:` reference, or that renews the Codex tokens into OpenBao,
 needs the token: declare `openbao` for it.
 
+### The masters member of a hive
+
+A hive may run its masters under a member of its own, so no worker login reaches what a master holds:
+
+```bash
+agentihooks hive invite hive-ab23 --masters
+```
+
+The hive must exist. The command makes a second member with a code, an OpenBao record and an OpenBao token of its own
+and prints all but the token; the hive's own member and record stay as they are. The same command again replaces the
+masters member and keeps its code. The hub keeps which hive the member is part of beside the hive logins, where no
+member can write it, and the link follows when the hive's own member is replaced. The invite does not allow the member
+to host masters: add its id to `hive.join.masterMembers` for that.
+
+Everywhere it is shown the two are one hive: one row and one number of agents in `agentihooks hive list`, the Hives
+panel and the home page, and the hive's name in messages. `hive list` names the masters member below its hive with
+`live` or `lost`, and the Hives panel shows `masters lost` beside a live hive whose masters member sends no heartbeat.
+A joined hive may not read the link, so its own `hive list` prints the two apart. Placement, limits and settings keep
+treating them as two: pass the member's own id to `hive set`. `agentihooks hive remove <hive>` removes the masters
+member first, then the hive; `hive remove` with the member's own code removes only that member.
+
 ### A Google sign in token for each master launch
 
 A master launch may ask the hub for an OpenBao token of its own that reads the Google sign in record. The hub mints it
@@ -6297,7 +6319,7 @@ agentihooks hive invite             # makes the code itself and prints it
 ```
 
 Each `hive invite` mints a new member with its own hive id. The record carries an OpenBao address and token only with
-`--masters`, for a hive that hosts masters. Sync each record into its own Kubernetes Secret through
+`--masters`, which makes [the masters member](#the-masters-member-of-a-hive) of a hive. Sync each record into its own Kubernetes Secret through
 ExternalSecrets, then list the extra hives under `workers.hives`:
 
 ```yaml

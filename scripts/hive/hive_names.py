@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from scripts.events import state
-from scripts.hive import auth, hive_state, registry
+from scripts.hive import auth, fold, hive_state, registry
 from scripts.hive.auth import HiveError
 
 UNNAMED = "unnamed hive"
@@ -27,8 +27,8 @@ def called(client: Any, record: Mapping[str, Any]) -> str:
 
 
 def by_id(client: Any) -> dict[str, str]:
-    """Every registered hive's name by its id; one whose record cannot be read has its member label or none. Empty for a
-    login that may not read the hive index."""
+    """Every registered hive's name by its id, a masters member's being its hive's; one whose record cannot be read has
+    its member label or none. Empty for a login that may not read the hive index."""
     records: Any = hive_state
     names: dict[str, str] = {}
     try:
@@ -42,7 +42,8 @@ def by_id(client: Any) -> dict[str, str]:
             record = {"id": hive_id}
         if record:
             names[hive_id] = called(client, record)
-    return names
+    inside = fold.owners(client, [{"id": hive_id} for hive_id in names])
+    return names | {part: names[hive] for part, hive in inside.items() if part in names}
 
 
 def worded(text: str, names: Mapping[str, str]) -> str:
