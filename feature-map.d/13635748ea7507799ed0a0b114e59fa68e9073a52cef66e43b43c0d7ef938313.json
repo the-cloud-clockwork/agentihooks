@@ -11,6 +11,7 @@
     "tests/test_login_renewal_waits.py::test_a_stop_waits_for_a_pass_that_hangs_less_than_systemd_does",
     "tests/test_login_renewal_waits.py::test_a_stop_with_no_pass_ends_the_service_at_once",
     "tests/test_login_renewal_waits.py::test_the_stop_waits_for_the_pass_the_keeper_started_last",
-    "tests/test_login_renewal_waits.py::test_the_registered_check_fails_once_a_wait_is_gone"
+    "tests/test_login_renewal_waits.py::test_the_registered_check_fails_once_a_wait_is_gone",
+    "tests/test_login_renewal_waits.py::test_the_renewal_check_marks_its_end_before_releasing_the_waiter"
   ]
 }
