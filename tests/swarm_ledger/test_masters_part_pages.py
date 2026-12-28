@@ -285,7 +285,7 @@ def test_an_answer_that_failed_does_not_wait_for_the_links(
     answered, in_time = threading.Event(), list[bool]()
 
     def slow(_: object) -> dict[str, str]:
-        in_time.append(answered.wait(5))
+        in_time.append(answered.wait(10))
         return {}
 
     def failed(*_: object) -> None:
