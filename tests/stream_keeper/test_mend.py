@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from typing import cast
 
 import nats
+import nats.errors
 import pytest
 from nats.aio.client import Client
 
