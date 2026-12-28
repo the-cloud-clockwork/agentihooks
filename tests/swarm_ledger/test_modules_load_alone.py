@@ -17,7 +17,7 @@ MODULES = sorted(
 NEIGHBOURS = {path.stem for path in LEDGER.glob("*.py")} - {"__init__"}
 NAMES = "|".join(sorted(NEIGHBOURS))
 BARE_IMPORT = re.compile(
-    rf"\bfrom[\s\\]+(?:{NAMES})\b|(?:^|[:;])[\s\\]*import\b(?:\\\n|[^\n])*?\b(?:{NAMES})\b", re.MULTILINE
+    rf"\bfrom[\s\\]+(?:{NAMES})\b|(?:^|[:;])[ \t\f]*import\b(?:\\\n|[^\n])*?(?<![\w.])(?:{NAMES})\b", re.MULTILINE
 )
 LOADED_TOGETHER = """
 import collections, importlib, sys
@@ -42,7 +42,7 @@ def search_path() -> str:
 
 
 def bare_imports(source: str) -> list[str]:
-    """The ledger modules a source names without their package, parsing only a source whose text shows such an import."""
+    """The ledger modules a source names without their package; a source with no such import is not parsed."""
     if not BARE_IMPORT.search(source):
         return []
     named: list[str] = []
@@ -104,6 +104,6 @@ def test_every_form_of_a_bare_import_is_found_and_a_source_without_one_is_not_pa
         "if True:\\\n    import ledger_core\n",
         "try:\n\timport ledger_core\nexcept ImportError: from ledger_core import HERE\n",
     )
-    assert {form: bare_imports(form)[:1] for form in forms} == {form: ["ledger_core"] for form in forms}
+    assert {form: bare_imports(form) for form in forms} == {form: ["ledger_core"] for form in forms}
     unparsable = "from scripts.swarm_ledger import ledger_core\nimport scripts.swarm_ledger.ledger_gate\n("
     assert bare_imports(unparsable) == []
