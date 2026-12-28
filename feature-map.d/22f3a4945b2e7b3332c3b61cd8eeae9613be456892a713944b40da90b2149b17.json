@@ -2,7 +2,7 @@
   "id": "metrics-report-process",
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/t-metrics-step-own-process",
-  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original rows, readiness and time. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry.",
+  "behaviour": "The metrics step computes its profiled stage report in a dedicated child with its original row values, readiness and time. Its projected snapshot omits unrelated history and prose, fits the unchanged worker limit and records each input part's byte size. The parent stores identical stage rows on the existing cadence; one report runs at once, and child death or timeout fails visibly and reaps the child before retry. The fresh check rejects an unprojected oversized snapshot.",
   "seam": "scripts.swarm.metrics_process.report, stage_detector.record and the metrics tick input",
   "tests": [
     "tests/swarm/test_metrics_process.py::test_projection_preserves_current_readiness_and_historical_opening_rules",
