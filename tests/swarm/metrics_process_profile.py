@@ -68,11 +68,10 @@ def test_profile_existing_collection_at_observed_live_cardinalities(
                 "eng",
                 f"t{index}",
                 started_at=NOW - 10000,
-                ended_at=NOW - 5000,
                 harness="codex",
             )
         )
-        store.redis.rpush(store.key(SLUG, "history"), json.dumps(agent))
+        store.redis.rpush(store.key(SLUG, "history"), json.dumps({**agent, "ended_at": NOW - 5000, "reason": "done"}))
     for index in range(37):
         store.put_agent(SLUG, AgentRecord(f"live{index}", "eng", f"t{index}", started_at=NOW - 1000))
     transfers = [
