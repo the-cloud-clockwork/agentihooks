@@ -15,7 +15,7 @@ from hooks.mcp._library import LIBRARY
 from scripts.profiles import doctrine
 from tests.mcp_homes import caller, skill, write_home
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.feature("mcp-skills-contract")]
+pytestmark = pytest.mark.asyncio
 
 
 @pytest.fixture(autouse=True)
@@ -53,6 +53,7 @@ def tags(resource: Any) -> set[str]:
     return set((resource.meta or {}).get("_fastmcp", {}).get("tags", []))
 
 
+@pytest.mark.feature("mcp-skills-contract")
 async def test_dev_cycle_resource_equals_the_bundle_file(home: Path, bundle: Path) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         resource = await client.read_resource("skill://dev-cycle/SKILL.md")
@@ -61,6 +62,7 @@ async def test_dev_cycle_resource_equals_the_bundle_file(home: Path, bundle: Pat
     assert "skill" in tags(listed["skill://dev-cycle/SKILL.md"])
 
 
+@pytest.mark.feature("mcp-skills-contract")
 async def test_manifest_hashes_equal_sha256(home: Path, bundle: Path) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         manifest = json.loads((await client.read_resource("skill://dev-cycle/_manifest"))[0].text)
@@ -72,6 +74,7 @@ async def test_manifest_hashes_equal_sha256(home: Path, bundle: Path) -> None:
     assert "skill" in tags(listed["skill://dev-cycle/_manifest"])
 
 
+@pytest.mark.feature("mcp-skills-contract")
 async def test_sync_skills_materializes_dev_cycle(home: Path, bundle: Path, tmp_path: Path) -> None:
     target = tmp_path / "downloaded"
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
@@ -83,6 +86,7 @@ async def test_sync_skills_materializes_dev_cycle(home: Path, bundle: Path, tmp_
     assert "skill" in tags(listed["skill://dev-cycle/SKILL.md"])
 
 
+@pytest.mark.feature("mcp-skills-contract")
 async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     bundle: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -111,6 +115,7 @@ async def test_layer_provider_uses_bundle_then_package_and_does_not_reload(
     assert all("skill" in tags(row) for row in listed.values())
 
 
+@pytest.mark.feature("mcp-skills-contract")
 async def test_resource_and_prompt_transforms_expose_the_four_tools(home: Path) -> None:
     async with caller(build_server(["doctrine", "disclosure"]), home) as client:
         tools = {row.name for row in await client.list_tools()}
