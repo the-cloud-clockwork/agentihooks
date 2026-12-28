@@ -689,7 +689,7 @@ def test_the_unit_step_limit_holds_a_leg_on_a_full_machine_and_leaves_its_job_ro
     unit = _workflow()["jobs"]["unit"]
     steps = {step.get("name"): step for step in unit["steps"]}
     timeout = steps["Run tests"]["timeout-minutes"]
-    assert cut_leg_seconds <= timeout * 60 <= 25 * 60 - other_steps_seconds
+    assert cut_leg_seconds <= timeout * 60 <= unit["timeout-minutes"] * 60 - other_steps_seconds
     browser = steps["Install the browser that page tests drive"]["timeout-minutes"]
     assert unit["timeout-minutes"] >= browser + timeout + 2
     assert _workflow()["jobs"]["unit-rerun"]["timeout-minutes"] == unit["timeout-minutes"]

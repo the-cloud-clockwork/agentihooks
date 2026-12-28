@@ -126,13 +126,13 @@ def test_nonqueue_verification_rejects_a_terminal_failed_original_without_waitin
         ci_gate_shards.watch("org/repo", "123", "2", [1], recover=False)
 
 
-def _leg(shard: int, ran: int | None, conclusion: str = "failure") -> dict[str, Any]:
-    """A completed unit leg whose test step ran ``ran`` seconds, or listed no steps."""
+def _leg(shard: int, ran: int | None, tests: str = "failure") -> dict[str, Any]:
+    """A failed unit leg whose test step ran ``ran`` seconds and ended as ``tests``, or that listed no steps."""
     start = datetime(2026, 12, 28, 2, 50, tzinfo=UTC)
     ended = start + timedelta(seconds=ran or 0)
     times = {"started_at": f"{start:%Y-%m-%dT%H:%M:%SZ}", "completed_at": f"{ended:%Y-%m-%dT%H:%M:%SZ}"}
-    steps = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": conclusion, **times}]
-    leg = {"name": f"unit (3.12, {shard})", "status": "completed", "conclusion": conclusion}
+    steps = [{"name": "Set up job", "conclusion": "success"}, {"name": "Run tests", "conclusion": tests, **times}]
+    leg = {"name": f"unit (3.12, {shard})", "status": "completed", "conclusion": "failure"}
     return leg if ran is None else {**leg, "steps": steps}
 
 
@@ -156,7 +156,7 @@ def test_a_leg_its_time_limit_cut_is_named_apart_from_a_leg_with_a_failed_test(
     assert capsys.readouterr().out.splitlines() == [f"::error title=Cut by its time limit::{line}" for line in said]
     assert str(red.value) == (
         "Original shards cannot recover on this event: ['unit (3.12, 1)', 'unit (3.12, 2)', 'unit (3.12, 3)',"
-        f" 'unit (3.12, 5)']; {'; '.join(said)}"
+        f" 'unit (3.12, 4)', 'unit (3.12, 5)']; {'; '.join(said)}"
     )
 
 

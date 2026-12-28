@@ -82,7 +82,7 @@ def cut_by_limit(failed: list[dict[str, Any]]) -> list[str]:
     for job in failed:
         steps: list[dict[str, Any]] = job.get("steps") or []
         for step in steps:
-            if step["name"] != TEST_STEP or not (step.get("started_at") and step.get("completed_at")):
+            if (step["name"], step.get("conclusion")) != (TEST_STEP, "failure"):
                 continue
             taken = datetime.fromisoformat(step["completed_at"]) - datetime.fromisoformat(step["started_at"])
             if (ran := taken.total_seconds()) >= limit:

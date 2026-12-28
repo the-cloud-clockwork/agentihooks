@@ -826,7 +826,7 @@ The queue shard planner and the shard budget grade shards against the time their
 | `tests.queue_shards` (`STEP_SECONDS`) | `unit` | `Run tests` | 18 minutes | 1080 s, of which the planner leaves 360 s free (`SLOW_NODE_SECONDS`) and plans with 720 s; it grows shards toward `TARGET_SECONDS`, 195 s, and a queue plan must predict its slowest shard under half of it, 360 s |
 | `tests.shard_budget`, a unit shard | `unit` | `Run tests` | 18 minutes | 1080 s of elapsed test step time |
 
-The 18 minutes come from two gates of 28 December 2026 that cut eight legs at 16 minutes on a machine at full load. The longest green leg there took 15.9 minutes. The slowest cut leg had done 82 percent of its tests, and six green legs on that machine needed 95 to 122 s from there to their end, so it would have ended after 17.6 to 18.0 minutes. The other steps of a leg took up to 6.4 minutes, which leaves the test step 18.6 of 25. The job itself has 26 minutes, the limits of the browser install and the test step plus 2.
+The 18 minutes come from two gates of 28 December 2026 that cut eight legs at 16 minutes on a machine at full load. The longest green leg there took 15.9 minutes. The slowest cut leg had done 82 percent of its tests, and six green legs on that machine needed 95 to 122 s from there to their end, so it would have ended after 17.6 to 18.0 minutes. The other steps of a leg took up to 6.4 minutes, which left the test step 18.6 of the 25 the job had then. The job now has 26 minutes, the limits of the browser install and the test step plus 2.
 
 ### How a limit is read
 
