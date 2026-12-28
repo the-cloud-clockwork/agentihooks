@@ -241,40 +241,53 @@ def test_placement_reads_the_two_members_apart(held: RedisStore) -> None:
     assert {hive["id"]: hive["agents"] for hive in launch.loaded_hives(held)} == {"main": 2, "part": 1}
 
 
-@pytest.mark.parametrize("dry_run", [True, False])
+def _removed(held: RedisStore, tmp_path: Path, dry_run: bool) -> tuple[list[str], list[str]]:
+    """The member lines of removing the hive, and the OpenBao records it deleted."""
+    hive, part = _pair(held.redis)
+    _beat(held.redis, hive, HIVE, 1)
+    _beat(held.redis, part, str((auth.member(held.redis, part) or {})["name"]), 1)
+    opener = RemovalBao()
+    lines = remove.remove(
+        held,
+        openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, opener),
+        remove.Plan(hive, HIVE, RECORD, wait_s=60, dry_run=dry_run),
+        _host(Clock(held, hive, 1), Run(), tmp_path),
+    )
+    deleted = [url.partition("/metadata/")[2] for method, url in opener.requests if method == "DELETE"]
+    return [line for line in lines if line.startswith("member:")], deleted
+
+
 @pytest.mark.feature("hive-masters-part")
-def test_removing_a_hive_removes_its_part_first(held: RedisStore, bao: TokenBao, tmp_path: Path, dry_run: bool) -> None:
+def test_removing_a_hive_removes_its_part_first(held: RedisStore, bao: TokenBao, tmp_path: Path) -> None:
     _invited(HIVE)
     _invited(HIVE, "--masters")
     hive, part = _pair(held.redis)
     name = str((auth.member(held.redis, part) or {})["name"])
-    _beat(held.redis, hive, HIVE, 1)
-    _beat(held.redis, part, name, 1)
-    before = auth.members(held.redis)
-    opener = RemovalBao()
-    plan = remove.Plan(hive, HIVE, RECORD, wait_s=60, dry_run=dry_run)
 
-    lines = remove.remove(
-        held,
-        openbao_kv.OpenBao(BAO_URL, BAO_TOKEN, opener),
-        plan,
-        _host(Clock(held, hive, 1), Run(), tmp_path),
-    )
+    lines, deleted = _removed(held, tmp_path, False)
 
-    verb = "would revoke" if dry_run else "revoked"
-    assert [line for line in lines if line.startswith("member:")] == [
-        f"member: {verb} member {part}",
-        f"member: {verb} member {hive}",
-    ]
-    if dry_run:
-        assert auth.members(held.redis) == before
-        assert auth.parts(held.redis) == {part: hive}
-        return
+    assert lines == [f"member: revoked member {part}", f"member: revoked member {hive}"]
     assert auth.members(held.redis) == {}
     assert auth.parts(held.redis) == {}
     assert registry.hives(held.redis) == []
-    deleted = [url.partition("/metadata/")[2] for method, url in opener.requests if method == "DELETE"]
     assert deleted == [invite.default_path(name), RECORD]
+
+
+@pytest.mark.feature("hive-masters-part")
+def test_a_dry_run_of_removing_a_hive_names_its_part_and_keeps_both(
+    held: RedisStore, bao: TokenBao, tmp_path: Path
+) -> None:
+    _invited(HIVE)
+    _invited(HIVE, "--masters")
+    hive, part = _pair(held.redis)
+    before = auth.members(held.redis)
+
+    lines, deleted = _removed(held, tmp_path, True)
+
+    assert lines == [f"member: would revoke member {part}", f"member: would revoke member {hive}"]
+    assert auth.members(held.redis) == before
+    assert auth.parts(held.redis) == {part: hive}
+    assert deleted == []
 
 
 @pytest.mark.feature("hive-masters-part")

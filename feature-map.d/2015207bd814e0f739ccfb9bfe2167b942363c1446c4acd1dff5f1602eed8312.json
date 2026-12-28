@@ -17,6 +17,7 @@
     "tests/hive/test_masters_part.py::test_a_login_that_may_not_read_the_links_folds_nothing",
     "tests/hive/test_masters_part.py::test_placement_reads_the_two_members_apart",
     "tests/hive/test_masters_part.py::test_removing_a_hive_removes_its_part_first",
+    "tests/hive/test_masters_part.py::test_a_dry_run_of_removing_a_hive_names_its_part_and_keeps_both",
     "tests/hive/test_masters_part.py::test_removing_a_part_alone_leaves_its_hive",
     "tests/swarm_ledger/test_masters_part_pages.py::test_the_home_page_shows_and_counts_one_hive_with_all_its_agents",
     "tests/swarm_ledger/test_masters_part_pages.py::test_the_hives_table_shows_one_row_with_all_its_agents_and_its_master",
