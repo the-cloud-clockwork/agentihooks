@@ -717,7 +717,7 @@ def kept_bus(home: Path | str, member_id: str) -> dict | None:
     }
 
 
-def env_text(url: str, grant: dict) -> str:
+def env_text(url: str, grant: dict[str, Any]) -> str:
     bus = f"AGENTIHOOKS_BUS_CREDENTIALS={grant['bus_credentials']}\n" if grant.get("bus_credentials") else ""
     if grant.get("bus_credentials") or grant.get("bus_bind"):
         bus += "AGENTIHOOKS_BUS_BIND=1\n"
