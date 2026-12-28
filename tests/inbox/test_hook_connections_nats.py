@@ -44,7 +44,13 @@ class Counted:
         self.port, self.came, self.first_late_s = port, 0, first_late_s
         self.door = socket.create_server(("127.0.0.1", 0))
         self.url = f"nats://127.0.0.1:{self.door.getsockname()[1]}"
-        threading.Thread(target=self._let_in, daemon=True).start()
+        self.thread = threading.Thread(target=self._let_in, daemon=True)
+        self.thread.start()
+
+    def close(self) -> None:
+        self.door.shutdown(socket.SHUT_RDWR)
+        self.door.close()
+        self.thread.join()
 
     def _let_in(self) -> None:
         while True:
@@ -85,8 +91,11 @@ def door(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Counted]:
         StoreClient(lambda: records).set(f"{ROOT}:swarm:sw:claim:t1", NAME)
         counted = Counted(int(url.rpartition(":")[2]))
         counted.bus, counted.records = bus, records
-        yield counted
-        bus.close()
+        try:
+            yield counted
+        finally:
+            counted.close()
+            bus.close()
 
 
 def settings(url: str, home: Path) -> dict[str, str]:
@@ -216,11 +225,15 @@ def test_every_way_to_the_store_shares_the_one_connection_of_a_hook(
     store._pooled_client.cache_clear()
     before = door.came
     key = f"{ROOT}:swarm:sw:claim:t1"
-    clients: list[Any] = [hook_redis.client(), store.connect().redis, store.connect().redis]
-    assert [client.get(key) for client in clients] == [NAME] * 3
-    assert door.came - before == 1
-    hook_records._opened.cache_clear()
-    store._pooled_client.cache_clear()
+    client = hook_redis.client()
+    try:
+        clients: list[Any] = [client, store.connect().redis, store.connect().redis]
+        assert [one.get(key) for one in clients] == [NAME] * 3
+        assert door.came - before == 1
+    finally:
+        client.store.records.bus.close()
+        hook_records._opened.cache_clear()
+        store._pooled_client.cache_clear()
 
 
 @pytest.fixture
@@ -333,7 +346,11 @@ def test_a_hook_starts_tls_at_once_and_goes_the_usual_way_where_the_server_greet
     for _ in range(2):
         monkeypatch.setattr(hook_redis, "_clients", {})
         hook_records._opened.cache_clear()
-        assert hook_redis.client().get("probe") == "seen"
+        client = hook_redis.client()
+        try:
+            assert client.get("probe") == "seen"
+        finally:
+            client.store.records.bus.close()
     assert tried == ([True, False, False] if stock else [True, True])
     assert not hook_records._recently(tls_url)
     hook_records._opened.cache_clear()
@@ -393,13 +410,14 @@ def test_the_claim_check_starts_tls_at_once_and_goes_the_usual_way_where_the_ser
 @pytest.mark.feature("late-client-keeps-fast-opening")
 @pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
 def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
-    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     from scripts.events import nats
     from scripts.events.config import BusConfig
 
     monkeypatch.setenv("AGENTIHOOKS_HOME", str(tmp_path / "home"))
     late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    request.addfinalizer(late.close)
     config = BusConfig(backend="nats", url=late.url.replace("nats://127.0.0.1", "tls://localhost"), provision=False)
     tried: list[bool] = []
 
@@ -416,7 +434,7 @@ def test_one_late_client_leaves_the_fast_opening_on_for_its_host(
 @pytest.mark.xdist_group("hook-handshake-isolation")
 @pytest.mark.parametrize("tls_url", ["greets late"], indirect=True)
 def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
-    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tls_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
 ) -> None:
     from scripts.events import nats
     from scripts.events.config import BusConfig
@@ -430,6 +448,7 @@ def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
     records.run(lambda step: step.put(GATE, ON_RECORDS.encode()))
     StoreClient(lambda: records).set("probe", "seen")
     late = Counted(int(tls_url.rpartition(":")[2]), first_late_s=0.6)
+    request.addfinalizer(late.close)
     url = late.url.replace("nats://127.0.0.1", "tls://localhost")
     for name, value in settings(url, tmp_path).items():
         monkeypatch.setenv(name, value)
@@ -443,10 +462,13 @@ def test_a_hook_with_a_late_handshake_fails_alone_and_the_next_hook_is_answered(
     next_hook(monkeypatch)
     monkeypatch.setattr(hook_records, "CONNECT_S", 5.0)
     client = hook_redis.client()
-    assert client.get("probe") == "seen"
-    assert tried == [True, False, True]
-    hook_records._opened.cache_clear()
-    bus.close()
+    try:
+        assert client.get("probe") == "seen"
+        assert tried == [True, False, True]
+    finally:
+        client.store.records.bus.close()
+        hook_records._opened.cache_clear()
+        bus.close()
     assert client.store.records.bus._loop.closed
 
 
@@ -576,15 +598,18 @@ def test_a_hook_reads_a_login_key_from_its_own_bucket(
         monkeypatch.setenv(name, value)
     hook_records._opened.cache_clear()
     client = hook_records.follow()
-    assert client.get(key) == "kept apart"
-    assert isinstance(client.store.records.logins, hook_records.Brief)
-    with client.pipeline() as pipe:
-        pipe.watch(key)
-        assert pipe.get(key) == "kept apart"
-        StoreClient(lambda: both).set(key, "changed")
-        pipe.multi()
-        pipe.set(key, "overwritten")
-        with pytest.raises(Changed):
-            pipe.execute()
-    assert client.get(key) == "changed"
-    hook_records._opened.cache_clear()
+    try:
+        assert client.get(key) == "kept apart"
+        assert isinstance(client.store.records.logins, hook_records.Brief)
+        with client.pipeline() as pipe:
+            pipe.watch(key)
+            assert pipe.get(key) == "kept apart"
+            StoreClient(lambda: both).set(key, "changed")
+            pipe.multi()
+            pipe.set(key, "overwritten")
+            with pytest.raises(Changed):
+                pipe.execute()
+        assert client.get(key) == "changed"
+    finally:
+        client.store.records.bus.close()
+        hook_records._opened.cache_clear()

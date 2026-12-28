@@ -103,7 +103,7 @@ def test_an_opening_cut_inside_its_first_handshake_leaves_no_connection(
 
     monkeypatch.setattr(nats.Client, "_process_connect_init", handshake)
     with pytest.raises(CallRanOut, match="_first_connect had no end after") as caught, calls_within(deadline_s):
-        nats.open_bus(BusConfig(backend="nats", url=url, connect_s=10))
+        nats.open_bus(BusConfig(backend="nats", url=url))
     assert entered == [1]
     remaining = _connections(monitoring, 0)
     assert remaining == 0, f"{remaining} connection remains after {caught.value}"
