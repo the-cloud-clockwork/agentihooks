@@ -1,22 +1,34 @@
 import re
 from typing import Any
 
-from scripts.swarm_ledger import ledger_relay, plan_ranges
+from scripts.swarm_ledger import ledger_plans, ledger_relay, plan_ranges
 
-SOURCE = re.compile(r"<!--\s*(?:source-plan|replaces|revises):\s*(\S+)\s*-->")
-FOLD = re.compile(r"<!--\s*fold:\s*(\S+)\s*->\s*(\S+)\s*-->")
-CUT = re.compile(r"<!--\s*cut:\s*(\S+)\s*\|\s*(.+?)\s*-->")
+ranges: Any = plan_ranges
+relay: Any = ledger_relay
+
+
+def directive(line: str) -> tuple[str, str]:
+    line = line.strip()
+    if not line.startswith("<!--") or not line.endswith("-->"):
+        return "", ""
+    key, separator, body = line[4:-3].strip().partition(":")
+    return (key.strip(), body.strip()) if separator else ("", "")
 
 
 def directives(text: str) -> tuple[set[str], dict[str, str], dict[str, str]]:
-    sources, folds, cuts = set(), {}, {}
-    for _, _, line in plan_ranges.sections(text):
-        if source := SOURCE.fullmatch(line.strip()):
-            sources.add(source[1].removeprefix("plans/"))
-        elif fold := FOLD.fullmatch(line.strip()):
-            folds[fold[1]] = fold[2]
-        elif cut := CUT.fullmatch(line.strip()):
-            cuts[cut[1]] = cut[2]
+    sources, folds, cuts = set[str](), dict[str, str](), dict[str, str]()
+    for _, _, line in ranges.sections(text):
+        kind, body = directive(line)
+        if kind in {"source-plan", "replaces", "revises"}:
+            sources.add(body.removeprefix("plans/"))
+        elif kind == "fold":
+            name, separator, target = body.partition("->")
+            if separator and name.strip() and target.strip():
+                folds[name.strip()] = target.strip()
+        elif kind == "cut":
+            name, separator, quote = body.partition("|")
+            if separator and name.strip() and quote.strip():
+                cuts[name.strip()] = quote.strip()
     return sources, folds, cuts
 
 
@@ -24,17 +36,17 @@ def content(text: str) -> str:
     lines = [
         line
         for line in text.splitlines()
-        if not any(pattern.fullmatch(line.strip()) for pattern in (plan_ranges.ANCHOR, SOURCE, FOLD, CUT))
+        if directive(line)[0] not in {"slice", "source-plan", "replaces", "revises", "fold", "cut"}
     ]
     return " ".join(re.sub(r"(?m)^\s*#{1,6}\s+", "", "\n".join(lines)).split())
 
 
-def bodies(text: str, lines: str = "") -> dict[str, str]:
+def bodies(text: str, lines: str = "", names: list[str] | None = None) -> dict[str, str]:
     span = lines or f"1-{max(1, len(text.splitlines()))}"
-    names = plan_ranges.slice_anchors(text, span)
-    result = {}
+    names = list(dict.fromkeys([*ranges.slice_anchors(text, span), *(names or [])]))
+    result = dict[str, str]()
     for name in names:
-        start, end = plan_ranges.bounds(plan_ranges.slice_lines(text, name, span))
+        start, end = ranges.bounds(ranges.slice_lines(text, name, span))
         result[name] = content("\n".join(text.splitlines()[start - 1 : end]))
     return result
 
@@ -68,13 +80,24 @@ def predecessors(doc: dict[str, Any], text: str, title: str, phases: list[str]) 
                 "id": f"phase-{phase['id']}",
                 "artifact": ref["artifact"],
                 "lines": ref["lines"],
+                "phase": phase["id"],
             }
     return list(held.values())
 
 
+def slice_names(doc: dict[str, Any], plan: dict[str, Any], phase: str = "") -> list[str]:
+    return [
+        row["anchor"]
+        for row in doc.get("slices", [])
+        if row["id"].startswith(f"{plan.get('id', '')}.")
+        or (phase and row.get("phase") == f"phases/{phase}")
+        or (plan.get("phase") and row.get("phase") == f"phases/{plan['phase']}")
+    ]
+
+
 def stored(doc: dict[str, Any], plan: dict[str, Any]) -> str:
     try:
-        return plan_ranges.stored_text({"artifact": plan.get("artifact", ""), "lines": "1-1"}, doc)
+        return ranges.stored_text({"artifact": plan.get("artifact", ""), "lines": "1-1"}, doc)
     except (ValueError, OSError) as exc:
         raise ValueError(f"plan {plan['id']} cannot be read: {exc}") from None
 
@@ -90,7 +113,7 @@ def disposition(
 ) -> str:
     keys = (f"plans/{plan}#{name}", f"{plan}#{name}", name)
     for key in keys:
-        if key in cuts and ledger_relay.verified(by, cuts[key]):
+        if key in cuts and relay.verified(by, cuts[key]):
             return "cut"
         target = folds.get(key, "")
         if target in fresh and required and f" {required} " in f" {fresh[target]} ":
@@ -105,7 +128,7 @@ def revision_refusal(doc: dict[str, Any], text: str, title: str, phases: list[st
             return ""
         fresh = bodies(text)
         _, folds, cuts = directives(text)
-        missing = []
+        missing = list[str]()
         cache: dict[str, str] = {}
         for plan in previous:
             artifact = plan.get("artifact", "")
@@ -114,7 +137,7 @@ def revision_refusal(doc: dict[str, Any], text: str, title: str, phases: list[st
             old = cache[artifact]
             if old == text:
                 continue
-            for name, required in bodies(old, plan.get("lines", "")).items():
+            for name, required in bodies(old, plan.get("lines", ""), slice_names(doc, plan)).items():
                 if required and f" {required} " in f" {fresh.get(name, '')} ":
                     continue
                 if not disposition(name, plan["id"], required, fresh, folds, cuts, by):
@@ -132,21 +155,22 @@ def revision_refusal(doc: dict[str, Any], text: str, title: str, phases: list[st
 
 
 def phase_refusal(doc: dict[str, Any], phase: dict[str, Any], by: str) -> str:
-    plan = next((row for row in doc.get("plans", []) if f"plans/{row['id']}" == phase.get("plan")), {})
+    plan = next((row for row in doc.get("plans", []) if f"plans/{row['id']}" == phase.get("plan")), dict[str, Any]())
     ref = phase.get("plan_ref")
     if not ref and not plan.get("artifact"):
         return ""
     try:
-        text = plan_ranges.stored_text(ref or {"artifact": plan["artifact"], "lines": "1-1"}, doc)
-        expected = bodies(text, ref["lines"] if ref else "")
+        text = ranges.stored_text(ref or {"artifact": plan["artifact"], "lines": "1-1"}, doc)
+        expected = bodies(text, ref["lines"] if ref else "", slice_names(doc, plan, phase["id"]))
         _, folds, cuts = directives(text)
         rows = {f"slices/{row['id']}": row for row in doc.get("slices", [])}
         covered = {
             task.get("plan_slice") or rows.get(task.get("slice", ""), {}).get("anchor")
             for task in doc.get("tasks", [])
             if task.get("phase") == phase["id"]
+            and not ledger_plans.names_other_plan(doc, phase.get("plan", ""), task.get("plan_url", ""))
         }
-        missing = []
+        missing = list[str]()
         for name, required in expected.items():
             target = disposition(name, plan.get("id", ""), required, expected, folds, cuts, by)
             if name not in covered and target != "cut" and target not in covered:
@@ -159,12 +183,12 @@ def phase_refusal(doc: dict[str, Any], phase: dict[str, Any], by: str) -> str:
 def replacement_refusal(doc: dict[str, Any], before: dict[str, Any], after: dict[str, Any], by: str) -> str:
     if not before or all(before.get(key) == after.get(key) for key in ("plan", "plan_ref", "plan_url")):
         return ""
-    plan = next((row for row in doc.get("plans", []) if f"plans/{row['id']}" == after.get("plan")), {})
+    plan = next((row for row in doc.get("plans", []) if f"plans/{row['id']}" == after.get("plan")), dict[str, Any]())
     ref = after.get("plan_ref")
     if not ref and not plan.get("artifact"):
         return "cannot replace a plan without its stored slice text" if before.get("plan_ref") else ""
     try:
-        text = plan_ranges.stored_text(ref or {"artifact": plan["artifact"], "lines": "1-1"}, doc)
+        text = ranges.stored_text(ref or {"artifact": plan["artifact"], "lines": "1-1"}, doc)
         return revision_refusal(doc, text, plan.get("title", ""), [before["id"]], by)
     except (ValueError, OSError) as exc:
         return f"plan revision cannot compare earlier slices: {exc}"

@@ -614,7 +614,7 @@ def join(slug):
 def task_rows(monkeypatch, plans=()):
     def resource(slug, path, collection=False):
         if collection:
-            return list(plans)
+            return list(plans) if path == "plans" else core.sync(slug)[0].get(path, [])
         found = next((t for t in core.sync(slug)[0]["tasks"] if f"tasks/{t['id']}" == path), None)
         if found is None:
             raise urllib.error.HTTPError(path, 404, "missing", Message(), None)
@@ -689,7 +689,11 @@ def test_two_phaseless_tasks_whose_plans_span_the_same_lines_both_publish(plan_l
     join(plan_ledger)
     first = publish_for_task(monkeypatch, plan_ledger, tmp_path, "doc")
     second = publish_for_task(
-        monkeypatch, plan_ledger, tmp_path, "guide", TASK_PLAN.replace("ledger-docs", "guide-docs")
+        monkeypatch,
+        plan_ledger,
+        tmp_path,
+        "guide",
+        TASK_PLAN.replace("ledger-docs", "guide-docs").replace("# Document the ledger", "# Document the guide"),
     )
     state = core.sync(plan_ledger)[0]
     assert first != second
@@ -788,7 +792,8 @@ def test_a_refused_task_publish_closes_its_issue_unless_a_plan_links_it(tmp_path
     plan.write_text("<!-- slice: docs -->\n## Docs\nWrite\n", encoding="utf-8")
     rows = {
         ("s", "tasks/doc", False): {"id": "doc", "title": "Write the docs", "phase": ""},
-        ("s", "plans", True): list(plans),
+        ("s", "plans", True): [{"id": "held", "title": "Other", **row} for row in plans],
+        ("s", "artifacts", True): [],
     }
     monkeypatch.setattr(ledger, "resource", lambda slug, path, collection=False: rows[(slug, path, collection)])
     sent = []
@@ -829,7 +834,7 @@ def test_a_task_publish_reads_utf8_names_its_repo_and_a_refused_op_without_a_rea
     stub_publish(monkeypatch, [])
     monkeypatch.setattr(ledger.ledger_publish, "publish", publish)
     task_row = {"id": "doc", "title": "Write the docs", "phase": ""}
-    monkeypatch.setattr(ledger, "resource", lambda slug, path, collection=False: task_row)
+    monkeypatch.setattr(ledger, "resource", lambda slug, path, collection=False: [] if collection else task_row)
     monkeypatch.setattr(ledger, "call", lambda slug, ops: {"rejected": [ops[2]["id"]]})
     args = ledger.build_parser().parse_args(
         ["--slug", "s", "--as", "planner", "publish-plan", "plan.md", "--task", "doc", "--repo", "acme/app"]
@@ -853,7 +858,7 @@ def test_a_task_publish_exits_with_the_publish_failure(tmp_path, monkeypatch):
 
     monkeypatch.setattr(ledger.ledger_publish, "publish", publish)
     task_row = {"id": "doc", "title": "Write the docs", "phase": ""}
-    monkeypatch.setattr(ledger, "resource", lambda slug, path, collection=False: task_row)
+    monkeypatch.setattr(ledger, "resource", lambda slug, path, collection=False: [] if collection else task_row)
     monkeypatch.setattr(ledger, "call", lambda slug, ops=None: pytest.fail("sent"))
     args = ledger.build_parser().parse_args(
         ["--slug", "s", "--as", "planner", "publish-plan", str(plan), "--task", "doc"]

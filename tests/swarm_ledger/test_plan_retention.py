@@ -150,3 +150,42 @@ def test_unreadable_original_refuses_the_revision(prior: dict[str, Any], monkeyp
 
     monkeypatch.setattr(plan_ranges, "stored_text", unavailable)
     assert "old" in refusal(prior, "# Revision\n" + FIRST)
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_registered_heading_slices_are_checked_for_revision_and_closure(
+    prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.plans import retention
+
+    text = "# Original\n## legacy\nKeep this requirement whole.\n"
+    prior["slices"] = [{"id": "old.legacy", "phase": "phases/p1", "anchor": "legacy", "lines": "2-3"}]
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+    assert "legacy" in refusal(prior, "# Revision\n" + FIRST)
+    assert "legacy" in retention.phase_refusal(prior, prior["phases"][0], "planner")
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_a_task_linked_to_another_plan_cannot_cover_the_phase_slice(prior: dict[str, Any]) -> None:
+    from scripts.plans import retention
+
+    prior["plans"].append({"id": "other", "title": "Other", "artifact": "https://ledger/artifacts/proof/other"})
+    prior["tasks"] = [
+        {"phase": "p1", "plan_slice": "first", "plan_url": "https://ledger/artifacts/proof/other"},
+        {"phase": "p1", "plan_slice": "second"},
+    ]
+    assert "first" in retention.phase_refusal(prior, prior["phases"][0], "planner")
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+def test_phase_accepts_a_verified_cut_but_refuses_an_unverified_one(
+    prior: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.plans import retention
+
+    prior["tasks"] = [{"phase": "p1", "plan_slice": "first"}]
+    text = OLD + "<!-- cut: second | remove the second requirement -->\n"
+    monkeypatch.setattr(plan_ranges, "stored_text", lambda *args, **kwargs: text)
+    assert "second" in retention.phase_refusal(prior, prior["phases"][0], "planner")
+    monkeypatch.setattr(ledger_relay, "verified", lambda by, words: words)
+    assert retention.phase_refusal(prior, prior["phases"][0], "planner") == ""

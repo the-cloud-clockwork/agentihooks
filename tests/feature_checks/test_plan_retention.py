@@ -19,3 +19,19 @@ def test_registered_check_detects_a_missing_revision_guard(monkeypatch: pytest.M
 def test_registered_check_detects_a_missing_closure_guard(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(retention, "phase_refusal", lambda *args: "")
     assert fresh_proof.CHECKS["plan-retention"]() is False
+
+
+@pytest.mark.feature("plan-revision-keeps-slices")
+@pytest.mark.parametrize("seam", ["publication", "ingestion", "agent", "operator"])
+def test_registered_check_detects_a_disconnected_write_guard(seam: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from scripts.plans import ingest
+    from scripts.swarm_ledger import ledger, ledger_agent_ops, ledger_core
+
+    module, name = {
+        "publication": (ledger, "cmd_publish_plan"),
+        "ingestion": (ingest, "ingest"),
+        "agent": (ledger_agent_ops, "_set"),
+        "operator": (ledger_core, "apply_changes"),
+    }[seam]
+    monkeypatch.setattr(module, name, lambda *args, **kwargs: None)
+    assert fresh_proof.CHECKS["plan-retention"]() is False

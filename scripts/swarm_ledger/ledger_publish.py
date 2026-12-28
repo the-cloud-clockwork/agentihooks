@@ -3,6 +3,7 @@
 import json
 import re
 import subprocess
+from typing import Any
 
 HEADING_RE = re.compile(r"^#\s+(.+)$", re.M)
 NO_REPO = ("not a git repository", "point to a known GitHub host")
@@ -82,7 +83,7 @@ def gh_issue(argv: list[str], run) -> str:
     return done.stdout
 
 
-def check_revision(doc: dict, text: str, title: str, phases: list[str], by: str) -> None:
+def check_revision(doc: dict[str, Any], text: str, title: str, phases: list[str], by: str) -> None:
     from scripts.plans import retention
 
     if message := retention.revision_refusal(doc, text, title, phases, by):

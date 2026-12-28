@@ -1,0 +1,76 @@
+from argparse import Namespace
+from copy import deepcopy
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import Mock, patch
+
+from scripts.gates import base
+from scripts.plans import ingest, retention
+from scripts.swarm_ledger import ledger, ledger_agent_ops, ledger_core, ledger_publish, plan_ranges
+
+
+def publication(doc: dict[str, Any], text: str) -> bool:
+    args = Namespace(task="", phase="build", path="proof.md", slug="proof", title="Revision", repo="", name="operator")
+    with (
+        patch.object(ledger, "Path", return_value=SimpleNamespace(read_text=lambda encoding: text)),
+        patch.object(ledger, "call", return_value=doc),
+        patch.object(ledger_publish, "publish", side_effect=AssertionError("publication reached")),
+    ):
+        try:
+            ledger.cmd_publish_plan(args)
+        except SystemExit as exc:
+            return "second" in str(exc)
+        except AssertionError:
+            return False
+    return False
+
+
+def ingestion(doc: dict[str, Any], text: str) -> bool:
+    args = Namespace(ledger="proof", path="-", dry_run=True)
+    normalized = SimpleNamespace(markdown=text, title="Revision", content={"phases": [{"id": "build"}]})
+    with (
+        patch.object(base.Who, "from_env", return_value=SimpleNamespace(name="operator", swarm="proof")),
+        patch.object(ingest, "author", return_value=SimpleNamespace(name="operator", seat=False)),
+        patch.object(ingest, "read_plan", return_value=text.encode()),
+        patch.object(ingest, "normalize", return_value=normalized),
+        patch.object(ingest, "entries", return_value=[{"phase": "build"}]),
+        patch.object(ingest, "batch", return_value=[]),
+        patch.object(ledger, "resource", side_effect=lambda slug, key, collection: doc.get(key, [])),
+    ):
+        try:
+            ingest.ingest(args, {})
+        except ingest.IngestError as exc:
+            return "second" in str(exc)
+    return False
+
+
+def closure(doc: dict[str, Any], operator: bool) -> bool:
+    doc = deepcopy(doc)
+    context: Any = SimpleNamespace(refused=[], stamp=Mock(), record=Mock())
+    path = "phases/build/done"
+    if operator:
+        refused = bool(ledger_core.apply_changes(doc, [{"path": path, "value": True}], context))
+    else:
+        refused = not ledger_agent_ops._set(
+            doc, {"path": path, "value": True, "by": "operator", "id": "proof"}, context
+        )
+    return refused and "second" in str(context.refused) and not doc["phases"][0]["done"]
+
+
+def keeps_slices() -> bool:
+    text = "# Plan\n## Build\n<!-- slice: first -->\n### First\nKeep this.\n<!-- slice: second -->\n### Second\nKeep that too.\n"
+    first = "# Revision\n## Build\n<!-- slice: first -->\n### First\nKeep this.\n"
+    folded = first + "<!-- fold: second -> first -->\n#### Second\nKeep that too.\n"
+    phase = {"id": "build", "title": "Build", "plan": "plans/original", "done": False, "comments": []}
+    doc: dict[str, Any] = {
+        "plans": [{"id": "original", "title": "Plan", "artifact": "https://ledger/artifacts/proof/original"}],
+        "phases": [phase],
+        "tasks": [{"phase": "build", "plan_slice": "first"}],
+    }
+    with patch.object(plan_ranges, "stored_text", return_value=text):
+        dropped = retention.revision_refusal(doc, first, "Revision", ["build"], "operator")
+        folded_ok = retention.revision_refusal(doc, folded, "Revision", ["build"], "operator") == ""
+        enforced = publication(doc, first) and ingestion(doc, first) and closure(doc, False) and closure(doc, True)
+        doc["tasks"].append({"phase": "build", "plan_slice": "second"})
+        covered = retention.phase_refusal(doc, phase, "operator") == ""
+    return "second" in dropped and folded_ok and enforced and covered
