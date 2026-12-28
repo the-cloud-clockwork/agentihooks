@@ -1038,7 +1038,7 @@ def test_a_push_connects_once_without_reconnecting_and_bounds_both_waits(monkeyp
         "connect": (
             "nats://x",
             {"allow_reconnect": False, "connect_timeout": 10, "inbox_prefix": f"_INBOX.{system.public}"},
-            ["allow_reconnect", "connect_timeout", "inbox_prefix", "signature_cb", "user_jwt_cb"],
+            ["allow_reconnect", "connect_timeout", "inbox_prefix", "name", "signature_cb", "user_jwt_cb"],
         ),
         "sent": [("$SYS.REQ.SERVER.PING", b""), ("$SYS.REQ.CLAIMS.UPDATE", b"a.b.c")],
         "closed": True,
