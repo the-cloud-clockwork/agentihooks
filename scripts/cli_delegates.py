@@ -15,7 +15,7 @@ DELEGATED_CLIS = {
     "quota": "scripts.agents_quota",
     "pane": "scripts.pane_restore",
     "plan": "scripts.plans.cli",
-    "doctrine": "scripts.profiles.doctrine",
+    "doctrine": "scripts.doctrine.cli",
     "mcp tags": "scripts.mcp_tags",
     "workflow": "scripts.workflows.cli",
     "headless": "scripts.headless.cli",
@@ -55,7 +55,9 @@ DELEGATED_CLIS = {
 def add_read_commands(add_parser: Callable[..., argparse.ArgumentParser]) -> None:
     add_parser("plan", help="Read only your task's plan chunk: read [--task ID] [--phase ID]")
     add_parser(
-        "doctrine", help="Read a rendered profile's doctrine: index | read ID | lookup WORDS | check [--home HOME]"
+        "doctrine",
+        help="Read a rendered profile's doctrine: index | read ID [--depth N] | lookup WORDS | check [--home HOME | "
+        "--bundle [PATH] | --profile NAME] [--json]",
     )
     add_parser("swarm-key", help="Print one key of the swarm by its known name: KEY [FIELD] [--count | --life]")
     add_parser("pane", help="Show or run again the last command of a herdr pane: last | restore [--route SLUG]")

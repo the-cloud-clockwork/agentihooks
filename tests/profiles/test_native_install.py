@@ -389,12 +389,12 @@ def test_a_codex_install_keeps_the_rule_the_operator_placed_by_hand(
 def test_the_doctrine_command_finds_an_installed_home(
     machine: Any, doctrine_world: dict[str, Path], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from scripts.profiles import doctrine
+    from scripts.doctrine import cli
 
     disclose(doctrine_world["profiles"])
     _install(machine, "copilot")
     capsys.readouterr()
-    assert doctrine.main(["read", "ci#2.1"]) == 0
+    assert cli.main(["read", "ci#2.1"]) == 0
     assert capsys.readouterr().out.startswith("## 2.1 Fast Lane")
 
 

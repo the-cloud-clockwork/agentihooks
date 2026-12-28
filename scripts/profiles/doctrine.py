@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-import argparse
 import difflib
 import json
-import os
 import re
 import shlex
 import shutil
-import sys
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -107,6 +104,14 @@ def _front(text: str) -> tuple[dict[str, Any], str]:
 
 def path_rule(text: str) -> bool:
     return "paths" in _front(text)[0]
+
+
+def rule_paths(text: str) -> list[str]:
+    """The path globs a rule's front matter names."""
+    value: object = _front(text)[0].get("paths")
+    if isinstance(value, str):
+        return [value]
+    return [str(item) for item in cast(list[object], value)] if isinstance(value, list) else []
 
 
 def describe(text: str) -> str:
@@ -598,11 +603,17 @@ def skill_folder(home: Path, name: str) -> Path:
     return native.skills_home_of(home) / name
 
 
-def read(home: Path, doc_id: str) -> str:
-    """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte."""
+def read(home: Path, doc_id: str, depth: int | None = None) -> str:
+    """A doc's whole text, or a group's (a profile, a shared directive, a manifesto) joined back byte for byte; with
+    *depth*, a numbered section and its numbered children that many levels down."""
     found = record(home)
     rows = cast(list[dict[str, str]], found["docs"])
     wanted = resolve(doc_id, _known((row["id"], row["group"]) for row in rows), aliases_of(found))
+    group, _, number = wanted.rpartition("#")
+    if depth is not None:
+        if not SECTION_NUMBER.fullmatch(number) or not group:
+            raise DoctrineError(f"{doc_id} is no numbered section, so it has no depth")
+        return slicer.slice(read(home, group), number, depth)
     field = "id" if any(row["id"] == wanted for row in rows) else "group"
     return "".join(_member(home, position, row) for position, row in enumerate(rows) if row[field] == wanted)
 
@@ -630,35 +641,3 @@ def installed_home() -> Path | None:
 
     homes = (claude_home(), codex_home(), copilot_home())
     return next((home for home in homes if (home / DIR / INDEX).is_file()), None)
-
-
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="agentihooks doctrine")
-    commands = parser.add_subparsers(dest="command", required=True)
-    reading = commands.add_parser("read", help="Print one doc, a group or a cited manifesto section whole")
-    reading.add_argument("id")
-    listing = commands.add_parser("index", help="List the doctrine this home keeps on demand")
-    checking = commands.add_parser("check", help="Report budgets and refuse references that do not resolve")
-    looking = commands.add_parser("lookup", help="Rank this home's documents for words")
-    looking.add_argument("words", nargs="+")
-    looking.add_argument("--limit", type=int, default=5)
-    for command in (reading, listing, checking, looking):
-        command.add_argument("--home", type=Path, help="Profile home to read (default: this session's)")
-    args = parser.parse_args(argv)
-    home: Path | None = args.home or session_home(os.environ) or installed_home()
-    if home is None:
-        print(f"ERROR: no profile home with doctrine; pass --home or set one of {', '.join(HOMES)}", file=sys.stderr)
-        return 1
-    try:
-        if args.command in ("check", "lookup"):
-            from scripts.profiles import doctrine_check
-
-            if args.command == "check":
-                return doctrine_check.check(home)
-            return doctrine_check.lookup(home, " ".join(args.words), args.limit)
-        text = read(home, args.id) if args.command == "read" else index(home)
-    except (DoctrineError, OSError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        return 1
-    sys.stdout.write(text)
-    return 0

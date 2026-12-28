@@ -18,7 +18,7 @@ def test_static_load_measures_the_disclosed_home_without_launching_a_harness(
     parser = argparse.ArgumentParser()
     measure.add_arguments(parser)
     renderer = Mock(return_value=disclosed)
-    monkeypatch.setattr(measure, "_render_scratch", renderer)
+    monkeypatch.setattr(measure, "render_scratch", renderer)
     monkeypatch.setattr(measure, "measure", Mock(side_effect=AssertionError("live harness")))
     assert measure.main(parser.parse_args(["--static", "engineer"])) == 0
     renderer.assert_called_once()
@@ -61,7 +61,7 @@ def test_static_load_measures_codex_and_copilot_homes(
     disclose(doctrine_world["profiles"])
     home = (render.render_codex if agent == "codex" else render.render_copilot)("engineer")
     assert home is not None
-    monkeypatch.setattr(measure, "_render_scratch", Mock(return_value=home))
+    monkeypatch.setattr(measure, "render_scratch", Mock(return_value=home))
     parser = argparse.ArgumentParser()
     measure.add_arguments(parser)
     capsys.readouterr()
@@ -76,7 +76,7 @@ def test_static_load_measures_codex_and_copilot_homes(
 def test_static_load_renders_the_asked_harness(agent: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     run = Mock(return_value=Mock(returncode=0))
     monkeypatch.setattr(measure.subprocess, "run", run)
-    assert measure._render_scratch("engineer", agent, tmp_path) == tmp_path / "profiles" / "engineer" / agent
+    assert measure.render_scratch("engineer", agent, tmp_path) == tmp_path / "profiles" / "engineer" / agent
     argv = run.call_args.args[0]
     assert argv[argv.index("--target") + 1] == agent
 
@@ -120,7 +120,7 @@ def test_static_load_rejects_non_names_before_rendering(
     run = Mock()
     monkeypatch.setattr(measure.subprocess, "run", run)
     with pytest.raises(measure.MeasureError, match="profile name"):
-        measure._render_scratch(name, "claude", tmp_path)
+        measure.render_scratch(name, "claude", tmp_path)
     run.assert_not_called()
 
 
@@ -132,7 +132,7 @@ def test_static_load_refuses_redirected_output(tmp_path: Path, monkeypatch: pyte
     scratch.mkdir()
     (scratch / "profiles").symlink_to(tmp_path)
     with pytest.raises(measure.MeasureError, match="scratch"):
-        measure._render_scratch("engineer", "claude", scratch)
+        measure.render_scratch("engineer", "claude", scratch)
     run.assert_not_called()
 
 

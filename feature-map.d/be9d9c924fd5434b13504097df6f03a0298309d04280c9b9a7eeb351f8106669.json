@@ -3,7 +3,7 @@
   "origin": "regression",
   "ledger_item": "ledger:rig-grade-swarm/tasks/pd-t2-4b",
   "behaviour": "The package ships a FastMCP manifesto that only the engineer role receives, the fastmcp-build skill for every role, and a doctrine sidecar whose digests and assets every disclosed role carries with no bundle linked. The sidecar adds no trigger list to a persona. A package that lost one of the assets is refused by name. The handoff, pull request, changelog and ledger templates each pass the check of the format they are for, and a session's fresh check package-fastmcp-doctrine reads the same files from the installed package with no store and no login.",
-  "seam": "profiles/package/doctrine.yaml through scripts.profiles.render.render_claude, and scripts.profiles.doctrine.main check on the rendered home",
+  "seam": "profiles/package/doctrine.yaml through scripts.profiles.render.render_claude, and scripts.doctrine.cli.main check on the rendered home",
   "tests": [
     "tests/profiles/test_package_fastmcp_content.py::test_every_disclosed_package_role_carries_the_sidecar_and_passes_the_check",
     "tests/profiles/test_package_fastmcp_content.py::test_a_package_that_lost_an_asset_is_refused",
