@@ -165,8 +165,8 @@ def test_a_reader_gives_every_message_when_the_first_ones_of_the_stream_are_gone
     """The server starts at the third message, so a heartbeat before it names 2. It sends one while it is paused."""
     body = nats_batch._body  # pyright: ignore[reportPrivateUsage]
 
-    def paused(*args: Any) -> bytes:
-        asked = json.loads(body(*args))
+    def paused(*args: Any, **more: Any) -> bytes:
+        asked = json.loads(body(*args, **more))
         until = datetime.now(UTC) + timedelta(seconds=held_back_s)
         return json.dumps({**asked, "config": {**asked["config"], "pause_until": until.isoformat()}}).encode()
 
