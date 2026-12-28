@@ -596,3 +596,29 @@ def test_the_registered_check_passes_where_no_test_package_is_installed() -> Non
     command = [sys.executable, "-c", f"{code}sys.exit(not check.played())"]
     done = subprocess.run(command, cwd=plain, timeout=60, check=False)
     assert done.returncode == 0
+
+
+@pytest.mark.feature("lab-stats-shared-between-workers")
+@pytest.mark.timeout(180)
+def test_shared_stats_startup_diagnostic(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    import cProfile
+    import io
+    import pstats
+
+    timings = []
+    original = Direct.run
+
+    def timed(self: Direct, argv: list[str], timeout: float) -> Outcome:
+        started = time.monotonic()
+        outcome = original(self, argv, timeout)
+        timings.append((time.monotonic() - started, argv, outcome.code))
+        return outcome
+
+    monkeypatch.setattr(Direct, "run", timed)
+    profile = cProfile.Profile()
+    profile.enable()
+    test_a_broken_object_costs_a_trace_and_is_replaced(lab, lambda data: data[: len(data) // 2])
+    profile.disable()
+    output = io.StringIO()
+    pstats.Stats(profile, stream=output).sort_stats("cumulative").print_stats(30)
+    raise AssertionError(f"DIAGNOSTIC {timings}\n{output.getvalue()}")

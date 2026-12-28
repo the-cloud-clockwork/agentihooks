@@ -292,3 +292,12 @@ def test_main_arms_its_end_inside_the_lock_time_before_it_connects_and_disarms_i
         refresh_job.main(["sw"])
     assert calls == [("arm", ((840,), {"exit": True, "file": 2})), ("connect", None), ("disarm", None)]
     assert refresh_job.LIMIT_S * 1000 < refresh_job.LOCK_MS
+
+
+@pytest.mark.feature("refresh-job-ends-itself")
+def test_refresh_startup_diagnostic() -> None:
+    source = HUNG_JOB.replace('re.search("(a+)+$", "a" * 64 + "b")', 'raise RuntimeError("reached defects")')
+    source = source.replace("refresh_job.LIMIT_S = 3", "refresh_job.LIMIT_S = 120")
+    code = "import cProfile; cProfile.run(" + repr(source) + ", sort='cumulative')"
+    job = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60)
+    raise AssertionError(f"DIAGNOSTIC {job.stderr}\n{job.stdout[:12000]}")
