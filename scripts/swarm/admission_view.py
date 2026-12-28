@@ -220,7 +220,8 @@ class Narrow:
             row: dict[str, Any] | None = self._ledger.item(slug, f"phases/{phase_id}")
             if row is None:
                 return found
-            found.append({**row, "comments": self._ledger.thread(slug, f"phases/{phase_id}", "comments")})
+            comments = self._ledger.thread_entries(slug, f"phases/{phase_id}", "comments")
+            found.append({**row, "comments": comments})
             pending.extend(row.get("depends_on", []))
         return found
 

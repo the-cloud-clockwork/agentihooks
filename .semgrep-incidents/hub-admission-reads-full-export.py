@@ -53,7 +53,7 @@ class PlanDocNarrow:
         # ok: hub-admission-reads-full-export
         phase = self._ledger.item(slug, f"phases/{phase_id}")
         # ok: hub-admission-reads-full-export
-        comments = self._ledger.thread(slug, f"phases/{phase_id}", "comments")
+        comments = self._ledger.thread_entries(slug, f"phases/{phase_id}", "comments")
         # ok: hub-admission-reads-full-export
         tasks = self._ledger.tasks_where(slug, phases=[phase_id], fields=("title", "state"))
         # ok: hub-admission-reads-full-export

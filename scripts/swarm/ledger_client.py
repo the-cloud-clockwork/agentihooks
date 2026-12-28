@@ -292,7 +292,7 @@ class LedgerClient:
         rows: list[dict[str, Any]] = self._resource(slug, "members", collection=True)
         return rows
 
-    def thread(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
         """Every entry of one record's thread, such as a phase's comments, read page by page without the record."""
         collection, _, item_id = record.partition("/")
         entries: list[dict[str, Any]] = self._resource(

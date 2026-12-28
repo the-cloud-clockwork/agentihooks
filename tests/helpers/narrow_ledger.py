@@ -41,7 +41,7 @@ class NarrowReads:
         found: list[dict[str, Any]] = reply["data"]
         return found
 
-    def thread(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
         collection, _, item_id = record.partition("/")
         rows: list[dict[str, Any]] = self.document(slug).get(collection) or []
         found = next((row for row in rows if row.get("id") == item_id), {})

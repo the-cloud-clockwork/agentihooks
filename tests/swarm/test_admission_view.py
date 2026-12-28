@@ -96,10 +96,10 @@ class Recording(DocLedger):
         self.reads.append(path)
         return super().item(slug, path)
 
-    def thread(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
+    def thread_entries(self, slug: str, record: str, name: str) -> list[dict[str, Any]]:
         self.slugs.append(slug)
         self.reads.append(f"{record}/{name}")
-        return super().thread(slug, record, name)
+        return super().thread_entries(slug, record, name)
 
     def artifacts(self, slug: str) -> list[dict[str, Any]]:
         self.slugs.append(slug)
