@@ -1,0 +1,12 @@
+import shutil
+
+from tests.memory_room import free_bytes
+
+
+def has_room(folder, limit):
+    return free_bytes(folder) >= limit
+
+
+def metrics(folder):
+    space = shutil.disk_usage(folder)
+    return space.used, space.total
