@@ -1031,5 +1031,4 @@ def test_master_mail_check_refuses_lost_movement_or_forged_lines(monkeypatch: py
         monkeypatch.setattr(exits, "MOVING_SEAT", re.compile(r"never-a-seat"))
     else:
         monkeypatch.setattr(exits, "master_mail_from_occupant", lambda *args: True)
-        monkeypatch.setattr("scripts.inbox.relay.master_mail_from_occupant", lambda *args: True)
     assert not fresh_proof.CHECKS["master-line-follows-occupant"]()

@@ -471,6 +471,18 @@ def master_mail_from_occupant(world: "InboxStore", item: "Item", history: list[d
     return scope.placement(world.redis, item.address.partition("@")[2], held["occupant"]) == world.world
 
 
+def refuse_master_mail(world: "InboxStore", item: "Item", history: list[dict[str, Any]], by: str) -> bool:
+    if (
+        MASTER_SEAT.fullmatch(item.address)
+        and world.world
+        and world.home(item.sender) != world.world
+        and not master_mail_from_occupant(world, item, history)
+    ):
+        world.withdraw(item.id, by, FOREIGN_SENDER)
+        return True
+    return False
+
+
 def _move_seat_mail(inbox: "InboxStore", worlds: "_WorldPass", live: list) -> None:
     by_world = {world.world: world for world in worlds.up}
     moving = [agent for agent in live if MOVING_SEAT.fullmatch(agent.seat)]
@@ -494,15 +506,10 @@ def _move_world_mail(world: "InboxStore", candidates: list) -> None:
         where = f"hive {home.world}" if home.world else "the controller"
         history = histories.get(agent.seat, [])
         for item in world.open_items(agent.seat):
-            if (
-                MASTER_SEAT.fullmatch(item.address)
-                and world.world
-                and world.home(item.sender) != world.world
-                and not master_mail_from_occupant(world, item, history)
-            ):
-                world.withdraw(item.id, BY, FOREIGN_SENDER)
+            master = MASTER_SEAT.fullmatch(agent.seat)
+            if master and refuse_master_mail(world, item, history, BY):
                 continue
-            if MASTER_SEAT.fullmatch(item.address):
+            if master:
                 from scripts.inbox.store import now_ms
 
                 stamp = _master_mail_stamp(item, home.world)

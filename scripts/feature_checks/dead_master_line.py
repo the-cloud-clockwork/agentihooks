@@ -4,6 +4,8 @@ from unittest.mock import patch
 
 
 def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool = False) -> bool:
+    import json
+
     from scripts.hive import auth, scope
     from scripts.inbox import bus, exits, record_bell, relay
     from scripts.inbox.seats import seat_address
@@ -12,6 +14,11 @@ def _case(hive: str, taken: bool, relay_first: bool, forged: bool, altered: bool
     from scripts.swarm.store import MASTER, AgentRecord, RedisStore, SwarmConfig
 
     records = cast(Any, fresh_proof)._LabRecords()
+
+    def notes(root: str) -> dict[str, Any]:
+        return {key: json.loads(row.value) for key, row in records.below(root).items() if row.value}
+
+    records.notes = notes
     redis: Any = cast(Any, fresh_proof)._lab_client(records)
     with (
         patch.object(scope, "member", return_value=""),

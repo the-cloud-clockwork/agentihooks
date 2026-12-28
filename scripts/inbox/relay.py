@@ -7,7 +7,7 @@ from contextlib import suppress
 from typing import Any
 
 from scripts.hive import scope
-from scripts.inbox.exits import FOREIGN_SENDER, MASTER_SEAT, MOVING_SEAT, master_mail_from_occupant
+from scripts.inbox.exits import FOREIGN_SENDER, MASTER_SEAT, MOVING_SEAT, refuse_master_mail
 from scripts.inbox.store import CLOSED, MOVE_ATTEMPTS, DuplicateItem, Gone, InboxStore, Item
 
 RELAYER = "inbox"
@@ -27,12 +27,12 @@ def relay_item(world: InboxStore, item: Item) -> str:
     if item.state in CLOSED or world.home(item.address) == world.world:
         return ""
     if world.home(item.sender) != world.world:
-        if not MOVING_SEAT.fullmatch(item.address) or (
-            MASTER_SEAT.fullmatch(item.address)
-            and not master_mail_from_occupant(world, item, world.seats.histories([item.address])[item.address])
-        ):
-            with suppress(Gone):
+        with suppress(Gone):
+            if not MOVING_SEAT.fullmatch(item.address):
                 world.withdraw(item.id, RELAYER, FOREIGN_SENDER)
+            elif MASTER_SEAT.fullmatch(item.address):
+                history = world.seats.histories([item.address])[item.address]
+                refuse_master_mail(world, item, history, RELAYER)
         return ""
     central = InboxStore(world.redis, world="")
     home = stand_in.origin(world.history(item.id), item.address.partition("@")[2])
