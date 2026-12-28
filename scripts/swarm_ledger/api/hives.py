@@ -73,10 +73,10 @@ def view(store: Any, now_ms: int) -> list[dict[str, Any]]:
 def _rows(store: Any, now_ms: int, refused: dict[str, str], pending: Callable[[Any, str], int]) -> list[dict[str, Any]]:
     leads, fold = masters(store), ports.hive().fold
     loaded = ports.hive().launch.loaded_hives(store, pending)
-    listed = [hive for hive in loaded if shown(hive, now_ms)]
-    inside = fold.owners(store.redis, listed)
-    hives = [hive for hive in listed if hive["id"] not in inside]
-    parts = [hive for hive in loaded if hive["id"] in inside]
+    inside = fold.owners(store.redis, loaded)
+    listed = {inside.get(hive["id"], hive["id"]) for hive in loaded if shown(hive, now_ms)}
+    hives = [hive for hive in loaded if hive["id"] in listed]
+    parts = [hive for hive in loaded if inside.get(hive["id"]) in listed]
     counted = fold.summed(
         ports.hive().reports.census(
             {hive["id"]: ports.hive().headroom.read(store.redis, hive["id"], now_ms) for hive in (*hives, *parts)},

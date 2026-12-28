@@ -56,8 +56,8 @@ def _invited(*words: str) -> int:
 
 
 def _pair(redis: "StoreClient") -> tuple[str, str]:
-    """The ids of the one hive and its one part."""
-    [(part, hive)] = auth.parts(redis).items()
+    """The ids of the one hive and its one part that holds a login."""
+    [(part, hive)] = [(part, hive) for part, hive in auth.parts(redis).items() if auth.member(redis, part)]
     return hive, part
 
 
@@ -106,6 +106,30 @@ def test_a_second_masters_invite_replaces_the_part_and_keeps_its_name(redis: "St
     assert second != first
     assert set(auth.members(redis)) == {hive, second}
     assert (auth.member(redis, second) or {})["name"] == name
+    assert auth.parts(redis) == {first: hive, second: hive}
+
+
+@pytest.mark.feature("hive-masters-part")
+def test_a_failed_invite_revokes_its_member_also_when_the_links_cannot_be_put_back(
+    redis: "StoreClient", bao: TokenBao, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _invited(HIVE)
+    members, link = auth.members(redis), auth.link
+    bao.fail_writes = True
+
+    def once(client: Any, changes: dict[str, str]) -> None:
+        monkeypatch.setattr(auth, "link", refused)
+        link(client, changes)
+
+    def refused(client: Any, changes: dict[str, str]) -> None:
+        raise auth.HiveError("the store refused the link")
+
+    monkeypatch.setattr(auth, "link", once)
+    assert _invited(HIVE, "--masters") == 1
+
+    assert "the masters member links were not put back (the store refused the link)" in capsys.readouterr().err
+    assert auth.members(redis) == members
+    assert bao.tokens == {}
 
 
 @pytest.mark.feature("hive-masters-part")

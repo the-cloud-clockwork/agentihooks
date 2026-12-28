@@ -130,10 +130,17 @@ def test_a_live_part_of_a_quiet_hive_counts_as_that_hive_on_the_home_page(store:
 
 
 @pytest.mark.feature("hive-masters-part")
-def test_a_part_whose_hive_left_the_table_has_a_row_of_its_own(store: RedisStore, now: int) -> None:
+def test_a_hive_silent_for_a_day_keeps_its_row_while_its_part_lives_and_leaves_with_it(
+    store: RedisStore, now: int
+) -> None:
     quiet(store, HIVE, now - hives.GONE_MS - 1)
 
-    assert [row["id"] for row in hives.view(store, now)] == [PART]
+    assert [(row["id"], row["agents"]) for row in hives.view(store, now)] == [(HIVE, 4)]
+    assert monitor.view(store, now)["hives"]["rows"] == [{"name": "hive-jr63", "agents": 4}]
+    assert one_agent_count.equal() is True
+
+    quiet(store, PART, now - hives.GONE_MS - 1)
+    assert hives.view(store, now) == []
 
 
 @pytest.mark.feature("hive-masters-part")
