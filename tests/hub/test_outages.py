@@ -303,3 +303,16 @@ def test_the_hubs_own_boot_is_told_apart_by_the_name_the_kernel_gave_it(rig, mon
     monkeypatch.setattr(outages_module.boot_clock, "boot_id", lambda: "boot-2")
     _tick(rig)
     assert len(_items(rig)) == 1
+
+
+@pytest.mark.feature("outage-leaves-one-item-for-the-master")
+def test_a_hive_that_moved_to_another_machine_opens_no_outage_and_a_boot_of_that_machine_does(rig):
+    _presence(rig, "hive-a", "node-1", 500, T0 - 1_000, "boot-1")
+    rig.outages.poll()
+    _presence(rig, "hive-a", "node-2", 900, T0 + 5_000, "boot-9")
+    _tick(rig)
+    assert _items(rig) == []
+    _presence(rig, "hive-a", "node-2", 950, T0 + 40_000, "boot-10")
+    _tick(rig)
+    items = _items(rig)
+    assert len(items) == 1 and "node-2" in items[0].text and "node-1" not in items[0].text

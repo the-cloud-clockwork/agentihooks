@@ -22,6 +22,7 @@
     "tests/hub/test_outages.py::test_a_boot_second_that_a_step_of_the_clock_moved_is_the_same_boot_and_no_outage",
     "tests/hub/test_outages.py::test_a_boot_the_kernel_names_anew_is_an_outage_though_its_clock_reads_an_earlier_second",
     "tests/hub/test_outages.py::test_a_hive_that_names_its_boot_for_the_first_time_opens_no_outage",
-    "tests/hub/test_outages.py::test_the_hubs_own_boot_is_told_apart_by_the_name_the_kernel_gave_it"
+    "tests/hub/test_outages.py::test_the_hubs_own_boot_is_told_apart_by_the_name_the_kernel_gave_it",
+    "tests/hub/test_outages.py::test_a_hive_that_moved_to_another_machine_opens_no_outage_and_a_boot_of_that_machine_does"
   ]
 }
