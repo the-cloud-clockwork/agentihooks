@@ -10,7 +10,6 @@ from scripts.gates import intent
 from scripts.gates.verdicts import Verdicts
 from tests.gates.test_intent import DOC, ME, NOW, PR, SLUG, TASK, URL, Ledger, Mail
 
-pytestmark = pytest.mark.feature("intent-check-pull-scope-ruling")
 RULING = "In scope: Add the intent gate to this phase."
 
 
@@ -61,6 +60,7 @@ class PullRuling:
 
 @pytest.mark.parametrize("mode,fast", [("observe", False), ("enforce", False), ("coach", False), ("coach", True)])
 @pytest.mark.parametrize("by", ["operator", "master@demo", "master-2@demo", "slave@demo", "slave-2@demo"])
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_a_new_authorized_ruling_rejudges_the_failed_pull(tmp_path: Path, mode: str, fast: bool, by: str) -> None:
     pull = PullRuling(tmp_path, mode, fast)
     assert pull.run()["verdict"] == "fail"
@@ -77,6 +77,7 @@ def test_a_new_authorized_ruling_rejudges_the_failed_pull(tmp_path: Path, mode: 
 
 @pytest.mark.parametrize("mode,fast", [("enforce", False), ("coach", False), ("coach", True)])
 @pytest.mark.parametrize("values", [{"usable": 0.1, "delivers": 0.1}, {"weakens": 0.9}])
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_a_scope_ruling_leaves_missing_work_and_weakened_gates_refused(
     tmp_path: Path, mode: str, fast: bool, values: dict[str, float]
 ) -> None:
@@ -92,6 +93,7 @@ def test_a_scope_ruling_leaves_missing_work_and_weakened_gates_refused(
     "comment",
     [ruling(ME), ruling(at=NOW - 5), ruling(text="Looks good"), ruling(deleted=True)],
 )
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_an_engineer_stale_or_unrelated_comment_clears_nothing(
     tmp_path: Path, mode: str, fast: bool, comment: dict[str, Any]
 ) -> None:
@@ -102,6 +104,7 @@ def test_an_engineer_stale_or_unrelated_comment_clears_nothing(
 
 
 @pytest.mark.parametrize("fast", [False, True])
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_a_failed_ruling_is_judged_once_and_again_after_its_amendment(tmp_path: Path, fast: bool) -> None:
     pull = PullRuling(tmp_path, "coach", fast)
     assert pull.run()["verdict"] == "fail"
@@ -116,6 +119,7 @@ def test_a_failed_ruling_is_judged_once_and_again_after_its_amendment(tmp_path: 
 
 
 @pytest.mark.parametrize("mode,fast", [("enforce", False), ("coach", False), ("coach", True)])
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_an_unanswered_ruling_keeps_the_failure_until_a_judge_answers(tmp_path: Path, mode: str, fast: bool) -> None:
     pull = PullRuling(tmp_path, mode, fast)
     assert pull.run()["verdict"] == "fail"
@@ -126,6 +130,7 @@ def test_an_unanswered_ruling_keeps_the_failure_until_a_judge_answers(tmp_path: 
     assert len(pull.calls) == 3
 
 
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_a_ruling_does_not_invalidate_a_stored_pass(tmp_path: Path) -> None:
     pull = PullRuling(tmp_path, "coach", True)
     pull.values = {"usable": 0.9}
@@ -134,6 +139,7 @@ def test_a_ruling_does_not_invalidate_a_stored_pass(tmp_path: Path) -> None:
     assert len(pull.calls) == 1
 
 
+@pytest.mark.feature("intent-check-pull-scope-ruling")
 def test_only_pull_scope_questions_read_the_ruling() -> None:
     state = {"plan_lines": "1-1", "plan_chunk": "Deliver the gate"}
     questions = intent.questions_for(state)
