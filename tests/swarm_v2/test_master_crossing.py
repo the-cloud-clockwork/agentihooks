@@ -430,3 +430,17 @@ def test_the_registered_check_fails_once_a_part_of_the_rule_is_gone(
         monkeypatch.setattr(master_fence.Seats, "writer", itself)
 
     assert fresh_proof._observe("master-crossing-message") is not bool(fault)
+
+
+@pytest.mark.feature("slave-owner-by-receiver-lane")
+def test_the_registered_check_fails_once_a_task_name_makes_an_engineer_a_slave(monkeypatch: pytest.MonkeyPatch) -> None:
+    judged = master_fence.check_send
+
+    def by_task_name(store: InboxStore, sender: str, address: str) -> master_fence.Crossing | None:
+        if store.receiver_task(address).startswith("slave-"):
+            raise InboxError("cannot message its claimant")
+        return judged(store, sender, address)
+
+    monkeypatch.setattr(master_fence, "check_send", by_task_name)
+
+    assert not fresh_proof._observe("master-crossing-message")

@@ -7,6 +7,7 @@
   "tests": [
     "tests/swarm_v2/test_master_crossing.py::test_an_engineer_task_named_like_a_slave_belongs_to_the_seat_of_its_phase",
     "tests/swarm_v2/test_master_crossing.py::test_a_slave_to_an_engineer_task_named_like_a_slave_is_recorded_as_its_master",
-    "tests/swarm_v2/test_master_crossing.py::test_a_real_slave_seat_still_resolves_to_its_master"
+    "tests/swarm_v2/test_master_crossing.py::test_a_real_slave_seat_still_resolves_to_its_master",
+    "tests/swarm_v2/test_master_crossing.py::test_the_registered_check_fails_once_a_task_name_makes_an_engineer_a_slave"
   ]
 }
