@@ -1,0 +1,12 @@
+{
+  "id": "stage-timeline-walk-cost",
+  "origin": "regression",
+  "ledger_item": "ledger:rig-grade-swarm/tasks/t-stage-timeline-walk-cost",
+  "behaviour": "One walk of the stage timelines looks the readiness marks up by kind and target, reads each task's own events and reads the focus queue once. Every task starts at the newest mark a full scan finds, and a report at the live size takes seconds of processor.",
+  "seam": "scripts.swarm.stages.timelines and stage_detector.report",
+  "tests": [
+    "tests/swarm/test_stages_cost.py::test_each_task_starts_at_the_newest_mark_a_full_scan_finds",
+    "tests/swarm/test_stages_cost.py::test_a_timeline_is_the_one_its_own_rows_give",
+    "tests/swarm/test_stages_cost.py::test_a_report_at_the_live_size_takes_seconds_of_processor"
+  ]
+}
