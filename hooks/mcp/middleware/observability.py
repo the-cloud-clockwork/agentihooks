@@ -21,6 +21,9 @@ class ServerLog(logging.Handler):
 
 
 class SafeLogging(LoggingMiddleware):
+    def _format_message(self, message: dict[str, str | int | float]) -> str:
+        return json.dumps(message)
+
     def _create_error_message(
         self, context: MiddlewareContext[Any], start_time: float, error: Exception
     ) -> dict[str, str | int | float]:
@@ -58,5 +61,4 @@ def middleware() -> list[Middleware]:
     logger = logging.Logger("agentihooks.mcp", level=logging.INFO)
     logger.addHandler(ServerLog())
     requests = SafeLogging(logger=logger)
-    requests.structured_logging = True
     return [requests, SafeTiming(logger=logger)]

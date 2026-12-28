@@ -89,8 +89,6 @@ def build_server(categories: Sequence[str] | None = None, name: str = "agentihoo
         lifespan=watch.content_lifespan,
         middleware=[*limits.limits(), *middleware(), watch.CallerInstructions()],
         list_page_size=limits.PAGE,
-        cache_ttl=30,
-        cache_scope="private",
         on_duplicate="error",
         mask_error_details=True,
     )

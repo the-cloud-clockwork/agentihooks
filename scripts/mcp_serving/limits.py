@@ -43,7 +43,7 @@ class HttpRateLimit(RateLimitingMiddleware):
 
 def _component(message: object) -> str:
     if isinstance(message, mt.ReadResourceRequestParams):
-        return str(message.uri).partition("?")[0]
+        return "resource"
     if isinstance(message, mt.CallToolRequestParams | mt.GetPromptRequestParams):
         return message.name
     return ""

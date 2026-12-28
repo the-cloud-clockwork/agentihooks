@@ -94,7 +94,7 @@ async def test_a_failure_is_logged_without_its_message_or_arguments_and_masked_t
     assert "failed with" not in str(raised.value)
     assert PLANTED not in json.dumps(lines) and "three" not in json.dumps(lines)
     asked = [(row["method"], row["component"]) for _, row in lines]
-    assert ("tools/call", "broken") in asked and ("resources/read", "broken://one/two") in asked
+    assert ("tools/call", "broken") in asked and ("resources/read", "resource") in asked
     assert all(set(row) == {"method", "component", "error", "ms"} for _, row in lines)
 
 
