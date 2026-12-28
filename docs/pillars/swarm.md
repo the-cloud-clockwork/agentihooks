@@ -6693,8 +6693,10 @@ hashed subfolder of the scheduler cache). The recycle above never reached them, 
 of the installed scheduler's runtime folder.
 
 **Who is tied.** `ensure_running` compares the root the scheduler code was loaded from with the installed agentihooks
-(`install_root()`, the editable checkout recorded in the package metadata, else the package folder). Both paths are
-resolved, so a symlink to the installed root counts as installed.
+(the package folder where a package is installed, else `install_root()`, the editable checkout recorded in the package
+metadata). Both paths are resolved, so a symlink to the installed root counts as installed. A linked git worktree never
+does. On a hive agentihooks is a package, and until 28 December 2026 every worktree there counted as installed: thirty
+supervisors of drills outlived their worktree on one hive.
 
 | Caller loaded from | Supervisor environment |
 |---|---|
@@ -6767,6 +6769,25 @@ starts and every thirty seconds after. Delivered by
 (the new tests). Green: Proofs run
 [39410579532](https://github.com/the-cloud-clockwork/agentihooks/actions/runs/39410579532), 635 passed across
 `tests/scheduler` and every `ensure_running` consumer test.
+
+#### One supervisor per store of a machine
+
+The timers of a machine lie in one store, whatever home folder a process runs with, while the runtime folder and its
+machine lock lie below `HOME`. So a supervisor also takes a store lock, a file in
+`~/.cache/agentihooks/scheduler/stores` below the home of the account. Its name comes from the NATS servers, the host
+name, the hive member and the key prefix, and in a local deployment from `AGENTIHOOKS_HOME`.
+
+- A supervisor that finds the store lock held prints `scheduler supervisor of this store is already running` and exits 2.
+  `ensure_running` starts none then.
+- The system releases the lock when its holder dies, so the next supervisor takes the place at once.
+- Another NATS server, member or key prefix is a separate store with a supervisor of its own. A store in the memory of
+  one process takes no lock.
+- The supervisor of the scheduler unit drains a holder from any home folder before it takes the lock.
+
+`agentihooks init` with a `HOME` that is not the home of the account leaves the reinstall, cleanup and login timers of
+the machine as they are and says so. `tests/scheduler/test_one_per_store.py` and
+`tests/lifecycle/test_private_home_install.py` pin this. Issue
+[17494](https://github.com/the-cloud-clockwork/agentihooks/issues/17494).
 
 #### The supervisor outlives the wait pass
 

@@ -343,6 +343,7 @@ def _isolate_real_user_paths(
     monkeypatch.setattr("scripts.herdr_host.binary", lambda: None)
     monkeypatch.setattr("scripts.herdr_setup.binary", lambda: None)
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+    monkeypatch.setattr("scripts.scheduler.service.real_home", lambda: fake_home)
     # CODEX_HOME is read BEFORE Path.home() by targets.codex_target.codex_home,
     # so patching Path.home does not cover it. Unset today on the developer's
     # machine, which is luck, not isolation — an operator who exports it (the

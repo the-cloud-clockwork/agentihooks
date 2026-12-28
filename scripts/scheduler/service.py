@@ -5,16 +5,19 @@ import hashlib
 import json
 import os
 import signal
+import socket
 import subprocess
 import sys
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from importlib import metadata
 from pathlib import Path
 from threading import Event
 from typing import Any, TextIO, cast
 from urllib.parse import urlsplit
 
+from hooks.compat import real_home
 from scripts.scheduler.core import Scheduler
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,10 +87,9 @@ def runtime_dir(environ: Mapping[str, str] | None = None) -> Path:
 
 
 @contextmanager
-def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Iterator[TextIO]:
-    directory = runtime_dir(environ) if environ is not None else runtime_dir()
-    directory.mkdir(parents=True, exist_ok=True)
-    with (directory / f"{name}.lock").open("a+") as handle:
+def _locked(path: Path, name: str) -> Iterator[TextIO]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a+") as handle:
         try:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
@@ -100,6 +102,85 @@ def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Iter
             yield handle
         finally:
             fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+@contextmanager
+def machine_lock(name: str, *, environ: Mapping[str, str] | None = None) -> Iterator[TextIO]:
+    directory = runtime_dir(environ) if environ is not None else runtime_dir()
+    with _locked(directory / f"{name}.lock", name) as handle:
+        yield handle
+
+
+def _account_home() -> Path:
+    """The home every process of this account shares; the own one where the account names none it can write."""
+    try:
+        home = real_home()
+    except KeyError:
+        return Path.home()
+    return home if os.access(home, os.W_OK) else Path.home()
+
+
+def _server(address: str) -> str:
+    host = address.rpartition("//")[2].rpartition("@")[2].strip(" /").lower()
+    return host if ":" in host else f"{host}:4222"
+
+
+def _store_file(environ: Mapping[str, str]) -> Path | None:
+    """The lock file of the timers a process with this environment serves, the same from every home folder of the
+    account; None for a store no other process opens."""
+    from scripts.events import config, scheduler_state
+    from scripts.scheduler.core import bucket
+    from scripts.storage.errors import NoSettings
+    from scripts.swarm.keyspace import ENV, PRODUCTION
+    from scripts.swarm_ledger import ledger_link
+
+    try:
+        opened = environ if environ.get(config.BACKEND_ENV) else config.store_environ(environ)
+    except NoSettings:
+        return None
+    if opened.get(config.BACKEND_ENV) != "nats":
+        return None
+    bus = scheduler_state.backend(environ) == "bus"
+    if ledger_link.local_mode(environ):
+        home = environ.get("AGENTIHOOKS_HOME") or Path.home() / ".agentihooks"
+        keys = [environ.get("REDIS_KEY_PREFIX") or "agenticore", str(home)]
+    else:
+        keys = [environ.get(ENV) or PRODUCTION]
+    identity = (
+        sorted(_server(address) for address in (opened.get(config.URL_ENV) or "").split(",")),
+        socket.gethostname(),
+        bucket(environ),
+        bus,
+        environ.get("AGENTIHOOKS_SWARM") if bus and environ.get(config.SCOPED_ENV) == "1" else None,
+        keys,
+    )
+    name = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    return _account_home() / ".cache" / "agentihooks" / "scheduler" / "stores" / f"{name}.lock"
+
+
+@contextmanager
+def store_lock(environ: Mapping[str, str] | None = None) -> Iterator[None]:
+    """Held by the one supervisor that serves a store on this machine, whatever home folder it was started from."""
+    path = _store_file(os.environ if environ is None else environ)
+    if path is None:
+        yield
+        return
+    with _locked(path, "supervisor of this store"):
+        yield
+
+
+def _store_pid(environ: Mapping[str, str]) -> int:
+    """The process that serves the store on this machine, zero for none."""
+    path = _store_file(environ)
+    try:
+        with store_lock(environ):
+            return 0
+    except AlreadyRunning:
+        pass
+    try:
+        return int(path.read_text()) if path else 0
+    except (OSError, ValueError):
+        return 0
 
 
 def _serve_seats(scheduler: Scheduler) -> None:
@@ -188,7 +269,7 @@ def supervise(stop: Event | None = None) -> int:
     starter = int(os.environ.get(STARTER) or 0)
     _mark_unit()
     _take_over(stopped)
-    with machine_lock("supervisor"):
+    with machine_lock("supervisor"), store_lock():
         _identify(loaded)
         (runtime_dir() / REFUSAL).unlink(missing_ok=True)
         while not stopped.is_set():
@@ -289,20 +370,18 @@ def _mark_unit() -> None:
 
 
 def _take_over(stopped: Event) -> None:
-    """A supervisor started by its unit drains one started outside it, so systemd keeps owning the scheduler, and one of
-    an installed package waits for the end of one that names no build."""
-    unit = os.environ.get(UNIT_ENV)
-    if not unit and not packaged(ROOT):
+    """A supervisor started by its unit drains one started outside it, from any home folder, so systemd keeps owning the
+    scheduler, and one of an installed package waits for the end of one that names no build."""
+    if os.environ.get(UNIT_ENV):
+        _unit_takes_over()
+        return
+    if not packaged(ROOT):
         return
     held = holder(os.environ) or {}
     pid = int(held.get("pid") or 0)
     if not pid or pid == os.getpid():
         return
-    if unit:
-        print(f"the scheduler unit takes over from supervisor {pid}, started outside it", file=sys.stderr)
-        if not drain(pid, os.environ):
-            print(f"the scheduler supervisor {pid} still held its lock after {DRAIN_S} seconds", file=sys.stderr)
-    elif _nameless(held):
+    if _nameless(held):
         with machine_lock("successor"):
             print(
                 f"the scheduler supervisor {os.getpid()} takes over from supervisor {pid}, which names no build",
@@ -312,6 +391,16 @@ def _take_over(stopped: Event) -> None:
                 if (holder(os.environ) or {}).get("pid") != pid:
                     return
                 print(f"the scheduler supervisor {pid} still finishes its pass", file=sys.stderr)
+
+
+def _unit_takes_over() -> None:
+    for read in (lambda: int((holder(os.environ) or {}).get("pid") or 0), lambda: _store_pid(os.environ)):
+        pid = read()
+        if not pid or pid == os.getpid():
+            continue
+        print(f"the scheduler unit takes over from supervisor {pid}, started outside it", file=sys.stderr)
+        if not drain(pid, os.environ):
+            print(f"the scheduler supervisor {pid} still held its lock after {DRAIN_S} seconds", file=sys.stderr)
 
 
 def _nameless(held: Mapping[str, object]) -> bool:
@@ -405,7 +494,7 @@ def drain(pid: int, environ: Mapping[str, str]) -> bool:
     except ProcessLookupError:
         pass
     deadline = time.monotonic() + DRAIN_S
-    while holder(environ) is not None:
+    while holder(environ) is not None or _store_pid(environ) == pid:
         if time.monotonic() >= deadline:
             return False
         time.sleep(1)
@@ -413,9 +502,21 @@ def drain(pid: int, environ: Mapping[str, str]) -> bool:
 
 
 def installed() -> bool:
+    """Whether this code is the installed agentihooks, never a linked git worktree or a copy beside a package."""
     from scripts.install import install_root
 
-    return install_root().resolve() == ROOT.resolve()
+    if (ROOT / ".git").is_file():
+        return False
+    return (_package_folder() or install_root()).resolve() == ROOT.resolve()
+
+
+def _package_folder() -> Path | None:
+    """The folder a package keeps its code in, None where its metadata only points at a checkout."""
+    try:
+        folder = Path(str(metadata.distribution("agentihooks").locate_file("")))
+    except metadata.PackageNotFoundError:
+        return None
+    return folder if (folder / "scripts" / "scheduler" / "service.py").is_file() else None
 
 
 def service_environ(environ: Mapping[str, str]) -> dict[str, str]:
@@ -480,6 +581,8 @@ def ensure_running(environ: Mapping[str, str] | None = None) -> bool:
                 return False
             if _unit_owns(runtime_dir(active)) and _start_unit():
                 return True
+            with store_lock(active):
+                pass
             with (runtime_dir(active) / "scheduler.log").open("ab") as log:
                 subprocess.Popen(
                     _command("supervise"),

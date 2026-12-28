@@ -131,7 +131,7 @@ def test_the_unit_takes_over_from_a_supervisor_of_another_home(tmp_path: Path, s
 @pytest.fixture
 def spawned(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Mock:
     """A caller in a private home of the account in tmp_path, whose spawned supervisors are only counted."""
-    monkeypatch.setattr(service, "real_home", lambda: tmp_path / "account", raising=False)
+    monkeypatch.setattr(service, "real_home", lambda: tmp_path / "account")
     monkeypatch.setattr(service.Path, "home", lambda: tmp_path / "caller")
     monkeypatch.setattr(service, "installed", lambda: True)
     spawn = Mock()
