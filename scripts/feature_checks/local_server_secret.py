@@ -23,6 +23,6 @@ def _status(port: int, sent: dict[str, str]) -> int:
 
 def asked() -> bool:
     ours, other = uuid.uuid4().hex, uuid.uuid4().hex
-    callers = ({}, {local_secret.HEADER: other}, {local_secret.HEADER: ours})
+    callers: list[dict[str, str]] = [{}, {local_secret.HEADER: other}, {local_secret.HEADER: ours}]
     with patch.dict(os.environ, {local_secret.VARIABLE: ours}), serving() as env:
         return env is not None and [_status(int(env["MCP_PORT"]), sent) for sent in callers] == [403, 403, 200]
