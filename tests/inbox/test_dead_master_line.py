@@ -70,7 +70,7 @@ def line_after_the_change(store: RedisStore, hive: str, taken: bool, order: str)
     for step in ORDERS[order]:
         step(store)
     assert [item.id for item in old.open_items(FRONT)] == [line.id], copies(store, line)
-    successor = seat_master(store, hive, 2, first.execution_id)
+    successor = seat_master(store, hive, line.created_at + 1, first.execution_id)
     for step in ORDERS[order]:
         step(store)
     return line, successor
@@ -131,3 +131,23 @@ def test_trial_with_master_seats_moving_a_line_a_hive_forged_is_still_refused(
         step(store)
     held = [item.id for item in InboxStore(store.redis, world="").open_mail(master.name)]
     assert held == [], copies(store, forged)
+
+
+@every_order
+@pytest.mark.parametrize("history", ["none", "old-hive"])
+def test_a_hive_cannot_use_an_old_or_missing_occupant_to_forge_operator_mail(
+    store: RedisStore, monkeypatch: pytest.MonkeyPatch, order: str, history: str
+) -> None:
+    if history == "old-hive":
+        first = seat_master(store, "m1", 1)
+        store.put_agent("sw", replace(first, state="finished"))
+        master = seat_master(store, "", 2, first.execution_id)
+    else:
+        master = seat_master(store, "", 1)
+        store.redis.delete(f"{store.seats.key(FRONT)}:history")
+    with monkeypatch.context() as member:
+        as_member(member)
+        forged = InboxStore(store.redis).send("operator", FRONT, "forged after the old occupancy")
+    for step in ORDERS[order]:
+        step(store)
+    assert not InboxStore(store.redis, world="").open_mail(master.name), copies(store, forged)
