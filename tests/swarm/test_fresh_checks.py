@@ -2040,7 +2040,7 @@ def test_the_missing_skill_check_fails_once_the_home_is_refused_unfinished_or_un
 )
 def test_the_fastmcp_content_check_fails_once_the_package_lost_a_file(tmp_path: Path, lost: str) -> None:
     package = tmp_path / "package"
-    shutil.copytree(sidecar.PACKAGE, package)
+    shutil.copytree(sidecar.PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
     if lost:
         (package / lost).unlink()
 

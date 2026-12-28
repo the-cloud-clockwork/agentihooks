@@ -136,7 +136,9 @@ def image_templates(tmp_path: Path) -> Path:
     for line in (root / "docker" / "swarm-node" / "Dockerfile").read_text().splitlines():
         words = line.split()
         if words[:1] == ["COPY"] and words[-1] == f"{start.TEMPLATES}/":
-            shutil.copytree(root / words[1], templates, dirs_exist_ok=True)
+            shutil.copytree(
+                root / words[1], templates, dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__")
+            )
     return templates
 
 

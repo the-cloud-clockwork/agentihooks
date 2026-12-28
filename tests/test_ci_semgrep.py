@@ -487,9 +487,12 @@ def test_the_package_copy_rule_reaches_every_test_file_and_names_the_folders_tha
     name = ".semgrep-incidents/package-copy-takes-the-python-cache.yml"
     assert name in _test_rules_step()["env"]["RULES"].split()
     (rule,) = yaml.safe_load((_ROOT / name).read_text())["rules"]
-    source = re.compile(rule["patterns"][-1]["metavariable-regex"]["regex"])
+    (named,) = [entry["metavariable-regex"] for entry in rule["patterns"] if "metavariable-regex" in entry]
+    source = re.compile(named["regex"])
     held = (
         "PACKAGE",
+        "SKILLS_DIR",
+        'repo_root / "hooks"',
         "sidecar.PACKAGE",
         "install.PACKAGE_FEATURES_DIR",
         'install.PROFILES_DIR / "_base"',

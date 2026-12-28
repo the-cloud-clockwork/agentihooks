@@ -437,7 +437,8 @@ def meet(mine, theirs, failure):
 def _stubbed_combine_tree(
     tmp_path: Path, lcov_exit: int = 0, xml_exit: int = 0, lcov_late: int = 0, parts: int = 1
 ) -> subprocess.CompletedProcess[str]:
-    shutil.copytree(ROOT / ".github/coverage", tmp_path / ".github/coverage")
+    copy = tmp_path / ".github/coverage"
+    shutil.copytree(ROOT / ".github/coverage", copy, ignore=shutil.ignore_patterns("__pycache__"))
     (tmp_path / ".github/coverage/flatten.py").write_text(
         "import shutil, sys\nshutil.copyfile(sys.argv[1], sys.argv[2])\n"
     )

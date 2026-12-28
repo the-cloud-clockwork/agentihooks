@@ -2073,7 +2073,7 @@ def test_stamp_redoes_render_when_agentihooks_base_settings_change(world, target
 
     install = world["install"]
     profiles = tmp_path / "agentihooks-profiles"
-    shutil.copytree(install.PROFILES_DIR / "_base", profiles / "_base")
+    shutil.copytree(install.PROFILES_DIR / "_base", profiles / "_base", ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PROFILES_DIR", profiles)
     assert render.render(target, "rb-role") is not None
     assert render.render(target, "rb-role") is None
@@ -2089,7 +2089,7 @@ def test_stamp_redoes_render_when_a_package_rule_changes(world, target, tmp_path
 
     install = world["install"]
     package = tmp_path / "agentihooks-package"
-    shutil.copytree(install.PACKAGE_FEATURES_DIR, package)
+    shutil.copytree(install.PACKAGE_FEATURES_DIR, package, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", package)
     assert render.render(target, "rb-role") is not None
     assert render.render(target, "rb-role") is None
@@ -2132,7 +2132,7 @@ def test_a_running_agent_stays_valid_after_a_package_rule_rerenders_its_home(wor
 
     install = world["install"]
     package = tmp_path / "agentihooks-package"
-    shutil.copytree(install.PACKAGE_FEATURES_DIR, package)
+    shutil.copytree(install.PACKAGE_FEATURES_DIR, package, ignore=shutil.ignore_patterns("__pycache__"))
     monkeypatch.setattr(install, "PACKAGE_FEATURES_DIR", package)
     home = render.render(target, "rb-role")
     report = tmp_path / "report.json"

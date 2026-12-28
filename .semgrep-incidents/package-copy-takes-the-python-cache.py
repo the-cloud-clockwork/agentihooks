@@ -8,11 +8,12 @@ from scripts.profiles import sidecar
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "profiles" / "package"
 ROLES = PACKAGE / "roles"
-SKILL = PACKAGE / "skills" / "read-docs"
+SKILLS_DIR = PACKAGE / "skills"
+SKILL = SKILLS_DIR / "read-docs"
 FIXTURES = ROOT / "docker" / "fixtures"
 
 
-def takes_the_cache_along(tmp_path: Path, root: Path, words: list[str]) -> Path:
+def takes_the_cache_along(tmp_path: Path, root: Path, repo_root: Path, words: list[str]) -> Path:
     # ruleid: package-copy-takes-the-python-cache
     shutil.copytree(PACKAGE, tmp_path / "package")
     # ruleid: package-copy-takes-the-python-cache
@@ -25,6 +26,10 @@ def takes_the_cache_along(tmp_path: Path, root: Path, words: list[str]) -> Path:
     shutil.copytree(install.PACKAGE_FEATURES_DIR, tmp_path / "features")
     # ruleid: package-copy-takes-the-python-cache
     shutil.copytree(install.PROFILES_DIR / "_base", tmp_path / "_base")
+    # ruleid: package-copy-takes-the-python-cache
+    shutil.copytree(SKILLS_DIR / "read-docs", tmp_path / "skills")
+    # ruleid: package-copy-takes-the-python-cache
+    shutil.copytree(repo_root / "hooks", tmp_path / "hooks")
     # ruleid: package-copy-takes-the-python-cache
     shutil.copytree(ROOT / ".github/coverage", tmp_path / "coverage")
     # ruleid: package-copy-takes-the-python-cache

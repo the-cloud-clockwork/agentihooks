@@ -18,4 +18,4 @@ rules:
       - pattern-not: shutil.copytree(..., ignore=shutil.ignore_patterns(..., "__pycache__", ...), ...)
       - metavariable-regex:
           metavariable: $SOURCE
-          regex: ^(?:(?:\w+\.)*(?:\w*PACKAGE\w*|PROFILES\w*|ROLES|SKILLS?)\b|(?:ROOT|REPO|root|Path\(__file__\)[\w.()\[\]]*)\s*/\s*(?:"(?:hooks|scripts|profiles|tests|\.github/coverage)\b|[a-z_]\w*(?:\[.*\])?$))
+          regex: ^(?:(?:\w+\.)*(?:\w*PACKAGE|PROFILES|ROLES|SKILL)\w*|(?:\w*ROOT|\w*root|REPO|Path\(__file__\)[\w.()\[\]]*)\s*/\s*(?:"(?:hooks|scripts|profiles|tests|\.github/coverage)\b|[a-z_]\w*(?:\[.*\])?$))
