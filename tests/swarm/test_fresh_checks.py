@@ -424,6 +424,23 @@ def test_the_master_google_launch_check_cannot_tell_where_no_gws_is_declared(mon
         assert not fresh_proof.CHECKS["master-google-launch"]()
 
 
+@pytest.mark.feature("hive-no-master-inputs")
+def test_the_master_google_launch_check_fails_where_a_worker_of_a_hive_without_masters_holds_the_vault_token(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = fresh_proof.CHECKS["master-google-launch"]
+    monkeypatch.setenv("AGENTIHOOKS_HIVE_CLUSTER_POD", "true")
+    monkeypatch.delenv(master_services.SERVICES_ENV, raising=False)
+    monkeypatch.setenv("OPENBAO_TOKEN", "probe-held")
+    assert not check()
+    monkeypatch.delenv("OPENBAO_TOKEN")
+    assert check()
+    monkeypatch.setenv("OPENBAO_TOKEN", "probe-held")
+    monkeypatch.delenv("AGENTIHOOKS_HIVE_CLUSTER_POD")
+    with pytest.raises(lab_start_check.CannotTell, match="declares no gws"):
+        check()
+
+
 @pytest.mark.feature("fresh-check-judged-by-service")
 def test_the_service_check_fails_once_nobody_is_asked_or_every_name_is_taken() -> None:
     check = fresh_proof.CHECKS["fix-check-asks-service"]
