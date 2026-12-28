@@ -20,6 +20,15 @@ def clean_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, tuple[
 
 
 @pytest.fixture(scope="module")
+def removed_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
+    home = tmp_path_factory.mktemp("removed-hook-text")
+    with pytest.MonkeyPatch.context() as patch:
+        prints = "".join(f"\nprint({text!r})" for text in removed_hook_text.REMOVED)
+        patch.setattr(removed_hook_text, "SESSION", removed_hook_text.SESSION + prints)
+        return {target: removed_hook_text.told(home / target, target) for target in removed_hook_text.TARGETS}
+
+
+@pytest.fixture(scope="module")
 def planted_sessions(tmp_path_factory: pytest.TempPathFactory) -> dict[str, str]:
     home = tmp_path_factory.mktemp("removed-hook-planted")
     planted = "".join(SPEAKER.format(text=text, when=when) for text, when in SPEAKERS)
@@ -64,8 +73,13 @@ def test_the_registered_check_fails_once_one_session_alone_is_told_a_removed_tex
 @pytest.mark.feature("hook-modules-marked")
 @pytest.mark.parametrize("text", removed_hook_text.REMOVED)
 def test_the_registered_check_fails_once_a_session_is_told_a_removed_text(
-    text: str, clean_sessions: dict[str, tuple[str, Path]], monkeypatch: pytest.MonkeyPatch
+    text: str,
+    clean_sessions: dict[str, tuple[str, Path]],
+    removed_sessions: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    for output in removed_sessions.values():
+        assert text in output
     monkeypatch.setattr(removed_hook_text, "told", lambda home, target: clean_sessions[target][0] + text)
     assert removed_hook_text.silent() is False
 
