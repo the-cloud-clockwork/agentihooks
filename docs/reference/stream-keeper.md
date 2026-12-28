@@ -38,7 +38,11 @@ and every copy is in sight. For a due stream it:
 A step that fails after a copy was taken out stops the keeper for that stream:
 the copies stay in the rescue folder, the gate stays held, and the journal says
 where it stopped. Nothing is tried again for that stream until `stopped.json` is
-removed from the stream's rescue folder.
+removed from the stream's rescue folder. Until the first copy is taken out nothing
+of the servers has changed: the copies are secured and read before that, and the
+gate with them, as the newest copy of it holds it. A failure of any of these is
+the line `not begun`, leaves no stopped stream, and the repair is tried again at
+the next look.
 
 The servers make a copy that was taken out anew on another server, and refuse
 to take it out, peer remap failed, when they have none: three servers that hold
@@ -61,7 +65,10 @@ record above the end of the list. A record the stream had already counted means
 the list is short: it is read again once no copy of the stream that is in sight
 is behind its leader, or after `LEVEL_S` seconds, since the next reader may be
 put on a copy still behind; `LIST_TRIES` times in all. No record, or one
-written after the count, means the list is whole. A list that
+written after the count, means the list is whole. Only the servers' answer that
+no message was found counts as no record; their answer for a stream that is gone
+is an error. Every list read again is the journal line `list read again`, with
+the record it `ends` at and the record the stream `holds`. A list that
 stays short is an error, never a shorter list, and the write back tries it
 again with the line `mending again`, as does the first list of a repair of a
 stream with a history. At the worst, with a copy in sight that never catches
@@ -105,13 +112,17 @@ and so does the keeper for every list it reads. A repair therefore holds one
 copy open at a time: it reads the copies one after the other, merges each list
 into the newest record of every subject as it reads it, and writes back from
 one open copy at a time, only from the copies that hold what the stream lacks.
+A lone server that does not start is started again by the write back, after the
+same pause and with the same line `mending again` as a refusal of the servers.
 
 A repair needs a base and a number of bytes for every key, `ROOM_BASE` and
 `ROOM_PER_KEY` of the keeper's service module, measured in CI on real servers
-for two sizes of a stream. The keeper reads the memory it may hold from its
+for two sizes of a stream. A stream with a history is counted by its records,
+`ROOM_PER_RECORD` each, measured the same way with every record the only one of
+its key, and only by a keeper whose settings carry `mends_history`. A kept stream
+with no copy in sight needs none. The keeper reads the memory it may hold from its
 control group, or from `memory` in its settings, and writes the alert line
-`too large to repair` once for a stream of one record a key whose largest copy
-needs more. When such a stream is due the keeper refuses it and starts no repair:
+`too large to repair` once for a stream whose largest copy needs more. When such a stream is due the keeper refuses it and starts no repair:
 one that outgrows its memory would end in the middle of its writes, with the
 gate held. `streamKeeper.resources.limits.memory` of the chart is that room.
 
@@ -159,11 +170,12 @@ step.
 | `started` | The keeper began: `look_only`, `keeps` with what it keeps, the machine it runs on, its rescue folder and the room that holds; kept in the journal |
 | `first look` | The leader of each kept stream, the kept streams that keep a history as `history`, and the servers that gave no page, once after each start; a server that is not clustered has no raft page and is named silent |
 | `would repair` | Look only: the stream is due |
-| `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it keeps one record a key and needs more memory than the keeper may hold, with `why` `too large to repair` |
-| `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert`; or it is due, keeps one record a key and needs more memory than the keeper may hold, with `why` `too large to repair`: no repair starts and the gate is left as it is |
-| `mending again` | The servers refused or did not answer while records were written back, or a list of the stream stayed short of what the stream holds: `why` names it, and the write back is tried again after a pause |
+| `would refuse` | Look only: the stream is due, keeps a history and the settings do not carry `mends_history`, so a keeper that acts would refuse it; carries `alert`; or it is one the keeper would repair and needs more memory than the keeper may hold, with `why` `too large to repair` |
+| `refused` | The stream is due and keeps more than one record a subject by its own settings, with no `mends_history`: the keeper's steps would keep only the newest of each, so it starts no repair and opens the gate without it; once, with `alert`; or it is due, one the keeper repairs, and needs more memory than the keeper may hold, with `why` `too large to repair`: no repair starts and the gate is left as it is |
+| `mending again` | The servers refused or did not answer while records were written back, a list of the stream stayed short of what the stream holds, or a lone server on a copy did not start: `why` names it, and the write back is tried again after a pause |
 | `seen`, `secured`, `read`, `begun`, `led`, `mended`, `opened` | The steps of a repair; `read` also carries each copy's own count of messages beside its subjects, and for a stream with a history `mended` also carries the name of the newest copy and how many of its records the stream was owed |
-| `too large to repair` | A kept stream of one record a key holds more keys than a repair can take in the keeper's memory: `keys` of its largest copy, the bytes it `needs` and the `room` there is; once for as long as it lasts, with `alert` |
+| `list read again` | A list of the stream ended before a record the stream holds and is read again: the record it `ends` at and the record the stream `holds` |
+| `too large to repair` | A kept stream holds more keys, or for a stream with a history that the keeper mends more records, than a repair can take in the keeper's memory: `keys` of its largest copy, the bytes it `needs` and the `room` there is; once for as long as it lasts, with `alert` |
 | `short of the newest copy` | A stream with a history was mended and holds fewer records of a subject than its newest copy did: `records` and `subjects` count them, `first` names up to five subjects; the repair goes on; carries `alert` |
 | `waits` | A stream has no leader and a copy is out of sight, so nothing is done; carries `alert` |
 | `silent` | A server gave no page for `leaderless_s` seconds; once for as long as it lasts, with `alert` |
