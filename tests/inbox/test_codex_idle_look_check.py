@@ -11,6 +11,7 @@ from scripts.swarm import fresh_proof
 
 def registered() -> Callable[[], bool]:
     check = fresh_proof.CHECKS.get("codex-idle-look")
+    assert check is not None
     assert check is codex_idle_look.asks_once
     return check
 
