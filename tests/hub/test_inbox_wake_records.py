@@ -79,6 +79,11 @@ def test_open_copy_in_another_world_keeps_the_wake_record(
     item, _ = send(rig)
     monkeypatch.setattr(scope, "member", lambda: "hive")
     copy = InboxStore(rig.inbox.redis, world="hive")
+
+    def home(_inbox: InboxStore, _address: str) -> str:
+        return "hive"
+
+    monkeypatch.setattr(InboxStore, "home", home)
     copy.send("sender", "worker", item.text, item_id=item.id)
     monkeypatch.setattr(scope, "member", lambda: "")
     monkeypatch.setattr(scope, "members", lambda redis: ["hive"])
