@@ -10,10 +10,12 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from hooks.context import account_sessions
+from scripts import terminate_agent
 from scripts.hive import auth as hive_auth
 from scripts.swarm import capacity, host_budget, lease
 from scripts.swarm import controller as loop
 from scripts.swarm.ledger_client import LedgerClient
+from scripts.swarm.probe import ROOT
 from scripts.swarm.store import AgentRecord, RedisStore, SwarmConfig, SwarmError
 from scripts.swarm.tick import SpawnError
 from scripts.swarm_v2 import deployed, image_tag, quota
@@ -1285,6 +1287,34 @@ def test_the_tick_runtime_routes_claude_and_codex_and_reads_the_planned_harness(
         with pytest.raises(GrantRefused) as refused:
             found.quota.authorize("not-a-grant")
         assert str(refused.value) == "launch grant is malformed"
+
+
+@pytest.mark.feature("swarm-deployed-autoscale-hive-room")
+def test_the_tick_runtime_reads_the_hive_room_of_its_own_swarm_from_the_controllers_store(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = _store()
+    store.update(SLUG, local_max_agents=3)
+    hive = {"id": ROOT, "room": 10, "excluded": [], "draining": "no", "version": "9.9.9"}
+    read: list[RedisStore] = []
+
+    def readable(asked: RedisStore) -> tuple[list[dict[str, Any]], dict[str, str]]:
+        read.append(asked)
+        return [hive], {}
+
+    monkeypatch.setattr(deployed, "readable_hives", readable)
+    monkeypatch.setattr(deployed, "pod_api", lambda environ, namespace: PoolPods("swarm-pod-proof", []))
+    monkeypatch.setattr(terminate_agent, "sessions", lambda: [])
+    service = _cs().host(_environ(tmp_path, store), store, "hive-fixture")
+    assert service is not None
+    try:
+        runtime: Any = service.runtime
+        room = runtime.herdr_runtime.host()
+    finally:
+        service.stop()
+
+    assert room == host_budget.Room(3, f"hive admission room across {ROOT}", "hive admission")
+    assert read == [store]
 
 
 @pytest.mark.parametrize("value", [None, ""])
