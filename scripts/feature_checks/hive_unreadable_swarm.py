@@ -26,7 +26,7 @@ def serves_the_others() -> bool:
 
     log = io.StringIO()
     with (
-        patch.object(readable_swarms, "_LEFT_OUT", set()),
+        patch.object(readable_swarms, "_LEFT_OUT", set[str]()),
         patch.object(registry, "hives", return_value=[]),
         patch.object(repositories, "listed", return_value=[]),
         redirect_stderr(log),
