@@ -180,7 +180,7 @@ def test_a_green_run_of_an_older_change_is_stale(
 
     said = land(push)
 
-    assert said.startswith(f"::warning::stale run {RUNS}/3")
+    assert said.startswith(f"::warning::stale run {RUNS}/3 of {TEST}: it held another change to the checks;")
     assert COMMAND in said
 
 

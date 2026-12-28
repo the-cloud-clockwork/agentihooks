@@ -174,7 +174,8 @@ def _refusal(root: Path, base: str, listed: Listed, runs: list[dict[str, Any]], 
             return f"no green run of {test} yet; {run['html_url']} has not ended, land again when it is green"
     for run in runs:
         if run not in same and run["conclusion"] == "success" and any(covers(path, test) for path in ran(run["id"])):
-            return f"stale run {run['html_url']} of {test}: it held another change to {listed.what}"
+            held = "the checks" if listed is FRESH else listed.what
+            return f"stale run {run['html_url']} of {test}: it held another change to {held}"
     return f"no green run of {test} on the branch"
 
 

@@ -532,9 +532,11 @@ def _fresh_checks_command(root: Path, base: str, branch: str) -> list[str]:
     from scripts.ci_prepush import fresh_checks_proof
     from scripts.swarm import publish_queue
 
+    if not (root / FRESH_CHECKS_GRADER).is_file():
+        return []
     own = sorted(_differing(root, _git(root, "merge-base", base, "HEAD"), "HEAD"))
     tests = fresh_checks_proof.needed(root, base, own)
-    if not tests or not (root / FRESH_CHECKS_GRADER).is_file():
+    if not tests:
         return []
     held = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", "HEAD", BASE], capture_output=True)
     repository = publish_queue.github(_git(root, "ls-remote", "--get-url", "origin"))

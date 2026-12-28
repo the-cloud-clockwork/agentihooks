@@ -404,8 +404,8 @@ def check_released(map_path: Path, released: Path) -> int:
 
 def check_changed(root: Path, map_path: Path, base: Path) -> int:
     """Give the verdicts ``validate`` gives on each entry the base map lacks or holds otherwise, reading only the test
-    files those entries name. A feature rule such an entry lists needs an owner as there. Return the number of entries
-    checked."""
+    files those entries name. A feature rule such an entry lists must be the ``semgrep_rule`` of an entry or stand in
+    ``unmapped_rules``. Return the number of entries checked."""
     held = {entry["id"]: entry for entry in load(base)["features"]} if base.is_file() else {}
     data = load(map_path)
     entries = [entry for entry in data["features"] if held.get(_require(entry, "id")) != entry]
