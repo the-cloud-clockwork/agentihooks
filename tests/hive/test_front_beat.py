@@ -40,6 +40,7 @@ def test_the_hive_of_the_front_door_holds_the_lease_in_the_store_and_on_disk(hom
     assert stand_in.leased_by(home.redis, "sw") == "root"
     assert 0 < home.redis.ttl(f"{PREFIX}:sw:front-door-lease") <= 240
 
+
 @pytest.mark.feature("front-door-lease")
 def test_a_replaced_front_door_gets_no_store_or_disk_lease_from_its_returning_hive(home: SimpleNamespace) -> None:
     front = seated(home.store, on="root")
