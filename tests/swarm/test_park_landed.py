@@ -1,5 +1,7 @@
 import json
 import subprocess
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -234,25 +236,27 @@ def stand_outside_git(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(outside)
 
 
-@pytest.mark.parametrize("outside", [False, True])
+@pytest.fixture(params=["checkout", "outside"])
+def stand(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Callable[[], None]:
+    return partial(stand_outside_git, monkeypatch, tmp_path) if request.param == "outside" else lambda: None
+
+
 @pytest.mark.parametrize(
-    ("branch", "message"), [("eng-t1", "fix: the parser; task t1"), ("", "fix: the parser, closes #7")]
+    "landing", [("eng-t1", "fix: the parser; task t1"), ("", "fix: the parser, closes #7")], ids=["task", "issue"]
 )
 @pytest.mark.feature("swarm-park-after-landing")
 def test_park_finds_the_landing_dev_names_once_the_worktree_is_gone(
     parked: Parked,
     landed_tree: tuple[Path, Path, str],
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    outside: bool,
-    branch: str,
-    message: str,
+    stand: Callable[[], None],
+    landing: tuple[str, str],
 ) -> None:
+    branch, message = landing
     repo, landed = clean_up(landed_tree, monkeypatch, message)
     parked[1].rows["t1"]["branch"] = branch
-    if outside:
-        stand_outside_git(monkeypatch, tmp_path)
+    stand()
     assert_parked(parked, capsys, "")
     row = parked[1].rows["t1"]
     assert (row["stacked_base"], row["branch"]) == (landed, branch or OWN)
@@ -320,15 +324,13 @@ def test_park_refuses_unfinished_work_in_a_worktree_of_another_name(
     assert_refused(parked, capsys, "the worktree holds uncommitted changes")
 
 
-@pytest.mark.parametrize("outside", [False, True])
 @pytest.mark.feature("swarm-park-after-landing")
 def test_park_names_the_task_worktree_that_is_still_there(
     parked: Parked,
     landed_tree: tuple[Path, Path, str],
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
-    outside: bool,
+    stand: Callable[[], None],
 ) -> None:
     repo, top, _ = landed_tree
     git(top, "commit", "--allow-empty", "-m", "fix: the parser; task t1")
@@ -336,8 +338,7 @@ def test_park_names_the_task_worktree_that_is_still_there(
     (top / "task.txt").write_text("unfinished work\n")
     monkeypatch.chdir(repo)
     swarm_repo(monkeypatch, repo)
-    if outside:
-        stand_outside_git(monkeypatch, tmp_path)
+    stand()
     assert_refused(parked, capsys, f"the task worktree {top} is still there; run park from inside it")
 
 
