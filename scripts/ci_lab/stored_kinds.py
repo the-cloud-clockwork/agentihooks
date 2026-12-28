@@ -26,22 +26,24 @@ def kind(subject: str) -> str:
 
 
 class Stored:
-    """The messages stored since they were last taken, by kind, and the batches they came in."""
+    """The messages stored since they were last taken, by kind, the steps they came in and those sent as a batch, which
+    are the ones of more than one message."""
 
     def __init__(self) -> None:
         self._lock = Lock()
-        self._kinds, self._batches = Counter[str](), 0
+        self._kinds, self._steps, self._batches = Counter[str](), 0, 0
 
     def add(self, subjects: Iterable[str]) -> None:
         kinds = Counter(map(kind, subjects))
         with self._lock:
             self._kinds.update(kinds)
-            self._batches += 1
+            self._steps += 1
+            self._batches += kinds.total() > 1
 
-    def take(self) -> tuple[Counter[str], int]:
+    def take(self) -> tuple[Counter[str], int, int]:
         with self._lock:
-            taken = self._kinds, self._batches
-            self._kinds, self._batches = Counter[str](), 0
+            taken = self._kinds, self._steps, self._batches
+            self._kinds, self._steps, self._batches = Counter[str](), 0, 0
         return taken
 
 

@@ -720,17 +720,21 @@ class Records:
         return stored.get("seq")
 
     async def _batch(self, messages: list[Message], name: str, started: bool = False) -> dict[str, Any]:
-        """The answer to the commit of messages, or with started the refusal of the first of them."""
+        """The answer to the commit of messages, or with started the refusal of the first of them. One message alone is
+        no batch: the server checks it all the same, and for each batch of a stream with one copy it builds a store on
+        disk and syncs it several times, in the one loop that takes every write of the stream."""
         nc, stored = self._bus._nc, dict[str, Any]()
         for number, (subject, data, headers) in enumerate(messages, 1):
-            batch = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
-            if number == len(messages):
-                batch["Nats-Batch-Commit"] = "1"
-            elif number > 1 or not started:
-                await nc.publish(subject, data, headers=batch)
+            last = number == len(messages)
+            if len(messages) > 1:
+                headers = {**headers, "Nats-Batch-Id": name, "Nats-Batch-Sequence": str(number)}
+                if last:
+                    headers["Nats-Batch-Commit"] = "1"
+            if not last and (number > 1 or not started):
+                await nc.publish(subject, data, headers=headers)
                 continue
-            with store_calls.part("commit" if number == len(messages) else "first answer"):
-                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=batch)
+            with store_calls.part("commit" if last else "first answer"):
+                answer = await nc.request(subject, data, timeout=COMMIT_S, headers=headers)
             stored |= json.loads(answer.data or b"{}")
             if "error" in stored:
                 break
