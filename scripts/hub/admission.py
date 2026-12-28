@@ -399,6 +399,7 @@ class Admission:
         task_id, lane, generation = request["task"], request["lane"], request["generation"]
         view = self.view.task(slug, task_id, timer.mark)
         kept_slots = self._aside(lambda: self._reserved(slug, view.rows[task_id], request["hive"]))
+        self._aside(partial(self._lists_ahead, slug))
         if withdrawn := admission_view.withdrawal(
             SimpleNamespace(key=task_id, version=generation, data={"lane": lane}), view
         ):
@@ -421,6 +422,16 @@ class Admission:
             return _Offered()
         timer.mark("cap")
         return _Offered(view, kept_slots, tuple(cast(list[str], self.store.slugs())))
+
+    def _lists_ahead(self, slug: str) -> None:
+        """Leaves this process a copy of the swarm's stored agent lists, which the later steps borrow while a list is
+        unchanged. It asks for the stored records alone: ``store.agents`` creates the state of a new swarm, a write
+        that would make a claim under way run its step again."""
+        redis: Any = self.store.redis
+        with redis.pipeline(transaction=False) as pipe:
+            for key in admission_keys.listed(self.store, slug):
+                pipe.hgetall(key)
+            pipe.execute()
 
     def _unclaimable(self, slug: str, request: dict[str, Any], rows: dict[str, Any]) -> bool:
         """True, after printing why, when the task is refused before claim: its lane agent, required harness and
