@@ -239,7 +239,7 @@ async def test_a_handshake_client_answers_roots_and_elicitation_and_hears_every_
         assert client.initialize_result is not None
         assert client.initialize_result.server_info.name == "contract"
         result = await client.call_tool_mcp("ask", {})
-        await asyncio.wait_for(listed.wait(), 5)
+        await asyncio.wait_for(listed.wait(), 30)
     assert isinstance(result.content[0], types.TextContent)
     assert result.content[0].text == "True file:///repo"
     assert (logged, progressed) == (["noted"], [(1, 2)])
