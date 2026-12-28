@@ -40,6 +40,7 @@ def local(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures("local")
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_workstation_answers_keep_their_session_build_and_cannot_tell(
     source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -58,6 +59,7 @@ def test_workstation_answers_keep_their_session_build_and_cannot_tell(
         rig.bus.close()
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_a_hive_login_sends_locally_observed_answers_through_the_hub(
     source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -83,6 +85,7 @@ def test_a_hive_login_sends_locally_observed_answers_through_the_hub(
 
 
 @pytest.mark.usefixtures("local")
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry(
     source: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -109,6 +112,7 @@ def test_one_refused_answer_does_not_stop_the_next_or_erase_the_retry(
         rig.bus.close()
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_a_signed_hive_login_uses_only_its_own_hub_subject(signer: Any) -> None:
     from scripts.events import nats
     from scripts.hive import buckets

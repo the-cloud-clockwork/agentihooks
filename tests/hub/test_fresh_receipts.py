@@ -57,6 +57,7 @@ def rig() -> Any:
     value.bus.close()
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_a_live_hive_session_stores_one_answer_and_the_task_closes(rig: Rig, monkeypatch: pytest.MonkeyPatch) -> None:
     from scripts.swarm import linked_issues
 
@@ -86,12 +87,14 @@ def test_a_live_hive_session_stores_one_answer_and_the_task_closes(rig: Rig, mon
         ("repo", ""),
     ],
 )
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_a_bad_session_or_build_writes_nothing(rig: Rig, part: str, value: Any) -> None:
     assert not rig.ask(receipt={**rig.receipt, part: value})["ok"]
     assert not rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")
 
 
 @pytest.mark.parametrize("change", ["ended", "generation", "placement", "replaced", "hive", "unknown"])
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_only_the_current_live_session_of_the_sending_hive_is_admitted(rig: Rig, change: str) -> None:
     if change == "ended":
         join_report.end(rig.store.redis, "m1", rig.agent.execution_id, "session", "done", "ended", 2010)
@@ -113,12 +116,14 @@ def test_only_the_current_live_session_of_the_sending_hive_is_admitted(rig: Rig,
     assert not rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_rewriting_another_hives_execution_does_not_change_its_placement(rig: Rig) -> None:
     agent_hives.place(rig.store, "rig", rig.agent.name, "m2")
     fencing.write(rig.store, "rig", lambda doc: doc["executions"][rig.agent.execution_id].update(hive="m1"))
     assert not rig.ask()["ok"]
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_an_old_answer_cannot_remove_a_new_pending_landing(rig: Rig) -> None:
     newer = {**rig.entry, "pr_url": "new-landing"}
     rig.store.redis.hset(fresh_proof.PENDING, "rig/t1", json.dumps(newer))
@@ -126,6 +131,7 @@ def test_an_old_answer_cannot_remove_a_new_pending_landing(rig: Rig) -> None:
     assert json.loads(rig.store.redis.hget(fresh_proof.PENDING, "rig/t1")) == newer
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_cannot_tell_is_kept_and_never_replaces_a_pass(rig: Rig) -> None:
     uncertain = {**rig.receipt, "passed": False, "cannot_tell": "not on this machine"}
     assert rig.ask(receipt=uncertain) == {"ok": True, "result": True}
@@ -136,6 +142,7 @@ def test_cannot_tell_is_kept_and_never_replaces_a_pass(rig: Rig) -> None:
     assert json.loads(rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")) == rig.receipt
 
 
+@pytest.mark.feature("hive-fresh-receipts-through-hub")
 def test_an_answer_for_another_check_is_refused(rig: Rig) -> None:
     assert not rig.ask(receipt={**rig.receipt, "check": "other"})["ok"]
     assert not rig.store.redis.hget(fresh_proof.RECEIPTS, "rig/t1")
