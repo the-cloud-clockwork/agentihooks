@@ -71,6 +71,20 @@ except ValueError:
     # ok: module-constant-assigned-twice
     SETTINGS = {"broken": "yes"}
 
+try:
+    PORT = int(os.environ["PORT"])
+except KeyError:
+    PORT = 0
+# ok: module-constant-assigned-twice
+PORT = 8080
+
+HOST = "a"
+if PORT:
+    # ok: module-constant-assigned-twice
+    HOST = "b"
+# ruleid: module-constant-assigned-twice
+HOST = "c"
+
 LINES = None
 with open(os.devnull) as handle:
     # ok: module-constant-assigned-twice
