@@ -36,7 +36,8 @@ FRAGMENT_STEP = "changelog fragments"
 SIZE_STEP = "size limits"
 COMMENT_STEP = "Python comments"
 ENTRY_STEP = "changed feature entries"
-ENTRY_READS = (FEATURE_MAP, FEATURE_GRADER, "scripts/locked_tests.py", "scripts/__init__.py", ".semgrep")
+RULE_FOLDERS = (".semgrep/", ".semgrep-incidents/")
+ENTRY_READS = (FEATURE_MAP, FEATURE_GRADER, "scripts/locked_tests.py", "scripts/__init__.py", *RULE_FOLDERS)
 PULL_READ_TIMEOUT = 3
 RELEASED = "origin/main"
 EXCEPTIONS = "tests/SWALLOWED_EXCEPTIONS_ALLOWLIST.json"
@@ -569,9 +570,20 @@ def _moved(root: Path, merge_base: str) -> set[str] | None:
     return moved
 
 
+def _record(root: Path, base: str, merge_base: str, branch: str, head: str) -> None:
+    """Record the green head and its merge base for the next landing check, or nothing to reuse when the base holds the
+    fragment grader but the fragment step was skipped, since that head proves no fragment."""
+    record = stamp_path(root).with_name(GRADED)
+    graded = _git(root, "ls-tree", merge_base, FRAGMENTS) and (branch or _fragment_branch(root, base))
+    if graded or not _git(root, "ls-tree", base, FRAGMENT_GRADER):
+        record.write_text(f"{head} {merge_base}\n")
+    else:
+        record.unlink(missing_ok=True)
+
+
 def _fragment_stands(root: Path, base: str, merge_base: str, branch: str, moved: set[str]) -> bool:
-    """Whether the fragment grade holds: its grader did not move and the branch adds only the fragment named after it,
-    which no pull request, new branch name or merged dependency can turn red."""
+    """Whether the fragment grade holds: its grader did not move and the branch adds only the fragment its present name
+    asks for, so neither an opened pull request nor a merged dependency can turn it red."""
     listing = ("diff", "--name-only", "-z", "--no-renames", "--diff-filter=A", merge_base, "HEAD", "--", FRAGMENTS)
     added = set(_git(root, *listing).split("\0")) - {""}
     branch = branch or _fragment_branch(root, base)
@@ -696,7 +708,7 @@ def run(
         print(f"{WARNED}{_fresh_checks_notice(proof[-1])}")
     stamp.with_name(OWED).write_text(head if proof and not landing else "")
     stamp.write_text(head)
-    stamp.with_name(GRADED).write_text(f"{head} {merge_base}\n")
+    _record(root, base, merge_base, branch, head)
     print(f"ci_prepush: every cheap gate passed on {head[:12]}; push it.")
     return 0
 

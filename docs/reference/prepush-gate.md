@@ -119,7 +119,8 @@ ci_prepush: left out, green since the last check: Python comments, changelog fra
 ```
 
 All of them also run when no record exists, or when one of those files is under `scripts/ci_prepush/` or is
-`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists. Only `land` passes `--landing`; `publish` and
+`scripts/size_limits.py`, `scripts/no_comments.py` or one of the two lists. A pass that skipped the changelog fragment
+stage, on no branch or with no `changelog.d` at the merge base, removes the record. Only `land` passes `--landing`; `publish` and
 a check by hand run every stage.
 
 On the workstation on 24 December, at a load of 11 to 14, a landing by hand took a 2.1 second fetch, a 0.1 second
