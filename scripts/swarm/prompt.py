@@ -844,7 +844,7 @@ def troubleshoot_steps(me: str, led: str, name: str, phase: str) -> list[str]:
         f'propose the fix as a follow up for the master: {led} followup add "<plain words>"',
         f'5. Leave the crew with {led} leave, then close the task with the proof: {me} done --root-cause "<cause>" '
         '--evidence "<what shows it>" --fix <pr or commit url>, or --filed "<the follow up you proposed>" instead of --fix. '
-        f"The ledger refuses that close without the cause, the evidence and the fix or the filed follow up. {CLOSES}",
+        f"The ledger refuses that close without the cause, the evidence and the fix or the filed follow up. {CLOSES}\n"
         "When the evidence refutes the cause the task names, land nothing and close with this in place of step 5: "
         f'{me} done --refuted "<claim>" --evidence <link>. It names the judge to ask until one agrees. Unproven is not '
         "refuted: a cause you could not prove is a filed follow up or a block.",

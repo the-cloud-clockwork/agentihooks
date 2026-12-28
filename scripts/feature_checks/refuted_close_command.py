@@ -49,8 +49,9 @@ def _beside(commit: str) -> bool:
     def get(_: str) -> None:
         return None
 
+    store = SimpleNamespace(redis=SimpleNamespace(get=get))
     try:
-        done_gate.refuted_landing(SimpleNamespace(get=get), Namespace(pr="", commit=commit), _task())
+        done_gate.refuted_landing(store, Namespace(pr="", commit=commit), _task())
     except SwarmError:
         return True
     return False
