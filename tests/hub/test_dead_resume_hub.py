@@ -12,6 +12,7 @@ pytestmark = pytest.mark.unit
 HIVE = "hive"
 NOW = 1_000_000
 LAUNCHED = 900_000
+LOOK_MS = 15_000
 
 
 @pytest.fixture
@@ -142,6 +143,21 @@ def _next_pass(rig: SimpleNamespace, pane_state: str = "exited") -> None:
     rig.react.poll()
 
 
+def _next_look(rig: SimpleNamespace, pane_state: str = "exited") -> None:
+    rig.clock.return_value += LOOK_MS
+    rig.report(pane_state)
+    rig.react.poll()
+
+
+def _back(rig: SimpleNamespace) -> None:
+    """The hive's report after its pod started anew: it names no agent, as a hive does for those the hub admitted."""
+    from scripts.hive import reports
+
+    now = rig.clock()
+    body = {"names": [], "panes": {}, "executions": {}, "observed_at": now, "started_at": now - 1}
+    rig.store.redis.set(reports.key(HIVE), json.dumps(body))
+
+
 def _hive(rig: SimpleNamespace, outcome: Any) -> tuple[Any, Mock]:
     from scripts.hive.orders import Consumer
 
@@ -181,7 +197,7 @@ def test_a_dead_hub_started_agent_is_resumed_once_through_its_hive(rig: SimpleNa
     assert rig.row["claimed_by"] == rig.agent.name
     assert rig.store.claimant("rig", "task") == rig.agent.name
     assert [agent.name for agent in rig.store.agents("rig")] == [rig.agent.name]
-    _next_pass(rig)
+    _next_look(rig)
     assert len(_sent(rig)) == 1
     assert rig.ledger.writes == rig.returned == []
 
@@ -437,7 +453,7 @@ def test_an_unanswered_resume_hands_the_task_to_a_fresh_agent_at_its_deadline(ri
     from scripts.hive.orders import RESUME_DEADLINE_MS
 
     rig.react.poll()
-    _next_pass(rig)
+    _next_look(rig)
     assert rig.ledger.writes == rig.returned == []
     rig.clock.return_value += RESUME_DEADLINE_MS
     _next_pass(rig)
@@ -640,3 +656,136 @@ def test_a_hub_admitted_agent_resumes_the_conversation_and_overlays_its_start_re
     )
     [resumed] = rig.store.agents("rig")
     assert (resumed.pane_id, resumed.conversation_id, resumed.overlays) == ("pane-2", "thread-a", ["tuner"])
+
+
+@pytest.mark.feature("hub-follows-resume-orders")
+def test_a_failed_resume_hands_the_task_to_a_fresh_agent_at_the_next_look_not_the_next_pass(
+    rig: SimpleNamespace,
+) -> None:
+    from scripts.swarm_v2.runtime.base import Outcome, Status
+
+    rig.react.poll()
+    consumer, _runtime = _hive(rig, Outcome("recover", Status.REFUSED, "local", detail="no conversation"))
+    consumer.poll_commands()
+    _next_look(rig)
+    assert rig.ledger.notices == [
+        f"Starting a fresh agent after {rig.agent.name} ended because resume failed: no conversation."
+    ]
+    assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
+    assert len(rig.returned) == 1
+
+
+@pytest.mark.feature("late-resume-gives-way-within-the-aim")
+def test_an_unanswered_resume_gives_way_at_its_deadline_though_its_hive_reports_nothing_new(
+    rig: SimpleNamespace,
+) -> None:
+    from scripts.hive.orders import RESUME_DEADLINE_MS
+
+    rig.react.poll()
+    rig.clock.return_value += RESUME_DEADLINE_MS - LOOK_MS
+    rig.react.poll()
+    assert rig.ledger.writes == rig.returned == []
+    rig.clock.return_value += LOOK_MS
+    rig.react.poll()
+    assert rig.ledger.notices == [
+        f"Starting a fresh agent after {rig.agent.name} ended because resume failed: its hive never answered."
+    ]
+    assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
+    assert len(rig.returned) == 1
+
+
+@pytest.mark.feature("hub-follows-resume-orders")
+def test_a_look_after_the_hive_resumed_the_agent_orders_no_second_resume_and_takes_nothing_away(
+    rig: SimpleNamespace,
+) -> None:
+    rig.react.poll()
+    consumer, _runtime = _hive(rig, _resumed())
+    consumer.poll_commands()
+    rig.clock.return_value = 1_200_000
+    rig.react.poll()
+    assert len(_sent(rig)) == 1
+    assert rig.ledger.writes == rig.returned == []
+    assert [agent.pane_id for agent in rig.store.agents("rig")] == ["pane-2"]
+
+
+@pytest.mark.feature("hub-looks-when-a-hive-is-back")
+def test_a_hive_back_on_a_new_pod_is_looked_at_within_one_look_not_one_pass(rig: SimpleNamespace) -> None:
+    from scripts.hive import reports
+
+    rig.report("working")
+    rig.react.poll()
+    _next_look(rig)
+    assert _commands(rig) == []
+    rig.clock.return_value += LOOK_MS
+    rig.report()
+    told = json.loads(rig.store.redis.get(reports.key(HIVE)))
+    rig.store.redis.set(reports.key(HIVE), json.dumps({**told, "started_at": rig.clock() - 1}))
+    rig.react.poll()
+    [order] = _commands(rig)
+    assert (order.action, order.name) == ("resume", rig.agent.name)
+
+
+@pytest.mark.feature("hub-looks-when-a-hive-is-back")
+def test_an_agent_launched_before_its_hives_pod_started_is_ended_with_no_startup_grace(rig: SimpleNamespace) -> None:
+    from scripts.hive import reports
+
+    assert rig.clock() - LAUNCHED < reports.STARTUP_MS
+    _back(rig)
+    rig.react.poll()
+    [order] = _commands(rig)
+    assert (order.action, order.name, order.pane_id) == ("resume", rig.agent.name, "pane")
+
+
+@pytest.mark.feature("hub-looks-when-a-hive-is-back")
+def test_an_agent_a_pod_older_than_its_launch_leaves_out_keeps_its_startup_grace(rig: SimpleNamespace) -> None:
+    from scripts.hive import reports
+
+    now = rig.clock()
+    body = {"names": ["another"], "panes": {}, "executions": {}, "observed_at": now, "started_at": LAUNCHED - 1}
+    rig.store.redis.set(reports.key(HIVE), json.dumps(body))
+    rig.react.poll()
+    assert _commands(rig) == []
+    assert rig.ledger.writes == rig.returned == []
+
+
+def _given_away(rig: SimpleNamespace) -> None:
+    """The hub's look at the deadline of an unanswered resume order: the task goes to a fresh agent."""
+    from scripts.hive.orders import RESUME_DEADLINE_MS
+
+    rig.clock.return_value += RESUME_DEADLINE_MS
+    rig.react.poll()
+    assert len(rig.returned) == 1
+
+
+@pytest.mark.feature("late-resume-may-not-act")
+def test_a_hive_that_reads_a_resume_order_after_its_task_gave_way_reopens_nothing(rig: SimpleNamespace) -> None:
+    from scripts.hive.orders import FOREIGN, Orders
+
+    rig.react.poll()
+    [order] = _commands(rig)
+    _given_away(rig)
+    consumer, runtime = _hive(rig, _resumed())
+    consumer.poll_commands()
+    runtime.recover.assert_not_called()
+    assert rig.store.agents("rig") == []
+    assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
+    assert Orders(rig.store.redis).command_ack(HIVE, order.id) == FOREIGN
+
+
+@pytest.mark.feature("late-resume-may-not-act")
+def test_a_resume_whose_task_gives_way_before_its_pane_is_recorded_ends_that_pane_and_records_nothing(
+    rig: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from scripts.hive.orders import FOREIGN, Orders
+    from scripts.swarm import spawn_counts
+
+    rig.react.poll()
+    [order] = _commands(rig)
+    consumer, runtime = _hive(rig, _resumed())
+    monkeypatch.setattr(spawn_counts, "record", lambda *_args: _given_away(rig))
+    consumer.poll_commands()
+    assert rig.store.agents("rig") == []
+    assert (rig.row["state"], rig.row["claimed_by"]) == ("open", "")
+    ended = runtime.terminate.call_args.args[0]
+    assert (ended.name, ended.pane_id) == (rig.agent.name, "pane-2")
+    assert Orders(rig.store.redis).command_ack(HIVE, order.id) == FOREIGN

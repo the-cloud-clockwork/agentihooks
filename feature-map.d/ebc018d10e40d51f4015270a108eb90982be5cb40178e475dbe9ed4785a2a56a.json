@@ -1,9 +1,10 @@
 {
   "id": "late-resume-may-not-act",
   "origin": "inventory",
-  "behaviour": "Red first, playing the front door master's ruling: once a resume order's deadline is past and its task has given way to a fresh launch, the late hive's own answer to that resume order must not win the task back. Today nothing refuses it, and today's product never reaches this state before RESUME_DEADLINE_MS (thirty minutes) besides.",
-  "seam": "scripts.hub.lifecycle.Lifecycle.handle and scripts.hive.orders.answer over a resume order answered after its task gave way",
+  "behaviour": "A hive that reopens an ended agent's conversation after the hub gave the task to a fresh agent does not act: an order it reads late reopens nothing, and a pane it opened while the task gave way is ended and never recorded, because the hive writes the new pane onto the execution only while the swarm still lists the agent. Before, that write brought a dropped agent back beside its successor. Ruling of the front door master of 27 December 2026: the late one may not act any more.",
+  "seam": "scripts.hive.orders.Consumer._reopen and Consumer._holding over scripts.swarm.execution.ExecutionRegistry.set_launch",
   "tests": [
-    "tests/chaos/test_late_resume.py::test_a_late_resume_answer_after_the_task_gave_way_may_not_act"
+    "tests/hub/test_dead_resume_hub.py::test_a_hive_that_reads_a_resume_order_after_its_task_gave_way_reopens_nothing",
+    "tests/hub/test_dead_resume_hub.py::test_a_resume_whose_task_gives_way_before_its_pane_is_recorded_ends_that_pane_and_records_nothing"
   ]
 }

@@ -1,9 +1,9 @@
 {
   "id": "late-resume-gives-way-within-the-aim",
   "origin": "inventory",
-  "behaviour": "Red first, playing the front door master's ruling: an execution whose exit ordered a resume that is never answered must give its task to a fresh launch within the power cut whole play's aim (tests.chaos.gate.AIM_S, six hundred seconds), not the full RESUME_DEADLINE_MS (thirty minutes) scripts.hub.lifecycle.Lifecycle holds it for today.",
-  "seam": "scripts.hub.lifecycle.Lifecycle.handle over an execution.exited event whose claim holds an unanswered resume order",
+  "behaviour": "An agent that ended and whose hive never answers the order to reopen its conversation gives its task to a fresh agent five minutes after the order, not thirty: the wait is scripts.hive.orders.RESUME_DEADLINE_MS, and every whole play of the power cut counts it on top of its own seconds from the servers' start to the last agent at work and fails once the sum is past the aim of ten minutes. Ruling of the front door master of 27 December 2026: a resume that has not joined within the time the play proves gives way to a new launch.",
+  "seam": "scripts.hive.orders.RESUME_DEADLINE_MS read by scripts.hub.lifecycle.Lifecycle._resumed; tests.chaos.tasks.misses over the tasks part of a whole play's report",
   "tests": [
-    "tests/chaos/test_late_resume.py::test_an_unanswered_resume_gives_the_task_to_a_fresh_launch_within_the_aim_not_the_full_deadline"
+    "tests/hub/test_dead_resume_hub.py::test_an_unanswered_resume_gives_way_at_its_deadline_though_its_hive_reports_nothing_new"
   ]
 }
